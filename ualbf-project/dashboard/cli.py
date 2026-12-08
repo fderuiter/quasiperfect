@@ -4,7 +4,12 @@ import argparse
 import json
 import os
 import re
-from typing import Optional
+from typing import Any, Optional
+
+try:
+    import tomllib as _tomllib
+except ImportError:
+    _tomllib = None  # type: ignore[assignment]
 
 from dashboard.config import (
     MANIFEST_TARGET_MIN_EXP,
@@ -26,23 +31,20 @@ def _load_engine_metadata(script_dir: Optional[str] = None) -> tuple[str, str]:
     try:
         with open(cargo_toml, "rb") as f:
             raw = f.read()
-        try:
-            import tomllib
-
-            pkg = tomllib.loads(raw.decode("utf-8")).get("package", {})
+        if _tomllib is not None:
+            pkg: dict[str, Any] = _tomllib.loads(raw.decode("utf-8")).get("package", {})
             name = str(pkg.get("name", "ualbf_engine"))
             version = str(pkg.get("version", "0.1.0"))
             return name, version
-        except ImportError:
-            text = raw.decode("utf-8")
-            m_pkg = re.search(r"(?ms)^\[package\]\s*(.*?)(?:^\[|\Z)", text)
-            section = m_pkg.group(1) if m_pkg else text
-            m_name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', section)
-            m_ver = re.search(r'(?m)^version\s*=\s*"([^"]+)"', section)
-            return (
-                m_name.group(1) if m_name else "ualbf_engine",
-                m_ver.group(1) if m_ver else "0.1.0",
-            )
+        text = raw.decode("utf-8")
+        m_pkg = re.search(r"(?ms)^\[package\]\s*(.*?)(?:^\[|\Z)", text)
+        section = m_pkg.group(1) if m_pkg else text
+        m_name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', section)
+        m_ver = re.search(r'(?m)^version\s*=\s*"([^"]+)"', section)
+        return (
+            m_name.group(1) if m_name else "ualbf_engine",
+            m_ver.group(1) if m_ver else "0.1.0",
+        )
     except Exception:
         return "ualbf_engine", "0.1.0"
 
