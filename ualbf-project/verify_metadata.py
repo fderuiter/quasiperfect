@@ -17,6 +17,7 @@ headers (z3.h). All local checks (including check-core and check-python targets)
 This suite has been thoroughly verified across all gating environments.
 """
 
+import argparse
 import json
 import os
 import re
@@ -24,6 +25,8 @@ import sys
 
 import cli_util
 import lean_util
+
+__version__ = "0.1.0"
 
 
 def get_nested_value(d, path):
@@ -825,6 +828,25 @@ def extract_backticks_with_lines(file_path):
     return items
 
 
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description=(
+            "Verify UALBF metadata manifests, bounds manifest consistency, "
+            "documentation code references, and README backtick integrity."
+        )
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser
+
+
+def parse_args(argv=None):
+    return build_arg_parser().parse_args(argv)
+
+
 def run_verification(base_dir: str | None = None) -> None:
     if base_dir is None:
         base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -1226,9 +1248,11 @@ def run_verification(base_dir: str | None = None) -> None:
     print("Metadata Verification Hub: All checks passed.")
 
 
-def main(base_dir: str | None = None) -> None:
+def main(argv: list[str] | None = None, *, base_dir: str | None = None) -> None:
+    if argv is not None:
+        parse_args(argv)
     cli_util.run_cli(lambda: run_verification(base_dir=base_dir))
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

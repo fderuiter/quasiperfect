@@ -1,4 +1,4 @@
-#![cfg(feature = "signing")]
+#![cfg(feature = "cli")]
 
 use std::process::Command;
 

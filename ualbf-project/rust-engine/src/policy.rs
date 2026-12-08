@@ -84,6 +84,17 @@ pub fn get_safe_config() -> &'static EngineConfig {
     CONFIG.get_or_init(parse_config)
 }
 
+pub fn init_config_from_cli_map<IVars>(
+    cli_map: HashMap<String, String>,
+    vars: IVars,
+) -> &'static EngineConfig
+where
+    IVars: IntoIterator<Item = (String, String)>,
+{
+    let vars_map: HashMap<String, String> = vars.into_iter().collect();
+    CONFIG.get_or_init(|| build_config_from_maps(&cli_map, &vars_map))
+}
+
 pub fn parse_config() -> EngineConfig {
     parse_config_from(env::args(), env::vars())
 }
@@ -96,7 +107,7 @@ where
     let args_vec: Vec<String> = args.into_iter().collect();
     let vars_map: HashMap<String, String> = vars.into_iter().collect();
 
-    // Check for deprecated GPU-related CLI arguments or environment variables
+    // Check for deprecated GPU-related CLI arguments
     for arg in args_vec.iter().skip(1) {
         if arg.contains("gpu") || arg.contains("GPU") {
             eprintln!(
@@ -105,26 +116,10 @@ where
             );
         }
     }
-    for key in vars_map.keys() {
-        if key.contains("GPU") {
-            eprintln!(
-                "WARNING: Environment variable '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
-                key
-            );
-        }
-    }
-    for removed_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
-        if vars_map.contains_key(removed_var) {
-            panic!(
-                "FATAL: Environment variable '{}' has been removed and is no longer supported.",
-                removed_var
-            );
-        }
-    }
 
     let mut cli_map: HashMap<String, String> = HashMap::new();
 
-    let value_flags = [
+    let engine_value_flags = [
         "--target-min-log10",
         "--target-max-log10",
         "--sieve-limit",
@@ -143,6 +138,9 @@ where
         "--heartbeat-interval-sec",
         "--verify-sidecar",
         "--signing-key-path",
+    ];
+
+    let harness_value_flags = [
         "--test-threads",
         "--format",
         "--color",
@@ -161,14 +159,26 @@ where
                 let key = &arg[..eq_pos];
                 let val = &arg[eq_pos + 1..];
                 (key.to_string(), val.to_string())
-            } else if value_flags.contains(&arg.as_str()) {
+            } else if engine_value_flags.contains(&arg.as_str()) {
                 if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
                     let key = arg.to_string();
                     let val = args_vec[i + 1].to_string();
                     i += 1;
                     (key, val)
                 } else {
-                    (arg.to_string(), "true".to_string())
+                    panic!(
+                        "FATAL: Missing required value for command-line flag '{}'. Initialization aborted.",
+                        arg
+                    );
+                }
+            } else if harness_value_flags.contains(&arg.as_str()) {
+                if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
+                    let key = arg.to_string();
+                    let val = args_vec[i + 1].to_string();
+                    i += 1;
+                    (key, val)
+                } else {
+                    (arg.to_string(), String::new())
                 }
             } else if arg == "--pure-proofs" {
                 ("--proof-mode".to_string(), "pure".to_string())
@@ -255,6 +265,30 @@ where
             }
         }
         i += 1;
+    }
+
+    build_config_from_maps(&cli_map, &vars_map)
+}
+
+pub fn build_config_from_maps(
+    cli_map: &HashMap<String, String>,
+    vars_map: &HashMap<String, String>,
+) -> EngineConfig {
+    for key in vars_map.keys() {
+        if key.contains("GPU") {
+            eprintln!(
+                "WARNING: Environment variable '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
+                key
+            );
+        }
+    }
+    for removed_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
+        if vars_map.contains_key(removed_var) {
+            panic!(
+                "FATAL: Environment variable '{}' has been removed and is no longer supported.",
+                removed_var
+            );
+        }
     }
 
     let get_opt = |cli_key: &str, env_key: &str| -> Option<String> {
@@ -720,6 +754,73 @@ mod tests {
             vec![("UALBF_SIGNING_KEY_PATH".to_string(), "   ".to_string())],
         );
         assert_eq!(empty_env_ignored.signing_key_path, None);
+    }
+
+    #[test]
+    fn test_omitted_value_flag_rejected() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let missing_numeric = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--sieve-limit".to_string()],
+                vec![],
+            )
+        });
+        assert!(
+            missing_numeric.is_err(),
+            "Expected --sieve-limit without value to be rejected"
+        );
+
+        let missing_string = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--sidecar-path".to_string()],
+                vec![],
+            )
+        });
+        assert!(
+            missing_string.is_err(),
+            "Expected --sidecar-path without value to be rejected instead of mapping to 'true'"
+        );
+
+        let followed_by_flag = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec![
+                    "engine".to_string(),
+                    "--sieve-limit".to_string(),
+                    "--mode".to_string(),
+                    "standalone".to_string(),
+                ],
+                vec![],
+            )
+        });
+        assert!(
+            followed_by_flag.is_err(),
+            "Expected --sieve-limit followed by another flag to be rejected"
+        );
+    }
+
+    #[test]
+    fn test_build_config_from_maps_precedence() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        let mut cli_map = HashMap::new();
+        cli_map.insert("--proof-mode".to_string(), "pure".to_string());
+        cli_map.insert(
+            "--sidecar-path".to_string(),
+            "/tmp/cli_sidecar.log".to_string(),
+        );
+
+        let mut vars_map = HashMap::new();
+        vars_map.insert("UALBF_PROOF_MODE".to_string(), "axiomatic".to_string());
+        vars_map.insert(
+            "UALBF_SIDECAR_PATH".to_string(),
+            "/tmp/env_sidecar.log".to_string(),
+        );
+        vars_map.insert("UALBF_MODE".to_string(), "worker".to_string());
+
+        let cfg = build_config_from_maps(&cli_map, &vars_map);
+        assert_eq!(cfg.proof_mode, "pure");
+        assert_eq!(cfg.sidecar_path, "/tmp/cli_sidecar.log");
+        assert_eq!(cfg.mode, "worker");
     }
 
     #[test]
