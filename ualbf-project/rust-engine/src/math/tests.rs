@@ -818,3 +818,172 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn test_verified_is_prime_skips_pocklington_below_2_64_and_enforces_at_or_above() {
+    // Primes below 2^64 must return true via deterministic 12-base Miller-Rabin
+    // without invoking generate_and_verify_pocklington.
+    let primes_below_2_64 = [
+        Uint::from_u64(2),
+        Uint::from_u64(3),
+        Uint::from_u64(9_973),
+        Uint::from_u64(10_007),
+        Uint::from_u64(1_000_000_000_039),
+        Uint::from_u64(18_446_744_073_709_551_557), // 2^64 - 59 (largest prime < 2^64)
+    ];
+    for p in primes_below_2_64 {
+        reset_pocklington_call_count();
+        assert!(verified_is_prime(p), "Expected {} to be prime", p);
+        assert_eq!(
+            pocklington_call_count(),
+            0,
+            "verified_is_prime must not invoke generate_and_verify_pocklington for {} < 2^64",
+            p
+        );
+    }
+
+    // Composites below 2^64 (including 7-base strong pseudoprime 341550071728321 = 10670053 * 32010157)
+    let composites_below_2_64 = [
+        Uint::from_u64(10_007 * 10_009),
+        Uint::from_u64(341_550_071_728_321),
+        Uint::from_u64(18_446_744_073_709_551_558),
+        Uint::from_u64(u64::MAX), // 2^64 - 1
+    ];
+    for c in composites_below_2_64 {
+        reset_pocklington_call_count();
+        assert!(!verified_is_prime(c), "Expected {} to be composite", c);
+        assert_eq!(
+            pocklington_call_count(),
+            0,
+            "verified_is_prime must not invoke generate_and_verify_pocklington for composite {}",
+            c
+        );
+    }
+
+    // Boundary inputs at or above 2^64
+    let two_pow_64 = Uint::from_u128(1_u128 << 64);
+    assert!(!verified_is_prime(two_pow_64));
+    assert!(!verified_is_prime(two_pow_64 + Uint::one())); // 2^64 + 1 = 274177 * 67280421310721
+
+    let primes_above_2_64 = [
+        Uint::from_u128(18_446_744_073_709_551_629), // 2^64 + 13 (smallest prime > 2^64)
+        Uint::from_u128(18_446_744_073_709_551_653), // 2^64 + 37
+    ];
+    for p in primes_above_2_64 {
+        reset_pocklington_call_count();
+        assert!(verified_is_prime(p), "Expected {} >= 2^64 to be prime", p);
+        assert!(
+            pocklington_call_count() >= 1,
+            "verified_is_prime must invoke generate_and_verify_pocklington for {} >= 2^64",
+            p
+        );
+    }
+}
+
+#[test]
+fn test_quick_factor_u256_single_witness_and_small_prime_short_circuit() {
+    // 1. Semiprimes below 2^64 with factors > 10_000 should record exactly 1 witness
+    //    for the composite (no duplicate verified_is_prime in Pollard's rho).
+    for (p, q) in [(10_007u64, 10_009u64), (100_003u64, 100_019u64)] {
+        let composite = p * q;
+        let guard = ScopedCompositenessWitnessGuard::begin();
+        let res = quick_factor_u256(Uint::from_u64(composite));
+        let witnesses = guard.take();
+
+        assert_eq!(
+            res,
+            FactorizationResult::Complete(smallvec::smallvec![
+                Uint::from_u64(p),
+                Uint::from_u64(q),
+            ])
+        );
+        let matching: Vec<_> = witnesses
+            .iter()
+            .filter(|w| w.candidate == composite)
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "Expected exactly 1 compositeness witness for {}, got {:?}",
+            composite,
+            matching
+        );
+    }
+
+    // 2. Prime in (10_000, 100_000_000) short-circuits after trial division without rho or witnesses.
+    let small_prime = 99_999_989u64;
+    let guard = ScopedCompositenessWitnessGuard::begin();
+    reset_rho_factor_call_count();
+    let res = quick_factor_u256(Uint::from_u64(small_prime));
+    let witnesses = guard.take();
+    assert_eq!(
+        res,
+        FactorizationResult::Complete(smallvec::smallvec![Uint::from_u64(small_prime)])
+    );
+    assert_eq!(rho_factor_call_count(), 0);
+    assert!(witnesses.is_empty());
+}
+
+#[test]
+fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
+    use rayon::prelude::*;
+
+    assert!(is_compositeness_witness_recording_enabled());
+
+    // While disabled, witness recording skips shard mutex writes and restores on drop.
+    {
+        let _guard = CompositenessWitnessRecordingGuard::disable();
+        assert!(!is_compositeness_witness_recording_enabled());
+
+        add_compositeness_witness(CompositenessWitness {
+            candidate: 100_761_443,
+            witness_type: "disabled_gate_sentinel".to_string(),
+            witness: 10_037,
+        });
+        assert!(!verified_is_prime(Uint::from_u64(10_037 * 10_039)));
+
+        let recorded = get_compositeness_witnesses();
+        assert!(
+            !recorded
+                .iter()
+                .any(|w| w.witness_type == "disabled_gate_sentinel"),
+            "Witness must not be recorded while CompositenessWitnessRecordingGuard is active"
+        );
+    }
+
+    // Drop guard must restore recording to enabled.
+    assert!(is_compositeness_witness_recording_enabled());
+
+    // Parallel Rayon workers write to sharded buckets; get_compositeness_witnesses
+    // aggregates witnesses from every shard.
+    let sentinel_type = "sharded_parallel_sentinel";
+    let count = 256u64;
+    (0..count).into_par_iter().for_each(|i| {
+        add_compositeness_witness(CompositenessWitness {
+            candidate: 200_000_000 + i,
+            witness_type: sentinel_type.to_string(),
+            witness: 2,
+        });
+    });
+
+    let all = get_compositeness_witnesses();
+    let mut seen: Vec<u64> = all
+        .into_iter()
+        .filter(|w| w.witness_type == sentinel_type)
+        .map(|w| w.candidate)
+        .collect();
+    seen.sort_unstable();
+    let expected: Vec<u64> = (0..count).map(|i| 200_000_000 + i).collect();
+    assert_eq!(
+        seen, expected,
+        "get_compositeness_witnesses must return all witnesses recorded across parallel shards"
+    );
+
+    clear_compositeness_witnesses();
+    assert!(
+        !get_compositeness_witnesses()
+            .iter()
+            .any(|w| w.witness_type == sentinel_type),
+        "clear_compositeness_witnesses must clear all shards"
+    );
+}
