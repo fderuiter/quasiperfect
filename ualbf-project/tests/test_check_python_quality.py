@@ -20,16 +20,70 @@ def test_resolve_project_root():
     assert (root / "scripts" / "check_python_quality.py").exists()
 
 
-def test_run_optional_linter_missing_module(capsys):
-    with patch("importlib.util.find_spec", return_value=None):
+def test_run_optional_linter_missing_module_fails_closed(capsys):
+    with (
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value=None),
+    ):
         result = check_python_quality.run_optional_linter(
             "non_existent_linter_xyz", ["."], project_root
         )
-        assert result is True  # Missing linter should skip without failing
+        assert result is False  # Missing linter must fail closed by default
+        captured = capsys.readouterr()
+        assert "[ERROR]" in captured.err
+        assert "non_existent_linter_xyz" in captured.err
+        assert "pip install non_existent_linter_xyz" in captured.err
+        assert "--allow-missing-tools" in captured.err
+
+
+def test_run_optional_linter_missing_module_allowed(capsys):
+    with (
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value=None),
+    ):
+        result = check_python_quality.run_optional_linter(
+            "non_existent_linter_xyz",
+            ["."],
+            project_root,
+            allow_missing_tools=True,
+        )
+        assert result is True
         captured = capsys.readouterr()
         assert "[WARNING]" in captured.out
         assert "non_existent_linter_xyz" in captured.out
         assert "pip install non_existent_linter_xyz" in captured.out
+
+
+def test_run_optional_linter_path_fallback_succeeds():
+    mock_completed_proc = MagicMock(returncode=0)
+    with (
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value="/usr/local/bin/black"),
+        patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
+    ):
+        result = check_python_quality.run_optional_linter(
+            "black", ["--check", "."], project_root
+        )
+        assert result is True
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args[0][0]
+        assert cmd == ["/usr/local/bin/black", "--check", "."]
+
+
+def test_run_optional_linter_path_fallback_propagates_failure(capsys):
+    mock_completed_proc = MagicMock(returncode=1)
+    with (
+        patch("importlib.util.find_spec", return_value=None),
+        patch("shutil.which", return_value="/usr/local/bin/flake8"),
+        patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
+    ):
+        result = check_python_quality.run_optional_linter("flake8", ["."], project_root)
+        assert result is False
+        mock_run.assert_called_once()
+        assert mock_run.call_args[0][0] == ["/usr/local/bin/flake8", "."]
+        captured = capsys.readouterr()
+        assert "[ERROR]" in captured.err
+        assert "flake8" in captured.err
 
 
 def test_run_optional_linter_present_and_succeeds():
@@ -61,6 +115,72 @@ def test_run_optional_linter_present_and_fails(capsys):
             assert "mypy" in captured.err
 
 
+def test_run_unit_tests_missing_pytest_cov_fails_closed(capsys):
+    def fake_find_spec(name):
+        if name == "pytest":
+            return MagicMock()
+        if name == "pytest_cov":
+            return None
+        return None
+
+    with (
+        patch("importlib.util.find_spec", side_effect=fake_find_spec),
+        patch("subprocess.run") as mock_run,
+    ):
+        result = check_python_quality.run_unit_tests(project_root)
+        assert result is False
+        mock_run.assert_not_called()
+        captured = capsys.readouterr()
+        assert "[ERROR]" in captured.err
+        assert "pytest_cov" in captured.err
+        assert "pip install pytest-cov" in captured.err
+        assert "--allow-missing-tools" in captured.err
+
+
+def test_run_unit_tests_missing_pytest_cov_allowed_preserves_ignores(capsys):
+    def fake_find_spec(name):
+        if name == "pytest":
+            return MagicMock()
+        if name == "pytest_cov":
+            return None
+        return None
+
+    mock_completed_proc = MagicMock(returncode=0)
+    with (
+        patch("importlib.util.find_spec", side_effect=fake_find_spec),
+        patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
+    ):
+        result = check_python_quality.run_unit_tests(
+            project_root, allow_missing_tools=True
+        )
+        assert result is True
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args[0][0]
+        assert cmd[:3] == [sys.executable, "-m", "pytest"]
+        assert "-o" in cmd
+        assert "addopts=" in cmd
+        assert "--ignore=ualbf-project/tests/test_verify_cert.py" in cmd
+        assert "--ignore=tests/test_verify_cert.py" in cmd
+        assert cmd[-2:] == ["tests", "paper"]
+        captured = capsys.readouterr()
+        assert "[WARNING]" in captured.out
+        assert "pytest_cov" in captured.out
+
+
+def test_run_unit_tests_with_pytest_cov_keeps_addopts():
+    mock_completed_proc = MagicMock(returncode=0)
+    with (
+        patch("importlib.util.find_spec", return_value=MagicMock()),
+        patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
+    ):
+        result = check_python_quality.run_unit_tests(project_root)
+        assert result is True
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args[0][0]
+        assert cmd == [sys.executable, "-m", "pytest", "tests", "paper"]
+        assert "addopts=" not in cmd
+
+
 def test_run_mandatory_script_success():
     mock_completed_proc = MagicMock(returncode=0)
     with patch("subprocess.run", return_value=mock_completed_proc):
@@ -81,18 +201,68 @@ def test_run_mandatory_script_failure(capsys):
         assert "[ERROR]" in captured.err
 
 
-def test_main_execution():
+def test_main_execution(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
     # Mocking individual check runners to verify main coordination logic
-    with patch("check_python_quality.run_mandatory_script", return_value=True), \
-         patch("check_python_quality.run_optional_linter", return_value=True), \
-         patch("check_python_quality.run_unit_tests", return_value=True):
-        exit_code = check_python_quality.main()
+    with (
+        patch("check_python_quality.run_mandatory_script", return_value=True),
+        patch(
+            "check_python_quality.run_optional_linter", return_value=True
+        ) as mock_linter,
+        patch("check_python_quality.run_unit_tests", return_value=True) as mock_tests,
+    ):
+        exit_code = check_python_quality.main([])
         assert exit_code == 0
+        for call in mock_linter.call_args_list:
+            assert call.kwargs["allow_missing_tools"] is False
+        assert mock_tests.call_args.kwargs["allow_missing_tools"] is False
 
 
-def test_main_execution_failure():
-    with patch("check_python_quality.run_mandatory_script", return_value=False), \
-         patch("check_python_quality.run_optional_linter", return_value=True), \
-         patch("check_python_quality.run_unit_tests", return_value=True):
-        exit_code = check_python_quality.main()
+def test_main_execution_failure(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    with (
+        patch("check_python_quality.run_mandatory_script", return_value=False),
+        patch("check_python_quality.run_optional_linter", return_value=True),
+        patch("check_python_quality.run_unit_tests", return_value=True),
+    ):
+        exit_code = check_python_quality.main([])
         assert exit_code == 1
+
+
+@pytest.mark.parametrize("ci_value", [None, "", "0", "false", "FALSE", "no"])
+def test_main_allow_missing_tools_outside_ci(monkeypatch, ci_value):
+    if ci_value is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci_value)
+
+    with (
+        patch("check_python_quality.run_mandatory_script", return_value=True),
+        patch(
+            "check_python_quality.run_optional_linter", return_value=True
+        ) as mock_linter,
+        patch("check_python_quality.run_unit_tests", return_value=True) as mock_tests,
+    ):
+        exit_code = check_python_quality.main(["--allow-missing-tools"])
+        assert exit_code == 0
+        for call in mock_linter.call_args_list:
+            assert call.kwargs["allow_missing_tools"] is True
+        assert mock_tests.call_args.kwargs["allow_missing_tools"] is True
+
+
+@pytest.mark.parametrize("ci_value", ["1", "true", "TRUE", "True", "yes", "YES"])
+def test_main_allow_missing_tools_rejected_in_ci(monkeypatch, capsys, ci_value):
+    monkeypatch.setenv("CI", ci_value)
+    with (
+        patch("check_python_quality.run_mandatory_script") as mock_mandatory,
+        patch("check_python_quality.run_optional_linter") as mock_linter,
+        patch("check_python_quality.run_unit_tests") as mock_tests,
+    ):
+        exit_code = check_python_quality.main(["--allow-missing-tools"])
+        assert exit_code == 1
+        mock_mandatory.assert_not_called()
+        mock_linter.assert_not_called()
+        mock_tests.assert_not_called()
+        captured = capsys.readouterr()
+        assert "[ERROR]" in captured.err
+        assert "--allow-missing-tools" in captured.err
