@@ -60,6 +60,9 @@ pub struct SearchBackbone {
     pub tail_min_n_product: Vec<Uint>,
     pub max_prime_in_sieve: u64,
     pub num_components: usize,
+    pub component_prime_id: Vec<u32>,
+    pub num_unique_primes: usize,
+    pub tail_multiplier_fp: Uint,
 }
 
 impl SearchBackbone {
@@ -202,12 +205,32 @@ impl SearchBackbone {
             }
         }
 
+        let mut prime_to_id: HashMap<u64, u32> = HashMap::new();
+        let mut component_prime_id: Vec<u32> = Vec::with_capacity(n);
+        for comp in components {
+            let next_id =
+                u32::try_from(prime_to_id.len()).expect("unique prime count exceeds u32::MAX");
+            let id = *prime_to_id.entry(comp.p).or_insert(next_id);
+            component_prime_id.push(id);
+        }
+        let num_unique_primes = prime_to_id.len();
+
+        // Every omitted odd prime q > max_p_in_sieve satisfies q >= max_p_in_sieve + 2,
+        // so sigma(q^(2e))/q^(2e) < q/(q-1) = 1 + 1/(q-1) <= 1 + 1/max(max_p_in_sieve, 2).
+        let p_sieve = Uint::from_u64(max_p_in_sieve.max(2));
+        let one_fp = Uint::one() << 64;
+        let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
+        let tail_multiplier_fp = one_fp + tail_frac;
+
         Self {
             compatibility_matrix,
             min_n_product,
             tail_min_n_product,
             max_prime_in_sieve: max_p_in_sieve,
             num_components: n,
+            component_prime_id,
+            num_unique_primes,
+            tail_multiplier_fp,
         }
     }
 
@@ -659,5 +682,66 @@ mod tests {
             backbone.min_n_product[299][0],
             backbone.tail_min_n_product[0]
         );
+        assert_eq!(backbone.component_prime_id.len(), 300);
+        assert_eq!(backbone.num_unique_primes, 150);
+        assert_eq!(
+            backbone.component_prime_id[0],
+            backbone.component_prime_id[1]
+        );
+        assert_ne!(
+            backbone.component_prime_id[0],
+            backbone.component_prime_id[2]
+        );
+    }
+
+    #[test]
+    fn test_backbone_dense_prime_ids_and_tail_multiplier() {
+        // Empty input: num_unique_primes = 0, tail_multiplier_fp uses max(0, 2) = 2.
+        let empty: Vec<PrimePower> = vec![];
+        let empty_cache: LazyFactorCache = Arc::new(vec![]);
+        let empty_backbone = SearchBackbone::new(&empty, &empty_cache);
+        assert!(empty_backbone.component_prime_id.is_empty());
+        assert_eq!(empty_backbone.num_unique_primes, 0);
+        let one_fp = Uint::one() << 64;
+        let expected_empty_tail =
+            one_fp + ((one_fp + Uint::from_u64(2) - Uint::one()) / Uint::from_u64(2));
+        assert_eq!(empty_backbone.tail_multiplier_fp, expected_empty_tail);
+
+        // Interleaved multi-exponent components: dense IDs are assigned per unique prime.
+        let make_pp = |p: u64, two_e: u32| {
+            let val = Uint::from_u64(p).pow(two_e);
+            PrimePower {
+                p,
+                two_e,
+                val,
+                sigma: val + Uint::one(),
+                sigma_factors: vec![],
+                needs_rho: vec![],
+                abundance_fp: 1u128 << 64,
+            }
+        };
+        let comps = vec![
+            make_pp(11, 2),
+            make_pp(3, 2),
+            make_pp(11, 4),
+            make_pp(7, 2),
+            make_pp(3, 4),
+        ];
+        let cache: LazyFactorCache = Arc::new(
+            (0..comps.len())
+                .map(|_| {
+                    let lock = OnceLock::new();
+                    let _ = lock.set(Ok(vec![]));
+                    lock
+                })
+                .collect(),
+        );
+        let backbone = SearchBackbone::new(&comps, &cache);
+        assert_eq!(backbone.num_unique_primes, 3);
+        assert_eq!(backbone.component_prime_id, vec![0, 1, 0, 2, 1]);
+        assert_eq!(backbone.max_prime_in_sieve, 11);
+        let p_sieve = Uint::from_u64(11);
+        let expected_tail = one_fp + ((one_fp + p_sieve - Uint::one()) / p_sieve);
+        assert_eq!(backbone.tail_multiplier_fp, expected_tail);
     }
 }
