@@ -66,11 +66,15 @@ pub enum PruneReason {
     StaticComponentObstruction {
         rule: &'static str,
     },
+    Mod3Reachability {
+        s_l_mod3: u8,
+    },
 }
 
 pub struct TraceEvent {
     pub work_unit_id: usize,
     pub step_index: u64,
+    pub partition: Option<crate::obstruction::Mod3Partition>,
     pub factors: SmallVec<[u64; 16]>,
     pub n_l: Uint,
     pub s_l: Uint,
@@ -84,6 +88,8 @@ pub struct TraceEvent {
 struct SerializableTraceEvent<'a> {
     work_unit_id: usize,
     step_index: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partition: Option<crate::obstruction::Mod3Partition>,
     factors: &'a [u64],
     n_l: String,
     s_l: String,
@@ -176,6 +182,7 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
     let mut ser_event = SerializableTraceEvent {
         work_unit_id: event.work_unit_id,
         step_index: event.step_index,
+        partition: event.partition,
         factors: &event.factors,
         n_l: event.n_l.to_string(),
         s_l: event.s_l.to_string(),
@@ -299,6 +306,10 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
             ser_event.reason = "static_component_obstruction";
             ser_event.static_best_remaining = Some(rule.to_string());
         }
+        PruneReason::Mod3Reachability { s_l_mod3 } => {
+            ser_event.reason = "mod3_reachability";
+            ser_event.lhs = Some(s_l_mod3.to_string());
+        }
     }
 
     serde_json::to_string(&ser_event)
@@ -350,6 +361,7 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     }
 
     struct Record {
+        partition_rank: u8,
         work_unit_id: usize,
         step_index: u64,
         line: String,
@@ -362,9 +374,15 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
             continue;
         }
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            let partition_rank = match v.get("partition").and_then(|p| p.as_str()) {
+                Some("divisible_by_3") => 0,
+                Some("coprime_to_3") => 1,
+                _ => 2,
+            };
             let work_unit_id = v.get("work_unit_id").and_then(|w| w.as_u64()).unwrap_or(0) as usize;
             let step_index = v.get("step_index").and_then(|s| s.as_u64()).unwrap_or(0);
             records.push(Record {
+                partition_rank,
                 work_unit_id,
                 step_index,
                 line: trimmed.to_string(),
@@ -373,8 +391,9 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     }
 
     records.sort_by(|a, b| {
-        a.work_unit_id
-            .cmp(&b.work_unit_id)
+        a.partition_rank
+            .cmp(&b.partition_rank)
+            .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
             .then_with(|| a.step_index.cmp(&b.step_index))
             .then_with(|| a.line.cmp(&b.line))
     });
@@ -572,6 +591,7 @@ mod tests {
                 let event = TraceEvent {
                     work_unit_id: 0,
                     step_index: i as u64,
+                    partition: None,
                     factors: SmallVec::new(),
                     n_l: Uint::from_u64(100),
                     s_l: Uint::from_u64(200),
@@ -629,6 +649,7 @@ mod tests {
         let euler_event = TraceEvent {
             work_unit_id: 0,
             step_index: 1,
+            partition: None,
             factors: SmallVec::new(),
             n_l: Uint::from_u64(9),
             s_l: Uint::from_u64(13),
@@ -649,6 +670,7 @@ mod tests {
         let raycast_event = TraceEvent {
             work_unit_id: 0,
             step_index: 2,
+            partition: None,
             factors: SmallVec::new(),
             n_l: Uint::from_u64(9),
             s_l: Uint::from_u64(13),
@@ -664,6 +686,7 @@ mod tests {
         let overflow_event = TraceEvent {
             work_unit_id: 0,
             step_index: 3,
+            partition: None,
             factors: SmallVec::new(),
             n_l: Uint::from_u64(9),
             s_l: Uint::from_u64(13),

@@ -104,15 +104,14 @@ def ualbf_check_mod_8_impl (q : UInt64) : Bool :=
   let rem := q % 8
   rem == 1 || rem == 3
 
+def ualbf_check_mod_3_loop (p_mod : UInt64) : Nat → UInt64 → UInt64 → Bool
+  | 0, _, sum => sum == 0
+  | n + 1, term, sum =>
+    ualbf_check_mod_3_loop p_mod n ((term * p_mod) % 3) ((sum + term) % 3)
+
 @[export ualbf_check_mod_3]
 def ualbf_check_mod_3_impl (p : UInt64) (two_e : UInt32) : Bool :=
-  let p_mod := p % 3
-  let rec loop (i : Nat) (term : UInt64) (sum : UInt64) : Bool :=
-    if i = 0 then
-      sum == 0
-    else
-      loop (i - 1) ((term * p_mod) % 3) ((sum + term) % 3)
-  loop (two_e.toNat + 1) 1 0
+  ualbf_check_mod_3_loop (p % 3) (two_e.toNat + 1) 1 0
 
 @[export ualbf_check_mod_5]
 def ualbf_check_mod_5_impl (p : UInt64) (two_e : UInt32) : Bool :=

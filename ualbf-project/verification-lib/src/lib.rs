@@ -641,6 +641,8 @@ pub fn hash_extension_tcb(repo_root: &str) -> PyResult<String> {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct RangeWorkUnit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition: Option<String>,
     pub start_bound: Vec<u64>,
     pub end_bound: Vec<u64>,
 }
@@ -649,6 +651,67 @@ pub struct RangeWorkUnit {
 pub struct ContinuityResult {
     pub is_continuous: bool,
     pub gaps: Vec<RangeWorkUnit>,
+}
+
+fn check_single_partition_continuity(
+    mut ranges: Vec<RangeWorkUnit>,
+    partition: Option<&str>,
+) -> (bool, Vec<RangeWorkUnit>) {
+    // Sort ranges lexicographically by start_bound, then by end_bound
+    ranges.sort_by(|a, b| match a.start_bound.cmp(&b.start_bound) {
+        std::cmp::Ordering::Equal => a.end_bound.cmp(&b.end_bound),
+        other => other,
+    });
+
+    let mut gaps: Vec<RangeWorkUnit> = Vec::new();
+    let mut is_continuous = true;
+    let part_opt = partition.map(|s| s.to_string());
+
+    if ranges.is_empty() {
+        is_continuous = false;
+        gaps.push(RangeWorkUnit {
+            partition: part_opt,
+            start_bound: vec![],
+            end_bound: vec![],
+        });
+    } else {
+        if !ranges[0].start_bound.is_empty() {
+            is_continuous = false;
+            gaps.push(RangeWorkUnit {
+                partition: part_opt.clone(),
+                start_bound: vec![],
+                end_bound: ranges[0].start_bound.clone(),
+            });
+        }
+
+        for i in 0..ranges.len() - 1 {
+            let current_end = &ranges[i].end_bound;
+            let next_start = &ranges[i + 1].start_bound;
+            if current_end != next_start {
+                is_continuous = false;
+                if current_end < next_start {
+                    gaps.push(RangeWorkUnit {
+                        partition: part_opt.clone(),
+                        start_bound: current_end.clone(),
+                        end_bound: next_start.clone(),
+                    });
+                }
+            }
+        }
+
+        if let Some(last_range) = ranges.last() {
+            if !last_range.end_bound.is_empty() {
+                is_continuous = false;
+                gaps.push(RangeWorkUnit {
+                    partition: part_opt,
+                    start_bound: last_range.end_bound.clone(),
+                    end_bound: vec![],
+                });
+            }
+        }
+    }
+
+    (is_continuous, gaps)
 }
 
 pub fn compute_path_continuity(path_ranges_json: &str) -> Result<String, String> {
@@ -671,61 +734,40 @@ pub fn compute_path_continuity(path_ranges_json: &str) -> Result<String, String>
         }
     }
 
-    let mut ranges: Vec<RangeWorkUnit> = serde_json::from_value(val)
+    let ranges: Vec<RangeWorkUnit> = serde_json::from_value(val)
         .map_err(|e| format!("Failed to parse path ranges JSON: {}", e))?;
 
-    // Sort ranges lexicographically by start_bound, then by end_bound
-    ranges.sort_by(|a, b| match a.start_bound.cmp(&b.start_bound) {
-        std::cmp::Ordering::Equal => a.end_bound.cmp(&b.end_bound),
-        other => other,
-    });
+    let has_partitioned = ranges.iter().any(|r| r.partition.is_some());
 
-    let mut gaps: Vec<RangeWorkUnit> = Vec::new();
-    let mut is_continuous = true;
-
-    if ranges.is_empty() {
-        is_continuous = false;
-        // Entire space is missing
-        gaps.push(RangeWorkUnit {
-            start_bound: vec![],
-            end_bound: vec![],
-        });
-    } else {
-        // Check gap at the beginning
-        if !ranges[0].start_bound.is_empty() {
-            is_continuous = false;
-            gaps.push(RangeWorkUnit {
-                start_bound: vec![],
-                end_bound: ranges[0].start_bound.clone(),
-            });
-        }
-
-        // Check gaps between adjacent ranges
-        for i in 0..ranges.len() - 1 {
-            let current_end = &ranges[i].end_bound;
-            let next_start = &ranges[i + 1].start_bound;
-            if current_end != next_start {
-                is_continuous = false;
-                if current_end < next_start {
-                    gaps.push(RangeWorkUnit {
-                        start_bound: current_end.clone(),
-                        end_bound: next_start.clone(),
-                    });
+    let (is_continuous, gaps) = if has_partitioned {
+        let mut div3 = Vec::new();
+        let mut cop3 = Vec::new();
+        for r in ranges {
+            match r.partition.as_deref() {
+                Some("divisible_by_3") => div3.push(r),
+                Some("coprime_to_3") => cop3.push(r),
+                Some(other) => {
+                    return Err(format!(
+                        "Validation error: unknown mod-3 partition '{}'",
+                        other
+                    ));
+                }
+                None => {
+                    return Err(
+                        "Validation error: mixed partitioned and unpartitioned path ranges"
+                            .to_string(),
+                    );
                 }
             }
         }
-
-        // Check gap at the end
-        if let Some(last_range) = ranges.last() {
-            if !last_range.end_bound.is_empty() {
-                is_continuous = false;
-                gaps.push(RangeWorkUnit {
-                    start_bound: last_range.end_bound.clone(),
-                    end_bound: vec![],
-                });
-            }
-        }
-    }
+        let (ok_div3, mut gaps_div3) =
+            check_single_partition_continuity(div3, Some("divisible_by_3"));
+        let (ok_cop3, gaps_cop3) = check_single_partition_continuity(cop3, Some("coprime_to_3"));
+        gaps_div3.extend(gaps_cop3);
+        (ok_div3 && ok_cop3, gaps_div3)
+    } else {
+        check_single_partition_continuity(ranges, None)
+    };
 
     let result = ContinuityResult {
         is_continuous,
@@ -1317,6 +1359,39 @@ mod tests {
         let res = compute_path_continuity(input_with_interruptions);
         assert!(res.is_err());
         assert!(res.unwrap_err().contains("non-zero math_interruptions"));
+    }
+
+    #[test]
+    fn test_path_continuity_dual_mod3_partitions() {
+        let both_complete = r#"[
+            {"partition": "divisible_by_3", "start_bound": [], "end_bound": [3, 5]},
+            {"partition": "divisible_by_3", "start_bound": [3, 5], "end_bound": []},
+            {"partition": "coprime_to_3", "start_bound": [], "end_bound": [5, 7]},
+            {"partition": "coprime_to_3", "start_bound": [5, 7], "end_bound": []}
+        ]"#;
+        let res_ok: ContinuityResult =
+            serde_json::from_str(&compute_path_continuity(both_complete).unwrap()).unwrap();
+        assert!(res_ok.is_continuous);
+        assert!(res_ok.gaps.is_empty());
+
+        // Single partition only -> must fail with gap for missing partition
+        let only_div3 = r#"[
+            {"partition": "divisible_by_3", "start_bound": [], "end_bound": []}
+        ]"#;
+        let res_missing: ContinuityResult =
+            serde_json::from_str(&compute_path_continuity(only_div3).unwrap()).unwrap();
+        assert!(!res_missing.is_continuous);
+        assert_eq!(res_missing.gaps.len(), 1);
+        assert_eq!(
+            res_missing.gaps[0].partition.as_deref(),
+            Some("coprime_to_3")
+        );
+
+        // Unknown partition -> error
+        let unknown = r#"[
+            {"partition": "mod_7", "start_bound": [], "end_bound": []}
+        ]"#;
+        assert!(compute_path_continuity(unknown).is_err());
     }
 
     #[test]

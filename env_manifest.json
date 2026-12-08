@@ -225,7 +225,7 @@
     "default": 200000,
     "allowed_values": null,
     "status": "active",
-    "description": "Maximum Pollard's rho iterations per restart during deterministic sidecar post-pass factorization."
+    "description": "Maximum Pollard's rho iterations per restart during bounded sidecar resolution."
   },
   "UALBF_SIEVE_LIMIT": {
     "type": "integer",

@@ -473,6 +473,7 @@ nix build .#checks.${NIX_ARCH}.formatting
 nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
+nix build .#checks.${NIX_ARCH}.verus-proofs
 ```
 
 The test suite covers:
@@ -541,7 +542,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_PROOF_MODE` | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
 | `UALBF_SAMPLING_RATE` | `null` | Active | Optional sampling rate for probabilistic trace event recording |
 | `UALBF_SIDECAR_PATH` | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
-| `UALBF_SIDECAR_RHO_BUDGET` | `200000` | Active | Maximum Pollard's rho iterations per restart during deterministic sidecar post-pass factorization |
+| `UALBF_SIDECAR_RHO_BUDGET` | `200000` | Active | Maximum Pollard's rho iterations per restart during bounded sidecar resolution |
 | `UALBF_SIEVE_LIMIT` | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |
 | `UALBF_SIGNING_KEY_PATH` | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
 | `UALBF_SKIP_CERT` | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
@@ -609,7 +610,7 @@ Contributions to UALBF are welcome. Enter `nix develop` (which activates the `.p
 - Fast pre-commit hooks pass (run pre-commit across all files via `.pre-commit-config.yaml`)
 - Lean 4 proofs compile cleanly (`lake build`) and Rust workspace release tests pass (`cargo test`)
 - Makefile quality gates pass (check-core, `make check-python`, check-paper, and `make verify-sync`)
-- Nix flake checks pass (formatting, warnings, rust-literals, and latex-paper)
+- Nix flake checks pass (formatting, warnings, rust-literals, latex-paper, and verus-proofs)
 
 ---
 
