@@ -831,19 +831,8 @@ fn main() {
     // Finalize sidecar logger so all log writes finish before certificate signature generation
     sieve::finalize_sidecar_logger();
 
-    // Compute sidecar log SHA-256 digest
-    let sidecar_path =
-        std::env::var("UALBF_SIDECAR_PATH").unwrap_or_else(|_| "overflow_sidecar.log".to_string());
-    let sidecar_hash = if std::path::Path::new(&sidecar_path).exists() {
-        let bytes = std::fs::read(&sidecar_path).unwrap_or_default();
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        hex::encode(hasher.finalize())
-    } else {
-        let mut hasher = Sha256::new();
-        hasher.update(b"");
-        hex::encode(hasher.finalize())
-    };
+    // Compute sidecar log SHA-256 digest from the configured sidecar path
+    let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
 
     // ── Generate and Hash Trace (deferred until certificate generation) ──
     #[cfg(not(feature = "signing"))]
@@ -1184,6 +1173,17 @@ fn compute_required_trace_hash(trace_path: &str) -> Result<String, String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+fn compute_sidecar_hash(sidecar_path: &str) -> String {
+    let mut hasher = Sha256::new();
+    if std::path::Path::new(sidecar_path).exists() {
+        let bytes = std::fs::read(sidecar_path).unwrap_or_default();
+        hasher.update(&bytes);
+    } else {
+        hasher.update(b"");
+    }
+    hex::encode(hasher.finalize())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1481,5 +1481,40 @@ mod tests {
         hasher.update(format!("{}\n", line).as_bytes());
         assert_eq!(digest, hex::encode(hasher.finalize()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_compute_sidecar_hash_uses_configured_cli_sidecar_path() {
+        let unique = format!(
+            "ualbf_sidecar_hash_test_{}_{}.log",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let custom_path = std::env::temp_dir().join(&unique);
+        let payload = b"overflow_entry_1\noverflow_entry_2\n";
+        std::fs::write(&custom_path, payload).expect("failed to write temp sidecar log");
+
+        let config = policy::parse_config_from(
+            vec![
+                "ualbf_engine".to_string(),
+                format!("--sidecar-path={}", custom_path.display()),
+            ],
+            vec![(
+                "UALBF_SIDECAR_PATH".to_string(),
+                "/tmp/ignored_env_sidecar.log".to_string(),
+            )],
+        );
+        assert_eq!(config.sidecar_path, custom_path.display().to_string());
+
+        let actual_hash = compute_sidecar_hash(&config.sidecar_path);
+        let mut expected_hasher = Sha256::new();
+        expected_hasher.update(payload);
+        let expected_hash = hex::encode(expected_hasher.finalize());
+
+        let _ = std::fs::remove_file(&custom_path);
+        assert_eq!(actual_hash, expected_hash);
     }
 }

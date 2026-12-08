@@ -13,8 +13,8 @@ both the Lean 4 formal proof build and the Rust computational engine.
   • Lock-free active-primes telemetry (AtomicU64 slot array)
 
 Usage:
-    python3 run_gui.py                          # defaults: 10^35 < N < 10^37
-    python3 run_gui.py --min 35 --max 40        # custom range
+    python3 run_gui.py                          # defaults: 10^37 < N < 10^43
+    python3 run_gui.py --min 37 --max 40        # custom range
     python3 run_gui.py --sieve-limit 500000     # bigger sieve
     python3 run_gui.py --max-exponent 6         # higher even exponents
     python3 run_gui.py --auto-raise             # auto-increment after success
