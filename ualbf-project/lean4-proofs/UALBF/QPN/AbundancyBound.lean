@@ -402,8 +402,9 @@ theorem abundancy_overflow_kill_sound (b : UALBF.Bipartition) (target_num target
   have h_NR_pos : (b.N_R : ℚ) > 0 := Nat.cast_pos.mpr b.h_pos.2
   have h_tden_pos : (target_den : ℚ) > 0 := Nat.cast_pos.mpr h_den_pos
   have h_sigma_NR : (sigma b.N_R : ℚ) ≥ (b.N_R : ℚ) := by
-    have h_mem : b.N_R ∈ b.N_R.divisors := Nat.mem_divisors_self.mpr (by omega)
-    have h_sum : b.N_R ≤ ∑ d ∈ b.N_R.divisors, d := Finset.single_le_sum (fun _ _ => Nat.zero_le _) h_mem
+    have h_mem : b.N_R ∈ b.N_R.divisors := Nat.mem_divisors_self b.N_R (Nat.ne_of_gt b.h_pos.2)
+    have h_sum : b.N_R ≤ ∑ d ∈ b.N_R.divisors, d :=
+      Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _) h_mem
     exact_mod_cast h_sum
   have h_abund_NR : abundancy_index b.N_R ≥ 1 := by
     unfold abundancy_index
@@ -411,16 +412,17 @@ theorem abundancy_overflow_kill_sound (b : UALBF.Bipartition) (target_num target
     exact h_sigma_NR
   have h_abund_NL : abundancy_index b.N_L > (target_num : ℚ) / (target_den : ℚ) := by
     unfold abundancy_index
-    rw [div_lt_div_iff₀ h_NL_pos h_tden_pos]
-    exact_mod_cast h_overflow
-  have h_mul : abundancy_index b.N = abundancy_index b.N_L * abundancy_index b.N_R :=
-    abundancy_index_mul b.h_coprime
-  have h_pos_NL : abundancy_index b.N_L > 0 := by
+    rw [gt_iff_lt, div_lt_div_iff₀ h_tden_pos h_NL_pos]
+    linarith
+  have h_mul : abundancy_index b.N = abundancy_index b.N_L * abundancy_index b.N_R := by
+    rw [b.h_mul]
+    exact abundancy_index_mul b.h_coprime
+  have h_pos_NL : abundancy_index b.N_L ≥ 0 := by
     unfold abundancy_index
     positivity
   calc abundancy_index b.N
     _ = abundancy_index b.N_L * abundancy_index b.N_R := h_mul
-    _ ≥ abundancy_index b.N_L * 1 := by nlinarith
+    _ ≥ abundancy_index b.N_L * 1 := mul_le_mul_of_nonneg_left h_abund_NR h_pos_NL
     _ = abundancy_index b.N_L := mul_one _
     _ > (target_num : ℚ) / (target_den : ℚ) := h_abund_NL
 

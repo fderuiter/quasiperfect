@@ -289,6 +289,28 @@ fn sha256_digest_file(path: &std::path::Path) -> std::io::Result<String> {
 }
 
 fn main() {
+    let cli_args: Vec<String> = std::env::args().collect();
+    if cli_args.len() == 4 && cli_args[1] == "--emit-proof-tree" {
+        let bound: u128 = cli_args[2].parse().unwrap_or_else(|e| {
+            eprintln!("ERROR: Invalid bound '{}': {}", cli_args[2], e);
+            std::process::exit(1);
+        });
+        let out_path = &cli_args[3];
+        let cert = dfs_tree::emit_bounded_proof_tree(bound);
+        if let Err(e) = trace::write_proof_tree_certificate(out_path, &cert) {
+            eprintln!(
+                "ERROR: Failed to write proof-tree certificate to '{}': {}",
+                out_path, e
+            );
+            std::process::exit(1);
+        }
+        println!(
+            "Emitted proof-tree certificate for N <= {} to {}",
+            bound, out_path
+        );
+        std::process::exit(0);
+    }
+
     let config = policy::get_safe_config();
 
     if let Some(path) = &config.verify_sidecar {

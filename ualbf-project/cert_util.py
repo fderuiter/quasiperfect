@@ -581,6 +581,7 @@ CORE_THEOREMS = [
     "UALBF.Pure.Arithmetic.lemma_f_squared_gt_n_minus_1",
     "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
     "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
+    "UALBF.Certificate.Soundness.checkCert_sound",
 ]
 
 CONJECTURAL_THEOREMS = [

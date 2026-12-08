@@ -2,8 +2,19 @@
 
 This document defines the Trusted Computing Base (TCB) for the Unified Algebraic-Lattice Bipartition Framework (UALBF). To maintain transparency and strict mathematical certitude, we explicitly disclose the boundaries of our formally verified claims. The components listed below act as unverified external blocks, FFI boundaries, or trusted mathematical assumptions rather than mechanically checked proofs.
 
-## 1. Lean-to-Rust FFI Boundary
-The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the Rust execution engine is unverified.
+## 0. Standalone Formally Verified Lean 4 Proof-Tree Certificate Checker
+For certified lower bounds backed by a proof-tree certificate (`UALBF/Certificate/`), the **Rust search engine and the Lean-to-Rust FFI boundary are removed from the Trusted Computing Base (TCB)**.
+
+- **Architecture:** The Rust search engine acts solely as an untrusted proof-tree generator (`ualbf_engine --emit-proof-tree <bound> <output.json>`). It emits a deterministic JSON proof tree composed exclusively of exhaustive branch splits (prime-power exact valuation splits and coprime prefix-suffix bipartition splits) and sound leaf refutations backed by proven Lean theorems (`ruleA_safe`, `rust_sieve_soundness`, `rust_sieve_soundness_mod_3`, `rust_sieve_soundness_mod_5`, `reachability_soundness`, `prasad_sunitha_component_bound_qpn`, and `no_solution_no_qpn`).
+- **Soundness Guarantee:** The total boolean checker `checkCert` (in `UALBF/Certificate/Checker.lean`) is formally proved sound by `UALBF.Certificate.Soundness.checkCert_sound`:
+  `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N`, with zero new axioms and zero `sorry`s. Unsound or unproven prune rules (such as CDG forced-cascade or Rule B pruning) are unconditionally rejected.
+- **Residual TCB for Proof-Tree Certificates:**
+  1. The **Lean 4 kernel** (when verified directly via `decide` inside Lean), plus the **Lean 4 compiler and C runtime** when executed as the compiled `validator --proof-tree <path>` binary (invoked by `verify_cert.py --proof-tree <path>`).
+  2. The JSON decoder in `Validator.lean` mapping the serialized proof tree into the inductive `CertTree` representation.
+  - Neither the Rust search engine, nor the Lean-to-Rust FFI callbacks, nor Ed25519 signing/telemetry plumbing are required to trust a bound accepted by `checkCert`.
+
+## 1. Lean-to-Rust FFI Boundary (Legacy Telemetry & Live-Search Certificates)
+The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the Rust execution engine is unverified and applies only to legacy live-search telemetry certificates (not standalone proof-tree certificates verified by `checkCert`).
 - **Current State:** The Rust execution engine relies on C-compatible data serialization and exported semantics via Lean's `@[export]` pragmas.
 - **Verification Status:** While the individual Lean 4 proofs are mechanically checked and the Rust execution logic is highly robust, the bridging logic across the boundary itself forms a critical part of the TCB and is not formally proven.
 

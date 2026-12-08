@@ -4,6 +4,8 @@ import sys
 import os
 import fnmatch
 import struct
+import subprocess
+import sysconfig
 import hash_util
 import tempfile
 
@@ -105,6 +107,120 @@ def verify_trace_file(cert, trace_path):
     print(
         f"✓ Trace cryptographically bound to certificate and structurally valid ({len(lines)} records)."
     )
+
+
+def find_lean_validator(base_dir=None):
+    """Locate the compiled Lean 4 validator executable."""
+    if base_dir is None:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        os.path.join(base_dir, "lean4-proofs", ".lake", "build", "bin", "validator"),
+        os.path.join(
+            os.path.dirname(base_dir),
+            "lean4-proofs",
+            ".lake",
+            "build",
+            "bin",
+            "validator",
+        ),
+    ]
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _build_validator_env(base_dir):
+    """Build subprocess environment so the compiled Lean validator resolves shared libs."""
+    env = os.environ.copy()
+    lib_dirs = [
+        os.path.join(base_dir, "target", "release"),
+        os.path.join(base_dir, "target", "debug"),
+        os.path.join(base_dir, "verification-lib", "target", "release"),
+        base_dir,
+    ]
+    existing_dirs = [d for d in lib_dirs if os.path.isdir(d)]
+    lib_var = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+    prev = env.get(lib_var, "")
+    env[lib_var] = ":".join(existing_dirs + ([prev] if prev else []))
+
+    if sys.platform.startswith("linux"):
+        search_dirs = [
+            d
+            for d in (
+                sysconfig.get_config_var("LIBDIR"),
+                sysconfig.get_config_var("LIBPL"),
+            )
+            if d
+        ]
+        lib_names = [
+            n
+            for n in (
+                sysconfig.get_config_var("INSTSONAME"),
+                sysconfig.get_config_var("LDLIBRARY"),
+            )
+            if n
+        ]
+        libpython = None
+        for d in search_dirs:
+            for name in lib_names:
+                candidate = os.path.join(d, name)
+                if os.path.isfile(candidate):
+                    libpython = candidate
+                    break
+            if libpython:
+                break
+        if libpython:
+            prev_preload = env.get("LD_PRELOAD", "")
+            if libpython not in prev_preload.split(":"):
+                env["LD_PRELOAD"] = (
+                    f"{libpython}:{prev_preload}" if prev_preload else libpython
+                )
+    return env
+
+
+def verify_proof_tree_file(proof_tree_path, validator_bin=None):
+    """
+    Verify a standalone proof-tree certificate using the formally verified Lean 4
+    `validator --proof-tree` checker (`UALBF.Certificate.Checker.checkCert` /
+    `UALBF.Certificate.Soundness.checkCert_sound`).
+    """
+    print("\n--- Verifying Proof-Tree Certificate (Lean 4 Checker) ---")
+    if not os.path.exists(proof_tree_path):
+        print(
+            f"ERROR: Proof-tree certificate file '{proof_tree_path}' not found.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    validator_path = validator_bin or find_lean_validator(base_dir)
+    if not validator_path or not os.path.isfile(validator_path):
+        print(
+            "ERROR: Compiled Lean 4 validator binary not found. "
+            "Build it with: cd lean4-proofs && lake build UALBF validator",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    env = _build_validator_env(base_dir)
+    proc = subprocess.run(
+        [validator_path, "--proof-tree", proof_tree_path],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if proc.stdout:
+        print(proc.stdout.rstrip())
+    if proc.returncode != 0:
+        if proc.stderr:
+            print(proc.stderr.rstrip(), file=sys.stderr)
+        print(
+            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode}).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return True
 
 
 def verify_sidecar_file(cert, sidecar_path):
@@ -1207,7 +1323,21 @@ if __name__ == "__main__":
         action="store_true",
         help="Allow execution to proceed despite logic/manifest hash mismatch",
     )
+    parser.add_argument(
+        "--proof-tree",
+        default=None,
+        help="Path to a proof-tree certificate JSON to verify via the Lean 4 checker",
+    )
+    parser.add_argument(
+        "--validator-bin",
+        default=None,
+        help="Optional path to the compiled Lean 4 validator executable",
+    )
     args = parser.parse_args()
+
+    if args.proof_tree and args.cert is None:
+        verify_proof_tree_file(args.proof_tree, validator_bin=args.validator_bin)
+        sys.exit(0)
 
     allow_logic_mismatch = args.allow_logic_mismatch or (
         os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in ("1", "true", "yes")
@@ -1420,3 +1550,7 @@ if __name__ == "__main__":
         print("\nWARNING: Trace file not provided or not found, skipping trace audit.")
 
     verify_sidecar_file(cert, args.sidecar)
+
+    proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
+    if proof_tree_path:
+        verify_proof_tree_file(proof_tree_path, validator_bin=args.validator_bin)
