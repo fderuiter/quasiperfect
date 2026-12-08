@@ -13,7 +13,6 @@ import re
 import sys
 import tempfile
 import unittest
-from typing import Dict, Optional
 
 script_dir = os.path.dirname(os.path.abspath(__file__))
 project_root = os.path.dirname(script_dir)
@@ -26,9 +25,9 @@ if script_dir not in sys.path:
 if paper_dir not in sys.path:
     sys.path.insert(0, paper_dir)
 
-import cert_util  # noqa: E402
-import ingest_cert  # noqa: E402
-import validate_paper  # noqa: E402
+import cert_util
+import ingest_cert
+import validate_paper
 
 
 def run_paper_unit_tests() -> bool:
@@ -41,15 +40,9 @@ def run_paper_unit_tests() -> bool:
     return result.wasSuccessful()
 
 
-def create_dummy_cert(manifest_path: str, bounds_path: str) -> dict:
-    """Create signed test certificate dictionary aligned with manifest hash."""
-    cert_data, _ = cert_util.create_signed_test_cert(manifest_path, bounds_path)
-    return cert_data
-
-
-def parse_tex_macros(content: str) -> Dict[str, str]:
+def parse_tex_macros(content: str) -> dict[str, str]:
     """Parse \\newcommand{\\MacroName}{Value} entries from LaTeX content."""
-    macros: Dict[str, str] = {}
+    macros: dict[str, str] = {}
     for line in content.splitlines():
         line = line.strip()
         m = re.match(r"\\newcommand\{\\([A-Za-z0-9_]+)\}\{(.+?)\}", line)
@@ -104,9 +97,9 @@ def _strip_volatile_macros(tex: str) -> str:
 
 
 def verify_paper_macro_sync(
-    manifest_path: Optional[str] = None,
-    bounds_path: Optional[str] = None,
-    paper_directory: Optional[str] = None,
+    manifest_path: str | None = None,
+    bounds_path: str | None = None,
+    paper_directory: str | None = None,
 ) -> bool:
     """Assert telemetry.tex and verification_manifest.tex match proof_manifest.json."""
     print("=== Verifying LaTeX Macro Synchronization against proof_manifest.json ===")
@@ -243,8 +236,8 @@ def verify_paper_macro_sync(
 
 
 def verify_manuscript_prose_compliance(
-    paper_directory: Optional[str] = None,
-    bounds_path: Optional[str] = None,
+    paper_directory: str | None = None,
+    bounds_path: str | None = None,
 ) -> bool:
     """Verify manuscript prose in paper/sections/ and paper/main.tex for bound compliance."""
     print("=== Verifying Manuscript Prose Compliance ===")

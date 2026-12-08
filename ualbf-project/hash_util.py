@@ -1,6 +1,5 @@
 import hashlib
 from pathlib import Path
-from typing import Optional, Union
 
 import env_util
 
@@ -15,7 +14,7 @@ def hash_string(text: str, encoding: str = "utf-8") -> str:
     return hashlib.sha256(text.encode(encoding)).hexdigest()
 
 
-def hash_file(filepath: Union[str, Path], chunk_size: int = 65536) -> str:
+def hash_file(filepath: str | Path, chunk_size: int = 65536) -> str:
     """Computes the SHA-256 hex digest of a file using chunked streaming (defaults to 64KB chunks)."""
     path = Path(filepath)
     if not path.is_file():
@@ -51,8 +50,8 @@ class CertificateValidationError(CertificateError, ValueError):
 
 
 def hash_file_bounded(
-    filepath: Union[str, Path],
-    max_bytes: Optional[int] = None,
+    filepath: str | Path,
+    max_bytes: int | None = None,
     chunk_size: int = 65536,
 ) -> str:
     """Computes SHA-256 hex digest of a file after enforcing configurable file size bounds."""
