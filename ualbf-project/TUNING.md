@@ -77,10 +77,10 @@ In addition to user-tunable performance configurations, the engine depends on ve
   - **Description**: Batch size for checking GCDs during Pollard-rho factorization.
 
 - **search_bounds.raycast.gpu_threshold**
-  - **Description**: Threshold for offloading raycast calculations to GPU buffers.
+  - **Description**: Retained legacy manifest constant preserved for FFI and proof-manifest compatibility; GPU offloading has been removed and this value no longer triggers GPU execution.
 
 - **search_bounds.raycast.chunk_size**
-  - **Description**: Chunk processing size for GPU offloading of raycasts.
+  - **Description**: Retained legacy manifest constant preserved for FFI and proof-manifest compatibility; GPU offloading has been removed and this value no longer triggers GPU execution.
 
 - **search_bounds.prime_split_threshold.value**
   - **Description**: The prime split threshold parameter used to decouple mathematical proofs of infinite tail products from hardcoded static prime threshold values.

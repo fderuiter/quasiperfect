@@ -245,6 +245,7 @@ def validate_spec_sync(repo_root: str) -> bool:
         "lean4-proofs/UALBF/ManifestConstants.lean",
         "../README.md",
         "TODO.md",
+        "TCB.md",
     ]
 
     # Read original contents
@@ -594,9 +595,40 @@ def validate_env_vars(repo_root: str) -> bool:
             except Exception:
                 pass
 
+    # Also scan Rust engine sources for UALBF_* string literals
+    rust_src_candidates = [
+        os.path.join(repo_root, "ualbf-project", "rust-engine", "src"),
+        os.path.join(repo_root, "rust-engine", "src"),
+    ]
+    rust_src_dir = next((p for p in rust_src_candidates if os.path.isdir(p)), None)
+    rust_env_pattern = re.compile(r'"(UALBF_[A-Z0-9_]+)"')
+    if rust_src_dir is not None:
+        for root_dir, dirs, files in os.walk(rust_src_dir):
+            dirs[:] = [
+                d for d in dirs if d not in exclude_dirs and not d.startswith(".")
+            ]
+            for file in files:
+                if not file.endswith(".rs"):
+                    continue
+                full_path = os.path.join(root_dir, file)
+                rel_file = os.path.relpath(full_path, repo_root)
+                try:
+                    with open(full_path, "r", encoding="utf-8") as rf:
+                        for line_no, line in enumerate(rf, start=1):
+                            if line.lstrip().startswith("//"):
+                                continue
+                            for match in rust_env_pattern.finditer(line):
+                                var_name = match.group(1)
+                                if var_name not in registered_vars:
+                                    unregistered_findings.append(
+                                        (rel_file, line_no, var_name)
+                                    )
+                except Exception:
+                    pass
+
     if unregistered_findings:
         print(
-            "Error: Static AST scan detected unregistered environment variable references:",
+            "Error: Static scan detected unregistered environment variable references:",
             file=sys.stderr,
         )
         for rel_f, line_no, var_name in unregistered_findings:
@@ -613,8 +645,68 @@ def validate_env_vars(repo_root: str) -> bool:
     return True
 
 
+def validate_env_bounds_alignment(repo_root: str) -> bool:
+    """Verify that env_manifest.json search bound defaults match bounds_manifest.json."""
+    _ensure_project_root_on_path()
+    import manifest_util
+
+    manifest = manifest_util.load_env_manifest(repo_root)
+    if manifest is None:
+        return True
+
+    bounds_candidates = [
+        os.path.join(repo_root, "ualbf-project", "bounds_manifest.json"),
+        os.path.join(repo_root, "bounds_manifest.json"),
+    ]
+    bounds_path = next((p for p in bounds_candidates if os.path.exists(p)), None)
+    if bounds_path is None:
+        return True
+
+    with open(bounds_path, "r", encoding="utf-8") as bf:
+        bounds_data = json.load(bf)
+    cfg = manifest_util.unpack_bounds_manifest(bounds_data)
+
+    expected_defaults = {
+        "UALBF_TARGET_MIN_LOG10": cfg.target_min_log10,
+        "UALBF_TARGET_MAX_LOG10": cfg.target_max_log10,
+        "UALBF_SIEVE_LIMIT": cfg.sieve_limit,
+        "UALBF_MAX_EXPONENT": cfg.max_exponent,
+        "UALBF_PREFIX_STOP_THRESHOLD": cfg.prefix_stop_threshold,
+        "UALBF_TRIAL_DIVISION_LIMIT": cfg.trial_division_limit,
+    }
+
+    mismatches = []
+    for env_key, expected_val in expected_defaults.items():
+        if env_key not in manifest:
+            mismatches.append(
+                f"{env_key}: missing from env_manifest.json (expected default {expected_val})"
+            )
+            continue
+        actual_val = manifest[env_key].get("default")
+        if actual_val != expected_val:
+            mismatches.append(
+                f"{env_key}: env_manifest.json default is {actual_val!r}, "
+                f"expected {expected_val!r} from bounds_manifest.json"
+            )
+
+    if mismatches:
+        print(
+            "Error: Environment manifest defaults diverge from bounds_manifest.json:",
+            file=sys.stderr,
+        )
+        for m in mismatches:
+            print(f"  - {m}", file=sys.stderr)
+        print(
+            "\nRemedy: Update env_manifest.json defaults to match bounds_manifest.json and run 'make verify-sync'.",
+            file=sys.stderr,
+        )
+        return False
+
+    return True
+
+
 def validate_env_docs_alignment(repo_root: str) -> bool:
-    """Verify that all active variables in env_manifest.json appear in TCB.md or README.md."""
+    """Verify active env vars are documented and marked env tables match env_manifest.json."""
     _ensure_project_root_on_path()
     import env_util
     import manifest_util
@@ -626,10 +718,12 @@ def validate_env_docs_alignment(repo_root: str) -> bool:
     active_vars = [k for k, v in manifest.items() if v.get("status") == "active"]
 
     real_root = env_util.find_repo_root()
-    doc_paths = [
+    local_doc_paths = [
         os.path.join(repo_root, "README.md"),
         os.path.join(repo_root, "ualbf-project", "TCB.md"),
         os.path.join(repo_root, "TCB.md"),
+    ]
+    doc_paths = list(local_doc_paths) + [
         os.path.join(real_root, "README.md"),
         os.path.join(real_root, "ualbf-project", "TCB.md"),
         os.path.join(real_root, "TCB.md"),
@@ -651,6 +745,42 @@ def validate_env_docs_alignment(repo_root: str) -> bool:
         )
         for mv in missing_vars:
             print(f"  - {mv}", file=sys.stderr)
+        return False
+
+    expected_readme_table = manifest_util.render_readme_env_table(manifest)
+    expected_tcb_table = manifest_util.render_tcb_env_table(manifest)
+
+    table_mismatches = []
+    for dp in set(local_doc_paths):
+        if not os.path.exists(dp):
+            continue
+        with open(dp, "r", encoding="utf-8") as df:
+            content = df.read()
+        rel_p = os.path.relpath(dp, repo_root)
+
+        for match in manifest_util.ENV_TABLE_README_PATTERN.finditer(content):
+            if match.group(2) != expected_readme_table:
+                table_mismatches.append(
+                    f"{rel_p}: ENV_TABLE_README block is out of sync with env_manifest.json"
+                )
+
+        for match in manifest_util.ENV_TABLE_TCB_PATTERN.finditer(content):
+            if match.group(2) != expected_tcb_table:
+                table_mismatches.append(
+                    f"{rel_p}: ENV_TABLE_TCB block is out of sync with env_manifest.json"
+                )
+
+    if table_mismatches:
+        print(
+            "Error: Environment variable table synchronization check failed!",
+            file=sys.stderr,
+        )
+        for tm in table_mismatches:
+            print(f"  - {tm}", file=sys.stderr)
+        print(
+            "\nRemedy: Run 'make verify-sync' or 'python3 ualbf-project/scripts/export_lean_specs.py' to update documentation.",
+            file=sys.stderr,
+        )
         return False
 
     return True
@@ -953,6 +1083,9 @@ def main():
         sys.exit(1)
 
     if not validate_env_manifest(repo_root):
+        sys.exit(1)
+
+    if not validate_env_bounds_alignment(repo_root):
         sys.exit(1)
 
     if not validate_env_vars(repo_root):

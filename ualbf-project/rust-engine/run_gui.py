@@ -13,8 +13,8 @@ both the Lean 4 formal proof build and the Rust computational engine.
   • Lock-free active-primes telemetry (AtomicU64 slot array)
 
 Usage:
-    python3 run_gui.py                          # defaults: 10^35 < N < 10^37
-    python3 run_gui.py --min 35 --max 40        # custom range
+    python3 run_gui.py                          # defaults: 10^37 < N < 10^43
+    python3 run_gui.py --min 37 --max 40        # custom range
     python3 run_gui.py --sieve-limit 500000     # bigger sieve
     python3 run_gui.py --max-exponent 6         # higher even exponents
     python3 run_gui.py --auto-raise             # auto-increment after success
@@ -91,8 +91,8 @@ try:
     _MAX_EXPONENT = _bounds_manifest["search_bounds"]["max_exponent"]["value"]
     _PREFIX_STOP = _bounds_manifest["search_bounds"]["prefix_stop_threshold"]["value"]
 except Exception:
-    VERIFIED_BASELINE_EXP = 35
-    _MAX_EXP = 37
+    VERIFIED_BASELINE_EXP = 37
+    _MAX_EXP = 43
     _SIEVE_LIMIT = 250000
     _MAX_EXPONENT = 4
     _PREFIX_STOP = 100000000000
