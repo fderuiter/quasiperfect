@@ -547,6 +547,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_SKIP_CERT` | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
 | `UALBF_TARGET_MAX_LOG10` | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
 | `UALBF_TARGET_MIN_LOG10` | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
+| `UALBF_THREADS` | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
 | `UALBF_TRUSTED_PUBLIC_KEY` | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
 | `UALBF_VERIFY_SIDECAR` | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |

@@ -153,7 +153,7 @@ HEADER_ART = [
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def parse_args():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description="UALBF Engine Dashboard — Lean4 + Rust")
     p.add_argument(
         "--min",
@@ -209,7 +209,16 @@ def parse_args():
         action="store_true",
         help="Run without curses GUI, outputting logs to stdout",
     )
-    return p.parse_args()
+    p.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Maximum number of Rayon worker threads (default: all available cores)",
+    )
+    args = p.parse_args(argv)
+    if args.threads is not None and args.threads < 1:
+        p.error("--threads must be at least 1")
+    return args
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -286,6 +295,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.sieve_limit = args.sieve_limit
         self.max_exponent = args.max_exponent
         self.prefix_stop = args.prefix_stop
+        self.threads = getattr(args, "threads", None)
         self.bound_history = []  # list of (min, max, result_str, elapsed)
         self.current_run = 0
 
@@ -716,6 +726,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             env["UALBF_SIEVE_LIMIT"] = str(self.sieve_limit)
             env["UALBF_MAX_EXPONENT"] = str(self.max_exponent)
             env["UALBF_PREFIX_STOP_THRESHOLD"] = str(self.prefix_stop)
+            if self.threads is not None:
+                env["UALBF_THREADS"] = str(self.threads)
 
             process = self.process_runner.start(
                 cmd,
