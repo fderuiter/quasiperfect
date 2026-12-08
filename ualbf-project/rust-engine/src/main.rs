@@ -664,6 +664,23 @@ fn main() {
     let mut controller_is_complete = true;
 
     let mut controller_state: Option<crate::distributed::ControllerExecutionState> = None;
+    #[cfg(feature = "signing")]
+    let mut distributed_lattice_witnesses: Option<Vec<serde_json::Value>> = None;
+    #[cfg(feature = "signing")]
+    let mut distributed_compositeness_witnesses: Option<
+        Vec<crate::math::factorization::CompositenessWitness>,
+    > = None;
+
+    let handshake_cfg = distributed::HandshakeConfig {
+        target_min_log10,
+        target_max_log10,
+        sieve_limit,
+        max_exponent,
+        prefix_stop,
+        proof_mode: config.proof_mode.clone(),
+        manifest_hash: manifest_hash.clone(),
+        verified_logic_hash: verified_logic_hash.clone(),
+    };
 
     if mode == "controller" {
         let depth_limit = 1; // shallow DFS depths
@@ -671,15 +688,44 @@ fn main() {
             distributed::generate_work_units(&valid_components, &target_bound, depth_limit);
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
-        match distributed::run_controller(&addr, work_units) {
-            Ok((tel, mut ranges, is_complete)) => {
-                if tel.math_interruptions > 0 && ranges.len() < total_work_units {
+        match distributed::run_controller_with_config(
+            &addr,
+            work_units,
+            "checkpoint.json",
+            &handshake_cfg,
+            &config.cluster_token,
+        ) {
+            Ok(ctrl_out) => {
+                let tel = ctrl_out.telemetry;
+                let mut ranges = ctrl_out.completed_ranges;
+                let is_complete = ctrl_out.is_complete;
+                if tel.math_interruptions > 0 || ranges.len() < total_work_units {
                     eprintln!(
-                        "FATAL: Controller run terminated with unrecovered evaluation interruptions or incomplete ranges (completed {}/{}). Aborting search run.",
+                        "FATAL: Controller run terminated with unrecovered evaluation interruptions ({}) or incomplete ranges (completed {}/{}). Aborting search run.",
+                        tel.math_interruptions,
                         ranges.len(),
                         total_work_units
                     );
                     std::process::exit(1);
+                }
+                if let Err(e) = distributed::merge_committed_traces(
+                    &ctrl_out.committed_trace_paths,
+                    "trace.jsonl",
+                ) {
+                    eprintln!(
+                        "FATAL: Failed to merge committed worker traces into trace.jsonl: {}",
+                        e
+                    );
+                    std::process::exit(1);
+                }
+                if !ctrl_out.interruption_diagnostics.is_empty() {
+                    println!(
+                        "Controller recovered from {} worker interruption(s); all committed units are clean.",
+                        ctrl_out.interruption_diagnostics.len()
+                    );
+                }
+                if is_complete {
+                    distributed::cleanup_staging_dir(&ctrl_out.staging_dir);
                 }
                 ranges.sort_by(|a, b| {
                     a.start_bound
@@ -689,6 +735,11 @@ fn main() {
                 telemetry_data = tel;
                 explored_ranges_out = ranges;
                 controller_is_complete = is_complete;
+                #[cfg(feature = "signing")]
+                {
+                    distributed_lattice_witnesses = Some(ctrl_out.lattice_witnesses);
+                    distributed_compositeness_witnesses = Some(ctrl_out.compositeness_witnesses);
+                }
                 controller_state = Some(if is_complete {
                     crate::distributed::ControllerExecutionState::Completed
                 } else {
@@ -721,6 +772,8 @@ fn main() {
             &sigma_cache,
             max_idx_3,
             max_idx_5,
+            &handshake_cfg,
+            &config.cluster_token,
         );
         telemetry_data = tel;
         explored_ranges_out = ranges;
@@ -947,21 +1000,37 @@ fn main() {
             None
         };
 
-        #[cfg(feature = "lattice")]
-        let lattice_witnesses = {
-            let witnesses = crate::lattice::get_lattice_witnesses();
+        let lattice_witnesses = if let Some(witnesses) = distributed_lattice_witnesses {
             if witnesses.is_empty() {
                 None
             } else {
                 serde_json::to_value(witnesses).ok()
             }
+        } else {
+            #[cfg(feature = "lattice")]
+            {
+                let witnesses = crate::lattice::get_lattice_witnesses();
+                if witnesses.is_empty() {
+                    None
+                } else {
+                    serde_json::to_value(witnesses).ok()
+                }
+            }
+            #[cfg(not(feature = "lattice"))]
+            {
+                None
+            }
         };
-        #[cfg(not(feature = "lattice"))]
-        let lattice_witnesses = None;
 
         let gpu_witnesses: Option<serde_json::Value> = None;
 
-        let compositeness_witnesses = {
+        let compositeness_witnesses = if let Some(witnesses) = distributed_compositeness_witnesses {
+            if witnesses.is_empty() {
+                None
+            } else {
+                serde_json::to_value(witnesses).ok()
+            }
+        } else {
             let witnesses = crate::math_utils::get_compositeness_witnesses();
             if witnesses.is_empty() {
                 None
