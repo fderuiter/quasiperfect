@@ -234,6 +234,18 @@
     "status": "active",
     "description": "Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates."
   },
+  "UALBF_SKIP_CERT": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features)."
+  },
   "UALBF_SKIP_VALIDATION": {
     "type": "boolean",
     "default": null,

@@ -4889,20 +4889,9 @@ mod tests {
     fn test_phase2_and_4_fused_default_unsigned_skips_trace_file() {
         crate::lean_ffi::initialize_lean_runtime();
 
-        static CWD_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = CWD_MUTEX.lock().unwrap();
-
-        struct CwdRestore(std::path::PathBuf);
-        impl Drop for CwdRestore {
-            fn drop(&mut self) {
-                let _ = std::env::set_current_dir(&self.0);
-            }
-        }
-
-        let orig_dir = std::env::current_dir().expect("current_dir");
-        let _restore = CwdRestore(orig_dir);
         let tmp_dir = TempTestDir::new("default_unsigned_trace");
-        std::env::set_current_dir(tmp_dir.path()).expect("set_current_dir");
+        let trace_file = tmp_dir.path().join("trace.jsonl");
+        let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
 
         let comps = build_small_standalone_components();
         let stop_threshold = Uint::from_u64(1_000_000);
@@ -4914,7 +4903,7 @@ mod tests {
             .collect();
         let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
 
-        let _tel = phase2_and_4_fused(
+        let _tel = phase2_and_4_fused_with_trace(
             &comps,
             &stop_threshold,
             &target_min,
@@ -4923,10 +4912,10 @@ mod tests {
             &suffix_abundance,
             &sigma_cache,
             None,
+            expected_trace,
+            trace_file.to_str().expect("valid utf-8 trace path"),
         );
 
-        let trace_file = tmp_dir.path().join("trace.jsonl");
-        let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
         assert_eq!(
             trace_file.exists(),
             expected_trace,

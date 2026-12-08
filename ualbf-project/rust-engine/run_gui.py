@@ -717,7 +717,10 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 )
 
             env = os.environ.copy()
-            env["RUST_BACKTRACE"] = "1"
+            if self.args.debug:
+                env["RUST_BACKTRACE"] = "1"
+            else:
+                env.pop("RUST_BACKTRACE", None)
             env["UALBF_TARGET_MIN_LOG10"] = str(self.bound_min)
             env["UALBF_TARGET_MAX_LOG10"] = str(self.bound_max)
             env["UALBF_SIEVE_LIMIT"] = str(self.sieve_limit)
@@ -965,7 +968,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif "Error" in line or "panic" in line.lower():
+                elif "Error" in line or "ERROR:" in line or "panic" in line.lower():
                     log_file.write(f"\n{ts_full} ✗ ERROR: {line}\n\n")
                     log_file.flush()
                     last_log_time = now
@@ -1013,6 +1016,36 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✓ Engine exited cleanly (code 0)\n"
                 )
                 return True
+            elif process.returncode == 2:
+                self.queue.put(
+                    {"type": "config_error_exit", "code": str(process.returncode)}
+                )
+                total_elapsed = time.time() - run_start_time
+                log_file.write(
+                    f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✗ Engine configuration/CLI error (exit code {process.returncode})\n"
+                )
+                log_file.write(
+                    f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
+                )
+                log_file.write(
+                    "           Check CLI arguments, environment variables, or signing configuration in run_output.log.\n\n"
+                )
+                return False
+            elif process.returncode == 3:
+                self.queue.put(
+                    {"type": "manifest_error_exit", "code": str(process.returncode)}
+                )
+                total_elapsed = time.time() - run_start_time
+                log_file.write(
+                    f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✗ Engine proof manifest/verification error (exit code {process.returncode})\n"
+                )
+                log_file.write(
+                    f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
+                )
+                log_file.write(
+                    "           Check proof_manifest.json and verification hashes in run_output.log.\n\n"
+                )
+                return False
             else:
                 self.queue.put({"type": "crash_exit", "code": str(process.returncode)})
                 total_elapsed = time.time() - run_start_time
@@ -1022,9 +1055,14 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 log_file.write(
                     f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
                 )
-                log_file.write(
-                    "           RUST_BACKTRACE=1 was set — check stderr for stack trace.\n\n"
-                )
+                if self.args.debug:
+                    log_file.write(
+                        "           RUST_BACKTRACE=1 was set — check stderr for stack trace.\n\n"
+                    )
+                else:
+                    log_file.write(
+                        "           Re-run with --debug to enable RUST_BACKTRACE=1 for a stack trace.\n\n"
+                    )
                 return False
 
         except Exception as e:
@@ -1273,7 +1311,11 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         row += 1
         status_color = (
             self.C_RED | curses.A_BOLD
-            if ("CRASH" in self.status_text or "FAIL" in self.status_text)
+            if (
+                "CRASH" in self.status_text
+                or "ERROR" in self.status_text
+                or "FAIL" in self.status_text
+            )
             else self.C_YELLOW | curses.A_BOLD
         )
         self._label_value(
