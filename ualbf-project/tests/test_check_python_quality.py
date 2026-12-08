@@ -2,9 +2,8 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
 import check_python_quality
+import pytest
 
 project_root = Path(__file__).resolve().parent.parent
 
@@ -52,61 +51,65 @@ def test_run_optional_linter_path_fallback_succeeds():
     mock_completed_proc = MagicMock(returncode=0)
     with (
         patch("importlib.util.find_spec", return_value=None),
-        patch("shutil.which", return_value="/usr/local/bin/black"),
+        patch("shutil.which", return_value="/usr/local/bin/ruff"),
         patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
     ):
         result = check_python_quality.run_optional_linter(
-            "black", ["--check", "."], project_root
+            "ruff", ["format", "--check", "."], project_root
         )
         assert result is True
         mock_run.assert_called_once()
         cmd = mock_run.call_args[0][0]
-        assert cmd == ["/usr/local/bin/black", "--check", "."]
+        assert cmd == ["/usr/local/bin/ruff", "format", "--check", "."]
 
 
 def test_run_optional_linter_path_fallback_propagates_failure(capsys):
     mock_completed_proc = MagicMock(returncode=1)
     with (
         patch("importlib.util.find_spec", return_value=None),
-        patch("shutil.which", return_value="/usr/local/bin/flake8"),
+        patch("shutil.which", return_value="/usr/local/bin/ruff"),
         patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
     ):
-        result = check_python_quality.run_optional_linter("flake8", ["."], project_root)
+        result = check_python_quality.run_optional_linter(
+            "ruff", ["check", "."], project_root
+        )
         assert result is False
         mock_run.assert_called_once()
-        assert mock_run.call_args[0][0] == ["/usr/local/bin/flake8", "."]
+        assert mock_run.call_args[0][0] == ["/usr/local/bin/ruff", "check", "."]
         captured = capsys.readouterr()
         assert "[ERROR]" in captured.err
-        assert "flake8" in captured.err
+        assert "ruff" in captured.err
 
 
 def test_run_optional_linter_present_and_succeeds():
     mock_spec = MagicMock()
     mock_completed_proc = MagicMock(returncode=0)
-    with patch("importlib.util.find_spec", return_value=mock_spec):
-        with patch("subprocess.run", return_value=mock_completed_proc) as mock_run:
-            result = check_python_quality.run_optional_linter(
-                "black", ["--check", "."], project_root
-            )
-            assert result is True
-            mock_run.assert_called_once()
-            args = mock_run.call_args[0][0]
-            assert args[0] == sys.executable
-            assert args[1:4] == ["-m", "black", "--check"]
+    with (
+        patch("importlib.util.find_spec", return_value=mock_spec),
+        patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
+    ):
+        result = check_python_quality.run_optional_linter(
+            "ruff", ["format", "--check", "."], project_root
+        )
+        assert result is True
+        mock_run.assert_called_once()
+        args = mock_run.call_args[0][0]
+        assert args[0] == sys.executable
+        assert args[1:5] == ["-m", "ruff", "format", "--check"]
 
 
 def test_run_optional_linter_present_and_fails(capsys):
     mock_spec = MagicMock()
     mock_completed_proc = MagicMock(returncode=1)
-    with patch("importlib.util.find_spec", return_value=mock_spec):
-        with patch("subprocess.run", return_value=mock_completed_proc):
-            result = check_python_quality.run_optional_linter(
-                "mypy", ["."], project_root
-            )
-            assert result is False  # Failed linter should return False
-            captured = capsys.readouterr()
-            assert "[ERROR]" in captured.err
-            assert "mypy" in captured.err
+    with (
+        patch("importlib.util.find_spec", return_value=mock_spec),
+        patch("subprocess.run", return_value=mock_completed_proc),
+    ):
+        result = check_python_quality.run_optional_linter("mypy", ["."], project_root)
+        assert result is False  # Failed linter should return False
+        captured = capsys.readouterr()
+        assert "[ERROR]" in captured.err
+        assert "mypy" in captured.err
 
 
 def test_run_unit_tests_missing_pytest_cov_fails_closed(capsys):
@@ -261,9 +264,9 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
         abs_path = (project_root / rel_path).resolve()
         assert abs_path.exists(), f"Expected module missing: {rel_path}"
         disp = inorout.should_trace(str(abs_path))
-        assert (
-            disp.trace is True
-        ), f"Expected {rel_path} to be included in coverage (reason={disp.reason!r})"
+        assert disp.trace is True, (
+            f"Expected {rel_path} to be included in coverage (reason={disp.reason!r})"
+        )
 
     omitted_paths = [
         "tests/test_check_python_quality.py",
@@ -311,6 +314,14 @@ def test_main_execution(monkeypatch):
     ):
         exit_code = check_python_quality.main([])
         assert exit_code == 0
+        called_linters = [
+            (call.args[0], call.args[1]) for call in mock_linter.call_args_list
+        ]
+        assert called_linters == [
+            ("ruff", ["format", "--check", "."]),
+            ("ruff", ["check", "."]),
+            ("mypy", ["."]),
+        ]
         for call in mock_linter.call_args_list:
             assert call.kwargs["allow_missing_tools"] is False
         assert mock_tests.call_args.kwargs["allow_missing_tools"] is False

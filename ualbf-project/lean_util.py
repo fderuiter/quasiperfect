@@ -7,10 +7,10 @@ tracking Lean namespace/section/mutual scopes, scanning `.lake` build
 artifact mtimes, and resolving theorem declarations to source files.
 """
 
-from collections.abc import Callable, Iterator, Sequence
 import os
-from pathlib import Path
 import re
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 
 EXCLUDED_LEAN_FILES: frozenset[str] = frozenset(
     {"lakefile.lean", "find_axioms.lean", "Validator.lean"}
@@ -174,7 +174,7 @@ def resolve_theorem_file(
         possible_path = os.path.join(cwd_str, possible_rel)
         if os.path.exists(possible_path):
             try:
-                with open(possible_path, "r", encoding="utf-8") as f:
+                with open(possible_path, encoding="utf-8") as f:
                     content = f.read()
                 if decl_pattern.search(content):
                     found_file = possible_rel
@@ -192,7 +192,7 @@ def resolve_theorem_file(
             )
             if os.path.exists(pf_path):
                 try:
-                    with open(pf_path, "r", encoding="utf-8") as f:
+                    with open(pf_path, encoding="utf-8") as f:
                         content = f.read()
                     if decl_pattern.search(content):
                         found_file = pf

@@ -14,6 +14,7 @@ import cert_util
 import env_util
 import hash_util
 import lean_util
+
 from auditor_lib import resolve_auditor_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -127,7 +128,7 @@ def offline_lake_manifest(cwd):
     try:
         if os.path.exists(manifest_path):
             try:
-                with open(manifest_path, "r", encoding="utf-8") as f:
+                with open(manifest_path, encoding="utf-8") as f:
                     manifest_content = f.read()
                     manifest_data = json.loads(manifest_content)
 
@@ -154,7 +155,7 @@ def offline_lake_manifest(cwd):
 
         if os.path.exists(lakefile_path):
             try:
-                with open(lakefile_path, "r", encoding="utf-8") as f:
+                with open(lakefile_path, encoding="utf-8") as f:
                     lakefile_content = f.read()
                 if 'from git "' in lakefile_content:
                     lakefile_bak = lakefile_content
@@ -257,10 +258,8 @@ def _atomic_copy_file(src_path: str, dst_path: str) -> None:
         os.replace(tmp_path, dst_abs)
     except Exception:
         if tmp_path and os.path.exists(tmp_path):
-            try:
+            with contextlib.suppress(OSError):
                 os.unlink(tmp_path)
-            except OSError:
-                pass
         raise
 
 
@@ -276,9 +275,9 @@ def _compare_manifests(host_manifest_path: str, staging_manifest_path: str) -> b
         )
         return False
 
-    with open(host_manifest_path, "r", encoding="utf-8") as host_f:
+    with open(host_manifest_path, encoding="utf-8") as host_f:
         host_text = host_f.read()
-    with open(staging_manifest_path, "r", encoding="utf-8") as staging_f:
+    with open(staging_manifest_path, encoding="utf-8") as staging_f:
         staging_text = staging_f.read()
 
     if host_text == staging_text:
@@ -394,10 +393,8 @@ def ensure_verification_lib(repo_root=None):
                         try:
                             os.symlink(src_f, dst_f)
                         except Exception:
-                            try:
+                            with contextlib.suppress(Exception):
                                 shutil.copy2(src_f, dst_f)
-                            except Exception:
-                                pass
 
     compiled_so = _find_compiled_verification_lib(search_dirs)
     if compiled_so is not None:

@@ -44,6 +44,14 @@ impl ProofModeArg {
     about = "UALBF quasiperfect number search and formal certification engine"
 )]
 pub struct EngineCli {
+    /// Path to a JSON configuration file (env: UALBF_CONFIG)
+    #[arg(long = "config")]
+    pub config: Option<String>,
+
+    /// Validate configuration, signing keys, proof manifest, and Lean FFI parity, print redacted config JSON, and exit without sieving
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
     /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
     #[arg(long = "target-min-log10")]
     pub target_min_log10: Option<u32>,
@@ -167,7 +175,7 @@ pub struct EngineCli {
     #[arg(long = "checkpoint-interval-sec")]
     pub checkpoint_interval_sec: Option<u64>,
 
-    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
+    /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
     #[arg(long = "no-resume")]
     pub no_resume: bool,
 
@@ -195,6 +203,12 @@ impl EngineCli {
         }
 
         let mut map = std::collections::HashMap::new();
+        if let Some(v) = self.config {
+            map.insert("--config".to_string(), v);
+        }
+        if self.dry_run {
+            map.insert("--dry-run".to_string(), "true".to_string());
+        }
         if let Some(v) = self.target_min_log10 {
             map.insert("--target-min-log10".to_string(), v.to_string());
         }
@@ -555,5 +569,87 @@ mod tests {
         let neg_rate = EngineCli::try_parse_from(["ualbf_engine", "--sampling-rate", "-0.1"])
             .expect("negative sampling rate should parse for policy range validation");
         assert_eq!(neg_rate.sampling_rate, Some(-0.1));
+    }
+
+    #[test]
+    fn test_engine_cli_config_and_dry_run_flags() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--config",
+            "run.json",
+            "--dry-run",
+            "--threads",
+            "2",
+        ])
+        .expect("--config and --dry-run should parse together");
+        assert_eq!(cli.config.as_deref(), Some("run.json"));
+        assert!(cli.dry_run);
+        let map = cli.into_cli_map();
+        assert_eq!(map.get("--config").map(String::as_str), Some("run.json"));
+        assert_eq!(map.get("--dry-run").map(String::as_str), Some("true"));
+        assert_eq!(map.get("--threads").map(String::as_str), Some("2"));
+
+        let verify_with_dry_run = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--verify-sidecar",
+            "sidecar.jsonl",
+            "--dry-run",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            verify_with_dry_run.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let emit_with_config = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-proof-tree",
+            "1000",
+            "out.json",
+            "--config",
+            "run.json",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            emit_with_config.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_with_config = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--config",
+            "run.json",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_config.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_with_dry_run = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--dry-run",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_dry_run.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+    }
+
+    #[test]
+    fn test_no_resume_help_text_covers_standalone_and_controller() {
+        use clap::CommandFactory;
+        let mut cmd = EngineCli::command();
+        let help = cmd.render_long_help().to_string();
+        assert!(
+            help.contains("standalone or controller checkpoint"),
+            "Expected --no-resume help text to document standalone and controller checkpoints, got:\n{}",
+            help
+        );
     }
 }

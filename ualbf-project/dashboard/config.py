@@ -20,7 +20,6 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 try:
     with open(
         os.path.join(_PROJECT_ROOT, "bounds_manifest.json"),
-        "r",
         encoding="utf-8",
     ) as _f:
         _bounds_manifest = json.load(_f)

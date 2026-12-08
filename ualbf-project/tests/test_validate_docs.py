@@ -22,7 +22,6 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-
 import validate_docs
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,7 +49,7 @@ def _setup_mock_repo(
 
     # Copy/place validate_docs.py and manifest_util.py in the mock repo so subprocess imports resolve cleanly
     mock_validate_docs_path = scripts_dir / "validate_docs.py"
-    with open(validate_docs.__file__, "r", encoding="utf-8") as f:
+    with open(validate_docs.__file__, encoding="utf-8") as f:
         mock_validate_docs_path.write_text(f.read(), encoding="utf-8")
 
     real_manifest_util = Path(project_root) / "manifest_util.py"

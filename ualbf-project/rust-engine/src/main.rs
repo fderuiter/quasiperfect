@@ -26,6 +26,7 @@ pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
 
+mod checkpoint;
 mod cli;
 mod distributed;
 mod distributed_sidecar;
@@ -392,14 +393,16 @@ fn main() {
     #[cfg(not(feature = "signing"))]
     let _ = will_skip_cert;
 
-    // Initialize sidecar logger
-    let sidecar_path = &config.sidecar_path;
-    if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
-        eprintln!(
-            "ERROR: Failed to initialize sidecar logger at {}: {}",
-            sidecar_path, e
-        );
-        std::process::exit(EXIT_RUNTIME_IO_ERROR);
+    // Initialize sidecar logger (skipped during --dry-run so no output files are created)
+    if !config.dry_run {
+        let sidecar_path = &config.sidecar_path;
+        if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
+            eprintln!(
+                "ERROR: Failed to initialize sidecar logger at {}: {}",
+                sidecar_path, e
+            );
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
     }
 
     // ── Formal Certification Initialization ──
@@ -414,10 +417,27 @@ fn main() {
             Ok(result) => result,
             Err(err) => {
                 eprintln!("{}", err);
-                sieve::finalize_sidecar_logger();
+                if !config.dry_run {
+                    sieve::finalize_sidecar_logger();
+                }
                 std::process::exit(err.exit_code());
             }
         };
+
+    if config.dry_run {
+        lean_ffi::run_runtime_parity_check();
+        crate::lean_ffi::STARTUP_COMPLETE.store(true, std::sync::atomic::Ordering::SeqCst);
+        match config.to_redacted_json_pretty() {
+            Ok(json) => {
+                println!("{}", json);
+                std::process::exit(EXIT_SUCCESS);
+            }
+            Err(e) => {
+                eprintln!("ERROR: Failed to serialize resolved configuration: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        }
+    }
 
     #[cfg(feature = "signing")]
     let is_verified_build = true;
@@ -707,9 +727,22 @@ fn main() {
     };
 
     let mut worker_error: Option<distributed::WorkerError> = None;
+    let mut worker_interrupted = false;
     let mut committed_sidecar_paths: Vec<(usize, String)> = Vec::new();
     let mut staging_dir_to_cleanup: Option<std::path::PathBuf> = None;
-    let mut standalone_ckpt_to_cleanup: Option<String> = None;
+
+    let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(unix)]
+    {
+        let _ = signal_hook::flag::register(
+            signal_hook::consts::SIGINT,
+            std::sync::Arc::clone(&shutdown_flag),
+        );
+        let _ = signal_hook::flag::register(
+            signal_hook::consts::SIGTERM,
+            std::sync::Arc::clone(&shutdown_flag),
+        );
+    }
 
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
@@ -732,16 +765,33 @@ fn main() {
         ));
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
+        let controller_ckpt_cfg = distributed::ControllerCheckpointConfig {
+            checkpoint_path: config.checkpoint_path.clone(),
+            no_resume: config.no_resume,
+        };
         match distributed::run_controller_with_status_config(
             &addr,
             work_units,
-            &config.checkpoint_path,
+            &controller_ckpt_cfg,
             &handshake_cfg,
             &config.cluster_token,
+            &shutdown_flag,
             config.status_addr.as_deref(),
             config.status_interval_sec,
         ) {
             Ok(ctrl_out) => {
+                if ctrl_out.interrupted_by_signal {
+                    sieve::finalize_sidecar_logger();
+                    let _ = fs::remove_file(phase1_trace_path);
+                    eprintln!(
+                        "Controller search interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Staging directory '{}' preserved. Re-run with the same parameters to resume.",
+                        ctrl_out.completed_work_units,
+                        ctrl_out.total_work_units,
+                        config.checkpoint_path,
+                        ctrl_out.staging_dir.display()
+                    );
+                    std::process::exit(130);
+                }
                 let tel = ctrl_out.telemetry;
                 let mut ranges = ctrl_out.completed_ranges;
                 let is_complete = ctrl_out.is_complete;
@@ -847,10 +897,12 @@ fn main() {
             &illegal_z_valuations,
             &handshake_cfg,
             &config.cluster_token,
+            &shutdown_flag,
         ) {
             Ok(out) => {
                 telemetry_data = out.telemetry;
                 explored_ranges_out = out.explored_ranges;
+                worker_interrupted = out.interrupted_by_signal;
             }
             Err(fail) => {
                 telemetry_data = fail.telemetry;
@@ -859,19 +911,6 @@ fn main() {
             }
         }
     } else {
-        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        #[cfg(unix)]
-        {
-            let _ = signal_hook::flag::register(
-                signal_hook::consts::SIGINT,
-                std::sync::Arc::clone(&shutdown_flag),
-            );
-            let _ = signal_hook::flag::register(
-                signal_hook::consts::SIGTERM,
-                std::sync::Arc::clone(&shutdown_flag),
-            );
-        }
-
         let trace_enabled = cfg!(feature = "signing") || config.enable_trace;
         let standalone_ckpt_cfg = standalone::StandaloneCheckpointConfig {
             checkpoint_path: config.checkpoint_path.clone(),
@@ -942,7 +981,6 @@ fn main() {
 
                 committed_sidecar_paths = standalone_out.committed_sidecar_paths;
                 staging_dir_to_cleanup = Some(standalone_out.staging_dir);
-                standalone_ckpt_to_cleanup = Some(config.checkpoint_path.clone());
 
                 telemetry_data = standalone_out.telemetry;
                 explored_ranges_out = standalone_out.completed_ranges;
@@ -990,12 +1028,7 @@ fn main() {
             std::process::exit(1);
         }
         if let Some(ref staging_dir) = staging_dir_to_cleanup {
-            distributed::cleanup_staging_dir(staging_dir);
-        }
-        if let Some(ref ckpt_path) = standalone_ckpt_to_cleanup {
-            if std::path::Path::new(ckpt_path).exists() {
-                let _ = fs::remove_file(ckpt_path);
-            }
+            checkpoint::cleanup_completed_checkpoint(&config.checkpoint_path, staging_dir);
         }
 
         let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
@@ -1064,6 +1097,10 @@ fn main() {
             "=== Worker Task Receipt Generated: {} ===",
             receipt_path.display()
         );
+        if worker_interrupted {
+            eprintln!("Worker interrupted by signal. Disconnected cleanly and wrote task receipt.");
+            std::process::exit(130);
+        }
         return;
     }
 

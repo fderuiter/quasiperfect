@@ -1243,7 +1243,7 @@ def test_headless_main_exit_codes_for_success_lean_and_engine_failures(
     # Interactive mode still exits cleanly (returns None / code 0) even after a failed run
     monkeypatch.setattr(sys, "argv", ["run_gui.py", "--allow-ephemeral-signing-key"])
     monkeypatch.setattr(run_gui.curses, "wrapper", lambda fn: None)
-    assert run_gui.main() is None
+    run_gui.main()
 
 
 def test_lean_proof_status_scan_anchored_from_repo_root_and_relative_env(

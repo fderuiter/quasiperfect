@@ -5,7 +5,7 @@ from __future__ import annotations
 import collections
 import curses
 import queue
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 from dashboard.config import _MAX_EXP
 from dashboard.layout import DashboardLayout
@@ -30,19 +30,19 @@ class InputMixin:
         def can_raise_bounds(self) -> bool: ...
         def request_shutdown(self, reason: str = "") -> None: ...
         def toggle_pause(self) -> bool: ...
-        def export_diagnostic_snapshot(self) -> Optional[str]: ...
+        def export_diagnostic_snapshot(self) -> str | None: ...
         def _get_lean_theorems(self) -> list[tuple[str, str]]: ...
         def _log(self, text: str, level: str = "info") -> None: ...
         def _compute_layout(
             self,
-            height: Optional[int] = None,
-            width: Optional[int] = None,
+            height: int | None = None,
+            width: int | None = None,
             *,
-            show_lean_overlay: Optional[bool] = None,
+            show_lean_overlay: bool | None = None,
         ) -> DashboardLayout: ...
         def _log_panel_visible_rows(self) -> int: ...
 
-    def _clamp_lean_scroll(self, visible_rows: Optional[int] = None) -> int:
+    def _clamp_lean_scroll(self, visible_rows: int | None = None) -> int:
         """Clamp lean_scroll_offset to valid bounds for the current viewport."""
         if visible_rows is None:
             if self.stdscr is not None:
@@ -55,7 +55,7 @@ class InputMixin:
         self.lean_scroll_offset = max(0, min(self.lean_scroll_offset, max_offset))
         return self.lean_scroll_offset
 
-    def _clamp_log_scroll(self, visible_rows: Optional[int] = None) -> int:
+    def _clamp_log_scroll(self, visible_rows: int | None = None) -> int:
         """Clamp log_scroll_offset to valid bounds for the Event Stream viewport."""
         if visible_rows is None:
             visible_rows = self._log_panel_visible_rows()

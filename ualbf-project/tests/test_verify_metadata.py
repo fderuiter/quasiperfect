@@ -1,12 +1,14 @@
 from verify_metadata import (
-    strip_comments,
+    SUPERSCRIPTS,
+    extract_backticks_with_lines,
     find_construct,
     find_leaf_parameters,
     get_parameter_candidates,
-    is_parameter_documented,
     is_backtick_valid,
-    extract_backticks_with_lines,
-    SUPERSCRIPTS,
+    is_parameter_documented,
+    strip_comments,
+)
+from verify_metadata import (
     main as verify_metadata_main,
 )
 
@@ -187,13 +189,13 @@ def test_is_parameter_documented():
     doc_content = textwrap.dedent("""
         # Document
         We can document standard configurations here.
-        
+
         ### POLLARD_RHO_BATCH_SIZE
         Description of batch size.
-        
+
         Other parameter: `sieve_limit`.
         Some bold param: **max_exponent**.
-        
+
         - active_prime_slots: a telemetry option.
     """)
     assert is_parameter_documented(doc_content, ["POLLARD_RHO_BATCH_SIZE"]) is True
@@ -342,7 +344,8 @@ def test_extract_fqns_scope_stack_and_extended_keywords():
 
 def test_auditor_rejects_fake_qualified_module(tmp_path):
     import json
-    from unittest.mock import patch, mock_open
+    from unittest.mock import mock_open, patch
+
     from auditor import check_documentation
 
     doc_path = tmp_path / "README.md"
@@ -352,47 +355,44 @@ def test_auditor_rejects_fake_qualified_module(tmp_path):
     This is `FakeModule::forced_inclusion` which MUST be rejected!
     """)
 
-    with patch("auditor.CORE_THEOREMS", []), patch(
-        "auditor.os.walk", return_value=[]
-    ), patch("auditor.check_lean_environment", return_value=True):
-
-        with patch(
+    with (
+        patch("auditor.CORE_THEOREMS", []),
+        patch("auditor.os.walk", return_value=[]),
+        patch("auditor.check_lean_environment", return_value=True),
+        patch(
             "auditor.CORE_THEOREMS", ["UALBF.Engine.CyclotomicGraph.forced_inclusion"]
+        ),
+    ):
+        docs_manifest_content = json.dumps({"README.md": "authoritative"})
+
+        original_open = open
+
+        def custom_open(file, *args, **kwargs):
+            if "docs_manifest.json" in str(file):
+                return mock_open(read_data=docs_manifest_content)()
+            if "README.md" in str(file):
+                return original_open(doc_path, *args, **kwargs)
+            return original_open(file, *args, **kwargs)
+
+        with (
+            patch("builtins.open", custom_open),
+            patch("auditor.os.path.exists", return_value=True),
+            patch("sys.stderr") as mock_stderr,
         ):
-            docs_manifest_content = json.dumps({"README.md": "authoritative"})
+            result = check_documentation({"verus_hashes": {}})
 
-            original_open = open
+            assert result is False
 
-            def custom_open(file, *args, **kwargs):
-                if "docs_manifest.json" in str(file):
-                    return mock_open(read_data=docs_manifest_content)()
-                if "README.md" in str(file):
-                    return original_open(doc_path, *args, **kwargs)
-                return original_open(file, *args, **kwargs)
+            error_calls = [
+                call[0][0] for call in mock_stderr.write.call_args_list if call[0]
+            ]
+            full_error_output = "".join(error_calls)
 
-            with patch("builtins.open", custom_open), patch(
-                "auditor.os.path.exists", return_value=True
-            ):
-                with patch("sys.stderr") as mock_stderr:
-                    result = check_documentation({"verus_hashes": {}})
-
-                    assert result is False
-
-                    error_calls = [
-                        call[0][0]
-                        for call in mock_stderr.write.call_args_list
-                        if call[0]
-                    ]
-                    full_error_output = "".join(error_calls)
-
-                    assert (
-                        "Invalid code symbol: 'FakeModule::forced_inclusion'"
-                        in full_error_output
-                    )
-                    assert (
-                        "Invalid code symbol: 'forced_inclusion'"
-                        not in full_error_output
-                    )
+            assert (
+                "Invalid code symbol: 'FakeModule::forced_inclusion'"
+                in full_error_output
+            )
+            assert "Invalid code symbol: 'forced_inclusion'" not in full_error_output
 
 
 def test_find_construct_strict_and_fallback():
@@ -410,7 +410,8 @@ def test_find_construct_strict_and_fallback():
 
 def test_check_documentation_fqn_rules(tmp_path):
     import json
-    from unittest.mock import patch, mock_open
+    from unittest.mock import mock_open, patch
+
     from auditor import check_documentation
 
     doc_path = tmp_path / "README.md"
@@ -421,56 +422,51 @@ def test_check_documentation_fqn_rules(tmp_path):
     This is `MyNamespace.deleted_theorem` which is invalid and must be flagged!
     """)
 
-    with patch("auditor.CORE_THEOREMS", []), patch(
-        "auditor.os.walk", return_value=[]
-    ), patch("auditor.check_lean_environment", return_value=True):
-
-        with patch(
+    with (
+        patch("auditor.CORE_THEOREMS", []),
+        patch("auditor.os.walk", return_value=[]),
+        patch("auditor.check_lean_environment", return_value=True),
+        patch(
             "auditor.CORE_THEOREMS",
             ["MyNamespace.my_theorem", "Outer.unrelated_theorem"],
+        ),
+    ):
+        docs_manifest_content = json.dumps({"README.md": "authoritative"})
+
+        original_open = open
+
+        def custom_open(file, *args, **kwargs):
+            if "docs_manifest.json" in str(file):
+                return mock_open(read_data=docs_manifest_content)()
+            if "README.md" in str(file):
+                return original_open(doc_path, *args, **kwargs)
+            return original_open(file, *args, **kwargs)
+
+        with (
+            patch("builtins.open", custom_open),
+            patch("auditor.os.path.exists", return_value=True),
+            patch("sys.stderr") as mock_stderr,
         ):
-            docs_manifest_content = json.dumps({"README.md": "authoritative"})
+            result = check_documentation({"verus_hashes": {}})
 
-            original_open = open
+            assert result is False
 
-            def custom_open(file, *args, **kwargs):
-                if "docs_manifest.json" in str(file):
-                    return mock_open(read_data=docs_manifest_content)()
-                if "README.md" in str(file):
-                    return original_open(doc_path, *args, **kwargs)
-                return original_open(file, *args, **kwargs)
+            error_calls = [
+                call[0][0] for call in mock_stderr.write.call_args_list if call[0]
+            ]
+            full_error_output = "".join(error_calls)
 
-            with patch("builtins.open", custom_open), patch(
-                "auditor.os.path.exists", return_value=True
-            ):
-                with patch("sys.stderr") as mock_stderr:
-                    result = check_documentation({"verus_hashes": {}})
-
-                    assert result is False
-
-                    error_calls = [
-                        call[0][0]
-                        for call in mock_stderr.write.call_args_list
-                        if call[0]
-                    ]
-                    full_error_output = "".join(error_calls)
-
-                    assert (
-                        "Invalid code symbol: 'WrongNamespace.my_theorem'"
-                        in full_error_output
-                    )
-                    assert (
-                        "Invalid code symbol: 'MyNamespace.deleted_theorem'"
-                        in full_error_output
-                    )
-                    assert (
-                        "Invalid code symbol: 'MyNamespace.my_theorem'"
-                        not in full_error_output
-                    )
-                    assert (
-                        "Invalid code symbol: 'unrelated_theorem'"
-                        not in full_error_output
-                    )
+            assert (
+                "Invalid code symbol: 'WrongNamespace.my_theorem'" in full_error_output
+            )
+            assert (
+                "Invalid code symbol: 'MyNamespace.deleted_theorem'"
+                in full_error_output
+            )
+            assert (
+                "Invalid code symbol: 'MyNamespace.my_theorem'" not in full_error_output
+            )
+            assert "Invalid code symbol: 'unrelated_theorem'" not in full_error_output
 
 
 def test_extract_axioms_from_lean_source(tmp_path):
@@ -563,6 +559,7 @@ def test_rust_readme_has_no_duplicate_worker_receipt():
 def test_doc_allowlist_json_and_dynamic_derivation(tmp_path):
     import json
     from pathlib import Path
+
     from verify_metadata import build_dynamic_allowlist, load_static_doc_allowlist
 
     allowlist_path = Path(__file__).resolve().parent.parent / "doc_allowlist.json"

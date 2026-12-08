@@ -1,8 +1,8 @@
-import os
-import sys
-import subprocess
-import shutil
 import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).parent.parent
@@ -368,9 +368,9 @@ def test_compute_sha256_python_fallback_with_special_chars(tmp_path):
         text=True,
     )
 
-    assert (
-        res.returncode == 0
-    ), f"res failed with stderr: {res.stderr!r}, stdout: {res.stdout!r}"
+    assert res.returncode == 0, (
+        f"res failed with stderr: {res.stderr!r}, stdout: {res.stdout!r}"
+    )
     assert res.stdout.strip() == expected_hash
 
 

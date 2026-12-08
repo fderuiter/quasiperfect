@@ -1,10 +1,11 @@
+import hashlib
 import json
 import os
-import tempfile
 import subprocess
-import hashlib
+import tempfile
 from pathlib import Path
 from unittest import mock
+
 import pytest
 
 project_dir = Path(__file__).resolve().parent.parent
@@ -35,11 +36,13 @@ def test_auditor_rejects_legacy_axiom():
         return original_run(args, *extra_args, **kwargs)
 
     # Patch functions to avoid actually running cargo/building
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         # We also need a dummy bounds_manifest.json and verus_proofs.rs
         bounds_path = tmp_path / "bounds_manifest.json"
@@ -103,7 +106,7 @@ def test_auditor_rejects_legacy_axiom():
         assert exc_info.value.code == 1
 
         # Verify that the generated proof_manifest.json contains status 'axiom' for the theorem
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         for thm in manifest["theorems"]:
@@ -129,11 +132,13 @@ def test_auditor_allows_standard_lean_axioms():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -189,7 +194,7 @@ def test_auditor_allows_standard_lean_axioms():
         # This should generate the manifest successfully without system exit
         auditor.generate_manifest(repo_root=tmpdir)
 
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         for thm in manifest["theorems"]:
@@ -219,11 +224,13 @@ def test_auditor_parses_quoted_lean4_theorem_names():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -279,7 +286,7 @@ def test_auditor_parses_quoted_lean4_theorem_names():
         # Should generate manifest successfully for single-quoted Lean 4 theorem names
         auditor.generate_manifest(repo_root=tmpdir)
 
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         for thm in manifest["theorems"]:
@@ -302,7 +309,7 @@ def test_build_script_panics_on_legacy_axiom(isolated_workspace):
     manifest_path = ws_project / "proof_manifest.json"
 
     # Load and modify the manifest to contain the legacy axiom
-    with open(manifest_path, "r") as f:
+    with open(manifest_path) as f:
         manifest = json.load(f)
 
     manifest["theorems"] = [
@@ -358,7 +365,7 @@ def test_runtime_panics_on_legacy_axiom(isolated_workspace):
     manifest_path = ws_project / "proof_manifest.json"
 
     # Load and modify the manifest inside isolated_workspace to contain the legacy axiom
-    with open(manifest_path, "r") as f:
+    with open(manifest_path) as f:
         manifest = json.load(f)
 
     manifest["theorems"] = [
@@ -415,13 +422,14 @@ def test_auditor_rejects_compilation_failure():
             return mock.Mock(returncode=1, stdout="", stderr="Compilation error")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), mock.patch.dict(
-        "os.environ", {"GITHUB_ACTIONS": ""}
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        mock.patch.dict("os.environ", {"GITHUB_ACTIONS": ""}),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         # Setup dummy files
         bounds_path = tmp_path / "bounds_manifest.json"
@@ -493,7 +501,7 @@ def test_build_script_panics_on_undefined_status(isolated_workspace):
     ws_project = isolated_workspace.project_dir
     manifest_path = ws_project / "proof_manifest.json"
 
-    with open(manifest_path, "r") as f:
+    with open(manifest_path) as f:
         manifest = json.load(f)
 
     manifest["theorems"] = [
@@ -533,7 +541,7 @@ def test_verify_certificate_rejects_undefined_status(isolated_workspace):
     ws_project = isolated_workspace.project_dir
     manifest_path = ws_project / "proof_manifest.json"
 
-    with open(manifest_path, "r") as f:
+    with open(manifest_path) as f:
         manifest = json.load(f)
 
     manifest["theorems"][0]["status"] = "corrupted_status"
@@ -546,7 +554,7 @@ def test_verify_certificate_rejects_undefined_status(isolated_workspace):
     with open(manifest_path, "w") as f:
         json.dump(manifest, f)
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         content = f.read()
     computed_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -571,9 +579,12 @@ def test_verify_certificate_rejects_undefined_status(isolated_workspace):
         "bounds_manifest_hash": "dummy",
     }
 
-    with mock.patch(
-        "verify_cert.cert_util.load_and_validate_cert", return_value=mock_cert
-    ), mock.patch("verify_cert.TRUSTED_PUBLIC_KEY", None):
+    with (
+        mock.patch(
+            "verify_cert.cert_util.load_and_validate_cert", return_value=mock_cert
+        ),
+        mock.patch("verify_cert.TRUSTED_PUBLIC_KEY", None),
+    ):
         with pytest.raises(SystemExit) as exc_info:
             verify_certificate("dummy_cert.json", str(manifest_path))
         assert exc_info.value.code == 1
@@ -591,11 +602,13 @@ def test_auditor_fails_on_unmanifested_source_file():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         # Create existing manifest with registered proof_file A.lean
         manifest_data = {
@@ -632,11 +645,13 @@ def test_auditor_registers_all_discovered_source_files():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -654,7 +669,7 @@ def test_auditor_registers_all_discovered_source_files():
 
         auditor.generate_manifest(repo_root=tmpdir)
 
-        with open(tmp_path / "proof_manifest.json", "r", encoding="utf-8") as f:
+        with open(tmp_path / "proof_manifest.json", encoding="utf-8") as f:
             generated_manifest = json.load(f)
 
         registered_files = [pf["file"] for pf in generated_manifest["proof_files"]]
@@ -717,9 +732,12 @@ def test_verify_certificate_rejects_unmanifested_source_file():
             "bounds_manifest_hash": bounds_hash,
         }
 
-        with mock.patch(
-            "verify_cert.cert_util.load_and_validate_cert", return_value=mock_cert
-        ), mock.patch("verify_cert.TRUSTED_PUBLIC_KEY", None):
+        with (
+            mock.patch(
+                "verify_cert.cert_util.load_and_validate_cert", return_value=mock_cert
+            ),
+            mock.patch("verify_cert.TRUSTED_PUBLIC_KEY", None),
+        ):
             with pytest.raises(SystemExit) as exc_info:
                 verify_certificate("dummy_cert.json", str(manifest_path))
             assert exc_info.value.code == 1
@@ -800,7 +818,7 @@ def test_find_axioms_file_closed_before_lake_env_lean_call():
             sub_cwd = kwargs.get("cwd")
             lean_path = os.path.join(sub_cwd, args[-1]) if sub_cwd else args[-1]
             if os.path.exists(lean_path):
-                with open(lean_path, "r", encoding="utf-8") as f:
+                with open(lean_path, encoding="utf-8") as f:
                     content = f.read()
                 file_was_closed["has_content"] = (
                     len(content) > 0 and "import UALBF" in content
@@ -811,13 +829,13 @@ def test_find_axioms_file_closed_before_lake_env_lean_call():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch(
-        "auditor.subprocess.run", side_effect=mock_subprocess_run
-    ), mock.patch("auditor.check_lean_environment", return_value=True), mock.patch(
-        "auditor.check_documentation", return_value=True
-    ), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("auditor.subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -969,10 +987,11 @@ def test_dynlib_args_excludes_sysroot_and_core_libs():
         user_lib.mkdir()
         (user_lib / "libverification_lib.so").touch()
 
-        with mock.patch("auditor.subprocess.run", side_effect=mock_run), mock.patch(
-            "auditor.check_lean_environment", return_value=True
-        ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-            "auditor.check_imports", return_value=True
+        with (
+            mock.patch("auditor.subprocess.run", side_effect=mock_run),
+            mock.patch("auditor.check_lean_environment", return_value=True),
+            mock.patch("auditor.check_documentation", return_value=True),
+            mock.patch("auditor.check_imports", return_value=True),
         ):
             old_sysroot = os.environ.get("LEAN_SYSROOT")
             os.environ["LEAN_SYSROOT"] = str(sysroot_dir)
@@ -1072,11 +1091,13 @@ def test_auditor_scans_and_detects_qpn_div_5_coprime_3_omega_bound():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -1149,7 +1170,7 @@ def test_auditor_scans_and_detects_qpn_div_5_coprime_3_omega_bound():
 
         assert exc_info.value.code == 1
 
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         thm_entry = next(
@@ -1183,11 +1204,13 @@ def test_auditor_rejects_missing_theorem_header():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -1203,7 +1226,7 @@ def test_auditor_rejects_missing_theorem_header():
 
         assert exc_info.value.code == 1
 
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         for thm in manifest["theorems"]:
@@ -1228,11 +1251,13 @@ def test_auditor_accepts_explicit_empty_axiom_brackets():
             return mock.Mock(returncode=0, stdout="dummy_output", stderr="")
         return original_run(args, *extra_args, **kwargs)
 
-    with mock.patch("subprocess.run", side_effect=mock_subprocess_run), mock.patch(
-        "auditor.check_lean_environment", return_value=True
-    ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-        "auditor.check_imports", return_value=True
-    ), tempfile.TemporaryDirectory() as tmpdir:
+    with (
+        mock.patch("subprocess.run", side_effect=mock_subprocess_run),
+        mock.patch("auditor.check_lean_environment", return_value=True),
+        mock.patch("auditor.check_documentation", return_value=True),
+        mock.patch("auditor.check_imports", return_value=True),
+        tempfile.TemporaryDirectory() as tmpdir,
+    ):
         tmp_path = Path(tmpdir)
         bounds_path = tmp_path / "bounds_manifest.json"
         with open(bounds_path, "w") as f:
@@ -1245,7 +1270,7 @@ def test_auditor_accepts_explicit_empty_axiom_brackets():
 
         auditor.generate_manifest(repo_root=tmpdir)
 
-        with open(tmp_path / "proof_manifest.json", "r") as f:
+        with open(tmp_path / "proof_manifest.json") as f:
             manifest = json.load(f)
 
         for thm in manifest["theorems"]:

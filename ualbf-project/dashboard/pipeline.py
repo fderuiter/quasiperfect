@@ -1,5 +1,6 @@
 """Pipeline orchestration, engine subprocess execution, and lifecycle state."""
 
+import contextlib
 import os
 import queue
 import select
@@ -7,9 +8,10 @@ import signal
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import time_utils
+
 from dashboard.config import _MAX_EXP
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
@@ -48,15 +50,15 @@ class PipelineMixin:
     checkpoint_path: str
     checkpoint_interval_sec: int
     no_resume: bool
-    threads: Optional[int]
-    signing_key_path: Optional[str]
+    threads: int | None
+    signing_key_path: str | None
     allow_ephemeral_signing_key: bool
     script_dir: str
     lean_project: str
     lean_status: Any
     current_run: int
-    last_run_success: Optional[bool]
-    last_engine_exit_code: Optional[int]
+    last_run_success: bool | None
+    last_engine_exit_code: int | None
     bound_history: list[tuple[int, int, str, float]]
     verified_floor: str
     search_exhaustive: bool
@@ -473,7 +475,7 @@ class PipelineMixin:
         csv_file = None
         exec_results_file = None
         run_output_file = None
-        process: Optional[subprocess.Popen[Any]] = None
+        process: subprocess.Popen[Any] | None = None
 
         exec_results_dirty = False
         run_output_dirty = False
@@ -481,7 +483,7 @@ class PipelineMixin:
         dirty_output_lines = 0
         last_output_flush = time.time()
 
-        def _flush_output_files(now_ts: Optional[float] = None) -> None:
+        def _flush_output_files(now_ts: float | None = None) -> None:
             nonlocal exec_results_dirty, run_output_dirty, csv_dirty
             nonlocal dirty_output_lines, last_output_flush
             if exec_results_dirty and exec_results_file is not None:
@@ -504,7 +506,7 @@ class PipelineMixin:
             write_header = (
                 not os.path.exists(log_path) or os.path.getsize(log_path) == 0
             )
-            log_file = open(log_path, "a")
+            log_file = open(log_path, "a")  # noqa: SIM115
 
             if write_header:
                 self._trace_write_file_header(log_file)  # type: ignore[attr-defined]
@@ -515,9 +517,9 @@ class PipelineMixin:
             write_csv_header = (
                 not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
             )
-            csv_file = open(csv_path, "a")
-            exec_results_file = open(exec_results_path, "a")
-            run_output_file = open(run_output_path, "a")
+            csv_file = open(csv_path, "a")  # noqa: SIM115
+            exec_results_file = open(exec_results_path, "a")  # noqa: SIM115
+            run_output_file = open(run_output_path, "a")  # noqa: SIM115
             if write_csv_header:
                 csv_file.write(
                     "timestamp,event_type,attribute1,attribute2,attribute3,factors\n"
@@ -917,17 +919,13 @@ class PipelineMixin:
         finally:
             if process is not None:
                 if process.stdout is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         process.stdout.close()
-                    except Exception:
-                        pass
                 self.process_runner.clear(process)
             self.paused = False
             if log_file:
-                try:
+                with contextlib.suppress(Exception):
                     log_file.close()
-                except Exception:
-                    pass
             if csv_file:
                 try:
                     if csv_dirty:

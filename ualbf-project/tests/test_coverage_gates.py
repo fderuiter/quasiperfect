@@ -128,9 +128,9 @@ def test_makefile_rust_ignore_regex_only_excludes_generated_files():
 
     # Ensure no other inline --ignore-filename-regex bypasses RUST_COV_IGNORE_REGEX
     for inline in re.findall(r"--ignore-filename-regex\s+(\S+)", makefile_text):
-        assert (
-            inline == '"$(RUST_COV_IGNORE_REGEX)"'
-        ), f"Unexpected inline --ignore-filename-regex in Makefile: {inline}"
+        assert inline == '"$(RUST_COV_IGNORE_REGEX)"', (
+            f"Unexpected inline --ignore-filename-regex in Makefile: {inline}"
+        )
 
     # Verify verification_cli is exercised with the cli feature and coverage.xml is emitted
     assert "cargo llvm-cov --no-report --workspace" in makefile_text
@@ -157,9 +157,9 @@ def test_pyproject_python_omit_list_excludes_no_hand_written_source_files():
     )
 
     for forbidden in ("scripts", "run_gui.py", "auditor.py", "verify_cert.py"):
-        assert not any(
-            forbidden in pat for pat in omit_patterns
-        ), f"Hand-written source pattern '{forbidden}' must not appear in omit: {omit_patterns}"
+        assert not any(forbidden in pat for pat in omit_patterns), (
+            f"Hand-written source pattern '{forbidden}' must not appear in omit: {omit_patterns}"
+        )
 
 
 def test_ratchet_config_tracks_all_active_scripts_and_rust_ratchet_modules():
@@ -181,9 +181,9 @@ def test_ratchet_config_tracks_all_active_scripts_and_rust_ratchet_modules():
     tracked_py = set(cfg["python"]["ratchet_files"])
     assert "rust-engine/run_gui.py" in tracked_py
     for script_rel in actual_scripts:
-        assert (
-            script_rel in tracked_py
-        ), f"Missing script in ratchet config: {script_rel}"
+        assert script_rel in tracked_py, (
+            f"Missing script in ratchet config: {script_rel}"
+        )
 
 
 # ---------------------------------------------------------------------------
