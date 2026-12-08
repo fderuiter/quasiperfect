@@ -529,19 +529,25 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
         );
     }
 
-    // Ensure ualbf_mod_inverse_ok_limbs and ualbf_mod_inverse_limb are extern declarations,
-    // not stub bodies.
+    // Ensure ualbf_mod_inverse_opt is declared extern (not a stub body), returned Lean objects
+    // are released with lean_dec(opt), and the legacy 9-call limb exports are no longer used.
     let cleaned = clean_source(&content);
-    for decl_sig in [
-        "extern uint8_t ualbf_mod_inverse_ok_limbs(",
-        "extern uint64_t ualbf_mod_inverse_limb(",
-    ] {
-        assert!(
-            cleaned.contains(decl_sig),
-            "src/c_shims.c must contain extern declaration: {}",
-            decl_sig
-        );
-    }
+    assert!(
+        cleaned.contains("extern lean_object* ualbf_mod_inverse_opt("),
+        "src/c_shims.c must contain extern declaration: extern lean_object* ualbf_mod_inverse_opt("
+    );
+    assert!(
+        cleaned.contains("lean_dec(opt)"),
+        "src/c_shims.c must release the returned Option U512 object with lean_dec(opt)"
+    );
+    assert!(
+        !cleaned.contains("ualbf_mod_inverse_ok_limbs"),
+        "src/c_shims.c must not declare or call legacy ualbf_mod_inverse_ok_limbs"
+    );
+    assert!(
+        !cleaned.contains("ualbf_mod_inverse_limb"),
+        "src/c_shims.c must not declare or call legacy ualbf_mod_inverse_limb"
+    );
 
     // Inspect top-level definitions (brace depth 0) to guarantee no dummy lean_* or ualbf_*
     // runtime/constant/function stubs are defined in c_shims.c.
