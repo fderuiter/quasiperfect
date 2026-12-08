@@ -98,33 +98,30 @@ fn test_solve_mod_2_k_custom() {
 
 #[test]
 fn test_verified_is_prime_edge_cases() {
-    assert_eq!(verified_is_prime(Uint::zero()), false);
-    assert_eq!(verified_is_prime(Uint::one()), false);
-    assert_eq!(verified_is_prime(Uint::from_u32(2)), true);
-    assert_eq!(verified_is_prime(Uint::from_u32(3)), true);
-    assert_eq!(verified_is_prime(Uint::from_u32(4)), false);
-    assert_eq!(verified_is_prime(Uint::from_u32(5)), true);
-    assert_eq!(verified_is_prime(Uint::from_u32(9)), false);
-    assert_eq!(verified_is_prime(Uint::from_u32(71)), true);
-    assert_eq!(verified_is_prime(Uint::from_u32(72)), false);
+    assert!(!verified_is_prime(Uint::zero()));
+    assert!(!verified_is_prime(Uint::one()));
+    assert!(verified_is_prime(Uint::from_u32(2)));
+    assert!(verified_is_prime(Uint::from_u32(3)));
+    assert!(!verified_is_prime(Uint::from_u32(4)));
+    assert!(verified_is_prime(Uint::from_u32(5)));
+    assert!(!verified_is_prime(Uint::from_u32(9)));
+    assert!(verified_is_prime(Uint::from_u32(71)));
+    assert!(!verified_is_prime(Uint::from_u32(72)));
 
-    assert_eq!(verified_is_prime(Uint::from_u128(1_000_000_000_039)), true);
-    assert_eq!(
-        verified_is_prime(Uint::from_u128(1_000_000_000_039 * 5)),
-        false
-    );
+    assert!(verified_is_prime(Uint::from_u128(1_000_000_000_039)));
+    assert!(!verified_is_prime(Uint::from_u128(1_000_000_000_039 * 5)));
 
     let prime_under_2_64 = Uint::from_u128(18446744073709551557_u128);
-    assert_eq!(verified_is_prime(prime_under_2_64), true);
+    assert!(verified_is_prime(prime_under_2_64));
 
     let composite_under_2_64 = Uint::from_u128(18446744073709551558_u128);
-    assert_eq!(verified_is_prime(composite_under_2_64), false);
+    assert!(!verified_is_prime(composite_under_2_64));
 
     let prime_over_2_64 = Uint::from_u128(18446744073709551629_u128);
-    assert_eq!(verified_is_prime(prime_over_2_64), true);
+    assert!(verified_is_prime(prime_over_2_64));
 
     let composite_over_2_64 = Uint::from_u128(18446744073709551617_u128);
-    assert_eq!(verified_is_prime(composite_over_2_64), false);
+    assert!(!verified_is_prime(composite_over_2_64));
 }
 
 #[test]

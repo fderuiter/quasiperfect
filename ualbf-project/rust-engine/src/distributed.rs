@@ -1,5 +1,5 @@
 use crate::math_utils::SigmaCache;
-use crate::schema_generated::{Prefix, SerializedPrefix};
+use crate::schema_generated::Prefix;
 use crate::types::UintExt;
 use crate::types::{Int, PrimePower, Uint};
 use serde::{Deserialize, Serialize};
@@ -28,7 +28,9 @@ pub enum ControllerError {
         addr: String,
         source: std::io::Error,
     },
+    #[allow(dead_code)] // Reserved controller state error variant.
     InvalidState(ControllerExecutionState),
+    #[allow(dead_code)] // Reserved controller execution error variant.
     ExecutionFailed,
 }
 
@@ -137,12 +139,11 @@ pub fn generate_work_units(
     target_bound: &Uint,
     depth_limit: usize,
 ) -> Vec<RangeWorkUnit> {
-    let lazy_cache: std::sync::Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>> =
-        std::sync::Arc::new(
-            std::iter::repeat_with(std::sync::OnceLock::new)
-                .take(components.len())
-                .collect(),
-        );
+    let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(components.len())
+            .collect(),
+    );
     let backbone = crate::backbone::SearchBackbone::new(components, &lazy_cache);
 
     let mut units = Vec::new();
@@ -368,8 +369,6 @@ pub fn run_controller_with_checkpoint(
     units: Vec<RangeWorkUnit>,
     checkpoint_path: &str,
 ) -> Result<(crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>, bool), ControllerError> {
-    let mut controller_state = ControllerExecutionState::Uninitialized;
-
     // Load from checkpoint if exists with fallback parsing
     let (initial_units, initial_completed, initial_retries, is_new_or_legacy) =
         load_checkpoint_or_fallback(checkpoint_path, units);
@@ -388,12 +387,8 @@ pub fn run_controller_with_checkpoint(
             .len();
 
     let listener = match TcpListener::bind(addr) {
-        Ok(l) => {
-            controller_state = ControllerExecutionState::Listening;
-            l
-        }
+        Ok(l) => l,
         Err(e) => {
-            controller_state = ControllerExecutionState::Failed;
             eprintln!("Failed to bind controller to {}: {}", addr, e);
             return Err(ControllerError::BindError {
                 addr: addr.to_string(),
@@ -415,7 +410,6 @@ pub fn run_controller_with_checkpoint(
     );
 
     if total_units == 0 {
-        controller_state = ControllerExecutionState::Completed;
         return Ok((
             crate::dfs_tree::DfsTelemetry {
                 total_branches: 0,
@@ -544,118 +538,189 @@ pub fn run_controller_with_checkpoint(
                     };
                     let stream_mutex = Arc::new(Mutex::new(stream));
 
-                    loop {
-                        match recv_message::<_, Message>(&mut reader) {
-                            Ok(msg) => match msg {
-                                Message::RequestWork => {
-                                    let mut queue =
-                                        work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                                    let mut workers =
-                                        active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                    if let Some(old_state) = workers.remove(&worker_id) {
-                                        println!(
+                    while let Ok(msg) = recv_message::<_, Message>(&mut reader) {
+                        match msg {
+                            Message::RequestWork => {
+                                let mut queue =
+                                    work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                let mut workers =
+                                    active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some(old_state) = workers.remove(&worker_id) {
+                                    println!(
                                             "Duplicate work request from worker {}. Re-queueing active task.",
                                             worker_id
                                         );
-                                        queue.push(old_state.active_task);
-                                    }
-                                    let work = queue.pop();
-                                    if let Some(ref w) = work {
-                                        workers.insert(
-                                            worker_id,
-                                            ActiveWorkerState {
-                                                active_task: w.clone(),
-                                                last_heartbeat: Instant::now(),
-                                            },
-                                        );
-                                    }
-                                    let completed =
-                                        completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                                    let retries =
-                                        retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                                    save_checkpoint(
-                                        &checkpoint_path_clone,
-                                        &queue,
-                                        &workers,
-                                        &completed,
-                                        &retries,
+                                    queue.push(old_state.active_task);
+                                }
+                                let work = queue.pop();
+                                if let Some(ref w) = work {
+                                    workers.insert(
+                                        worker_id,
+                                        ActiveWorkerState {
+                                            active_task: w.clone(),
+                                            last_heartbeat: Instant::now(),
+                                        },
                                     );
-                                    drop(retries);
-                                    drop(completed);
-                                    drop(workers);
-                                    drop(queue);
-
-                                    let reply = Message::WorkUnit(work);
-                                    if send_message(&stream_mutex, &reply).is_err() {
-                                        break;
-                                    }
                                 }
-                                Message::Heartbeat => {
-                                    let mut workers =
-                                        active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                    if let Some(state) = workers.get_mut(&worker_id) {
-                                        state.last_heartbeat = Instant::now();
-                                    }
+                                let completed =
+                                    completed_set.lock().unwrap_or_else(|e| e.into_inner());
+                                let retries =
+                                    retry_counts.lock().unwrap_or_else(|e| e.into_inner());
+                                save_checkpoint(
+                                    &checkpoint_path_clone,
+                                    &queue,
+                                    &workers,
+                                    &completed,
+                                    &retries,
+                                );
+                                drop(retries);
+                                drop(completed);
+                                drop(workers);
+                                drop(queue);
+
+                                let reply = Message::WorkUnit(work);
+                                if send_message(&stream_mutex, &reply).is_err() {
+                                    break;
                                 }
-                                Message::WorkUnit(_) => {}
-                                Message::Event(event) => {
-                                    if let Ok(event_json) = serde_json::to_string(&event) {
-                                        println!("{}", event_json);
-                                    }
-                                    match event {
-                                        crate::events::SearchEvent::DFSComplete {
-                                            total_branches,
-                                            ap,
-                                            rp,
-                                            bp,
-                                            math_interruptions,
-                                            range,
-                                        } if math_interruptions == 0 => {
-                                            let mut queue = work_queue
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut workers = active_workers
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut completed = completed_set
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut retries = retry_counts
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
+                            }
+                            Message::Heartbeat => {
+                                let mut workers =
+                                    active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some(state) = workers.get_mut(&worker_id) {
+                                    state.last_heartbeat = Instant::now();
+                                }
+                            }
+                            Message::WorkUnit(_) => {}
+                            Message::Event(event) => {
+                                if let Ok(event_json) = serde_json::to_string(&event) {
+                                    println!("{}", event_json);
+                                }
+                                match event {
+                                    crate::events::SearchEvent::DFSComplete {
+                                        total_branches,
+                                        ap,
+                                        rp,
+                                        bp,
+                                        math_interruptions,
+                                        range,
+                                    } if math_interruptions == 0 => {
+                                        let queue =
+                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut workers = active_workers
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        let mut completed =
+                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut retries =
+                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
 
-                                            let matches_active =
-                                                if let Some(state) = workers.get(&worker_id) {
-                                                    state.active_task == range
-                                                } else {
-                                                    false
-                                                };
+                                        let matches_active =
+                                            if let Some(state) = workers.get(&worker_id) {
+                                                state.active_task == range
+                                            } else {
+                                                false
+                                            };
 
-                                            if matches_active {
-                                                workers.remove(&worker_id);
-                                                retries.remove(&range);
+                                        if matches_active {
+                                            workers.remove(&worker_id);
+                                            retries.remove(&range);
 
-                                                let is_new = completed.insert(range.clone());
-                                                if is_new {
-                                                    total_branches_acc.fetch_add(
-                                                        total_branches,
-                                                        Ordering::Relaxed,
-                                                    );
-                                                    ap_acc.fetch_add(ap, Ordering::Relaxed);
-                                                    rp_acc.fetch_add(rp, Ordering::Relaxed);
-                                                    bp_acc.fetch_add(bp, Ordering::Relaxed);
-                                                    math_interruptions_acc.fetch_add(
-                                                        math_interruptions,
-                                                        Ordering::Relaxed,
-                                                    );
-                                                    {
-                                                        let mut ranges = completed_ranges
-                                                            .lock()
-                                                            .unwrap_or_else(|e| e.into_inner());
-                                                        ranges.push(range);
-                                                    }
+                                            let is_new = completed.insert(range.clone());
+                                            if is_new {
+                                                total_branches_acc
+                                                    .fetch_add(total_branches, Ordering::Relaxed);
+                                                ap_acc.fetch_add(ap, Ordering::Relaxed);
+                                                rp_acc.fetch_add(rp, Ordering::Relaxed);
+                                                bp_acc.fetch_add(bp, Ordering::Relaxed);
+                                                math_interruptions_acc.fetch_add(
+                                                    math_interruptions,
+                                                    Ordering::Relaxed,
+                                                );
+                                                {
+                                                    let mut ranges = completed_ranges
+                                                        .lock()
+                                                        .unwrap_or_else(|e| e.into_inner());
+                                                    ranges.push(range);
                                                 }
+                                            }
 
+                                            save_checkpoint(
+                                                &checkpoint_path_clone,
+                                                &queue,
+                                                &workers,
+                                                &completed,
+                                                &retries,
+                                            );
+                                            if completed.len() >= total_units {
+                                                if let Ok(p4_json) = serde_json::to_string(
+                                                    &crate::events::SearchEvent::Phase {
+                                                        phase: 4,
+                                                        name: "All work units completed"
+                                                            .to_string(),
+                                                    },
+                                                ) {
+                                                    println!("{}", p4_json);
+                                                }
+                                                is_finished_worker.store(true, Ordering::SeqCst);
+                                            }
+                                        } else {
+                                            println!(
+                                                    "Worker {} completion event dropped: range {:?} does not match active worker task.",
+                                                    worker_id, range
+                                                );
+                                        }
+                                    }
+                                    crate::events::SearchEvent::DFSInterrupted {
+                                        total_branches,
+                                        ap,
+                                        rp,
+                                        bp,
+                                        math_interruptions,
+                                        error_metadata,
+                                        range,
+                                    } => {
+                                        let mut queue =
+                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut workers = active_workers
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        let completed =
+                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut retries =
+                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
+
+                                        let matches_active =
+                                            if let Some(state) = workers.get(&worker_id) {
+                                                state.active_task == range
+                                            } else {
+                                                false
+                                            };
+
+                                        if matches_active {
+                                            workers.remove(&worker_id);
+
+                                            total_branches_acc
+                                                .fetch_add(total_branches, Ordering::Relaxed);
+                                            ap_acc.fetch_add(ap, Ordering::Relaxed);
+                                            rp_acc.fetch_add(rp, Ordering::Relaxed);
+                                            bp_acc.fetch_add(bp, Ordering::Relaxed);
+                                            math_interruptions_acc
+                                                .fetch_add(math_interruptions, Ordering::Relaxed);
+
+                                            let current_retries =
+                                                retries.entry(range.clone()).or_insert(0);
+                                            *current_retries += 1;
+                                            let attempt_count = *current_retries;
+
+                                            if attempt_count <= DEFAULT_MAX_RETRIES {
+                                                eprintln!(
+                                                        "Work unit interrupted due to math error ({}); attempt {}/{} for range {:?}. Re-queueing task.",
+                                                        error_metadata,
+                                                        attempt_count,
+                                                        DEFAULT_MAX_RETRIES,
+                                                        range
+                                                    );
+                                                queue.push(range.clone());
                                                 save_checkpoint(
                                                     &checkpoint_path_clone,
                                                     &queue,
@@ -663,209 +728,117 @@ pub fn run_controller_with_checkpoint(
                                                     &completed,
                                                     &retries,
                                                 );
-                                                if completed.len() >= total_units {
-                                                    if let Ok(p4_json) = serde_json::to_string(
-                                                        &crate::events::SearchEvent::Phase {
-                                                            phase: 4,
-                                                            name: "All work units completed"
-                                                                .to_string(),
-                                                        },
-                                                    ) {
-                                                        println!("{}", p4_json);
-                                                    }
-                                                    is_finished_worker
-                                                        .store(true, Ordering::SeqCst);
-                                                }
                                             } else {
-                                                println!(
-                                                    "Worker {} completion event dropped: range {:?} does not match active worker task.",
-                                                    worker_id, range
-                                                );
-                                            }
-                                        }
-                                        crate::events::SearchEvent::DFSInterrupted {
-                                            total_branches,
-                                            ap,
-                                            rp,
-                                            bp,
-                                            math_interruptions,
-                                            error_metadata,
-                                            range,
-                                        } => {
-                                            let mut queue = work_queue
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut workers = active_workers
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let completed = completed_set
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut retries = retry_counts
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-
-                                            let matches_active =
-                                                if let Some(state) = workers.get(&worker_id) {
-                                                    state.active_task == range
-                                                } else {
-                                                    false
-                                                };
-
-                                            if matches_active {
-                                                workers.remove(&worker_id);
-
-                                                total_branches_acc
-                                                    .fetch_add(total_branches, Ordering::Relaxed);
-                                                ap_acc.fetch_add(ap, Ordering::Relaxed);
-                                                rp_acc.fetch_add(rp, Ordering::Relaxed);
-                                                bp_acc.fetch_add(bp, Ordering::Relaxed);
-                                                math_interruptions_acc.fetch_add(
-                                                    math_interruptions,
-                                                    Ordering::Relaxed,
-                                                );
-
-                                                let current_retries =
-                                                    retries.entry(range.clone()).or_insert(0);
-                                                *current_retries += 1;
-                                                let attempt_count = *current_retries;
-
-                                                if attempt_count <= DEFAULT_MAX_RETRIES {
-                                                    eprintln!(
-                                                        "Work unit interrupted due to math error ({}); attempt {}/{} for range {:?}. Re-queueing task.",
-                                                        error_metadata,
-                                                        attempt_count,
-                                                        DEFAULT_MAX_RETRIES,
-                                                        range
-                                                    );
-                                                    queue.push(range.clone());
-                                                    save_checkpoint(
-                                                        &checkpoint_path_clone,
-                                                        &queue,
-                                                        &workers,
-                                                        &completed,
-                                                        &retries,
-                                                    );
-                                                } else {
-                                                    eprintln!(
+                                                eprintln!(
                                                         "FATAL: Work unit {:?} exceeded maximum retry limit ({}/{}). Stopping search execution.",
                                                         range, attempt_count, DEFAULT_MAX_RETRIES
                                                     );
-                                                    queue.push(range.clone());
-                                                    save_checkpoint(
-                                                        &checkpoint_path_clone,
-                                                        &queue,
-                                                        &workers,
-                                                        &completed,
-                                                        &retries,
-                                                    );
-                                                    is_failed_worker.store(true, Ordering::SeqCst);
-                                                    is_finished_worker
-                                                        .store(true, Ordering::SeqCst);
-                                                }
-                                            } else {
-                                                println!(
+                                                queue.push(range.clone());
+                                                save_checkpoint(
+                                                    &checkpoint_path_clone,
+                                                    &queue,
+                                                    &workers,
+                                                    &completed,
+                                                    &retries,
+                                                );
+                                                is_failed_worker.store(true, Ordering::SeqCst);
+                                                is_finished_worker.store(true, Ordering::SeqCst);
+                                            }
+                                        } else {
+                                            println!(
                                                     "Worker {} interruption event dropped: range {:?} does not match active worker task.",
                                                     worker_id, range
                                                 );
-                                            }
                                         }
-                                        crate::events::SearchEvent::DFSComplete {
-                                            total_branches,
-                                            ap,
-                                            rp,
-                                            bp,
-                                            math_interruptions,
-                                            range,
-                                        } => {
-                                            let mut queue = work_queue
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut workers = active_workers
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let completed = completed_set
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
-                                            let mut retries = retry_counts
-                                                .lock()
-                                                .unwrap_or_else(|e| e.into_inner());
+                                    }
+                                    crate::events::SearchEvent::DFSComplete {
+                                        total_branches,
+                                        ap,
+                                        rp,
+                                        bp,
+                                        math_interruptions,
+                                        range,
+                                    } => {
+                                        let mut queue =
+                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut workers = active_workers
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        let completed =
+                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
+                                        let mut retries =
+                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
 
-                                            let matches_active =
-                                                if let Some(state) = workers.get(&worker_id) {
-                                                    state.active_task == range
-                                                } else {
-                                                    false
-                                                };
+                                        let matches_active =
+                                            if let Some(state) = workers.get(&worker_id) {
+                                                state.active_task == range
+                                            } else {
+                                                false
+                                            };
 
-                                            if matches_active {
-                                                workers.remove(&worker_id);
+                                        if matches_active {
+                                            workers.remove(&worker_id);
 
-                                                total_branches_acc
-                                                    .fetch_add(total_branches, Ordering::Relaxed);
-                                                ap_acc.fetch_add(ap, Ordering::Relaxed);
-                                                rp_acc.fetch_add(rp, Ordering::Relaxed);
-                                                bp_acc.fetch_add(bp, Ordering::Relaxed);
-                                                math_interruptions_acc.fetch_add(
-                                                    math_interruptions,
-                                                    Ordering::Relaxed,
-                                                );
+                                            total_branches_acc
+                                                .fetch_add(total_branches, Ordering::Relaxed);
+                                            ap_acc.fetch_add(ap, Ordering::Relaxed);
+                                            rp_acc.fetch_add(rp, Ordering::Relaxed);
+                                            bp_acc.fetch_add(bp, Ordering::Relaxed);
+                                            math_interruptions_acc
+                                                .fetch_add(math_interruptions, Ordering::Relaxed);
 
-                                                let current_retries =
-                                                    retries.entry(range.clone()).or_insert(0);
-                                                *current_retries += 1;
-                                                let attempt_count = *current_retries;
+                                            let current_retries =
+                                                retries.entry(range.clone()).or_insert(0);
+                                            *current_retries += 1;
+                                            let attempt_count = *current_retries;
 
-                                                let metadata = format!(
-                                                    "Work unit interrupted with {} math error(s)",
-                                                    math_interruptions
-                                                );
+                                            let metadata = format!(
+                                                "Work unit interrupted with {} math error(s)",
+                                                math_interruptions
+                                            );
 
-                                                if attempt_count <= DEFAULT_MAX_RETRIES {
-                                                    eprintln!(
+                                            if attempt_count <= DEFAULT_MAX_RETRIES {
+                                                eprintln!(
                                                         "Work unit interrupted due to math error ({}); attempt {}/{} for range {:?}. Re-queueing task.",
                                                         metadata,
                                                         attempt_count,
                                                         DEFAULT_MAX_RETRIES,
                                                         range
                                                     );
-                                                    queue.push(range.clone());
-                                                    save_checkpoint(
-                                                        &checkpoint_path_clone,
-                                                        &queue,
-                                                        &workers,
-                                                        &completed,
-                                                        &retries,
-                                                    );
-                                                } else {
-                                                    eprintln!(
+                                                queue.push(range.clone());
+                                                save_checkpoint(
+                                                    &checkpoint_path_clone,
+                                                    &queue,
+                                                    &workers,
+                                                    &completed,
+                                                    &retries,
+                                                );
+                                            } else {
+                                                eprintln!(
                                                         "FATAL: Work unit {:?} exceeded maximum retry limit ({}/{}). Stopping search execution.",
                                                         range, attempt_count, DEFAULT_MAX_RETRIES
                                                     );
-                                                    queue.push(range.clone());
-                                                    save_checkpoint(
-                                                        &checkpoint_path_clone,
-                                                        &queue,
-                                                        &workers,
-                                                        &completed,
-                                                        &retries,
-                                                    );
-                                                    is_failed_worker.store(true, Ordering::SeqCst);
-                                                    is_finished_worker
-                                                        .store(true, Ordering::SeqCst);
-                                                }
-                                            } else {
-                                                println!(
+                                                queue.push(range.clone());
+                                                save_checkpoint(
+                                                    &checkpoint_path_clone,
+                                                    &queue,
+                                                    &workers,
+                                                    &completed,
+                                                    &retries,
+                                                );
+                                                is_failed_worker.store(true, Ordering::SeqCst);
+                                                is_finished_worker.store(true, Ordering::SeqCst);
+                                            }
+                                        } else {
+                                            println!(
                                                     "Worker {} interruption event dropped: range {:?} does not match active worker task.",
                                                     worker_id, range
                                                 );
-                                            }
                                         }
-                                        _ => {}
                                     }
+                                    _ => {}
                                 }
-                            },
-                            Err(_) => break, // Socket error or peer disconnected cleanly
+                            }
                         }
                     }
 
@@ -913,9 +886,6 @@ pub fn run_controller_with_checkpoint(
             completed_count, total_units
         );
         println!("Preserving {} for task recovery.", checkpoint_path);
-        controller_state = ControllerExecutionState::Failed;
-    } else {
-        controller_state = ControllerExecutionState::Completed;
     }
 
     let tel = crate::dfs_tree::DfsTelemetry {
@@ -930,6 +900,7 @@ pub fn run_controller_with_checkpoint(
     Ok((tel, ranges, is_complete))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_worker(
     addr: &str,
     components: &[PrimePower],
@@ -948,7 +919,7 @@ pub fn run_worker(
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
         .take(crate::profile::get_profile().active_prime_slots)
         .collect();
-    let lazy_cache: Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>> = Arc::new(
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
             .take(components.len())
             .collect(),
@@ -2086,7 +2057,7 @@ mod tests {
         };
         save_checkpoint(
             "checkpoint.json",
-            &vec![unit_pending.clone()],
+            std::slice::from_ref(&unit_pending),
             &HashMap::new(),
             &HashSet::from([unit_done.clone()]),
             &HashMap::new(),

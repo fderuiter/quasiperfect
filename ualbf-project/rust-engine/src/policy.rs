@@ -11,12 +11,17 @@ pub struct EngineConfig {
     pub max_exponent: u32,
     pub prefix_stop: u64,
     pub proof_manifest: String,
+    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub enable_diagnostics: bool,
     pub mode: String,
     pub controller_addr: String,
+    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub fp_rate: f64,
+    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub perf_profile: PerformanceProfile,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub sampling_rate: Option<f64>,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub deterministic_seed: Option<u64>,
     pub trial_division_limit: usize,
     pub proof_mode: String,
@@ -74,7 +79,7 @@ pub fn get_proof_mode() -> String {
 }
 
 pub fn get_safe_config() -> &'static EngineConfig {
-    CONFIG.get_or_init(|| parse_config())
+    CONFIG.get_or_init(parse_config)
 }
 
 pub fn parse_config() -> EngineConfig {
@@ -98,7 +103,7 @@ where
             );
         }
     }
-    for (key, _val) in vars_map.iter() {
+    for key in vars_map.keys() {
         if key.contains("GPU") {
             eprintln!(
                 "WARNING: Environment variable '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
@@ -236,10 +241,8 @@ where
     let get_opt = |cli_key: &str, env_key: &str| -> Option<String> {
         if let Some(v) = cli_map.get(cli_key) {
             Some(v.clone())
-        } else if let Some(v) = vars_map.get(env_key) {
-            Some(v.clone())
         } else {
-            None
+            vars_map.get(env_key).cloned()
         }
     };
 

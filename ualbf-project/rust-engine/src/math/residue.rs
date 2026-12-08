@@ -1,6 +1,5 @@
 use crate::obstruction::check_mod_8_factor_native;
 use crate::types::Uint;
-use crate::types::UintExt;
 
 pub trait IsValidMod8 {
     /// Checks if the integer is congruent to 1 or 3 modulo 8.

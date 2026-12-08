@@ -65,7 +65,6 @@ use crate::types::UintExt;
 use crate::types::{Int, PrimePower, Uint};
 
 use rayon::prelude::*;
-use smallvec::smallvec;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -132,15 +131,6 @@ impl SuffixPrimeCollector {
                 block = mask[block_idx];
             }
         }
-    }
-
-    pub fn get_abundances_sorted_ascending(&self) -> smallvec::SmallVec<[u128; 32]> {
-        let mut abundances = smallvec::SmallVec::<[u128; 32]>::new();
-        for entry in &self.unique_primes {
-            abundances.push(entry.abundance_fp);
-        }
-        abundances.sort_unstable(); // ascending order
-        abundances
     }
 
     pub fn get_abundances_sorted_descending(&self) -> smallvec::SmallVec<[u128; 32]> {
@@ -245,17 +235,15 @@ pub fn get_target_abundance_den() -> u64 {
     })
 }
 
-/// The target abundance ratio for a QPN: σ(N)/N = 2 + 1/N ≈ 2.
-
-/// DFS depths below this threshold spawn parallel child tasks via Rayon.
-/// Depths at or above this threshold use sequential push/pop recursion.
-
-/// Number of lock-free slots for tracking active primes (telemetry only).
+// The target abundance ratio for a QPN: σ(N)/N = 2 + 1/N ≈ 2.
+// DFS depths below the parallel threshold spawn parallel child tasks via Rayon;
+// depths at or above the threshold use sequential push/pop recursion.
 
 pub struct DfsTelemetry {
     pub total_branches: usize,
     pub abundance_pruned: usize,
     pub raycast_pruned: usize,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub search_space_density: f64,
     pub math_interruptions: usize,
     pub boundary_pruned: usize,
@@ -302,7 +290,7 @@ pub fn phase2_and_4_fused(
 
     let trace_writer = crate::trace::TraceWriter::new("trace.jsonl");
     let trace_tx = trace_writer.sender.clone();
-    let lazy_cache: Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>> = Arc::new(
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
             .take(components.len())
             .collect(),
@@ -561,7 +549,7 @@ pub fn check_and_evaluate_node(
     let target_num = get_target_abundance_num();
     let target_den = get_target_abundance_den();
 
-    let mut pruned = crate::pruning_dispatch::dispatch_starvation_check(
+    let pruned = crate::pruning_dispatch::dispatch_starvation_check(
         curr.s_l,
         curr.n_l,
         static_best_remaining,
@@ -570,7 +558,7 @@ pub fn check_and_evaluate_node(
     );
 
     if pruned {
-        let static_best_u256 = Uint::from_u128((static_best_remaining) as u128);
+        let static_best_u256 = Uint::from_u128(static_best_remaining);
         let target_num_u = Uint::from_u64(get_target_abundance_num());
         let target_den_u = Uint::from_u64(get_target_abundance_den());
         let lhs = curr.s_l * static_best_u256 * target_den_u;
@@ -604,7 +592,7 @@ pub fn check_and_evaluate_node(
 
     // Dynamically calculate the minimum factors and maximum achievable abundancy
     // based on the modular divisibility chain (Legendre-Cattaneo / Prasad-Sunitha chains).
-    let (mut dynamic_min_factors, dynamic_best_achievable_fp, tail_padded) = if !curr
+    let (_dynamic_min_factors, dynamic_best_achievable_fp, tail_padded) = if !curr
         .factors
         .is_empty()
     {
@@ -692,7 +680,7 @@ pub fn check_and_evaluate_node(
             .unwrap_or(Uint::MAX);
 
         for &ab in &best_abundances {
-            let ab_u256 = Uint::from_u128((ab) as u128);
+            let ab_u256 = Uint::from_u128(ab);
             let prod = accum_lhs.checked_mul(ab_u256).unwrap_or(Uint::MAX);
             let offset = (Uint::one() << 64) - Uint::one();
             accum_lhs = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
@@ -719,7 +707,7 @@ pub fn check_and_evaluate_node(
 
         let mut best_15: Uint = Uint::one() << 64; // Product of multipliers
         for &ab in best_abundances.iter().take(max_allowed) {
-            let ab_u256 = Uint::from_u128((ab) as u128);
+            let ab_u256 = Uint::from_u128(ab);
             let prod = best_15.checked_mul(ab_u256).unwrap_or(Uint::MAX);
             let offset = (Uint::one() << 64) - Uint::one();
             best_15 = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
@@ -831,7 +819,7 @@ pub fn check_and_evaluate_node(
     let target_num = get_target_abundance_num();
     let target_den = get_target_abundance_den();
 
-    let mut pruned = crate::pruning_dispatch::dispatch_starvation_check(
+    let pruned = crate::pruning_dispatch::dispatch_starvation_check(
         curr.s_l,
         curr.n_l,
         dynamic_best_achievable_fp,
@@ -840,7 +828,7 @@ pub fn check_and_evaluate_node(
     );
 
     if pruned {
-        let dyn_best_u256 = Uint::from_u128((dynamic_best_achievable_fp) as u128);
+        let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
         let target_num_u = Uint::from_u64(get_target_abundance_num());
         let target_den_u = Uint::from_u64(get_target_abundance_den());
         let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
@@ -885,9 +873,8 @@ pub fn check_and_evaluate_node(
         hypothetical.push(5);
     }
     let pad = remaining_components.saturating_sub(hypothetical.len() - curr.factors.len());
-    for _ in 0..pad {
-        hypothetical.push(7); // arbitrary non-3/5 prime to simulate maximum possible length
-    }
+    // arbitrary non-3/5 prime to simulate maximum possible length
+    hypothetical.resize(hypothetical.len() + pad, 7);
     let baseline_min = if factor_3_starved && factor_5_starved {
         prasad_sunitha_bound
     } else if factor_3_starved {
@@ -990,10 +977,9 @@ pub fn check_and_evaluate_node(
             .unwrap()
             .as_millis() as u64;
         let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-        if c % 1024 == 0
+        if c.is_multiple_of(1024)
             && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms
-        {
-            if LAST_TELEMETRY
+            && LAST_TELEMETRY
                 .compare_exchange(
                     last,
                     now_ms,
@@ -1001,52 +987,51 @@ pub fn check_and_evaluate_node(
                     std::sync::atomic::Ordering::Relaxed,
                 )
                 .is_ok()
-            {
-                if crate::lean_ffi::is_conjectural_active() {
-                    let ceiling = crate::lean_ffi::get_conjectural_max_log10_ceiling() as f64;
-                    let bits = 512 - curr.n_l.leading_zeros();
-                    let curr_log = (bits as f64) * std::f64::consts::LOG10_2;
-                    let remaining = if ceiling > curr_log {
-                        ceiling - curr_log
-                    } else {
-                        0.0
-                    };
-                    let pct_remaining = if ceiling > 0.0 {
-                        (remaining / ceiling) * 100.0
-                    } else {
-                        0.0
-                    };
-                    println!("PROGRESS|CONJECTURAL_DISTANCE|remaining_distance={:.4}|percentage_remaining={:.2}%", remaining, pct_remaining);
-                }
-                if let Some(r) = reporter {
-                    let pr = pruned_count.load(Ordering::Relaxed);
-                    let comp = completed_weight_scaled.load(Ordering::Relaxed);
-                    let ap = abundance_pruned.load(Ordering::Relaxed);
+        {
+            if crate::lean_ffi::is_conjectural_active() {
+                let ceiling = crate::lean_ffi::get_conjectural_max_log10_ceiling() as f64;
+                let bits = 512 - curr.n_l.leading_zeros();
+                let curr_log = (bits as f64) * std::f64::consts::LOG10_2;
+                let remaining = if ceiling > curr_log {
+                    ceiling - curr_log
+                } else {
+                    0.0
+                };
+                let pct_remaining = if ceiling > 0.0 {
+                    (remaining / ceiling) * 100.0
+                } else {
+                    0.0
+                };
+                println!("PROGRESS|CONJECTURAL_DISTANCE|remaining_distance={:.4}|percentage_remaining={:.2}%", remaining, pct_remaining);
+            }
+            if let Some(r) = reporter {
+                let pr = pruned_count.load(Ordering::Relaxed);
+                let comp = completed_weight_scaled.load(Ordering::Relaxed);
+                let ap = abundance_pruned.load(Ordering::Relaxed);
 
-                    let active = read_active_primes(active_primes);
-                    let active_count = active.len();
-                    let display = active
-                        .iter()
-                        .take(4)
-                        .map(|x| x.to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let active_str = if active_count > 4 {
-                        format!("{}... ({} total)", display, active_count)
-                    } else {
-                        display
-                    };
+                let active = read_active_primes(active_primes);
+                let active_count = active.len();
+                let display = active
+                    .iter()
+                    .take(4)
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let active_str = if active_count > 4 {
+                    format!("{}... ({} total)", display, active_count)
+                } else {
+                    display
+                };
 
-                    let _ = r.send(crate::events::SearchEvent::StatusUpdate {
-                        c,
-                        total_weight_scaled,
-                        comp,
-                        pr,
-                        active_str,
-                        prefixes: c,
-                        ap,
-                    });
-                }
+                let _ = r.send(crate::events::SearchEvent::StatusUpdate {
+                    c,
+                    total_weight_scaled,
+                    comp,
+                    pr,
+                    active_str,
+                    prefixes: c,
+                    ap,
+                });
             }
         }
 
@@ -1115,7 +1100,7 @@ pub fn explore_prefix(
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
     max_idx_3: usize,
     max_idx_5: usize,
-    lazy_cache: &Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>,
+    lazy_cache: &crate::backbone::LazyFactorCache,
     backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
     work_unit_id: usize,
@@ -1171,7 +1156,7 @@ fn explore_prefix_sequential(
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
     max_idx_3: usize,
     max_idx_5: usize,
-    lazy_cache: &Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>,
+    lazy_cache: &crate::backbone::LazyFactorCache,
     backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
     start_bound: Option<&[u64]>,
@@ -1324,10 +1309,12 @@ pub struct DfsContext<'a> {
     pub reporter: Option<&'a crossbeam_channel::Sender<crate::events::SearchEvent>>,
     pub max_idx_3: usize,
     pub max_idx_5: usize,
-    pub lazy_cache: &'a Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>,
+    pub lazy_cache: &'a crate::backbone::LazyFactorCache,
     pub backbone: &'a crate::backbone::SearchBackbone,
     pub saved_states: Vec<crate::state::PrefixStateSnapshot>,
+    #[allow(dead_code)] // Retained in DfsContext layout for FFI/memoization compatibility.
     pub dyn_min_factors: u32,
+    #[allow(dead_code)] // Retained in DfsContext layout for FFI/memoization compatibility.
     pub should_explore_memo: bool,
     pub trace_tx: Option<crossbeam_channel::Sender<crate::trace::TraceEvent>>,
     pub start_bound: Option<&'a [u64]>,
@@ -1359,7 +1346,7 @@ impl<'a> DfsContextRef<'a> {
     /// returning `Some(DfsContextRef)` if valid, or `None` otherwise.
     #[inline(always)]
     pub fn from_handle(handle: u64) -> Option<Self> {
-        let mut nn = crate::ffi_boundary::NonNullContext::<DfsContext>::from_u64(handle)?;
+        let nn = crate::ffi_boundary::NonNullContext::<DfsContext>::from_u64(handle)?;
         let ctx = unsafe { nn.as_mut()? };
         Some(Self { ctx })
     }
@@ -1395,18 +1382,21 @@ impl<'a> DfsContextRef<'a> {
     }
 
     /// Returns a shared reference to the active BitSet.
+    #[cfg(test)]
     #[inline(always)]
     pub fn bit_set(&self) -> &crate::state::BitSet {
         &self.ctx.curr.active_mask
     }
 
     /// Returns a mutable reference to the active BitSet for in-place bit operations.
+    #[cfg(test)]
     #[inline(always)]
     pub fn bit_set_mut(&mut self) -> &mut crate::state::BitSet {
         &mut self.ctx.curr.active_mask
     }
 
     /// Mutates the active BitSet in-place with a mask, recording cleared bits in `diff_out`.
+    #[cfg(test)]
     #[inline(always)]
     pub fn intersect_bit_set(
         &mut self,
@@ -1420,6 +1410,7 @@ impl<'a> DfsContextRef<'a> {
     }
 
     /// Reverts a bit set intersection in-place using the recorded cleared bits.
+    #[cfg(test)]
     #[inline(always)]
     pub fn undo_intersect_bit_set(&mut self, diff: &[u64]) {
         self.ctx.curr.active_mask.undo_intersect(diff);
@@ -1668,6 +1659,14 @@ pub fn __rust_dfs_check_evaluate(ctx: u64, _baseline_min: u32) -> bool {
         &dfs_ctx.step_counter,
     )
 }
+static LAST_TELEMETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static CONJECTURAL_LIMIT: std::sync::OnceLock<Uint> = std::sync::OnceLock::new();
+
+pub fn get_conjectural_limit() -> Uint {
+    *CONJECTURAL_LIMIT.get_or_init(|| {
+        Uint::from_u64(10).pow(crate::lean_ffi::get_conjectural_max_log10_ceiling())
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -1712,7 +1711,7 @@ mod tests {
             .collect::<Arc<[AtomicU64]>>()
     }
 
-    fn make_lazy_cache(len: usize) -> Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>> {
+    fn make_lazy_cache(len: usize) -> crate::backbone::LazyFactorCache {
         let mut v = Vec::with_capacity(len);
         for _ in 0..len {
             let lock: std::sync::OnceLock<Result<Vec<Uint>, ()>> = std::sync::OnceLock::new();
@@ -2102,7 +2101,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "should push successfully");
                 // n_l updated to 1 * 49 = 49
@@ -2133,7 +2132,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let ctx_ref = DfsContextRef::from_handle(ptr).expect("valid handle");
                 let initial_interruptions =
                     ctx_ref.get_ref().math_interruptions.load(Ordering::Relaxed);
@@ -2173,7 +2172,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(!pushed, "should fail: 7 already in factors");
                 // State should be unchanged
@@ -2197,7 +2196,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(!pushed, "should fail: would exceed target_bound");
                 assert_eq!(ctx_n_l(ptr), Uint::from_u64(1), "n_l should be unchanged");
@@ -2220,7 +2219,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "n_l * val == bound should succeed (<=)");
                 assert_eq!(ctx_n_l(ptr), Uint::from_u64(49));
@@ -2280,7 +2279,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 // Push to mutate state
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed);
@@ -2315,7 +2314,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 // Pop on empty saved_states should do nothing
                 __rust_dfs_pop(ptr);
                 // State unchanged
@@ -2340,7 +2339,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 1,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 // Push p3 (index 0)
                 assert!(__rust_dfs_try_push(ptr, 0));
                 assert_eq!(ctx_n_l(ptr), Uint::from_u64(9));
@@ -2566,7 +2565,7 @@ mod tests {
         };
         let comps = vec![invalid_comp];
         let tb = Uint::from_u128(u128::MAX);
-        let lazy_cache: Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>> =
+        let lazy_cache: crate::backbone::LazyFactorCache =
             Arc::new(vec![std::sync::OnceLock::new()]);
         let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
         let count = AtomicUsize::new(0);
@@ -2640,7 +2639,7 @@ mod tests {
                 max_idx_3 = 0,
                 max_idx_5 = 0,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let pushed = __rust_dfs_try_push(ptr, 0);
                     assert!(
                         !pushed,
@@ -2663,11 +2662,7 @@ mod tests {
             sigma = sigma.saturating_add(current_pow);
             current_pow = current_pow.saturating_mul(p as u128);
         }
-        let abundance_fp = if val > 0 {
-            (sigma << 64) / val
-        } else {
-            1u128 << 64
-        };
+        let abundance_fp = (sigma << 64).checked_div(val).unwrap_or(1u128 << 64);
         PrimePower {
             p,
             two_e,
@@ -2715,7 +2710,7 @@ mod tests {
             }
 
             let mut collector = SuffixPrimeCollector::new();
-            let mut mask = vec![0u64; (components.len() + 63) / 64];
+            let mut mask = vec![0u64; components.len().div_ceil(64)];
             for i in 0..components.len() {
                 mask[i / 64] |= 1 << (i % 64);
             }
@@ -2733,9 +2728,9 @@ mod tests {
             for &p in &bases {
                 distinct_components.push(make_test_prime_power(p, 2));
             }
-            distinct_components.sort_by(|a, b| b.abundance_fp.cmp(&a.abundance_fp));
+            distinct_components.sort_by_key(|a| std::cmp::Reverse(a.abundance_fp));
 
-            let mut dist_mask = vec![0u64; (distinct_components.len() + 63) / 64];
+            let mut dist_mask = vec![0u64; distinct_components.len().div_ceil(64)];
             for i in 0..distinct_components.len() {
                 dist_mask[i / 64] |= 1 << (i % 64);
             }
@@ -2789,7 +2784,7 @@ mod tests {
             max_idx_3 = 100,
             max_idx_5 = 100,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed1 = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed1, "Pushing residue 9 component should succeed");
                 assert_eq!(ctx_n_l(ptr), Uint::from_u64(49));
@@ -2833,7 +2828,7 @@ mod tests {
             max_idx_3 = 100,
             max_idx_5 = 100,
             saved_states = vec![],
-            |ptr| unsafe {
+            |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "Pushing comp_even should succeed");
                 assert_eq!(ctx_n_l(ptr), Uint::from_u64(4));
@@ -3175,7 +3170,7 @@ mod tests {
                 max_idx_3 = 100,
                 max_idx_5 = 100,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let valid = __rust_dfs_check_evaluate(ptr, 0);
                     assert!(
                         valid,
@@ -3197,7 +3192,7 @@ mod tests {
                 max_idx_3 = 100,
                 max_idx_5 = 100,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let valid = __rust_dfs_check_evaluate(ptr, 0);
                     assert!(
                         valid,
@@ -3219,7 +3214,7 @@ mod tests {
                 max_idx_3 = 100,
                 max_idx_5 = 100,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let valid = __rust_dfs_check_evaluate(ptr, 0);
                     assert!(
                         !valid,
@@ -3245,7 +3240,7 @@ mod tests {
                 max_idx_3 = 100,
                 max_idx_5 = 100,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let valid = __rust_dfs_check_evaluate(ptr, 0);
                     assert!(valid, "Candidate prefix at exact target_bound (n_l == target_bound) must return true");
                 }
@@ -3264,7 +3259,7 @@ mod tests {
                 max_idx_3 = 100,
                 max_idx_5 = 100,
                 saved_states = vec![],
-                |ptr| unsafe {
+                |ptr| {
                     let valid = __rust_dfs_check_evaluate(ptr, 0);
                     assert!(!valid, "Candidate prefix exceeding target bound (n_l > target_bound) must return false");
                 }
@@ -3287,7 +3282,7 @@ mod tests {
                     max_idx_3 = 100,
                     max_idx_5 = 100,
                     saved_states = vec![],
-                    |ptr| unsafe {
+                    |ptr| {
                         let valid = __rust_dfs_check_evaluate(ptr, 0);
                         assert!(
                             valid,
@@ -3450,12 +3445,4 @@ mod tests {
             "Handled raycasting must return false to conclude branch search"
         );
     }
-}
-static LAST_TELEMETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static CONJECTURAL_LIMIT: std::sync::OnceLock<Uint> = std::sync::OnceLock::new();
-
-pub fn get_conjectural_limit() -> Uint {
-    *CONJECTURAL_LIMIT.get_or_init(|| {
-        Uint::from_u64(10).pow(crate::lean_ffi::get_conjectural_max_log10_ceiling())
-    })
 }
