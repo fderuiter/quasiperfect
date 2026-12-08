@@ -570,7 +570,7 @@
     },
     {
       "file": "UALBF/Certificate/Checker.lean",
-      "checksum": "ed450af8ba427816e1cdd2b0a636c8837e4e956b7fe7b135a08a70c3c0ce22e5"
+      "checksum": "1473e43960876ec64d3c7acc01235993c929647f2876d2f9425f73761d6fd0e0"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
@@ -1055,6 +1055,6 @@
       }
     }
   ],
-  "verified_logic_hash": "c116b8021bbe7d68b4856644a44a56dd0b037272aad35bfa64e74b636d243e74",
+  "verified_logic_hash": "5c7705021c0902103b9c31eb5c561b3df3ea6daee06915a8a4be9ba43b635677",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

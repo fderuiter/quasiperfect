@@ -242,6 +242,11 @@ where
 def checkCert (tree : CertTree) (bound : Nat) : Bool :=
   checkNode tree BranchCtx.root bound
 
+/-- Format an optional suffix root `z` for human-readable diagnostics. -/
+def formatSuffixRoot : Option Nat → String
+  | some z => s!"{z}"
+  | none => "unset"
+
 /-- Diagnostic leaf checker returning a human-readable error message on rejection. -/
 def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (path : String) :
     Except String Unit :=
@@ -250,7 +255,7 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
   else
     match reason with
     | .targetBound =>
-      Except.error s!"{path}: target_bound failed (forcedDiv={ctx.forcedDiv} is not > bound={bound})"
+      Except.error s!"{path}: target_bound failed (forced divisor {ctx.forcedDiv} does not exceed bound {bound})"
     | .sieveMod8 p e q =>
       Except.error s!"{path}: sieve_mod8(p={p}, e={e}, q={q}) witness invalid"
     | .sieveMod3 p e =>
@@ -258,13 +263,13 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
     | .sieveMod5 p e =>
       Except.error s!"{path}: sieve_mod5(p={p}, e={e}) witness invalid"
     | .touchardMod24 =>
-      Except.error s!"{path}: touchard_mod24 failed (sigmaPrefix={ctx.sigmaPrefix}, fixedSuffix={ctx.fixedSuffix})"
+      Except.error s!"{path}: touchard_mod24 failed (prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .prasadSunitha primeLimit components =>
-      Except.error s!"{path}: prasad_sunitha failed (primeLimit={primeLimit}, components.length={components.length})"
+      Except.error s!"{path}: prasad_sunitha failed (prime limit {primeLimit}, {components.length} component(s))"
     | .suffixCongruence =>
-      Except.error s!"{path}: suffix_congruence failed (prefixProd={ctx.prefixProd}, sigmaPrefix={ctx.sigmaPrefix}, fixedSuffix={ctx.fixedSuffix})"
+      Except.error s!"{path}: suffix_congruence failed (prefix product N_L={ctx.prefixProd}, prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .directCheck =>
-      Except.error s!"{path}: direct_check failed (prefixProd={ctx.prefixProd}, fixedSuffix={ctx.fixedSuffix})"
+      Except.error s!"{path}: direct_check failed (prefix product N_L={ctx.prefixProd}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .unsound r =>
       Except.error s!"{path}: rejected unsound or unproven prune rule '{r}'"
 
@@ -298,7 +303,7 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
   | .splitBipartition zMax children =>
     let here := s!"{path} -> splitBipartition(N_L={ctx.prefixProd})"
     if ctx.prefixProd == 0 then
-      Except.error s!"{here}: prefixProd is zero"
+      Except.error s!"{here}: prefix product N_L is zero"
     else if !((zMax + 1) * (zMax + 1) > bound / ctx.prefixProd) then
       Except.error s!"{here}: z_max={zMax} too small for bound={bound} and N_L={ctx.prefixProd}"
     else

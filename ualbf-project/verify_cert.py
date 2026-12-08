@@ -438,7 +438,7 @@ def _build_validator_env(base_dir):
     return env
 
 
-def verify_proof_tree_file(proof_tree_path, validator_bin=None):
+def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
     """
     Verify a standalone proof-tree certificate using the formally verified Lean 4
     `validator --proof-tree` checker (`UALBF.Certificate.Checker.checkCert` /
@@ -446,39 +446,52 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None):
     """
     print("\n--- Verifying Proof-Tree Certificate (Lean 4 Checker) ---")
     if not os.path.exists(proof_tree_path):
-        print(
-            f"ERROR: Proof-tree certificate file '{proof_tree_path}' not found.",
-            file=sys.stderr,
+        raise cli_util.CLIInputError(
+            f"ERROR: Proof-tree certificate file '{proof_tree_path}' not found."
         )
-        sys.exit(1)
+    if os.path.isdir(proof_tree_path):
+        raise cli_util.CLIInputError(
+            f"ERROR: Proof-tree certificate path '{proof_tree_path}' is a directory, not a file."
+        )
+    if not os.path.isfile(proof_tree_path):
+        raise cli_util.CLIInputError(
+            f"ERROR: Proof-tree certificate path '{proof_tree_path}' is not a regular file."
+        )
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     validator_path = validator_bin or find_lean_validator(base_dir)
     if not validator_path or not os.path.isfile(validator_path):
-        print(
-            "ERROR: Compiled Lean 4 validator binary not found. "
-            "Build it with: cd lean4-proofs && lake build UALBF validator",
-            file=sys.stderr,
+        raise cli_util.CLIInputError(
+            "ERROR: Compiled Lean 4 validator binary not found.",
+            hint="Build it with: cd ualbf-project && make lean",
         )
-        sys.exit(1)
 
     env = _build_validator_env(base_dir)
-    proc = subprocess.run(
-        [validator_path, "--proof-tree", proof_tree_path],
-        env=env,
-        capture_output=True,
-        text=True,
-    )
+    try:
+        proc = subprocess.run(
+            [validator_path, "--proof-tree", proof_tree_path],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise cli_util.CLIInputError(
+            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying '{proof_tree_path}'."
+        ) from exc
+    except OSError as exc:
+        raise cli_util.CLIInputError(
+            f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}"
+        ) from exc
+
     if proc.stdout:
         print(proc.stdout.rstrip())
     if proc.returncode != 0:
         if proc.stderr:
             print(proc.stderr.rstrip(), file=sys.stderr)
-        print(
-            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode}).",
-            file=sys.stderr,
+        raise cli_util.CLIInputError(
+            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode})."
         )
-        sys.exit(1)
     return True
 
 
@@ -1831,6 +1844,11 @@ def main() -> None:
                     args.trace,
                     allow_conditional_traces=args.allow_conditional_traces,
                 )
+                proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
+                if proof_tree_path:
+                    verify_proof_tree_file(
+                        proof_tree_path, validator_bin=args.validator_bin
+                    )
                 sys.exit(0)
             except cert_util.CertificateError as e:
                 print(f"ERROR: {e}", file=sys.stderr)
@@ -1972,6 +1990,8 @@ def main() -> None:
         with open("meta_certificate.json", "w", encoding="utf-8") as f:
             json.dump(master_cert, f, indent=4)
         print("=== Master Meta-Certificate Generated: meta_certificate.json ===")
+        if args.proof_tree:
+            verify_proof_tree_file(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
     profile = tel.get("verification_profile")

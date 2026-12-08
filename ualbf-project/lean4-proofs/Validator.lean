@@ -195,18 +195,18 @@ def checkTheoremRuntime (t : TheoremEntry) : IO Bool := do
       foundPath := p
       break
   if foundPath == "" then
-    IO.println s!"ERROR: Theorem file not found: {t.file}"
+    IO.eprintln s!"ERROR: Theorem file not found: {t.file}"
     return false
 
   let contentStr ← IO.FS.readFile foundPath
   if contentStr.contains "sorry" || contentStr.contains "admit" then
-    IO.println s!"ERROR: Unverified tactic ('sorry' or 'admit') detected in theorem file: {t.file}"
+    IO.eprintln s!"ERROR: Unverified tactic ('sorry' or 'admit') detected in theorem file: {t.file}"
     return false
 
   let contentBytes ← IO.FS.readBinFile foundPath
   let computed := sha256 (computeTheoremPayload t.name t.file t.status contentBytes)
   if computed != t.checksum then
-    IO.println s!"ERROR: Checksum mismatch for {t.file}. Expected: {t.checksum}, Computed: {computed}"
+    IO.eprintln s!"ERROR: Checksum mismatch for {t.file}. Expected: {t.checksum}, Computed: {computed}"
     return false
 
   return isTheoremValid t contentBytes
@@ -338,12 +338,31 @@ instance : FromJson CertFile where
     let tree ← certTreeFromJson tJson
     pure { bound := bound, tree := tree }
 
+def validatorVersion : String :=
+  "validator 0.1.0"
+
+def usageText : String :=
+  String.intercalate "\n" [
+    "Usage:",
+    "  validator --proof-tree <path>   Verify a standalone proof-tree certificate JSON file",
+    "  validator <certificate-json>    Verify a signed certificate JSON string against proof_manifest.json",
+    "  validator --help | -h           Show this help message and exit",
+    "  validator --version             Show validator version and exit"
+  ]
+
 /-- Load and verify a standalone JSON proof-tree certificate file using `checkCert`
     and `checkCertDetailed` (printing the exact failing node path on rejection). -/
 def verifyProofTreeFile (filePath : String) : IO (Except String String) := do
-  if !(← System.FilePath.pathExists filePath) then
+  let path : System.FilePath := filePath
+  if !(← path.pathExists) then
     return Except.error s!"ERROR: Proof-tree certificate file not found: {filePath}"
-  let content ← IO.FS.readFile filePath
+  if ← path.isDir then
+    return Except.error s!"ERROR: Proof-tree certificate path is a directory, not a file: {filePath}"
+  let content ←
+    try
+      IO.FS.readFile path
+    catch e =>
+      return Except.error s!"ERROR: Failed to read proof-tree certificate file '{filePath}': {e}"
   match Json.parse content with
   | Except.error err =>
     return Except.error s!"ERROR: Failed to parse proof-tree JSON in {filePath}: {err}"
@@ -361,8 +380,38 @@ def verifyProofTreeFile (filePath : String) : IO (Except String String) := do
         | Except.ok () =>
           return Except.error "ERROR: Proof-tree certificate rejected by checkCert."
 
+def runLegacyCertificateVerification (certJson : String) : IO UInt32 := do
+  let trustedKey ← IO.getEnv "UALBF_TRUSTED_PUBLIC_KEY"
+
+  IO.println "--- Formally Verified Lean 4 Validator ---"
+
+  let manifestEnvPath ← match ← IO.getEnv "UALBF_PROOF_MANIFEST" with
+    | some p => pure p
+    | none => pure "proof_manifest.json"
+
+  let pathsToTry := [manifestEnvPath, "proof_manifest.json", "../proof_manifest.json", "../../proof_manifest.json"]
+
+  match ← findAndLoadManifest pathsToTry with
+  | Except.error err =>
+    IO.eprintln s!"ERROR: {err}"
+    return 1
+  | Except.ok (manifestPath, manifest) =>
+    match ← verifyCertificate certJson manifest manifestPath trustedKey with
+    | Except.ok msg =>
+      IO.println msg
+      return 0
+    | Except.error err =>
+      IO.eprintln err
+      return 1
+
 def main (args : List String) : IO UInt32 := do
   match args with
+  | "--help" :: _ | "-h" :: _ =>
+    IO.println usageText
+    return 0
+  | "--version" :: _ =>
+    IO.println validatorVersion
+    return 0
   | ["--proof-tree", treePath] =>
     IO.println "--- Formally Verified Lean 4 Proof-Tree Certificate Checker ---"
     match ← verifyProofTreeFile treePath with
@@ -370,29 +419,22 @@ def main (args : List String) : IO UInt32 := do
       IO.println msg
       return 0
     | Except.error err =>
-      IO.println err
+      IO.eprintln err
       return 1
-  | _ =>
-    let trustedKey ← IO.getEnv "UALBF_TRUSTED_PUBLIC_KEY"
-
-    IO.println "--- Formally Verified Lean 4 Validator ---"
-
-    let manifestEnvPath ← match ← IO.getEnv "UALBF_PROOF_MANIFEST" with
-      | some p => pure p
-      | none => pure "proof_manifest.json"
-
-    let pathsToTry := [manifestEnvPath, "proof_manifest.json", "../proof_manifest.json", "../../proof_manifest.json"]
-
-    match ← findAndLoadManifest pathsToTry with
-    | Except.error err =>
-      IO.println s!"ERROR: {err}"
+  | ["--proof-tree"] =>
+    IO.eprintln "ERROR: Missing file path after '--proof-tree'."
+    IO.eprintln usageText
+    return 1
+  | "--proof-tree" :: _ :: _ :: _ =>
+    IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree <path>'."
+    IO.eprintln usageText
+    return 1
+  | flag :: _ =>
+    if flag.startsWith "-" then
+      IO.eprintln s!"ERROR: Unknown option '{flag}'."
+      IO.eprintln usageText
       return 1
-    | Except.ok (manifestPath, manifest) =>
-      let certJson := if args.length > 0 then args[0]! else "{}"
-      match ← verifyCertificate certJson manifest manifestPath trustedKey with
-      | Except.ok msg =>
-        IO.println msg
-        return 0
-      | Except.error err =>
-        IO.println err
-        return 1
+    else
+      runLegacyCertificateVerification flag
+  | [] =>
+    runLegacyCertificateVerification "{}"
