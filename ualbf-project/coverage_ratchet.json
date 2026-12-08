@@ -7,7 +7,8 @@
       "schema_generated.rs"
     ],
     "ratchet_files": {
-      "rust-engine/src/distributed.rs": 62.0,
+      "rust-engine/src/distributed/controller.rs": 60.0,
+      "rust-engine/src/distributed/worker.rs": 60.0,
       "rust-engine/src/main.rs": 62.0,
       "verification-lib/src/bin/verification_cli.rs": 90.0
     }

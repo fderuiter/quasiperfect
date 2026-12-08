@@ -101,8 +101,8 @@ quasipolynomials/
     │       ├── main.rs         # Entry point & parameter parsing
     │       ├── types.rs        # Shared integer type aliases
     │       ├── sieve.rs        # Phase 1: Legendre-Cattaneo global sieve
-    │       ├── dfs_tree.rs     # Phase 2: prefix DFS construction
-    │       ├── raycast.rs      # Phase 4: exact ray-casting
+    │       ├── dfs_tree/       # Phase 2: prefix DFS construction
+    │       ├── raycast/        # Phase 4: exact ray-casting
     │       ├── math_utils.rs   # Modular arithmetic, factorization, primality
     │       └── lean_ffi.rs     # Rust ↔ Lean C-FFI bridge
     └── paper/                  # Research paper (LaTeX)
@@ -247,8 +247,8 @@ Located in `ualbf-project/rust-engine/`. Written in Rust 2021 edition using the 
 | `main.rs` | Entry point; reads env config; orchestrates all phases |
 | `types.rs` | `Uint` (`U512`) and `Int` (I512) 512-bit integer type aliases |
 | `sieve.rs` | Phase 1: parallel Legendre-Cattaneo sieve over prime powers |
-| `dfs_tree.rs` | Phase 2: lock-free DFS prefix construction with abundance pruning |
-| `raycast.rs` | Phase 4: Tonelli-Shanks, Hensel lifting, CRT, Miller-Rabin |
+| `dfs_tree/mod.rs` | Phase 2: lock-free DFS prefix construction with abundance pruning |
+| `raycast/mod.rs` | Phase 4: Tonelli-Shanks, Hensel lifting, CRT, Miller-Rabin |
 | `math_utils.rs` | Modular inverse, σ computation, Pollard's ρ factorization |
 | `lean_ffi.rs` | Runtime bridge to Lean 4 C-exported functions |
 

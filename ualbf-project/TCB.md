@@ -18,7 +18,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
 - **Current State:** The Rust execution engine relies on C-compatible data serialization and exported semantics via Lean's `@[export]` pragmas.
 - **Verification Status:** While the individual Lean 4 proofs are mechanically checked and the Rust execution logic is highly robust, the bridging logic across the boundary itself forms a critical part of the TCB and is not formally proven.
 - **Automated Full Rust & Proc-Macro TCB Hash (verified_logic_hash):**
-  Every signed exhaustion certificate and distributed worker handshake (`verify_parity` in `rust-engine/src/distributed.rs`) cryptographically binds the entire executable Rust engine and procedural macro Trusted Computing Base via a single directory-driven walker in `verification-lib/src/lib.rs` (invoked at compile time by `rust-engine/build.rs` with `cargo:rerun-if-changed` directives for every discovered file and directory, and at runtime by `verification_cli hash-tcb` and `hash_tcb` in `cert_util.py`):
+  Every signed exhaustion certificate and distributed worker handshake (`verify_parity` in `rust-engine/src/distributed/protocol.rs`) cryptographically binds the entire executable Rust engine and procedural macro Trusted Computing Base via a single directory-driven walker in `verification-lib/src/lib.rs` (invoked at compile time by `rust-engine/build.rs` with `cargo:rerun-if-changed` directives for every discovered file and directory, and at runtime by `verification_cli hash-tcb` and `hash_tcb` in `cert_util.py`):
   - **Included Directories (recursive Rust source discovery):**
     - `rust-engine/src/`
     - `rust-engine/ualbf-macros/src/`
@@ -30,10 +30,14 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
   - **Explicit Test-Only Exclusion List (`CORE_TCB_EXCLUDED_FILES`):**
     Only explicitly documented `#[cfg(test)]` modules that are never compiled into release engine binaries are excluded:
     - `rust-engine/src/biguint_verify_tests.rs`
-    - `rust-engine/src/dfs_tree_tests.rs`
+    - `rust-engine/src/dfs_tree/tests.rs`
+    - `rust-engine/src/distributed/tests.rs`
     - `rust-engine/src/lean_ffi_tests.rs`
+    - `rust-engine/src/main_tests.rs`
     - `rust-engine/src/math/tests.rs`
+    - `rust-engine/src/policy/tests.rs`
     - `rust-engine/src/pruning_dispatch_tests.rs`
+    - `rust-engine/src/raycast/tests.rs`
     - `rust-engine/src/sidecar_resolver_tests.rs`
     - `rust-engine/src/sieve_tests.rs`
   - **Canonical Ordering & Length-Prefixed Framing:**
