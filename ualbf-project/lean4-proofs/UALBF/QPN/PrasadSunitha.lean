@@ -8,6 +8,7 @@ import UALBF.Engine.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import UALBF.FFI
 import UALBF.ManifestConstants
+import UALBF.QPN.HagisCohenCert
 
 namespace UALBF.QPN.PrasadSunitha
 
@@ -576,64 +577,6 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-/-- The two smallest odd primes: the extremal prime set for any quasiperfect
-    number with at most 2 distinct prime factors. -/
-noncomputable def P2 : Finset ℕ := {3, 5}
-
-/-- `P2` has exactly two elements. -/
-lemma p2_card : P2.card = 2 := by decide
-
-/-- `∏_{p ∈ P2} p/(p-1) = 3/2 · 5/4 = 15/8 < 2`. -/
-lemma p2_prod_lt_2 : ∏ p ∈ P2, ((p : ℚ) / ((p : ℚ) - 1)) < 2 := by
-  have h_eq : ∏ p ∈ P2, ((p : ℚ) / ((p : ℚ) - 1)) = (3 : ℚ) / 2 * (5 / 4) := by
-    unfold P2
-    repeat rw [Finset.prod_insert (by decide)]
-    rw [Finset.prod_singleton]
-    push_cast
-    norm_num
-  rw [h_eq]
-  norm_num
-
-/-- Every prime in `[3, 6]` lies in `P2`. -/
-lemma primes_Icc_3_6_sub_p2 : ∀ p ∈ Finset.Icc 3 6, p.Prime → p ∈ P2 := by
-  decide
-
-/-- If `N` is quasiperfect, all of its prime factors are at least 3. -/
-lemma qpn_primes_ge_3 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    ∀ p ∈ N.primeFactors, p ≥ 3 := by
-  intro p hp
-  have h_prime := Nat.prime_of_mem_primeFactors hp
-  have hp_dvd := Nat.dvd_of_mem_primeFactors hp
-  have h_ne_2 : p ≠ 2 := by
-    rintro rfl
-    obtain ⟨k, hk⟩ := (qpn_is_odd_square h_qpn).1
-    omega
-  have h_ge_2 := h_prime.two_le
-  omega
-
-/-- Unconditional lower bound on the number of distinct prime factors of any
-    quasiperfect number: every quasiperfect number `N` is odd, so every prime
-    factor is at least 3. If `ω(N) ≤ 2`, then
-    `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 3/2 · 5/4 = 15/8 < 2`, contradiction. -/
-theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card := by
-  by_contra h_lt
-  push Not at h_lt
-  simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND] at h_lt
-  have h_ge3 := qpn_primes_ge_3 h_qpn
-  have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
-      ∏ p ∈ P2, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    apply prod_ratio_le_of_head_subset N.primeFactors P2 7 (by norm_num)
-    · intro p hp; have := h_ge3 p hp; omega
-    · intro p hp hpT
-      exact primes_Icc_3_6_sub_p2 p (Finset.mem_Icc.mpr ⟨h_ge3 p hp, hpT⟩)
-        (Nat.prime_of_mem_primeFactors hp)
-    · decide
-    · rw [p2_card]; omega
-  have := qpn_prod_ratio_gt_two h_qpn
-  have := p2_prod_lt_2
-  linarith
-
 /-- Proved by the abundancy argument: a quasiperfect number `N` coprime to 3
     has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7) distinct prime factors.
     Every prime factor is at least 5, so if `ω(N) ≤ 6` then
@@ -667,6 +610,25 @@ theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
     UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_3_omega_bound h_qpn h_coprime
+
+/-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
+    has at least `BASELINE_MIN_PRIME_FACTORS` (= 7) distinct prime factors, whether or not
+    it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
+    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 abundancy proof
+    (`qpn_coprime_3_omega_bound`). -/
+theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
+  by_cases h3 : 3 ∣ N
+  · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
+  · have h_coprime : N.gcd 3 = 1 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
+    exact qpn_coprime_3_omega_bound h_qpn h_coprime
+
+/-- Unconditional lower bound on the number of distinct prime factors of any
+    quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/
+theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
+  qpn_hagis1982_omega_bound h_qpn
 
 theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
