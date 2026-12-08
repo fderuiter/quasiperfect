@@ -4,12 +4,7 @@ from pathlib import Path
 
 import pytest
 
-# Add ualbf-project/scripts to sys.path so auto_merge_policy can be imported
-_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
-if str(_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS_DIR))
-
-import auto_merge_policy  # noqa: E402
+import auto_merge_policy
 
 
 def _repo_root() -> Path:
@@ -58,6 +53,17 @@ def test_core_and_omitted_critical_files_are_blocked():
         "ualbf-project/paper/main.tex",
         "brand_new_unlisted_file.py",
         "ualbf-project/new_unregistered_module.py",
+        # Frontend site sources, audit suite, and Lighthouse config must never auto-merge
+        ".lighthouserc.json",
+        "site/astro.config.mjs",
+        "site/biome.json",
+        "site/package.json",
+        "site/src/pages/index.astro",
+        "site/src/styles/global.css",
+        "site/src/components/islands/Mod8SieveIsland.tsx",
+        "site/src/pages/unregistered.astro",
+        "site-audit/package.json",
+        "site-audit/tests/accessibility.spec.mjs",
     ]
     for path in blocked_paths:
         decision = auto_merge_policy.evaluate_pr_files_from_manifest([path])
@@ -70,7 +76,6 @@ def test_core_and_omitted_critical_files_are_blocked():
 def test_informal_docs_and_scratch_prototypes_are_allowed():
     allowed_paths = [
         "ualbf-project/TODO.md",
-        "ualbf-project/paper/telemetry.tex",
         ".jules/skills/tdd/SKILL.md",
         "ualbf-project/prototypes/pyproject.toml",
         "ualbf-project/prototypes/sample_proto.py",

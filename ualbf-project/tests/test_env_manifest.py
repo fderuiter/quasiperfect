@@ -13,19 +13,13 @@ Verifies:
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-# Ensure ualbf-project root and scripts are in sys.path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 scripts_dir = os.path.join(project_root, "scripts")
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
 
 import auditor
 import env_util
@@ -242,15 +236,13 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                     f"{manifest_name} should not be a broken symlink",
                 )
 
-            old_cwd = os.getcwd()
-            try:
-                os.chdir(temp_dir)
-                with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
-                    manifest, schema = env_util.load_manifest_and_schema()
-                    self.assertIsInstance(manifest, dict)
-                    self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
-            finally:
-                os.chdir(old_cwd)
+            with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
+                manifest, schema = env_util.load_manifest_and_schema(
+                    manifest_path=os.path.join(temp_dir, "env_manifest.json"),
+                    schema_path=os.path.join(temp_dir, "env_manifest.schema.json"),
+                )
+                self.assertIsInstance(manifest, dict)
+                self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 

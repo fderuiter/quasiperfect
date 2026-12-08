@@ -104,7 +104,7 @@ jobs:
           else
             echo "PR #${PR_NUMBER} is already approved by github-actions[bot] for commit ${HEAD_SHA}."
           fi
-          AUTO_MERGE_ENABLED="$(gh pr view "${PR_NUMBER}" --repo "${REPO}" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          AUTO_MERGE_ENABLED="$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '.auto_merge != null')"
           if [ "${AUTO_MERGE_ENABLED}" != "true" ]; then
             gh pr merge "${PR_NUMBER}" --repo "${REPO}" --auto --squash
           else

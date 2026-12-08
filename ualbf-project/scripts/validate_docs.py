@@ -212,14 +212,8 @@ def validate_spec_sync(repo_root: str) -> bool:
     """Verify that generated specification artifacts match schema_manifest.json and bounds_manifest.json."""
     if os.path.exists(os.path.join(repo_root, "ualbf-project")):
         ualbf_project_dir = os.path.join(repo_root, "ualbf-project")
-        monorepo_root = repo_root
     else:
         ualbf_project_dir = repo_root
-        monorepo_root = (
-            os.path.dirname(repo_root)
-            if os.path.basename(repo_root) == "ualbf-project"
-            else repo_root
-        )
 
     spec_export_script = os.path.join(
         ualbf_project_dir, "scripts", "export_lean_specs.py"
@@ -232,83 +226,27 @@ def validate_spec_sync(repo_root: str) -> bool:
         )
         return False
 
-    spec_files = [
-        "rust-engine/src/schema_generated.rs",
-        "lean4-proofs/schema_generated.h",
-        "lean4-proofs/include/verification_lib.h",
-        "lean4-proofs/UALBF/Engine/SearchState.lean",
-        "rust-engine/src/lean_export.rs",
-        "lean4-proofs/UALBF/FFI_generated.lean",
-        "rust-engine/src/ffi_generated.rs",
-        "rust-engine/src/manifest_constants.rs",
-        "rust-engine/src/manifest_constants.h",
-        "lean4-proofs/UALBF/ManifestConstants.lean",
-        "../README.md",
-        "TODO.md",
-        "TCB.md",
-        "ENV_REFERENCE.md",
-    ]
-
-    # Read original contents
-    original_contents = {}
-    for rel_path in spec_files:
-        if rel_path.startswith("../"):
-            full_path = os.path.normpath(
-                os.path.join(monorepo_root, rel_path.removeprefix("../"))
-            )
-        else:
-            full_path = os.path.join(ualbf_project_dir, rel_path)
-        if os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                original_contents[rel_path] = f.read()
-
-    # Run spec export
     res = subprocess.run(
-        [sys.executable, spec_export_script],
+        [
+            sys.executable,
+            spec_export_script,
+            "--repo-root",
+            ualbf_project_dir,
+            "--check",
+        ],
         cwd=ualbf_project_dir,
         capture_output=True,
         text=True,
     )
 
     if res.returncode != 0:
-        print(f"Error executing export_lean_specs.py:\n{res.stderr}", file=sys.stderr)
-        return False
-
-    # Read newly generated contents and restore original files to preserve workspace state
-    new_contents = {}
-    mismatched = []
-
-    for rel_path in spec_files:
-        if rel_path.startswith("../"):
-            full_path = os.path.normpath(
-                os.path.join(monorepo_root, rel_path.removeprefix("../"))
-            )
+        if res.stderr:
+            print(res.stderr, end="", file=sys.stderr)
         else:
-            full_path = os.path.join(ualbf_project_dir, rel_path)
-        if os.path.exists(full_path):
-            with open(full_path, "r", encoding="utf-8") as f:
-                new_contents[rel_path] = f.read()
-
-        # Restore original file content
-        if rel_path in original_contents:
-            with open(full_path, "w", encoding="utf-8") as f:
-                f.write(original_contents[rel_path])
-
-        if original_contents.get(rel_path) != new_contents.get(rel_path):
-            mismatched.append(rel_path)
-
-    if mismatched:
-        print(
-            "Error: Specification synchronization check failed!\n"
-            "The following generated specification files are out of sync with bounds_manifest.json / schema_manifest.json:",
-            file=sys.stderr,
-        )
-        for m in mismatched:
-            print(f"  - ualbf-project/{m}", file=sys.stderr)
-        print(
-            "\nRemedy: Run 'make verify-sync' or 'python3 scripts/export_lean_specs.py' to update generated specification artifacts.",
-            file=sys.stderr,
-        )
+            print(
+                f"Error executing export_lean_specs.py --check (exit {res.returncode}).",
+                file=sys.stderr,
+            )
         return False
 
     return True
@@ -898,6 +836,125 @@ def validate_auditor_doc_checks(repo_root: str) -> bool:
 
 
 GENERATED_TEX_NAMES = {"telemetry.tex", "verification_manifest.tex"}
+WEB_CONTENT_EXTENSIONS = (".astro", ".html", ".mdx")
+SITE_INTERNAL_ALLOWED_ASSETS = {"/main.pdf"}
+
+
+def discover_web_content_files(repo_root: str) -> list[str]:
+    """Return sorted repo-relative paths of authored web content files under site/src/."""
+    site_src_dir = os.path.join(repo_root, "site", "src")
+    if not os.path.isdir(site_src_dir):
+        return []
+
+    exclude_dirs = {"node_modules", "dist", ".astro", "build", "target"}
+    discovered: list[str] = []
+    for root_dir, dirs, files in os.walk(site_src_dir):
+        dirs[:] = [d for d in dirs if d not in exclude_dirs and not d.startswith(".")]
+        for filename in files:
+            if filename.endswith(WEB_CONTENT_EXTENSIONS):
+                rel_path = os.path.relpath(
+                    os.path.join(root_dir, filename), repo_root
+                ).replace("\\", "/")
+                discovered.append(rel_path)
+
+    return sorted(discovered)
+
+
+def _discover_site_routes(site_src_dir: str) -> set[str]:
+    """Build the set of valid internal site routes derived from site/src/pages/."""
+    pages_dir = os.path.join(site_src_dir, "pages")
+    routes: set[str] = set()
+    if not os.path.isdir(pages_dir):
+        return routes
+
+    for root_dir, dirs, files in os.walk(pages_dir):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for filename in files:
+            if not filename.endswith((".astro", ".md", ".mdx", ".html")):
+                continue
+            rel = os.path.relpath(os.path.join(root_dir, filename), pages_dir).replace(
+                "\\", "/"
+            )
+            stem = os.path.splitext(rel)[0]
+            if stem == "index":
+                routes.add("/")
+            elif stem.endswith("/index"):
+                route_prefix = "/" + stem[: -len("/index")].strip("/")
+                routes.add(route_prefix)
+                routes.add(route_prefix + "/")
+            else:
+                route_prefix = "/" + stem.strip("/")
+                routes.add(route_prefix)
+                routes.add(route_prefix + "/")
+
+    return routes
+
+
+def validate_site_internal_links(repo_root: str) -> bool:
+    """Verify internal route links (withBase('/...') and static href="/...") across site/src/."""
+    site_src_dir = os.path.join(repo_root, "site", "src")
+    if not os.path.isdir(site_src_dir):
+        return True
+
+    valid_routes = _discover_site_routes(site_src_dir)
+    if not valid_routes:
+        return True
+
+    with_base_re = re.compile(r"""withBase\(\s*['"]([^'"]+)['"]\s*\)""")
+    href_re = re.compile(r"""\bhref\s*=\s*['"](/[^'"#?]*)(?:[?#][^'"]*)?['"]""")
+
+    valid = True
+    for root_dir, dirs, files in os.walk(site_src_dir):
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in {"node_modules", "dist", ".astro"} and not d.startswith(".")
+        ]
+        for filename in sorted(files):
+            if not filename.endswith((".astro", ".tsx", ".ts", ".html", ".mdx")):
+                continue
+            abs_path = os.path.join(root_dir, filename)
+            rel_path = os.path.relpath(abs_path, repo_root).replace("\\", "/")
+            try:
+                with open(abs_path, "r", encoding="utf-8") as handle:
+                    lines = handle.read().splitlines()
+            except OSError as exc:
+                print(
+                    f"Error reading site source '{rel_path}': {exc}",
+                    file=sys.stderr,
+                )
+                return False
+
+            for line_no, line in enumerate(lines, start=1):
+                targets: list[str] = []
+                targets.extend(with_base_re.findall(line))
+                targets.extend(href_re.findall(line))
+
+                for raw_target in targets:
+                    clean_target = raw_target.split("#", 1)[0].split("?", 1)[0]
+                    if not clean_target:
+                        continue
+                    if not clean_target.startswith("/"):
+                        clean_target = "/" + clean_target
+                    if clean_target in SITE_INTERNAL_ALLOWED_ASSETS:
+                        continue
+                    if clean_target in valid_routes:
+                        continue
+
+                    public_candidate = os.path.join(
+                        repo_root, "site", "public", clean_target.lstrip("/")
+                    )
+                    if os.path.exists(public_candidate):
+                        continue
+
+                    print(
+                        f"Error: Broken internal site link in '{rel_path}:{line_no}': "
+                        f"target '{raw_target}' does not match any page in site/src/pages/.",
+                        file=sys.stderr,
+                    )
+                    valid = False
+
+    return valid
 
 
 def classify_pr_files(manifest: object, pr_files_path: str) -> None:
@@ -934,6 +991,20 @@ def classify_pr_files(manifest: object, pr_files_path: str) -> None:
                 continue
             print(
                 f"Error: PR introduces a documentation file '{pr_file}' not registered in docs_manifest.json.",
+                file=sys.stderr,
+            )
+            print(
+                "Please add it to docs_manifest.json with its authority level.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        elif (
+            classification is None
+            and normalized.startswith("site/src/")
+            and normalized.endswith(WEB_CONTENT_EXTENSIONS)
+        ):
+            print(
+                f"Error: PR introduces a web content file '{pr_file}' not registered in docs_manifest.json.",
                 file=sys.stderr,
             )
             print(
@@ -1138,6 +1209,30 @@ def main():
             "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
             file=sys.stderr,
         )
+        sys.exit(1)
+
+    # Check if all authored web content files under site/src/ are registered in manifest
+    unregistered_web = [
+        web_file
+        for web_file in discover_web_content_files(repo_root)
+        if manifest_util.classify_doc_path(web_file, docs_manifest) is None
+    ]
+    if unregistered_web:
+        print(
+            "Error: The following web content files are not registered in docs_manifest.json:",
+            file=sys.stderr,
+        )
+        for f in unregistered_web:
+            print(f"  - {f}", file=sys.stderr)
+        print(
+            "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Validate internal links across static site sources
+    if not validate_site_internal_links(repo_root):
+        print("Static site internal link validation failed.", file=sys.stderr)
         sys.exit(1)
 
     # Validate relative links and section anchors across registered documentation

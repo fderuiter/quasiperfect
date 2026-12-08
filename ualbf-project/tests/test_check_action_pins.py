@@ -11,17 +11,14 @@ Covers:
   - End-to-end check on the actual repository passes with exit code 0
 """
 
-import sys
 from pathlib import Path
 
 import pytest
 
+import check_action_pins
+
 project_root = Path(__file__).resolve().parent.parent
 scripts_dir = project_root / "scripts"
-if str(scripts_dir) not in sys.path:
-    sys.path.insert(0, str(scripts_dir))
-
-import check_action_pins  # noqa: E402
 
 VALID_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
 

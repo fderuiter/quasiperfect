@@ -10,11 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
+import verify_paper_sync
 
-import verify_paper_sync  # noqa: E402
+scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 
 class TestVerifyPaperSyncCLI(unittest.TestCase):
@@ -51,38 +49,85 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
             self.assertIn("unrecognized arguments", proc.stderr.lower())
             self.assertEqual(os.listdir(tmp_dir), [])
 
+    def _write_minimal_manifests(self, root_dir):
+        bounds_data = {
+            "omega_bounds": {
+                "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
+                "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
+            },
+            "euler_ceiling": 100,
+            "search_bounds": {
+                "target_min_log10": {"value": 35},
+                "target_max_log10": {"value": 37},
+            },
+        }
+        bounds_bytes = json.dumps(bounds_data).encode("utf-8")
+        bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
+        bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+        with open(bounds_path, "wb") as f:
+            f.write(bounds_bytes)
+
+        manifest_data = {
+            "status": "verified",
+            "bounds_manifest_hash": bounds_hash,
+            "theorems": [
+                {"name": "thm_one", "status": "proven", "checksum": "expected_abc"}
+            ],
+        }
+        manifest_path = os.path.join(root_dir, "proof_manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(manifest_data, f)
+        return manifest_path, bounds_path
+
+    def test_fresh_checkout_without_telemetry_or_verification_manifest_passes(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            os.makedirs(paper_dir, exist_ok=True)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
+
+            captured_out = io.StringIO()
+            captured_err = io.StringIO()
+            with patch.object(sys, "stdout", captured_out), patch.object(
+                sys, "stderr", captured_err
+            ):
+                ok = verify_paper_sync.verify_paper_macro_sync(
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    paper_directory=paper_dir,
+                )
+
+            self.assertTrue(ok, captured_err.getvalue())
+            self.assertIn(
+                "not present; checking the generated macros", captured_out.getvalue()
+            )
+            self.assertFalse(os.path.exists(os.path.join(paper_dir, "telemetry.tex")))
+            self.assertFalse(
+                os.path.exists(os.path.join(paper_dir, "verification_manifest.tex"))
+            )
+
+    def test_fresh_checkout_prose_compliance_without_telemetry_on_disk(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            os.makedirs(paper_dir, exist_ok=True)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
+            with open(os.path.join(paper_dir, "main.tex"), "w", encoding="utf-8") as f:
+                f.write(
+                    "\\section{Intro}\nClean prose referencing \\TelemetryMaxLog.\n"
+                )
+
+            ok = verify_paper_sync.verify_manuscript_prose_compliance(
+                paper_directory=paper_dir,
+                bounds_path=bounds_path,
+                manifest_path=manifest_path,
+            )
+            self.assertTrue(ok)
+            self.assertFalse(os.path.exists(os.path.join(paper_dir, "telemetry.tex")))
+
     def test_out_of_sync_macros_report_stderr_and_update_hint(self):
         with tempfile.TemporaryDirectory() as root_dir:
             paper_dir = os.path.join(root_dir, "paper")
             os.makedirs(paper_dir, exist_ok=True)
-
-            bounds_data = {
-                "omega_bounds": {
-                    "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
-                    "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
-                },
-                "euler_ceiling": 100,
-                "search_bounds": {
-                    "target_min_log10": {"value": 35},
-                    "target_max_log10": {"value": 37},
-                },
-            }
-            bounds_bytes = json.dumps(bounds_data).encode("utf-8")
-            bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
-            bounds_path = os.path.join(root_dir, "bounds_manifest.json")
-            with open(bounds_path, "wb") as f:
-                f.write(bounds_bytes)
-
-            manifest_data = {
-                "status": "verified",
-                "bounds_manifest_hash": bounds_hash,
-                "theorems": [
-                    {"name": "thm_one", "status": "proven", "checksum": "expected_abc"}
-                ],
-            }
-            manifest_path = os.path.join(root_dir, "proof_manifest.json")
-            with open(manifest_path, "w", encoding="utf-8") as f:
-                json.dump(manifest_data, f)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
 
             # Write stale telemetry.tex
             with open(
@@ -104,6 +149,31 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
             self.assertIn("out of sync", err_text)
             self.assertIn("--update", err_text)
             self.assertIn("HashThmOne", err_text)
+
+    def test_stale_verification_manifest_without_telemetry_fails(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            os.makedirs(paper_dir, exist_ok=True)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
+
+            # Write stale verification_manifest.tex while telemetry.tex is absent
+            with open(
+                os.path.join(paper_dir, "verification_manifest.tex"),
+                "w",
+                encoding="utf-8",
+            ) as f:
+                f.write("% stale verification table\n")
+
+            captured_err = io.StringIO()
+            with patch.object(sys, "stderr", captured_err):
+                ok = verify_paper_sync.verify_paper_macro_sync(
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    paper_directory=paper_dir,
+                )
+
+            self.assertFalse(ok)
+            self.assertIn("verification_manifest.tex", captured_err.getvalue())
 
     def test_malformed_manifest_json_reports_stderr_without_traceback(self):
         with tempfile.TemporaryDirectory() as root_dir:

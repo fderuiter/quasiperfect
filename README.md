@@ -429,8 +429,12 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | Key | Action |
 |---|---|
 | 'q' / 'Q' | Quit |
-| 'r' | Raise bounds and re-run (after completion) |
-| 'l' | Toggle Lean proof status overlay |
+| 'p' / 'P' | Pause / resume active engine subprocess |
+| 'r' / 'R' | Retry same bounds after failure, or raise bounds and re-run after completion |
+| 's' / 'S' / 'n' / 'N' | Skip and raise bounds after failure |
+| 'e' / 'E' | Export diagnostic snapshot to logs directory |
+| 'l' / 'L' | Toggle Lean proof status overlay |
+| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
 
 ### Directly
 
@@ -473,7 +477,7 @@ pre-commit run --all-files
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests in `tests/test_verify_cert.py` with coverage gating) locally:
+To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under tests/test_verify_cert_*.py with coverage gating) locally:
 ```bash
 cd ualbf-project
 make check-python

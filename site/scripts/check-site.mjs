@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,12 +24,7 @@ if (!fs.existsSync(DIST_DIR)) {
 }
 
 // 1. Validate required pages exist
-const requiredPages = [
-  'index.html',
-  'foundations/index.html',
-  'proofs/index.html',
-  'bounds/index.html',
-];
+const requiredPages = ['index.html', 'foundations/index.html', 'proofs/index.html', 'bounds/index.html'];
 
 const pageContents = new Map();
 for (const rel of requiredPages) {
@@ -42,10 +37,8 @@ for (const rel of requiredPages) {
 }
 
 // 2. Load authoritative manifests and verify traceability
-const proofManifestPath =
-  process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
-const boundsManifestPath =
-  process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
+const proofManifestPath = process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
+const boundsManifestPath = process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
 
 const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
 const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
@@ -66,7 +59,9 @@ if (!fs.existsSync(generatedDataPath)) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
-    fail(`verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`);
+    fail(
+      `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
+    );
   } else {
     const genMap = new Map(generated.theorems.map((t) => [t.name, t]));
     for (const thm of proofManifest.theorems) {
@@ -79,8 +74,7 @@ if (!fs.existsSync(generatedDataPath)) {
   if (
     generated.bounds?.omega_bounds?.prasad_sunitha?.proof_bound !==
       boundsManifest.omega_bounds.prasad_sunitha.proof_bound ||
-    generated.bounds?.omega_bounds?.hagis1982?.proof_bound !==
-      boundsManifest.omega_bounds.hagis1982.proof_bound ||
+    generated.bounds?.omega_bounds?.hagis1982?.proof_bound !== boundsManifest.omega_bounds.hagis1982.proof_bound ||
     generated.bounds?.euler_ceiling?.num !== boundsManifest.euler_ceiling.num ||
     generated.bounds?.euler_ceiling?.den !== boundsManifest.euler_ceiling.den ||
     generated.bounds?.miller_rabin_20_base_sufficiency?.is_axiomatic !==
@@ -122,11 +116,7 @@ if (/<script\b/i.test(indexHtml)) {
 
 // 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
 const foundationsHtml = pageContents.get('foundations/index.html') || '';
-const foundationSvgTitles = [
-  'id="mod8-svg-title"',
-  'id="dfs-svg-title"',
-  'id="raycast-svg-title"',
-];
+const foundationSvgTitles = ['id="mod8-svg-title"', 'id="dfs-svg-title"', 'id="raycast-svg-title"'];
 for (const marker of foundationSvgTitles) {
   if (!foundationsHtml.includes(marker)) {
     fail(`Missing static SSR declarative SVG marker ${marker} in foundations/index.html`);
@@ -201,8 +191,7 @@ for (const [page, html] of pageContents.entries()) {
     fail(`Expected exactly 1 <h1> in ${page}, found ${h1Matches.length}`);
   }
 
-  let match;
-  while ((match = attrRegex.exec(html)) !== null) {
+  for (const match of html.matchAll(attrRegex)) {
     const rawTarget = match[1];
     if (
       rawTarget.startsWith('http://') ||

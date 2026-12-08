@@ -23,16 +23,10 @@ from unittest import mock
 
 import pytest
 
-# Ensure ualbf-project root and scripts directory are on sys.path
+import validate_docs
+
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-
 scripts_dir = os.path.join(project_root, "scripts")
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
-
-import validate_docs  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -585,69 +579,77 @@ class TestLinkValidation(unittest.TestCase):
             self.assertTrue(valid)
 
 
-class TestSpecSyncValidation(unittest.TestCase):
+class TestSpecSyncValidation:
     def test_validate_spec_sync_pass(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         # Run validate_spec_sync on clean repo root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
     def test_validate_spec_sync_from_ualbf_project_dir(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         # Run validate_spec_sync when ualbf-project subdirectory is passed as repo_root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
-    def test_validate_spec_sync_detects_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        bounds_path = os.path.join(repo_root, "ualbf-project", "bounds_manifest.json")
-        spec_full = os.path.join(
-            repo_root, "ualbf-project", "rust-engine", "src", "ffi_generated.rs"
+    def test_validate_spec_sync_detects_mismatch(self, isolated_workspace):
+        repo_root = str(isolated_workspace.root)
+        bounds_path = isolated_workspace.project_dir / "bounds_manifest.json"
+        spec_full = isolated_workspace.project_dir / "rust-engine/src/ffi_generated.rs"
+
+        original_bounds = bounds_path.read_text(encoding="utf-8")
+        original_spec = spec_full.read_text(encoding="utf-8")
+
+        # Modify bounds manifest content inside isolated_workspace
+        data = json.loads(original_bounds)
+        data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
+        bounds_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch without modifying generated spec files
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated spec file content was never modified
+        assert spec_full.read_text(encoding="utf-8") == original_spec
+
+    def test_validate_spec_sync_detects_verification_lib_h_mismatch(
+        self, isolated_workspace
+    ):
+        repo_root = str(isolated_workspace.root)
+        lib_rs_path = isolated_workspace.project_dir / "verification-lib/src/lib.rs"
+        header_path = (
+            isolated_workspace.project_dir / "lean4-proofs/include/verification_lib.h"
         )
+        original_lib_rs = lib_rs_path.read_text(encoding="utf-8")
+        original_header = header_path.read_text(encoding="utf-8")
 
-        original_bounds = Path(bounds_path).read_text(encoding="utf-8")
-        original_spec = Path(spec_full).read_text(encoding="utf-8")
+        # Modify verification-lib/src/lib.rs inside isolated_workspace to trigger new function signature export
+        dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
+        lib_rs_path.write_text(original_lib_rs + dummy_fn, encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch in verification_lib.h without modifying it
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated header content was never modified
+        assert header_path.read_text(encoding="utf-8") == original_header
+
+    def test_validate_spec_sync_read_only_workspace(self, isolated_workspace):
+        ws_root = isolated_workspace.root
+        # Make all files and directories in the isolated workspace read-only
+        all_paths = list(ws_root.rglob("*")) + [ws_root]
         try:
-            # Modify bounds manifest content
-            data = json.loads(original_bounds)
-            data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
-            Path(bounds_path).write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch and restore original generated spec files
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated spec file content was preserved
-            restored_spec = Path(spec_full).read_text(encoding="utf-8")
-            self.assertEqual(restored_spec, original_spec)
+            for p in all_paths:
+                if not p.is_symlink():
+                    mode = p.stat().st_mode
+                    p.chmod(mode & ~0o222)
+            result = validate_docs.validate_spec_sync(str(ws_root))
+            assert result is True
         finally:
-            Path(bounds_path).write_text(original_bounds, encoding="utf-8")
-
-    def test_validate_spec_sync_detects_verification_lib_h_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        lib_rs_path = os.path.join(
-            repo_root, "ualbf-project", "verification-lib", "src", "lib.rs"
-        )
-        header_path = os.path.join(
-            repo_root, "ualbf-project", "lean4-proofs", "include", "verification_lib.h"
-        )
-        original_lib_rs = Path(lib_rs_path).read_text(encoding="utf-8")
-        original_header = Path(header_path).read_text(encoding="utf-8")
-        try:
-            # Modify verification-lib/src/lib.rs to trigger new function signature export
-            dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
-            Path(lib_rs_path).write_text(original_lib_rs + dummy_fn, encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch in verification_lib.h and restore original generated header
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated header content was preserved
-            restored_header = Path(header_path).read_text(encoding="utf-8")
-            self.assertEqual(restored_header, original_header)
-        finally:
-            Path(lib_rs_path).write_text(original_lib_rs, encoding="utf-8")
-            Path(header_path).write_text(original_header, encoding="utf-8")
+            for p in reversed(all_paths):
+                if not p.is_symlink() and p.exists():
+                    mode = p.stat().st_mode
+                    p.chmod(mode | 0o200)
 
 
 class TestToolchainSyncValidation(unittest.TestCase):
@@ -852,6 +854,45 @@ def test_classify_only_rejects_unregistered_md_and_tex(tmp_path):
         assert unregistered_path in res.stderr
 
 
+def test_validate_docs_fresh_checkout_and_generated_telemetry_tex(
+    tmp_path, monkeypatch
+):
+    """validate_docs passes without telemetry.tex on disk and ignores locally generated telemetry.tex."""
+    manifest = {
+        "README.md": "authoritative",
+        "ualbf-project/paper/main.tex": "authoritative",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "README.md").write_text("# README\n", encoding="utf-8")
+
+    paper_dir = repo_root / "ualbf-project" / "paper"
+    paper_dir.mkdir(parents=True, exist_ok=True)
+    (paper_dir / "main.tex").write_text("\\input{telemetry.tex}\n", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", [str(mock_script)])
+    monkeypatch.setattr(validate_docs, "__file__", str(mock_script))
+    monkeypatch.setattr(validate_docs, "validate_spec_sync", lambda _root: True)
+    monkeypatch.setattr(validate_docs, "validate_toolchain_sync", lambda _root: True)
+    monkeypatch.setattr(validate_docs, "validate_env_manifest", lambda _root: True)
+    monkeypatch.setattr(
+        validate_docs, "validate_env_bounds_alignment", lambda _root: True
+    )
+    monkeypatch.setattr(validate_docs, "validate_env_vars", lambda _root: True)
+    monkeypatch.setattr(
+        validate_docs, "validate_env_docs_alignment", lambda _root: True
+    )
+    monkeypatch.setattr(validate_docs, "validate_doc_drift", lambda _root: True)
+
+    # Fresh checkout: no telemetry.tex on disk
+    validate_docs.main()
+
+    # Local build artifact present: telemetry.tex is not flagged as unregistered
+    (paper_dir / "telemetry.tex").write_text(
+        "\\newcommand{\\TelemetryMaxLog}{37}\n", encoding="utf-8"
+    )
+    validate_docs.main()
+
+
 def test_classify_only_allows_generated_tex_and_requires_pr_file(tmp_path):
     """--classify-only allows generated .tex files and fails closed if pr_files path is missing."""
     import subprocess
@@ -982,6 +1023,70 @@ def test_validate_doc_drift_passes_on_clean_and_real_repo(tmp_path):
 
     real_repo_root = os.path.dirname(project_root)
     assert validate_docs.validate_doc_drift(real_repo_root) is True
+
+
+def test_validate_docs_rejects_unregistered_web_content_and_classify_only(tmp_path):
+    """validate_docs.py rejects unregistered .astro web content files in full and --classify-only modes."""
+    import subprocess
+
+    manifest = {"README.md": "authoritative"}
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "README.md").write_text("# README\n", encoding="utf-8")
+
+    unregistered_page = repo_root / "site" / "src" / "pages" / "unregistered.astro"
+    unregistered_page.parent.mkdir(parents=True, exist_ok=True)
+    unregistered_page.write_text("<h1>Unregistered</h1>\n", encoding="utf-8")
+
+    # Full mode rejects unregistered web content
+    res_full = subprocess.run(
+        [sys.executable, str(mock_script)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_full.returncode == 1
+    assert "site/src/pages/unregistered.astro" in res_full.stderr
+
+    # --classify-only mode rejects unregistered web content
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("site/src/pages/unregistered.astro\n", encoding="utf-8")
+    res_classify = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_classify.returncode == 1
+    assert "site/src/pages/unregistered.astro" in res_classify.stderr
+
+
+def test_validate_site_internal_links_detects_broken_and_accepts_valid(
+    tmp_path, capsys
+):
+    """validate_site_internal_links rejects broken withBase/href routes and passes on real repo."""
+    pages_dir = tmp_path / "site" / "src" / "pages"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    (pages_dir / "index.astro").write_text(
+        '<a href={withBase("/bounds/")}>Bounds</a>\n'
+        '<a href={withBase("/missing-route/")}>Broken</a>\n',
+        encoding="utf-8",
+    )
+    (pages_dir / "bounds.astro").write_text("<h1>Bounds</h1>\n", encoding="utf-8")
+
+    assert validate_docs.validate_site_internal_links(str(tmp_path)) is False
+    captured = capsys.readouterr()
+    assert "/missing-route/" in captured.err
+
+    # Fix broken link and verify pass
+    (pages_dir / "index.astro").write_text(
+        '<a href={withBase("/bounds/")}>Bounds</a>\n'
+        '<a href={withBase("/main.pdf")}>Paper</a>\n',
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_site_internal_links(str(tmp_path)) is True
+
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_site_internal_links(real_repo_root) is True
 
 
 def test_prefix_rules_allow_skills_and_reject_unregistered_md(tmp_path, monkeypatch):

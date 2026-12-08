@@ -261,8 +261,7 @@ export function computeBipartitionCongruence(nL: bigint, sigmaNL: bigint): Bipar
   const twoNL = 2n * nL;
   const gcdTwoNLSigma = gcdBigInt(twoNL, sigmaNL);
   const inverseModSigma = modInverse(twoNL, sigmaNL);
-  const targetResidue =
-    inverseModSigma === null ? null : (sigmaNL - (inverseModSigma % sigmaNL)) % sigmaNL;
+  const targetResidue = inverseModSigma === null ? null : (sigmaNL - (inverseModSigma % sigmaNL)) % sigmaNL;
 
   return {
     nL,
@@ -305,10 +304,7 @@ export function verifyPocklingtonCertificate(
   });
 
   const certified =
-    fSquaredExceedsNMinus1 &&
-    fermatPasses &&
-    factorChecks.length > 0 &&
-    factorChecks.every((fc) => fc.passes);
+    fSquaredExceedsNMinus1 && fermatPasses && factorChecks.length > 0 && factorChecks.every((fc) => fc.passes);
 
   return {
     n,
