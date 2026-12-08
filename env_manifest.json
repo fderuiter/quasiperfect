@@ -88,6 +88,13 @@
     "status": "active",
     "description": "Shared authentication token used for distributed controller and worker cluster RPCs."
   },
+  "UALBF_CONFIG": {
+    "type": "path",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags."
+  },
   "UALBF_CONTROLLER_ADDR": {
     "type": "string",
     "default": "127.0.0.1:8080",
