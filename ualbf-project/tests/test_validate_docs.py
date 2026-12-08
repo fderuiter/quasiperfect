@@ -579,69 +579,77 @@ class TestLinkValidation(unittest.TestCase):
             self.assertTrue(valid)
 
 
-class TestSpecSyncValidation(unittest.TestCase):
+class TestSpecSyncValidation:
     def test_validate_spec_sync_pass(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         # Run validate_spec_sync on clean repo root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
     def test_validate_spec_sync_from_ualbf_project_dir(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         # Run validate_spec_sync when ualbf-project subdirectory is passed as repo_root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
-    def test_validate_spec_sync_detects_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        bounds_path = os.path.join(repo_root, "ualbf-project", "bounds_manifest.json")
-        spec_full = os.path.join(
-            repo_root, "ualbf-project", "rust-engine", "src", "ffi_generated.rs"
+    def test_validate_spec_sync_detects_mismatch(self, isolated_workspace):
+        repo_root = str(isolated_workspace.root)
+        bounds_path = isolated_workspace.project_dir / "bounds_manifest.json"
+        spec_full = isolated_workspace.project_dir / "rust-engine/src/ffi_generated.rs"
+
+        original_bounds = bounds_path.read_text(encoding="utf-8")
+        original_spec = spec_full.read_text(encoding="utf-8")
+
+        # Modify bounds manifest content inside isolated_workspace
+        data = json.loads(original_bounds)
+        data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
+        bounds_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch without modifying generated spec files
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated spec file content was never modified
+        assert spec_full.read_text(encoding="utf-8") == original_spec
+
+    def test_validate_spec_sync_detects_verification_lib_h_mismatch(
+        self, isolated_workspace
+    ):
+        repo_root = str(isolated_workspace.root)
+        lib_rs_path = isolated_workspace.project_dir / "verification-lib/src/lib.rs"
+        header_path = (
+            isolated_workspace.project_dir / "lean4-proofs/include/verification_lib.h"
         )
+        original_lib_rs = lib_rs_path.read_text(encoding="utf-8")
+        original_header = header_path.read_text(encoding="utf-8")
 
-        original_bounds = Path(bounds_path).read_text(encoding="utf-8")
-        original_spec = Path(spec_full).read_text(encoding="utf-8")
+        # Modify verification-lib/src/lib.rs inside isolated_workspace to trigger new function signature export
+        dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
+        lib_rs_path.write_text(original_lib_rs + dummy_fn, encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch in verification_lib.h without modifying it
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated header content was never modified
+        assert header_path.read_text(encoding="utf-8") == original_header
+
+    def test_validate_spec_sync_read_only_workspace(self, isolated_workspace):
+        ws_root = isolated_workspace.root
+        # Make all files and directories in the isolated workspace read-only
+        all_paths = list(ws_root.rglob("*")) + [ws_root]
         try:
-            # Modify bounds manifest content
-            data = json.loads(original_bounds)
-            data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
-            Path(bounds_path).write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch and restore original generated spec files
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated spec file content was preserved
-            restored_spec = Path(spec_full).read_text(encoding="utf-8")
-            self.assertEqual(restored_spec, original_spec)
+            for p in all_paths:
+                if not p.is_symlink():
+                    mode = p.stat().st_mode
+                    p.chmod(mode & ~0o222)
+            result = validate_docs.validate_spec_sync(str(ws_root))
+            assert result is True
         finally:
-            Path(bounds_path).write_text(original_bounds, encoding="utf-8")
-
-    def test_validate_spec_sync_detects_verification_lib_h_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        lib_rs_path = os.path.join(
-            repo_root, "ualbf-project", "verification-lib", "src", "lib.rs"
-        )
-        header_path = os.path.join(
-            repo_root, "ualbf-project", "lean4-proofs", "include", "verification_lib.h"
-        )
-        original_lib_rs = Path(lib_rs_path).read_text(encoding="utf-8")
-        original_header = Path(header_path).read_text(encoding="utf-8")
-        try:
-            # Modify verification-lib/src/lib.rs to trigger new function signature export
-            dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
-            Path(lib_rs_path).write_text(original_lib_rs + dummy_fn, encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch in verification_lib.h and restore original generated header
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated header content was preserved
-            restored_header = Path(header_path).read_text(encoding="utf-8")
-            self.assertEqual(restored_header, original_header)
-        finally:
-            Path(lib_rs_path).write_text(original_lib_rs, encoding="utf-8")
-            Path(header_path).write_text(original_header, encoding="utf-8")
+            for p in reversed(all_paths):
+                if not p.is_symlink() and p.exists():
+                    mode = p.stat().st_mode
+                    p.chmod(mode | 0o200)
 
 
 class TestToolchainSyncValidation(unittest.TestCase):
@@ -1148,6 +1156,225 @@ def test_classify_only_rejects_traversal_and_enforces_exact_precedence(tmp_path)
     )
     assert res_trav.returncode == 1
     assert "invalid or traversal path" in res_trav.stderr
+
+
+def test_validate_nix_checks_alignment_rejects_bogus_and_passes_valid(tmp_path, capsys):
+    """validate_nix_checks_alignment rejects unknown checks in README/AGENTS and passes on valid & live repo."""
+    flake_text = """
+{
+  outputs = { self, nixpkgs }: {
+    checks = {
+      # comment with bogus = { };
+      formatting = pkgs.stdenv.mkDerivation {
+        buildPhase = ''
+          echo "hello { not_a_check = 1; }"
+        '';
+      };
+      warnings = leanPkg;
+      rust-literals = pkgs.stdenv.mkDerivation {
+        pname = "rust-literals-check";
+      };
+      latex-paper = pkgs.stdenv.mkDerivation {
+        pname = "latex-paper-check";
+      };
+    };
+  };
+}
+"""
+    (tmp_path / "flake.nix").write_text(flake_text, encoding="utf-8")
+    (tmp_path / "README.md").write_text(
+        "nix build .#checks.${NIX_ARCH}.formatting\n"
+        "nix build .#checks.${NIX_ARCH}.bogus-check\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "AGENTS.md").write_text(
+        "nix eval .#checks.aarch64-darwin\n"
+        "See checks.formatting and checks.rust-literals.\n",
+        encoding="utf-8",
+    )
+
+    assert validate_docs.validate_nix_checks_alignment(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert "bogus-check" in err
+    assert "README.md:2" in err
+
+    # Fix README.md and introduce bogus short check in AGENTS.md
+    (tmp_path / "README.md").write_text(
+        "nix build .#checks.${NIX_ARCH}.formatting\n"
+        "nix build .#checks.${NIX_ARCH}.warnings\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "AGENTS.md").write_text(
+        "See checks.nonexistent-gate in CI.\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_nix_checks_alignment(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert "nonexistent-gate" in err
+    assert "AGENTS.md:1" in err
+
+    # Fix AGENTS.md and confirm pass
+    (tmp_path / "AGENTS.md").write_text(
+        "nix eval .#checks.aarch64-darwin\n"
+        "See checks.formatting and checks.rust-literals.\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_nix_checks_alignment(str(tmp_path)) is True
+
+    # Confirm live repository passes
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_nix_checks_alignment(real_repo_root) is True
+
+
+def test_validate_dashboard_cli_flags_rejects_missing_and_passes_complete(
+    tmp_path, capsys
+):
+    """validate_dashboard_cli_flags rejects undocumented parse_args flags and passes on live repo."""
+    cli_dir = tmp_path / "ualbf-project" / "dashboard"
+    cli_dir.mkdir(parents=True, exist_ok=True)
+    (cli_dir / "cli.py").write_text(
+        "import argparse\n"
+        "def parse_args(argv=None):\n"
+        "    p = argparse.ArgumentParser()\n"
+        "    p.add_argument('--headless', action='store_true')\n"
+        "    p.add_argument('--threads', type=int)\n"
+        "    p.add_argument('--signing-key-path', type=str)\n"
+        "    return p.parse_args(argv)\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "Run `python3 run_gui.py --headless --threads 4`.\n",
+        encoding="utf-8",
+    )
+
+    assert validate_docs.validate_dashboard_cli_flags(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert "--signing-key-path" in err
+
+    # Document the missing flag
+    (tmp_path / "README.md").write_text(
+        "Run `python3 run_gui.py --headless --threads 4 --signing-key-path key.hex`.\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_dashboard_cli_flags(str(tmp_path)) is True
+
+    # Also works when parse_args is defined directly in run_gui.py
+    rust_dir = tmp_path / "ualbf-project" / "rust-engine"
+    rust_dir.mkdir(parents=True, exist_ok=True)
+    (rust_dir / "run_gui.py").write_text(
+        "import argparse\n"
+        "def parse_args():\n"
+        "    p = argparse.ArgumentParser()\n"
+        "    p.add_argument('--undocumented-flag', action='store_true')\n"
+        "    return p.parse_args()\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_dashboard_cli_flags(str(tmp_path)) is False
+    assert "--undocumented-flag" in capsys.readouterr().err
+
+    # Confirm live repository passes
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_dashboard_cli_flags(real_repo_root) is True
+
+
+def test_validate_active_file_indices_detects_missing_and_stale(tmp_path, capsys):
+    """validate_active_file_indices detects unindexed on-disk files and stale index entries."""
+    lean_dir = tmp_path / "ualbf-project" / "lean4-proofs"
+    (lean_dir / "UALBF" / "Engine").mkdir(parents=True, exist_ok=True)
+    (lean_dir / "UALBF.lean").write_text("-- root\n", encoding="utf-8")
+    (lean_dir / "UALBF" / "Engine" / "Obstruction.lean").write_text(
+        "-- obstruction\n", encoding="utf-8"
+    )
+    # Excluded .lake build file should be ignored
+    lake_dir = lean_dir / ".lake" / "packages"
+    lake_dir.mkdir(parents=True, exist_ok=True)
+    (lake_dir / "Ignored.lean").write_text("-- ignored\n", encoding="utf-8")
+
+    (lean_dir / "README.md").write_text(
+        "# Lean\n\n## Active Proof Files Index\n\n- `UALBF.lean`\n",
+        encoding="utf-8",
+    )
+
+    rust_dir = tmp_path / "ualbf-project" / "rust-engine"
+    (rust_dir / "src").mkdir(parents=True, exist_ok=True)
+    (rust_dir / "tests").mkdir(parents=True, exist_ok=True)
+    (rust_dir / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    (rust_dir / "tests" / "build_script_tests.rs").write_text(
+        "// test\n", encoding="utf-8"
+    )
+    (rust_dir / "README.md").write_text(
+        "# Rust\n\n## Active Source Files Index\n\n"
+        "- `src/main.rs`\n"
+        "- `build_script_tests.rs`\n",
+        encoding="utf-8",
+    )
+
+    assert validate_docs.validate_active_file_indices(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert "UALBF/Engine/Obstruction.lean" in err
+    assert "tests/build_script_tests.rs" in err
+    assert "build_script_tests.rs" in err
+    assert "Ignored.lean" not in err
+
+    # Fix both README indices
+    (lean_dir / "README.md").write_text(
+        "# Lean\n\n## Active Proof Files Index\n\n"
+        "- `UALBF.lean`\n"
+        "- `UALBF/Engine/Obstruction.lean`\n",
+        encoding="utf-8",
+    )
+    (rust_dir / "README.md").write_text(
+        "# Rust\n\n## Active Source Files Index\n\n"
+        "- `src/main.rs`\n"
+        "- `tests/build_script_tests.rs`\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_active_file_indices(str(tmp_path)) is True
+
+    # Confirm live repository passes
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_active_file_indices(real_repo_root) is True
+
+
+@pytest.mark.parametrize(
+    "rel_path,stale_line,expected_rule",
+    [
+        (
+            "README.md",
+            "Run nix build .#checks.${NIX_ARCH}.verus-proofs",
+            "removed-verus-proofs",
+        ),
+        (
+            ".github/actions/setup-nix/action.yml",
+            "description: Role name (e.g., core-gating, verify-verus)",
+            "removed-verify-verus",
+        ),
+        (
+            "ualbf-project/rust-engine/README.md",
+            "Active pruning includes cdg_forced_cascade.",
+            "removed-cdg-forced-cascade",
+        ),
+    ],
+)
+def test_validate_removed_identifiers_rejects_and_allows_historical_notes(
+    tmp_path, capsys, rel_path, stale_line, expected_rule
+):
+    """validate_removed_identifiers rejects removed identifiers unless inside explicit historical notes."""
+    target = tmp_path / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(f"{stale_line}\n", encoding="utf-8")
+
+    assert validate_docs.validate_removed_identifiers(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert expected_rule in err
+
+    # Marking the line as an explicit historical note is allowed
+    target.write_text(f"Historical note: {stale_line}\n", encoding="utf-8")
+    assert validate_docs.validate_removed_identifiers(str(tmp_path)) is True
+
+    # Confirm live repository passes
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_removed_identifiers(real_repo_root) is True
 
 
 if __name__ == "__main__":

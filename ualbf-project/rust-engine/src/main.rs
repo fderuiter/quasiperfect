@@ -28,6 +28,7 @@ pub mod trace;
 
 mod cli;
 mod distributed;
+mod distributed_sidecar;
 mod math_utils;
 mod policy;
 mod raycast;
@@ -340,6 +341,14 @@ fn main() {
     if let Some(path) = &config.verify_sidecar {
         if let Err(e) = sieve::run_offline_verification(path) {
             eprintln!("Verification failed: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        std::process::exit(EXIT_SUCCESS);
+    }
+
+    if let Some(path) = &config.inspect_checkpoint {
+        if let Err(e) = distributed::run_inspect_checkpoint(path) {
+            eprintln!("ERROR: Checkpoint inspection failed: {}", e);
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
         std::process::exit(EXIT_SUCCESS);
@@ -723,12 +732,14 @@ fn main() {
         ));
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
-        match distributed::run_controller_with_config(
+        match distributed::run_controller_with_status_config(
             &addr,
             work_units,
             &config.checkpoint_path,
             &handshake_cfg,
             &config.cluster_token,
+            config.status_addr.as_deref(),
+            config.status_interval_sec,
         ) {
             Ok(ctrl_out) => {
                 let tel = ctrl_out.telemetry;
