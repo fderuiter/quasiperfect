@@ -382,7 +382,6 @@ private def fromU512Signed (u : U512) (neg : UInt8) : Int :=
   Because `modInverse` returns `((x % m) + m) % m`, its output is strictly
   bounded by `m`, hence it is guaranteed to fit within 512 bits without truncation.
 -/
-@[export ualbf_mod_inverse]
 def ualbf_mod_inverse_impl (a_obj : @& U512) (a_neg : UInt8) (m_obj : @& U512) : Option U512 :=
   let a := fromU512Signed a_obj a_neg
   let m := (fromU512 m_obj : Int)
@@ -591,9 +590,6 @@ def ualbf_target_abundance_den_impl : UInt64 := ((1 : UInt64) <<< 63) ||| 1
 @[export ualbf_pollard_rho_iteration_limit]
 def ualbf_pollard_rho_iteration_limit_impl : UInt32 := ((1 : UInt32) <<< 31) ||| UALBF.Manifest.POLLARD_RHO_ITERATION_LIMIT.toUInt32
 
-@[export ualbf_pollard_rho_batch_size]
-def ualbf_pollard_rho_batch_size_impl : UInt32 := ((1 : UInt32) <<< 31) ||| UALBF.Manifest.POLLARD_RHO_BATCH_SIZE.toUInt32
-
 
 
 /-! ### Raycasting and Secondary Search Bounds Export -/
@@ -606,9 +602,6 @@ def ualbf_target_max_log10_impl : UInt32 := ((1 : UInt32) <<< 31) ||| UALBF.Mani
 
 @[export ualbf_sieve_limit]
 def ualbf_sieve_limit_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.SIEVE_LIMIT.toUInt64
-
-@[export ualbf_trial_division_limit]
-def ualbf_trial_division_limit_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.TRIAL_DIVISION_LIMIT.toUInt64
 
 @[export ualbf_max_exponent]
 def ualbf_max_exponent_impl : UInt32 := ((1 : UInt32) <<< 31) ||| UALBF.Manifest.MAX_EXPONENT.toUInt32

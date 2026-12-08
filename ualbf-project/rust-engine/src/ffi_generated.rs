@@ -20,11 +20,6 @@ extern "C" {
     pub fn ualbf_check_touchard(p: u64, two_e: u32) -> u8;
     pub fn ualbf_check_mod_9(p: u64, two_e: u32) -> u8;
     pub fn ualbf_compute_sigma(p: u64, pow: u64) -> *mut crate::lean_ffi::lean_object;
-    pub fn ualbf_mod_inverse(
-        a_obj: *mut crate::lean_ffi::lean_object,
-        a_neg: u8,
-        m_obj: *mut crate::lean_ffi::lean_object,
-    ) -> *mut crate::lean_ffi::lean_object;
     pub fn ualbf_mod_inverse_ok_limbs(
         a0: u64,
         a1: u64,
@@ -88,11 +83,9 @@ extern "C" {
     pub static ualbf_target_abundance_num: u64;
     pub static ualbf_target_abundance_den: u64;
     pub static ualbf_pollard_rho_iteration_limit: u32;
-    pub static ualbf_pollard_rho_batch_size: u32;
     pub static ualbf_target_min_log10: u32;
     pub static ualbf_target_max_log10: u32;
     pub static ualbf_sieve_limit: u64;
-    pub static ualbf_trial_division_limit: u64;
     pub static ualbf_max_exponent: u32;
     pub static ualbf_prefix_stop_threshold: u64;
     pub static ualbf_raycast_gpu_threshold: u32;
@@ -122,7 +115,6 @@ extern "C" {
     pub static ualbf_logic_hash: *mut crate::lean_ffi::lean_object;
     pub static ualbf_conjectural_active: u32;
     pub static ualbf_conjectural_max_log10_ceiling: u32;
-    pub fn ualbf_bloom_get_index(hash1: u64, hash2: u64, num_bits: u64, i: u32) -> u64;
 }
 
 #[no_mangle]
