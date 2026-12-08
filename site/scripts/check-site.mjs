@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -10,6 +11,7 @@ const DIST_DIR = path.join(SITE_DIR, 'dist');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
+const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
 const errors = [];
 
 function fail(msg) {
@@ -51,6 +53,43 @@ const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
 
+// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
+const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
+if (!fs.existsSync(generatedDataPath)) {
+  fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
+} else {
+  const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
+  if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
+    fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
+  }
+  if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
+    fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+  }
+  if (generated.theorems?.length !== proofManifest.theorems.length) {
+    fail(`verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`);
+  } else {
+    const genMap = new Map(generated.theorems.map((t) => [t.name, t]));
+    for (const thm of proofManifest.theorems) {
+      const g = genMap.get(thm.name);
+      if (!g || g.status !== thm.status || g.checksum !== thm.checksum) {
+        fail(`Theorem mismatch in verified-manifests.json for ${thm.name}`);
+      }
+    }
+  }
+  if (
+    generated.bounds?.omega_bounds?.prasad_sunitha?.proof_bound !==
+      boundsManifest.omega_bounds.prasad_sunitha.proof_bound ||
+    generated.bounds?.omega_bounds?.hagis1982?.proof_bound !==
+      boundsManifest.omega_bounds.hagis1982.proof_bound ||
+    generated.bounds?.euler_ceiling?.num !== boundsManifest.euler_ceiling.num ||
+    generated.bounds?.euler_ceiling?.den !== boundsManifest.euler_ceiling.den ||
+    generated.bounds?.miller_rabin_20_base_sufficiency?.is_axiomatic !==
+      boundsManifest.miller_rabin_20_base_sufficiency.is_axiomatic
+  ) {
+    fail('verified-manifests.json bounds constants do not match bounds_manifest.json');
+  }
+}
+
 const proofsHtml = pageContents.get('proofs/index.html') || '';
 for (const thm of proofManifest.theorems) {
   if (!proofsHtml.includes(thm.name)) {
@@ -81,7 +120,50 @@ if (/<script\b/i.test(indexHtml)) {
   fail('Homepage index.html must ship zero client JavaScript (<script> tag detected)');
 }
 
-// 4. Verify prototype caveats appear on overview, foundations, and bounds views
+// 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
+const foundationsHtml = pageContents.get('foundations/index.html') || '';
+const foundationSvgTitles = [
+  'id="mod8-svg-title"',
+  'id="dfs-svg-title"',
+  'id="raycast-svg-title"',
+];
+for (const marker of foundationSvgTitles) {
+  if (!foundationsHtml.includes(marker)) {
+    fail(`Missing static SSR declarative SVG marker ${marker} in foundations/index.html`);
+  }
+}
+if (!proofsHtml.includes('id="proof-svg-title"')) {
+  fail('Missing static SSR declarative SVG marker id="proof-svg-title" in proofs/index.html');
+}
+for (const [page, html] of [
+  ['foundations/index.html', foundationsHtml],
+  ['proofs/index.html', proofsHtml],
+]) {
+  if (!html.includes('<desc id=')) {
+    fail(`Missing SVG <desc> element in ${page}`);
+  }
+  if (!html.includes('aria-live="polite"')) {
+    fail(`Missing aria-live="polite" region in ${page}`);
+  }
+  if (!html.includes('role="toolbar"')) {
+    fail(`Missing step controls toolbar in ${page}`);
+  }
+}
+
+// 5. Verify hydrated island JS bundle sizes stay under 30 KB gzipped
+const astroAssetsDir = path.join(DIST_DIR, '_astro');
+if (fs.existsSync(astroAssetsDir)) {
+  for (const file of fs.readdirSync(astroAssetsDir)) {
+    if (!file.endsWith('.js')) continue;
+    const buf = fs.readFileSync(path.join(astroAssetsDir, file));
+    const gzBytes = zlib.gzipSync(buf).length;
+    if (gzBytes > MAX_ISLAND_GZIP_BYTES) {
+      fail(`Client JS chunk ${file} exceeds 30 KB gzipped budget (${(gzBytes / 1024).toFixed(2)} KB)`);
+    }
+  }
+}
+
+// 6. Verify prototype caveats appear on overview, foundations, and bounds views
 for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']) {
   const html = pageContents.get(page) || '';
   if (!html.includes('does not establish any lower bound on N')) {
@@ -92,7 +174,7 @@ for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']
   }
 }
 
-// 5. Verify KaTeX pre-rendering and zero KaTeX errors
+// 7. Verify KaTeX pre-rendering and zero KaTeX errors
 for (const [page, html] of pageContents.entries()) {
   if (html.includes('katex-error')) {
     fail(`KaTeX rendering error detected in ${page}`);
@@ -102,7 +184,7 @@ if (!indexHtml.includes('class="katex"')) {
   fail('Pre-rendered KaTeX markup not found in index.html');
 }
 
-// 6. Verify zero broken internal links & basic accessibility structure
+// 8. Verify zero broken internal links & basic accessibility structure
 const attrRegex = /\b(?:href|src)="([^"]+)"/g;
 for (const [page, html] of pageContents.entries()) {
   if (!html.includes('<html lang="en">')) {
@@ -166,5 +248,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Site check passed: ${requiredPages.length} pages, ${proofManifest.theorems.length} theorems traced, zero broken internal links, zero JS on index.html.`,
+  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
 );

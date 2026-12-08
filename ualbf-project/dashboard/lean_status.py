@@ -87,48 +87,42 @@ class LeanProofStatus:
             self.scan_ok = False
             self.scan_error = f"Failed to load proof manifest '{manifest_path}': {exc}"
 
-    def run_lake_build(
+    def _run_interruptible_command(
         self,
-        lean_project_dir,
+        cmd: list[str],
+        cwd: str,
         q: queue.Queue,
-        runner: Optional[ProcessGroupRunner] = None,
-        stop_event: Optional[threading.Event] = None,
-    ):
-        """Run `lake build` in its own process group and poll output with select."""
-        active_runner = runner or self.runner
-        active_stop = stop_event if stop_event is not None else self.stop_event
+        active_runner: ProcessGroupRunner,
+        active_stop: Optional[threading.Event],
+    ) -> Optional[int]:
+        """Run *cmd* in its own process group, streaming output to *q* via select.
 
-        if active_stop is not None and active_stop.is_set():
-            self.build_ok = False
-            return
-
-        q.put({"type": "lean_build", "sub": "START"})
+        Returns the process return code, or None if interrupted via *active_stop*
+        or if *active_runner.start* declined to launch.
+        """
         proc: Optional[subprocess.Popen[Any]] = None
         try:
             proc = active_runner.start(
-                ["lake", "build"],
-                cwd=lean_project_dir,
+                cmd,
+                cwd=cwd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
             )
             if proc is None:
-                self.build_ok = False
-                return
+                return None
 
             assert proc.stdout is not None
             while True:
                 if active_stop is not None and active_stop.is_set():
                     active_runner.terminate_active()
-                    self.build_ok = False
-                    return
+                    return None
 
                 rlist, _, _ = select.select([proc.stdout], [], [], 0.1)
                 if active_stop is not None and active_stop.is_set():
                     active_runner.terminate_active()
-                    self.build_ok = False
-                    return
+                    return None
 
                 if rlist:
                     raw_line = proc.stdout.readline()
@@ -143,27 +137,88 @@ class LeanProofStatus:
             while proc.poll() is None:
                 if active_stop is not None and active_stop.is_set():
                     active_runner.terminate_active()
-                    self.build_ok = False
-                    return
+                    return None
                 time.sleep(0.05)
 
             if active_stop is not None and active_stop.is_set():
+                return None
+
+            return proc.returncode
+        finally:
+            if proc is not None:
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
+                active_runner.clear(proc)
+
+    def run_lake_build(
+        self,
+        lean_project_dir,
+        q: queue.Queue,
+        runner: Optional[ProcessGroupRunner] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
+        """Fetch Mathlib cache if needed, then run `lake build` in its own process group."""
+        active_runner = runner or self.runner
+        active_stop = stop_event if stop_event is not None else self.stop_event
+
+        if active_stop is not None and active_stop.is_set():
+            self.build_ok = False
+            return
+
+        q.put({"type": "lean_build", "sub": "START"})
+        try:
+            lake_build_dir = os.path.join(lean_project_dir, ".lake", "build")
+            is_gha = os.environ.get("GITHUB_ACTIONS") == "true"
+            if not is_gha and not os.path.exists(lake_build_dir):
+                q.put(
+                    {
+                        "type": "lean_log",
+                        "text": "Fetching precompiled Mathlib cache via lake exe cache get...",
+                    }
+                )
+                cache_rc = self._run_interruptible_command(
+                    ["lake", "exe", "cache", "get"],
+                    lean_project_dir,
+                    q,
+                    active_runner,
+                    active_stop,
+                )
+                if cache_rc is None:
+                    self.build_ok = False
+                    return
+                if cache_rc != 0:
+                    warn_msg = (
+                        f"Warning: lake exe cache get exited with code {cache_rc}; "
+                        "continuing with lake build"
+                    )
+                    self.build_warnings.append(warn_msg)
+                    q.put({"type": "lean_log", "text": warn_msg})
+
+            build_rc = self._run_interruptible_command(
+                ["lake", "build"],
+                lean_project_dir,
+                q,
+                active_runner,
+                active_stop,
+            )
+            if build_rc is None:
                 self.build_ok = False
                 return
 
-            if proc.returncode == 0:
+            if build_rc == 0:
                 self.build_ok = True
                 q.put({"type": "lean_build", "sub": "OK"})
             else:
                 self.build_ok = False
-                self.build_errors.append(
-                    f"lake build exited with code {proc.returncode}"
-                )
+                self.build_errors.append(f"lake build exited with code {build_rc}")
                 q.put(
                     {
                         "type": "lean_build",
                         "sub": "FAIL",
-                        "reason": str(proc.returncode),
+                        "reason": str(build_rc),
                     }
                 )
         except FileNotFoundError:
@@ -174,11 +229,3 @@ class LeanProofStatus:
             self.build_ok = False
             self.build_errors.append(str(e))
             q.put({"type": "lean_build", "sub": "FAIL", "reason": str(e)})
-        finally:
-            if proc is not None:
-                if proc.stdout is not None:
-                    try:
-                        proc.stdout.close()
-                    except Exception:
-                        pass
-                active_runner.clear(proc)
