@@ -137,3 +137,84 @@ def test_render_rust_manifest_constants():
     assert "pub const TOUCHARD_MOD_24_RESIDUES: [u32; 2] = [1, 13];" in rendered
     assert 'pub const MANIFEST_HASH: &str = "deadbeef";' in rendered
     assert "verus! {" not in rendered
+
+
+def test_render_env_reference_format_and_ordering():
+    manifest = {
+        "Z_DEPRECATED": {
+            "type": "boolean",
+            "default": None,
+            "status": "deprecated",
+            "description": "Old flag.",
+        },
+        "A_ACTIVE": {
+            "type": "integer",
+            "default": 42,
+            "status": "active",
+            "description": "Primary setting.",
+        },
+    }
+    rendered = manifest_util.render_env_reference(manifest)
+    assert "<!-- AUTO-GENERATED from env_manifest.json. DO NOT EDIT. -->" in rendered
+    assert "| Variable | Type | Default | Status | Description |" in rendered
+    assert "| `A_ACTIVE` | integer | `42` | Active | Primary setting |" in rendered
+    assert "| `Z_DEPRECATED` | boolean | `null` | Deprecated | Old flag |" in rendered
+    assert rendered.index("A_ACTIVE") < rendered.index("Z_DEPRECATED")
+
+
+def test_docs_manifest_prefix_rules_and_precedence(tmp_path: Path):
+    raw = {
+        "README.md": "authoritative",
+        ".jules/skills/protected/SKILL.md": "authoritative",
+        "prefix_rules": {
+            ".jules/skills/": "informal",
+        },
+    }
+    docs_manifest = manifest_util.parse_docs_manifest(raw)
+    assert (
+        manifest_util.classify_doc_path(".jules/skills/new/SKILL.md", docs_manifest)
+        == "informal"
+    )
+    # Exact path overrides informal prefix rule
+    assert (
+        manifest_util.classify_doc_path(
+            ".jules/skills/protected/SKILL.md", docs_manifest
+        )
+        == "authoritative"
+    )
+    # Unmatched and traversal paths fail closed (None)
+    assert manifest_util.classify_doc_path("UNREGISTERED.md", docs_manifest) is None
+    assert (
+        manifest_util.classify_doc_path(".jules/skills/../README.md", docs_manifest)
+        is None
+    )
+    assert manifest_util.classify_doc_path("/.jules/skills/a.md", docs_manifest) is None
+    assert (
+        manifest_util.classify_doc_path(".jules\\skills\\a.md", docs_manifest) is None
+    )
+    assert (
+        manifest_util.classify_doc_path(".jules/skills/a.md\x00", docs_manifest) is None
+    )
+
+    # load_docs_manifest_paths skips prefix_rules key
+    manifest_file = tmp_path / "docs_manifest.json"
+    manifest_file.write_text(json.dumps(raw), encoding="utf-8")
+    paths = manifest_util.load_docs_manifest_paths(tmp_path)
+    assert str(tmp_path / "README.md") in paths
+    assert str(tmp_path / "prefix_rules") not in paths
+
+
+@pytest.mark.parametrize(
+    "bad_manifest",
+    [
+        {"prefix_rules": "not-a-dict"},
+        {"prefix_rules": {".jules/skills": "informal"}},
+        {"prefix_rules": {"../escape/": "informal"}},
+        {"prefix_rules": {".jules/skills/": "unknown"}},
+        {"../README.md": "authoritative"},
+        {"README.md": "bogus"},
+    ],
+)
+def test_parse_docs_manifest_rejects_invalid_schemas(bad_manifest):
+    with pytest.raises(ValueError):
+        manifest_util.parse_docs_manifest(bad_manifest)

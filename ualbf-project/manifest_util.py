@@ -8,13 +8,15 @@ table-driven Rust manifest constant declarations.
 """
 
 from dataclasses import dataclass
+import importlib
 import json
 import os
 from pathlib import Path
 import re
 from typing import Any
 
-import env_util
+DOCS_MANIFEST_PREFIX_RULES_KEY = "prefix_rules"
+VALID_DOC_AUTHORITIES: frozenset[str] = frozenset({"authoritative", "informal"})
 
 TOOLCHAIN_VERSION_PATTERN: re.Pattern[str] = re.compile(
     r"(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_START\s*-->)(.*?)(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_END\s*-->)",
@@ -26,15 +28,175 @@ TOOLCHAIN_ENV_PATTERN: re.Pattern[str] = re.compile(
     re.DOTALL,
 )
 
-ENV_TABLE_README_PATTERN: re.Pattern[str] = re.compile(
-    r"(<!--\s*ENV_TABLE_README_START\s*-->)(.*?)(<!--\s*ENV_TABLE_README_END\s*-->)",
-    re.DOTALL,
-)
 
-ENV_TABLE_TCB_PATTERN: re.Pattern[str] = re.compile(
-    r"(<!--\s*ENV_TABLE_TCB_START\s*-->)(.*?)(<!--\s*ENV_TABLE_TCB_END\s*-->)",
-    re.DOTALL,
-)
+@dataclass(frozen=True)
+class DocsManifest:
+    """Validated representation of `docs_manifest.json` exact entries and prefix rules."""
+
+    exact_entries: dict[str, str]
+    prefix_rules: dict[str, str]
+
+
+def normalize_repo_path(raw_path: str) -> str | None:
+    """
+    Normalize a repository-relative POSIX file path, or return None if invalid.
+
+    Rejects empty paths, absolute paths, backslashes, null bytes, trailing
+    slashes, and any ``.`` or ``..`` path segments so path traversal fails
+    closed.
+    """
+    cleaned = raw_path.strip()
+    if not cleaned:
+        return None
+    if "\\" in cleaned or "\x00" in cleaned:
+        return None
+    if cleaned.startswith("/"):
+        return None
+
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+
+    if not cleaned or cleaned.endswith("/"):
+        return None
+
+    parts = cleaned.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+
+    return "/".join(parts)
+
+
+def normalize_prefix_rule(raw_prefix: str) -> str | None:
+    """
+    Normalize a directory prefix rule from `docs_manifest.json`, or return None if invalid.
+
+    Prefix rules must be relative POSIX directory prefixes ending with ``/`` and
+    containing no backslashes, null bytes, leading slashes, or ``.``/``..`` segments.
+    """
+    cleaned = raw_prefix.strip()
+    if not cleaned:
+        return None
+    if "\\" in cleaned or "\x00" in cleaned:
+        return None
+    if cleaned.startswith("/"):
+        return None
+
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+
+    if not cleaned.endswith("/"):
+        return None
+
+    stripped = cleaned[:-1]
+    if not stripped:
+        return None
+
+    parts = stripped.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+
+    return "/".join(parts) + "/"
+
+
+def parse_docs_manifest(data: Any) -> DocsManifest:
+    """
+    Validate and parse a decoded `docs_manifest.json` object into a `DocsManifest`.
+
+    Raises `ValueError` on any schema violation so callers fail closed.
+    """
+    if not isinstance(data, dict):
+        raise ValueError("docs_manifest.json must contain a JSON object.")
+
+    exact_entries: dict[str, str] = {}
+    prefix_rules: dict[str, str] = {}
+
+    for key, value in data.items():
+        if not isinstance(key, str):
+            raise ValueError("docs_manifest.json keys must be strings.")
+
+        if key == DOCS_MANIFEST_PREFIX_RULES_KEY:
+            if not isinstance(value, dict):
+                raise ValueError(
+                    "docs_manifest.json 'prefix_rules' must be a JSON object."
+                )
+            for raw_prefix, authority in value.items():
+                if not isinstance(raw_prefix, str) or not isinstance(authority, str):
+                    raise ValueError(
+                        "docs_manifest.json 'prefix_rules' entries must map strings to strings."
+                    )
+                if authority not in VALID_DOC_AUTHORITIES:
+                    raise ValueError(
+                        f"Invalid authority '{authority}' for prefix rule '{raw_prefix}'; "
+                        f"expected one of {sorted(VALID_DOC_AUTHORITIES)}."
+                    )
+                norm_prefix = normalize_prefix_rule(raw_prefix)
+                if norm_prefix is None:
+                    raise ValueError(
+                        f"Invalid prefix rule '{raw_prefix}' in docs_manifest.json; "
+                        "expected a normalized relative directory prefix ending with '/'."
+                    )
+                if norm_prefix in prefix_rules:
+                    raise ValueError(
+                        f"Duplicate normalized prefix rule '{norm_prefix}' in docs_manifest.json."
+                    )
+                prefix_rules[norm_prefix] = authority
+            continue
+
+        if not isinstance(value, str):
+            raise ValueError(
+                f"docs_manifest.json entry '{key}' must map to an authority string."
+            )
+        if value not in VALID_DOC_AUTHORITIES:
+            raise ValueError(
+                f"Invalid authority '{value}' for '{key}'; "
+                f"expected one of {sorted(VALID_DOC_AUTHORITIES)}."
+            )
+        norm_path = normalize_repo_path(key)
+        if norm_path is None:
+            raise ValueError(
+                f"Invalid path '{key}' in docs_manifest.json; "
+                "expected a normalized relative file path."
+            )
+        if norm_path in exact_entries:
+            raise ValueError(
+                f"Duplicate normalized path '{norm_path}' in docs_manifest.json."
+            )
+        exact_entries[norm_path] = value
+
+    return DocsManifest(exact_entries=exact_entries, prefix_rules=prefix_rules)
+
+
+def load_docs_manifest(manifest_path: str | Path) -> DocsManifest:
+    """Load and schema-validate `docs_manifest.json` from disk."""
+    with open(manifest_path, "r", encoding="utf-8") as handle:
+        data = json.load(handle)
+    return parse_docs_manifest(data)
+
+
+def classify_doc_path(file_path: str, docs_manifest: DocsManifest) -> str | None:
+    """
+    Classify a repository-relative file path against a validated `DocsManifest`.
+
+    Checks exact file entries first (so exact entries always override prefix rules),
+    then matches normalized directory prefixes longest-prefix-first. Returns None
+    for invalid/traversal paths or unmatched paths (fail-closed).
+    """
+    normalized = normalize_repo_path(file_path)
+    if normalized is None:
+        return None
+
+    exact_match = docs_manifest.exact_entries.get(normalized)
+    if exact_match is not None:
+        return exact_match
+
+    for prefix, authority in sorted(
+        docs_manifest.prefix_rules.items(),
+        key=lambda item: (-len(item[0]), item[0]),
+    ):
+        if normalized.startswith(prefix) and len(normalized) > len(prefix):
+            return authority
+
+    return None
 
 
 def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
@@ -94,7 +256,11 @@ def load_docs_manifest_paths(
         manifest_root = os.path.dirname(manifest_path)
         with open(manifest_path, "r", encoding="utf-8") as f:
             manifest = json.load(f)
-        return [os.path.join(manifest_root, p) for p in manifest.keys()]
+        return [
+            os.path.join(manifest_root, p)
+            for p in manifest.keys()
+            if p != DOCS_MANIFEST_PREFIX_RULES_KEY
+        ]
 
     if fallback_paths is not None:
         return list(fallback_paths)
@@ -113,7 +279,8 @@ def load_env_manifest(repo_root: str | Path) -> dict[str, Any] | None:
     """
     manifest_path = os.path.join(os.fspath(repo_root), "env_manifest.json")
     if not os.path.exists(manifest_path):
-        real_root = env_util.find_repo_root()
+        env_util_mod = importlib.import_module("env_util")
+        real_root = env_util_mod.find_repo_root()
         manifest_path = os.path.join(real_root, "env_manifest.json")
 
     if not os.path.exists(manifest_path):
@@ -144,23 +311,15 @@ def _sorted_env_items(manifest: dict[str, Any]) -> list[tuple[str, dict[str, Any
     )
 
 
-def render_readme_env_table(manifest: dict[str, Any]) -> str:
-    """Render the README.md environment variable Markdown table from env_manifest.json."""
+def render_env_reference(manifest: dict[str, Any]) -> str:
+    """Render the complete `ualbf-project/ENV_REFERENCE.md` file from `env_manifest.json`."""
     lines = [
-        "| Variable | Default | Status | Description |",
-        "|---|---|---|---|",
-    ]
-    for var_name, meta in _sorted_env_items(manifest):
-        default_str = format_env_default(meta.get("default"))
-        status_str = str(meta.get("status", "active")).capitalize()
-        desc = str(meta.get("description", "")).rstrip(".")
-        lines.append(f"| `{var_name}` | {default_str} | {status_str} | {desc} |")
-    return "\n" + "\n".join(lines) + "\n"
-
-
-def render_tcb_env_table(manifest: dict[str, Any]) -> str:
-    """Render the TCB.md environment variable Markdown table from env_manifest.json."""
-    lines = [
+        "<!-- AUTO-GENERATED from env_manifest.json. DO NOT EDIT. -->",
+        "# Environment Variable Reference",
+        "",
+        "This reference is automatically generated from `env_manifest.json` (validated against `env_manifest.schema.json`).",
+        "To regenerate after updating `env_manifest.json`, run `make verify-sync` from the ualbf-project directory.",
+        "",
         "| Variable | Type | Default | Status | Description |",
         "|---|---|---|---|---|",
     ]
@@ -172,7 +331,7 @@ def render_tcb_env_table(manifest: dict[str, Any]) -> str:
         lines.append(
             f"| `{var_name}` | {var_type} | {default_str} | {status_str} | {desc} |"
         )
-    return "\n" + "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n"
 
 
 @dataclass(frozen=True)
@@ -390,3 +549,10 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
         lines.append(f"pub const {name}: {rust_type} = {value_expr};")
     lines.append("")
     return "\n".join(lines)
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily expose `env_util` so `--classify-only` callers do not import it."""
+    if name == "env_util":
+        return importlib.import_module("env_util")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
