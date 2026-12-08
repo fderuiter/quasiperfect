@@ -971,8 +971,11 @@ def test_event_stream_log_scroll_keys_auto_follow_and_eviction(monkeypatch):
 
 
 def test_failure_retry_vs_raise_bounds_and_footer_prompt(monkeypatch):
-    """Verify r retries same bounds after failure, s/n raise bounds, and failure footer renders."""
+    """Verify r retries same bounds after failure, s/n raise bounds below ceiling, and failure footer renders."""
     gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.bound_min = 35
+    gui.bound_max = 37
+    assert gui.can_raise_bounds is True
     assert gui.last_run_success is None
 
     # Simulate failed engine run
@@ -981,7 +984,10 @@ def test_failure_retry_vs_raise_bounds_and_footer_prompt(monkeypatch):
     gui._render()
     footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
     assert any(
-        "Engine failed" in t and "r=Retry same bounds" in t for t in footer_writes
+        "Engine failed" in t
+        and "r=Retry same bounds" in t
+        and "s=Skip & raise bounds" in t
+        for t in footer_writes
     )
 
     # 'r' enqueues RETRY (same bounds)
@@ -1001,6 +1007,63 @@ def test_failure_retry_vs_raise_bounds_and_footer_prompt(monkeypatch):
     assert gui.action_queue.empty()
     gui._handle_key(ord("r"))
     assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RAISE_AND_RERUN
+
+
+def test_ceiling_footer_rendering_and_queued_worker_logs(monkeypatch):
+    """At default ceiling bounds, footers omit raise prompts and worker logs render via queue."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    assert gui.bound_max == run_gui._MAX_EXP
+    assert gui.can_raise_bounds is False
+
+    # FAILED_ENGINE footer omits skip & raise bounds
+    gui.run_state = run_gui.RunState.FAILED_ENGINE
+    gui._render()
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any(
+        "Engine failed" in t
+        and "r=Retry same bounds" in t
+        and "q=Quit" in t
+        and "s=Skip & raise bounds" not in t
+        for t in footer_writes
+    )
+
+    # FAILED_LEAN footer omits skip & raise bounds
+    gui.run_state = run_gui.RunState.FAILED_LEAN
+    gui._render()
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any(
+        "Lean build failed" in t
+        and "r=Retry same bounds" in t
+        and "q=Quit" in t
+        and "s=Skip & raise bounds" not in t
+        for t in footer_writes
+    )
+
+    # COMPLETED footer reports ceiling reached and omits raise prompt
+    gui.run_state = run_gui.RunState.COMPLETED
+    gui._render()
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any(
+        f"10^{run_gui._MAX_EXP}" in t
+        and "q=Quit" in t
+        and "raise bounds" not in t.lower()
+        for t in footer_writes
+    )
+
+    # Worker logs from apply_action flow through queue -> _process_queue -> _render
+    gui.log_lines.clear()
+    assert (
+        gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
+        == run_gui.ActionOutcome.STAY_IDLE
+    )
+    assert gui.apply_action(run_gui.PipelineAction.RETRY) == run_gui.ActionOutcome.RERUN
+    assert gui.log_lines == []
+
+    gui._process_queue()
+    gui._render()
+    rendered_texts = [t for (_, _, t, _) in win.writes]
+    assert any("Cannot raise bounds" in t for t in rendered_texts)
+    assert any("Retrying bounds" in t for t in rendered_texts)
 
 
 def test_pause_resume_signaling_badges_and_quit_while_paused(monkeypatch):

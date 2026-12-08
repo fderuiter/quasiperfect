@@ -266,3 +266,48 @@ def test_main_allow_missing_tools_rejected_in_ci(monkeypatch, capsys, ci_value):
         captured = capsys.readouterr()
         assert "[ERROR]" in captured.err
         assert "--allow-missing-tools" in captured.err
+
+
+def test_main_default_runs_check_literals(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    with (
+        patch(
+            "check_python_quality.run_mandatory_script", return_value=True
+        ) as mock_mandatory,
+        patch("check_python_quality.run_optional_linter", return_value=True),
+        patch("check_python_quality.run_unit_tests", return_value=True),
+    ):
+        exit_code = check_python_quality.main([])
+        assert exit_code == 0
+        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
+        assert [sys.executable, "scripts/check_literals.py"] in called_cmds
+
+
+@pytest.mark.parametrize("ci_value", [None, "true"])
+def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
+    if ci_value is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci_value)
+
+    with (
+        patch(
+            "check_python_quality.run_mandatory_script", return_value=True
+        ) as mock_mandatory,
+        patch("check_python_quality.run_optional_linter", return_value=True),
+        patch("check_python_quality.run_unit_tests", return_value=True),
+    ):
+        exit_code = check_python_quality.main(["--skip-literals"])
+        assert exit_code == 0
+        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
+        assert [sys.executable, "scripts/check_literals.py"] not in called_cmds
+        assert [sys.executable, "verify_metadata.py"] in called_cmds
+        assert [
+            sys.executable,
+            "scripts/validate_docs.py",
+            "--check-specs",
+        ] in called_cmds
+        assert [sys.executable, "scripts/validate_tuning_guide.py"] in called_cmds
+        captured = capsys.readouterr()
+        assert "[SKIPPED]" in captured.out
+        assert "Check Literals" in captured.out

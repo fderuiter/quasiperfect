@@ -137,6 +137,70 @@ def test_unregistered_markdown_file_detected(tmp_path, monkeypatch):
     assert "UNREGISTERED.md" in captured_err.getvalue()
 
 
+def test_missing_registered_file_causes_exit(tmp_path, monkeypatch):
+    manifest = {
+        "README.md": "authoritative",
+        ".agents/skills/tdd/SKILL.md": "informal",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+
+    (repo_root / "README.md").write_text("# README", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", [str(mock_script)])
+    monkeypatch.setattr(validate_docs, "__file__", str(mock_script))
+
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as exc_info:
+        validate_docs.main()
+
+    assert exc_info.value.code == 1
+    err_out = captured_err.getvalue()
+    assert "do not exist on disk" in err_out
+    assert ".agents/skills/tdd/SKILL.md" in err_out
+
+
+def test_ignores_agents_skills_but_scans_jules_skills(tmp_path, monkeypatch):
+    manifest = {
+        "README.md": "authoritative",
+        ".jules/skills/tdd/SKILL.md": "informal",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+
+    (repo_root / "README.md").write_text("# README", encoding="utf-8")
+
+    # Registered .jules/skills file exists on disk
+    jules_skill = repo_root / ".jules" / "skills" / "tdd" / "SKILL.md"
+    jules_skill.parent.mkdir(parents=True, exist_ok=True)
+    jules_skill.write_text("# TDD Skill", encoding="utf-8")
+
+    # Unregistered .agents/skills file should be ignored by hidden-dir walk
+    agents_skill = repo_root / ".agents" / "skills" / "tdd" / "SKILL.md"
+    agents_skill.parent.mkdir(parents=True, exist_ok=True)
+    agents_skill.write_text("# Legacy Agent Skill", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", [str(mock_script)])
+    monkeypatch.setattr(validate_docs, "__file__", str(mock_script))
+    monkeypatch.setattr(validate_docs, "validate_spec_sync", lambda _root: True)
+
+    validate_docs.main()
+
+    # Adding an unregistered file under .jules/skills/ must still be caught
+    unregistered_jules = repo_root / ".jules" / "skills" / "extra" / "SKILL.md"
+    unregistered_jules.parent.mkdir(parents=True, exist_ok=True)
+    unregistered_jules.write_text("# Unregistered Jules Skill", encoding="utf-8")
+
+    captured_err = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", captured_err)
+
+    with pytest.raises(SystemExit) as exc_info:
+        validate_docs.main()
+
+    assert exc_info.value.code == 1
+    assert ".jules/skills/extra/SKILL.md" in captured_err.getvalue()
+
+
 def test_build_directories_excluded(tmp_path, monkeypatch):
     manifest = {"README.md": "authoritative"}
     repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
