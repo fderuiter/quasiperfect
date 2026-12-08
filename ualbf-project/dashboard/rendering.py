@@ -17,6 +17,15 @@ import time_utils
 
 from dashboard.cli import get_dashboard_telemetry_interval
 from dashboard.config import _MAX_EXP, MANIFEST_TARGET_MIN_EXP
+from dashboard.input_handler import InputMixin
+from dashboard.layout import (
+    DashboardLayout,
+    LeanOverlayLayout,
+    compute_dashboard_layout,
+    compute_footer_layout,
+    compute_footer_text,
+    compute_lean_overlay_bounds,
+)
 from dashboard.lifecycle import PipelineAction, RunState
 
 REFRESH_HZ = (
@@ -43,6 +52,9 @@ HEADER_ART = [
     f"║   {_HEADER_SCOPE_TEXT:<60s}║",
     "╚═══════════════════════════════════════════════════════════════╝",
 ]
+COMPACT_HEADER_TEXT = (
+    f"UALBF — Quasiperfect Search | 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP}"
+)
 
 
 def safe_addstr(win, y, x, text, attr=0):
@@ -57,7 +69,7 @@ def safe_addstr(win, y, x, text, attr=0):
         win.addstr(y, x, text[:max_chars], attr)
 
 
-class RenderMixin:
+class RenderMixin(InputMixin):
     """Mixin providing curses rendering, Lean overlay, log scrollback, and key handling."""
 
     stdscr: Any
@@ -157,196 +169,68 @@ class RenderMixin:
     #  Rendering & scrolling layout helpers
     # ═══════════════════════════════════════════════════════════════════
 
-    def _lean_overlay_layout(self, y, h):
-        """Return (max_panel_h, visible_rows) for the Lean overlay at row y and height h."""
-        available_h = max(0, h - y - 1)
-        max_panel_h = max(0, available_h - 14) if h >= 30 else available_h
-        visible_rows = max(0, max_panel_h - 7)
-        return max_panel_h, visible_rows
+    def _compute_layout(
+        self,
+        height: int | None = None,
+        width: int | None = None,
+        *,
+        show_lean_overlay: bool | None = None,
+    ) -> DashboardLayout:
+        """Compute the active DashboardLayout for the current terminal and UI flags."""
+        if height is None or width is None:
+            if self.stdscr is None:
+                return compute_dashboard_layout(0, 0)
+            h, w = self.stdscr.getmaxyx()
+        else:
+            h, w = height, width
+        overlay = (
+            self.show_lean_overlay if show_lean_overlay is None else show_lean_overlay
+        )
+        return compute_dashboard_layout(
+            h,
+            w,
+            show_lean_overlay=overlay,
+            total_lean_theorems=len(self._get_lean_theorems()),
+            has_throughput_hist=bool(self.throughput_hist),
+            bound_history_count=len(self.bound_history),
+            full_header_lines=len(HEADER_ART),
+        )
 
-    def _clamp_lean_scroll(self, visible_rows=None):
-        """Clamp lean_scroll_offset to valid bounds for the current viewport."""
-        if visible_rows is None:
-            if self.stdscr is not None:
-                h, _ = self.stdscr.getmaxyx()
-                _, visible_rows = self._lean_overlay_layout(len(HEADER_ART) + 1, h)
-            else:
-                visible_rows = 0
-        max_offset = max(0, len(self._get_lean_theorems()) - visible_rows)
-        self.lean_scroll_offset = max(0, min(self.lean_scroll_offset, max_offset))
-        return self.lean_scroll_offset
+    def _lean_overlay_layout(self, y: int, h: int) -> tuple[int, int]:
+        """Return (max_panel_h, visible_rows) for the Lean overlay at row y and height h."""
+        return compute_lean_overlay_bounds(y, h)
 
     def _log_panel_visible_rows(self) -> int:
         """Return the number of visible rows in the Event Stream panel for the current terminal size."""
         if self.stdscr is None:
             return 0
-        h, w = self.stdscr.getmaxyx()
-        if h < 24 or w < 70:
-            return 0
-        y = len(HEADER_ART) + 1
-        if self.show_lean_overlay:
-            return 0
-        y += 1  # compact Lean status line
-        panel_w = w - 2
-        panel_h = 14
-        footer_y = h - 1
-        y_bar = y + panel_h
-        bar_w = panel_w - 12
-        y_bar += 1  # sparkline row
-        if y_bar < footer_y and self.throughput_hist and bar_w > 10:
-            y_bar += 1
-        if y_bar < footer_y and self.bound_history:
-            y_bar += 1
-            if y_bar < footer_y:
-                y_bar += 1
-            for _ in self.bound_history[-3:]:
-                if y_bar >= footer_y:
-                    break
-                y_bar += 1
-        log_y = y_bar + 1
-        log_h = h - log_y - 1
-        return max(0, log_h - 2) if log_h >= 3 else 0
+        return self._compute_layout().log_visible_rows
 
-    def _clamp_log_scroll(self, visible_rows: int | None = None) -> int:
-        """Clamp log_scroll_offset to valid bounds for the Event Stream viewport."""
-        if visible_rows is None:
-            visible_rows = self._log_panel_visible_rows()
-        max_offset = max(0, len(self.log_lines) - visible_rows)
-        if self.auto_follow:
-            self.log_scroll_offset = max_offset
-        else:
-            self.log_scroll_offset = max(0, min(self.log_scroll_offset, max_offset))
-        return self.log_scroll_offset
-
-    def handle_key(self, key: int) -> None:
-        """Process a single keypress in interactive mode."""
-        if key in (ord("q"), ord("Q")):
-            self.request_shutdown()
-        elif key in (ord("p"), ord("P")):
-            self.toggle_pause()
-        elif key in (ord("r"), ord("R")):
-            state = self.run_state
-            if state == RunState.COMPLETED:
-                if self.can_raise_bounds:
-                    self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
-                else:
-                    self._log(
-                        f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
-                        "phase",
-                    )
-            elif state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
-                self.action_queue.put(PipelineAction.RETRY)
-        elif key in (ord("s"), ord("S"), ord("n"), ord("N")):
-            if self.run_state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
-                if self.can_raise_bounds:
-                    self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
-                else:
-                    self._log(
-                        f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
-                        "phase",
-                    )
-        elif key in (ord("e"), ord("E")):
-            self.export_diagnostic_snapshot()
-        elif key in (ord("l"), ord("L")):
-            self.show_lean_overlay = not self.show_lean_overlay
-            self._clamp_lean_scroll()
-        elif key == curses.KEY_RESIZE:
-            if self.stdscr is not None:
-                self.stdscr.clear()
-            self._clamp_lean_scroll()
-            self._clamp_log_scroll()
-        elif self.show_lean_overlay:
-            visible_rows = 0
-            if self.stdscr is not None:
-                h, _ = self.stdscr.getmaxyx()
-                _, visible_rows = self._lean_overlay_layout(len(HEADER_ART) + 1, h)
-            page_step = max(1, visible_rows)
-            if key in (curses.KEY_UP, ord("k")):
-                self.lean_scroll_offset -= 1
-                self._clamp_lean_scroll(visible_rows)
-            elif key in (curses.KEY_DOWN, ord("j")):
-                self.lean_scroll_offset += 1
-                self._clamp_lean_scroll(visible_rows)
-            elif key == curses.KEY_PPAGE:
-                self.lean_scroll_offset -= page_step
-                self._clamp_lean_scroll(visible_rows)
-            elif key == curses.KEY_NPAGE:
-                self.lean_scroll_offset += page_step
-                self._clamp_lean_scroll(visible_rows)
-        elif key in (
-            curses.KEY_UP,
-            curses.KEY_DOWN,
-            ord("k"),
-            ord("j"),
-            curses.KEY_PPAGE,
-            curses.KEY_NPAGE,
-            curses.KEY_END,
-        ):
-            visible_rows = self._log_panel_visible_rows()
-            max_offset = max(0, len(self.log_lines) - visible_rows)
-            page_step = max(1, visible_rows)
-            if key == curses.KEY_END:
-                self.auto_follow = True
-                self._clamp_log_scroll(visible_rows)
-            elif key in (curses.KEY_UP, ord("k")):
-                if self.auto_follow:
-                    self.log_scroll_offset = max_offset
-                self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
-                if self.log_scroll_offset < max_offset:
-                    self.auto_follow = False
-            elif key == curses.KEY_PPAGE:
-                if self.auto_follow:
-                    self.log_scroll_offset = max_offset
-                self.log_scroll_offset = max(0, self.log_scroll_offset - page_step)
-                if self.log_scroll_offset < max_offset:
-                    self.auto_follow = False
-            elif key in (curses.KEY_DOWN, ord("j")):
-                if not self.auto_follow:
-                    self.log_scroll_offset = min(max_offset, self.log_scroll_offset + 1)
-                    if self.log_scroll_offset >= max_offset:
-                        self.auto_follow = True
-                else:
-                    self.log_scroll_offset = max_offset
-            elif key == curses.KEY_NPAGE:
-                if not self.auto_follow:
-                    self.log_scroll_offset = min(
-                        max_offset, self.log_scroll_offset + page_step
-                    )
-                    if self.log_scroll_offset >= max_offset:
-                        self.auto_follow = True
-                else:
-                    self.log_scroll_offset = max_offset
-
-    def _handle_key(self, c: int) -> None:
-        """Backward-compatible alias for handle_key."""
-        self.handle_key(c)
-
-    def get_footer_text(self) -> str:
+    def get_footer_text(
+        self,
+        width: int | None = None,
+        log_visible_rows: int | None = None,
+    ) -> str:
         """Return the state-specific footer text for the current RunState."""
-        state = self.run_state
-        if state == RunState.SHUTTING_DOWN:
-            return " Shutting down... terminating active processes... "
-        if self.show_lean_overlay:
-            return " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
-        if state == RunState.COMPLETED:
-            if self.can_raise_bounds:
-                return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit.  e=Export "
-            return (
-                f" Search complete (10^{_MAX_EXP} ceiling reached).  e=Export  q=Quit "
-            )
-        if state == RunState.FAILED_LEAN:
-            if self.can_raise_bounds:
-                return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
-            return " Lean build failed. r=Retry same bounds  e=Export  q=Quit "
-        if state == RunState.FAILED_ENGINE:
-            if self.can_raise_bounds:
-                return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
-            return " Engine failed. r=Retry same bounds  e=Export  q=Quit "
-        if state == RunState.RUNNING_LEAN:
-            return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
-        if self.paused:
-            return " [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
-        return " p=Pause  e=Export  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
+        if width is None:
+            if self.stdscr is not None:
+                _, width = self.stdscr.getmaxyx()
+            else:
+                width = 100
+        if log_visible_rows is None:
+            if self.stdscr is not None:
+                log_visible_rows = self._log_panel_visible_rows()
+            else:
+                log_visible_rows = 1
+        return compute_footer_text(
+            self.run_state,
+            width=width,
+            paused=self.paused,
+            show_lean_overlay=self.show_lean_overlay,
+            can_raise_bounds=self.can_raise_bounds,
+            log_visible_rows=log_visible_rows,
+            max_exp=_MAX_EXP,
+        )
 
     def _draw_loop(self):
         self._install_signal_handlers()
@@ -398,8 +282,9 @@ class RenderMixin:
     def _render(self):
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
+        layout = self._compute_layout(h, w)
 
-        if h < 24 or w < 70:
+        if layout.too_small:
             safe_addstr(
                 self.stdscr,
                 0,
@@ -410,19 +295,30 @@ class RenderMixin:
             self.stdscr.refresh()
             return
 
-        y = 0
-
-        # ── ASCII Header ───────────────────────────────────────────────
-        for i, art_line in enumerate(HEADER_ART):
-            x = max(0, (w - len(art_line)) // 2)
-            safe_addstr(self.stdscr, y + i, x, art_line, self.C_CYAN | curses.A_BOLD)
-        y += len(HEADER_ART) + 1
-
-        # ── Lean Overlay ───────────────────────────────────────────────
-        if self.show_lean_overlay:
-            y = self._render_lean_overlay(y, w, h)
+        # ── Header ─────────────────────────────────────────────────────
+        if layout.compact_header:
+            banner = COMPACT_HEADER_TEXT[: max(0, w - 2)]
+            x = max(0, (w - len(banner)) // 2)
+            safe_addstr(
+                self.stdscr, layout.header_y, x, banner, self.C_CYAN | curses.A_BOLD
+            )
         else:
-            # Show compact Lean status in header area
+            for i, art_line in enumerate(HEADER_ART):
+                x = max(0, (w - len(art_line)) // 2)
+                safe_addstr(
+                    self.stdscr,
+                    layout.header_y + i,
+                    x,
+                    art_line,
+                    self.C_CYAN | curses.A_BOLD,
+                )
+
+        # ── Lean Overlay or Compact Status Line ────────────────────────
+        if layout.lean_overlay is not None:
+            self._render_lean_overlay(
+                layout.lean_overlay.y, w, h, overlay_layout=layout.lean_overlay
+            )
+        elif layout.lean_status_y is not None:
             scan_failed = getattr(self.lean_status, "scan_ok", None) is False
             lean_sym = (
                 "✗"
@@ -449,39 +345,39 @@ class RenderMixin:
                 sorry_str = ""
             safe_addstr(
                 self.stdscr,
-                y,
+                layout.lean_status_y,
                 1,
                 f"Lean [{lean_sym}]{sorry_str}  (press 'l' for details)",
                 lean_col,
             )
-            y += 1
 
-        if self.show_lean_overlay and h < 30:
-            self._render_footer(h, w)
+        if layout.main_panel is None:
+            self._render_footer(h, w, layout=layout)
             self.stdscr.refresh()
             return
 
         # ── Main Dashboard Box ─────────────────────────────────────────
-        panel_x = 1
-        panel_w = w - 2
-        panel_h = 14
+        main = layout.main_panel
         dashboard_title = f"Engine Dashboard — Run #{self.current_run}"
         if self.paused:
             dashboard_title += " [PAUSED]"
         self._draw_box(
-            y,
-            panel_x,
-            panel_w,
-            panel_h,
+            main.y,
+            main.x,
+            main.w,
+            main.h,
             dashboard_title,
             self.C_CYAN,
         )
 
-        row = y + 1
         self._label_value(
-            row, panel_x + 2, "Phase      ", self.phase_text, self.C_BOLD, panel_w
+            main.phase_y,
+            main.left_col_x,
+            "Phase      ",
+            self.phase_text,
+            self.C_BOLD,
+            main.full_row_max_x,
         )
-        row += 1
         status_color = (
             self.C_RED | curses.A_BOLD
             if (
@@ -492,77 +388,107 @@ class RenderMixin:
             else self.C_YELLOW | curses.A_BOLD
         )
         self._label_value(
-            row,
-            panel_x + 2,
+            main.status_y,
+            main.left_col_x,
             "Status     ",
-            self.status_text[: panel_w - 20],
+            self.status_text,
             status_color,
-            panel_w,
+            main.full_row_max_x,
         )
 
-        row += 1
         safe_addstr(
-            self.stdscr, row, panel_x, "├" + "─" * (panel_w - 2) + "┤", self.C_CYAN
+            self.stdscr,
+            main.divider1_y,
+            main.x,
+            "├" + "─" * (main.w - 2) + "┤",
+            self.C_CYAN,
         )
 
-        row += 1
         uptime = time_utils.format_hhmmss(time.time() - self.global_start)
         self._label_value(
-            row, panel_x + 2, "Uptime     ", uptime, self.C_WHITE, panel_w
+            main.uptime_y,
+            main.left_col_x,
+            "Uptime     ",
+            uptime,
+            self.C_WHITE,
+            main.left_col_max_x,
         )
-        row += 1
         self._label_value(
-            row, panel_x + 2, "Processed  ", self.processed_text, self.C_WHITE, panel_w
+            main.processed_y,
+            main.left_col_x,
+            "Processed  ",
+            self.processed_text,
+            self.C_WHITE,
+            main.left_col_max_x,
         )
-        row += 1
         self._label_value(
-            row, panel_x + 2, "Throughput ", self.rate_text, self.C_WHITE, panel_w
+            main.throughput_y,
+            main.left_col_x,
+            "Throughput ",
+            self.rate_text,
+            self.C_WHITE,
+            main.left_col_max_x,
         )
-        row += 1
         self._label_value(
-            row, panel_x + 2, "ETA        ", self.eta_text, self.C_YELLOW, panel_w
+            main.eta_y,
+            main.left_col_x,
+            "ETA        ",
+            self.eta_text,
+            self.C_YELLOW,
+            main.left_col_max_x,
         )
 
-        col2 = panel_x + max(38, panel_w // 2)
-        stat_row = y + 4
         scope_color = self.C_GREEN if self.search_exhaustive else self.C_YELLOW
         self._label_value(
-            stat_row,
-            col2,
+            main.scope_y,
+            main.right_col_x,
             "Search Scope",
             self.search_scope_status,
             scope_color,
-            panel_w,
+            main.right_col_max_x,
         )
-        stat_row += 1
         self._label_value(
-            stat_row,
-            col2,
+            main.target_y,
+            main.right_col_x,
             "Target    ",
             self.target_bound,
             self.C_MAGENTA | curses.A_BOLD,
-            panel_w,
+            main.right_col_max_x,
         )
-        stat_row += 1
         self._label_value(
-            stat_row, col2, "Retained  ", self.retained_comps, self.C_WHITE, panel_w
+            main.retained_y,
+            main.right_col_x,
+            "Retained  ",
+            self.retained_comps,
+            self.C_WHITE,
+            main.right_col_max_x,
         )
-        stat_row += 1
         self._label_value(
-            stat_row, col2, "Sieve ✗   ", self.pruned_comps, self.C_YELLOW, panel_w
+            main.sieve_y,
+            main.right_col_x,
+            "Sieve ✗   ",
+            self.pruned_comps,
+            self.C_YELLOW,
+            main.right_col_max_x,
         )
-        stat_row += 1
         qp_color = self.C_GREEN | curses.A_BOLD if self.qp_found > 0 else self.C_WHITE
         self._label_value(
-            stat_row, col2, "QP Found  ", str(self.qp_found), qp_color, panel_w
+            main.qp_found_y,
+            main.right_col_x,
+            "QP Found  ",
+            str(self.qp_found),
+            qp_color,
+            main.right_col_max_x,
         )
 
-        row += 1
         safe_addstr(
-            self.stdscr, row, panel_x, "├" + "─" * (panel_w - 2) + "┤", self.C_CYAN
+            self.stdscr,
+            main.divider2_y,
+            main.x,
+            "├" + "─" * (main.w - 2) + "┤",
+            self.C_CYAN,
         )
 
-        row += 1
         prune_strs = [
             f"AbundancePrune: {self.abundance_pruned:,}",
             f"RaycastPrune: {getattr(self, 'raycast_pruned', 0):,}",
@@ -570,40 +496,49 @@ class RenderMixin:
         ]
         prune_line = "  │  ".join(prune_strs)
         safe_addstr(
-            self.stdscr, row, panel_x + 2, prune_line[: panel_w - 4], self.C_MAGENTA
+            self.stdscr,
+            main.abundance_y,
+            main.left_col_x,
+            prune_line[: main.w - 4],
+            self.C_MAGENTA,
         )
 
-        row += 1
         active_line = (
             f"Active Primes ({self.active_primes_cnt}): {self.active_primes_str}"
         )
         safe_addstr(
-            self.stdscr, row, panel_x + 2, active_line[: panel_w - 4], self.C_CYAN
+            self.stdscr,
+            main.active_primes_y,
+            main.left_col_x,
+            active_line[: main.w - 4],
+            self.C_CYAN,
         )
 
-        row += 1
         lean_sym = "✓" if self.lean_initialized else "…"
         lean_col = self.C_GREEN if self.lean_initialized else self.C_YELLOW
-        safe_addstr(self.stdscr, row, panel_x + 2, f"Lean FFI [{lean_sym}]", lean_col)
+        safe_addstr(
+            self.stdscr,
+            main.lean_ffi_y,
+            main.left_col_x,
+            f"Lean FFI [{lean_sym}]"[: main.w - 4],
+            lean_col,
+        )
 
-        row += 1
         scope_line = (
             f"Scope: p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} "
             f"({'exhaustive' if self.search_exhaustive else 'non-exhaustive — no lower bound established'})"
         )
         safe_addstr(
             self.stdscr,
-            row,
-            panel_x + 2,
-            scope_line[: panel_w - 4],
+            main.scope_notice_y,
+            main.left_col_x,
+            scope_line[: main.w - 4],
             self.C_GREEN if self.search_exhaustive else self.C_YELLOW,
         )
 
         # ── Progress Bar ───────────────────────────────────────────────
-        footer_y = h - 1
-        y_bar = y + panel_h
-        bar_w = panel_w - 12
-        if y_bar < footer_y and bar_w > 10:
+        bar_w = layout.bar_w
+        if layout.progress_y is not None and bar_w > 10:
             if self.is_indeterminate:
                 pos = int((self.progress_pct / 100.0) * max(1, bar_w - 6))
                 bar = "─" * pos + "▓▓▓▓" + "─" * max(0, bar_w - 4 - pos)
@@ -615,14 +550,17 @@ class RenderMixin:
                 bar_color = self.C_GREEN
                 pct_str = f" {self.progress_pct:5.1f}%"
             safe_addstr(
-                self.stdscr, y_bar, panel_x + 1, f" [{bar}]{pct_str}", bar_color
+                self.stdscr,
+                layout.progress_y,
+                main.x + 1,
+                f" [{bar}]{pct_str}",
+                bar_color,
             )
 
         # ── Sparkline ──────────────────────────────────────────────────
-        y_bar += 1
-        if y_bar < footer_y and self.throughput_hist and bar_w > 10:
+        if layout.sparkline_y is not None and self.throughput_hist and bar_w > 10:
             spark_chars = " ▁▂▃▄▅▆▇█"
-            hist = self.throughput_hist[-(panel_w - 20) :]
+            hist = self.throughput_hist[-(main.w - 20) :]
             if hist:
                 max_val = max(hist) if max(hist) > 0 else 1
                 spark = "".join(
@@ -630,37 +568,36 @@ class RenderMixin:
                     for v in hist
                 )
                 safe_addstr(
-                    self.stdscr, y_bar, panel_x + 2, "Throughput: ", self.C_LABEL
+                    self.stdscr,
+                    layout.sparkline_y,
+                    main.left_col_x,
+                    "Throughput: ",
+                    self.C_LABEL,
                 )
                 safe_addstr(
                     self.stdscr,
-                    y_bar,
-                    panel_x + 14,
-                    spark[: panel_w - 16],
+                    layout.sparkline_y,
+                    main.x + 14,
+                    spark[: main.w - 16],
                     self.C_GREEN,
                 )
-            y_bar += 1
 
         # ── Bound History (if any previous runs) ──────────────────────
-        if y_bar < footer_y and self.bound_history:
-            y_bar += 1
-            if y_bar < footer_y:
-                history_title = (
-                    f"─── Bound History (last 3 of {len(self.bound_history)}) ───"
-                    if len(self.bound_history) > 3
-                    else "─── Bound History ───"
-                )
-                safe_addstr(
-                    self.stdscr,
-                    y_bar,
-                    panel_x + 2,
-                    history_title[: panel_w - 4],
-                    self.C_MAGENTA | curses.A_BOLD,
-                )
-                y_bar += 1
-            for bmin, bmax, result, elapsed in self.bound_history[-3:]:
-                if y_bar >= footer_y:
-                    break
+        if layout.bound_history_header_y is not None and self.bound_history:
+            history_title = (
+                f"─── Bound History (last {layout.bound_history_rows} of {len(self.bound_history)}) ───"
+                if len(self.bound_history) > layout.bound_history_rows
+                else "─── Bound History ───"
+            )
+            safe_addstr(
+                self.stdscr,
+                layout.bound_history_header_y,
+                main.left_col_x,
+                history_title[: main.w - 4],
+                self.C_MAGENTA | curses.A_BOLD,
+            )
+            entries = self.bound_history[-layout.bound_history_rows :]
+            for idx, (bmin, bmax, result, elapsed) in enumerate(entries):
                 elapsed_str = time_utils.format_hhmmss(elapsed)
                 entry = f"  10^{bmin}..10^{bmax}: {result} ({elapsed_str})"
                 color = (
@@ -669,17 +606,17 @@ class RenderMixin:
                     else (self.C_YELLOW if "⏹" in result else self.C_RED)
                 )
                 safe_addstr(
-                    self.stdscr, y_bar, panel_x + 2, entry[: panel_w - 4], color
+                    self.stdscr,
+                    layout.bound_history_header_y + 1 + idx,
+                    main.left_col_x,
+                    entry[: main.w - 4],
+                    color,
                 )
-                y_bar += 1
 
         # ── Log Panel ──────────────────────────────────────────────────
-        log_y = y_bar + 1
-        log_x = 1
-        log_w = w - 2
-        log_h = h - log_y - 1
-        if log_h >= 3:
-            max_visible = max(0, log_h - 2)
+        if layout.log_panel is not None:
+            log = layout.log_panel
+            max_visible = log.visible_rows
             self._clamp_log_scroll(max_visible)
             visible = (
                 list(
@@ -702,7 +639,7 @@ class RenderMixin:
                     log_title = f"Event Stream [{start_idx}-{end_idx}/{total_logs}]"
                 else:
                     log_title = f"Event Stream [0/{total_logs}]"
-            self._draw_box(log_y, log_x, log_w, log_h, log_title, self.C_MAGENTA)
+            self._draw_box(log.y, log.x, log.w, log.h, log_title, self.C_MAGENTA)
 
             for i, (ts, text, level) in enumerate(visible):
                 color = self.C_WHITE
@@ -716,28 +653,63 @@ class RenderMixin:
                     color = self.C_GREEN | curses.A_BOLD
                 entry = f"[{ts}] {text}"
                 safe_addstr(
-                    self.stdscr, log_y + 1 + i, log_x + 1, entry[: log_w - 3], color
+                    self.stdscr, log.y + 1 + i, log.x + 1, entry[: log.w - 3], color
                 )
 
         # ── Footer ─────────────────────────────────────────────────────
-        self._render_footer(h, w)
+        self._render_footer(h, w, layout=layout)
         self.stdscr.refresh()
 
-    def _render_footer(self, h, w):
+    def _render_footer(
+        self, h: int, w: int, layout: DashboardLayout | None = None
+    ) -> None:
         """Render the bottom keybinding and timestamp footer bar."""
-        footer_y = h - 1
-        footer = self.get_footer_text()
-        safe_addstr(self.stdscr, footer_y, 0, footer, self.C_HEADER)
+        if layout is None:
+            layout = self._compute_layout(h, w)
         ts_str = time_utils.get_current_timestamp(" %H:%M:%S ")
+        footer_layout = compute_footer_layout(
+            h,
+            w,
+            self.run_state,
+            timestamp=ts_str,
+            paused=self.paused,
+            show_lean_overlay=self.show_lean_overlay,
+            can_raise_bounds=self.can_raise_bounds,
+            log_visible_rows=layout.log_visible_rows,
+            max_exp=_MAX_EXP,
+        )
         safe_addstr(
-            self.stdscr, footer_y, max(0, w - len(ts_str) - 1), ts_str, self.C_HEADER
+            self.stdscr,
+            footer_layout.y,
+            footer_layout.text_x,
+            footer_layout.text,
+            self.C_HEADER,
+        )
+        safe_addstr(
+            self.stdscr,
+            footer_layout.y,
+            footer_layout.timestamp_x,
+            footer_layout.timestamp,
+            self.C_HEADER,
         )
 
-    def _render_lean_overlay(self, y, w, h):
+    def _render_lean_overlay(
+        self,
+        y: int,
+        w: int,
+        h: int,
+        overlay_layout: LeanOverlayLayout | None = None,
+    ) -> int:
         """Render the Lean proof status overlay panel."""
-        panel_x = 1
-        panel_w = w - 2
-        _, visible_rows = self._lean_overlay_layout(y, h)
+        if overlay_layout is not None:
+            panel_x = overlay_layout.x
+            panel_w = overlay_layout.w
+            visible_rows = overlay_layout.visible_rows
+        else:
+            panel_x = 1
+            panel_w = w - 2
+            _, visible_rows = self._lean_overlay_layout(y, h)
+        panel_right_x = panel_x + panel_w - 1
         self._clamp_lean_scroll(visible_rows)
 
         lean_theorems = self._get_lean_theorems()
@@ -771,7 +743,12 @@ class RenderMixin:
             else ("✗" if self.lean_status.build_ok is False else "…")
         )
         self._label_value(
-            row, panel_x + 2, "lake build", bs, build_sym.get(bs, self.C_WHITE), panel_w
+            row,
+            panel_x + 2,
+            "lake build",
+            bs,
+            build_sym.get(bs, self.C_WHITE),
+            panel_right_x,
         )
         row += 1
         safe_addstr(
@@ -799,9 +776,15 @@ class RenderMixin:
                 sym, col = "✗ load error", self.C_RED
             else:
                 sym, col = "— unknown", self.C_WHITE
-            label = f"{thm_name:<35s}"
+            label = f"{thm_name[:35]:<35s}"
             safe_addstr(self.stdscr, row, panel_x + 2, label, self.C_LABEL)
-            safe_addstr(self.stdscr, row, panel_x + 38, sym, col)
+            safe_addstr(
+                self.stdscr,
+                row,
+                panel_x + 38,
+                sym[: max(0, panel_right_x - (panel_x + 38))],
+                col,
+            )
 
             # Display truncated hash instead of filename if available
             thm_hash = getattr(self.lean_status, "hashes", {}).get(thm_name, "")
@@ -830,7 +813,7 @@ class RenderMixin:
                 getattr(self.lean_status, "scan_error", None)
                 or "Failed to load proof_manifest.json",
                 self.C_RED | curses.A_BOLD,
-                panel_w,
+                panel_right_x,
             )
         else:
             self._label_value(
@@ -839,7 +822,7 @@ class RenderMixin:
                 "Verified Logic Hash",
                 getattr(self.lean_status, "verified_logic_hash", "—"),
                 self.C_CYAN,
-                panel_w,
+                panel_right_x,
             )
 
         return y + panel_h
@@ -854,14 +837,23 @@ class RenderMixin:
             safe_addstr(self.stdscr, y + i, x, "│", color)
             safe_addstr(self.stdscr, y + i, x + w - 1, "│", color)
         safe_addstr(self.stdscr, y + h - 1, x, "╰" + "─" * (w - 2) + "╯", color)
-        safe_addstr(self.stdscr, y, x + 2, f" {title} ", color | curses.A_BOLD)
+        max_title_w = max(0, w - 4)
+        if max_title_w > 0:
+            safe_addstr(
+                self.stdscr,
+                y,
+                x + 2,
+                f" {title} "[:max_title_w],
+                color | curses.A_BOLD,
+            )
 
-    def _label_value(self, y, x, label, value, value_color, panel_w):
-        safe_addstr(self.stdscr, y, x, f"{label}: ", self.C_LABEL)
-        safe_addstr(
-            self.stdscr,
-            y,
-            x + len(label) + 2,
-            str(value)[: panel_w - len(label) - 6],
-            value_color,
-        )
+    def _label_value(self, y, x, label, value, value_color, max_x):
+        """Render a 'label: value' pair strictly clipped before column max_x."""
+        if max_x <= x:
+            return
+        prefix = f"{label}: "
+        safe_addstr(self.stdscr, y, x, prefix[: max_x - x], self.C_LABEL)
+        val_x = x + len(prefix)
+        avail = max_x - val_x
+        if avail > 0:
+            safe_addstr(self.stdscr, y, val_x, str(value)[:avail], value_color)
