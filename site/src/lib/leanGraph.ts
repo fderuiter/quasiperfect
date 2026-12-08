@@ -1,4 +1,4 @@
-import { loadProofManifest, theoremSourceUrl, type TheoremEntry } from './manifests';
+import { loadProofManifest, type TheoremEntry, theoremSourceUrl } from './manifests';
 
 export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'FFI & Cert';
 
@@ -65,7 +65,7 @@ const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 1: Pure',
     col: 1,
     row: 2,
-    summary: 'Complete 7-sub-lemma formalization of Zsigmondy\'s theorem in Lean 4 / Mathlib.',
+    summary: "Complete 7-sub-lemma formalization of Zsigmondy's theorem in Lean 4 / Mathlib.",
     imports: ['Cyclotomic'],
   },
   {

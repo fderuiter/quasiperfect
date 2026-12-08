@@ -19,6 +19,20 @@
   "ualbf-project/paper/sections/05_results.tex": "authoritative",
   "ualbf-project/paper/sections/06_conclusion.tex": "authoritative",
   "ualbf-project/paper/sections/07_appendix.tex": "authoritative",
+  ".lighthouserc.json": "authoritative",
+  "site/astro.config.mjs": "authoritative",
+  "site/biome.json": "authoritative",
+  "site/package.json": "authoritative",
+  "site/tsconfig.json": "authoritative",
+  "site/src/layouts/BaseLayout.astro": "authoritative",
+  "site/src/components/Math.astro": "authoritative",
+  "site/src/components/PrototypeCaveats.astro": "authoritative",
+  "site/src/pages/index.astro": "authoritative",
+  "site/src/pages/foundations.astro": "authoritative",
+  "site/src/pages/proofs.astro": "authoritative",
+  "site/src/pages/bounds.astro": "authoritative",
+  "site-audit/package.json": "authoritative",
+  "site-audit/playwright.config.mjs": "authoritative",
   "prefix_rules": {
     ".jules/skills/": "informal"
   }
