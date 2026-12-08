@@ -29,13 +29,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Nix
-        uses: cachix/install-nix-action@v31
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
         with:
-          nix_path: nixpkgs=flake:nixpkgs
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            sandbox = true
+          cache-role: core-gating
+          gc-max-store-size-linux: 6G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Dry-run Evaluate macOS Targets
         run: |
@@ -81,13 +80,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Nix
-        uses: cachix/install-nix-action@v31
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
         with:
-          nix_path: nixpkgs=flake:nixpkgs
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            sandbox = true
+          cache-role: verify-verus
+          gc-max-store-size-linux: 2G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Run Verus Semantic Verification via Nix
         run: nix build .#checks.${NIX_ARCH}.verus-proofs
@@ -107,17 +105,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Nix (Linux)
-        uses: cachix/install-nix-action@v31
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
         with:
-          nix_path: nixpkgs=flake:nixpkgs
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            sandbox = true
+          cache-role: verify-and-build
+          gc-max-store-size-linux: 4G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Rust Cache
-        uses: Swatinem/rust-cache@v2
-        continue-on-error: true
+        uses: ./.github/actions/setup-rust-cache
         with:
           workspaces: ualbf-project
 
@@ -175,28 +171,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Nix (Linux)
-        uses: cachix/install-nix-action@v31
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
         with:
-          nix_path: nixpkgs=flake:nixpkgs
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            sandbox = true
-
-      - name: Cache Pip Packages
-        uses: actions/cache@v6
-        continue-on-error: true
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
+          cache-role: devshell
+          gc-max-store-size-linux: 3G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Rust Cache
-        uses: Swatinem/rust-cache@v2
-        continue-on-error: true
+        uses: ./.github/actions/setup-rust-cache
         with:
           workspaces: ualbf-project
+          shared-key: verification-lib
 
       - name: Run Python Quality Checks
         run: nix develop --command bash -c "cd ualbf-project && make check-python"
@@ -216,13 +202,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup Nix (Linux)
-        uses: cachix/install-nix-action@v31
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
         with:
-          nix_path: nixpkgs=flake:nixpkgs
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            sandbox = true
+          cache-role: devshell
+          gc-max-store-size-linux: 3G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          workspaces: ualbf-project
+          shared-key: verification-lib
 
       - name: Run Paper Sync & Compliance Checks
         run: nix develop --command bash -c "cd ualbf-project && make check-paper"
