@@ -289,6 +289,25 @@ fn sha256_digest_file(path: &std::path::Path) -> std::io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+fn spawn_stdout_reporter() -> (
+    crossbeam_channel::Sender<crate::events::SearchEvent>,
+    std::thread::JoinHandle<()>,
+) {
+    let (tx, rx) = crossbeam_channel::unbounded::<crate::events::SearchEvent>();
+    let handle = std::thread::spawn(move || {
+        use std::io::Write;
+        let stdout = std::io::stdout();
+        while let Ok(event) = rx.recv() {
+            if let Ok(json) = serde_json::to_string(&event) {
+                let mut lock = stdout.lock();
+                let _ = writeln!(lock, "{}", json);
+                let _ = lock.flush();
+            }
+        }
+    });
+    (tx, handle)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum EngineModeArg {
     Standalone,
@@ -855,8 +874,15 @@ fn main() {
         skip_cert = true;
     }
 
+    let mode = config.mode.clone();
+    let mut stdout_reporter = if mode != "worker" {
+        Some(spawn_stdout_reporter())
+    } else {
+        None
+    };
+
     let phase1_trace_path = "trace_phase1.jsonl";
-    let phase1_trace_writer = if config.mode != "worker" {
+    let phase1_trace_writer = if mode != "worker" {
         Some(crate::trace::TraceWriter::new(phase1_trace_path))
     } else {
         None
@@ -869,6 +895,7 @@ fn main() {
         target_bound,
         crate::obstruction::Mod3Partition::DivisibleBy3,
         phase1_tx,
+        stdout_reporter.as_ref().map(|(tx, _)| tx),
     );
     let coprime3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
         effective_sieve_limit,
@@ -876,6 +903,7 @@ fn main() {
         target_bound,
         crate::obstruction::Mod3Partition::CoprimeTo3,
         phase1_tx,
+        stdout_reporter.as_ref().map(|(tx, _)| tx),
     );
     if let Some(w) = phase1_trace_writer {
         let _ = w.finish();
@@ -940,7 +968,6 @@ fn main() {
     crate::lattice::clear_lattice_witnesses();
     crate::math_utils::clear_compositeness_witnesses();
 
-    let mode = config.mode.clone();
     let phase2_start = std::time::Instant::now();
     let mut explored_ranges_out = Vec::new();
     let telemetry_data;
@@ -966,6 +993,11 @@ fn main() {
     };
 
     if mode == "controller" {
+        // Drain and join Phase 1 stdout reporter before controller takes over stdout
+        if let Some((tx, handle)) = stdout_reporter.take() {
+            drop(tx);
+            let _ = handle.join();
+        }
         let depth_limit = 1; // shallow DFS depths
         let mut work_units = distributed::generate_work_units(
             &div3_components,
@@ -1108,7 +1140,7 @@ fn main() {
             &illegal_z_valuations,
             &suffix_abundance,
             &div3_sigma_cache,
-            None,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
             crate::obstruction::Mod3Partition::DivisibleBy3,
             div3_trace_path,
         );
@@ -1120,7 +1152,7 @@ fn main() {
             &illegal_z_valuations,
             &suffix_abundance,
             &coprime3_sigma_cache,
-            None,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
             crate::obstruction::Mod3Partition::CoprimeTo3,
             coprime3_trace_path,
         );
@@ -1165,6 +1197,10 @@ fn main() {
             start_bound: vec![],
             end_bound: vec![],
         });
+    }
+    if let Some((tx, handle)) = stdout_reporter.take() {
+        drop(tx);
+        let _ = handle.join();
     }
     let phase2_elapsed = phase2_start.elapsed();
 

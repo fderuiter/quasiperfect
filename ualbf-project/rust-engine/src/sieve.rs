@@ -109,14 +109,14 @@ pub fn compute_effective_sieve_limit(
     root.try_as_usize().unwrap_or(usize::MAX).max(3)
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn phase1_global_annihilation_sieve(
     limit: usize,
     max_e: u32,
     target_bound: Uint,
     partition: crate::obstruction::Mod3Partition,
 ) -> SieveResult {
-    phase1_global_annihilation_sieve_with_trace(limit, max_e, target_bound, partition, None)
+    phase1_global_annihilation_sieve_with_trace(limit, max_e, target_bound, partition, None, None)
 }
 
 pub fn phase1_global_annihilation_sieve_with_trace(
@@ -125,11 +125,14 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     target_bound: Uint,
     partition: crate::obstruction::Mod3Partition,
     trace_tx: Option<&Sender<TraceEvent>>,
+    reporter: Option<&Sender<crate::events::SearchEvent>>,
 ) -> SieveResult {
-    println!(
-        "PROGRESS|PHASE|1|Legendre-Cattaneo Sieve ({})",
-        partition.as_str()
-    );
+    if let Some(r) = reporter {
+        let _ = r.send(crate::events::SearchEvent::Phase {
+            phase: 1,
+            name: format!("Legendre-Cattaneo Sieve ({})", partition.as_str()),
+        });
+    }
     let phase1_start = std::time::Instant::now();
     let effective_limit = if limit == 0 {
         compute_effective_sieve_limit(0, Uint::zero(), target_bound)
@@ -219,6 +222,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     let sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
     let total_factor_ns = AtomicU64::new(0);
 
+    let total_eval_primes = primes.len();
     let max_bound = target_bound;
 
     let mut valid_components: Vec<PrimePower> = primes
@@ -242,20 +246,44 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 
             for &p in chunk {
                 let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
-                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-                let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-                if current_count.is_multiple_of(128) && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms
-                    && LAST_TELEMETRY.compare_exchange(last, now_ms, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed).is_ok() {
-                    let elapsed = phase1_start.elapsed().as_secs_f64();
-                    let rate = current_count as f64 / elapsed;
-                    let ecm_n = ecm_calls.load(Ordering::Relaxed);
-                    let trial_n = trial_only.load(Ordering::Relaxed);
-                    let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-                    println!(
-                        "PROGRESS|UPDATE|{}|{}|p={} | {:.0} p/s | trial={} ecm={} | factor_time={}ms",
-                        current_count, total_primes, p, rate, trial_n, ecm_n, factor_ms
-                    );
+                if let Some(r) = reporter {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as u64;
+                    let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
+                    if current_count.is_multiple_of(128)
+                        && now_ms.saturating_sub(last)
+                            >= crate::profile::get_profile().engine_telemetry_interval_ms
+                        && LAST_TELEMETRY
+                            .compare_exchange(
+                                last,
+                                now_ms,
+                                std::sync::atomic::Ordering::Relaxed,
+                                std::sync::atomic::Ordering::Relaxed,
+                            )
+                            .is_ok()
+                    {
+                        let elapsed = phase1_start.elapsed().as_secs_f64();
+                        let rate = if elapsed > 0.0 {
+                            current_count as f64 / elapsed
+                        } else {
+                            0.0
+                        };
+                        let ecm_n = ecm_calls.load(Ordering::Relaxed);
+                        let trial_n = trial_only.load(Ordering::Relaxed);
+                        let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
+                        let _ = r.send(crate::events::SearchEvent::SieveProgress {
+                            current_count,
+                            total_primes: total_eval_primes,
+                            prime: p,
+                            rate,
+                            trial_only: trial_n,
+                            ecm_calls: ecm_n,
+                            factor_time_ms: factor_ms,
+                        });
                     }
+                }
                 let p_bu = Uint::from_usize(p);
                 let prime_max_e = if max_e == 0 {
                     max_exponent_for_prime(p as u64, max_bound)
@@ -269,7 +297,8 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                     // Both Some(true) (allowed) and None (index lookup overflow / out of bounds) yield is_pruned = false
                     // for conservative fallback, preserving unverified candidate components for downstream checks.
                     let p_mod_8 = p & 7;
-                    let is_pruned = match check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e) {
+                    let is_pruned = match check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e)
+                    {
                         Some(false) => true,
                         _ => false, // conservative fallback on None/overflow or Some(true)
                     };
@@ -280,9 +309,9 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 
                     let two_e = 2 * e;
 
-                    if let Some(rejection) =
-                        crate::obstruction::get_component_static_rejection(p as u64, two_e, partition)
-                    {
+                    if let Some(rejection) = crate::obstruction::get_component_static_rejection(
+                        p as u64, two_e, partition,
+                    ) {
                         pruned.fetch_add(1, Ordering::Relaxed);
                         if let Some(tx) = trace_tx {
                             let step_idx = step_counter.fetch_add(1, Ordering::Relaxed);
@@ -357,9 +386,14 @@ pub fn phase1_global_annihilation_sieve_with_trace(
             let mut process_results = Vec::new();
 
             for (p, two_e, val, sigma) in tasks {
-                if let Some((rejected, all_factors, needs_rho)) = get_cofactors_to_factor(p, two_e, &trial_sieve, &ecm_calls, &trial_only) {
+                if let Some((rejected, all_factors, needs_rho)) =
+                    get_cofactors_to_factor(p, two_e, &trial_sieve, &ecm_calls, &trial_only)
+                {
                     process_results.push(TaskResult {
-                        p, two_e, val, sigma,
+                        p,
+                        two_e,
+                        val,
+                        sigma,
                         pending_factors: all_factors,
                         needs_rho,
                         rejected,
@@ -390,7 +424,9 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                 } else {
                     let sigma_u256 = res.sigma;
                     let shifted = sigma_u256 << 64;
-                    let val_u: Uint = res.val; let div_res: Uint = shifted / val_u; let mut ab = div_res.as_u128();
+                    let val_u: Uint = res.val;
+                    let div_res: Uint = shifted / val_u;
+                    let mut ab = div_res.as_u128();
                     if shifted % res.val != Uint::zero() {
                         ab += 1;
                     }
@@ -422,6 +458,25 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     let elapsed = phase1_start.elapsed();
     let ecm_n = ecm_calls.load(Ordering::Relaxed);
     let trial_n = trial_only.load(Ordering::Relaxed);
+    if let Some(r) = reporter {
+        let elapsed_secs = elapsed.as_secs_f64();
+        let final_count = count.load(Ordering::Relaxed);
+        let rate = if elapsed_secs > 0.0 {
+            final_count as f64 / elapsed_secs
+        } else {
+            0.0
+        };
+        let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
+        let _ = r.send(crate::events::SearchEvent::SieveProgress {
+            current_count: final_count,
+            total_primes: total_eval_primes,
+            prime: primes.last().copied().unwrap_or(0),
+            rate,
+            trial_only: trial_n,
+            ecm_calls: ecm_n,
+            factor_time_ms: factor_ms,
+        });
+    }
     println!(
         "Sieve|DIAG|Phase 1 complete in {:.1}s | {} retained, {} pruned | trial={} ecm_fallback={}",
         elapsed.as_secs_f64(),
@@ -989,6 +1044,7 @@ mod tests {
             target_bound,
             crate::obstruction::Mod3Partition::DivisibleBy3,
             Some(&div3_tx),
+            None,
         );
         drop(div3_tx);
         let div3_events: Vec<_> = div3_rx.iter().collect();
@@ -1000,6 +1056,7 @@ mod tests {
             target_bound,
             crate::obstruction::Mod3Partition::CoprimeTo3,
             Some(&cop3_tx),
+            None,
         );
         drop(cop3_tx);
         let cop3_events: Vec<_> = cop3_rx.iter().collect();
@@ -1077,6 +1134,40 @@ mod tests {
                 prop_assert_eq!(res, expected_u128, "compute_asymptotic_abundance overflow/mismatch for p = {}", p);
             }
         }
+    }
+
+    #[test]
+    fn test_phase1_sieve_emits_search_events() {
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let target_bound = Uint::from_u32(10).pow(12);
+        let _res = phase1_global_annihilation_sieve_with_trace(
+            500,
+            2,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            None,
+            Some(&tx),
+        );
+        drop(tx);
+        let events: Vec<crate::events::SearchEvent> = rx.iter().collect();
+        assert!(
+            matches!(
+                events.first(),
+                Some(crate::events::SearchEvent::Phase { phase: 1, .. })
+            ),
+            "First Phase 1 event must be SearchEvent::Phase(1)"
+        );
+        assert!(
+            events.iter().any(|e| matches!(
+                e,
+                crate::events::SearchEvent::SieveProgress {
+                    current_count,
+                    total_primes,
+                    ..
+                } if *current_count > 0 && *total_primes > 0
+            )),
+            "Phase 1 must emit at least one SearchEvent::SieveProgress event"
+        );
     }
 
     #[test]

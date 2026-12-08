@@ -14,6 +14,15 @@ pub enum SearchEvent {
         phase: u32,
         name: String,
     },
+    SieveProgress {
+        current_count: usize,
+        total_primes: usize,
+        prime: usize,
+        rate: f64,
+        trial_only: usize,
+        ecm_calls: usize,
+        factor_time_ms: u64,
+    },
     Progress {
         elapsed_secs: f64,
         branches: usize,
@@ -39,6 +48,7 @@ pub enum SearchEvent {
         prefixes: usize,
         ap: usize,
     },
+    #[serde(rename = "dfs_complete", alias = "d_f_s_complete")]
     DFSComplete {
         total_branches: usize,
         ap: usize,
@@ -94,6 +104,24 @@ mod tests {
             phase: 1,
             name: "Legendre-Cattaneo Sieve".to_string(),
         };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains(r#""event":"phase""#));
+        assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_sieve_progress_roundtrip() {
+        let event = SearchEvent::SieveProgress {
+            current_count: 128,
+            total_primes: 1000,
+            prime: 719,
+            rate: 2560.5,
+            trial_only: 120,
+            ecm_calls: 8,
+            factor_time_ms: 42,
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains(r#""event":"sieve_progress""#));
         assert_roundtrip(event);
     }
 
@@ -156,7 +184,15 @@ mod tests {
                 end_bound: vec![3, 4],
             },
         };
+        let json = serde_json::to_string(&event).unwrap();
+        assert!(json.contains(r#""event":"dfs_complete""#));
         assert_roundtrip(event);
+
+        // Verify backward-compatible alias deserialization
+        let legacy_json = json.replace(r#""event":"dfs_complete""#, r#""event":"d_f_s_complete""#);
+        let parsed: SearchEvent = serde_json::from_str(&legacy_json)
+            .expect("Failed to deserialize legacy d_f_s_complete alias");
+        assert!(matches!(parsed, SearchEvent::DFSComplete { .. }));
     }
 
     #[test]
