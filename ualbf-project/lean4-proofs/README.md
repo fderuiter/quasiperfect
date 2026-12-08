@@ -65,14 +65,16 @@ lean4-proofs/
 *Domain-specific proofs modeling Quasiperfect Numbers. Every theorem in this folder requires the `h : IsQuasiperfect N` hypothesis.*
 
 - **`UALBF/QPN/BasicProperties.lean`**
-  Proves essential attributes that any Quasiperfect number must possess. Crucially, it proves that $\sigma(N)$ is odd, that QPNs must be perfect squares (specifically, odd perfect squares), and mathematically forbids QPNs from being double squares.
+  Proves essential attributes that any Quasiperfect number must possess. Crucially, it proves that $\sigma(N)$ is odd, that QPNs must be perfect squares (specifically, odd perfect squares), that QPNs cannot be double squares, and that $\gcd(N, \sigma(N)) = 1$ (`qpn_coprime_sigma` and `qpn_exact_val_sigma_not_dvd`).
 
 - **Obstruction.lean**
-  Formalizes the **Universal Modulo-8 Obstruction** (Legendre-Cattaneo Filter). It proves that if $q$ is an odd prime factor of $\sigma(N)$ for a quasiperfect $N$, then $q \equiv 1$ or $3 \pmod 8$. 
+  Formalizes the **Universal Modulo-8 Obstruction** (Legendre-Cattaneo Filter). It proves that if $q$ is an odd prime factor of $\sigma(N)$ for a quasiperfect $N$, then $q \equiv 1$ or $3 \pmod 8$.
 
+- **`UALBF/QPN/Valuation.lean`**
+  Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
 - **`UALBF/QPN/PrasadSunitha.lean`**
-  An extensive proof establishing the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
+  Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) via a pure-kernel certificate verifier and 8 independently kernel-checked certificate chunks (zero axioms, zero sorry, zero native_decide).
@@ -127,6 +129,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCert7.lean`
 - `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/Obstruction.lean`
+- `UALBF/QPN/Valuation.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
