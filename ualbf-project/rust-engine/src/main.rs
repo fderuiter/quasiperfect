@@ -504,15 +504,38 @@ fn main() {
         None
     };
 
-    let sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
+    let phase1_trace_path = "trace_phase1.jsonl";
+    let phase1_trace_writer = if mode != "worker" {
+        Some(crate::trace::TraceWriter::new(phase1_trace_path))
+    } else {
+        None
+    };
+    let phase1_tx = phase1_trace_writer.as_ref().map(|w| &w.sender);
+
+    let div3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
         effective_sieve_limit,
         max_exponent,
         target_bound,
-        None,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        phase1_tx,
         stdout_reporter.as_ref().map(|(tx, _)| tx),
     );
-    let valid_components = sieve_result.components;
-    let sigma_cache = sieve_result.sigma_cache;
+    let coprime3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
+        effective_sieve_limit,
+        max_exponent,
+        target_bound,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+        phase1_tx,
+        stdout_reporter.as_ref().map(|(tx, _)| tx),
+    );
+    if let Some(w) = phase1_trace_writer {
+        let _ = w.finish();
+    }
+
+    let div3_components = div3_sieve_result.components;
+    let div3_sigma_cache = div3_sieve_result.sigma_cache;
+    let coprime3_components = coprime3_sieve_result.components;
+    let coprime3_sigma_cache = coprime3_sieve_result.sigma_cache;
 
     // GPU sieve execution is permanently disabled in favor of Lean-verified CPU sieving.
     println!("GPU sieve execution disabled (CPU-only verified pipeline active).");
@@ -599,8 +622,18 @@ fn main() {
             let _ = handle.join();
         }
         let depth_limit = 1; // shallow DFS depths
-        let work_units =
-            distributed::generate_work_units(&valid_components, &target_bound, depth_limit);
+        let mut work_units = distributed::generate_work_units(
+            &div3_components,
+            &target_bound,
+            depth_limit,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
+        work_units.extend(distributed::generate_work_units(
+            &coprime3_components,
+            &target_bound,
+            depth_limit,
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+        ));
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
         match distributed::run_controller_with_config(
@@ -623,16 +656,19 @@ fn main() {
                     );
                     std::process::exit(1);
                 }
-                if let Err(e) = distributed::merge_committed_traces(
-                    &ctrl_out.committed_trace_paths,
-                    "trace.jsonl",
-                ) {
+                let mut all_trace_paths = ctrl_out.committed_trace_paths.clone();
+                if std::path::Path::new(phase1_trace_path).exists() {
+                    all_trace_paths.push((usize::MAX, phase1_trace_path.to_string()));
+                }
+                if let Err(e) = distributed::merge_committed_traces(&all_trace_paths, "trace.jsonl")
+                {
                     eprintln!(
                         "FATAL: Failed to merge committed worker traces into trace.jsonl: {}",
                         e
                     );
                     std::process::exit(1);
                 }
+                let _ = fs::remove_file(phase1_trace_path);
                 if !ctrl_out.interruption_diagnostics.is_empty() {
                     println!(
                         "Controller recovered from {} worker interruption(s); all committed units are clean.",
@@ -643,8 +679,9 @@ fn main() {
                     distributed::cleanup_staging_dir(&ctrl_out.staging_dir);
                 }
                 ranges.sort_by(|a, b| {
-                    a.start_bound
-                        .cmp(&b.start_bound)
+                    a.partition
+                        .cmp(&b.partition)
+                        .then_with(|| a.start_bound.cmp(&b.start_bound))
                         .then_with(|| a.end_bound.cmp(&b.end_bound))
                 });
                 telemetry_data = tel;
@@ -668,25 +705,47 @@ fn main() {
         }
     } else if mode == "worker" {
         let addr = config.controller_addr.clone();
-        let total_weight_scaled: usize = valid_components
+        let div3_weight_scaled: usize = div3_components
             .iter()
             .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
             .sum();
-        let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
-        let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
+        let div3_max_idx_3 = div3_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
+        let div3_max_idx_5 = div3_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+        let coprime3_weight_scaled: usize = coprime3_components
+            .iter()
+            .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
+            .sum();
+        let coprime3_max_idx_5 = coprime3_components
+            .iter()
+            .rposition(|c| c.p == 5)
+            .unwrap_or(0);
+
+        let div3_ctx = distributed::PartitionWorkerContext {
+            components: &div3_components,
+            suffix_abundance: &suffix_abundance,
+            total_weight_scaled: div3_weight_scaled,
+            sigma_cache: &div3_sigma_cache,
+            max_idx_3: div3_max_idx_3,
+            max_idx_5: div3_max_idx_5,
+        };
+        let coprime3_ctx = distributed::PartitionWorkerContext {
+            components: &coprime3_components,
+            suffix_abundance: &suffix_abundance,
+            total_weight_scaled: coprime3_weight_scaled,
+            sigma_cache: &coprime3_sigma_cache,
+            max_idx_3: 0,
+            max_idx_5: coprime3_max_idx_5,
+        };
 
         let (tel, ranges) = distributed::run_worker(
             &addr,
-            &valid_components,
+            &div3_ctx,
+            &coprime3_ctx,
             &threshold,
             &target_min,
             &target_bound,
             &illegal_z_valuations,
-            &suffix_abundance,
-            total_weight_scaled,
-            &sigma_cache,
-            max_idx_3,
-            max_idx_5,
             &handshake_cfg,
             &config.cluster_token,
         );
@@ -715,13 +774,15 @@ fn main() {
         };
 
         match standalone::run_standalone_with_checkpoint(
-            &valid_components,
+            &div3_components,
+            &div3_sigma_cache,
+            &coprime3_components,
+            &coprime3_sigma_cache,
             &threshold,
             &target_min,
             &target_bound,
             &illegal_z_valuations,
             &suffix_abundance,
-            &sigma_cache,
             stdout_reporter.as_ref().map(|(tx, _)| tx),
             &standalone_ckpt_cfg,
             &handshake_cfg,
@@ -734,6 +795,7 @@ fn main() {
                         let _ = handle.join();
                     }
                     sieve::finalize_sidecar_logger();
+                    let _ = fs::remove_file(phase1_trace_path);
                     if standalone_out.interrupted_by_signal {
                         eprintln!(
                             "Standalone search interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Re-run with the same parameters to resume.",
@@ -755,10 +817,13 @@ fn main() {
                 }
 
                 if trace_enabled {
-                    if let Err(e) = distributed::merge_committed_traces(
-                        &standalone_out.committed_trace_paths,
-                        "trace.jsonl",
-                    ) {
+                    let mut all_trace_paths = standalone_out.committed_trace_paths.clone();
+                    if std::path::Path::new(phase1_trace_path).exists() {
+                        all_trace_paths.push((usize::MAX, phase1_trace_path.to_string()));
+                    }
+                    if let Err(e) =
+                        distributed::merge_committed_traces(&all_trace_paths, "trace.jsonl")
+                    {
                         eprintln!(
                             "FATAL: Failed to merge committed standalone traces into trace.jsonl: {}",
                             e
@@ -766,6 +831,7 @@ fn main() {
                         std::process::exit(1);
                     }
                 }
+                let _ = fs::remove_file(phase1_trace_path);
 
                 distributed::cleanup_staging_dir(&standalone_out.staging_dir);
                 if std::path::Path::new(&config.checkpoint_path).exists() {
@@ -787,6 +853,7 @@ fn main() {
                     let _ = handle.join();
                 }
                 sieve::finalize_sidecar_logger();
+                let _ = fs::remove_file(phase1_trace_path);
                 eprintln!("FATAL: Standalone checkpointed search failed: {}", e);
                 std::process::exit(1);
             }
@@ -935,6 +1002,11 @@ fn main() {
 
     #[cfg(feature = "signing")]
     {
+        if let Err(e) = crate::distributed::verify_both_partitions_complete(&explored_ranges_out) {
+            eprintln!("ERROR: Refusing to generate formal certificate: {}", e);
+            std::process::exit(1);
+        }
+
         let trace_path = "trace.jsonl";
         let trace_hash = match compute_required_trace_hash(trace_path) {
             Ok(h) => h,
@@ -996,11 +1068,13 @@ fn main() {
             abundance_pruned: telemetry_data.abundance_pruned,
             raycast_pruned: telemetry_data.raycast_pruned,
             boundary_pruned: telemetry_data.boundary_pruned,
-            phase1_retained: valid_components.len(),
-            phase1_pruned: sieve_result.pruned,
-            phase1_trial_only: sieve_result.trial_only,
-            phase1_ecm_fallback: sieve_result.ecm_fallback,
-            phase1_execution_time_ms: sieve_result.execution_time_ms,
+            phase1_retained: div3_components.len() + coprime3_components.len(),
+            phase1_pruned: div3_sieve_result.pruned + coprime3_sieve_result.pruned,
+            phase1_trial_only: div3_sieve_result.trial_only + coprime3_sieve_result.trial_only,
+            phase1_ecm_fallback: div3_sieve_result.ecm_fallback
+                + coprime3_sieve_result.ecm_fallback,
+            phase1_execution_time_ms: div3_sieve_result.execution_time_ms
+                + coprime3_sieve_result.execution_time_ms,
             search_space_density: telemetry_data.search_space_density,
             math_interruptions: telemetry_data.math_interruptions,
             phase2_execution_time_ms: phase2_elapsed.as_millis(),
@@ -1438,6 +1512,7 @@ mod tests {
             math_interruptions: 0,
             phase2_execution_time_ms: 123,
             explored_ranges: vec![crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![2],
                 end_bound: vec![3],
             }],

@@ -26,9 +26,18 @@ from matrix_utils import (
 TRUSTED_PUBLIC_KEY: str | None = None
 
 
+def _partition_sort_rank(partition):
+    if partition == "divisible_by_3":
+        return 0
+    if partition == "coprime_to_3":
+        return 1
+    return 2
+
+
 def canonicalize_trace(trace_path):
     """
-    Sorts parallel trace log lines deterministically by (work_unit_id, step_index).
+    Sorts parallel trace log lines deterministically by (partition_rank, work_unit_id, step_index, line).
+    Matches Rust's `canonicalize_trace_file` in `rust-engine/src/trace.rs`.
     Returns sorted canonical content in memory without writing to disk.
     """
     if not os.path.exists(trace_path):
@@ -43,14 +52,15 @@ def canonicalize_trace(trace_path):
             continue
         try:
             record = cert_util.BoundedJSONLoader().loads(line_str)
+            partition_rank = _partition_sort_rank(record.get("partition"))
             work_unit_id = record.get("work_unit_id", 0)
             step_index = record.get("step_index", 0)
-            records.append((work_unit_id, step_index, line_str))
+            records.append((partition_rank, work_unit_id, step_index, line_str))
         except Exception:
-            records.append((0, 0, line_str))
+            records.append((2, 0, 0, line_str))
 
-    records.sort(key=lambda x: (x[0], x[1], x[2]))
-    return "".join(r[2] + "\n" for r in records)
+    records.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+    return "".join(r[3] + "\n" for r in records)
 
 
 NON_PRUNING_DIAGNOSTIC_REASONS = frozenset({"euler_ceiling", "raycast"})
@@ -104,7 +114,23 @@ def _strip_lean_comments(source: str) -> str:
     return "".join(result)
 
 
-def verify_trace_file(cert, trace_path, allow_conditional_traces=False):
+def _load_proven_manifest_theorems(manifest_path):
+    """Load the set of theorem names marked 'proven' in proof_manifest.json."""
+    if not manifest_path or not os.path.exists(manifest_path):
+        return None
+    manifest = cert_util.BoundedJSONLoader().load_file(manifest_path)
+    proven = set()
+    for thm in manifest.get("theorems", []):
+        if isinstance(thm, dict) and thm.get("status") == "proven":
+            name = thm.get("name")
+            if isinstance(name, str) and name.strip():
+                proven.add(name.strip())
+    return proven
+
+
+def verify_trace_file(
+    cert, trace_path, allow_conditional_traces=False, manifest_path=None
+):
     print("\n--- Verifying Trace ---")
     if not os.path.exists(trace_path):
         print(f"ERROR: Trace file '{trace_path}' not found.")
@@ -115,6 +141,8 @@ def verify_trace_file(cert, trace_path, allow_conditional_traces=False):
     except cert_util.CertificateError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
+
+    proven_theorems = _load_proven_manifest_theorems(manifest_path)
 
     telemetry = cert.get("telemetry") if isinstance(cert, dict) else None
     expected_hash = telemetry.get("trace_hash") if isinstance(telemetry, dict) else None
@@ -174,6 +202,22 @@ def verify_trace_file(cert, trace_path, allow_conditional_traces=False):
                 sys.exit(1)
             status_stripped = status.strip()
 
+            partition = record.get("partition")
+            if partition == "coprime_to_3" and reason == "static_component_obstruction":
+                static_reason = str(record.get("static_best_remaining", "")).lower()
+                status_lower = status_stripped.lower()
+                if (
+                    static_reason in ("mod3", "mod9")
+                    or "mod_3_soundness" in status_lower
+                    or "sieve_soundness_mod_3" in status_lower
+                    or "sieve_soundness_mod_9" in status_lower
+                ):
+                    print(
+                        "ERROR: Unsound Mod-3/Mod-9 static component rejection found in "
+                        f"'coprime_to_3' partition trace (requires 3 | N): {line}"
+                    )
+                    sys.exit(1)
+
             event_kind = record.get("event_kind")
             is_benign_diagnostic = (
                 reason in NON_PRUNING_DIAGNOSTIC_REASONS
@@ -188,7 +232,17 @@ def verify_trace_file(cert, trace_path, allow_conditional_traces=False):
                 status_stripped.startswith("lean:")
                 and status_stripped[len("lean:") :].strip()
             ):
-                pass
+                if proven_theorems is not None:
+                    lean_tag = status_stripped[len("lean:") :].strip().split()[0]
+                    if (
+                        lean_tag.startswith("UALBF.")
+                        and lean_tag not in proven_theorems
+                    ):
+                        print(
+                            f"ERROR: Trace record cites Lean theorem '{lean_tag}' which is not "
+                            f"a proven theorem in manifest '{manifest_path}': {line}"
+                        )
+                        sys.exit(1)
             elif (
                 allow_conditional_traces
                 and status_stripped.startswith("conditional:")
@@ -1367,8 +1421,11 @@ def verify_telemetry_paths(certs_list: list) -> None:
         if gaps:
             print(f"Detected {len(gaps)} missing interval(s) in the path chain:")
             for gap in gaps:
+                part_prefix = (
+                    f"[{gap.get('partition')}] " if gap.get("partition") else ""
+                )
                 print(
-                    f"  Gap: Start {gap.get('start_bound')} -> End {gap.get('end_bound')}"
+                    f"  Gap: {part_prefix}Start {gap.get('start_bound')} -> End {gap.get('end_bound')}"
                 )
 
             # Write recovery file
@@ -1952,6 +2009,7 @@ def main() -> None:
         cert,
         trace_paths[0],
         allow_conditional_traces=args.allow_conditional_traces,
+        manifest_path=args.manifest,
     )
 
     verify_sidecar_file(cert, args.sidecar)

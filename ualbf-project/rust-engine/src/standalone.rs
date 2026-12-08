@@ -61,15 +61,17 @@ impl StandaloneState {
     fn snapshot_schema(&self, handshake_config: &HandshakeConfig) -> CheckpointSchema {
         let mut active: Vec<RangeWorkUnit> = self.active.values().cloned().collect();
         active.sort_by(|a, b| {
-            a.start_bound
-                .cmp(&b.start_bound)
+            a.partition
+                .cmp(&b.partition)
+                .then_with(|| a.start_bound.cmp(&b.start_bound))
                 .then_with(|| a.end_bound.cmp(&b.end_bound))
         });
         let pending = self.pending.clone();
         let mut completed: Vec<RangeWorkUnit> = self.completed.iter().cloned().collect();
         completed.sort_by(|a, b| {
-            a.start_bound
-                .cmp(&b.start_bound)
+            a.partition
+                .cmp(&b.partition)
+                .then_with(|| a.start_bound.cmp(&b.start_bound))
                 .then_with(|| a.end_bound.cmp(&b.end_bound))
         });
         let mut committed_vec: Vec<CommittedUnitArtifact> =
@@ -115,13 +117,15 @@ fn write_witnesses_atomic(dest: &Path, witnesses: &StagedAttemptWitnesses) -> st
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_standalone_with_checkpoint(
-    components: &[PrimePower],
+    div3_components: &[PrimePower],
+    div3_sigma_cache: &SigmaCache,
+    coprime3_components: &[PrimePower],
+    coprime3_sigma_cache: &SigmaCache,
     stop_threshold: &Uint,
     target_min: &Uint,
     target_bound: &Uint,
     illegal_valuations: &[(Int, Int)],
     suffix_abundance: &[u128],
-    sigma_cache: &SigmaCache,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
     checkpoint_cfg: &StandaloneCheckpointConfig,
     handshake_config: &HandshakeConfig,
@@ -135,31 +139,66 @@ pub fn run_standalone_with_checkpoint(
     }
 
     let depth_limit = 1;
-    let default_units = generate_work_units(components, target_bound, depth_limit);
+    let mut default_units = generate_work_units(
+        div3_components,
+        target_bound,
+        depth_limit,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    default_units.extend(generate_work_units(
+        coprime3_components,
+        target_bound,
+        depth_limit,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ));
 
-    let max_idx_3 = components.iter().rposition(|c| c.p == 3).unwrap_or(0);
-    let max_idx_5 = components.iter().rposition(|c| c.p == 5).unwrap_or(0);
-    let total_weight_scaled: usize = components
+    let div3_max_idx_3 = div3_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let div3_max_idx_5 = div3_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
+    let div3_total_weight_scaled: usize = div3_components
         .iter()
         .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
         .sum();
-    let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
-        .take(crate::profile::get_profile().active_prime_slots)
-        .collect::<Arc<[AtomicU64]>>();
-    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+    let div3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
+            .take(div3_components.len())
             .collect(),
     );
-    let backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        components,
-        &lazy_cache,
+    let div3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        div3_components,
+        &div3_lazy_cache,
     ));
-    let mask_len = if !components.is_empty() {
-        backbone.compatibility_matrix[0].len()
+    let div3_mask_len = if !div3_components.is_empty() {
+        div3_backbone.compatibility_matrix[0].len()
     } else {
         1
     };
+
+    let coprime3_max_idx_5 = coprime3_components
+        .iter()
+        .rposition(|c| c.p == 5)
+        .unwrap_or(0);
+    let coprime3_total_weight_scaled: usize = coprime3_components
+        .iter()
+        .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
+        .sum();
+    let coprime3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(coprime3_components.len())
+            .collect(),
+    );
+    let coprime3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        coprime3_components,
+        &coprime3_lazy_cache,
+    ));
+    let coprime3_mask_len = if !coprime3_components.is_empty() {
+        coprime3_backbone.compatibility_matrix[0].len()
+    } else {
+        1
+    };
+
+    let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
+        .take(crate::profile::get_profile().active_prime_slots)
+        .collect::<Arc<[AtomicU64]>>();
 
     run_standalone_with_executor(
         default_units,
@@ -167,6 +206,38 @@ pub fn run_standalone_with_checkpoint(
         handshake_config,
         shutdown_flag,
         |work_unit_id, _attempt_id, range_bound, staged_trace, flag| {
+            let (
+                components,
+                sigma_cache,
+                max_idx_3,
+                max_idx_5,
+                total_weight_scaled,
+                lazy_cache,
+                backbone,
+                mask_len,
+            ) = match range_bound.partition {
+                crate::obstruction::Mod3Partition::DivisibleBy3 => (
+                    div3_components,
+                    div3_sigma_cache,
+                    div3_max_idx_3,
+                    div3_max_idx_5,
+                    div3_total_weight_scaled,
+                    &div3_lazy_cache,
+                    &div3_backbone,
+                    div3_mask_len,
+                ),
+                crate::obstruction::Mod3Partition::CoprimeTo3 => (
+                    coprime3_components,
+                    coprime3_sigma_cache,
+                    0,
+                    coprime3_max_idx_5,
+                    coprime3_total_weight_scaled,
+                    &coprime3_lazy_cache,
+                    &coprime3_backbone,
+                    coprime3_mask_len,
+                ),
+            };
+
             let mut prefix = Prefix {
                 n_l: Uint::from_u32(1),
                 s_l: Uint::from_u32(1),
@@ -227,10 +298,11 @@ pub fn run_standalone_with_checkpoint(
                 reporter,
                 max_idx_3,
                 max_idx_5,
-                &lazy_cache,
-                &backbone,
+                lazy_cache,
+                backbone,
                 trace_tx.as_ref(),
                 work_unit_id,
+                range_bound.partition,
                 Some(flag),
             );
 
@@ -593,8 +665,9 @@ where
     }
 
     completed_ranges.sort_by(|a, b| {
-        a.start_bound
-            .cmp(&b.start_bound)
+        a.partition
+            .cmp(&b.partition)
+            .then_with(|| a.start_bound.cmp(&b.start_bound))
             .then_with(|| a.end_bound.cmp(&b.end_bound))
     });
 
@@ -641,6 +714,7 @@ mod tests {
     fn sample_units(n: usize) -> Vec<RangeWorkUnit> {
         (0..n)
             .map(|i| RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![(i as u64) * 2 + 3],
                 end_bound: vec![(i as u64) * 2 + 5],
             })
@@ -993,7 +1067,7 @@ mod tests {
         assert!(committed.exists());
 
         // Exercise run_standalone_with_checkpoint end-to-end with a small component list
-        let comps = vec![
+        let div3_comps = vec![
             PrimePower {
                 p: 3,
                 two_e: 2,
@@ -1013,6 +1087,15 @@ mod tests {
                 needs_rho: vec![],
             },
         ];
+        let coprime3_comps = vec![PrimePower {
+            p: 5,
+            two_e: 2,
+            val: Uint::from_u64(25),
+            sigma: Uint::from_u64(31),
+            abundance_fp: 0,
+            sigma_factors: vec![Uint::from_u64(31)],
+            needs_rho: vec![],
+        }];
         let stop_threshold = Uint::from_u64(1_000_000);
         let target_min = Uint::from_u32(10).pow(35);
         let target_bound = Uint::from_u32(10).pow(43);
@@ -1029,13 +1112,15 @@ mod tests {
         };
 
         let out = run_standalone_with_checkpoint(
-            &comps,
+            &div3_comps,
+            &sigma_cache,
+            &coprime3_comps,
+            &sigma_cache,
             &stop_threshold,
             &target_min,
             &target_bound,
             &illegal_valuations,
             &suffix_abundance,
-            &sigma_cache,
             None,
             &cfg,
             &handshake,
@@ -1046,5 +1131,10 @@ mod tests {
         assert!(!out.interrupted_by_signal);
         assert!(out.total_work_units > 0);
         assert_eq!(out.completed_work_units, out.total_work_units);
+        assert!(
+            crate::distributed::verify_both_partitions_complete(&out.completed_ranges).is_ok(),
+            "Expected both Mod3Partition covers to be complete, got {:?}",
+            out.completed_ranges
+        );
     }
 }

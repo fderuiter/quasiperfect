@@ -85,7 +85,7 @@ All build tools, certificate verification scripts, and paper generation utilitie
 | `UALBF_PROOF_MODE` | string | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
 | `UALBF_SAMPLING_RATE` | float | `null` | Active | Optional sampling rate for probabilistic trace event recording |
 | `UALBF_SIDECAR_PATH` | path | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
-| `UALBF_SIDECAR_RHO_BUDGET` | integer | `200000` | Active | Maximum Pollard's rho iteration budget for extended BigUint sidecar candidate resolution |
+| `UALBF_SIDECAR_RHO_BUDGET` | integer | `200000` | Active | Maximum Pollard's rho iterations per restart during bounded sidecar resolution |
 | `UALBF_SIEVE_LIMIT` | integer | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |
 | `UALBF_SIGNING_KEY_PATH` | path | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
 | `UALBF_SKIP_CERT` | boolean | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |

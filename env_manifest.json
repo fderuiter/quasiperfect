@@ -251,7 +251,7 @@
     "default": 200000,
     "allowed_values": null,
     "status": "active",
-    "description": "Maximum Pollard's rho iteration budget for extended BigUint sidecar candidate resolution."
+    "description": "Maximum Pollard's rho iterations per restart during bounded sidecar resolution."
   },
   "UALBF_SIEVE_LIMIT": {
     "type": "integer",
