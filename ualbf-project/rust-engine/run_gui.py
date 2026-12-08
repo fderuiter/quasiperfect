@@ -49,6 +49,7 @@ import time_utils
 from dashboard.config import (
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
+    MAX_THROUGHPUT_HIST,
     PHASE_ICONS,
     RE_AB_PRUNED,
     RE_DFS_COMPLETE,
@@ -517,7 +518,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     {
                         "type": "json_progress",
                         "event": {
-                            "Phase": {"phase": 0, "name": "Lean 4 Build & Verification"}
+                            "event": "phase",
+                            "phase": 0,
+                            "name": "Lean 4 Build & Verification",
                         },
                     }
                 )
@@ -784,6 +787,14 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 # ── Structured trace routing ───────────────────────────
                 # Route engine messages to the appropriate trace writer
                 # instead of dumping raw output.
+                json_event = (
+                    parsed["event"]
+                    if parsed and parsed.get("type") == "json_progress"
+                    else None
+                )
+                json_event_name = (
+                    json_event.get("event") if isinstance(json_event, dict) else None
+                )
 
                 if "=== UALBF Engine Initializing ===" in line:
                     self._trace_write_init_block(log_file, ts_full)
@@ -796,7 +807,11 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|PHASE|1|"):
+                elif (
+                    json_event is not None
+                    and json_event_name == "phase"
+                    and json_event.get("phase") == 1
+                ) or line.startswith("PROGRESS|PHASE|1|"):
                     phase1_start_time = now
                     # Flush any pending buffer
                     if log_buffer:
@@ -832,7 +847,11 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|PHASE|2|"):
+                elif (
+                    json_event is not None
+                    and json_event_name == "phase"
+                    and json_event.get("phase") == 2
+                ) or line.startswith("PROGRESS|PHASE|2|"):
                     phase2_start_time = now
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
@@ -842,22 +861,35 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("DFS complete"):
+                elif json_event_name in (
+                    "dfs_complete",
+                    "d_f_s_complete",
+                ) or line.startswith("DFS complete"):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
                     phase2_elapsed = now - phase2_start_time if phase2_start_time else 0
+                    dfs_trace_line = (
+                        f"DFS complete. Evaluated Branches: {json_event.get('total_branches', 0)} | "
+                        f"Abundance-pruned: {json_event.get('ap', 0)}"
+                        if json_event
+                        else line
+                    )
                     self._trace_write_dfs_results(
-                        log_file, ts_full, line, phase2_elapsed
+                        log_file, ts_full, dfs_trace_line, phase2_elapsed
                     )
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|DONE|") or (
-                    parsed
-                    and parsed.get("type") == "json_progress"
-                    and self._normalize_json_event(parsed.get("event"))[0] == "Done"
+                elif (
+                    json_event_name == "done"
+                    or line.startswith("PROGRESS|DONE|")
+                    or (
+                        parsed
+                        and parsed.get("type") == "json_progress"
+                        and self._normalize_json_event(parsed.get("event"))[0] == "Done"
+                    )
                 ):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
@@ -929,7 +961,10 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|UPDATE|"):
+                elif json_event_name in (
+                    "sieve_progress",
+                    "status_update",
+                ) or line.startswith("PROGRESS|UPDATE|"):
                     # Throttled batch logging for progress ticks
                     log_buffer.append(line)
                     if now - last_log_time >= LOG_THROTTLE_SEC:

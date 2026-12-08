@@ -226,6 +226,25 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
 /// // working directory:
 /// // UALBF_PROOF_MANIFEST=proof_manifest.json UALBF_MODE=standalone ./ualbf_engine
 /// ```
+fn spawn_stdout_reporter() -> (
+    crossbeam_channel::Sender<crate::events::SearchEvent>,
+    std::thread::JoinHandle<()>,
+) {
+    let (tx, rx) = crossbeam_channel::unbounded::<crate::events::SearchEvent>();
+    let handle = std::thread::spawn(move || {
+        use std::io::Write;
+        let stdout = std::io::stdout();
+        while let Ok(event) = rx.recv() {
+            if let Ok(json) = serde_json::to_string(&event) {
+                let mut lock = stdout.lock();
+                let _ = writeln!(lock, "{}", json);
+                let _ = lock.flush();
+            }
+        }
+    });
+    (tx, handle)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum EngineModeArg {
     Standalone,
@@ -692,8 +711,20 @@ fn main() {
         skip_cert = true;
     }
 
-    let sieve_result =
-        sieve::phase1_global_annihilation_sieve(effective_sieve_limit, max_exponent, target_bound);
+    let mode = config.mode.clone();
+    let mut stdout_reporter = if mode != "worker" {
+        Some(spawn_stdout_reporter())
+    } else {
+        None
+    };
+
+    let sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
+        effective_sieve_limit,
+        max_exponent,
+        target_bound,
+        None,
+        stdout_reporter.as_ref().map(|(tx, _)| tx),
+    );
     let valid_components = sieve_result.components;
     let sigma_cache = sieve_result.sigma_cache;
 
@@ -751,7 +782,6 @@ fn main() {
     crate::lattice::clear_lattice_witnesses();
     crate::math_utils::clear_compositeness_witnesses();
 
-    let mode = config.mode.clone();
     let phase2_start = std::time::Instant::now();
     let mut explored_ranges_out = Vec::new();
     let telemetry_data;
@@ -777,6 +807,11 @@ fn main() {
     };
 
     if mode == "controller" {
+        // Drain and join Phase 1 stdout reporter before controller takes over stdout
+        if let Some((tx, handle)) = stdout_reporter.take() {
+            drop(tx);
+            let _ = handle.join();
+        }
         let depth_limit = 1; // shallow DFS depths
         let work_units =
             distributed::generate_work_units(&valid_components, &target_bound, depth_limit);
@@ -880,12 +915,16 @@ fn main() {
             &illegal_z_valuations,
             &suffix_abundance,
             &sigma_cache,
-            None,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
         );
         explored_ranges_out.push(crate::distributed::RangeWorkUnit {
             start_bound: vec![],
             end_bound: vec![],
         });
+    }
+    if let Some((tx, handle)) = stdout_reporter.take() {
+        drop(tx);
+        let _ = handle.join();
     }
     let phase2_elapsed = phase2_start.elapsed();
 

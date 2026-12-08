@@ -10,6 +10,8 @@ PHASE_ICONS = {
     "2": "🌳",  # DFS + Ray-Cast (fused)
 }
 
+MAX_THROUGHPUT_HIST = 200  # cap sparkline history to bound memory on long runs
+
 # Literature baseline: Hagis & Cohen (1982) proved any QPN satisfies N > 10^35.
 HAGIS_COHEN_LOWER_BOUND_EXP = 35
 
