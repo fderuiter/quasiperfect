@@ -30,6 +30,10 @@ pub struct EngineConfig {
     pub heartbeat_timeout_sec: u64,
     pub heartbeat_interval_sec: u64,
     pub verify_sidecar: Option<String>,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
+    pub signing_key_path: Option<String>,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
+    pub allow_ephemeral_signing_key: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -134,6 +138,7 @@ where
         "--heartbeat-timeout-sec",
         "--heartbeat-interval-sec",
         "--verify-sidecar",
+        "--signing-key-path",
         "--test-threads",
         "--format",
         "--color",
@@ -186,7 +191,9 @@ where
                 | "--sidecar-path"
                 | "--heartbeat-timeout-sec"
                 | "--heartbeat-interval-sec"
-                | "--verify-sidecar" => {
+                | "--verify-sidecar"
+                | "--signing-key-path"
+                | "--allow-ephemeral-signing-key" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -368,6 +375,15 @@ where
 
     let verify_sidecar = get_opt("--verify-sidecar", "UALBF_VERIFY_SIDECAR");
 
+    let signing_key_path = get_opt("--signing-key-path", "UALBF_SIGNING_KEY_PATH")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    let allow_ephemeral_signing_key = cli_map
+        .get("--allow-ephemeral-signing-key")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -389,6 +405,8 @@ where
         heartbeat_timeout_sec,
         heartbeat_interval_sec,
         verify_sidecar,
+        signing_key_path,
+        allow_ephemeral_signing_key,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -652,5 +670,51 @@ mod tests {
         );
         assert_eq!(ctrl_explicit_env.controller_addr, "0.0.0.0:9091");
         assert_eq!(ctrl_explicit_env.cluster_token, "env-secret");
+    }
+
+    #[test]
+    fn test_signing_key_path_and_ephemeral_flag_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        assert_eq!(default_cfg.signing_key_path, None);
+        assert!(!default_cfg.allow_ephemeral_signing_key);
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![(
+                "UALBF_SIGNING_KEY_PATH".to_string(),
+                "/tmp/env_key.hex".to_string(),
+            )],
+        );
+        assert_eq!(
+            env_cfg.signing_key_path.as_deref(),
+            Some("/tmp/env_key.hex")
+        );
+        assert!(!env_cfg.allow_ephemeral_signing_key);
+
+        let cli_overrides_env = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--signing-key-path".to_string(),
+                "/tmp/cli_key.bin".to_string(),
+                "--allow-ephemeral-signing-key".to_string(),
+            ],
+            vec![(
+                "UALBF_SIGNING_KEY_PATH".to_string(),
+                "/tmp/env_key.hex".to_string(),
+            )],
+        );
+        assert_eq!(
+            cli_overrides_env.signing_key_path.as_deref(),
+            Some("/tmp/cli_key.bin")
+        );
+        assert!(cli_overrides_env.allow_ephemeral_signing_key);
+
+        let empty_env_ignored = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_SIGNING_KEY_PATH".to_string(), "   ".to_string())],
+        );
+        assert_eq!(empty_env_ignored.signing_key_path, None);
     }
 }

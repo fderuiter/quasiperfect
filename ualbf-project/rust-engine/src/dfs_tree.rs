@@ -800,7 +800,8 @@ pub fn check_and_evaluate_node(
                         s_l_mul: curr.s_l * overflow_den_u,
                         n_l_mul: curr.n_l * overflow_num_u,
                     },
-                    verification_status: "proven",
+                    verification_status:
+                        "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
                 },
             );
         }
@@ -834,7 +835,7 @@ pub fn check_and_evaluate_node(
                         euler_num,
                         euler_den,
                     },
-                    verification_status: "unproven: no Lean theorem for the Euler ceiling",
+                    verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
                 },
             );
         }
@@ -1085,7 +1086,7 @@ pub fn check_and_evaluate_node(
                     n_l: curr.n_l,
                     s_l: curr.s_l,
                     reason: crate::trace::PruneReason::Raycast,
-                    verification_status: "unproven: handed off to ray casting",
+                    verification_status: "diagnostic: handed off to ray casting (non-pruning)",
                 },
             );
         }
