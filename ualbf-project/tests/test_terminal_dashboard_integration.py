@@ -11,13 +11,9 @@ import sys
 from pathlib import Path
 
 import pytest
+import run_gui
 
-# Ensure rust-engine directory is in sys.path
 rust_engine_dir = Path(__file__).parent.parent / "rust-engine"
-if str(rust_engine_dir) not in sys.path:
-    sys.path.insert(0, str(rust_engine_dir))
-
-import run_gui  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

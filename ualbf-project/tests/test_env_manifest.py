@@ -13,19 +13,13 @@ Verifies:
 import json
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-# Ensure ualbf-project root and scripts are in sys.path
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 scripts_dir = os.path.join(project_root, "scripts")
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
 
 import auditor
 import env_util

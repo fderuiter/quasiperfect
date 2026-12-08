@@ -1,0 +1,411 @@
+"""Sidecar schema validation, theorem constants, manifest chain, and checksum helpers."""
+
+from collections.abc import Mapping
+import dataclasses
+import json
+import os
+from types import MappingProxyType
+from typing import Any
+
+import env_util
+import hash_util
+import time_utils
+from cert_lib import resolve_cert_util_attr
+from cert_lib.json_loader import BoundedJSONLoader, CertificateValidationError
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def validate_sidecar_schema(sidecar_path: str) -> None:
+    """
+    Streams and validates line-by-line schema and numerical integrity for an overflow sidecar log.
+
+    Each non-empty line must parse as a JSON object matching SearchEvent::Overflow schema:
+    {"event": "overflow", "p": "<decimal string>", "pow": <non-negative integer>}
+
+    Raises:
+        CertificateValidationError: If any line is malformed, missing required fields,
+                                    contains unexpected fields, or has incorrect types.
+    """
+    if not os.path.exists(sidecar_path):
+        raise CertificateValidationError(f"Sidecar log file not found: {sidecar_path}")
+
+    try:
+        with open(sidecar_path, "r", encoding="utf-8") as f:
+            for line_num, line in enumerate(f, start=1):
+                line_str = line.strip()
+                if not line_str:
+                    continue
+                try:
+                    record = json.loads(line_str)
+                except json.JSONDecodeError as e:
+                    raise CertificateValidationError(
+                        f"Line {line_num}: invalid JSON syntax in record '{line_str}': {e}"
+                    )
+                if not isinstance(record, dict):
+                    raise CertificateValidationError(
+                        f"Line {line_num}: record is not a JSON object: '{line_str}'"
+                    )
+
+                event_type = record.get("event")
+                actual_keys = set(record.keys())
+
+                if event_type == "overflow":
+                    expected_keys = {"event", "p", "pow"}
+                    if actual_keys != expected_keys:
+                        missing = expected_keys - actual_keys
+                        extra = actual_keys - expected_keys
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
+                        if missing:
+                            err_msg += f" Missing required key(s): {sorted(missing)}."
+                        if extra:
+                            err_msg += f" Unexpected extra key(s): {sorted(extra)}."
+                        raise CertificateValidationError(err_msg)
+
+                    if not isinstance(record["p"], str) or not record["p"].isdigit():
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'p' field value in record '{line_str}' (expected decimal string)"
+                        )
+
+                    if (
+                        not isinstance(record["pow"], int)
+                        or isinstance(record["pow"], bool)
+                        or record["pow"] < 0
+                    ):
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'pow' field value in record '{line_str}' (expected non-negative integer)"
+                        )
+                elif event_type == "unresolved_candidate":
+                    expected_keys = {"event", "n_l", "z", "required_s_r", "reason"}
+                    if actual_keys != expected_keys:
+                        missing = expected_keys - actual_keys
+                        extra = actual_keys - expected_keys
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
+                        if missing:
+                            err_msg += f" Missing required key(s): {sorted(missing)}."
+                        if extra:
+                            err_msg += f" Unexpected extra key(s): {sorted(extra)}."
+                        raise CertificateValidationError(err_msg)
+
+                    for num_field in ("n_l", "z", "required_s_r"):
+                        val = record[num_field]
+                        if not isinstance(val, str) or not val.isdigit():
+                            raise CertificateValidationError(
+                                f"Line {line_num}: invalid '{num_field}' field value in record '{line_str}' (expected decimal string)"
+                            )
+                    if not isinstance(record["reason"], str) or not record["reason"]:
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'reason' field value in record '{line_str}' (expected non-empty string)"
+                        )
+                else:
+                    if "event" not in record:
+                        raise CertificateValidationError(
+                            f"Line {line_num}: schema mismatch in record '{line_str}'. Missing required key(s): ['event']."
+                        )
+                    raise CertificateValidationError(
+                        f"Line {line_num}: invalid 'event' value in record '{line_str}' (expected 'overflow' or 'unresolved_candidate', got '{event_type}')"
+                    )
+    except UnicodeDecodeError as e:
+        raise CertificateValidationError(
+            f"Sidecar log contains invalid UTF-8 encoding: {e}"
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class VerifiedManifestContext:
+    """
+    Immutable, run-scoped snapshot of verified certificate-independent manifest,
+    bounds, TCB, Lean proof file, and theorem checks.
+
+    Never cache or share across separate verification invocations.
+    """
+
+    manifest_path: str
+    manifest_hash: str
+    manifest: dict[str, Any]
+    bounds_manifest_hash: str
+    bounds_path: str = ""
+    repo_root: str | None = None
+    computed_logic_hash: str | None = None
+    computed_ext_hash: str | None = None
+    file_hashes: Mapping[str, str] = dataclasses.field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    allow_missing_sources: bool = False
+    has_physical_files: bool = True
+    total_theorems: int = 0
+    unconditional_proven_count: int = 0
+    conjectural_count: int = 0
+    proof_files_count: int = 0
+    _ext_hash_checked: bool = dataclasses.field(
+        default=False, repr=False, compare=False
+    )
+    _ext_hash_error: Exception | None = dataclasses.field(
+        default=None, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.file_hashes, MappingProxyType):
+            object.__setattr__(
+                self, "file_hashes", MappingProxyType(dict(self.file_hashes))
+            )
+
+    def get_or_compute_extension_hash(self) -> tuple[str | None, Exception | None]:
+        """Lazily computes and caches the GPU extension TCB hash once per run."""
+        if not self._ext_hash_checked:
+            if self.repo_root is not None:
+                try:
+                    ext_fn = resolve_cert_util_attr("hash_extension_tcb", None)
+                    if ext_fn is None:
+                        raise RuntimeError("hash_extension_tcb is not available")
+                    ext_hash = ext_fn(self.repo_root)
+                    object.__setattr__(self, "computed_ext_hash", ext_hash)
+                except Exception as ext_e:
+                    object.__setattr__(self, "_ext_hash_error", ext_e)
+            object.__setattr__(self, "_ext_hash_checked", True)
+        return self.computed_ext_hash, self._ext_hash_error
+
+
+CORE_THEOREMS = [
+    "UALBF.Engine.ruleA_safe",
+    "UALBF.Engine.ruleB_safe",
+    "UALBF.Engine.prasad_sunitha_component_bound",
+    "UALBF.Engine.prasad_sunitha_component_bound_qpn",
+    "UALBF.Engine.coprime_3_component_bound_qpn",
+    "UALBF.Engine.baseline_component_bound_qpn",
+    "UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3",
+    "UALBF.Engine.prasad_sunitha_component_bound_hagis1982",
+    "UALBF.Engine.CyclotomicGraph.forced_inclusion",
+    "UALBF.Engine.CyclotomicGraph.transitive_forced_inclusion",
+    "UALBF.Engine.CyclotomicGraph.transitive_reachability_soundness",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness",
+    "UALBF.Engine.Bipartition.prefix_sigma_coprime",
+    "UALBF.Engine.Bipartition.ambs_suffix_target",
+    "UALBF.Engine.Bipartition.no_solution_no_qpn",
+    "UALBF.QPN.AbundancyBound.qpn_abundancy_target",
+    "UALBF.QPN.AbundancyBound.qpn_totient_bound",
+    "UALBF.QPN.AbundancyBound.abundancy_starvation",
+    "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
+    "UALBF.QPN.BasicProperties.qpn_is_odd_square",
+    "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
+    "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
+    "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
+    "UALBF.QPN.PrasadSunitha.qpn_omega_bound",
+    "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
+    "UALBF.Engine.Obstruction.qpn_sigma_mod_3",
+    "UALBF.Engine.Obstruction.qpn_sigma_mod_9",
+    "UALBF.QPN.TouchardQPN.qpn_sigma_mod_24",
+    "UALBF.Engine.TouchardBridge.touchard_bridge",
+    "UALBF.Engine.TouchardBridge.reachability_soundness",
+    "UALBF.FFI.fromU512_toU512",
+    "UALBF.FFI.toU512_fromU512",
+    "UALBF.FFI.fromU512_eq_fromU512Fast",
+    "UALBF.FFI.modInverse_spec",
+    "UALBF.FFI.ualbf_mod_inverse_opt_eq",
+    "UALBF.FFI.ualbf_mod_inverse_ok_limbs_eq",
+    "UALBF.FFI.ualbf_mod_inverse_limb_eq",
+    "UALBF.FFI.ualbf_check_crt_1155_limbs_eq",
+    "UALBF.FFI.U512.w0_mk",
+    "UALBF.FFI.U512.w1_mk",
+    "UALBF.FFI.U512.w2_mk",
+    "UALBF.FFI.U512.w3_mk",
+    "UALBF.FFI.U512.w4_mk",
+    "UALBF.FFI.U512.w5_mk",
+    "UALBF.FFI.U512.w6_mk",
+    "UALBF.FFI.U512.w7_mk",
+    "UALBF.Engine.Mod1155Bridge.mod_eq_of_mod_eq_of_dvd",
+    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod3",
+    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod5",
+    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod7",
+    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod11",
+    "UALBF.Engine.Mod1155Bridge.mod1155_soundness",
+    "UALBF.Engine.Mod1155Bridge.ualbf_check_crt_1155_sound",
+    "UALBF.Fixed64.scaleBoundCeil_conservative",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_3",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_5",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9",
+    "UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
+    "UALBF.Engine.Mod3Bridge.qpn_coprime_3_sigma_mod_3",
+    "UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
+    "UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi",
+    "UALBF.Engine.SieveSoundness.ModularSieve",
+    "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
+    "UALBF.QPN.AbundancyBound.verify_starvation_pruning",
+    "UALBF.QPN.AbundancyBound.is_starved_bound",
+    "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+    "UALBF.Engine.CyclotomicGraph.is_cdg_forced_pruned",
+    "UALBF.Engine.Bipartition.coprime_multiplicative_nonlinear",
+    "UALBF.Engine.Bipartition.coprime_multiplicative",
+    "UALBF.Engine.Bipartition.disjoint_by_construction",
+    "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
+    "UALBF.QPN.TouchardQPN.screen_mod_8",
+    "UALBF.QPN.Obstruction.is_valid_mod_8",
+    "UALBF.Engine.SieveSoundness.passes_raycast_sieve_spec",
+    "UALBF.Engine.SieveSoundness.verified_passes_raycast_sieve",
+    "UALBF.Engine.CyclotomicGraph.zsigmondy_preconditions_satisfied",
+    "UALBF.Engine.CyclotomicGraph.proof_verify_zsigmondy_preconditions",
+    "UALBF.Pure.Arithmetic.lemma_composite_has_prime_factor_le_sqrt",
+    "UALBF.Pure.Arithmetic.lemma_smallest_factor_is_prime",
+    "UALBF.Pure.Arithmetic.lemma_modpow_mod_divisibility",
+    "UALBF.Pure.Arithmetic.lemma_modpow_add_mul",
+    "UALBF.Pure.Arithmetic.lemma_order_exists",
+    "UALBF.Pure.Arithmetic.lemma_order_prime_factor",
+    "UALBF.Pure.Arithmetic.lemma_divisibility_bounds",
+    "UALBF.Pure.Arithmetic.lemma_fermat_little_theorem",
+    "UALBF.Pure.Arithmetic.lemma_order_le_p_minus_1",
+    "UALBF.Pure.Arithmetic.lemma_square_comparison_contradiction",
+    "UALBF.Pure.Arithmetic.lemma_f_squared_gt_n_minus_1",
+    "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
+    "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
+    "UALBF.Certificate.Soundness.checkCert_sound",
+]
+
+CONJECTURAL_THEOREMS = [
+    "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
+    "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+]
+
+# No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.
+ALLOWED_AXIOMS: set[str] = set()
+
+
+def format_duration(seconds: float, style: str = "short") -> str:
+    """Unified duration formatting helper."""
+    if seconds < 0:
+        return "—"
+
+    d, h, m, s = time_utils.decompose_duration(seconds)
+    total_hours = d * 24 + h
+
+    if style == "short":
+        if total_hours > 0:
+            return f"{total_hours + m/60.0:.1f}h"
+        elif m > 0:
+            return f"{m + s/60.0:.1f}m"
+        else:
+            return f"{s}s"
+    elif style == "full":
+        return f"{total_hours} hours, {m} minutes, {s} seconds"
+    return str(seconds)
+
+
+def verify_manifest_chain(
+    manifest: dict,
+    manifest_path: str,
+    bounds_path: str,
+    precomputed_manifest_hash: str | None = None,
+    manifest_data: dict | None = None,
+    verify_bounds: bool = True,
+) -> None:
+    """
+    Validates proof manifest hashes and bounds manifest hashes in a single call.
+
+    Raises CertificateValidationError if any part of the chain of trust fails validation.
+    """
+    if precomputed_manifest_hash is None or manifest_data is None:
+        if not os.path.exists(manifest_path):
+            raise CertificateValidationError(
+                f"Proof manifest '{manifest_path}' not found, cannot verify chain of trust."
+            )
+
+    computed_manifest_hash = (
+        precomputed_manifest_hash
+        if precomputed_manifest_hash is not None
+        else hash_util.hash_file_bounded(manifest_path)
+    )
+    expected_manifest_hash = manifest.get("manifest_hash")
+    if expected_manifest_hash and computed_manifest_hash != expected_manifest_hash:
+        raise CertificateValidationError(
+            f"Manifest hash mismatch!\nExpected: {expected_manifest_hash}\nGot:      {computed_manifest_hash}"
+        )
+
+    resolved_manifest_data = (
+        manifest_data
+        if manifest_data is not None
+        else BoundedJSONLoader().load_file(manifest_path)
+    )
+    expected_bounds_hash = resolved_manifest_data.get("bounds_manifest_hash")
+    if not expected_bounds_hash:
+        raise CertificateValidationError(
+            "Proof manifest does not contain bounds_manifest_hash"
+        )
+
+    if verify_bounds:
+        if not os.path.exists(bounds_path):
+            raise CertificateValidationError(
+                f"Bounds manifest '{bounds_path}' not found but hash is specified in proof manifest."
+            )
+
+        computed_bounds_hash = hash_util.hash_file_bounded(bounds_path)
+        if computed_bounds_hash != expected_bounds_hash:
+            raise CertificateValidationError(
+                f"Bounds manifest hash mismatch!\nExpected: {expected_bounds_hash}\nGot:      {computed_bounds_hash}"
+            )
+
+
+def compute_theorem_checksum(
+    thm: dict,
+    manifest_path: str | None = None,
+    allow_missing_sources: bool = False,
+    file_hash_cache: Mapping[str, str] | None = None,
+) -> str | None:
+    """
+    Compute the checksum for a single theorem entry.
+    Uses the physical file content hash bounded by size limits when the file exists.
+    If file_hash_cache contains thm["file"], returns the cached digest without reading disk.
+    If the physical proof file is missing, returns None unless metadata fallback
+    is explicitly enabled via allow_missing_sources or UALBF_ALLOW_MISSING_SOURCES=1.
+    """
+    if file_hash_cache is not None and thm["file"] in file_hash_cache:
+        return file_hash_cache[thm["file"]]
+
+    file_path = os.path.join(_PROJECT_ROOT, "lean4-proofs", thm["file"])
+
+    if not os.path.exists(file_path) and manifest_path:
+        manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+        file_path = os.path.join(manifest_dir, "lean4-proofs", thm["file"])
+        if not os.path.exists(file_path):
+            file_path = os.path.join(manifest_dir, thm["file"])
+
+    if not os.path.exists(file_path):
+        file_path = os.path.join("lean4-proofs", thm["file"])
+
+    if os.path.exists(file_path):
+        return hash_util.hash_file_bounded(file_path)
+
+    explicit_fallback = allow_missing_sources or env_util.get_env_var(
+        "UALBF_ALLOW_MISSING_SOURCES", False
+    )
+    if explicit_fallback:
+        return hash_util.hash_theorem_metadata(thm["name"], thm["file"], thm["status"])
+    return None
+
+
+def verify_theorem_checksum(
+    thm: dict,
+    manifest_path: str | None = None,
+    allow_missing_sources: bool = False,
+    file_hash_cache: Mapping[str, str] | None = None,
+) -> bool:
+    """
+    Compute and verify the checksum for a single theorem entry.
+    The checksum is computed using the physical file content hash bounded by size limits.
+    If the physical proof file is missing, returns False unless metadata fallback
+    is explicitly enabled via allow_missing_sources parameter or UALBF_ALLOW_MISSING_SOURCES=1.
+    """
+    compute_fn = resolve_cert_util_attr(
+        "compute_theorem_checksum", compute_theorem_checksum
+    )
+    computed = compute_fn(
+        thm,
+        manifest_path=manifest_path,
+        allow_missing_sources=allow_missing_sources,
+        file_hash_cache=file_hash_cache,
+    )
+    if computed is None:
+        return False
+    return computed == thm.get("checksum", "")

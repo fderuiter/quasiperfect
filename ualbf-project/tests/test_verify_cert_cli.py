@@ -1,0 +1,310 @@
+"""Domain-focused tests split from test_verify_cert.py."""
+
+import concurrent.futures  # noqa: F401
+import hashlib  # noqa: F401
+import json  # noqa: F401
+import os  # noqa: F401
+import subprocess  # noqa: F401
+import sys  # noqa: F401
+import tempfile  # noqa: F401
+from unittest import mock  # noqa: F401
+import pytest  # type: ignore
+
+pytest.importorskip("cryptography")
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
+)
+
+import cert_util  # noqa: E402, F401
+from cert_util import (  # noqa: E402, F401
+    CertificateValidationError,
+    load_and_validate_cert,
+)
+from verify_cert import (  # noqa: E402, F401
+    check_continuity,
+    verify_certificate,
+    verify_telemetry_paths,
+    verify_trace_file,
+)
+from verify_cert_helpers import (  # noqa: E402, F401
+    _CURRENT_EXPECTED_LOGIC_HASH,
+    build_cert,
+    make_manifest,
+    mock_hash_tcb,
+    sign_payload,
+    write_files,
+    write_mock_manifest_files,
+)
+
+
+class TestBoundOutput:
+    def test_bound_printed_correctly(self, capsys):
+        manifest = make_manifest()
+        cert = build_cert("placeholder", target_min_log10=35, target_max_log10=37)
+        cert_path, manifest_path = write_files(manifest, cert)
+        verify_certificate(cert_path, manifest_path)
+        captured = capsys.readouterr()
+        assert "10^35" in captured.out
+        assert "10^37" in captured.out
+
+    def test_custom_bounds_printed(self, capsys):
+        manifest = make_manifest()
+        cert = build_cert("placeholder", target_min_log10=10, target_max_log10=20)
+        cert_path, manifest_path = write_files(manifest, cert)
+        verify_certificate(cert_path, manifest_path)
+        captured = capsys.readouterr()
+        assert "10^10" in captured.out
+        assert "10^20" in captured.out
+
+
+class TestCandidateCertificateDiscovery:
+    def test_discover_candidate_certificates_helper(self, tmp_path):
+        from verify_cert import discover_candidate_certificates
+
+        (tmp_path / "meta_certificate.json").write_text("{}")
+        (tmp_path / "certificate_node1.json").write_text("{}")
+        (tmp_path / "custom_cert.json").write_text("{}")
+        (tmp_path / "proof_manifest.json").write_text("{}")
+        (tmp_path / "unrelated.txt").write_text("hello")
+
+        candidates = discover_candidate_certificates(str(tmp_path))
+        assert candidates == [
+            "certificate_node1.json",
+            "custom_cert.json",
+            "meta_certificate.json",
+        ]
+        assert "proof_manifest.json" not in candidates
+
+    def test_cli_auto_discover_single_candidate(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+
+        bounds_content = b'{"dummy": "bounds"}'
+        (tmp_path / "bounds_manifest.json").write_bytes(bounds_content)
+        write_mock_manifest_files(str(tmp_path), manifest)
+        manifest["bounds_manifest_hash"] = hashlib.sha256(bounds_content).hexdigest()
+        manifest_content = json.dumps(manifest)
+        manifest_hash = hashlib.sha256(manifest_content.encode("utf-8")).hexdigest()
+        cert["manifest_hash"] = manifest_hash
+
+        trace_line = (
+            json.dumps(
+                {
+                    "work_unit_id": 0,
+                    "step_index": 0,
+                    "reason": "target_bound",
+                    "event_kind": "prune",
+                    "verification_status": "lean: UALBF.Engine.ruleA_safe",
+                    "n_l": "100",
+                    "s_l": "100",
+                    "factors": [3],
+                }
+            )
+            + "\n"
+        )
+        (tmp_path / "trace.jsonl").write_text(trace_line, encoding="utf-8")
+        trace_hash = hashlib.sha256(trace_line.encode("utf-8")).hexdigest()
+        cert["telemetry"]["trace_hash"] = trace_hash
+
+        tel = cert["telemetry"]
+        map_obj = {
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": cert["verified_logic_hash"],
+            "total_branches_searched": tel["total_branches_searched"],
+            "target_min_log10": tel.get("target_min_log10", 35),
+            "target_max_log10": tel["target_max_log10"],
+            "trace_hash": trace_hash,
+            "factorization_depth": tel.get("factorization_depth", 0),
+        }
+        if "path_ranges" in tel:
+            map_obj["path_ranges"] = tel["path_ranges"]
+        payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
+        pub_hex, sig_hex = sign_payload(payload)
+        cert["signature"] = sig_hex
+        cert["public_key"] = pub_hex
+
+        (tmp_path / "meta_certificate.json").write_text(json.dumps(cert))
+        (tmp_path / "proof_manifest.json").write_text(manifest_content)
+
+        env = os.environ.copy()
+        env["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--allow-missing-sources",
+                "--allow-logic-mismatch",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+
+        assert (
+            proc.returncode == 0
+        ), f"Process failed with stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+        assert (
+            "Notice: Default certificate 'formal_certificate.json' not found."
+            in proc.stdout
+        )
+        assert (
+            "Auto-discovered candidate certificate: 'meta_certificate.json'"
+            in proc.stdout
+        )
+
+    def test_cli_multiple_candidates_lists_and_shows_usage(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        (tmp_path / "cert1_cert.json").write_text("{}")
+        (tmp_path / "cert2_cert.json").write_text("{}")
+
+        proc = subprocess.run(
+            [sys.executable, verify_cert_script],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+
+        assert proc.returncode != 0
+        assert (
+            "ERROR: Default certificate 'formal_certificate.json' not found."
+            in proc.stderr
+        )
+        assert (
+            "Multiple candidate certificate files found in working directory:"
+            in proc.stderr
+        )
+        assert "- cert1_cert.json" in proc.stderr
+        assert "- cert2_cert.json" in proc.stderr
+        assert "Usage: python3 verify_cert.py --cert <path_to_cert>" in proc.stderr
+
+    def test_cli_zero_candidates_shows_diagnostic_and_help(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        proc = subprocess.run(
+            [sys.executable, verify_cert_script],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+
+        assert proc.returncode != 0
+        assert (
+            "ERROR: Default certificate 'formal_certificate.json' not found and no candidate certificate files exist"
+            in proc.stderr
+        )
+        assert "Usage: python3 verify_cert.py --cert <path_to_cert>" in proc.stderr
+
+    def test_cli_explicit_cert_bypasses_candidate_discovery(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        (tmp_path / "meta_certificate.json").write_text("{}")
+
+        proc = subprocess.run(
+            [sys.executable, verify_cert_script, "--cert", "custom_missing.json"],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+
+        assert proc.returncode != 0
+        assert "Auto-discovered candidate certificate" not in proc.stdout
+        assert (
+            "custom_missing.json" in proc.stdout or "custom_missing.json" in proc.stderr
+        )
+
+
+class TestCompleteIntervalBipartitionGating:
+    """Tests that verify_cert.py accepts complete dynamic runs and rejects incomplete runs."""
+
+    def test_complete_dynamic_interval_run_passes(self, capsys):
+        """A run with sieve_limit=0, max_exponent=0, math_interruptions=0, bounds_exceeded=False passes."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 0,
+                "bounds_exceeded": False,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            verified = verify_certificate(cert_path, manifest_path)
+            assert verified["telemetry"]["math_interruptions"] == 0
+            assert verified["telemetry"]["bounds_exceeded"] is False
+            captured = capsys.readouterr()
+            assert "Complete interval bipartition search" in captured.out
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    def test_bounds_exceeded_true_is_rejected(self, capsys):
+        """A certificate with bounds_exceeded=True must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 0,
+                "bounds_exceeded": True,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "bounds_exceeded" in captured.out or "bounds_exceeded" in captured.err
+            )
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    def test_nonzero_math_interruptions_is_rejected(self, capsys):
+        """A certificate with math_interruptions > 0 must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 1,
+                "bounds_exceeded": False,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "math_interruptions" in captured.out
+                or "math_interruptions" in captured.err
+                or "interruption" in captured.out.lower()
+            )
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)

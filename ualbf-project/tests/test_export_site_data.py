@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import json
 import shutil
-import sys
 from pathlib import Path
 
 import pytest
@@ -26,12 +25,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MONOREPO_ROOT = PROJECT_ROOT.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
-for path_entry in (str(PROJECT_ROOT), str(SCRIPTS_DIR)):
-    if path_entry not in sys.path:
-        sys.path.insert(0, path_entry)
-
-import export_site_data  # noqa: E402
-import hash_util  # noqa: E402
+import export_site_data
+import hash_util
 
 
 def _copy_minimal_repo(tmp_path: Path) -> Path:

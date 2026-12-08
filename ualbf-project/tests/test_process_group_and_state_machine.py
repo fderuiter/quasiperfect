@@ -15,13 +15,10 @@ import time
 from pathlib import Path
 
 import pytest
+import run_gui
 
-# Ensure rust-engine directory is in sys.path
-rust_engine_dir = Path(__file__).parent.parent / "rust-engine"
-if str(rust_engine_dir) not in sys.path:
-    sys.path.insert(0, str(rust_engine_dir))
-
-import run_gui  # noqa: E402
+project_dir = Path(__file__).parent.parent
+rust_engine_dir = project_dir / "rust-engine"
 
 
 @pytest.fixture(autouse=True)
@@ -800,7 +797,6 @@ def test_headless_sigterm_terminates_active_process_group(tmp_path):
     driver = f"""
 import sys, time, subprocess
 from pathlib import Path
-sys.path.insert(0, {str(rust_engine_dir)!r})
 import run_gui
 
 def mock_scan(self):
@@ -840,9 +836,15 @@ sys.argv = ["run_gui.py", "--headless", "--skip-lean-build"]
 args = run_gui.parse_args()
 run_gui.CursesGUI(None, args)
 """
+    env = os.environ.copy()
+    pp_entries = [str(project_dir), str(rust_engine_dir)]
+    if env.get("PYTHONPATH"):
+        pp_entries.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(pp_entries)
     proc = subprocess.Popen(
         [sys.executable, "-c", driver],
         cwd=str(tmp_path),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

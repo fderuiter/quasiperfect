@@ -3,16 +3,9 @@
 import collections
 import json
 import sys
-from pathlib import Path
 
 import pytest
-
-# Ensure rust-engine directory is in sys.path
-rust_engine_dir = Path(__file__).parent.parent / "rust-engine"
-if str(rust_engine_dir) not in sys.path:
-    sys.path.insert(0, str(rust_engine_dir))
-
-import run_gui  # noqa: E402
+import run_gui
 
 
 @pytest.fixture(autouse=True)

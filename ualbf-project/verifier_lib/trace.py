@@ -1,0 +1,452 @@
+"""Trace canonicalization, strict trace auditing, and sidecar verification."""
+
+import os
+import sys
+
+import cert_util
+import hash_util
+from verifier_lib import resolve_verify_cert_attr
+
+NON_PRUNING_DIAGNOSTIC_REASONS = frozenset({"euler_ceiling", "raycast"})
+
+
+def _partition_sort_rank(partition):
+    if partition == "divisible_by_3":
+        return 0
+    if partition == "coprime_to_3":
+        return 1
+    return 2
+
+
+def _canonicalize_and_parse_trace(trace_path):
+    """
+    Reads a trace JSONL file once, parses each non-empty line once using a
+    reused BoundedJSONLoader, sorts records deterministically by
+    (partition_rank, work_unit_id, step_index, line), and computes the
+    canonical content and SHA-256 digest in a single pass.
+
+    Returns (canonical_content, digest, sorted_entries) where sorted_entries
+    is a list of (line_str, parsed_record, parse_error) tuples.
+    """
+    if not os.path.exists(trace_path):
+        return "", hash_util.hash_string(""), []
+    with open(trace_path, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    loader = cert_util.BoundedJSONLoader()
+    records = []
+    for line in lines:
+        line_str = line.strip()
+        if not line_str:
+            continue
+        try:
+            record = loader.loads(line_str)
+            if isinstance(record, dict):
+                partition_rank = _partition_sort_rank(record.get("partition"))
+                work_unit_id = record.get("work_unit_id", 0)
+                step_index = record.get("step_index", 0)
+            else:
+                partition_rank = 2
+                work_unit_id = 0
+                step_index = 0
+            records.append(
+                (partition_rank, work_unit_id, step_index, line_str, record, None)
+            )
+        except Exception as exc:
+            records.append((2, 0, 0, line_str, None, exc))
+
+    records.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+    canonical_content = "".join(r[3] + "\n" for r in records)
+    digest = hash_util.hash_string(canonical_content)
+    sorted_entries = [(r[3], r[4], r[5]) for r in records]
+    return canonical_content, digest, sorted_entries
+
+
+def canonicalize_trace(trace_path):
+    """
+    Sorts parallel trace log lines deterministically by (partition_rank, work_unit_id, step_index, line).
+    Matches Rust's `canonicalize_trace_file` in `rust-engine/src/trace.rs`.
+    Returns sorted canonical content in memory without writing to disk.
+    """
+    canonical_content, _, _ = _canonicalize_and_parse_trace(trace_path)
+    return canonical_content
+
+
+def _strip_lean_comments(source: str) -> str:
+    """Strip Lean 4 line (`--`) and nested block (`/- ... -/`) comments."""
+    result: list[str] = []
+    i = 0
+    n = len(source)
+    block_depth = 0
+    in_string = False
+
+    while i < n:
+        if block_depth > 0:
+            if source[i : i + 2] == "/-":
+                block_depth += 1
+                i += 2
+            elif source[i : i + 2] == "-/":
+                block_depth -= 1
+                i += 2
+            else:
+                if source[i] == "\n":
+                    result.append("\n")
+                i += 1
+        elif in_string:
+            if source[i] == "\\" and i + 1 < n:
+                result.append(source[i : i + 2])
+                i += 2
+            elif source[i] == '"':
+                in_string = False
+                result.append('"')
+                i += 1
+            else:
+                result.append(source[i])
+                i += 1
+        else:
+            if source[i : i + 2] == "--":
+                while i < n and source[i] != "\n":
+                    i += 1
+            elif source[i : i + 2] == "/-":
+                block_depth = 1
+                i += 2
+            elif source[i] == '"':
+                in_string = True
+                result.append('"')
+                i += 1
+            else:
+                result.append(source[i])
+                i += 1
+    return "".join(result)
+
+
+def _extract_proven_manifest_theorems(manifest):
+    """Extract the set of theorem names marked 'proven' from a parsed manifest dict."""
+    proven = set()
+    for thm in manifest.get("theorems", []):
+        if isinstance(thm, dict) and thm.get("status") == "proven":
+            name = thm.get("name")
+            if isinstance(name, str) and name.strip():
+                proven.add(name.strip())
+    return proven
+
+
+def _load_proven_manifest_theorems(manifest_path):
+    """Load the set of theorem names marked 'proven' in proof_manifest.json."""
+    if not manifest_path or not os.path.exists(manifest_path):
+        return None
+    manifest = cert_util.BoundedJSONLoader().load_file(manifest_path)
+    return _extract_proven_manifest_theorems(manifest)
+
+
+def _validate_trace_record(
+    line, record, proven_theorems, allow_conditional_traces, manifest_path
+):
+    """Validate a single parsed trace JSONL record and return (is_diagnostic, is_conditional)."""
+    if not isinstance(record, dict):
+        print(f"ERROR: Invalid trace record (expected JSON object): {line}")
+        sys.exit(1)
+
+    reason = record.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        print(f"ERROR: Invalid trace record missing reason: {line}")
+        sys.exit(1)
+
+    if reason == "unconditional_starvation":
+        if (
+            "max_allowed" not in record
+            or "static_best_remaining" not in record
+            or "lhs" not in record
+            or "rhs" not in record
+        ):
+            print(f"ERROR: Trace record missing hypothesis variables: {line}")
+            sys.exit(1)
+
+    if reason == "cdg_forced_cascade":
+        # The CDG forced-cascade prune was unsound and has been removed
+        # from the engine (#566): it treated primes dividing sigma(N)
+        # as forced factors of N. Traces that rely on it do not certify
+        # anything, however well-formed their topology manifest is.
+        print(
+            f"ERROR: cdg_forced_cascade is not a sound prune reason (see #566): {line}"
+        )
+        sys.exit(1)
+
+    status = record.get("verification_status")
+    if not isinstance(status, str) or not status.strip():
+        print(
+            f"ERROR: Trace record missing verification_status (reason='{reason}'): {line}"
+        )
+        sys.exit(1)
+    status_stripped = status.strip()
+
+    partition = record.get("partition")
+    if partition == "coprime_to_3" and reason == "static_component_obstruction":
+        static_reason = str(record.get("static_best_remaining", "")).lower()
+        status_lower = status_stripped.lower()
+        if (
+            static_reason in ("mod3", "mod9")
+            or "mod_3_soundness" in status_lower
+            or "sieve_soundness_mod_3" in status_lower
+            or "sieve_soundness_mod_9" in status_lower
+        ):
+            print(
+                "ERROR: Unsound Mod-3/Mod-9 static component rejection found in "
+                f"'coprime_to_3' partition trace (requires 3 | N): {line}"
+            )
+            sys.exit(1)
+
+    event_kind = record.get("event_kind")
+    is_benign_diagnostic = (
+        reason in NON_PRUNING_DIAGNOSTIC_REASONS
+        and event_kind == "diagnostic"
+        and status_stripped.startswith("diagnostic:")
+        and bool(status_stripped[len("diagnostic:") :].strip())
+    )
+
+    if is_benign_diagnostic:
+        return True, False
+    if status_stripped.startswith("lean:") and status_stripped[len("lean:") :].strip():
+        if proven_theorems is not None:
+            lean_tag = status_stripped[len("lean:") :].strip().split()[0]
+            if lean_tag.startswith("UALBF.") and lean_tag not in proven_theorems:
+                print(
+                    f"ERROR: Trace record cites Lean theorem '{lean_tag}' which is not "
+                    f"a proven theorem in manifest '{manifest_path}': {line}"
+                )
+                sys.exit(1)
+        return False, False
+    if (
+        allow_conditional_traces
+        and status_stripped.startswith("conditional:")
+        and status_stripped[len("conditional:") :].strip()
+    ):
+        return False, True
+
+    print(
+        f"ERROR: Disallowed verification_status '{status_stripped}' "
+        f"for trace record (reason='{reason}'). "
+        "Strict auditing requires a 'lean:' theorem tag on all prune records."
+    )
+    sys.exit(1)
+
+
+def verify_trace_file(
+    cert,
+    trace_path,
+    allow_conditional_traces=False,
+    manifest_path=None,
+    manifest_ctx=None,
+    preloaded_trace=None,
+):
+    print("\n--- Verifying Trace ---")
+    if not os.path.exists(trace_path):
+        print(f"ERROR: Trace file '{trace_path}' not found.")
+        sys.exit(1)
+
+    try:
+        cert_util.validate_file_size(trace_path)
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    if manifest_ctx is not None:
+        proven_theorems = _extract_proven_manifest_theorems(manifest_ctx.manifest)
+        effective_manifest_path = manifest_path or manifest_ctx.manifest_path
+    else:
+        proven_theorems = _load_proven_manifest_theorems(manifest_path)
+        effective_manifest_path = manifest_path
+
+    telemetry = cert.get("telemetry") if isinstance(cert, dict) else None
+    expected_hash = telemetry.get("trace_hash") if isinstance(telemetry, dict) else None
+    if not isinstance(expected_hash, str) or not expected_hash.strip():
+        print("ERROR: Certificate telemetry.trace_hash is missing or empty.")
+        sys.exit(1)
+
+    if preloaded_trace is not None:
+        computed_hash, sorted_entries = preloaded_trace
+    else:
+        canon_parse_fn = resolve_verify_cert_attr(
+            "_canonicalize_and_parse_trace", _canonicalize_and_parse_trace
+        )
+        _, computed_hash, sorted_entries = canon_parse_fn(trace_path)
+
+    if computed_hash != expected_hash:
+        print(
+            f"ERROR: Trace hash mismatch!\nExpected: {expected_hash}\nGot:      {computed_hash}"
+        )
+        sys.exit(1)
+
+    conditional_records = 0
+    diagnostic_records = 0
+    try:
+        for line, record, parse_error in sorted_entries:
+            if parse_error is not None:
+                raise parse_error
+            is_diag, is_cond = _validate_trace_record(
+                line,
+                record,
+                proven_theorems,
+                allow_conditional_traces,
+                effective_manifest_path,
+            )
+            if is_diag:
+                diagnostic_records += 1
+            elif is_cond:
+                conditional_records += 1
+    except SystemExit:
+        raise
+    except Exception as e:
+        print(f"ERROR: Trace format invalid: {e}")
+        sys.exit(1)
+
+    if conditional_records > 0:
+        print("\n" + "!" * 80)
+        print(
+            f"! WARNING: Trace contains {conditional_records} conditional prune record(s)!"
+        )
+        print(
+            "! Accepted ONLY because --allow-conditional-traces was explicitly enabled."
+        )
+        print("! This exploratory run is NOT an unconditional formal exhaustion proof.")
+        print("!" * 80 + "\n")
+    else:
+        print(
+            f"✓ Trace cryptographically bound to certificate and structurally valid "
+            f"({len(sorted_entries)} records, {diagnostic_records} diagnostic)."
+        )
+
+
+def verify_meta_certificate_traces(
+    leaf_certs, trace_paths, allow_conditional_traces=False
+):
+    """
+    Validate that every leaf certificate in a meta-certificate has a non-empty
+    telemetry.trace_hash and audit its matching trace file.
+    """
+    print("\n--- Verifying Meta-Certificate Leaf Traces ---")
+    if not leaf_certs:
+        print("ERROR: Meta-certificate contains no leaf certificates to audit.")
+        sys.exit(1)
+
+    if isinstance(trace_paths, str):
+        trace_path_list = [trace_paths]
+    else:
+        trace_path_list = list(trace_paths or [])
+
+    for idx, leaf in enumerate(leaf_certs):
+        telemetry = leaf.get("telemetry") if isinstance(leaf, dict) else None
+        expected_hash = (
+            telemetry.get("trace_hash") if isinstance(telemetry, dict) else None
+        )
+        if not isinstance(expected_hash, str) or not expected_hash.strip():
+            print(
+                f"ERROR: Leaf certificate #{idx} telemetry.trace_hash is missing or empty."
+            )
+            sys.exit(1)
+
+    candidate_files: list[str] = []
+    seen_paths: set[str] = set()
+
+    def _add_candidate(path: str) -> None:
+        abs_p = os.path.abspath(path)
+        if abs_p not in seen_paths:
+            seen_paths.add(abs_p)
+            candidate_files.append(path)
+
+    for tp in trace_path_list:
+        if os.path.isdir(tp):
+            for entry in sorted(os.listdir(tp)):
+                full_entry = os.path.join(tp, entry)
+                if os.path.isfile(full_entry) and entry.endswith(".jsonl"):
+                    _add_candidate(full_entry)
+        elif os.path.isfile(tp):
+            _add_candidate(tp)
+        else:
+            print(f"ERROR: Trace path '{tp}' not found.")
+            sys.exit(1)
+
+    for leaf in leaf_certs:
+        leaf_trace_path = leaf.get("trace_path") if isinstance(leaf, dict) else None
+        if isinstance(leaf_trace_path, str) and os.path.isfile(leaf_trace_path):
+            _add_candidate(leaf_trace_path)
+
+    if not candidate_files:
+        print("ERROR: No trace files found for meta-certificate verification.")
+        sys.exit(1)
+
+    canon_parse_fn = resolve_verify_cert_attr(
+        "_canonicalize_and_parse_trace", _canonicalize_and_parse_trace
+    )
+    required_hashes = {leaf["telemetry"]["trace_hash"] for leaf in leaf_certs}
+    hash_to_trace: dict[str, tuple[str, list]] = {}
+    for candidate in candidate_files:
+        try:
+            cert_util.validate_file_size(candidate)
+        except cert_util.CertificateError as e:
+            print(f"ERROR: {e}")
+            sys.exit(1)
+        _, digest, sorted_entries = canon_parse_fn(candidate)
+        if digest in required_hashes and digest not in hash_to_trace:
+            hash_to_trace[digest] = (candidate, sorted_entries)
+
+    verify_trace_fn = resolve_verify_cert_attr("verify_trace_file", verify_trace_file)
+    audited_digests: set[str] = set()
+    for idx, leaf in enumerate(leaf_certs):
+        expected_hash = leaf["telemetry"]["trace_hash"]
+        if expected_hash in audited_digests:
+            continue
+        matched = hash_to_trace.pop(expected_hash, None)
+        if matched is None:
+            print(
+                f"ERROR: No trace file matches leaf certificate #{idx} "
+                f"trace_hash '{expected_hash}'."
+            )
+            sys.exit(1)
+        matched_trace, sorted_entries = matched
+        verify_trace_fn(
+            leaf,
+            matched_trace,
+            allow_conditional_traces=allow_conditional_traces,
+            preloaded_trace=(expected_hash, sorted_entries),
+        )
+        audited_digests.add(expected_hash)
+
+    print(f"✓ All {len(leaf_certs)} meta-certificate leaf trace digest(s) verified.")
+
+
+def verify_sidecar_file(cert, sidecar_path):
+    print("\n--- Verifying Sidecar Log Digest & Schema ---")
+    tel = cert.get("telemetry", {})
+    expected_hash = (
+        tel.get("sidecar_hash")
+        or tel.get("sidecar_log_digest")
+        or cert.get("sidecar_hash")
+        or cert.get("sidecar_log_digest")
+    )
+
+    if not expected_hash:
+        print("INFO: Certificate does not contain sidecar log digest.")
+        return
+
+    if not os.path.exists(sidecar_path):
+        print(
+            f"ERROR: Sidecar log file '{sidecar_path}' not found, but certificate requires sidecar digest ({expected_hash})."
+        )
+        sys.exit(1)
+
+    computed_hash = hash_util.hash_file_bounded(sidecar_path)
+
+    if computed_hash != expected_hash:
+        print(
+            f"ERROR: Sidecar log hash mismatch!\nExpected: {expected_hash}\nGot:      {computed_hash}"
+        )
+        sys.exit(1)
+
+    try:
+        cert_util.validate_sidecar_schema(sidecar_path)
+    except cert_util.CertificateValidationError as e:
+        print(f"ERROR: Sidecar log schema validation failed: {e}")
+        sys.exit(1)
+
+    print(f"✓ Sidecar log digest and schema verified ({computed_hash}).")
