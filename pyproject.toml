@@ -40,9 +40,7 @@ omit = [
     "*scripts*",
     "*prototypes*",
     "*experimental*",
-    "*run_gui.py*",
-    "*verify_cert*",
-    "*cert_util*"
+    "*run_gui.py*"
 ]
 
 [tool.coverage.report]
@@ -54,8 +52,7 @@ show_missing = true
 # The local suite is fully decoupled and can be executed via `make check-python`.
 # Note: some unit tests compile rust-engine/z3-sys as subprocesses and require Z3 development headers (libz3-dev / pkgs.z3.dev).
 # Parallel quality gating workflows ensure robust testing without blockages.
-# Ignore certificate verification tests as they depend on live network resources/keys
-# and are executed as part of custom manual/isolated validation suites.
+# Certificate verification tests in test_verify_cert.py run offline using local ephemeral Ed25519 keys.
 pythonpath = ["ualbf-project"]
 norecursedirs = ["scripts", "prototypes", "experimental", ".lake"]
-addopts = "--cov=auditor --cov=hash_util --cov=matrix_utils --cov=time_utils --cov=verify_metadata --cov=paper --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80 --ignore=ualbf-project/tests/test_verify_cert.py --ignore=tests/test_verify_cert.py"
+addopts = "--cov=auditor --cov=cert_util --cov=hash_util --cov=matrix_utils --cov=time_utils --cov=verify_cert --cov=verify_metadata --cov=paper --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"

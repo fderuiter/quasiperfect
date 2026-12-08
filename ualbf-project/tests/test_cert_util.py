@@ -943,3 +943,99 @@ class TestVerifyMetaCertificateEnvelope:
                 meta_cert, manifest_path, verified_leaves
             )
         assert exc_info.value.code == 1
+
+
+class TestEd25519FallbackAndSignedTestCert:
+    """Tests for pure-Python RFC 8032 Ed25519 signing fallback and create_signed_test_cert."""
+
+    def test_ed25519_generate_and_sign_deterministic_and_verifiable(self):
+        secret = bytes(range(32))
+        payload = b"ualbf-ed25519-test-payload"
+        pub_hex, sig_hex = cert_util._ed25519_generate_and_sign(
+            payload, secret_key=secret
+        )
+        assert len(pub_hex) == 64
+        assert len(sig_hex) == 128
+
+        # Deterministic output for same secret key and payload
+        pub_hex2, sig_hex2 = cert_util._ed25519_generate_and_sign(
+            payload, secret_key=secret
+        )
+        assert pub_hex == pub_hex2
+        assert sig_hex == sig_hex2
+
+        # Random key generation path when secret_key is None
+        rand_pub, rand_sig = cert_util._ed25519_generate_and_sign(payload)
+        assert len(rand_pub) == 64
+        assert len(rand_sig) == 128
+
+        # Cross-verify with cryptography if installed
+        try:
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+                Ed25519PublicKey,
+            )
+
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(pub_hex)).verify(
+                bytes.fromhex(sig_hex), payload
+            )
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(rand_pub)).verify(
+                bytes.fromhex(rand_sig), payload
+            )
+        except ImportError:
+            pass
+
+    def test_ed25519_generate_and_sign_invalid_key_length_raises(self):
+        with pytest.raises(ValueError, match="Secret key must be 32 bytes"):
+            cert_util._ed25519_generate_and_sign(b"payload", secret_key=b"short")
+
+    def test_create_signed_test_cert_default_and_custom_options(self, tmp_path):
+        manifest = tmp_path / "proof_manifest.json"
+        manifest.write_text('{"theorems": []}', encoding="utf-8")
+
+        cert_default, pub_default = cert_util.create_signed_test_cert(str(manifest))
+        assert cert_default["public_key"] == pub_default
+        assert len(cert_default["signature"]) == 128
+        assert "telemetry" in cert_default
+        assert cert_default["commit_hash"]
+
+        bounds = tmp_path / "bounds_manifest.json"
+        bounds.write_text(
+            json.dumps(
+                {
+                    "search_bounds": {
+                        "target_min_log10": {"value": 12},
+                        "target_max_log10": {"value": 24},
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        cert_custom, pub_custom = cert_util.create_signed_test_cert(
+            str(manifest),
+            bounds_path=str(bounds),
+            extra_telemetry={
+                "total_branches_searched": 42,
+                "path_ranges": [[0, 10]],
+            },
+            commit_hash="deadbeef",
+        )
+        assert cert_custom["public_key"] == pub_custom
+        assert cert_custom["commit_hash"] == "deadbeef"
+        assert cert_custom["telemetry"]["target_min_log10"] == 12
+        assert cert_custom["telemetry"]["target_max_log10"] == 24
+        assert cert_custom["telemetry"]["total_branches_searched"] == 42
+        assert cert_custom["telemetry"]["path_ranges"] == [[0, 10]]
+
+    def test_create_signed_test_cert_fallback_without_cryptography(
+        self, tmp_path, monkeypatch
+    ):
+        manifest = tmp_path / "proof_manifest.json"
+        manifest.write_text('{"theorems": []}', encoding="utf-8")
+        monkeypatch.setattr(cert_util, "_HAS_CRYPTOGRAPHY", False)
+
+        cert_data, pub_hex = cert_util.create_signed_test_cert(
+            str(manifest), commit_hash="abc123"
+        )
+        assert cert_data["public_key"] == pub_hex
+        assert len(pub_hex) == 64
+        assert len(cert_data["signature"]) == 128
