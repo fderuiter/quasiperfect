@@ -150,6 +150,7 @@ pub struct WorkAssignment {
 pub enum ControllerExecutionState {
     Uninitialized,
     Listening,
+    Draining,
     Completed,
     Failed,
 }
@@ -355,6 +356,10 @@ pub enum Message {
     },
     Event(crate::events::SearchEvent),
     Heartbeat,
+    ReleaseWork {
+        work_unit_id: usize,
+        attempt_id: u64,
+    },
 }
 
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024; // 16 MB limit
@@ -1582,6 +1587,26 @@ pub fn run_controller_with_checkpoint(
     Ok((out.telemetry, out.completed_ranges, out.is_complete))
 }
 
+/// Runtime configuration options for controller execution, unifying signal-driven
+/// drain controls and periodic/HTTP status reporting into a single extensible struct.
+pub struct ControllerRunOptions<'a> {
+    pub shutdown_flag: Option<&'a AtomicBool>,
+    pub drain_timeout: Duration,
+    pub status_addr: Option<&'a str>,
+    pub status_interval_sec: u64,
+}
+
+impl Default for ControllerRunOptions<'_> {
+    fn default() -> Self {
+        Self {
+            shutdown_flag: None,
+            drain_timeout: Duration::from_secs(crate::policy::get_safe_config().drain_timeout_sec),
+            status_addr: None,
+            status_interval_sec: 30,
+        }
+    }
+}
+
 #[allow(dead_code)]
 pub fn run_controller_with_config(
     addr: &str,
@@ -1591,19 +1616,50 @@ pub fn run_controller_with_config(
     cluster_token: &str,
     shutdown_flag: &AtomicBool,
 ) -> Result<ControllerRunOutput, ControllerError> {
-    run_controller_with_status_config(
+    run_controller_with_options(
         addr,
         units,
         checkpoint_cfg,
         handshake_config,
         cluster_token,
-        shutdown_flag,
-        None,
-        30,
+        ControllerRunOptions {
+            shutdown_flag: Some(shutdown_flag),
+            ..ControllerRunOptions::default()
+        },
     )
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
+pub fn run_controller_with_shutdown(
+    addr: &str,
+    units: Vec<RangeWorkUnit>,
+    checkpoint_path: &str,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    shutdown_flag: Arc<std::sync::atomic::AtomicBool>,
+    drain_timeout: Duration,
+) -> Result<ControllerRunOutput, ControllerError> {
+    let checkpoint_cfg = ControllerCheckpointConfig {
+        checkpoint_path: checkpoint_path.to_string(),
+        no_resume: false,
+    };
+    run_controller_with_options(
+        addr,
+        units,
+        &checkpoint_cfg,
+        handshake_config,
+        cluster_token,
+        ControllerRunOptions {
+            shutdown_flag: Some(shutdown_flag.as_ref()),
+            drain_timeout,
+            ..ControllerRunOptions::default()
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub fn run_controller_with_status_config(
     addr: &str,
     units: Vec<RangeWorkUnit>,
@@ -1614,15 +1670,36 @@ pub fn run_controller_with_status_config(
     status_addr: Option<&str>,
     status_interval_sec: u64,
 ) -> Result<ControllerRunOutput, ControllerError> {
+    run_controller_with_options(
+        addr,
+        units,
+        checkpoint_cfg,
+        handshake_config,
+        cluster_token,
+        ControllerRunOptions {
+            shutdown_flag: Some(shutdown_flag),
+            status_addr,
+            status_interval_sec,
+            ..ControllerRunOptions::default()
+        },
+    )
+}
+
+pub fn run_controller_with_options(
+    addr: &str,
+    units: Vec<RangeWorkUnit>,
+    checkpoint_cfg: &ControllerCheckpointConfig,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    options: ControllerRunOptions<'_>,
+) -> Result<ControllerRunOutput, ControllerError> {
     run_controller_with_config_impl(
         addr,
         units,
         checkpoint_cfg,
         handshake_config,
         cluster_token,
-        shutdown_flag,
-        status_addr,
-        status_interval_sec,
+        options,
         #[cfg(test)]
         None,
         #[cfg(test)]
@@ -1718,12 +1795,18 @@ fn run_controller_with_config_impl(
     checkpoint_cfg: &ControllerCheckpointConfig,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
-    shutdown_flag: &AtomicBool,
-    status_addr: Option<&str>,
-    status_interval_sec: u64,
+    options: ControllerRunOptions<'_>,
     #[cfg(test)] on_checkpoint_write: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(test)] on_status_emit: Option<StatusEmitHook>,
 ) -> Result<ControllerRunOutput, ControllerError> {
+    let ControllerRunOptions {
+        shutdown_flag,
+        drain_timeout,
+        status_addr,
+        status_interval_sec,
+    } = options;
+    let default_shutdown_flag = AtomicBool::new(false);
+    let shutdown_flag = shutdown_flag.unwrap_or(&default_shutdown_flag);
     let checkpoint_path = &checkpoint_cfg.checkpoint_path;
     let prepared = crate::checkpoint::prepare_checkpoint_state(
         checkpoint_path,
@@ -2065,7 +2148,46 @@ fn run_controller_with_config_impl(
 
     listener.set_nonblocking(true).ok();
 
-    while !is_finished.load(Ordering::Relaxed) && !shutdown_flag.load(Ordering::Acquire) {
+    let is_draining = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut draining = false;
+    let mut drain_started_at: Option<Instant> = None;
+    let mut interrupted_by_signal = false;
+
+    while !is_finished.load(Ordering::Relaxed) {
+        if !draining {
+            if shutdown_flag.swap(false, Ordering::SeqCst) {
+                draining = true;
+                is_draining.store(true, Ordering::SeqCst);
+                drain_started_at = Some(Instant::now());
+                interrupted_by_signal = true;
+                eprintln!(
+                    "Controller received stop signal; entering drain mode (timeout: {}s)...",
+                    drain_timeout.as_secs()
+                );
+            }
+        } else {
+            if shutdown_flag.swap(false, Ordering::SeqCst) {
+                eprintln!(
+                    "Controller received second stop signal; aborting drain wait immediately."
+                );
+                break;
+            }
+            if active_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_empty()
+            {
+                eprintln!("Controller drain complete: no active workers remaining.");
+                break;
+            }
+            if drain_started_at.is_some_and(|t| t.elapsed() >= drain_timeout) {
+                eprintln!(
+                    "Controller drain timeout ({}s) expired with active workers remaining; aborting drain wait.",
+                    drain_timeout.as_secs()
+                );
+                break;
+            }
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 let work_queue = Arc::clone(&work_queue);
@@ -2084,6 +2206,7 @@ fn run_controller_with_config_impl(
                 let checkpoint_notifier = checkpoint_notifier.clone();
                 let staging_dir_clone = staging_dir.clone();
                 let is_finished_worker = Arc::clone(&is_finished);
+                let is_draining = Arc::clone(&is_draining);
                 let expected_config = Arc::clone(&expected_config);
                 let shared_token = Arc::clone(&shared_token);
 
@@ -2111,6 +2234,20 @@ fn run_controller_with_config_impl(
                         Ok(m) => m,
                         Err(_) => return,
                     };
+
+                    if is_draining.load(Ordering::SeqCst) {
+                        let err_msg =
+                            "Controller is draining; not accepting new connections".to_string();
+                        eprintln!("Worker {} rejected: {}", worker_id, err_msg);
+                        let _ = send_message(
+                            &stream_mutex,
+                            &Message::HelloAck {
+                                accepted: false,
+                                error: Some(err_msg),
+                            },
+                        );
+                        return;
+                    }
 
                     match hello_msg {
                         Message::Hello {
@@ -2181,6 +2318,7 @@ fn run_controller_with_config_impl(
                             | Message::Hello { .. }
                             | Message::HelloAck { .. } => {}
                             Message::RequestWork => {
+                                let draining_now = is_draining.load(Ordering::SeqCst);
                                 let (old_state, assignment) = {
                                     let mut queue =
                                         work_queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -2190,7 +2328,7 @@ fn run_controller_with_config_impl(
                                     if let Some(ref old) = old_state {
                                         queue.push(old.active_task.clone());
                                     }
-                                    let work = queue.pop();
+                                    let work = if draining_now { None } else { queue.pop() };
                                     let assignment = work.map(|w| {
                                         let work_unit_id = *unit_id_map.get(&w).unwrap_or(&0);
                                         let attempt_id =
@@ -2250,6 +2388,48 @@ fn run_controller_with_config_impl(
                                     worker_heartbeats.lock().unwrap_or_else(|e| e.into_inner());
                                 if let Some(ts) = heartbeats.get_mut(&worker_id) {
                                     *ts = Instant::now();
+                                }
+                            }
+                            Message::ReleaseWork {
+                                work_unit_id,
+                                attempt_id,
+                            } => {
+                                let released_state = {
+                                    let mut queue =
+                                        work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                    let mut workers =
+                                        active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                                    let matches_active = workers
+                                        .get(&worker_id)
+                                        .map(|state| {
+                                            state.work_unit_id == work_unit_id
+                                                && state.attempt_id == attempt_id
+                                        })
+                                        .unwrap_or(false);
+                                    if matches_active {
+                                        let state = workers.remove(&worker_id).unwrap();
+                                        queue.push(state.active_task.clone());
+                                        Some(state)
+                                    } else {
+                                        None
+                                    }
+                                };
+                                if let Some(state) = released_state {
+                                    worker_heartbeats
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .remove(&worker_id);
+                                    discard_staged_attempt(
+                                        &staging_dir_clone,
+                                        &staged_witnesses,
+                                        state.work_unit_id,
+                                        state.attempt_id,
+                                    );
+                                    println!(
+                                        "Worker {} cleanly released unit {} (attempt {}). Discarded staged artifacts and re-queued task.",
+                                        worker_id, state.work_unit_id, state.attempt_id
+                                    );
+                                    checkpoint_notifier.mark_dirty();
                                 }
                             }
                             Message::WorkUnit(_) => {}
@@ -2762,15 +2942,42 @@ fn run_controller_with_config_impl(
         }
     }
 
+    // Re-queue any remaining active units and discard their staged attempts before final flush.
+    let remaining_active: Vec<(usize, ActiveWorkerState)> = {
+        let mut queue = work_queue.lock().unwrap_or_else(|e| e.into_inner());
+        let mut workers = active_workers.lock().unwrap_or_else(|e| e.into_inner());
+        let drained: Vec<(usize, ActiveWorkerState)> = workers.drain().collect();
+        for (_, state) in &drained {
+            queue.push(state.active_task.clone());
+        }
+        drained
+    };
+    if !remaining_active.is_empty() {
+        {
+            let mut heartbeats = worker_heartbeats.lock().unwrap_or_else(|e| e.into_inner());
+            for (id, _) in &remaining_active {
+                heartbeats.remove(id);
+            }
+        }
+        for (_, state) in &remaining_active {
+            discard_staged_attempt(
+                &staging_dir,
+                &staged_witnesses,
+                state.work_unit_id,
+                state.attempt_id,
+            );
+        }
+    }
+
     // Signal shutdown to monitor, status threads, and flush final checkpoint state durably before returning.
-    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
+    let interrupted_by_signal = interrupted_by_signal || shutdown_flag.load(Ordering::Acquire);
     is_finished.store(true, Ordering::SeqCst);
+    if interrupted_by_signal || !remaining_active.is_empty() {
+        checkpoint_notifier.mark_dirty();
+    }
     let _ = status_log_handle.join();
     if let Some(handle) = status_http_handle {
         let _ = handle.join();
-    }
-    if interrupted_by_signal {
-        checkpoint_notifier.mark_dirty();
     }
     checkpoint_notifier.shutdown();
     let _ = checkpoint_writer_handle.join();
@@ -2901,19 +3108,30 @@ fn is_fatal_handshake_error(err: &std::io::Error) -> bool {
     )
 }
 
-fn sleep_with_shutdown(duration: Duration, shutdown_flag: &AtomicBool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < duration {
-        if shutdown_flag.load(Ordering::Acquire) {
-            return true;
-        }
-        let remaining = duration.saturating_sub(start.elapsed());
-        thread::sleep(remaining.min(Duration::from_millis(25)));
-    }
-    shutdown_flag.load(Ordering::Acquire)
+fn is_draining_handshake_error(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::PermissionDenied
+        && err.to_string().to_lowercase().contains("draining")
 }
 
-type WorkerConnection = (TcpStream, Arc<Mutex<TcpStream>>);
+fn sleep_interruptible(duration: Duration, shutdown_flag: &AtomicBool) -> bool {
+    let deadline = Instant::now() + duration;
+    while !shutdown_flag.load(Ordering::Acquire) {
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        let step = (deadline - now).min(Duration::from_millis(25));
+        thread::sleep(step);
+    }
+    true
+}
+
+enum ConnectOutcome {
+    Connected(TcpStream, Arc<Mutex<TcpStream>>),
+    ControllerDraining,
+    Interrupted,
+    Failed(WorkerError),
+}
 
 fn connect_and_handshake_with_backoff(
     addr: &str,
@@ -2922,12 +3140,13 @@ fn connect_and_handshake_with_backoff(
     policy: &ReconnectPolicy,
     consecutive_failures: &mut u32,
     shutdown_flag: &AtomicBool,
-) -> Result<Option<WorkerConnection>, WorkerError> {
+) -> ConnectOutcome {
     let max_attempts = policy.max_consecutive_failures.max(1);
     loop {
         if shutdown_flag.load(Ordering::Acquire) {
-            return Ok(None);
+            return ConnectOutcome::Interrupted;
         }
+
         let attempt_err = match TcpStream::connect(addr) {
             Ok(stream) => match stream.try_clone() {
                 Ok(mut reader) => {
@@ -2940,11 +3159,18 @@ fn connect_and_handshake_with_backoff(
                     ) {
                         Ok(()) => {
                             println!("Connected to controller at {}", addr);
-                            return Ok(Some((reader, stream_mutex)));
+                            return ConnectOutcome::Connected(reader, stream_mutex);
+                        }
+                        Err(e) if is_draining_handshake_error(&e) => {
+                            println!(
+                                "Controller at {} is draining ({}); worker exiting cleanly.",
+                                addr, e
+                            );
+                            return ConnectOutcome::ControllerDraining;
                         }
                         Err(e) if is_fatal_handshake_error(&e) => {
                             eprintln!("FATAL: Worker handshake with controller failed: {}", e);
-                            return Err(WorkerError::HandshakeRejected {
+                            return ConnectOutcome::Failed(WorkerError::HandshakeRejected {
                                 reason: e.to_string(),
                             });
                         }
@@ -2957,7 +3183,7 @@ fn connect_and_handshake_with_backoff(
         };
 
         if shutdown_flag.load(Ordering::Acquire) {
-            return Ok(None);
+            return ConnectOutcome::Interrupted;
         }
 
         *consecutive_failures += 1;
@@ -2966,7 +3192,7 @@ fn connect_and_handshake_with_backoff(
                 "FATAL: Worker exhausted {} consecutive connection attempts to {}: {}",
                 *consecutive_failures, addr, attempt_err
             );
-            return Err(WorkerError::ConnectionExhausted {
+            return ConnectOutcome::Failed(WorkerError::ConnectionExhausted {
                 addr: addr.to_string(),
                 attempts: *consecutive_failures,
                 last_error: attempt_err,
@@ -2978,8 +3204,8 @@ fn connect_and_handshake_with_backoff(
             "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
             *consecutive_failures, max_attempts, addr, attempt_err, delay
         );
-        if sleep_with_shutdown(delay, shutdown_flag) {
-            return Ok(None);
+        if sleep_interruptible(delay, shutdown_flag) {
+            return ConnectOutcome::Interrupted;
         }
     }
 }
@@ -3002,10 +3228,10 @@ fn reconnect_after_transport_error(
     context: &str,
     err: std::io::Error,
     shutdown_flag: &AtomicBool,
-) -> Result<Option<WorkerConnection>, WorkerError> {
+) -> ConnectOutcome {
     clear_local_witness_stores();
     if shutdown_flag.load(Ordering::Acquire) {
-        return Ok(None);
+        return ConnectOutcome::Interrupted;
     }
     let max_attempts = policy.max_consecutive_failures.max(1);
     *consecutive_failures += 1;
@@ -3014,7 +3240,7 @@ fn reconnect_after_transport_error(
             "FATAL: {} ({}); worker exhausted {} consecutive attempts to {}",
             context, err, *consecutive_failures, addr
         );
-        return Err(WorkerError::ConnectionExhausted {
+        return ConnectOutcome::Failed(WorkerError::ConnectionExhausted {
             addr: addr.to_string(),
             attempts: *consecutive_failures,
             last_error: err,
@@ -3026,19 +3252,21 @@ fn reconnect_after_transport_error(
         "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
         context, err, addr, delay, *consecutive_failures, max_attempts
     );
-    if sleep_with_shutdown(delay, shutdown_flag) {
-        return Ok(None);
+    if sleep_interruptible(delay, shutdown_flag) {
+        return ConnectOutcome::Interrupted;
     }
-    let conn = connect_and_handshake_with_backoff(
+    let outcome = connect_and_handshake_with_backoff(
         addr,
         cluster_token,
         handshake_config,
         policy,
         consecutive_failures,
         shutdown_flag,
-    )?;
-    clear_local_witness_stores();
-    Ok(conn)
+    );
+    if matches!(outcome, ConnectOutcome::Connected(_, _)) {
+        clear_local_witness_stores();
+    }
+    outcome
 }
 
 pub struct PartitionWorkerContext<'a> {
@@ -3141,8 +3369,21 @@ pub fn run_worker_with_policy(
         &mut consecutive_failures,
         shutdown_flag,
     ) {
-        Ok(Some(conn)) => conn,
-        Ok(None) => {
+        ConnectOutcome::Connected(r, m) => (r, m),
+        ConnectOutcome::ControllerDraining => {
+            return Ok(WorkerRunOutput {
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+                interrupted_by_signal: false,
+            });
+        }
+        ConnectOutcome::Interrupted => {
             return Ok(WorkerRunOutput {
                 telemetry: make_telemetry(
                     total_branches,
@@ -3155,7 +3396,7 @@ pub fn run_worker_with_policy(
                 interrupted_by_signal: true,
             });
         }
-        Err(error) => {
+        ConnectOutcome::Failed(error) => {
             return Err(WorkerFailure {
                 error,
                 telemetry: make_telemetry(
@@ -3200,12 +3441,25 @@ pub fn run_worker_with_policy(
                 e,
                 shutdown_flag,
             ) {
-                Ok(Some((new_reader, new_stream_mutex))) => {
+                ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                     reader = new_reader;
                     stream_mutex = new_stream_mutex;
                     continue;
                 }
-                Ok(None) => {
+                ConnectOutcome::ControllerDraining => {
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: false,
+                    });
+                }
+                ConnectOutcome::Interrupted => {
                     return Ok(WorkerRunOutput {
                         telemetry: make_telemetry(
                             total_branches,
@@ -3218,7 +3472,7 @@ pub fn run_worker_with_policy(
                         interrupted_by_signal: true,
                     });
                 }
-                Err(error) => {
+                ConnectOutcome::Failed(error) => {
                     return Err(WorkerFailure {
                         error,
                         telemetry: make_telemetry(
@@ -3248,12 +3502,25 @@ pub fn run_worker_with_policy(
                     e,
                     shutdown_flag,
                 ) {
-                    Ok(Some((new_reader, new_stream_mutex))) => {
+                    ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                         reader = new_reader;
                         stream_mutex = new_stream_mutex;
                         continue;
                     }
-                    Ok(None) => {
+                    ConnectOutcome::ControllerDraining => {
+                        return Ok(WorkerRunOutput {
+                            telemetry: make_telemetry(
+                                total_branches,
+                                total_abundance_pruned,
+                                total_raycast_pruned,
+                                total_math_interruptions,
+                                total_boundary_pruned,
+                            ),
+                            explored_ranges,
+                            interrupted_by_signal: false,
+                        });
+                    }
+                    ConnectOutcome::Interrupted => {
                         return Ok(WorkerRunOutput {
                             telemetry: make_telemetry(
                                 total_branches,
@@ -3266,7 +3533,7 @@ pub fn run_worker_with_policy(
                             interrupted_by_signal: true,
                         });
                     }
-                    Err(error) => {
+                    ConnectOutcome::Failed(error) => {
                         return Err(WorkerFailure {
                             error,
                             telemetry: make_telemetry(
@@ -3288,6 +3555,26 @@ pub fn run_worker_with_policy(
                 let work_unit_id = assignment.work_unit_id;
                 let attempt_id = assignment.attempt_id;
                 let range_bound = assignment.range;
+                if shutdown_flag.load(Ordering::Acquire) {
+                    let _ = send_message(
+                        &stream_mutex,
+                        &Message::ReleaseWork {
+                            work_unit_id,
+                            attempt_id,
+                        },
+                    );
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: true,
+                    });
+                }
                 let partition = range_bound.partition;
                 let (part_ctx, lazy_cache, backbone) = match partition {
                     crate::obstruction::Mod3Partition::DivisibleBy3 => {
@@ -3474,6 +3761,13 @@ pub fn run_worker_with_policy(
                     total_abundance_pruned += abundance_pruned.load(Ordering::Relaxed);
                     total_raycast_pruned += pruned_count.load(Ordering::Relaxed);
                     total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
+                    let _ = send_message(
+                        &stream_mutex,
+                        &Message::ReleaseWork {
+                            work_unit_id,
+                            attempt_id,
+                        },
+                    );
                     let _ = reader.shutdown(std::net::Shutdown::Both);
                     drop(reader);
                     drop(stream_mutex);
@@ -3531,12 +3825,25 @@ pub fn run_worker_with_policy(
                             e,
                             shutdown_flag,
                         ) {
-                            Ok(Some((new_reader, new_stream_mutex))) => {
+                            ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                                 reader = new_reader;
                                 stream_mutex = new_stream_mutex;
                                 continue;
                             }
-                            Ok(None) => {
+                            ConnectOutcome::ControllerDraining => {
+                                return Ok(WorkerRunOutput {
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                    interrupted_by_signal: false,
+                                });
+                            }
+                            ConnectOutcome::Interrupted => {
                                 return Ok(WorkerRunOutput {
                                     telemetry: make_telemetry(
                                         total_branches,
@@ -3549,7 +3856,7 @@ pub fn run_worker_with_policy(
                                     interrupted_by_signal: true,
                                 });
                             }
-                            Err(error) => {
+                            ConnectOutcome::Failed(error) => {
                                 return Err(WorkerFailure {
                                     error,
                                     telemetry: make_telemetry(
@@ -3605,12 +3912,25 @@ pub fn run_worker_with_policy(
                         e,
                         shutdown_flag,
                     ) {
-                        Ok(Some((new_reader, new_stream_mutex))) => {
+                        ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                             reader = new_reader;
                             stream_mutex = new_stream_mutex;
                             continue;
                         }
-                        Ok(None) => {
+                        ConnectOutcome::ControllerDraining => {
+                            return Ok(WorkerRunOutput {
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                                interrupted_by_signal: false,
+                            });
+                        }
+                        ConnectOutcome::Interrupted => {
                             return Ok(WorkerRunOutput {
                                 telemetry: make_telemetry(
                                     total_branches,
@@ -3623,7 +3943,7 @@ pub fn run_worker_with_policy(
                                 interrupted_by_signal: true,
                             });
                         }
-                        Err(error) => {
+                        ConnectOutcome::Failed(error) => {
                             return Err(WorkerFailure {
                                 error,
                                 telemetry: make_telemetry(
@@ -5481,9 +5801,10 @@ mod tests {
                 &ckpt_cfg,
                 &ctrl_cfg,
                 token,
-                &shutdown,
-                None,
-                30,
+                ControllerRunOptions {
+                    shutdown_flag: Some(&shutdown),
+                    ..ControllerRunOptions::default()
+                },
                 Some(hook),
                 None,
             )
@@ -5705,9 +6026,10 @@ mod tests {
                 &ckpt_cfg,
                 &ctrl_cfg,
                 token,
-                &shutdown,
-                None,
-                30,
+                ControllerRunOptions {
+                    shutdown_flag: Some(&shutdown),
+                    ..ControllerRunOptions::default()
+                },
                 Some(hook),
                 None,
             )
@@ -6345,6 +6667,755 @@ mod tests {
         } else {
             assert!(!should_worker_enable_trace(false));
         }
+    }
+
+    #[test]
+    fn test_controller_drain_allows_active_worker_to_finish_and_idle_worker_exits_cleanly() {
+        let tmp = TempTestDir::new("ctrl_drain_complete");
+        let checkpoint = tmp.path_str("test_ctrl_drain_complete.json");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+
+        let cfg = test_handshake_config();
+        let token = "drain-complete-token";
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown_flag);
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = vec![u0.clone(), u1.clone()];
+        let checkpoint_clone = checkpoint.clone();
+
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr_clone,
+                ctrl_units,
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+                ctrl_shutdown,
+                Duration::from_secs(5),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Worker 1 takes one unit and stays active; Worker 2 connects and stays idle.
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        let (mut r2, m2) = connect_and_handshake(&addr, token, &cfg);
+
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit for worker 1, got {:?}", other),
+        };
+        send_message(
+            &m1,
+            &Message::TraceChunk {
+                work_unit_id: a1.work_unit_id,
+                attempt_id: a1.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"step":1}"#.to_string()],
+            },
+        )
+        .unwrap();
+
+        // Trigger first stop signal -> controller enters Draining mode.
+        shutdown_flag.store(true, Ordering::SeqCst);
+        let wait_start = Instant::now();
+        while shutdown_flag.load(Ordering::SeqCst) {
+            assert!(
+                wait_start.elapsed() < Duration::from_secs(2),
+                "Controller did not consume stop signal in time"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // Idle Worker 2 requests work while draining -> must receive WorkUnit(None) cleanly.
+        send_message(&m2, &Message::RequestWork).unwrap();
+        match recv_message(&mut r2).unwrap() {
+            Message::WorkUnit(None) => {}
+            other => panic!("Expected WorkUnit(None) while draining, got {:?}", other),
+        }
+
+        // Active Worker 1 finishes its unit within drain timeout.
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 42,
+                ap: 3,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: a1.range.clone(),
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.interrupted_by_signal);
+        assert!(!ctrl_out.is_complete);
+        assert_eq!(ctrl_out.completed_ranges, vec![a1.range.clone()]);
+        assert_eq!(ctrl_out.telemetry.total_branches, 42);
+
+        // Verify atomic checkpoint flushed cleanly with 1 completed, 1 pending, 0 active.
+        let content = fs::read_to_string(&checkpoint).unwrap();
+        let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
+        assert!(schema.active.is_empty());
+        assert_eq!(schema.completed, vec![a1.range.clone()]);
+        assert_eq!(schema.pending.len(), 1);
+        assert_ne!(schema.pending[0], a1.range);
+        assert_eq!(schema.committed_units.len(), 1);
+        assert!(
+            Path::new(schema.committed_units[0].trace_path.as_ref().unwrap()).exists(),
+            "Committed trace file must be preserved for resume"
+        );
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+    }
+
+    #[test]
+    fn test_controller_drain_timeout_requeues_active_unit_discards_staged_and_resumes() {
+        let tmp = TempTestDir::new("ctrl_drain_timeout");
+        let checkpoint = tmp.path_str("test_ctrl_drain_timeout.json");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+
+        let cfg = test_handshake_config();
+        let token = "drain-timeout-token";
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown_flag);
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = vec![u0.clone(), u1.clone()];
+        let checkpoint_clone = checkpoint.clone();
+
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr_clone,
+                ctrl_units,
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+                ctrl_shutdown,
+                Duration::from_millis(150),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        // Complete first unit cleanly with a trace chunk.
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected first WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &m1,
+            &Message::TraceChunk {
+                work_unit_id: a1.work_unit_id,
+                attempt_id: a1.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"committed":true}"#.to_string()],
+            },
+        )
+        .unwrap();
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a1.range.clone(),
+            }),
+        )
+        .unwrap();
+
+        // Take second unit, write a staged trace chunk, then stall past drain timeout.
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a2 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected second WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &m1,
+            &Message::TraceChunk {
+                work_unit_id: a2.work_unit_id,
+                attempt_id: a2.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"uncommitted":true}"#.to_string()],
+            },
+        )
+        .unwrap();
+
+        let staged_u2 = staged_trace_path(
+            &staging_dir_for_checkpoint(&checkpoint),
+            a2.work_unit_id,
+            a2.attempt_id,
+        );
+        let wait_trace = Instant::now();
+        while !staged_u2.exists() {
+            assert!(
+                wait_trace.elapsed() < Duration::from_secs(2),
+                "Staged trace file for active attempt should be created"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // Trigger stop signal; worker stalls so drain timeout expires.
+        shutdown_flag.store(true, Ordering::SeqCst);
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        drop(r1);
+        drop(m1);
+
+        assert!(ctrl_out.interrupted_by_signal);
+        assert!(!ctrl_out.is_complete);
+        assert_eq!(ctrl_out.completed_ranges, vec![a1.range.clone()]);
+        assert!(
+            !staged_u2.exists(),
+            "Unfinished staged trace file must be removed on drain timeout"
+        );
+
+        // Verify checkpoint has unfinished unit re-queued into pending and active empty.
+        let schema: CheckpointSchema =
+            serde_json::from_str(&fs::read_to_string(&checkpoint).unwrap()).unwrap();
+        assert!(schema.active.is_empty());
+        assert_eq!(schema.pending, vec![a2.range.clone()]);
+        assert_eq!(schema.completed, vec![a1.range.clone()]);
+
+        // Resume controller from checkpoint and verify only the unfinished unit is assigned.
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr2 = listener2.local_addr().unwrap().to_string();
+        drop(listener2);
+        let addr2_clone = addr2.clone();
+        let cfg2 = cfg.clone();
+        let checkpoint_clone2 = checkpoint.clone();
+        let ctrl_handle2 = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr2_clone,
+                vec![u0, u1],
+                &checkpoint_clone2,
+                &cfg2,
+                token,
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                Duration::from_secs(5),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut r2, m2) = connect_and_handshake(&addr2, token, &cfg);
+        send_message(&m2, &Message::RequestWork).unwrap();
+        let resumed = match recv_message(&mut r2).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected resumed WorkUnit, got {:?}", other),
+        };
+        assert_eq!(resumed.range, a2.range);
+        send_message(
+            &m2,
+            &Message::TraceChunk {
+                work_unit_id: resumed.work_unit_id,
+                attempt_id: resumed.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"resumed":true}"#.to_string()],
+            },
+        )
+        .unwrap();
+        send_message(
+            &m2,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 20,
+                ap: 2,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: resumed.range,
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out2 = ctrl_handle2.join().unwrap().unwrap();
+        assert!(ctrl_out2.is_complete);
+        assert!(!ctrl_out2.interrupted_by_signal);
+        assert_eq!(ctrl_out2.completed_ranges.len(), 2);
+        assert_eq!(ctrl_out2.telemetry.total_branches, 30);
+        assert_eq!(ctrl_out2.committed_trace_paths.len(), 2);
+
+        cleanup_staging_dir(&ctrl_out2.staging_dir);
+    }
+
+    #[test]
+    fn test_controller_second_signal_aborts_drain_immediately() {
+        let tmp = TempTestDir::new("ctrl_second_signal");
+        let checkpoint = tmp.path_str("test_ctrl_second_signal.json");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let cfg = test_handshake_config();
+        let token = "second-signal-token";
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown_flag);
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let u0_clone = u0.clone();
+        let checkpoint_clone = checkpoint.clone();
+
+        // Long drain timeout (30s) proves the second signal aborted drain immediately.
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr_clone,
+                vec![u0_clone],
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+                ctrl_shutdown,
+                Duration::from_secs(30),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &m1,
+            &Message::TraceChunk {
+                work_unit_id: a1.work_unit_id,
+                attempt_id: a1.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"partial":true}"#.to_string()],
+            },
+        )
+        .unwrap();
+
+        let staged = staged_trace_path(
+            &staging_dir_for_checkpoint(&checkpoint),
+            a1.work_unit_id,
+            a1.attempt_id,
+        );
+        let wait_trace = Instant::now();
+        while !staged.exists() {
+            assert!(wait_trace.elapsed() < Duration::from_secs(2));
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // First signal enters drain mode.
+        shutdown_flag.store(true, Ordering::SeqCst);
+        let wait_drain = Instant::now();
+        while shutdown_flag.load(Ordering::SeqCst) {
+            assert!(wait_drain.elapsed() < Duration::from_secs(2));
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // Second signal aborts drain wait immediately.
+        let abort_start = Instant::now();
+        shutdown_flag.store(true, Ordering::SeqCst);
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        let abort_elapsed = abort_start.elapsed();
+        drop(r1);
+        drop(m1);
+
+        assert!(
+            abort_elapsed < Duration::from_secs(2),
+            "Second signal must abort drain immediately (elapsed {:?})",
+            abort_elapsed
+        );
+        assert!(ctrl_out.interrupted_by_signal);
+        assert!(!ctrl_out.is_complete);
+        assert!(!staged.exists());
+
+        let schema: CheckpointSchema =
+            serde_json::from_str(&fs::read_to_string(&checkpoint).unwrap()).unwrap();
+        assert!(schema.active.is_empty());
+        assert_eq!(schema.pending, vec![u0]);
+        assert!(schema.completed.is_empty());
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+    }
+
+    #[test]
+    fn test_controller_draining_rejects_new_connection_and_reconnecting_worker_exits_cleanly() {
+        let tmp = TempTestDir::new("ctrl_drain_reject_new");
+        let checkpoint = tmp.path_str("test_ctrl_drain_reject_new.json");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let cfg = test_handshake_config();
+        let token = "drain-reject-token";
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown_flag);
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
+
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr_clone,
+                vec![u0],
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+                ctrl_shutdown,
+                Duration::from_secs(5),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Active worker holds u0 so controller stays in Draining state.
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+
+        shutdown_flag.store(true, Ordering::SeqCst);
+        let wait_drain = Instant::now();
+        while shutdown_flag.load(Ordering::SeqCst) {
+            assert!(wait_drain.elapsed() < Duration::from_secs(2));
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        // 1. Raw unauthenticated connection gets HelloAck with drain reason.
+        {
+            let client = TcpStream::connect(&addr).unwrap();
+            let mut reader = client.try_clone().unwrap();
+            let stream_mutex = Arc::new(Mutex::new(client));
+            let err = perform_worker_handshake(&mut reader, &stream_mutex, "any-token", &cfg)
+                .expect_err("Draining controller must reject new handshake");
+            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(
+                err.to_string().to_lowercase().contains("draining"),
+                "Expected drain reason in HelloAck, got: {}",
+                err
+            );
+        }
+
+        // 2. Reconnecting worker exits cleanly (Ok, interrupted_by_signal=false) without ReconnectPolicy retries.
+        {
+            let fixture = minimal_worker_fixture();
+            let ctx = fixture.partition_ctx();
+            let policy = ReconnectPolicy {
+                initial_backoff: Duration::from_secs(5),
+                max_backoff: Duration::from_secs(30),
+                max_consecutive_failures: 10,
+            };
+            let worker_shutdown = std::sync::atomic::AtomicBool::new(false);
+            let start = Instant::now();
+            let res = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                token,
+                policy,
+                &worker_shutdown,
+            );
+            let elapsed = start.elapsed();
+            let out = res.expect("Worker connecting to draining controller should exit cleanly");
+            assert!(!out.interrupted_by_signal);
+            assert!(
+                elapsed < Duration::from_secs(2),
+                "Worker must not sleep in ReconnectPolicy retries on drain, elapsed {:?}",
+                elapsed
+            );
+        }
+
+        // Finish active unit so controller exits cleanly.
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 5,
+                ap: 0,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a1.range,
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.interrupted_by_signal);
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+    }
+
+    #[test]
+    fn test_worker_signal_sends_release_work_without_retry_penalty() {
+        // Part A: Controller handles Message::ReleaseWork by re-queueing immediately without retry_counts increment.
+        let tmp = TempTestDir::new("ctrl_release_work");
+        let checkpoint = tmp.path_str("test_ctrl_release_work.json");
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let cfg = test_handshake_config();
+        let token = "release-token";
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let u0_clone = u0.clone();
+        let checkpoint_clone = checkpoint.clone();
+
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_shutdown(
+                &addr_clone,
+                vec![u0_clone],
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                Duration::from_secs(5),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Worker 1 takes u0, stages a trace chunk, then cleanly releases it.
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &m1,
+            &Message::TraceChunk {
+                work_unit_id: a1.work_unit_id,
+                attempt_id: a1.attempt_id,
+                seq: 0,
+                lines: vec![r#"{"aborted":true}"#.to_string()],
+            },
+        )
+        .unwrap();
+        let staged_attempt1 = staged_trace_path(
+            &staging_dir_for_checkpoint(&checkpoint),
+            a1.work_unit_id,
+            a1.attempt_id,
+        );
+        let wait_trace = Instant::now();
+        while !staged_attempt1.exists() {
+            assert!(wait_trace.elapsed() < Duration::from_secs(2));
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        send_message(
+            &m1,
+            &Message::ReleaseWork {
+                work_unit_id: a1.work_unit_id,
+                attempt_id: a1.attempt_id,
+            },
+        )
+        .unwrap();
+        drop(r1);
+        drop(m1);
+
+        // Worker 2 immediately receives the released unit without waiting for heartbeat timeout.
+        let (mut r2, m2) = connect_and_handshake(&addr, token, &cfg);
+        let mut a2 = None;
+        let wait_requeue = Instant::now();
+        while wait_requeue.elapsed() < Duration::from_secs(2) {
+            send_message(&m2, &Message::RequestWork).unwrap();
+            match recv_message(&mut r2).unwrap() {
+                Message::WorkUnit(Some(a)) => {
+                    a2 = Some(a);
+                    break;
+                }
+                Message::WorkUnit(None) => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                other => panic!("Unexpected reply: {:?}", other),
+            }
+        }
+        let a2 = a2.expect("Released unit must be immediately re-queued");
+        assert_eq!(a2.range, u0);
+        assert!(
+            !staged_attempt1.exists(),
+            "Staged trace from released attempt must be discarded"
+        );
+
+        send_message(
+            &m2,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 12,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a2.range,
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.is_complete);
+        assert!(
+            ctrl_out.interruption_diagnostics.is_empty(),
+            "Clean ReleaseWork must not record unexpected disconnect diagnostics"
+        );
+        let schema: CheckpointSchema =
+            serde_json::from_str(&fs::read_to_string(&checkpoint).unwrap()).unwrap();
+        assert!(
+            schema.retries.is_empty(),
+            "Clean ReleaseWork must not increment retry_counts"
+        );
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+
+        // Part B: run_worker_with_policy sends Message::ReleaseWork when signaled during unit execution.
+        let mock_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mock_addr = mock_listener.local_addr().unwrap().to_string();
+        let worker_shutdown = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let trigger_shutdown = Arc::clone(&worker_shutdown);
+        let mock_cfg = cfg.clone();
+
+        let server_handle = thread::spawn(move || {
+            let (mut stream, _) = mock_listener.accept().unwrap();
+            mock_controller_handshake(&mut stream, token, &mock_cfg).unwrap();
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            // Arm shutdown right before sending the assignment so the worker aborts and releases it.
+            trigger_shutdown.store(true, Ordering::SeqCst);
+            write_framed_msg(
+                &mut stream,
+                &Message::WorkUnit(Some(WorkAssignment {
+                    work_unit_id: 7,
+                    attempt_id: 99,
+                    range: u0,
+                })),
+            )
+            .unwrap();
+
+            let msg: Message = recv_message(&mut stream).unwrap();
+            match msg {
+                Message::ReleaseWork {
+                    work_unit_id,
+                    attempt_id,
+                } => {
+                    assert_eq!(work_unit_id, 7);
+                    assert_eq!(attempt_id, 99);
+                }
+                other => panic!("Expected Message::ReleaseWork, got {:?}", other),
+            }
+        });
+
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let res = run_worker_with_policy(
+            &mock_addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            ReconnectPolicy::default(),
+            &worker_shutdown,
+        );
+        server_handle.join().unwrap();
+
+        let out = res.expect("Signaled worker should return Ok with interrupted_by_signal=true");
+        assert!(out.interrupted_by_signal);
+        assert!(out.explored_ranges.is_empty());
+    }
+
+    #[test]
+    fn test_worker_signal_aborts_reconnect_backoff_sleep() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let cfg = test_handshake_config();
+        let policy = ReconnectPolicy {
+            initial_backoff: Duration::from_secs(10),
+            max_backoff: Duration::from_secs(30),
+            max_consecutive_failures: 5,
+        };
+        let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let trigger = Arc::clone(&shutdown_flag);
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(60));
+            trigger.store(true, Ordering::SeqCst);
+        });
+
+        let start = Instant::now();
+        let res = run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            "token",
+            policy,
+            &shutdown_flag,
+        );
+        let elapsed = start.elapsed();
+
+        let out = res.expect("Signaled worker during backoff should exit cleanly as interrupted");
+        assert!(out.interrupted_by_signal);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "Signal must abort reconnect backoff sleep promptly, elapsed {:?}",
+            elapsed
+        );
     }
 
     #[test]
@@ -7067,9 +8138,12 @@ mod tests {
                 &ckpt_cfg,
                 &ctrl_cfg,
                 token,
-                &shutdown,
-                Some(&status_addr_clone),
-                1,
+                ControllerRunOptions {
+                    shutdown_flag: Some(&shutdown),
+                    status_addr: Some(&status_addr_clone),
+                    status_interval_sec: 1,
+                    ..ControllerRunOptions::default()
+                },
                 None,
                 Some(status_hook),
             )

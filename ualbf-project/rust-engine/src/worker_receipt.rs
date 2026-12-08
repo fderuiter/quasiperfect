@@ -31,10 +31,12 @@ pub fn build_worker_task_receipt(
     phase2_execution_time_ms: u128,
     explored_ranges: Vec<RangeWorkUnit>,
     worker_error: Option<&WorkerError>,
+    interrupted_by_signal: bool,
 ) -> WorkerTaskReceipt {
     let (status, error_message) = match worker_error {
-        None => ("completed".to_string(), None),
         Some(err) => ("failed".to_string(), Some(err.to_string())),
+        None if interrupted_by_signal => ("interrupted".to_string(), None),
+        None => ("completed".to_string(), None),
     };
     WorkerTaskReceipt {
         node_id,
@@ -127,7 +129,7 @@ mod tests {
         let err = WorkerError::HandshakeRejected {
             reason: "Invalid auth token".to_string(),
         };
-        let receipt = build_worker_task_receipt(999, 37, 43, &tel, 55, vec![], Some(&err));
+        let receipt = build_worker_task_receipt(999, 37, 43, &tel, 55, vec![], Some(&err), false);
         let json_val: Value = serde_json::to_value(&receipt).unwrap();
         assert_eq!(json_val["mode"], "worker");
         assert_eq!(json_val["status"], "failed");
@@ -153,7 +155,7 @@ mod tests {
             math_interruptions: 0,
             boundary_pruned: 0,
         };
-        let receipt = build_worker_task_receipt(4242, 37, 43, &tel, 10, vec![], None);
+        let receipt = build_worker_task_receipt(4242, 37, 43, &tel, 10, vec![], None, false);
         let written_path = write_worker_task_receipts(&receipt, &tmp_dir).unwrap();
         assert_eq!(written_path, tmp_dir.join("worker_receipt_4242.json"));
         assert!(written_path.exists());
@@ -184,8 +186,29 @@ mod tests {
             math_interruptions: 0,
             boundary_pruned: 0,
         };
-        let receipt = build_worker_task_receipt(1111, 37, 43, &tel, 1, vec![], None);
+        let receipt = build_worker_task_receipt(1111, 37, 43, &tel, 1, vec![], None, false);
         let err = write_worker_task_receipts(&receipt, &missing_dir).unwrap_err();
         assert!(err.contains("Failed to write node-scoped worker receipt"));
+    }
+
+    #[test]
+    fn test_worker_task_receipt_interrupted_serialization() {
+        let tel = DfsTelemetry {
+            total_branches: 15,
+            abundance_pruned: 4,
+            raycast_pruned: 2,
+            search_space_density: 0.0,
+            math_interruptions: 0,
+            boundary_pruned: 1,
+        };
+        let receipt = build_worker_task_receipt(777, 37, 43, &tel, 33, vec![], None, true);
+        let json_val: Value = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(json_val["mode"], "worker");
+        assert_eq!(json_val["status"], "interrupted");
+        assert_eq!(json_val["total_branches_searched"], 15);
+        assert!(
+            json_val.get("error_message").is_none(),
+            "error_message must be omitted on clean signal interruption"
+        );
     }
 }

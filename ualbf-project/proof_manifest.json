@@ -1144,7 +1144,7 @@
     },
     {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "5130c6cb6beb7e716108c8cd97e8bee225204b5d36696710b395b615f11e63ba"
+      "checksum": "d0f52aac48311f93acb0807416076666c7f007491cedd30292e3f52ebdfbbac8"
     },
     {
       "file": "rust-engine/src/dfs_tree.rs",
@@ -1152,7 +1152,7 @@
     },
     {
       "file": "rust-engine/src/distributed.rs",
-      "checksum": "f9430c6edbbbb40ae54733e2d96cf3e1b89acf36cb6f11e070631cbe42d1eb8f"
+      "checksum": "01ca1fdc9145acf7db3fea31e6f904e34edc5f3e20415dece70e06e9b9c4e16d"
     },
     {
       "file": "rust-engine/src/events.rs",
@@ -1180,7 +1180,7 @@
     },
     {
       "file": "rust-engine/src/main.rs",
-      "checksum": "006de0f5e66968147647c4d9ba5d5eebee26cc5b0f28accccebbd3c810dcbc14"
+      "checksum": "fc2a8f588eff68be961d635ebc9b36d5ebcd2ee80601acd015e735f403b3830a"
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
@@ -1216,7 +1216,11 @@
     },
     {
       "file": "rust-engine/src/policy.rs",
-      "checksum": "0d79fee32beba9d33fdb4bbe0dfd250812607539af99a2472de9e3c86153278e"
+      "checksum": "84219503e989d6568a37c618d981501e1d2d9b178fd0b22bafb44a3775796ad3"
+    },
+    {
+      "file": "rust-engine/src/policy_tests.rs",
+      "checksum": "44a8bf0824adb145c4f3fb5bcfbdfbe5e1c3af1e5579fc97592a94b801858ed2"
     },
     {
       "file": "rust-engine/src/profile.rs",
@@ -1272,13 +1276,13 @@
     },
     {
       "file": "rust-engine/src/worker_receipt.rs",
-      "checksum": "a1c3bf48a89e8eb22db94b0ea712c0ceff4f8f70e558619a522caedf26033514"
+      "checksum": "50c964db276fa0545153b4d5f248b273ab287627efd7b6cc091235e763b46ec6"
     },
     {
       "file": "rust-engine/ualbf-macros/src/lib.rs",
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "d504674a09390a0a430eacccc1d5db6512bf9c35a2ba954cdb5d1dcd1af04bbc",
+  "verified_logic_hash": "57a9cd45f29af8129fb8d9c4a15190d6875680fe69de30dfabc4af22e625e448",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
