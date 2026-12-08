@@ -29,80 +29,60 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --json files --jq '.files[].path' > pr_files.txt 2>/dev/null; then
-            echo "Successfully fetched PR files via GitHub CLI."
-          else
-            echo "GitHub CLI failed or lacked permissions. Falling back to git diff..."
-            git fetch origin ${{ github.event.pull_request.base.ref }} --depth=1
-            git diff --name-only FETCH_HEAD HEAD > pr_files.txt
+          set -euo pipefail
+          gh api --paginate \
+            "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > pr_files.txt
+          if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
+            echo "ERROR: PR file list is empty; failing closed and blocking auto-merge." >&2
+            exit 1
           fi
-          echo "Files modified in PR:"
+          echo "Files modified in PR ($(wc -l < pr_files.txt)):"
           cat pr_files.txt
 
-      - name: Check for core directory or cryptographic audit logic modifications
+      - name: Evaluate fail-closed allowlist policy and docs validation
         id: check
         run: |
-          is_core_file() {
-            local f="$1"
-            # Block if it touches core directories or scripts
-            if [[ "$f" == *"rust-engine/"* ]] || \
-               [[ "$f" == *"lean4-proofs/"* ]] || \
-               [[ "$f" == *"verification-lib/"* ]] || \
-               [[ "$f" == *"scripts/"* ]]; then
-               return 0
-            fi
-            # Block if it is a critical manifest/config file
-            if [[ "$f" == *"bounds_manifest.json"* ]] || \
-               [[ "$f" == *"metadata_manifest.json"* ]] || \
-               [[ "$f" == *"schema_manifest.json"* ]] || \
-               [[ "$f" == *"proof_manifest.json"* ]] || \
-               [[ "$f" == *"docs_manifest.json"* ]] || \
-               [[ "$f" == *"Cargo.toml"* ]] || \
-               [[ "$f" == *"Cargo.lock"* ]] || \
-               [[ "$f" == *"flake.nix"* ]] || \
-               [[ "$f" == *"flake.lock"* ]] || \
-               [[ "$f" == *"Makefile"* ]]; then
-               return 0
-            fi
-            # Block if it is a core python script/library (direct files under ualbf-project/)
-            if [[ "$f" == *"auditor.py"* ]] || \
-               [[ "$f" == *"cert_util.py"* ]] || \
-               [[ "$f" == *"verify_cert.py"* ]] || \
-               [[ "$f" == *"verify_metadata.py"* ]] || \
-               [[ "$f" == *"time_utils.py"* ]]; then
-               return 0
-            fi
-            # Block if it is a .github workflow or action
-            if [[ "$f" == *".github/"* ]]; then
-               return 0
-            fi
-            return 1
-          }
+          set -euo pipefail
 
-          CORE_TOUCHED=0
-          while IFS= read -r file; do
-            if is_core_file "$file"; then
-               echo "Core file modified: $file"
-               CORE_TOUCHED=1
-            fi
-          done < pr_files.txt
-          
-          # Fetch and checkout the ualbf-project/scripts/ directory from the target branch (base ref)
-          # to ensure that only the trusted target-branch version of validate_docs.py is executed.
-          echo "Fetching target branch ${{ github.event.pull_request.base.ref }} to checkout trusted validation scripts..."
-          git fetch origin ${{ github.event.pull_request.base.ref }} --depth=1
-          git checkout FETCH_HEAD -- ualbf-project/scripts/
+          # Fetch and checkout ualbf-project/scripts/ and docs_manifest.json from the
+          # trusted target branch (base ref) so untrusted PRs cannot alter allowlist rules.
+          echo "Fetching target branch ${{ github.event.pull_request.base.ref }} to checkout trusted policy and manifest..."
+          git fetch origin "${{ github.event.pull_request.base.ref }}" --depth=1
+          rm -rf ualbf-project/scripts
+          git checkout FETCH_HEAD -- ualbf-project/scripts/ docs_manifest.json
 
-          # Check docs manifest dynamically
-          # We use our validation engine explicitly
-          python3 ualbf-project/scripts/validate_docs.py pr_files.txt > doc_validation.log
-          cat doc_validation.log
-          if grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
-             echo "Authoritative document modified. Blocking auto-merge."
-             CORE_TOUCHED=1
+          # Fail closed by default: only allow auto-merge when both the allowlist policy
+          # and docs validation succeed without blocking.
+          CORE_TOUCHED=1
+
+          if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
+            echo "PR file list is empty. Blocking auto-merge."
+          else
+            set +e
+            python3 ualbf-project/scripts/auto_merge_policy.py pr_files.txt > policy_eval.log 2>&1
+            POLICY_RC=$?
+            set -e
+            cat policy_eval.log
+
+            if [ "$POLICY_RC" -eq 0 ] && grep -q "^AUTO_MERGE_ALLOWED=1$" policy_eval.log; then
+              set +e
+              python3 ualbf-project/scripts/validate_docs.py pr_files.txt > doc_validation.log 2>&1
+              DOCS_RC=$?
+              set -e
+              cat doc_validation.log
+
+              if [ "$DOCS_RC" -eq 0 ] && ! grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
+                CORE_TOUCHED=0
+              else
+                echo "Documentation validation blocked auto-merge (exit code: $DOCS_RC)."
+              fi
+            else
+              echo "Allowlist policy blocked auto-merge (exit code: $POLICY_RC)."
+            fi
           fi
 
-          echo "core_touched=$CORE_TOUCHED" >> $GITHUB_OUTPUT
+          echo "core_touched=$CORE_TOUCHED" >> "$GITHUB_OUTPUT"
 
   approve-and-merge:
     name: Approve and Auto-Merge
