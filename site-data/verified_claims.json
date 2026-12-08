@@ -426,7 +426,7 @@
       "env_manifest.json": "022c809a7743b2ac863ff8ca42685ce07e72b95c6ea81adfccec06d1078c1916",
       "flake.nix": "157f94a3078e106688ebc6ddcc20ac48c05457d51250c412fd4aa7cca34659a5",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
-      "ualbf-project/proof_manifest.json": "7bfc7fb1cf2c6cc0123ac92bb610bccbda128bda7eb2d4a3d0b511916e261c36",
+      "ualbf-project/proof_manifest.json": "2b3da49ec3edee33a83ab70388a5be415dcfd5308600e17f02675cfbf888ef7e",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
