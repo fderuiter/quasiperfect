@@ -88,7 +88,7 @@ binaries that the Rust engine invokes without any Lean runtime overhead.
 The UALBF computational engine dispatches top-level root components in
 parallel across Rust Rayon worker threads via
 \texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
-(\texttt{dfs\_\allowbreak{}tree.rs}); each worker constructs an initial
+(\texttt{dfs\_\allowbreak{}tree/eval.rs}); each worker constructs an initial
 root prefix and enters the Lean-managed Depth-First Search (DFS) loop
 (\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
 \texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl})
@@ -151,7 +151,7 @@ constraints directly onto the computational state.
 \paragraph{Top-level parallelism and Lean DFS orchestration.}
 At the top level, Rust distributes the root prime-power components across
 worker threads using Rayon's \texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
-work-stealing iterator (\texttt{dfs\_\allowbreak{}tree.rs}).  Each worker
+work-stealing iterator (\texttt{dfs\_\allowbreak{}tree/eval.rs}).  Each worker
 resolves lazy factors for its assigned root component, initializes a local
 \texttt{Prefix} state, and invokes the exported Lean DFS loop
 (\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
@@ -178,7 +178,7 @@ restored on pop), driving several pruning mechanisms:
     ($= 2$) and
     \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}den}
     ($= 1$) in \texttt{FFI.lean}.  Checked in exact integer arithmetic
-    in \texttt{dfs\_\allowbreak{}tree.rs}, any prefix exceeding $2/1$ is
+    in \texttt{dfs\_\allowbreak{}tree/eval.rs}, any prefix exceeding $2/1$ is
     immediately discarded because any further prime-power factor strictly
     increases the abundancy above the QPN target $2 + 1/N$.
 

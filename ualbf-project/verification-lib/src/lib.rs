@@ -21,10 +21,14 @@ pub const CORE_TCB_EXTRA_FILES: &[&str] = &[
 /// release engine binaries or proof-signing code paths.
 pub const CORE_TCB_EXCLUDED_FILES: &[&str] = &[
     "rust-engine/src/biguint_verify_tests.rs",
-    "rust-engine/src/dfs_tree_tests.rs",
+    "rust-engine/src/dfs_tree/tests.rs",
+    "rust-engine/src/distributed/tests.rs",
     "rust-engine/src/lean_ffi_tests.rs",
+    "rust-engine/src/main_tests.rs",
     "rust-engine/src/math/tests.rs",
+    "rust-engine/src/policy/tests.rs",
     "rust-engine/src/pruning_dispatch_tests.rs",
+    "rust-engine/src/raycast/tests.rs",
     "rust-engine/src/sidecar_resolver_tests.rs",
     "rust-engine/src/sieve_tests.rs",
 ];

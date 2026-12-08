@@ -49,7 +49,7 @@ graph TD
 ### Phase 1: Legendre-Cattaneo Global Sieve (`src/sieve.rs`)
 The engine initiates by building a space of mathematically viable "Prime Powers". It dynamically parallelizes prime enumeration and evaluation. By evaluating properties related to the sum of divisors ($\sigma$), we instantly prune factors whose $\sigma(p^{2e})$ contains prime factors congruent to 5 or 7 modulo 8. This radically drops the search space using deep algebraic invariants.
 
-### Phase 2: Dynamic Prefix DFS Construction (`src/dfs_tree.rs`)
+### Phase 2: Dynamic Prefix DFS Construction (`src/dfs_tree/mod.rs`)
 Using the surviving components from Phase 1, we execute a lock-free Depth-First Search array to dynamically construct mathematical "Prefixes" ($n_l$). We halt recursion when our prefix combination surpasses a predefined upper bound target. Threads branch sub-trees autonomously, eliminating global stack contention and yielding `Prefix` objects containing $n_l$ and $\sigma$ values $s_l$.
 
 > **Search scope (#565).** By default, `bounds_manifest.json` sets `sieve_limit` and `max_exponent` to `0`, so `src/sieve.rs` dynamically derives the effective prime limit from `prefix_stop_threshold` and the target bound (`compute_effective_sieve_limit`) and the maximum half-exponent $e$ per prime from the target bound (`max_exponent_for_prime`), unless explicit positive limits are passed via CLI or environment overrides. The DFS still only extends prefixes from that finite component list, and its starvation and minimum-factor prunes bound the remaining suffix using that list alone. A prototype run therefore does **not** establish a lower bound on quasiperfect numbers. For TCB-minimizing, Lean-checked bounds, use the live **make proof-tree** / `../lean4-proofs/Validator.lean` certificate workflow (scaling tracked in #569).
@@ -57,7 +57,7 @@ Using the surviving components from Phase 1, we execute a lock-free Depth-First 
 ### Phase 3: Exact Valuation Sieve & Ray-Casting Preparations (`src/main.rs`)
 We take the generated Prefix structures and stream them across all available system cores using `rayon`, locking-in high-performance exact ray-casting bounds for each mathematical branch concurrently.
 
-### Phase 4: Exact Ray Casting (`src/raycast.rs`)
+### Phase 4: Exact Ray Casting (`src/raycast/mod.rs`)
 Here is where the dense mathematical magic happens. We evaluate a "free" prime power completion target $n_r = z^2$.
 By recognizing that quasiperfect numbers satisfy $\sigma(N) = 2N + 1$, we formulate a composite congruence condition for $z^2 \pmod{s_l}$. 
 - We compute the modular inverse to find the target congruence $x_l \equiv -(2n_l)^{-1} \pmod{s_l}$.
@@ -139,6 +139,9 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `tests/build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
+- `src/main_tests.rs`
+- `src/certificate.rs`
+- `src/orchestration.rs`
 - `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/startup.rs`
@@ -148,20 +151,29 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/sieve.rs`
 - `src/sieve_tests.rs`
 - `src/cdg.rs`
-- `src/dfs_tree.rs`
-- `src/dfs_tree_tests.rs`
+- `src/dfs_tree/mod.rs`
+- `src/dfs_tree/bounds.rs`
+- `src/dfs_tree/eval.rs`
+- `src/dfs_tree/lean_callbacks.rs`
+- `src/dfs_tree/proof_tree.rs`
+- `src/dfs_tree/tests.rs`
 - `src/pruning_dispatch.rs`
 - `src/pruning_dispatch_tests.rs`
 - `src/lattice.rs`
-- `src/raycast.rs`
+- `src/raycast/mod.rs`
+- `src/raycast/exact.rs`
+- `src/raycast/stride_sieve.rs`
+- `src/raycast/tests.rs`
 - `src/math_utils.rs`
 - `src/lean_ffi.rs`
 - `src/lean_ffi_tests.rs`
 - `src/ffi_boundary.rs`
 - `src/obstruction.rs`
 - `src/ffi_generated.rs`
-- `src/policy.rs`
-- `src/policy_tests.rs`
+- `src/policy/mod.rs`
+- `src/policy/parse.rs`
+- `src/policy/validate.rs`
+- `src/policy/tests.rs`
 - `src/profile.rs`
 - `src/state.rs`
 - `src/backbone.rs`
@@ -171,7 +183,12 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/schema_generated.rs`
 - `src/events.rs`
 - `src/trace.rs`
-- `src/distributed.rs`
+- `src/distributed/mod.rs`
+- `src/distributed/checkpoint.rs`
+- `src/distributed/controller.rs`
+- `src/distributed/protocol.rs`
+- `src/distributed/worker.rs`
+- `src/distributed/tests.rs`
 - `src/distributed_sidecar.rs`
 - `src/lean_export.rs`
 - `src/biguint_verify.rs`
