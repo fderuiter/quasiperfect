@@ -61,10 +61,11 @@ def _write_cobertura_xml(path: Path, entries: list[tuple[str, int, int]]) -> Pat
 def _baseline_rust_entries() -> list[tuple[str, int, int]]:
     return [
         ("rust-engine/src/backbone.rs", 21, 21),
-        ("rust-engine/src/dfs_tree.rs", 220, 250),
-        ("rust-engine/src/policy.rs", 57, 63),
+        ("rust-engine/src/dfs_tree/eval.rs", 220, 250),
+        ("rust-engine/src/policy/validate.rs", 57, 63),
         ("verification-lib/src/lib.rs", 60, 90),
-        ("rust-engine/src/distributed.rs", 144, 222),
+        ("rust-engine/src/distributed/controller.rs", 90, 140),
+        ("rust-engine/src/distributed/worker.rs", 54, 82),
         ("rust-engine/src/main.rs", 36, 55),
         ("verification-lib/src/bin/verification_cli.rs", 9, 9),
     ]
@@ -168,7 +169,8 @@ def test_ratchet_config_tracks_all_active_scripts_and_rust_ratchet_modules():
     assert cfg["python"]["core_min_line_percent"] >= 80.0
 
     for rust_file in (
-        "rust-engine/src/distributed.rs",
+        "rust-engine/src/distributed/controller.rs",
+        "rust-engine/src/distributed/worker.rs",
         "rust-engine/src/main.rs",
         "verification-lib/src/bin/verification_cli.rs",
     ):
@@ -205,7 +207,8 @@ def test_rust_tiered_gate_passes_at_baseline():
 @pytest.mark.parametrize(
     ("target_file", "dropped_covered", "total"),
     [
-        ("rust-engine/src/distributed.rs", 120, 222),
+        ("rust-engine/src/distributed/controller.rs", 70, 140),
+        ("rust-engine/src/distributed/worker.rs", 40, 82),
         ("rust-engine/src/main.rs", 30, 55),
         ("verification-lib/src/bin/verification_cli.rs", 8, 9),
     ],
@@ -225,7 +228,7 @@ def test_rust_simulated_coverage_drop_fails_gate(target_file, dropped_covered, t
 
 def test_rust_core_drop_below_80_fails_gate():
     entries = [
-        (f, 50, 250) if f == "rust-engine/src/dfs_tree.rs" else (f, cov, tot)
+        (f, 50, 250) if f == "rust-engine/src/dfs_tree/eval.rs" else (f, cov, tot)
         for f, cov, tot in _baseline_rust_entries()
     ]
     payload = _make_rust_summary(entries)
