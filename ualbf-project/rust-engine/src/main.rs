@@ -592,23 +592,13 @@ fn main() {
     let (div3_sieve_result, coprime3_sieve_result) = {
         let _phase1_witness_guard =
             crate::math_utils::CompositenessWitnessRecordingGuard::disable();
-        let div3 = sieve::phase1_global_annihilation_sieve_with_trace(
+        sieve::phase1_dual_partition_sieve_with_trace(
             effective_sieve_limit,
             max_exponent,
             target_bound,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
             phase1_tx,
             stdout_reporter.as_ref().map(|(tx, _)| tx),
-        );
-        let coprime3 = sieve::phase1_global_annihilation_sieve_with_trace(
-            effective_sieve_limit,
-            max_exponent,
-            target_bound,
-            crate::obstruction::Mod3Partition::CoprimeTo3,
-            phase1_tx,
-            stdout_reporter.as_ref().map(|(tx, _)| tx),
-        );
-        (div3, coprime3)
+        )
     };
     if let Some(w) = phase1_trace_writer {
         let _ = w.finish();
@@ -1158,8 +1148,9 @@ fn main() {
             phase1_trial_only: div3_sieve_result.trial_only + coprime3_sieve_result.trial_only,
             phase1_ecm_fallback: div3_sieve_result.ecm_fallback
                 + coprime3_sieve_result.ecm_fallback,
-            phase1_execution_time_ms: div3_sieve_result.execution_time_ms
-                + coprime3_sieve_result.execution_time_ms,
+            phase1_execution_time_ms: div3_sieve_result
+                .execution_time_ms
+                .max(coprime3_sieve_result.execution_time_ms),
             search_space_density: telemetry_data.search_space_density,
             math_interruptions: telemetry_data.math_interruptions,
             phase2_execution_time_ms: phase2_elapsed.as_millis(),
