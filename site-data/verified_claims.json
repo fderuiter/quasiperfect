@@ -404,7 +404,7 @@
       "env_manifest.json": "110d5e77768dfbf6b523d8b5704912b32e7619b2bd5976dea86e1d21c466e5fc",
       "flake.nix": "37bc32b12e833cb626735a90dc98912e1b291c7332e7655bcdfde79242b0a7e3",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
-      "ualbf-project/proof_manifest.json": "53414e3f6c6e33c02ecb1d58fe2b60fd40e2ce4f5b206b7661a45f24d44c8311",
+      "ualbf-project/proof_manifest.json": "c3c66628f809467066aebbfe440c90e34179ea7285c16ebda6980b3be691fd73",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -762,39 +762,45 @@
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.fromU512_toU512",
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.modInverse_spec",
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.toU512_fromU512",
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.ualbf_check_crt_1155_limbs_eq",
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.ualbf_mod_inverse_limb_eq",
         "status": "proven"
       },
       {
-        "checksum": "caa48fb743500902bb2d95da92421933d3265972c9b27edc0527f9e26bf8110d",
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
         "file": "UALBF/FFI.lean",
         "name": "UALBF.FFI.ualbf_mod_inverse_ok_limbs_eq",
+        "status": "proven"
+      },
+      {
+        "checksum": "92513f959d08bea8c2609a078c3e6f2fac320b4a8751c57058f8ae71cc7b8ab8",
+        "file": "UALBF/FFI.lean",
+        "name": "UALBF.FFI.ualbf_mod_inverse_opt_eq",
         "status": "proven"
       },
       {
@@ -992,9 +998,9 @@
     ],
     "summary": {
       "conjectural_count": 2,
-      "proven_count": 90,
-      "total_count": 92,
-      "verified_count": 90
+      "proven_count": 91,
+      "total_count": 93,
+      "verified_count": 91
     }
   }
 }

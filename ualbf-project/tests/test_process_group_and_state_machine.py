@@ -272,6 +272,180 @@ def test_run_lake_build_stops_promptly_on_stop_event(tmp_path, monkeypatch):
     assert runner.active_process is None
 
 
+def test_run_lake_build_fetches_mathlib_cache_when_build_dir_missing(
+    tmp_path, monkeypatch
+):
+    """run_lake_build runs lake exe cache get before lake build when .lake/build is absent."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    runner = run_gui.ProcessGroupRunner()
+    q: queue.Queue = queue.Queue()
+    commands: list[list[str]] = []
+    orig_start = runner.start
+
+    def fake_start(cmd, **kwargs):
+        commands.append(list(cmd))
+        return orig_start(
+            [sys.executable, "-u", "-c", f"print({cmd!r})"],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(runner, "start", fake_start)
+
+    lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
+    lps.run_lake_build(str(tmp_path), q)
+
+    assert commands == [["lake", "exe", "cache", "get"], ["lake", "build"]]
+    assert lps.build_ok is True
+    assert lps.build_warnings == []
+    assert runner.active_process is None
+
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert events[0] == {"type": "lean_build", "sub": "START"}
+    assert events[-1] == {"type": "lean_build", "sub": "OK"}
+
+
+def test_run_lake_build_skips_cache_when_build_dir_exists(tmp_path, monkeypatch):
+    """run_lake_build skips lake exe cache get when .lake/build already exists."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    (tmp_path / ".lake" / "build").mkdir(parents=True)
+
+    runner = run_gui.ProcessGroupRunner()
+    q: queue.Queue = queue.Queue()
+    commands: list[list[str]] = []
+    orig_start = runner.start
+
+    def fake_start(cmd, **kwargs):
+        commands.append(list(cmd))
+        return orig_start([sys.executable, "-c", "pass"], **kwargs)
+
+    monkeypatch.setattr(runner, "start", fake_start)
+
+    lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
+    lps.run_lake_build(str(tmp_path), q)
+
+    assert commands == [["lake", "build"]]
+    assert lps.build_ok is True
+    assert runner.active_process is None
+
+
+def test_run_lake_build_skips_cache_on_github_actions(tmp_path, monkeypatch):
+    """run_lake_build skips lake exe cache get when GITHUB_ACTIONS=true."""
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+    runner = run_gui.ProcessGroupRunner()
+    q: queue.Queue = queue.Queue()
+    commands: list[list[str]] = []
+    orig_start = runner.start
+
+    def fake_start(cmd, **kwargs):
+        commands.append(list(cmd))
+        return orig_start([sys.executable, "-c", "pass"], **kwargs)
+
+    monkeypatch.setattr(runner, "start", fake_start)
+
+    lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
+    lps.run_lake_build(str(tmp_path), q)
+
+    assert commands == [["lake", "build"]]
+    assert lps.build_ok is True
+    assert runner.active_process is None
+
+
+def test_run_lake_build_continues_when_cache_fetch_fails(tmp_path, monkeypatch):
+    """run_lake_build logs a warning and continues to lake build if cache get exits non-zero."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+    runner = run_gui.ProcessGroupRunner()
+    q: queue.Queue = queue.Queue()
+    commands: list[list[str]] = []
+    orig_start = runner.start
+
+    def fake_start(cmd, **kwargs):
+        commands.append(list(cmd))
+        if cmd == ["lake", "exe", "cache", "get"]:
+            return orig_start(
+                [
+                    sys.executable,
+                    "-u",
+                    "-c",
+                    "import sys; print('offline'); sys.exit(1)",
+                ],
+                **kwargs,
+            )
+        return orig_start(
+            [sys.executable, "-u", "-c", "print('built ok')"],
+            **kwargs,
+        )
+
+    monkeypatch.setattr(runner, "start", fake_start)
+
+    lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
+    lps.run_lake_build(str(tmp_path), q)
+
+    assert commands == [["lake", "exe", "cache", "get"], ["lake", "build"]]
+    assert lps.build_ok is True
+    assert len(lps.build_warnings) == 1
+    assert "exited with code 1" in lps.build_warnings[0]
+
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert any(
+        ev.get("type") == "lean_log" and "exited with code 1" in ev.get("text", "")
+        for ev in events
+    )
+    assert events[-1] == {"type": "lean_build", "sub": "OK"}
+
+
+def test_run_lake_build_stops_promptly_during_cache_fetch(tmp_path, monkeypatch):
+    """run_lake_build terminates lake exe cache get promptly when stop_event is set."""
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    stop_event = threading.Event()
+    runner = run_gui.ProcessGroupRunner(stop_event=stop_event)
+    q: queue.Queue = queue.Queue()
+    commands: list[list[str]] = []
+    started_event = threading.Event()
+    orig_start = runner.start
+
+    def fake_start(cmd, **kwargs):
+        commands.append(list(cmd))
+        proc = orig_start(
+            [
+                sys.executable,
+                "-u",
+                "-c",
+                "import time; print('Fetching cache...'); time.sleep(60)",
+            ],
+            **kwargs,
+        )
+        started_event.set()
+        return proc
+
+    monkeypatch.setattr(runner, "start", fake_start)
+
+    lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner, stop_event=stop_event)
+
+    def trigger_stop():
+        assert started_event.wait(timeout=5.0)
+        time.sleep(0.15)
+        stop_event.set()
+
+    stopper = threading.Thread(target=trigger_stop)
+    stopper.start()
+
+    t0 = time.monotonic()
+    lps.run_lake_build(str(tmp_path), q)
+    elapsed = time.monotonic() - t0
+    stopper.join(timeout=5.0)
+
+    assert commands == [["lake", "exe", "cache", "get"]]
+    assert elapsed < 2.5
+    assert lps.build_ok is False
+    assert runner.active_process is None
+
+
 # ==============================================================================
 # 3. RunState Footers and Key Handling Unit Tests
 # ==============================================================================
@@ -788,7 +962,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
     assert outcome == run_gui.ActionOutcome.STAY_IDLE
     assert not gui.stop_event.is_set()
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
 
     gui._process_queue()
     assert any(
@@ -800,7 +974,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     gui.log_lines.clear()
     outcome = gui.apply_action(run_gui.PipelineAction.RETRY)
     assert outcome == run_gui.ActionOutcome.RERUN
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
     gui._process_queue()
     assert any("Retrying bounds" in text for _, text, _ in gui.log_lines)
 
@@ -812,7 +986,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
     assert outcome == run_gui.ActionOutcome.RERUN
     assert (gui.bound_min, gui.bound_max) == (37, 39)
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
     gui._process_queue()
     assert any("Raising bounds" in text for _, text, _ in gui.log_lines)
 

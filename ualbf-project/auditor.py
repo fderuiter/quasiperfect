@@ -604,9 +604,65 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         pass
 
 
-def generate_manifest(check: bool = False):
+MANIFEST_FAILURE_CATEGORIES = frozenset(
+    {
+        "manifest_drift",
+        "cross_language_bindings",
+        "unapproved_axiom_or_sorry",
+        "unmanifested_proof_file",
+    }
+)
+POLICY_FAILURE_CATEGORIES = frozenset(
+    {
+        "documentation",
+        "imports",
+        "config_error",
+        "input_error",
+    }
+)
+
+
+def _classify_audit_exit_code(failure_categories: dict[str, list[str]]) -> int:
+    if any(cat in MANIFEST_FAILURE_CATEGORIES for cat in failure_categories):
+        return cli_util.EXIT_MANIFEST_ERROR
+    if any(cat in POLICY_FAILURE_CATEGORIES for cat in failure_categories):
+        return cli_util.EXIT_CONFIG_ERROR
+    return cli_util.EXIT_RUNTIME_IO_ERROR
+
+
+def _build_audit_json_payload(
+    *,
+    check_mode: bool,
+    exit_code: int,
+    theorem_count: int | None,
+    verified_logic_hash: str | None,
+    verified_extension_hash: str | None,
+    failure_categories: dict[str, list[str]],
+    message: str | None = None,
+    hint: str | None = None,
+) -> dict:
+    payload: dict = {
+        "status": "ok" if exit_code == cli_util.EXIT_SUCCESS else "error",
+        "tool": "auditor",
+        "check_mode": bool(check_mode),
+        "exit_code": exit_code,
+        "theorem_count": theorem_count,
+        "verified_logic_hash": verified_logic_hash,
+        "verified_extension_hash": verified_extension_hash,
+        "failure_categories": {
+            cat: list(details) for cat, details in failure_categories.items()
+        },
+    }
+    if message is not None:
+        payload["message"] = message
+    if hint is not None:
+        payload["hint"] = hint
+    return payload
+
+
+def generate_manifest(check: bool = False, json_mode: bool = False):
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
-        return _generate_manifest_impl(check_mode=check)
+        return _generate_manifest_impl(check_mode=check, json_mode=json_mode)
 
     host_dir = get_repo_root()
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -637,6 +693,7 @@ def generate_manifest(check: bool = False):
                 check_mode=check,
                 host_manifest_path=host_manifest,
                 commit_state=commit_state,
+                json_mode=json_mode,
             )
         finally:
             staging_manifest = os.path.join(staging_dir, "proof_manifest.json")
@@ -894,6 +951,30 @@ def _generate_manifest_impl(
     check_mode=False,
     host_manifest_path=None,
     commit_state=None,
+    json_mode=False,
+):
+    json_out = sys.stdout
+    stdout_ctx = (
+        contextlib.redirect_stdout(sys.stderr)
+        if json_mode
+        else contextlib.nullcontext()
+    )
+    with stdout_ctx:
+        return _generate_manifest_body(
+            check_mode=check_mode,
+            host_manifest_path=host_manifest_path,
+            commit_state=commit_state,
+            json_mode=json_mode,
+            json_out=json_out,
+        )
+
+
+def _generate_manifest_body(
+    check_mode=False,
+    host_manifest_path=None,
+    commit_state=None,
+    json_mode=False,
+    json_out=None,
 ):
     failure_categories = {}
 
@@ -962,6 +1043,17 @@ def _generate_manifest_impl(
                     f"ERROR: Unmanifested proof source file found on disk: {df}",
                     file=sys.stderr,
                 )
+            if json_mode:
+                payload = _build_audit_json_payload(
+                    check_mode=check_mode,
+                    exit_code=cli_util.EXIT_MANIFEST_ERROR,
+                    theorem_count=None,
+                    verified_logic_hash=None,
+                    verified_extension_hash=None,
+                    failure_categories={"unmanifested_proof_file": list(unmanifested)},
+                )
+                cli_util.emit_json_result(payload, stream=json_out)
+                sys.exit(cli_util.EXIT_MANIFEST_ERROR)
             sys.exit(1)
 
     if not has_lean:
@@ -1632,9 +1724,31 @@ def _generate_manifest_impl(
                 print(f"{msg} [{preview}]", file=sys.stderr)
             else:
                 print(msg, file=sys.stderr)
+        if json_mode:
+            exit_code = _classify_audit_exit_code(failure_categories)
+            payload = _build_audit_json_payload(
+                check_mode=check_mode,
+                exit_code=exit_code,
+                theorem_count=len(manifest.get("theorems", [])),
+                verified_logic_hash=manifest.get("verified_logic_hash"),
+                verified_extension_hash=manifest.get("verified_extension_hash"),
+                failure_categories=failure_categories,
+            )
+            cli_util.emit_json_result(payload, stream=json_out)
+            sys.exit(exit_code)
         sys.exit(1)
 
-    if check_mode:
+    if json_mode:
+        payload = _build_audit_json_payload(
+            check_mode=check_mode,
+            exit_code=cli_util.EXIT_SUCCESS,
+            theorem_count=len(manifest.get("theorems", [])),
+            verified_logic_hash=manifest.get("verified_logic_hash"),
+            verified_extension_hash=manifest.get("verified_extension_hash"),
+            failure_categories={},
+        )
+        cli_util.emit_json_result(payload, stream=json_out)
+    elif check_mode:
         print("Proof manifest check passed: proof_manifest.json is up to date.")
     else:
         print("Proof manifest generated at proof_manifest.json")
@@ -1733,6 +1847,8 @@ def check_documentation(manifest, repo_root=None):
         with open(manifest_path, "r", encoding="utf-8") as f:
             docs_manifest = json.load(f)
         for key, classification in docs_manifest.items():
+            if key == "prefix_rules" or not isinstance(classification, str):
+                continue
             cand1 = os.path.join(manifest_dir, key)
             cand2 = os.path.join(os.path.dirname(manifest_dir), key)
             cand3 = (
@@ -2298,6 +2414,15 @@ def build_arg_parser():
         ),
     )
     parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help=(
+            "Emit a machine-readable JSON audit result on stdout (keeping stage logs on stderr) "
+            "and exit with typed exit codes."
+        ),
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -2315,8 +2440,8 @@ def _format_cli_command(cmd) -> str:
     return str(cmd)
 
 
-def _run_audit_cli(argv=None) -> int:
-    args = parse_args(argv)
+def _run_audit_cli(argv=None, parsed_args=None) -> int:
+    args = parsed_args if parsed_args is not None else parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     if not (
         os.path.exists("proof_manifest.json")
@@ -2325,8 +2450,11 @@ def _run_audit_cli(argv=None) -> int:
     ):
         if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
             os.chdir(script_dir)
+    cli_exc: cli_util.CLIInputError | None = None
     try:
-        generate_manifest(check=args.check)
+        generate_manifest(check=args.check, json_mode=args.json)
+    except cli_util.CLIInputError as exc:
+        cli_exc = exc
     except subprocess.CalledProcessError as exc:
         cmd_str = _format_cli_command(exc.cmd)
         detail = f" ({exc.stderr.strip()})" if getattr(exc, "stderr", None) else ""
@@ -2335,31 +2463,65 @@ def _run_audit_cli(argv=None) -> int:
             if "cargo" in cmd_str
             else "Inspect the failing toolchain command output above and verify your build environment."
         )
-        raise cli_util.CLIInputError(
+        cli_exc = cli_util.CLIInputError(
             f"ERROR: Toolchain command failed with exit code {exc.returncode}: {cmd_str}{detail}",
             hint=hint,
-        ) from exc
+            error_code="toolchain_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+        cli_exc.__cause__ = exc
     except FileNotFoundError as exc:
         missing = exc.filename or str(exc)
-        raise cli_util.CLIInputError(
+        cli_exc = cli_util.CLIInputError(
             f"ERROR: Required file or executable not found: {missing}",
             hint="Verify required toolchain binaries (cargo, lake, lean) and workspace manifests exist in your environment.",
-        ) from exc
+            error_code="toolchain_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+        cli_exc.__cause__ = exc
     except RuntimeError as exc:
-        raise cli_util.CLIInputError(
+        cli_exc = cli_util.CLIInputError(
             f"ERROR: {exc}",
             hint="Ensure verification-lib and verification_cli build cleanly (e.g. 'make -C ualbf-project verification-lib') and retry.",
-        ) from exc
+            error_code="toolchain_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+        cli_exc.__cause__ = exc
     except ValueError as exc:
-        raise cli_util.CLIInputError(
+        cli_exc = cli_util.CLIInputError(
             f"ERROR: {exc}",
             hint="Check environment variables (against env_manifest.json) and workspace manifest or report inputs.",
-        ) from exc
+            error_code="config_error",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+        cli_exc.__cause__ = exc
+
+    if cli_exc is not None:
+        if args.json:
+            payload = _build_audit_json_payload(
+                check_mode=args.check,
+                exit_code=cli_exc.exit_code,
+                theorem_count=None,
+                verified_logic_hash=None,
+                verified_extension_hash=None,
+                failure_categories={cli_exc.error_code: [cli_exc.message]},
+                message=cli_exc.message,
+                hint=cli_exc.hint,
+            )
+            cli_util.emit_json_result(payload)
+            return cli_exc.exit_code
+        raise cli_exc
+
     return 0
 
 
 def main(argv=None):
-    cli_util.run_cli(lambda: _run_audit_cli(argv))
+    args = parse_args(argv)
+    cli_util.run_cli(
+        lambda: _run_audit_cli(argv, parsed_args=args),
+        json_mode=args.json,
+        tool="auditor",
+    )
 
 
 if __name__ == "__main__":

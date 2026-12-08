@@ -360,10 +360,74 @@ pub fn hensels_lift(root: Int, n: Int, p: Int, k: u32) -> Option<Int> {
     Some(current_r)
 }
 
+struct CrtCache {
+    total_mod: Uint,
+    total_mod_int: Int,
+    weights: Vec<Uint>,
+}
+
+fn precompute_crt_cache(moduli: &[Int]) -> Option<CrtCache> {
+    if moduli.is_empty() {
+        return None;
+    }
+
+    let mut total_mod = Uint::one();
+    for &m in moduli {
+        if m <= Int::zero() {
+            return None;
+        }
+        total_mod = total_mod.checked_mul(m.as_uint())?;
+    }
+
+    let total_mod_int = Int::try_from(total_mod).ok()?;
+
+    let mut weights = Vec::with_capacity(moduli.len());
+    for &m in moduli {
+        let m_u = m.as_uint();
+        let m_i = total_mod / m_u;
+        let m_i_mod_m = m_i % m_u;
+        let y_i = mod_inverse_u512(m_i_mod_m, m_u)?;
+        weights.push(mul_mod_u512(y_i, m_i, total_mod));
+    }
+
+    Some(CrtCache {
+        total_mod,
+        total_mod_int,
+        weights,
+    })
+}
+
+fn combine_cached_crt(
+    prime_roots: &[Vec<Int>],
+    moduli: &[Int],
+    indices: &[usize],
+    cache: &CrtCache,
+) -> Int {
+    let mut x = Uint::zero();
+    for (i, &idx) in indices.iter().enumerate() {
+        let r = prime_roots[i][idx];
+        let m = moduli[i];
+        let mut val = r % m;
+        if val < Int::zero() {
+            val += m;
+        }
+        let term = mul_mod_u512(val.as_uint(), cache.weights[i], cache.total_mod);
+        x = add_mod_u256(x, term, cache.total_mod);
+    }
+
+    let res_int = x.as_int();
+    let mut normalized = res_int % cache.total_mod_int;
+    if normalized < Int::zero() {
+        normalized += cache.total_mod_int;
+    }
+    normalized
+}
+
 pub struct RootIterator {
     prime_roots: Vec<Vec<Int>>,
     moduli: Vec<Int>,
     indices: Vec<usize>,
+    crt_cache: Option<CrtCache>,
     done: bool,
     pub math_interruption: bool,
 }
@@ -394,6 +458,15 @@ impl RootIterator {
             return None;
         }
 
+        if let Some(ref cache) = self.crt_cache {
+            let combined_root =
+                combine_cached_crt(&self.prime_roots, &self.moduli, &self.indices, cache);
+            self.advance_indices();
+            return Some(crate::biguint_verify::uint_to_biguint(
+                combined_root.as_uint(),
+            ));
+        }
+
         let current_residues: Vec<Int> = self
             .indices
             .iter()
@@ -401,12 +474,8 @@ impl RootIterator {
             .map(|(i, &idx)| self.prime_roots[i][idx])
             .collect();
 
-        let root_opt = if let Some(r_int) = solve_crt(&current_residues, &self.moduli) {
-            Some(crate::biguint_verify::uint_to_biguint(r_int.as_uint()))
-        } else {
-            crate::biguint_verify::solve_crt_biguint(&current_residues, &self.moduli)
-                .map(|(x_big, _)| x_big)
-        };
+        let root_opt = crate::biguint_verify::solve_crt_biguint(&current_residues, &self.moduli)
+            .map(|(x_big, _)| x_big);
 
         self.advance_indices();
 
@@ -429,6 +498,13 @@ impl Iterator for RootIterator {
             return None;
         }
 
+        if let Some(ref cache) = self.crt_cache {
+            let combined_root =
+                combine_cached_crt(&self.prime_roots, &self.moduli, &self.indices, cache);
+            self.advance_indices();
+            return Some(combined_root);
+        }
+
         loop {
             let current_residues: Vec<Int> = self
                 .indices
@@ -437,12 +513,7 @@ impl Iterator for RootIterator {
                 .map(|(i, &idx)| self.prime_roots[i][idx])
                 .collect();
 
-            let root_opt = solve_crt(&current_residues, &self.moduli);
             self.advance_indices();
-
-            if let Some(combined_root) = root_opt {
-                return Some(combined_root);
-            }
 
             // Cold-path BigUint CRT check: distinguish valid roots > Int::MAX (which exceed any
             // 512-bit raycast z_max < 2^256 and therefore contribute zero in-range candidates)
@@ -543,6 +614,7 @@ pub fn composite_tonelli_shanks(n: Int, m_factors: &[Uint]) -> RootIterator {
                     prime_roots: vec![],
                     moduli: vec![],
                     indices: vec![],
+                    crt_cache: None,
                     done: true,
                     math_interruption: true,
                 };
@@ -567,6 +639,7 @@ pub fn composite_tonelli_shanks(n: Int, m_factors: &[Uint]) -> RootIterator {
                     prime_roots: vec![],
                     moduli: vec![],
                     indices: vec![],
+                    crt_cache: None,
                     done: true,
                     math_interruption: true,
                 };
@@ -576,6 +649,7 @@ pub fn composite_tonelli_shanks(n: Int, m_factors: &[Uint]) -> RootIterator {
                 prime_roots: vec![],
                 moduli: vec![],
                 indices: vec![],
+                crt_cache: None,
                 done: true,
                 math_interruption: false,
             };
@@ -587,11 +661,17 @@ pub fn composite_tonelli_shanks(n: Int, m_factors: &[Uint]) -> RootIterator {
 
     let indices = vec![0; prime_roots.len()];
     let done = prime_roots.is_empty();
+    let crt_cache = if done {
+        None
+    } else {
+        precompute_crt_cache(&moduli)
+    };
 
     RootIterator {
         prime_roots,
         moduli,
         indices,
+        crt_cache,
         done,
         math_interruption: false,
     }
@@ -607,6 +687,7 @@ mod tests {
             prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(2)]],
             moduli: vec![Int::from_u32(6), Int::from_u32(10)],
             indices: vec![0, 0],
+            crt_cache: None,
             done: false,
             math_interruption: false,
         };
@@ -620,6 +701,7 @@ mod tests {
             prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(2)]],
             moduli: vec![Int::from_u32(6), Int::from_u32(10)],
             indices: vec![0, 0],
+            crt_cache: None,
             done: false,
             math_interruption: false,
         };
@@ -647,6 +729,7 @@ mod tests {
             prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(0)]],
             moduli: vec![m1, m2],
             indices: vec![0, 0],
+            crt_cache: None,
             done: false,
             math_interruption: false,
         };
@@ -664,6 +747,7 @@ mod tests {
             prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(0)]],
             moduli: vec![m1, m2],
             indices: vec![0, 0],
+            crt_cache: None,
             done: false,
             math_interruption: false,
         };

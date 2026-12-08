@@ -11,7 +11,7 @@ pub use verification_lib::{clean_source, count_non_literal_braces};
 
 pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
     "ualbf_compute_sigma",
-    "ualbf_mod_inverse_ok_limbs",
+    "ualbf_mod_inverse_opt",
     "ualbf_check_mod_3",
     "ualbf_check_mod_5",
     "ualbf_check_mod_8",
@@ -711,14 +711,20 @@ const PREBUILT_LEAN_LIB_FILE: &str = ".lake/build/lib/libualbf_UALBF.a";
 
 fn main() {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    let check_literals_script = PathBuf::from(&manifest_dir).join("../scripts/check_literals.py");
-    let scan_status = Command::new("python3")
-        .arg(&check_literals_script)
-        .current_dir(&manifest_dir)
-        .status()
-        .expect("Failed to run literal scanner");
-    if !scan_status.success() {
-        panic!("Mathematical literals found in pruning logic! Verify that all dynamic bounds are mapped to Lean FFI.");
+    println!("cargo:rerun-if-env-changed=UALBF_SKIP_BUILD_LITERALS_CHECK");
+    println!("cargo:rerun-if-env-changed=UALBF_BUILD_DIAGNOSTICS");
+    let build_diagnostics = env::var("UALBF_BUILD_DIAGNOSTICS").unwrap_or_default() == "1";
+    if env::var("UALBF_SKIP_BUILD_LITERALS_CHECK").unwrap_or_default() != "1" {
+        let check_literals_script =
+            PathBuf::from(&manifest_dir).join("../scripts/check_literals.py");
+        let scan_status = Command::new("python3")
+            .arg(&check_literals_script)
+            .current_dir(&manifest_dir)
+            .status()
+            .expect("Failed to run literal scanner");
+        if !scan_status.success() {
+            panic!("Mathematical literals found in pruning logic! Verify that all dynamic bounds are mapped to Lean FFI.");
+        }
     }
     let lean_project = PathBuf::from(&manifest_dir).join("../lean4-proofs");
 
@@ -989,10 +995,14 @@ fn main() {
     }
 
     let lake_success = if has_prebuilt {
-        println!("cargo:warning=Running under GitHub Actions. Skipping redundant lake build since Lean objects are pre-built.");
+        if build_diagnostics {
+            println!("cargo:warning=Running under GitHub Actions. Skipping redundant lake build since Lean objects are pre-built.");
+        }
         true
     } else {
-        println!("cargo:warning=Lean objects are missing or GHA override is inactive. Building Lean UALBF library...");
+        if build_diagnostics {
+            println!("cargo:warning=Lean objects are missing or GHA override is inactive. Building Lean UALBF library...");
+        }
         let status = Command::new("lake")
             .arg("build")
             .arg("UALBF")
@@ -1046,20 +1056,24 @@ fn main() {
         }
         Ok(())
     }
-    println!("cargo:warning=Diagnostic: ir_dir is: {}", ir_dir.display());
-    println!(
-        "cargo:warning=Diagnostic: ir_dir exists: {}",
-        ir_dir.exists()
-    );
+    if build_diagnostics {
+        println!("cargo:warning=Diagnostic: ir_dir is: {}", ir_dir.display());
+        println!(
+            "cargo:warning=Diagnostic: ir_dir exists: {}",
+            ir_dir.exists()
+        );
+    }
     if ir_dir.exists() {
         visit_dirs(&ir_dir, &mut c_files).unwrap();
-        println!(
-            "cargo:warning=Diagnostic: Found {} C-IR files in {}",
-            c_files.len(),
-            ir_dir.display()
-        );
-        for f in &c_files {
-            println!("cargo:warning=Diagnostic: C-IR file: {}", f.display());
+        if build_diagnostics {
+            println!(
+                "cargo:warning=Diagnostic: Found {} C-IR files in {}",
+                c_files.len(),
+                ir_dir.display()
+            );
+            for f in &c_files {
+                println!("cargo:warning=Diagnostic: C-IR file: {}", f.display());
+            }
         }
     }
 
@@ -1195,18 +1209,24 @@ fn main() {
     }
 
     // --- Git Commit Hash ---
-    let git_output = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(&manifest_dir)
-        .output();
-    if let Ok(output) = git_output {
-        if output.status.success() {
-            let hash = String::from_utf8(output.stdout)
-                .unwrap_or_default()
-                .trim()
-                .to_string();
-            println!("cargo:rustc-env=GIT_HASH={}", hash);
-        }
+    println!("cargo:rerun-if-env-changed=GIT_HASH");
+    let git_hash = env::var("GIT_HASH")
+        .ok()
+        .map(|h| h.trim().to_string())
+        .filter(|h| !h.is_empty())
+        .or_else(|| {
+            Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .current_dir(&manifest_dir)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+    if let Some(hash) = git_hash {
+        println!("cargo:rustc-env=GIT_HASH={}", hash);
     }
 
     // --- 5. Rerun triggers ---
