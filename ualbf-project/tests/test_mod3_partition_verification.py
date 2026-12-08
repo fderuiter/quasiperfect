@@ -7,8 +7,6 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 
 class TestMod3PartitionVerification:
     """Verify dual Mod-3 partition path continuity and trace soundness invariants."""

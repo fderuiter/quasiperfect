@@ -10,11 +10,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
+import verify_paper_sync
 
-import verify_paper_sync  # noqa: E402
+scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 
 class TestVerifyPaperSyncCLI(unittest.TestCase):
