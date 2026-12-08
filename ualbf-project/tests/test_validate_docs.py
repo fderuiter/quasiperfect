@@ -688,5 +688,206 @@ class TestToolchainSyncValidation(unittest.TestCase):
             self.assertIn("v4.30.0", todo.read_text(encoding="utf-8"))
 
 
+def test_classify_only_informal_doc_does_not_import_auditor_or_env_util(tmp_path):
+    """--classify-only must not import auditor or env_util and must allow informal docs."""
+    import subprocess
+
+    manifest = {
+        "README.md": "authoritative",
+        "ualbf-project/TODO.md": "informal",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+
+    # Plant poisoned auditor.py and env_util.py that fail immediately if imported
+    (repo_root / "ualbf-project" / "auditor.py").write_text(
+        'raise RuntimeError("auditor.py must not be imported in --classify-only mode")\n',
+        encoding="utf-8",
+    )
+    (repo_root / "ualbf-project" / "env_util.py").write_text(
+        'raise RuntimeError("env_util.py must not be imported in --classify-only mode")\n',
+        encoding="utf-8",
+    )
+
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("ualbf-project/TODO.md\n", encoding="utf-8")
+
+    res = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"stderr: {res.stderr}"
+    assert "AUTHORITATIVE_TOUCHED=1" not in res.stdout
+
+
+def test_classify_only_flags_authoritative_doc(tmp_path):
+    """--classify-only flags authoritative documents without importing auditor or env_util."""
+    import subprocess
+
+    manifest = {
+        "README.md": "authoritative",
+        "ualbf-project/TODO.md": "informal",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "ualbf-project" / "auditor.py").write_text(
+        'raise RuntimeError("auditor.py must not be imported")\n', encoding="utf-8"
+    )
+    (repo_root / "ualbf-project" / "env_util.py").write_text(
+        'raise RuntimeError("env_util.py must not be imported")\n', encoding="utf-8"
+    )
+
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("README.md\nualbf-project/TODO.md\n", encoding="utf-8")
+
+    res = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"stderr: {res.stderr}"
+    assert "Authoritative document modified: README.md" in res.stdout
+    assert "AUTHORITATIVE_TOUCHED=1" in res.stdout
+
+
+def test_classify_only_rejects_unregistered_md_and_tex(tmp_path):
+    """--classify-only exits 1 for unregistered .md and .tex files."""
+    import subprocess
+
+    manifest = {"README.md": "authoritative"}
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+
+    for unregistered_path in ("NEW_DOC.md", "ualbf-project/paper/sections/99_new.tex"):
+        pr_file = repo_root / "pr_files.txt"
+        pr_file.write_text(f"{unregistered_path}\n", encoding="utf-8")
+
+        res = subprocess.run(
+            [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 1
+        assert unregistered_path in res.stderr
+
+
+def test_classify_only_allows_generated_tex_and_requires_pr_file(tmp_path):
+    """--classify-only allows generated .tex files and fails closed if pr_files path is missing."""
+    import subprocess
+
+    manifest = {"README.md": "authoritative"}
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("ualbf-project/paper/telemetry.tex\n", encoding="utf-8")
+    res = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, f"stderr: {res.stderr}"
+    assert "AUTHORITATIVE_TOUCHED=1" not in res.stdout
+
+    # Missing file path fails closed
+    res_missing = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_missing.returncode == 1
+    assert "--classify-only requires an existing PR files list path" in res_missing.stderr
+
+
+def test_auto_merge_workflow_split_and_core_file_rules():
+    """Verify auto-merge.yml splits read-only classify and checkout-free write-only merge jobs."""
+    import re
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow_path = repo_root / ".github" / "workflows" / "auto-merge.yml"
+    content = workflow_path.read_text(encoding="utf-8")
+
+    # Top-level permissions must be read-only (contents: read only)
+    top_perm_match = re.search(
+        r"^permissions:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE
+    )
+    assert top_perm_match is not None
+    top_perm_block = top_perm_match.group(1)
+    assert "contents: read" in top_perm_block
+    assert "write" not in top_perm_block
+
+    # Split into classify and auto-approve-merge job blocks
+    classify_idx = content.index("\n  classify:\n")
+    merge_idx = content.index("\n  auto-approve-merge:\n")
+    assert classify_idx < merge_idx
+    classify_block = content[classify_idx:merge_idx]
+    merge_block = content[merge_idx:]
+
+    # classify job: read-only permissions, checks out base.ref, runs --classify-only
+    assert "contents: read" in classify_block
+    assert "pull-requests: read" in classify_block
+    assert "write" not in classify_block
+    assert "ref: ${{ github.event.pull_request.base.ref }}" in classify_block
+    assert "validate_docs.py --classify-only pr_files.txt" in classify_block
+    assert "git fetch" not in classify_block
+
+    # auto-approve-merge job: depends on classify, gated on eligible == 'true', write permissions, no checkout
+    assert "needs: classify" in merge_block
+    assert "needs.classify.outputs.eligible == 'true'" in merge_block
+    assert "contents: write" in merge_block
+    assert "pull-requests: write" in merge_block
+    assert "actions/checkout" not in merge_block
+    assert "gh pr review" in merge_block
+    assert "--approve" in merge_block
+    assert "gh pr merge" in merge_block
+    assert "--auto --squash" in merge_block
+
+    # Extract and execute the actual bash is_core_file function from auto-merge.yml
+    fn_match = re.search(
+        r"(is_core_file\(\) \{.*?\n\s*\})", classify_block, flags=re.DOTALL
+    )
+    assert fn_match is not None
+    fn_body = fn_match.group(1)
+
+    core_paths = [
+        "ualbf-project/auditor.py",
+        "ualbf-project/env_util.py",
+        "ualbf-project/hash_util.py",
+        "ualbf-project/matrix_utils.py",
+        "ualbf-project/cert_util.py",
+        "ualbf-project/time_utils.py",
+        "ualbf-project/verify_cert.py",
+        "ualbf-project/verify_metadata.py",
+        "ualbf-project/any_new_top_level.py",
+        "docs_manifest.json",
+        ".github/workflows/auto-merge.yml",
+        "ualbf-project/scripts/validate_docs.py",
+    ]
+    non_core_paths = [
+        "ualbf-project/TODO.md",
+        "ualbf-project/tests/test_validate_docs.py",
+        "ualbf-project/prototypes/example.py",
+    ]
+
+    for path in core_paths:
+        res = subprocess.run(
+            ["bash", "-c", f'{fn_body}\nis_core_file "{path}"'],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 0, f"Expected is_core_file to block {path}"
+
+    for path in non_core_paths:
+        res = subprocess.run(
+            ["bash", "-c", f'{fn_body}\nis_core_file "{path}"'],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode == 1, f"Expected is_core_file to allow {path}"
+
+
 if __name__ == "__main__":
     unittest.main()

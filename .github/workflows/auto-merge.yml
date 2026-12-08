@@ -8,36 +8,55 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  auto-approve-merge:
-    name: Auto Approve and Merge
+  classify:
+    name: Classify PR Eligibility
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
     steps:
-      - name: Checkout repository
+      - name: Checkout base branch
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
 
       - name: Fetch PR files
         id: files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --json files --jq '.files[].path' > pr_files.txt 2>/dev/null; then
+          if gh pr view "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --json files --jq '.files[].path' > pr_files.txt; then
             echo "Successfully fetched PR files via GitHub CLI."
           else
-            echo "GitHub CLI failed or lacked permissions. Falling back to git diff..."
-            git fetch origin ${{ github.event.pull_request.base.ref }} --depth=1
-            git diff --name-only FETCH_HEAD HEAD > pr_files.txt
+            echo "Failed to fetch PR files via GitHub CLI. Blocking auto-merge (fail-closed)." >&2
+            rm -f pr_files.txt
+            echo "fetch_ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if [ ! -s pr_files.txt ]; then
+            echo "Fetched PR file list is empty. Blocking auto-merge (fail-closed)." >&2
+            echo "fetch_ok=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "fetch_ok=true" >> "$GITHUB_OUTPUT"
           echo "Files modified in PR:"
           cat pr_files.txt
 
       - name: Check for core directory or cryptographic audit logic modifications
         id: check
         run: |
+          if [[ "${{ steps.files.outputs.fetch_ok }}" != "true" ]] || [[ ! -s pr_files.txt ]]; then
+            echo "PR file list unavailable or empty. Blocking auto-merge (fail-closed)."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           is_core_file() {
             local f="$1"
             # Block if it touches core directories or scripts
@@ -60,12 +79,10 @@ jobs:
                [[ "$f" == *"Makefile"* ]]; then
                return 0
             fi
-            # Block if it is a core python script/library (direct files under ualbf-project/)
-            if [[ "$f" == *"auditor.py"* ]] || \
-               [[ "$f" == *"cert_util.py"* ]] || \
-               [[ "$f" == *"verify_cert.py"* ]] || \
-               [[ "$f" == *"verify_metadata.py"* ]] || \
-               [[ "$f" == *"time_utils.py"* ]]; then
+            # Block if it is any top-level Python file under ualbf-project/
+            # (including auditor.py, cert_util.py, env_util.py, hash_util.py,
+            # matrix_utils.py, time_utils.py, verify_cert.py, verify_metadata.py)
+            if [[ "$f" =~ ^ualbf-project/[^/]+\.py$ ]]; then
                return 0
             fi
             # Block if it is a .github workflow or action
@@ -76,35 +93,57 @@ jobs:
           }
 
           CORE_TOUCHED=0
-          while IFS= read -r file; do
+          FILE_COUNT=0
+          while IFS= read -r file || [[ -n "$file" ]]; do
+            [[ -z "$file" ]] && continue
+            FILE_COUNT=$((FILE_COUNT + 1))
             if is_core_file "$file"; then
                echo "Core file modified: $file"
                CORE_TOUCHED=1
             fi
           done < pr_files.txt
-          
-          # Fetch and checkout the ualbf-project/scripts/ directory from the target branch (base ref)
-          # to ensure that only the trusted target-branch version of validate_docs.py is executed.
-          echo "Fetching target branch ${{ github.event.pull_request.base.ref }} to checkout trusted validation scripts..."
-          git fetch origin ${{ github.event.pull_request.base.ref }} --depth=1
-          git checkout FETCH_HEAD -- ualbf-project/scripts/
 
-          # Check docs manifest dynamically
-          # We use our validation engine explicitly
-          python3 ualbf-project/scripts/validate_docs.py pr_files.txt > doc_validation.log
+          if [[ "$FILE_COUNT" -eq 0 ]]; then
+            echo "No modified files found in PR. Blocking auto-merge (fail-closed)."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$CORE_TOUCHED" -eq 1 ]]; then
+            echo "Core file(s) modified. Skipping doc classification and blocking auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Classify PR documentation files against trusted base-branch docs_manifest.json
+          if ! python3 ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt > doc_validation.log 2>&1; then
+            cat doc_validation.log
+            echo "Documentation classification failed. Blocking auto-merge."
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cat doc_validation.log
           if grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
              echo "Authoritative document modified. Blocking auto-merge."
-             CORE_TOUCHED=1
+             echo "eligible=false" >> "$GITHUB_OUTPUT"
+             exit 0
           fi
 
-          echo "core_touched=$CORE_TOUCHED" >> $GITHUB_OUTPUT
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
 
+  auto-approve-merge:
+    name: Auto Approve and Merge
+    runs-on: ubuntu-latest
+    needs: classify
+    if: needs.classify.outputs.eligible == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
       - name: Approve and Auto-Merge
-        if: steps.check.outputs.core_touched == '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr review ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --approve -b "Automated approval for non-core changes." || echo "Could not approve PR (may already be approved or lack permissions)."
-          gh pr merge ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --auto --squash || \
+          gh pr review "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --approve -b "Automated approval for non-core changes." || echo "Could not approve PR (may already be approved or lack permissions)."
+          gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --auto --squash || \
           echo "Could not merge PR automatically. It may require manual merge or checks are failing."
