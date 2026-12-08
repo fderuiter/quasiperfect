@@ -663,6 +663,7 @@ pub fn phase4_exact_ray_casting(
         let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
         let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size().max(1);
         let max_chunk_minus_1 = Uint::from_usize(max_chunk_size - 1);
+        let mut had_interruption = false;
 
         STRIDE_ENTRIES_POOL.with(|stride_cell| {
             FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
@@ -842,6 +843,7 @@ pub fn phase4_exact_ray_casting(
                                                 required_s_r,
                                                 reason,
                                             } => {
+                                                had_interruption = true;
                                                 crate::sidecar_resolver::record_unresolved_candidate(
                                                     crate::sidecar_resolver::UnresolvedCandidateRecord {
                                                         n_l: n_l_tiered.to_string(),
@@ -899,6 +901,7 @@ pub fn phase4_exact_ray_casting(
                                                 required_s_r,
                                                 reason,
                                             } => {
+                                                had_interruption = true;
                                                 crate::sidecar_resolver::record_unresolved_candidate(
                                                     crate::sidecar_resolver::UnresolvedCandidateRecord {
                                                         n_l: prefix.n_l.to_string(),
@@ -923,7 +926,7 @@ pub fn phase4_exact_ray_casting(
             });
         });
 
-        if roots.math_interruption {
+        if roots.math_interruption || had_interruption {
             math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return RaycastOutcome::Inconclusive;
         }
@@ -1773,6 +1776,180 @@ mod additional_tests {
         assert_eq!(outcome, RaycastOutcome::Handled);
         assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
         assert_eq!(pruned_count.load(Ordering::Relaxed), expected_pruned);
+    }
+
+    #[test]
+    fn test_verify_candidate_cpu_only_allows_cofactors_5_and_7_mod_8() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let sigma_cache = std::collections::HashMap::new();
+
+        // Prime cofactors congruent to 5 and 7 (mod 8) must NOT be rejected by mod-8 obstruction,
+        // because legendre_cattaneo_obstruction constrains prime divisors of sigma(N), not N.
+        // z = 7 (7 mod 8): sigma(7^2) = 57
+        assert_eq!(
+            verify_candidate_cpu_only(Uint::from_u32(7), Uint::from_u32(57), &sigma_cache),
+            CandidateCheckOutcome::Match
+        );
+        // z = 13 (5 mod 8): sigma(13^2) = 183
+        assert_eq!(
+            verify_candidate_cpu_only(Uint::from_u32(13), Uint::from_u32(183), &sigma_cache),
+            CandidateCheckOutcome::Match
+        );
+        // Large prime cofactors > 10_000: 10007 (7 mod 8) and 10037 (5 mod 8)
+        assert_eq!(10007 % 8, 7);
+        assert_eq!(
+            verify_candidate_cpu_only(
+                Uint::from_u64(10007),
+                Uint::from_u64(1 + 10007 + 10007 * 10007),
+                &sigma_cache,
+            ),
+            CandidateCheckOutcome::Match
+        );
+        assert_eq!(10037 % 8, 5);
+        assert_eq!(
+            verify_candidate_cpu_only(
+                Uint::from_u64(10037),
+                Uint::from_u64(1 + 10037 + 10037 * 10037),
+                &sigma_cache,
+            ),
+            CandidateCheckOutcome::Match
+        );
+        // Composite z with cofactor congruent to 7 mod 8 (3 * 10007) and 5 mod 8 (3 * 10037)
+        assert_eq!(
+            verify_candidate_cpu_only(
+                Uint::from_u64(3 * 10007),
+                Uint::from_u64(13 * (1 + 10007 + 10007 * 10007)),
+                &sigma_cache,
+            ),
+            CandidateCheckOutcome::Match
+        );
+        assert_eq!(
+            verify_candidate_cpu_only(
+                Uint::from_u64(3 * 10037),
+                Uint::from_u64(13 * (1 + 10037 + 10037 * 10037)),
+                &sigma_cache,
+            ),
+            CandidateCheckOutcome::Match
+        );
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_propagates_unresolved_interruption() {
+        crate::lean_ffi::initialize_lean_runtime();
+        // Use known Mersenne primes M_89 = 2^89 - 1 (≡ 5 mod 13) and M_107 = 2^107 - 1 (≡ 6 mod 13).
+        // Their product z = M_89 * M_107 is a 196-bit odd semiprime with z ≡ 4 (mod 13), z^2 ≡ 3 (mod 13).
+        // With n_l = 15, s_l = 13: 2 * 15 * z^2 + 1 ≡ 90 + 1 = 91 ≡ 0 (mod 13), and
+        // (30 * z^2 + 1) / 13 is odd and strictly in (z^2, 3 * z^2).
+        // Since both prime factors exceed the Pollard-rho iteration budget, verify_candidate_cpu_only
+        // returns Unresolved, which must increment math_interruptions and return Inconclusive.
+        let n_l = Uint::from_u32(15);
+        let s_l = Uint::from_u32(13);
+        let prefix = Prefix {
+            n_l,
+            s_l,
+            last_idx: 1,
+            factors: vec![3, 5],
+            sigma_factors: vec![s_l],
+            sigma_factors_u64: vec![13],
+            active_mask: vec![1].into(),
+            sigma_mod24: 13,
+        };
+
+        let m89 = (Uint::one() << 89u32) - Uint::one();
+        let m107 = (Uint::one() << 107u32) - Uint::one();
+        let z_unresolved = m89 * m107;
+        assert_eq!(z_unresolved % s_l, Uint::from_u32(4));
+
+        let target_min = n_l * z_unresolved * z_unresolved;
+        let target_max = n_l * (z_unresolved + Uint::one()) * (z_unresolved + Uint::one());
+
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let sigma_cache = std::collections::HashMap::new();
+
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+        );
+
+        assert_eq!(
+            outcome,
+            RaycastOutcome::Inconclusive,
+            "Unfactored composite candidate must cause phase4_exact_ray_casting to return Inconclusive"
+        );
+        assert!(
+            math_interruptions.load(Ordering::Relaxed) >= 1,
+            "Unfactored composite candidate must increment math_interruptions"
+        );
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_512_bit_overflow_cold_path() {
+        crate::lean_ffi::initialize_lean_runtime();
+        // Construct n_l near 2^508 so total_n = n_l * z^2 fits in 512-bit Uint for z = 3,
+        // while 2 * total_n + 1 overflows 512-bit Uint and exercises the BigUint cold path.
+        // Require 2 * (n_l * 9) + 1 == 0 (mod 13) => 18 * n_l + 1 == 0 (mod 13)
+        // => 5 * n_l == 12 (mod 13) => n_l == 12 * 8 = 96 == 5 (mod 13).
+        let s_l = Uint::from_u32(13);
+        let base_nl: Uint = (Uint::one() << 508u32) + Uint::from_u32(1);
+        let mut n_l = base_nl;
+        while (n_l % s_l) != Uint::from_u32(5) {
+            n_l += Uint::one();
+        }
+        // Verify 2 * (n_l * 9) + 1 overflows 512-bit Uint while n_l * 9 fits.
+        let total_n = n_l
+            .checked_mul(Uint::from_u32(9))
+            .expect("n_l * 9 fits in U512");
+        assert!(
+            total_n
+                .checked_mul(Uint::from_u32(2))
+                .and_then(|v| v.checked_add(Uint::one()))
+                .is_none(),
+            "2 * total_n + 1 must overflow 512-bit Uint"
+        );
+
+        let prefix = Prefix {
+            n_l,
+            s_l,
+            last_idx: 1,
+            factors: vec![5],
+            sigma_factors: vec![s_l],
+            sigma_factors_u64: vec![13],
+            active_mask: vec![1].into(),
+            sigma_mod24: 13,
+        };
+
+        let target_min = total_n;
+        let target_max = Uint::MAX;
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let sigma_cache = std::collections::HashMap::new();
+
+        // BigUint cold path resolves z = 3 cleanly as ProvenNonMatch without dropping or panicking.
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
     }
 
     #[test]

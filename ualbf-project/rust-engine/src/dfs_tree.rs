@@ -5079,6 +5079,60 @@ mod tests {
             }
             Err(e) => panic!("Expected OverflowKill trace event, got {:?}", e),
         }
+
+        // 512-bit overflow edge case: when 2 * curr.n_l + 1 overflows Uint,
+        // check_and_evaluate_node must skip OverflowKill conservatively without panicking.
+        let mut u512_overflow_curr = Prefix {
+            n_l: Uint::one() << 511,
+            s_l: Uint::MAX,
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![Uint::from_u64(19)],
+            sigma_factors_u64: vec![19],
+            active_mask: crate::state::BitSet::new(),
+            sigma_mod24: 19,
+        };
+        let prev_abundance_pruned = abundance_pruned.load(Ordering::Relaxed);
+        let _ = check_and_evaluate_node(
+            &mut u512_overflow_curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            Some(&event_tx),
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            Some(&trace_tx),
+            0,
+            &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
+        assert!(
+            event_rx.try_recv().is_err(),
+            "512-bit overflow prefix must not emit a false SearchEvent::Candidate"
+        );
+        while let Ok(ev) = trace_rx.try_recv() {
+            assert!(
+                !matches!(ev.reason, crate::trace::PruneReason::OverflowKill { .. }),
+                "512-bit overflow of 2 * n_l + 1 must skip OverflowKill conservatively"
+            );
+        }
+        assert_eq!(
+            abundance_pruned.load(Ordering::Relaxed),
+            prev_abundance_pruned,
+            "512-bit overflow prefix must not increment abundance_pruned via OverflowKill"
+        );
     }
 
     fn build_small_standalone_components() -> Vec<PrimePower> {
