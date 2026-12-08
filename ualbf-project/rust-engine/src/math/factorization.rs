@@ -269,7 +269,25 @@ impl TrialSieve {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static RHO_FACTOR_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_rho_factor_call_count() {
+    RHO_FACTOR_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn rho_factor_call_count() -> u64 {
+    RHO_FACTOR_CALLS.with(|c| c.get())
+}
+
 pub fn rho_factor_u256(mut n: Uint) -> FactorizationResult {
+    #[cfg(test)]
+    RHO_FACTOR_CALLS.with(|c| c.set(c.get() + 1));
+
     if n <= Uint::one() {
         return FactorizationResult::Complete(smallvec::SmallVec::new());
     }
@@ -882,6 +900,221 @@ pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
     FactorizationResult::Complete(factors)
 }
 
+const SIEVE_PRIME_GUARD_CUTOFF: u64 = 10_000;
+
+fn quick_factor_u64_with_sieve(
+    mut n64: u64,
+    trial: &TrialSieve,
+    start_idx: usize,
+    factors: &mut smallvec::SmallVec<[Uint; 8]>,
+) -> FactorizationResult {
+    if n64 <= 1 {
+        factors.sort_unstable();
+        return FactorizationResult::Complete(std::mem::take(factors));
+    }
+
+    // Fast-path: O(1) factor retrieval via SPF lookup table
+    if let Some(spf_facs) = trial.get_spf_factors(n64) {
+        for p in spf_facs {
+            factors.push(Uint::from_u64(p));
+        }
+        factors.sort_unstable();
+        return FactorizationResult::Complete(std::mem::take(factors));
+    }
+
+    let primes = &trial.small_primes;
+    let mut idx = start_idx;
+    let mut hit_sqrt_bound = false;
+
+    // Phase A: divide by small primes up to SIEVE_PRIME_GUARD_CUTOFF (10,000)
+    while idx < primes.len() {
+        let p = primes[idx];
+        if p > SIEVE_PRIME_GUARD_CUTOFF {
+            break;
+        }
+        if (p as u128) * (p as u128) > (n64 as u128) {
+            hit_sqrt_bound = true;
+            break;
+        }
+        while n64.is_multiple_of(p) {
+            factors.push(Uint::from_u64(p));
+            n64 /= p;
+            if let Some(rem_spf) = trial.get_spf_factors(n64) {
+                for sp in rem_spf {
+                    factors.push(Uint::from_u64(sp));
+                }
+                n64 = 1;
+                break;
+            }
+        }
+        if n64 == 1 {
+            break;
+        }
+        idx += 1;
+    }
+
+    if n64 == 1 {
+        factors.sort_unstable();
+        return FactorizationResult::Complete(std::mem::take(factors));
+    }
+
+    if hit_sqrt_bound {
+        factors.push(Uint::from_u64(n64));
+        factors.sort_unstable();
+        return FactorizationResult::Complete(std::mem::take(factors));
+    }
+
+    // Phase B: if more primes remain in trial.small_primes beyond 10,000,
+    // guard against slow prime-table scans on large primes using verified_is_prime.
+    let limit = primes.last().copied().unwrap_or(0) as u128;
+    let limit_sq = limit.checked_mul(limit);
+    let mut known_composite = false;
+    if idx < primes.len() {
+        let n_uint = Uint::from_u64(n64);
+        if verified_is_prime(n_uint) {
+            factors.push(n_uint);
+            factors.sort_unstable();
+            return FactorizationResult::Complete(std::mem::take(factors));
+        }
+        known_composite = true;
+
+        for &p in &primes[idx..] {
+            if (p as u128) * (p as u128) > (n64 as u128) {
+                hit_sqrt_bound = true;
+                break;
+            }
+            let mut divided = false;
+            while n64.is_multiple_of(p) {
+                factors.push(Uint::from_u64(p));
+                n64 /= p;
+                divided = true;
+                if let Some(rem_spf) = trial.get_spf_factors(n64) {
+                    for sp in rem_spf {
+                        factors.push(Uint::from_u64(sp));
+                    }
+                    n64 = 1;
+                    break;
+                }
+            }
+            if n64 == 1 {
+                break;
+            }
+            if divided {
+                if (p as u128) * (p as u128) > (n64 as u128) {
+                    hit_sqrt_bound = true;
+                    break;
+                }
+                if limit_sq.is_none_or(|sq| (n64 as u128) > sq) {
+                    let rem_uint = Uint::from_u64(n64);
+                    if verified_is_prime(rem_uint) {
+                        factors.push(rem_uint);
+                        factors.sort_unstable();
+                        return FactorizationResult::Complete(std::mem::take(factors));
+                    }
+                    known_composite = true;
+                } else {
+                    known_composite = false;
+                }
+            }
+        }
+    }
+
+    if n64 > 1 {
+        if hit_sqrt_bound {
+            factors.push(Uint::from_u64(n64));
+        } else {
+            // After full trial.small_primes division, any remainder <= limit^2 is prime.
+            let within_limit_sq = limit_sq.is_some_and(|sq| (n64 as u128) <= sq);
+            let n_uint = Uint::from_u64(n64);
+            if within_limit_sq || (!known_composite && verified_is_prime(n_uint)) {
+                factors.push(n_uint);
+            } else {
+                match rho_factor_u256(n_uint) {
+                    FactorizationResult::Complete(v) => factors.extend(v),
+                    FactorizationResult::Partial {
+                        known_factors,
+                        remaining,
+                    } => {
+                        factors.extend(known_factors);
+                        factors.sort_unstable();
+                        return FactorizationResult::Partial {
+                            known_factors: std::mem::take(factors),
+                            remaining,
+                        };
+                    }
+                    FactorizationResult::Failure(u) => {
+                        factors.sort_unstable();
+                        return FactorizationResult::Partial {
+                            known_factors: std::mem::take(factors),
+                            remaining: u,
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    factors.sort_unstable();
+    FactorizationResult::Complete(std::mem::take(factors))
+}
+
+pub fn quick_factor_u256_with_sieve(n: Uint, trial: &TrialSieve) -> FactorizationResult {
+    if n <= Uint::one() {
+        return FactorizationResult::Complete(smallvec::SmallVec::new());
+    }
+
+    let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
+    if let Some(n64) = n.try_as_u64() {
+        return quick_factor_u64_with_sieve(n64, trial, 0, &mut factors);
+    }
+
+    // n > u64::MAX: cap 512-bit Uint trial division at SIEVE_PRIME_GUARD_CUTOFF (10,000)
+    // to avoid slow U512 division across all primes in trial.small_primes.
+    let mut remaining = n;
+    for (idx, &p) in trial.small_primes.iter().enumerate() {
+        if p > SIEVE_PRIME_GUARD_CUTOFF {
+            break;
+        }
+        let p_u = Uint::from_u64(p);
+        while remaining % p_u == Uint::zero() {
+            factors.push(p_u);
+            remaining /= p_u;
+            if let Some(rem64) = remaining.try_as_u64() {
+                return quick_factor_u64_with_sieve(rem64, trial, idx, &mut factors);
+            }
+        }
+    }
+
+    if verified_is_prime(remaining) {
+        factors.push(remaining);
+    } else {
+        match rho_factor_u256(remaining) {
+            FactorizationResult::Complete(v) => factors.extend(v),
+            FactorizationResult::Partial {
+                known_factors,
+                remaining: rem,
+            } => {
+                factors.extend(known_factors);
+                factors.sort_unstable();
+                return FactorizationResult::Partial {
+                    known_factors: factors,
+                    remaining: rem,
+                };
+            }
+            FactorizationResult::Failure(u) => {
+                factors.sort_unstable();
+                return FactorizationResult::Partial {
+                    known_factors: factors,
+                    remaining: u,
+                };
+            }
+        }
+    }
+
+    factors.sort_unstable();
+    FactorizationResult::Complete(factors)
+}
+
 pub fn small_divisors_pub(n: u32) -> Vec<u32> {
     if n == 0 {
         return Vec::new();
@@ -900,13 +1133,16 @@ pub fn small_divisors_pub(n: u32) -> Vec<u32> {
     divisors
 }
 
-pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
+fn factor_sigma_cyclotomic_impl<F>(p: u64, two_e: u32, factor_fn: F) -> FactorizationResult
+where
+    F: Fn(Uint) -> FactorizationResult,
+{
     if two_e == 0 {
         let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
             Some(s) => s,
             None => return FactorizationResult::Failure(Uint::zero()),
         };
-        return quick_factor_u256(full_sigma);
+        return factor_fn(full_sigma);
     }
 
     let n = match two_e.checked_add(1) {
@@ -916,7 +1152,7 @@ pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
                 Some(s) => s,
                 None => return FactorizationResult::Failure(Uint::zero()),
             };
-            return quick_factor_u256(full_sigma);
+            return factor_fn(full_sigma);
         }
     };
 
@@ -942,7 +1178,7 @@ pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
             Some(s) => s,
             None => return FactorizationResult::Failure(Uint::zero()),
         };
-        return quick_factor_u256(full_sigma);
+        return factor_fn(full_sigma);
     }
 
     let mut all_known_factors = smallvec::SmallVec::<[Uint; 8]>::new();
@@ -953,7 +1189,7 @@ pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
         if v <= Uint::one() {
             continue;
         }
-        match quick_factor_u256(v) {
+        match factor_fn(v) {
             FactorizationResult::Complete(factors) => {
                 all_known_factors.extend(factors);
             }
@@ -982,4 +1218,16 @@ pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
     } else {
         FactorizationResult::Complete(all_known_factors)
     }
+}
+
+pub fn factor_sigma_cyclotomic(p: u64, two_e: u32) -> FactorizationResult {
+    factor_sigma_cyclotomic_impl(p, two_e, quick_factor_u256)
+}
+
+pub fn factor_sigma_cyclotomic_with_sieve(
+    p: u64,
+    two_e: u32,
+    trial: &TrialSieve,
+) -> FactorizationResult {
+    factor_sigma_cyclotomic_impl(p, two_e, |v| quick_factor_u256_with_sieve(v, trial))
 }
