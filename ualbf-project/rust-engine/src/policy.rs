@@ -2918,6 +2918,73 @@ mod tests {
         );
         assert!(matches!(res, Err(ConfigError::ConflictingOptions { .. })));
 
+        // 6. status_addr in JSON with standalone mode -> IncompatibleModeOption naming config.status_addr
+        let standalone_status = dir.join("standalone_status.json");
+        fs::write(
+            &standalone_status,
+            r#"{"mode": "standalone", "status_addr": "127.0.0.1:8081"}"#,
+        )
+        .unwrap();
+        let res = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--config".to_string(),
+                standalone_status.to_str().unwrap().to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(
+                res,
+                Err(ConfigError::IncompatibleModeOption { ref mode, ref option, .. })
+                if mode == "standalone" && option == "config.status_addr"
+            ),
+            "Expected IncompatibleModeOption for config.status_addr, got {:?}",
+            res
+        );
+
+        // 7. status_interval_sec in JSON with worker mode -> IncompatibleModeOption naming config.status_interval_sec
+        let worker_status = dir.join("worker_status.json");
+        fs::write(
+            &worker_status,
+            r#"{"mode": "worker", "status_interval_sec": 15}"#,
+        )
+        .unwrap();
+        let res = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--config".to_string(),
+                worker_status.to_str().unwrap().to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(
+                res,
+                Err(ConfigError::IncompatibleModeOption { ref mode, ref option, .. })
+                if mode == "worker" && option == "config.status_interval_sec"
+            ),
+            "Expected IncompatibleModeOption for config.status_interval_sec, got {:?}",
+            res
+        );
+
+        // 8. status_interval_sec: 0 in JSON -> BoundOutOfRange
+        let zero_status_interval = dir.join("zero_status_interval.json");
+        fs::write(
+            &zero_status_interval,
+            r#"{"mode": "controller", "status_interval_sec": 0}"#,
+        )
+        .unwrap();
+        let res = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--config".to_string(),
+                zero_status_interval.to_str().unwrap().to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(res, Err(ConfigError::BoundOutOfRange { .. })));
+
         let _ = fs::remove_dir_all(&dir);
     }
 

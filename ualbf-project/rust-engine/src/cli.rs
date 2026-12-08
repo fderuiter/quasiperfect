@@ -614,5 +614,30 @@ mod tests {
             emit_with_config.kind(),
             clap::error::ErrorKind::ArgumentConflict
         );
+
+        let inspect_with_config = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--config",
+            "run.json",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_config.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_with_dry_run = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--dry-run",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_dry_run.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
     }
 }
