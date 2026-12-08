@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "05055dbb8d79bc17d160eaef6a7a2511b83a93d995a1ebb9f135dbe364b342ac";
+    "5c8c9bf0f04299b98c90470091083f1fe5676e67490c9e83c34582e9f4067449";
 
 use vstd::prelude::*;
 
@@ -16,9 +16,9 @@ verus! {
     pub open spec fn lean_qpn_totient_bound_den() -> nat { 10000 }
     pub open spec fn lean_target_min_log10() -> nat { 37 }
     pub open spec fn lean_target_max_log10() -> nat { 43 }
-    pub open spec fn lean_sieve_limit() -> nat { 250000 }
+    pub open spec fn lean_sieve_limit() -> nat { 0 }
     pub open spec fn lean_trial_division_limit() -> nat { 10000000 }
-    pub open spec fn lean_max_exponent() -> nat { 4 }
+    pub open spec fn lean_max_exponent() -> nat { 0 }
     pub open spec fn lean_prefix_stop_threshold() -> nat { 100000000000 }
     pub open spec fn lean_pollard_rho_iteration_limit() -> nat { 1000000 }
     pub open spec fn lean_pollard_rho_batch_size() -> nat { 128 }

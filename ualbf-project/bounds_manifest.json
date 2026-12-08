@@ -46,11 +46,11 @@
       "is_axiomatic": false
     },
     "sieve_limit": {
-      "value": 250000,
+      "value": 0,
       "is_axiomatic": false
     },
     "max_exponent": {
-      "value": 4,
+      "value": 0,
       "is_axiomatic": false
     },
     "prefix_stop_threshold": {
