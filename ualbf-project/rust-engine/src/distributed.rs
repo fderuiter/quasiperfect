@@ -687,18 +687,18 @@ struct ActiveWorkerState {
     last_heartbeat: Instant,
 }
 
-struct CheckpointWriterState {
-    dirty_version: u64,
-    shutdown: bool,
+pub(crate) struct CheckpointWriterState {
+    pub(crate) dirty_version: u64,
+    pub(crate) shutdown: bool,
 }
 
 #[derive(Clone)]
-struct CheckpointNotifier {
-    state: Arc<(Mutex<CheckpointWriterState>, Condvar)>,
+pub(crate) struct CheckpointNotifier {
+    pub(crate) state: Arc<(Mutex<CheckpointWriterState>, Condvar)>,
 }
 
 impl CheckpointNotifier {
-    fn new(initially_dirty: bool) -> Self {
+    pub(crate) fn new(initially_dirty: bool) -> Self {
         Self {
             state: Arc::new((
                 Mutex::new(CheckpointWriterState {
@@ -710,18 +710,52 @@ impl CheckpointNotifier {
         }
     }
 
-    fn mark_dirty(&self) {
+    pub(crate) fn mark_dirty(&self) {
         let (lock, cvar) = &*self.state;
         let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         st.dirty_version = st.dirty_version.wrapping_add(1);
         cvar.notify_one();
     }
 
-    fn shutdown(&self) {
+    pub(crate) fn shutdown(&self) {
         let (lock, cvar) = &*self.state;
         let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         st.shutdown = true;
         cvar.notify_one();
+    }
+
+    /// Waits until `dirty_version != written_version` and either `min_interval` has elapsed
+    /// since `last_flush` or `shutdown` has been signaled. Returns `Some(target_version)`
+    /// when a flush should proceed, or `None` when shut down with no remaining dirty updates.
+    pub(crate) fn wait_for_flush(
+        &self,
+        written_version: u64,
+        min_interval: Duration,
+        last_flush: Instant,
+    ) -> Option<u64> {
+        let (lock, cvar) = &*self.state;
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if st.dirty_version == written_version {
+                if st.shutdown {
+                    return None;
+                }
+                st = cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+                continue;
+            }
+            if st.shutdown || min_interval.is_zero() {
+                return Some(st.dirty_version);
+            }
+            let elapsed = last_flush.elapsed();
+            if elapsed >= min_interval {
+                return Some(st.dirty_version);
+            }
+            let remaining = min_interval - elapsed;
+            let (guard, _timeout_res) = cvar
+                .wait_timeout(st, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            st = guard;
+        }
     }
 }
 

@@ -523,26 +523,18 @@ fn serde_to_py<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Boun
     match value {
         serde_json::Value::Null => Ok(py.None().into_bound(py)),
         serde_json::Value::Bool(b) => {
-            let py_val = (*b)
-                .into_pyobject(py)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            let py_val = (*b).into_pyobject(py)?;
             Ok(py_val.as_any().clone())
         }
         serde_json::Value::Number(n) => {
             if let Some(i) = n.as_i64() {
-                let py_val = i
-                    .into_pyobject(py)
-                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+                let py_val = i.into_pyobject(py)?;
                 Ok(py_val.as_any().clone())
             } else if let Some(u) = n.as_u64() {
-                let py_val = u
-                    .into_pyobject(py)
-                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+                let py_val = u.into_pyobject(py)?;
                 Ok(py_val.as_any().clone())
             } else if let Some(f) = n.as_f64() {
-                let py_val = f
-                    .into_pyobject(py)
-                    .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+                let py_val = f.into_pyobject(py)?;
                 Ok(py_val.as_any().clone())
             } else {
                 Err(pyo3::exceptions::PyValueError::new_err(
@@ -551,10 +543,7 @@ fn serde_to_py<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Boun
             }
         }
         serde_json::Value::String(s) => {
-            let py_val = s
-                .as_str()
-                .into_pyobject(py)
-                .map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
+            let py_val = s.as_str().into_pyobject(py)?;
             Ok(py_val.as_any().clone())
         }
         serde_json::Value::Array(arr) => {

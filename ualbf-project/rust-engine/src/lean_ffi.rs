@@ -734,7 +734,15 @@ pub fn compute_sigma_checked(p: u64, pow: u32) -> Option<Uint> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_MOD_INVERSE_CALL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub fn compute_mod_inverse(a_abs: &Uint, a_neg: bool, m: &Uint) -> Option<Uint> {
+    #[cfg(test)]
+    TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.set(c.get() + 1));
+
     initialize_lean_runtime();
     let a_words = bytes_to_words::<64, 8>(&a_abs.to_le_bytes());
     let m_words = bytes_to_words::<64, 8>(&m.to_le_bytes());
