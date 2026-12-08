@@ -3,6 +3,7 @@ pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 use crate::types::UintExt;
+use clap::{Parser, ValueEnum};
 pub mod obstruction;
 #[cfg(feature = "signing")]
 use ed25519_dalek::{Signer, SigningKey};
@@ -284,14 +285,241 @@ fn sha256_digest_file(path: &std::path::Path) -> std::io::Result<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+fn spawn_stdout_reporter() -> (
+    crossbeam_channel::Sender<crate::events::SearchEvent>,
+    std::thread::JoinHandle<()>,
+) {
+    let (tx, rx) = crossbeam_channel::unbounded::<crate::events::SearchEvent>();
+    let handle = std::thread::spawn(move || {
+        use std::io::Write;
+        let stdout = std::io::stdout();
+        while let Ok(event) = rx.recv() {
+            if let Ok(json) = serde_json::to_string(&event) {
+                let mut lock = stdout.lock();
+                let _ = writeln!(lock, "{}", json);
+                let _ = lock.flush();
+            }
+        }
+    });
+    (tx, handle)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum EngineModeArg {
+    Standalone,
+    Controller,
+    Worker,
+}
+
+impl EngineModeArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Standalone => "standalone",
+            Self::Controller => "controller",
+            Self::Worker => "worker",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum ProofModeArg {
+    Axiomatic,
+    Pure,
+}
+
+impl ProofModeArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Axiomatic => "axiomatic",
+            Self::Pure => "pure",
+        }
+    }
+}
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "ualbf_engine",
+    version,
+    about = "UALBF quasiperfect number search and formal certification engine"
+)]
+struct EngineCli {
+    /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
+    #[arg(long = "target-min-log10")]
+    target_min_log10: Option<u32>,
+
+    /// Upper bound log10 exponent for N (env: UALBF_TARGET_MAX_LOG10)
+    #[arg(long = "target-max-log10")]
+    target_max_log10: Option<u32>,
+
+    /// Number of primes evaluated in Phase 1 sieve (env: UALBF_SIEVE_LIMIT)
+    #[arg(long = "sieve-limit")]
+    sieve_limit: Option<usize>,
+
+    /// Maximum prime-power exponent considered (env: UALBF_MAX_EXPONENT)
+    #[arg(long = "max-exponent")]
+    max_exponent: Option<u32>,
+
+    /// Prefix stop threshold for Phase 2 DFS (env: UALBF_PREFIX_STOP_THRESHOLD)
+    #[arg(long = "prefix-stop")]
+    prefix_stop: Option<u64>,
+
+    /// Path to proof_manifest.json (env: UALBF_PROOF_MANIFEST)
+    #[arg(long = "proof-manifest")]
+    proof_manifest: Option<String>,
+
+    /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
+    #[arg(long = "mode", value_enum, ignore_case = true)]
+    mode: Option<EngineModeArg>,
+
+    /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
+    #[arg(long = "controller-addr")]
+    controller_addr: Option<String>,
+
+    /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
+    #[arg(long = "cluster-token")]
+    cluster_token: Option<String>,
+
+    /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
+    #[arg(long = "sampling-rate")]
+    sampling_rate: Option<f64>,
+
+    /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
+    #[arg(long = "deterministic-seed")]
+    deterministic_seed: Option<u64>,
+
+    /// Trial division prime cutoff (env: UALBF_TRIAL_DIVISION_LIMIT)
+    #[arg(long = "trial-division-limit")]
+    trial_division_limit: Option<usize>,
+
+    /// Proof mode: axiomatic or pure (env: UALBF_PROOF_MODE)
+    #[arg(long = "proof-mode", value_enum, ignore_case = true)]
+    proof_mode: Option<ProofModeArg>,
+
+    /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
+    #[arg(long = "pure-proofs")]
+    pure_proofs: bool,
+
+    /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
+    #[arg(long = "sidecar-path")]
+    sidecar_path: Option<String>,
+
+    /// Worker heartbeat timeout in seconds (env: UALBF_HEARTBEAT_TIMEOUT_SEC)
+    #[arg(long = "heartbeat-timeout-sec")]
+    heartbeat_timeout_sec: Option<u64>,
+
+    /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
+    #[arg(long = "heartbeat-interval-sec")]
+    heartbeat_interval_sec: Option<u64>,
+
+    /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
+    #[arg(long = "verify-sidecar")]
+    verify_sidecar: Option<String>,
+
+    /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
+    #[arg(long = "signing-key-path")]
+    signing_key_path: Option<String>,
+
+    /// Allow generating an ephemeral Ed25519 signing key for local testing
+    #[arg(long = "allow-ephemeral-signing-key")]
+    allow_ephemeral_signing_key: bool,
+
+    /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
+    #[arg(long = "allow-unverified-gpu")]
+    allow_unverified_gpu: bool,
+
+    /// Emit a bounded proof-tree certificate for N <= BOUND to OUT_PATH and exit
+    #[arg(
+        long = "emit-proof-tree",
+        num_args = 2,
+        value_names = ["BOUND", "OUT_PATH"],
+        exclusive = true
+    )]
+    emit_proof_tree: Option<Vec<String>>,
+}
+
+impl EngineCli {
+    fn into_cli_map(self) -> std::collections::HashMap<String, String> {
+        if self.allow_unverified_gpu {
+            eprintln!(
+                "WARNING: Runtime flag '--allow-unverified-gpu' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU."
+            );
+        }
+
+        let mut map = std::collections::HashMap::new();
+        if let Some(v) = self.target_min_log10 {
+            map.insert("--target-min-log10".to_string(), v.to_string());
+        }
+        if let Some(v) = self.target_max_log10 {
+            map.insert("--target-max-log10".to_string(), v.to_string());
+        }
+        if let Some(v) = self.sieve_limit {
+            map.insert("--sieve-limit".to_string(), v.to_string());
+        }
+        if let Some(v) = self.max_exponent {
+            map.insert("--max-exponent".to_string(), v.to_string());
+        }
+        if let Some(v) = self.prefix_stop {
+            map.insert("--prefix-stop".to_string(), v.to_string());
+        }
+        if let Some(v) = self.proof_manifest {
+            map.insert("--proof-manifest".to_string(), v);
+        }
+        if let Some(v) = self.mode {
+            map.insert("--mode".to_string(), v.as_str().to_string());
+        }
+        if let Some(v) = self.controller_addr {
+            map.insert("--controller-addr".to_string(), v);
+        }
+        if let Some(v) = self.cluster_token {
+            map.insert("--cluster-token".to_string(), v);
+        }
+        if let Some(v) = self.sampling_rate {
+            map.insert("--sampling-rate".to_string(), v.to_string());
+        }
+        if let Some(v) = self.deterministic_seed {
+            map.insert("--deterministic-seed".to_string(), v.to_string());
+        }
+        if let Some(v) = self.trial_division_limit {
+            map.insert("--trial-division-limit".to_string(), v.to_string());
+        }
+        if self.pure_proofs {
+            map.insert("--proof-mode".to_string(), "pure".to_string());
+        } else if let Some(v) = self.proof_mode {
+            map.insert("--proof-mode".to_string(), v.as_str().to_string());
+        }
+        if let Some(v) = self.sidecar_path {
+            map.insert("--sidecar-path".to_string(), v);
+        }
+        if let Some(v) = self.heartbeat_timeout_sec {
+            map.insert("--heartbeat-timeout-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.heartbeat_interval_sec {
+            map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.verify_sidecar {
+            map.insert("--verify-sidecar".to_string(), v);
+        }
+        if let Some(v) = self.signing_key_path {
+            map.insert("--signing-key-path".to_string(), v);
+        }
+        if self.allow_ephemeral_signing_key {
+            map.insert(
+                "--allow-ephemeral-signing-key".to_string(),
+                "true".to_string(),
+            );
+        }
+        map
+    }
+}
+
 fn main() {
-    let cli_args: Vec<String> = std::env::args().collect();
-    if cli_args.len() == 4 && cli_args[1] == "--emit-proof-tree" {
-        let bound: u128 = cli_args[2].parse().unwrap_or_else(|e| {
-            eprintln!("ERROR: Invalid bound '{}': {}", cli_args[2], e);
+    let cli = EngineCli::parse();
+    if let Some(proof_tree_args) = cli.emit_proof_tree {
+        let bound: u128 = proof_tree_args[0].parse().unwrap_or_else(|e| {
+            eprintln!("ERROR: Invalid bound '{}': {}", proof_tree_args[0], e);
             std::process::exit(1);
         });
-        let out_path = &cli_args[3];
+        let out_path = &proof_tree_args[1];
         let cert = dfs_tree::emit_bounded_proof_tree(bound);
         if let Err(e) = trace::write_proof_tree_certificate(out_path, &cert) {
             eprintln!(
@@ -307,7 +535,7 @@ fn main() {
         std::process::exit(0);
     }
 
-    let config = policy::get_safe_config();
+    let config = policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars());
 
     if let Some(path) = &config.verify_sidecar {
         if let Err(e) = sieve::run_offline_verification(path) {
@@ -574,21 +802,31 @@ fn main() {
     let max_exponent = config.max_exponent;
     let prefix_stop = config.prefix_stop;
 
+    let target_min: Uint = Uint::from_u32(10).pow(target_min_log10);
+    let target_bound: Uint = Uint::from_u32(10).pow(target_max_log10);
+    let threshold: Uint = Uint::from_u128(prefix_stop as u128);
+    let effective_sieve_limit =
+        sieve::compute_effective_sieve_limit(sieve_limit, threshold, target_bound);
+
     println!("=== UALBF Engine Initializing ===");
     println!(
         "Target Bound: 10^{} < N < 10^{}",
         target_min_log10, target_max_log10
     );
     println!(
-        "Sieve: limit={}, max_exponent={}, prefix_stop={}",
-        sieve_limit, max_exponent, prefix_stop
+        "Sieve: configured_limit={} (effective={}), max_exponent={} (0=dynamic), prefix_stop={}",
+        sieve_limit, effective_sieve_limit, max_exponent, prefix_stop
     );
-    // The DFS only extends prefixes from the Phase 1 component list, so a run covers
-    // N built from p^(2e) with p < sieve_limit and e <= max_exponent. Say so (#565).
     println!(
-        "Search scope: only N whose prime powers p^(2e) have p < {} and e <= {}. \
-         This run is NOT an exhaustive search of the target interval.",
-        sieve_limit, max_exponent
+        "{}",
+        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
+            target_min_log10,
+            target_max_log10,
+            sieve_limit,
+            max_exponent,
+            exhaustive: false,
+        })
+        .unwrap()
     );
 
     let (euler_num, euler_den) = lean_ffi::get_euler_ceiling();
@@ -598,6 +836,20 @@ fn main() {
     );
 
     let mut skip_cert = false;
+    if sieve_limit > 0 || max_exponent > 0 {
+        println!(
+            "WARNING: Fixed sieve_limit ({}) or max_exponent ({}) truncates the prime-power universe. \
+             This run is NOT an exhaustive search of the target interval; certificate generation will be skipped.",
+            sieve_limit, max_exponent
+        );
+        skip_cert = true;
+    } else {
+        println!(
+            "Search scope: complete interval bipartition over 10^{} < N < 10^{} \
+             (dynamic exponents p^(2e) <= target_bound, prefix primes up to {}, exact ray-casting for all suffixes).",
+            target_min_log10, target_max_log10, effective_sieve_limit
+        );
+    }
     if !(target_max_log10 == crate::lean_ffi::get_target_max_log10()
         && target_min_log10 == crate::lean_ffi::get_target_min_log10())
     {
@@ -605,13 +857,20 @@ fn main() {
         skip_cert = true;
     }
 
-    let target_min: Uint = Uint::from_u32(10).pow(target_min_log10);
+    let mode = config.mode.clone();
+    let mut stdout_reporter = if mode != "worker" {
+        Some(spawn_stdout_reporter())
+    } else {
+        None
+    };
 
-    let target_bound: Uint = Uint::from_u32(10).pow(target_max_log10);
-    let threshold: Uint = Uint::from_u128(prefix_stop as u128);
-
-    let sieve_result =
-        sieve::phase1_global_annihilation_sieve(sieve_limit, max_exponent, target_bound);
+    let sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
+        effective_sieve_limit,
+        max_exponent,
+        target_bound,
+        None,
+        stdout_reporter.as_ref().map(|(tx, _)| tx),
+    );
     let valid_components = sieve_result.components;
     let sigma_cache = sieve_result.sigma_cache;
 
@@ -619,11 +878,16 @@ fn main() {
     println!("GPU sieve execution disabled (CPU-only verified pipeline active).");
 
     // Precompute suffix-max abundance product array for DFS pruning.
-    // We dynamically calculate the maximum possible depth before the 256-bit product overflows target_bound.
+    // We dynamically calculate the maximum possible depth before the product overflows target_bound
+    // over all odd primes (never capped by valid_components.len()).
     let mut max_factors_needed = 0;
     let mut p_prod = crate::types::Uint::one();
-    for p in primal::Primes::all() {
-        if let Some(new_p) = p_prod.checked_mul(crate::types::Uint::from_u64(p as u64)) {
+    for p in primal::Primes::all().skip(1) {
+        let p_u = crate::types::Uint::from_u64(p as u64);
+        let Some(p_sq) = p_u.checked_mul(p_u) else {
+            break;
+        };
+        if let Some(new_p) = p_prod.checked_mul(p_sq) {
             if new_p <= target_bound {
                 p_prod = new_p;
                 max_factors_needed += 1;
@@ -635,7 +899,7 @@ fn main() {
         }
     }
 
-    let max_factors = max_factors_needed.min(valid_components.len());
+    let max_factors = max_factors_needed.min(128);
     let mut suffix_abundance = vec![0u128; max_factors + 1];
     for (k, slot) in suffix_abundance.iter_mut().enumerate() {
         *slot = lean_ffi::get_static_suffix_bound(k as u32);
@@ -651,9 +915,11 @@ fn main() {
         println!("Startup Invariant Validation Successful: Monotonicity and fixed-point boundary limits are verified.");
     }
 
-    // Precompute illegal valuations once to pass into the parallel pipeline
+    // Precompute bounded illegal valuations once to pass into the parallel pipeline
+    let raycast_sieve_limit = effective_sieve_limit.min(2000) as u64;
+    let raycast_max_e = if max_exponent == 0 { 4 } else { max_exponent };
     let illegal_z_valuations =
-        raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
+        raycast::generate_illegal_z_valuations(raycast_sieve_limit, raycast_max_e);
 
     // Check illegal valuations
 
@@ -662,7 +928,6 @@ fn main() {
     crate::lattice::clear_lattice_witnesses();
     crate::math_utils::clear_compositeness_witnesses();
 
-    let mode = config.mode.clone();
     let phase2_start = std::time::Instant::now();
     let mut explored_ranges_out = Vec::new();
     let telemetry_data;
@@ -688,6 +953,11 @@ fn main() {
     };
 
     if mode == "controller" {
+        // Drain and join Phase 1 stdout reporter before controller takes over stdout
+        if let Some((tx, handle)) = stdout_reporter.take() {
+            drop(tx);
+            let _ = handle.join();
+        }
         let depth_limit = 1; // shallow DFS depths
         let work_units =
             distributed::generate_work_units(&valid_components, &target_bound, depth_limit);
@@ -791,31 +1061,24 @@ fn main() {
             &illegal_z_valuations,
             &suffix_abundance,
             &sigma_cache,
-            None,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
         );
         explored_ranges_out.push(crate::distributed::RangeWorkUnit {
             start_bound: vec![],
             end_bound: vec![],
         });
     }
+    if let Some((tx, handle)) = stdout_reporter.take() {
+        drop(tx);
+        let _ = handle.join();
+    }
     let phase2_elapsed = phase2_start.elapsed();
 
     // Finalize sidecar logger so all log writes finish before certificate signature generation
     sieve::finalize_sidecar_logger();
 
-    // Compute sidecar log SHA-256 digest
-    let sidecar_path =
-        std::env::var("UALBF_SIDECAR_PATH").unwrap_or_else(|_| "overflow_sidecar.log".to_string());
-    let sidecar_hash = if std::path::Path::new(&sidecar_path).exists() {
-        let bytes = std::fs::read(&sidecar_path).unwrap_or_default();
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        hex::encode(hasher.finalize())
-    } else {
-        let mut hasher = Sha256::new();
-        hasher.update(b"");
-        hex::encode(hasher.finalize())
-    };
+    // Compute sidecar log SHA-256 digest from the configured sidecar path
+    let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
 
     // ── Generate and Hash Trace (deferred until certificate generation) ──
     #[cfg(not(feature = "signing"))]
@@ -826,7 +1089,10 @@ fn main() {
         serde_json::to_string(&crate::events::SearchEvent::Done {
             target_min_log10,
             target_max_log10,
-            elapsed_ms: phase2_elapsed.as_millis() as u64
+            elapsed_ms: phase2_elapsed.as_millis() as u64,
+            exhaustive: false,
+            sieve_limit,
+            max_exponent,
         })
         .unwrap()
     );
@@ -869,8 +1135,13 @@ fn main() {
         std::process::exit(1);
     }
 
+    if let Err(e) = validate_certificate_eligibility(telemetry_data.math_interruptions, false) {
+        eprintln!("ERROR: {}", e);
+        std::process::exit(1);
+    }
+
     if skip_cert {
-        println!("=== Certificate Generation Skipped due to custom bounds ===");
+        println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
         return;
     }
 
@@ -1074,6 +1345,25 @@ fn main() {
     }
 }
 
+fn validate_certificate_eligibility(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 {
+        return Err(format!(
+            "Refusing to generate formal certificate: {} branch(es) were abandoned or interrupted (math_interruptions > 0).",
+            math_interruptions
+        ));
+    }
+    if bounds_exceeded {
+        return Err(
+            "Refusing to generate formal certificate: search bounds were exceeded (bounds_exceeded == true)."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 #[cfg(feature = "signing")]
 fn load_signing_key(
     signing_key_path: Option<&str>,
@@ -1151,6 +1441,17 @@ fn compute_required_trace_hash(trace_path: &str) -> Result<String, String> {
     let mut hasher = Sha256::new();
     hasher.update(&bytes);
     Ok(hex::encode(hasher.finalize()))
+}
+
+fn compute_sidecar_hash(sidecar_path: &str) -> String {
+    let mut hasher = Sha256::new();
+    if std::path::Path::new(sidecar_path).exists() {
+        let bytes = std::fs::read(sidecar_path).unwrap_or_default();
+        hasher.update(&bytes);
+    } else {
+        hasher.update(b"");
+    }
+    hex::encode(hasher.finalize())
 }
 
 #[cfg(test)]
@@ -1450,5 +1751,140 @@ mod tests {
         hasher.update(format!("{}\n", line).as_bytes());
         assert_eq!(digest, hex::encode(hasher.finalize()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_validate_certificate_eligibility_gating() {
+        assert!(
+            validate_certificate_eligibility(0, false).is_ok(),
+            "Zero math_interruptions and bounds_exceeded=false must be eligible for signing"
+        );
+        let err_interruptions = validate_certificate_eligibility(1, false).unwrap_err();
+        assert!(
+            err_interruptions.contains("math_interruptions"),
+            "Expected math_interruptions error, got: {}",
+            err_interruptions
+        );
+        let err_bounds = validate_certificate_eligibility(0, true).unwrap_err();
+        assert!(
+            err_bounds.contains("bounds_exceeded"),
+            "Expected bounds_exceeded error, got: {}",
+            err_bounds
+        );
+        assert!(
+            validate_certificate_eligibility(2, true).is_err(),
+            "Both math_interruptions > 0 and bounds_exceeded=true must block certificate signing"
+        );
+    }
+
+    #[test]
+    fn test_engine_cli_help_and_version() {
+        let help_err = EngineCli::try_parse_from(["ualbf_engine", "--help"]).unwrap_err();
+        assert_eq!(help_err.kind(), clap::error::ErrorKind::DisplayHelp);
+
+        let short_help = EngineCli::try_parse_from(["ualbf_engine", "-h"]).unwrap_err();
+        assert_eq!(short_help.kind(), clap::error::ErrorKind::DisplayHelp);
+
+        let ver_err = EngineCli::try_parse_from(["ualbf_engine", "--version"]).unwrap_err();
+        assert_eq!(ver_err.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert!(ver_err.to_string().contains("ualbf_engine"));
+    }
+
+    #[test]
+    fn test_engine_cli_rejects_missing_value_and_unknown_flag() {
+        let missing = EngineCli::try_parse_from(["ualbf_engine", "--sieve-limit"]).unwrap_err();
+        assert_eq!(missing.kind(), clap::error::ErrorKind::InvalidValue);
+
+        let unknown = EngineCli::try_parse_from(["ualbf_engine", "--unknown-flag"]).unwrap_err();
+        assert_eq!(unknown.kind(), clap::error::ErrorKind::UnknownArgument);
+
+        for removed in ["--enable-diagnostics", "--fp-rate"] {
+            let err = EngineCli::try_parse_from(["ualbf_engine", removed]).unwrap_err();
+            assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
+
+    #[test]
+    fn test_engine_cli_emit_proof_tree_validation() {
+        let ok =
+            EngineCli::try_parse_from(["ualbf_engine", "--emit-proof-tree", "1000", "tree.json"])
+                .unwrap();
+        assert_eq!(
+            ok.emit_proof_tree,
+            Some(vec!["1000".to_string(), "tree.json".to_string()])
+        );
+
+        let too_few =
+            EngineCli::try_parse_from(["ualbf_engine", "--emit-proof-tree", "1000"]).unwrap_err();
+        assert_eq!(too_few.kind(), clap::error::ErrorKind::WrongNumberOfValues);
+
+        let no_args = EngineCli::try_parse_from(["ualbf_engine", "--emit-proof-tree"]).unwrap_err();
+        assert_eq!(no_args.kind(), clap::error::ErrorKind::InvalidValue);
+
+        let conflict = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-proof-tree",
+            "1000",
+            "tree.json",
+            "--pure-proofs",
+        ])
+        .unwrap_err();
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn test_engine_cli_into_cli_map_and_deprecated_gpu() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--mode",
+            "controller",
+            "--pure-proofs",
+            "--allow-unverified-gpu",
+            "--allow-ephemeral-signing-key",
+        ])
+        .unwrap();
+        assert!(cli.allow_unverified_gpu);
+        let map = cli.into_cli_map();
+        assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));
+        assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
+        assert_eq!(
+            map.get("--allow-ephemeral-signing-key").map(String::as_str),
+            Some("true")
+        );
+    }
+
+    #[test]
+    fn test_compute_sidecar_hash_uses_configured_cli_sidecar_path() {
+        let unique = format!(
+            "ualbf_sidecar_hash_test_{}_{}.log",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let custom_path = std::env::temp_dir().join(&unique);
+        let payload = b"overflow_entry_1\noverflow_entry_2\n";
+        std::fs::write(&custom_path, payload).expect("failed to write temp sidecar log");
+
+        let config = policy::parse_config_from(
+            vec![
+                "ualbf_engine".to_string(),
+                format!("--sidecar-path={}", custom_path.display()),
+            ],
+            vec![(
+                "UALBF_SIDECAR_PATH".to_string(),
+                "/tmp/ignored_env_sidecar.log".to_string(),
+            )],
+        );
+        assert_eq!(config.sidecar_path, custom_path.display().to_string());
+
+        let actual_hash = compute_sidecar_hash(&config.sidecar_path);
+        let mut expected_hasher = Sha256::new();
+        expected_hasher.update(payload);
+        let expected_hash = hex::encode(expected_hasher.finalize());
+
+        let _ = std::fs::remove_file(&custom_path);
+        assert_eq!(actual_hash, expected_hash);
     }
 }

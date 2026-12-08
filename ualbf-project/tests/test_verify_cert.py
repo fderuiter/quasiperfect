@@ -3624,3 +3624,82 @@ class TestStrictTraceAuditing:
             proc_ok.returncode == 0
         ), f"stdout:\n{proc_ok.stdout}\nstderr:\n{proc_ok.stderr}"
         assert "meta-certificate leaf trace digest(s) verified." in proc_ok.stdout
+
+
+class TestCompleteIntervalBipartitionGating:
+    """Tests that verify_cert.py accepts complete dynamic runs and rejects incomplete runs."""
+
+    def test_complete_dynamic_interval_run_passes(self, capsys):
+        """A run with sieve_limit=0, max_exponent=0, math_interruptions=0, bounds_exceeded=False passes."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 0,
+                "bounds_exceeded": False,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            verified = verify_certificate(cert_path, manifest_path)
+            assert verified["telemetry"]["math_interruptions"] == 0
+            assert verified["telemetry"]["bounds_exceeded"] is False
+            captured = capsys.readouterr()
+            assert "Complete interval bipartition search" in captured.out
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    def test_bounds_exceeded_true_is_rejected(self, capsys):
+        """A certificate with bounds_exceeded=True must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 0,
+                "bounds_exceeded": True,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "bounds_exceeded" in captured.out or "bounds_exceeded" in captured.err
+            )
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    def test_nonzero_math_interruptions_is_rejected(self, capsys):
+        """A certificate with math_interruptions > 0 must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 1,
+                "bounds_exceeded": False,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "math_interruptions" in captured.out
+                or "math_interruptions" in captured.err
+                or "interruption" in captured.out.lower()
+            )
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)

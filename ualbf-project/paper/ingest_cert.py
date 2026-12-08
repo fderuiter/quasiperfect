@@ -68,10 +68,10 @@ def load_bounds(bounds_path: str | None = None) -> dict:
 
 
 def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
-    if not getattr(cert_util, "_has_verification_lib", False):
-        print(
-            "Error: Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
-        )
+    try:
+        cert_util.require_verification_lib()
+    except ImportError as e:
+        print(f"Error: {e}")
         sys.exit(1)
 
     if manifest_path is None:
