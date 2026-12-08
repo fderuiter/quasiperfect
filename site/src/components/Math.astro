@@ -17,7 +17,7 @@ const html = katex.renderToString(tex, {
 
 {
   display ? (
-    <div class="math-block" role="math" aria-label={label ?? tex} set:html={html} />
+    <div class="math-block" role="math" tabindex="0" aria-label={label ?? tex} set:html={html} />
   ) : (
     <span class="math-inline" set:html={html} />
   )

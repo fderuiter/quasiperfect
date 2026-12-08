@@ -43,3 +43,24 @@ repos:
         language: system
         files: ^\.github/(workflows/.*\.ya?ml|actions/[^/]+/action\.ya?ml)$
         pass_filenames: false
+
+      - id: frontend-biome
+        name: Frontend formatting and linting (biome check)
+        entry: bash -c 'cd site && biome check .'
+        language: system
+        files: ^site/(astro\.config\.mjs|biome\.json|tsconfig\.json|scripts/.*\.mjs|src/.*\.(ts|tsx|css))$
+        pass_filenames: false
+
+      - id: frontend-typecheck
+        name: Frontend TypeScript check (tsc --noEmit)
+        entry: bash -c 'cd site && tsc --noEmit'
+        language: system
+        files: ^site/(tsconfig\.json|src/.*\.tsx?)$
+        pass_filenames: false
+
+      - id: frontend-reduced-motion
+        name: Frontend reduced-motion CSS check (check-frontend-static.mjs)
+        entry: node site/scripts/check-frontend-static.mjs --css-only
+        language: system
+        files: ^site/src/.*\.(css|astro)$
+        pass_filenames: false

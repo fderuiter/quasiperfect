@@ -280,19 +280,23 @@
           '';
         };
 
+        siteSrc = pkgs.lib.cleanSourceWith {
+          src = ./site;
+          filter = path: type:
+            let
+              base = baseNameOf path;
+            in
+              !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
+        };
+
+        siteNpmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+
         sitePkg = pkgs.buildNpmPackage {
           pname = "ualbf-quasiperfect-site";
           version = "1.0.0";
-          src = pkgs.lib.cleanSourceWith {
-            src = ./site;
-            filter = path: type:
-              let
-                base = baseNameOf path;
-              in
-                !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
-          };
+          src = siteSrc;
 
-          npmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+          npmDepsHash = siteNpmDepsHash;
 
           ASTRO_TELEMETRY_DISABLED = "1";
           UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
@@ -309,6 +313,38 @@
             runHook preInstall
             mkdir -p $out
             cp -r dist/. $out/
+            runHook postInstall
+          '';
+        };
+
+        frontendStaticCheck = pkgs.buildNpmPackage {
+          pname = "frontend-static-check";
+          version = "1.0.0";
+          src = siteSrc;
+
+          npmDepsHash = siteNpmDepsHash;
+          dontNpmBuild = true;
+
+          nativeBuildInputs = [
+            pkgs.biome
+            pkgs.typescript
+          ];
+
+          buildPhase = ''
+            runHook preBuild
+            echo "Running Biome formatting and linting checks..."
+            biome check .
+            echo "Running TypeScript strict typecheck..."
+            tsc --noEmit
+            echo "Running reduced-motion CSS and static asset budget checks..."
+            SITE_DIST_DIR="${sitePkg}" node scripts/check-frontend-static.mjs
+            runHook postBuild
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            touch $out/success
             runHook postInstall
           '';
         };
@@ -453,6 +489,7 @@ with open("pubkey.txt", "w") as f:
 
           warnings = leanPkg;
           site = sitePkg;
+          frontend-static = frontendStaticCheck;
         };
 
         devShells.default = pkgs.mkShell {
@@ -465,6 +502,8 @@ with open("pubkey.txt", "w") as f:
           buildInputs = [
             pkgs.lean4
             pkgs.nodejs
+            pkgs.biome
+            pkgs.typescript
             (pkgs.python3.withPackages (ps: with ps; [
               black
               flake8

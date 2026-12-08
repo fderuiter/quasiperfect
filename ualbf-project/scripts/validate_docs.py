@@ -919,6 +919,125 @@ def validate_auditor_doc_checks(repo_root: str) -> bool:
 
 
 GENERATED_TEX_NAMES = {"telemetry.tex", "verification_manifest.tex"}
+WEB_CONTENT_EXTENSIONS = (".astro", ".html", ".mdx")
+SITE_INTERNAL_ALLOWED_ASSETS = {"/main.pdf"}
+
+
+def discover_web_content_files(repo_root: str) -> list[str]:
+    """Return sorted repo-relative paths of authored web content files under site/src/."""
+    site_src_dir = os.path.join(repo_root, "site", "src")
+    if not os.path.isdir(site_src_dir):
+        return []
+
+    exclude_dirs = {"node_modules", "dist", ".astro", "build", "target"}
+    discovered: list[str] = []
+    for root_dir, dirs, files in os.walk(site_src_dir):
+        dirs[:] = [d for d in dirs if d not in exclude_dirs and not d.startswith(".")]
+        for filename in files:
+            if filename.endswith(WEB_CONTENT_EXTENSIONS):
+                rel_path = os.path.relpath(
+                    os.path.join(root_dir, filename), repo_root
+                ).replace("\\", "/")
+                discovered.append(rel_path)
+
+    return sorted(discovered)
+
+
+def _discover_site_routes(site_src_dir: str) -> set[str]:
+    """Build the set of valid internal site routes derived from site/src/pages/."""
+    pages_dir = os.path.join(site_src_dir, "pages")
+    routes: set[str] = set()
+    if not os.path.isdir(pages_dir):
+        return routes
+
+    for root_dir, dirs, files in os.walk(pages_dir):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for filename in files:
+            if not filename.endswith((".astro", ".md", ".mdx", ".html")):
+                continue
+            rel = os.path.relpath(os.path.join(root_dir, filename), pages_dir).replace(
+                "\\", "/"
+            )
+            stem = os.path.splitext(rel)[0]
+            if stem == "index":
+                routes.add("/")
+            elif stem.endswith("/index"):
+                route_prefix = "/" + stem[: -len("/index")].strip("/")
+                routes.add(route_prefix)
+                routes.add(route_prefix + "/")
+            else:
+                route_prefix = "/" + stem.strip("/")
+                routes.add(route_prefix)
+                routes.add(route_prefix + "/")
+
+    return routes
+
+
+def validate_site_internal_links(repo_root: str) -> bool:
+    """Verify internal route links (withBase('/...') and static href="/...") across site/src/."""
+    site_src_dir = os.path.join(repo_root, "site", "src")
+    if not os.path.isdir(site_src_dir):
+        return True
+
+    valid_routes = _discover_site_routes(site_src_dir)
+    if not valid_routes:
+        return True
+
+    with_base_re = re.compile(r"""withBase\(\s*['"]([^'"]+)['"]\s*\)""")
+    href_re = re.compile(r"""\bhref\s*=\s*['"](/[^'"#?]*)(?:[?#][^'"]*)?['"]""")
+
+    valid = True
+    for root_dir, dirs, files in os.walk(site_src_dir):
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in {"node_modules", "dist", ".astro"} and not d.startswith(".")
+        ]
+        for filename in sorted(files):
+            if not filename.endswith((".astro", ".tsx", ".ts", ".html", ".mdx")):
+                continue
+            abs_path = os.path.join(root_dir, filename)
+            rel_path = os.path.relpath(abs_path, repo_root).replace("\\", "/")
+            try:
+                with open(abs_path, "r", encoding="utf-8") as handle:
+                    lines = handle.read().splitlines()
+            except OSError as exc:
+                print(
+                    f"Error reading site source '{rel_path}': {exc}",
+                    file=sys.stderr,
+                )
+                return False
+
+            for line_no, line in enumerate(lines, start=1):
+                targets: list[str] = []
+                targets.extend(with_base_re.findall(line))
+                targets.extend(href_re.findall(line))
+
+                for raw_target in targets:
+                    clean_target = raw_target.split("#", 1)[0].split("?", 1)[0]
+                    if not clean_target:
+                        continue
+                    if not clean_target.startswith("/"):
+                        clean_target = "/" + clean_target
+                    if clean_target in SITE_INTERNAL_ALLOWED_ASSETS:
+                        continue
+                    if clean_target in valid_routes:
+                        continue
+
+                    public_candidate = os.path.join(
+                        repo_root, "site", "public", clean_target.lstrip("/")
+                    )
+                    if os.path.exists(public_candidate):
+                        continue
+
+                    print(
+                        f"Error: Broken internal site link in '{rel_path}:{line_no}': "
+                        f"target '{raw_target}' does not match any page in site/src/pages/.",
+                        file=sys.stderr,
+                    )
+                    valid = False
+
+    return valid
 
 
 def classify_pr_files(manifest: dict, pr_files_path: str) -> None:
@@ -948,6 +1067,18 @@ def classify_pr_files(manifest: dict, pr_files_path: str) -> None:
                 continue
             print(
                 f"Error: PR introduces a documentation file '{pr_file}' not registered in docs_manifest.json.",
+                file=sys.stderr,
+            )
+            print(
+                "Please add it to docs_manifest.json with its authority level.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        elif pr_file.startswith("site/src/") and pr_file.endswith(
+            WEB_CONTENT_EXTENSIONS
+        ):
+            print(
+                f"Error: PR introduces a web content file '{pr_file}' not registered in docs_manifest.json.",
                 file=sys.stderr,
             )
             print(
@@ -1130,6 +1261,30 @@ def main():
             "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
             file=sys.stderr,
         )
+        sys.exit(1)
+
+    # Check if all authored web content files under site/src/ are registered in manifest
+    unregistered_web = [
+        web_file
+        for web_file in discover_web_content_files(repo_root)
+        if web_file not in manifest
+    ]
+    if unregistered_web:
+        print(
+            "Error: The following web content files are not registered in docs_manifest.json:",
+            file=sys.stderr,
+        )
+        for f in unregistered_web:
+            print(f"  - {f}", file=sys.stderr)
+        print(
+            "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Validate internal links across static site sources
+    if not validate_site_internal_links(repo_root):
+        print("Static site internal link validation failed.", file=sys.stderr)
         sys.exit(1)
 
     # Validate relative links and section anchors across registered documentation

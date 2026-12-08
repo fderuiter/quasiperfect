@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import type { LeanModuleNode } from '../../lib/leanGraph';
 
 export interface ProofGraphProps {
@@ -8,13 +8,7 @@ export interface ProofGraphProps {
 const COL_X = [88, 268, 456, 644, 830];
 const ROW_Y = [64, 134, 204, 274, 344];
 const NODE_HALF_W = 78;
-const LAYER_HEADERS = [
-  'Layer 0: Basic',
-  'Layer 1: Pure',
-  'Layer 2: QPN',
-  'Layer 3: Engine',
-  'FFI & Cert',
-];
+const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure', 'Layer 2: QPN', 'Layer 3: Engine', 'FFI & Cert'];
 
 export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
   const [selectedId, setSelectedId] = useState<string>('Obstruction');
@@ -23,9 +17,7 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
 
   const { upstream, downstream } = useMemo(() => {
     const up = new Set<string>(selected.imports);
-    const down = new Set<string>(
-      nodes.filter((n) => n.imports.includes(selected.id)).map((n) => n.id),
-    );
+    const down = new Set<string>(nodes.filter((n) => n.imports.includes(selected.id)).map((n) => n.id));
     return { upstream: up, downstream: down };
   }, [nodes, selected]);
 
@@ -71,10 +63,10 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
         </div>
       </div>
 
-      <div class="svg-stage">
+      <div class="svg-stage" tabIndex={0}>
         <svg
           viewBox="0 0 920 392"
-          role="img"
+          role="group"
           aria-label="Lean 4 module dependency graph across layers Basic, Pure, QPN, Engine, and FFI"
         >
           {/* Layer headers */}
@@ -158,7 +150,6 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
                 class="svg-node"
                 role="button"
                 tabIndex={0}
-                aria-label={`${node.label}, ${node.layer}, ${node.theorems.length} manifest theorems`}
                 aria-pressed={isSelected}
                 onClick={() => setSelectedId(node.id)}
                 onKeyDown={(e) => {
@@ -187,7 +178,7 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
                 />
                 <text x={x} y={y - 3} text-anchor="middle" font-size="10.8" font-weight="700" fill={textColor}>
                   {node.label}
-                </text>
+                </text>{' '}
                 <text x={x} y={y + 13} text-anchor="middle" font-size="10" font-family="monospace" fill={textColor}>
                   {node.theorems.length} thm{node.theorems.length === 1 ? '' : 's'}
                 </text>
@@ -198,7 +189,15 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+          }}
+        >
           <div>
             <strong>{selected.label}</strong>{' '}
             <a href={selected.sourceUrl} rel="noopener noreferrer">
@@ -221,9 +220,7 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
             {selected.theorems.map((t) => (
               <li key={t.name} style={{ marginBottom: '0.3rem' }}>
                 <code>{t.name}</code>{' '}
-                <span class={t.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
-                  {t.status}
-                </span>
+                <span class={t.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>{t.status}</span>
                 {t.hypothesis_dependency ? ` (depends on ${t.hypothesis_dependency})` : ''}
               </li>
             ))}

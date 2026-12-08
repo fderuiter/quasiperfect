@@ -101,8 +101,7 @@ export default function BipartitionTreeIsland({
       abundancy: '1.240000',
       rule: 'Pruned by Phase 1 Mod-8 Obstruction (31 = 7 mod 8)',
       theorem: 'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
-      explanation:
-        'sigma(5^2) = 31 is prime with 31 = 7 (mod 8), violating the Legendre-Cattaneo obstruction.',
+      explanation: 'sigma(5^2) = 31 is prime with 31 = 7 (mod 8), violating the Legendre-Cattaneo obstruction.',
     },
     {
       id: 'overflow',
@@ -200,10 +199,10 @@ export default function BipartitionTreeIsland({
         </div>
       </div>
 
-      <div class="svg-stage">
+      <div class="svg-stage" tabIndex={0}>
         <svg
           viewBox="0 0 760 286"
-          role="img"
+          role="group"
           aria-label="Prefix-suffix bipartition tree diagram showing root, mod-8 pruned branches, abundancy pruning, and Phase 4 ray-casting"
         >
           {/* Edges */}
@@ -236,7 +235,6 @@ export default function BipartitionTreeIsland({
                 class="svg-node"
                 role="button"
                 tabIndex={0}
-                aria-label={`${node.title}: ${node.subtitle}`}
                 aria-pressed={isSelected}
                 onClick={() => setSelectedId(node.id)}
                 onKeyDown={(e) => {
@@ -265,8 +263,15 @@ export default function BipartitionTreeIsland({
                 />
                 <text x={node.x} y={node.y - 5} text-anchor="middle" font-size="12.5" font-weight="700" fill={c.text}>
                   {node.title}
-                </text>
-                <text x={node.x} y={node.y + 14} text-anchor="middle" font-size="11" font-family="monospace" fill={c.text}>
+                </text>{' '}
+                <text
+                  x={node.x}
+                  y={node.y + 14}
+                  text-anchor="middle"
+                  font-size="11"
+                  font-family="monospace"
+                  fill={c.text}
+                >
                   {node.subtitle}
                 </text>
               </g>
@@ -276,7 +281,15 @@ export default function BipartitionTreeIsland({
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+          }}
+        >
           <strong>{selected.title}</strong>
           <span
             class={

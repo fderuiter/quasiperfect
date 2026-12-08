@@ -22,12 +22,7 @@ if (!fs.existsSync(DIST_DIR)) {
 }
 
 // 1. Validate required pages exist
-const requiredPages = [
-  'index.html',
-  'foundations/index.html',
-  'proofs/index.html',
-  'bounds/index.html',
-];
+const requiredPages = ['index.html', 'foundations/index.html', 'proofs/index.html', 'bounds/index.html'];
 
 const pageContents = new Map();
 for (const rel of requiredPages) {
@@ -40,10 +35,8 @@ for (const rel of requiredPages) {
 }
 
 // 2. Load authoritative manifests and verify traceability
-const proofManifestPath =
-  process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
-const boundsManifestPath =
-  process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
+const proofManifestPath = process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
+const boundsManifestPath = process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
 
 const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
 const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
@@ -119,8 +112,7 @@ for (const [page, html] of pageContents.entries()) {
     fail(`Expected exactly 1 <h1> in ${page}, found ${h1Matches.length}`);
   }
 
-  let match;
-  while ((match = attrRegex.exec(html)) !== null) {
+  for (const match of html.matchAll(attrRegex)) {
     const rawTarget = match[1];
     if (
       rawTarget.startsWith('http://') ||

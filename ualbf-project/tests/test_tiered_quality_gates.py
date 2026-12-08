@@ -57,6 +57,17 @@ def test_core_and_omitted_critical_files_are_blocked():
         "ualbf-project/paper/main.tex",
         "brand_new_unlisted_file.py",
         "ualbf-project/new_unregistered_module.py",
+        # Frontend site sources, audit suite, and Lighthouse config must never auto-merge
+        ".lighthouserc.json",
+        "site/astro.config.mjs",
+        "site/biome.json",
+        "site/package.json",
+        "site/src/pages/index.astro",
+        "site/src/styles/global.css",
+        "site/src/components/islands/Mod8SieveIsland.tsx",
+        "site/src/pages/unregistered.astro",
+        "site-audit/package.json",
+        "site-audit/tests/accessibility.spec.mjs",
     ]
     for path in blocked_paths:
         decision = auto_merge_policy.evaluate_pr_files_from_manifest([path])

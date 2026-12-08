@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 
 export interface Mod8SieveProps {
   primes: number[];
@@ -60,12 +60,7 @@ function factorizeSmall(n: bigint): FactorInfo[] {
   return factors;
 }
 
-export default function Mod8SieveIsland({
-  primes,
-  theoremName,
-  theoremChecksum,
-  theoremUrl,
-}: Mod8SieveProps) {
+export default function Mod8SieveIsland({ primes, theoremName, theoremChecksum, theoremUrl }: Mod8SieveProps) {
   const selectablePrimes = useMemo(() => primes.slice(0, 16), [primes]);
   const [selectedPrime, setSelectedPrime] = useState<number>(selectablePrimes[0] ?? 3);
   const [selectedExp, setSelectedExp] = useState<number>(2);
@@ -102,9 +97,9 @@ export default function Mod8SieveIsland({
         Interactive Legendre-Cattaneo Modulo-8 Sieve (Phase 1)
       </h3>
       <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-        Select a prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent{' '}
-        <code>2e</code> to evaluate <code>sigma(p^(2e))</code> and test whether any odd prime factor{' '}
-        <code>q</code> violates <code>q = 1 or 3 (mod 8)</code>.
+        Select a prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent <code>2e</code> to
+        evaluate <code>sigma(p^(2e))</code> and test whether any odd prime factor <code>q</code> violates{' '}
+        <code>q = 1 or 3 (mod 8)</code>.
       </p>
 
       <div class="island-controls">
@@ -148,14 +143,22 @@ export default function Mod8SieveIsland({
         </div>
       </div>
 
-      <div class="svg-stage">
+      <div class="svg-stage" tabIndex={0}>
         <svg
           viewBox="0 0 760 220"
           role="img"
           aria-label={`Modulo-8 sieve flow for p=${selectedPrime}, 2e=${selectedExp}: ${analysis.pruned ? 'Pruned' : 'Admissible'}`}
         >
           <defs>
-            <marker id="arrow-mod8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <marker
+              id="arrow-mod8"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569" />
             </marker>
           </defs>
@@ -165,7 +168,15 @@ export default function Mod8SieveIsland({
           <text x="91" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">
             Prime Power
           </text>
-          <text x="91" y="122" text-anchor="middle" font-size="18" font-family="monospace" font-weight="700" fill="#1e40af">
+          <text
+            x="91"
+            y="122"
+            text-anchor="middle"
+            font-size="18"
+            font-family="monospace"
+            font-weight="700"
+            fill="#1e40af"
+          >
             {selectedPrime}^{selectedExp}
           </text>
 
@@ -192,25 +203,30 @@ export default function Mod8SieveIsland({
             const y = 18 + i * 48;
             const isAllowed = r === 1 || r === 3;
             const hit = analysis.factors.some((f) => f.mod8 === r);
-            const fill = hit
-              ? isAllowed
-                ? '#dcfce7'
-                : '#fee2e2'
-              : '#ffffff';
-            const stroke = hit
-              ? isAllowed
-                ? '#15803d'
-                : '#b91c1c'
-              : '#cbd5e1';
-            const textColor = hit
-              ? isAllowed
-                ? '#14532d'
-                : '#7f1d1d'
-              : '#475569';
+            const fill = hit ? (isAllowed ? '#dcfce7' : '#fee2e2') : '#ffffff';
+            const stroke = hit ? (isAllowed ? '#15803d' : '#b91c1c') : '#cbd5e1';
+            const textColor = hit ? (isAllowed ? '#14532d' : '#7f1d1d') : '#475569';
             return (
               <g key={r}>
-                <rect x="456" y={y} width="135" height="36" rx="7" fill={fill} stroke={stroke} stroke-width={hit ? '2.5' : '1.5'} />
-                <text x="523" y={y + 22} text-anchor="middle" font-size="12.5" font-family="monospace" font-weight={hit ? '700' : '500'} fill={textColor}>
+                <rect
+                  x="456"
+                  y={y}
+                  width="135"
+                  height="36"
+                  rx="7"
+                  fill={fill}
+                  stroke={stroke}
+                  stroke-width={hit ? '2.5' : '1.5'}
+                />
+                <text
+                  x="523"
+                  y={y + 22}
+                  text-anchor="middle"
+                  font-size="12.5"
+                  font-family="monospace"
+                  font-weight={hit ? '700' : '500'}
+                  fill={textColor}
+                >
                   q = {r} (mod 8) {isAllowed ? 'OK' : 'X'}
                 </text>
               </g>
@@ -240,20 +256,22 @@ export default function Mod8SieveIsland({
           >
             {analysis.pruned ? 'PRUNED' : 'ADMISSIBLE'}
           </text>
-          <text
-            x="686"
-            y="124"
-            text-anchor="middle"
-            font-size="11.5"
-            fill={analysis.pruned ? '#7f1d1d' : '#14532d'}
-          >
+          <text x="686" y="124" text-anchor="middle" font-size="11.5" fill={analysis.pruned ? '#7f1d1d' : '#14532d'}>
             {analysis.pruned ? 'Obstruction hit' : 'Passes Phase 1'}
           </text>
         </svg>
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
           <strong>
             sigma({selectedPrime}^{selectedExp}) = {analysis.sigmaVal.toString()}
           </strong>
@@ -266,9 +284,7 @@ export default function Mod8SieveIsland({
 
         <p style={{ margin: '0.6rem 0 0.4rem', fontSize: '0.9rem' }}>
           Factorization:{' '}
-          <code>
-            {analysis.factors.map((f) => (f.exp > 1 ? `${f.prime}^${f.exp}` : `${f.prime}`)).join(' * ')}
-          </code>
+          <code>{analysis.factors.map((f) => (f.exp > 1 ? `${f.prime}^${f.exp}` : `${f.prime}`)).join(' * ')}</code>
         </p>
 
         <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
