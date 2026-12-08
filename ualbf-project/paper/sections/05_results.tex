@@ -56,7 +56,10 @@ for the following reasons.
 For branches whose prefix is disjoint from $\{3, 5\}$ the engine
 applies the Prasad--Sunitha bound~\cite{prasad_sunitha}
 ($\omega(N) \ge \TelemetryPrasadSunithaBound$), which is proved in
-Lean.  For prefixes containing both 3 and~5, the bound
+Lean.  For prefixes coprime to~3 (including those divisible by~5), the
+engine applies the kernel-checked bound $\omega(N) \ge 8$
+(\texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}3\_\allowbreak{}omega\_\allowbreak{}ge\_\allowbreak{}8}).
+For prefixes containing both 3 and~5, the unconditional kernel-checked bound
 $\omega(N) \ge \TelemetryHagisBaselineMinPrimeFactors$ of Hagis and
 Cohen is used.
 

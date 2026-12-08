@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14";
+    "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e";
 
 use vstd::prelude::*;
 
@@ -9,8 +9,8 @@ verus! {
     pub open spec fn lean_prime_split_threshold() -> nat { 61 }
     pub open spec fn lean_prasad_sunitha_bound() -> nat { 15 }
     pub open spec fn lean_prasad_sunitha_combined() -> nat { 15 }
-    pub open spec fn lean_div_5_coprime_3_bound() -> nat { 7 }
-    pub open spec fn lean_div_5_coprime_3_combined() -> nat { 7 }
+    pub open spec fn lean_div_5_coprime_3_bound() -> nat { 8 }
+    pub open spec fn lean_div_5_coprime_3_combined() -> nat { 8 }
     pub open spec fn lean_hagis1982_combined() -> nat { 7 }
     pub open spec fn lean_qpn_totient_bound_num() -> nat { 20442 }
     pub open spec fn lean_qpn_totient_bound_den() -> nat { 10000 }

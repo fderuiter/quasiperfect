@@ -111,6 +111,7 @@ inductive P6Witness where
   | minExp : P6Witness
   | split2 : P6Witness
   | modM : P6Witness
+  | disc (s : Nat) : P6Witness
 
 inductive BTree (α : Type) where
   | empty : BTree α
@@ -130,6 +131,7 @@ inductive Cert where
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P6Witness)) : Cert
   | p5Sweep (ln ld un ud lo hi depth : Nat)
       (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
+  | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert
 
 def checkExpWit (es : List Entry) (p k : Nat) : ExpWitness → Bool
   | .mod8 =>
@@ -138,8 +140,9 @@ def checkExpWit (es : List Entry) (p k : Nat) : ExpWitness → Bool
     (Nat.beq m8 5 && !(Nat.beq (Nat.mod k 8) 0) && !(Nat.beq (Nat.mod k 8) 6)) ||
     (Nat.beq m8 1 && !(Nat.beq (Nat.mod k 8) 0) && !(Nat.beq (Nat.mod k 8) 2))
   | .mod3 =>
-    (Nat.beq (Nat.mod p 3) 1 && Nat.beq (Nat.mod (Nat.add k 1) 3) 0) ||
-    Nat.beq (Nat.mod (sigmaPP p k) 3) 0
+    hasPrime 3 es &&
+    ((Nat.beq (Nat.mod p 3) 1 && Nat.beq (Nat.mod (Nat.add k 1) 3) 0) ||
+     Nat.beq (Nat.mod (sigmaPP p k) 3) 0)
   | .cattaneo q =>
     isPrimeCheck q && !(Nat.beq q 2) &&
     (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7) &&
@@ -201,7 +204,7 @@ def checkP6Wit (es : List Entry) (lNum lDen uNum uDen pMin x : Nat) : P6Witness 
   | .minExp =>
     let m8 := Nat.mod x 8
     let m3 := Nat.mod x 3
-    let c := Nat.beq m8 3 || Nat.beq m8 5 || Nat.beq m3 1
+    let c := Nat.beq m8 3 || Nat.beq m8 5 || (hasPrime 3 es && Nat.beq m3 1)
     let x2 := Nat.mul x x
     let x4 := Nat.mul x2 x2
     let s4 := Nat.add (Nat.add (Nat.add (Nat.add x4 (Nat.mul x2 x)) x2) x) 1
@@ -215,6 +218,20 @@ def checkP6Wit (es : List Entry) (lNum lDen uNum uDen pMin x : Nat) : P6Witness 
     isAbundantNat (Nat.mul lNum s4) (Nat.mul lDen x4) pMin
   | .modM =>
     allFixed es && Nat.blt 1 x && !(Nat.beq (sigmaModList x es) 1)
+  | .disc s =>
+    let M := lDenOf es
+    let S := lNumOf es
+    let x2 := Nat.mul x x
+    let x4 := Nat.mul x2 x2
+    let s4 := Nat.add (Nat.add (Nat.add (Nat.add x4 (Nat.mul x2 x)) x2) x) 1
+    let d := Nat.add (Nat.mul S S) (Nat.mul 4 (Nat.mul (Nat.sub (Nat.mul 2 M) S) (Nat.sub S 1)))
+    let s1 := Nat.add s 1
+    allFixed es &&
+    Nat.blt S (Nat.mul 2 M) &&
+    Nat.ble 1 S &&
+    Nat.blt (Nat.mul s s) d &&
+    Nat.blt d (Nat.mul s1 s1) &&
+    isAbundantNat (Nat.mul lNum s4) (Nat.mul lDen x4) pMin
 
 def lookupP6Wit (x : Nat) : List (Nat × P6Witness) → Option P6Witness
   | [] => none
@@ -252,12 +269,12 @@ def isSmallCompWheel (n : Nat) : Bool :=
       (cond (Nat.beq (Nat.mod n 11) 0) true
         (Nat.beq (Nat.mod n 13) 0)))
 
-def checkP5Fast (ln ld un ud pMin x : Nat) : Bool :=
+def checkP5Fast (div3 : Bool) (ln ld un ud pMin x : Nat) : Bool :=
   cond (isSmallCompWheel x) true
     (let x2 := Nat.mul x x
      let m8 := Nat.mod x 8
      let m3 := Nat.mod x 3
-     cond ((Nat.beq m8 1 || Nat.beq m8 7) && Nat.beq m3 2)
+     cond ((Nat.beq m8 1 || Nat.beq m8 7) && (!div3 || Nat.beq m3 2))
        (let s2 := Nat.add (Nat.add x2 x) 1
         cond (checkRangeLU (Nat.mul ln s2) (Nat.mul ld x2) (Nat.mul un x) (Nat.mul ud (Nat.sub x 1)) pMin x) true
           (cond (isComposite x) true
@@ -290,12 +307,12 @@ def verifyBranchList (checkChild : Cert → List Entry → Nat → Nat → Bool)
     verifyBranchList checkChild rest es lastP T rem
 
 def checkP5Wheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
-    (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
+    (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (lo hi x : Nat) : Bool :=
   cond (Nat.blt x lo) true
     (cond (Nat.blt hi x) true
-      (cond (checkP5Fast ln ld un ud pMin x) true
+      (cond (checkP5Fast div3 ln ld un ud pMin x) true
         (match lookupBTree x exceptions with
          | none => false
          | some (eInit, wits, child) =>
@@ -304,32 +321,47 @@ def checkP5Wheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
            checkChild child ({ p := x, e := eInit, fixed := false } :: es) x (Nat.sub rem 1))))
 
 def checkWheelBlock (checkChild : Cert → List Entry → Nat → Nat → Bool)
-    (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
+    (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (lo hi base : Nat) : Bool :=
-  cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 1))
-    (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 7))
-      (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 11))
-        (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 13))
-          (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 17))
-            (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 19))
-              (cond (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 23))
-                (checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi (Nat.add base 29))
+  cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 1))
+    (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 7))
+      (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 11))
+        (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 13))
+          (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 17))
+            (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 19))
+              (cond (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 23))
+                (checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi (Nat.add base 29))
                 false) false) false) false) false) false) false
 
 def sweepWheel (checkChild : Cert → List Entry → Nat → Nat → Bool)
-    (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
+    (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (lo hi : Nat) : Nat → Nat → Bool
   | 0, base =>
     cond (Nat.blt hi base) true
-      (checkWheelBlock checkChild ln ld un ud pMin es rem exceptions lo hi base)
+      (checkWheelBlock checkChild div3 ln ld un ud pMin es rem exceptions lo hi base)
   | d + 1, base =>
     cond (Nat.blt hi base) true
-      (cond (sweepWheel checkChild ln ld un ud pMin es rem exceptions lo hi d base)
-        (sweepWheel checkChild ln ld un ud pMin es rem exceptions lo hi d
+      (cond (sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d base)
+        (sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d
           (Nat.add base (Nat.mul 30 (Nat.shiftLeft 1 d))))
         false)
+
+def applyMultilinearLifts :
+    List (Nat × Nat × List (Nat × ExpWitness)) → List Entry → Option (List Entry)
+  | [], es => some es
+  | (idx, eNext, wits) :: rest, es =>
+    match es[idx]? with
+    | none => none
+    | some x =>
+      cond (!x.fixed &&
+            Nat.beq (Nat.mod x.e 2) 0 &&
+            Nat.beq (Nat.mod eNext 2) 0 &&
+            Nat.blt x.e eNext &&
+            checkEvenRange es x.p wits (Nat.div (Nat.sub eNext x.e) 2) x.e)
+        (applyMultilinearLifts rest (updateEntry idx eNext false es))
+        none
 
 def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
   | 0, _, _, _, _ => false
@@ -381,6 +413,7 @@ def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
       let lm := Nat.sub lo 1
       let lm2 := Nat.mul lm lm
       let base0 := Nat.mul 30 (Nat.div lo 30)
+      let div3 := hasPrime 3 es
       Nat.ble rem 2 &&
       Nat.ble 7 lo &&
       Nat.blt 0 ld && Nat.blt 0 ud &&
@@ -393,11 +426,15 @@ def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
       Nat.ble (Nat.mul (Nat.mul un (Nat.add hi 1)) (Nat.add hi 1)) (Nat.mul (Nat.mul (Nat.mul 2 ud) hi) hi) &&
       Nat.blt hi (Nat.add base0 (Nat.mul 30 (Nat.shiftLeft 1 depth))) &&
       cond (Nat.blt 1000000000000000000 lD)
-        (sweepWheel (verifyCert fuel) ln ld un ud 1000000000000000000 es rem exceptions lo hi depth base0)
+        (sweepWheel (verifyCert fuel) div3 ln ld un ud 1000000000000000000 es rem exceptions lo hi depth base0)
         (cond (Nat.blt 1000000000000 lD)
-          (sweepWheel (verifyCert fuel) ln ld un ud 1000000000000 es rem exceptions lo hi depth base0)
+          (sweepWheel (verifyCert fuel) div3 ln ld un ud 1000000000000 es rem exceptions lo hi depth base0)
           (cond (Nat.blt 2000000 lD)
-            (sweepWheel (verifyCert fuel) ln ld un ud 2000000 es rem exceptions lo hi depth base0)
-            (sweepWheel (verifyCert fuel) ln ld un ud 1 es rem exceptions lo hi depth base0)))
+            (sweepWheel (verifyCert fuel) div3 ln ld un ud 2000000 es rem exceptions lo hi depth base0)
+            (sweepWheel (verifyCert fuel) div3 ln ld un ud 1 es rem exceptions lo hi depth base0)))
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts es with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
 
 end UALBF.QPN.HagisCohen

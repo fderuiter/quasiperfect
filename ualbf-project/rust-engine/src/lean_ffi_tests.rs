@@ -387,7 +387,7 @@ fn test_dynamic_bounds_under_proof_modes() {
 
     assert_eq!(baseline_pure, 7);
     assert_eq!(baseline_proof_pure, 7);
-    assert_eq!(div_5_bound_pure, 7);
+    assert_eq!(div_5_bound_pure, 8);
     assert_eq!(ps_bound_pure, 15);
 
     // Verify all 16 masks of ualbf_evaluate_baseline_min_ffi match manifest bounds
