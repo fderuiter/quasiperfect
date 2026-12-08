@@ -26,6 +26,7 @@ pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
 
+mod checkpoint;
 mod cli;
 mod distributed;
 mod math_utils;
@@ -725,6 +726,20 @@ fn main() {
     };
 
     let mut worker_error: Option<distributed::WorkerError> = None;
+    let mut worker_interrupted = false;
+
+    let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(unix)]
+    {
+        let _ = signal_hook::flag::register(
+            signal_hook::consts::SIGINT,
+            std::sync::Arc::clone(&shutdown_flag),
+        );
+        let _ = signal_hook::flag::register(
+            signal_hook::consts::SIGTERM,
+            std::sync::Arc::clone(&shutdown_flag),
+        );
+    }
 
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
@@ -747,16 +762,33 @@ fn main() {
         ));
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
+        let controller_ckpt_cfg = distributed::ControllerCheckpointConfig {
+            checkpoint_path: config.checkpoint_path.clone(),
+            no_resume: config.no_resume,
+        };
         match distributed::run_controller_with_status_config(
             &addr,
             work_units,
-            &config.checkpoint_path,
+            &controller_ckpt_cfg,
             &handshake_cfg,
             &config.cluster_token,
+            &shutdown_flag,
             config.status_addr.as_deref(),
             config.status_interval_sec,
         ) {
             Ok(ctrl_out) => {
+                if ctrl_out.interrupted_by_signal {
+                    sieve::finalize_sidecar_logger();
+                    let _ = fs::remove_file(phase1_trace_path);
+                    eprintln!(
+                        "Controller search interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Staging directory '{}' preserved. Re-run with the same parameters to resume.",
+                        ctrl_out.completed_work_units,
+                        ctrl_out.total_work_units,
+                        config.checkpoint_path,
+                        ctrl_out.staging_dir.display()
+                    );
+                    std::process::exit(130);
+                }
                 let tel = ctrl_out.telemetry;
                 let mut ranges = ctrl_out.completed_ranges;
                 let is_complete = ctrl_out.is_complete;
@@ -789,7 +821,10 @@ fn main() {
                     );
                 }
                 if is_complete {
-                    distributed::cleanup_staging_dir(&ctrl_out.staging_dir);
+                    checkpoint::cleanup_completed_checkpoint(
+                        &config.checkpoint_path,
+                        &ctrl_out.staging_dir,
+                    );
                 }
                 ranges.sort_by(|a, b| {
                     a.partition
@@ -861,10 +896,12 @@ fn main() {
             &illegal_z_valuations,
             &handshake_cfg,
             &config.cluster_token,
+            &shutdown_flag,
         ) {
             Ok(out) => {
                 telemetry_data = out.telemetry;
                 explored_ranges_out = out.explored_ranges;
+                worker_interrupted = out.interrupted_by_signal;
             }
             Err(fail) => {
                 telemetry_data = fail.telemetry;
@@ -873,19 +910,6 @@ fn main() {
             }
         }
     } else {
-        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        #[cfg(unix)]
-        {
-            let _ = signal_hook::flag::register(
-                signal_hook::consts::SIGINT,
-                std::sync::Arc::clone(&shutdown_flag),
-            );
-            let _ = signal_hook::flag::register(
-                signal_hook::consts::SIGTERM,
-                std::sync::Arc::clone(&shutdown_flag),
-            );
-        }
-
         let trace_enabled = cfg!(feature = "signing") || config.enable_trace;
         let standalone_ckpt_cfg = standalone::StandaloneCheckpointConfig {
             checkpoint_path: config.checkpoint_path.clone(),
@@ -954,10 +978,10 @@ fn main() {
                 }
                 let _ = fs::remove_file(phase1_trace_path);
 
-                distributed::cleanup_staging_dir(&standalone_out.staging_dir);
-                if std::path::Path::new(&config.checkpoint_path).exists() {
-                    let _ = fs::remove_file(&config.checkpoint_path);
-                }
+                checkpoint::cleanup_completed_checkpoint(
+                    &config.checkpoint_path,
+                    &standalone_out.staging_dir,
+                );
 
                 telemetry_data = standalone_out.telemetry;
                 explored_ranges_out = standalone_out.completed_ranges;
@@ -1061,6 +1085,10 @@ fn main() {
             "=== Worker Task Receipt Generated: {} ===",
             receipt_path.display()
         );
+        if worker_interrupted {
+            eprintln!("Worker interrupted by signal. Disconnected cleanly and wrote task receipt.");
+            std::process::exit(130);
+        }
         return;
     }
 
