@@ -1,9 +1,29 @@
 #!/usr/bin/env python3
+import argparse
+import shutil
 import subprocess
+import tempfile
 import os
 import sys
 import json
 import re
+
+SPEC_FILES = [
+    "rust-engine/src/schema_generated.rs",
+    "lean4-proofs/schema_generated.h",
+    "lean4-proofs/include/verification_lib.h",
+    "lean4-proofs/UALBF/Engine/SearchState.lean",
+    "rust-engine/src/lean_export.rs",
+    "lean4-proofs/UALBF/FFI_generated.lean",
+    "rust-engine/src/ffi_generated.rs",
+    "rust-engine/src/manifest_constants.rs",
+    "rust-engine/src/manifest_constants.h",
+    "lean4-proofs/UALBF/ManifestConstants.lean",
+    "../README.md",
+    "TODO.md",
+    "TCB.md",
+    "ENV_REFERENCE.md",
+]
 
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if repo_root not in sys.path:
@@ -11,6 +31,23 @@ if repo_root not in sys.path:
 
 import hash_util
 import manifest_util
+
+
+def _format_rust_file(rust_path, repo_root, strict=True):
+    cargo_toml = os.path.join(repo_root, "Cargo.toml")
+    if os.path.exists(cargo_toml):
+        cmd = ["cargo", "fmt", "--", rust_path]
+    else:
+        rustfmt_toml = os.path.join(repo_root, "rustfmt.toml")
+        cmd = ["rustfmt", "--edition", "2021"]
+        if os.path.isfile(rustfmt_toml):
+            cmd.extend(["--config-path", rustfmt_toml])
+        cmd.append(rust_path)
+    try:
+        subprocess.run(cmd, check=True, cwd=repo_root)
+    except Exception:
+        if strict:
+            raise
 
 
 def normalize_mtime_if_lean_spec(filepath):
@@ -247,7 +284,7 @@ def generate_rust_types(schema, repo_root, schema_hash):
                 )
                 f.write("};\n\n")
 
-    subprocess.run(["cargo", "fmt", "--", rust_path], check=True, cwd=repo_root)
+    _format_rust_file(rust_path, repo_root, strict=True)
 
 
 def generate_c_schema_header(schema, repo_root, schema_hash):
@@ -525,7 +562,7 @@ verus! {{
 }}
 """)
 
-    subprocess.run(["cargo", "fmt", "--", export_path], check=True, cwd=repo_root)
+    _format_rust_file(export_path, repo_root, strict=True)
 
 
 def map_type(t):
@@ -832,7 +869,7 @@ pub extern "C" fn rust_u512_mk({mk_args}) -> *mut crate::lean_ffi::lean_object {
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(out))
 
-    subprocess.run(["cargo", "fmt", "--", out_path], check=True, cwd=repo_root)
+    _format_rust_file(out_path, repo_root, strict=True)
     print(f"FFI bindings generated to {out_path}")
 
 
@@ -933,9 +970,103 @@ def generate_c_headers(repo_root):
     print(f"C header generated to {header_path}")
 
 
-def main():
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def _resolve_project_root(repo_root_arg=None):
+    if repo_root_arg is None:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    abs_root = os.path.abspath(repo_root_arg)
+    nested = os.path.join(abs_root, "ualbf-project")
+    if os.path.isdir(nested) and not os.path.exists(
+        os.path.join(abs_root, "bounds_manifest.json")
+    ):
+        return nested
+    return abs_root
 
+
+def _resolve_spec_path(rel_path, monorepo_root, ualbf_project_dir):
+    if rel_path.startswith("../"):
+        return os.path.normpath(
+            os.path.join(monorepo_root, rel_path.removeprefix("../"))
+        )
+    return os.path.join(ualbf_project_dir, rel_path)
+
+
+def _copy_writable_file(src, dst):
+    if os.path.isfile(src):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+
+
+def _stage_inputs_for_check(source_ualbf_dir, staging_root):
+    source_monorepo_dir = (
+        os.path.dirname(source_ualbf_dir)
+        if os.path.basename(source_ualbf_dir) == "ualbf-project"
+        else source_ualbf_dir
+    )
+    staging_ualbf_dir = os.path.join(staging_root, "ualbf-project")
+    for subdir in (
+        os.path.join("rust-engine", "src"),
+        os.path.join("lean4-proofs", "UALBF", "Engine"),
+        os.path.join("lean4-proofs", "include"),
+        os.path.join("verification-lib", "src"),
+    ):
+        os.makedirs(os.path.join(staging_ualbf_dir, subdir), exist_ok=True)
+
+    # Copy project-level inputs
+    project_inputs = [
+        "schema_manifest.json",
+        "bounds_manifest.json",
+        "rustfmt.toml",
+        os.path.join("lean4-proofs", "UALBF", "FFI.lean"),
+        os.path.join("verification-lib", "src", "lib.rs"),
+        os.path.join("lean4-proofs", "lean-toolchain"),
+        "TODO.md",
+        "TCB.md",
+        "README.md",
+        "docs_manifest.json",
+        "env_manifest.json",
+        "env_manifest.schema.json",
+    ]
+    for rel in project_inputs:
+        _copy_writable_file(
+            os.path.join(source_ualbf_dir, rel),
+            os.path.join(staging_ualbf_dir, rel),
+        )
+
+    # Copy monorepo-level inputs
+    monorepo_inputs = [
+        "README.md",
+        "TCB.md",
+        "docs_manifest.json",
+        "env_manifest.json",
+        "env_manifest.schema.json",
+    ]
+    for rel in monorepo_inputs:
+        _copy_writable_file(
+            os.path.join(source_monorepo_dir, rel),
+            os.path.join(staging_root, rel),
+        )
+
+    # Copy any doc files registered in docs_manifest.json so sync_toolchain_docs can render them
+    docs_manifest_path = os.path.join(staging_root, "docs_manifest.json")
+    if os.path.isfile(docs_manifest_path):
+        try:
+            with open(docs_manifest_path, "r", encoding="utf-8") as f:
+                docs_manifest = json.load(f)
+            if isinstance(docs_manifest, dict):
+                for doc_rel, classification in docs_manifest.items():
+                    if doc_rel == "prefix_rules" or not isinstance(classification, str):
+                        continue
+                    src_doc = os.path.join(source_monorepo_dir, doc_rel)
+                    dst_doc = os.path.join(staging_root, doc_rel)
+                    if os.path.isfile(src_doc) and not os.path.exists(dst_doc):
+                        _copy_writable_file(src_doc, dst_doc)
+        except Exception:
+            pass
+
+    return source_monorepo_dir, staging_ualbf_dir
+
+
+def _run_export(repo_root):
     # 1. Load schema manifest
     schema_path = os.path.join(repo_root, "schema_manifest.json")
     if os.path.exists(schema_path):
@@ -974,14 +1105,7 @@ def main():
         with open(rust_constants_path, "w") as f:
             f.write(rust_code)
 
-        try:
-            subprocess.run(
-                ["cargo", "fmt", "--", rust_constants_path],
-                check=True,
-                cwd=repo_root,
-            )
-        except Exception:
-            pass
+        _format_rust_file(rust_constants_path, repo_root, strict=False)
 
         c_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 #define PRIME_SPLIT_THRESHOLD {cfg.prime_split_threshold}
@@ -1084,6 +1208,77 @@ end UALBF.Manifest
     sync_toolchain_docs(repo_root)
     sync_env_docs(repo_root)
     generate_c_headers(repo_root)
+
+
+def check_specs(source_ualbf_dir):
+    with tempfile.TemporaryDirectory(prefix="ualbf_spec_check_") as staging_root:
+        source_monorepo_dir, staging_ualbf_dir = _stage_inputs_for_check(
+            source_ualbf_dir, staging_root
+        )
+        _run_export(staging_ualbf_dir)
+
+        mismatched = []
+        for rel_path in SPEC_FILES:
+            src_path = _resolve_spec_path(
+                rel_path, source_monorepo_dir, source_ualbf_dir
+            )
+            stg_path = _resolve_spec_path(rel_path, staging_root, staging_ualbf_dir)
+
+            src_content = None
+            if os.path.exists(src_path):
+                with open(src_path, "r", encoding="utf-8") as f:
+                    src_content = f.read()
+
+            stg_content = None
+            if os.path.exists(stg_path):
+                with open(stg_path, "r", encoding="utf-8") as f:
+                    stg_content = f.read()
+
+            if src_content != stg_content:
+                mismatched.append(rel_path)
+
+        if mismatched:
+            print(
+                "Error: Specification synchronization check failed!\n"
+                "The following generated specification files are out of sync with bounds_manifest.json / schema_manifest.json:",
+                file=sys.stderr,
+            )
+            for m in mismatched:
+                print(f"  - ualbf-project/{m}", file=sys.stderr)
+            print(
+                "\nRemedy: Run 'make verify-sync' or 'python3 scripts/export_lean_specs.py' to update generated specification artifacts.",
+                file=sys.stderr,
+            )
+            return False
+
+    return True
+
+
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description="Export generated Rust, C, Lean, and documentation specifications from manifests."
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=None,
+        help="Path to the ualbf-project directory (or monorepo root). Defaults to this script's parent project directory.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Render generated specifications into a temporary staging directory and exit non-zero on mismatch without modifying tracked files.",
+    )
+    return parser
+
+
+def main(argv=None):
+    args = build_arg_parser().parse_args(argv)
+    target_root = _resolve_project_root(args.repo_root)
+    if args.check:
+        if not check_specs(target_root):
+            sys.exit(1)
+        return
+    _run_export(target_root)
 
 
 def sync_env_docs(repo_root):

@@ -346,6 +346,14 @@ fn main() {
         std::process::exit(EXIT_SUCCESS);
     }
 
+    if let Some(path) = &config.inspect_checkpoint {
+        if let Err(e) = distributed::run_inspect_checkpoint(path) {
+            eprintln!("ERROR: Checkpoint inspection failed: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        std::process::exit(EXIT_SUCCESS);
+    }
+
     let total_start = std::time::Instant::now();
     crate::lean_ffi::initialize_lean_runtime();
 
@@ -739,13 +747,15 @@ fn main() {
             checkpoint_path: config.checkpoint_path.clone(),
             no_resume: config.no_resume,
         };
-        match distributed::run_controller_with_config(
+        match distributed::run_controller_with_status_config(
             &addr,
             work_units,
             &controller_ckpt_cfg,
             &handshake_cfg,
             &config.cluster_token,
             &shutdown_flag,
+            config.status_addr.as_deref(),
+            config.status_interval_sec,
         ) {
             Ok(ctrl_out) => {
                 if ctrl_out.interrupted_by_signal {
