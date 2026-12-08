@@ -1,9 +1,10 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
-# Improve hunk header and 3-way merge context boundaries for recurring Rust/Python hotspots
+# Improve hunk header and 3-way merge context boundaries for recurring Rust/Python/Markdown hotspots
 *.rs diff=rust
 *.py diff=python
+*.md diff=markdown
 
 # Mark generated manifests and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
@@ -14,4 +15,5 @@ ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.h linguist-generated=true
 ualbf-project/rust-engine/src/lean_export.rs linguist-generated=true
 ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
+ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
 

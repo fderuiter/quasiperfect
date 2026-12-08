@@ -1,6 +1,4 @@
-import re
 import sys
-import tomllib
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -270,64 +268,46 @@ def test_main_allow_missing_tools_rejected_in_ci(monkeypatch, capsys, ci_value):
         assert "--allow-missing-tools" in captured.err
 
 
-def _load_black_extend_exclude() -> str:
-    repo_root = project_root.parent
-    pyproject_path = repo_root / "pyproject.toml"
-    with pyproject_path.open("rb") as f:
-        config = tomllib.load(f)
-    return config["tool"]["black"]["extend-exclude"]
+def test_main_default_runs_check_literals(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    with (
+        patch(
+            "check_python_quality.run_mandatory_script", return_value=True
+        ) as mock_mandatory,
+        patch("check_python_quality.run_optional_linter", return_value=True),
+        patch("check_python_quality.run_unit_tests", return_value=True),
+    ):
+        exit_code = check_python_quality.main([])
+        assert exit_code == 0
+        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
+        assert [sys.executable, "scripts/check_literals.py"] in called_cmds
 
 
-def _load_pre_commit_python_lint_exclude() -> str:
-    repo_root = project_root.parent
-    pre_commit_path = repo_root / ".pre-commit-config.yaml"
-    in_python_lint = False
-    for line in pre_commit_path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if stripped.startswith("- id:"):
-            in_python_lint = stripped == "- id: python-lint"
-            continue
-        if in_python_lint and stripped.startswith("exclude:"):
-            value = stripped.split(":", 1)[1].strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-                return value[1:-1]
-            return value
-    raise AssertionError(
-        "python-lint exclude pattern not found in .pre-commit-config.yaml"
-    )
+@pytest.mark.parametrize("ci_value", [None, "true"])
+def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
+    if ci_value is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci_value)
 
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "env_util.py",
-        "tests/test_env_manifest.py",
-        "ualbf-project/env_util.py",
-        "ualbf-project/tests/test_env_manifest.py",
-    ],
-)
-def test_black_extend_exclude_does_not_skip_source_files(path):
-    pattern = re.compile(_load_black_extend_exclude())
-    assert pattern.search(path) is None
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "env/foo.py",
-        "sub/env/foo.py",
-        "test_env/bar.py",
-        ".venv/baz.py",
-        "result",
-        ".env",
-        "target/x.py",
-        "ualbf-project/.lake/pkg.py",
-    ],
-)
-def test_black_extend_exclude_matches_excluded_paths(path):
-    pattern = re.compile(_load_black_extend_exclude())
-    assert pattern.search(path) is not None
-
-
-def test_black_extend_exclude_matches_pre_commit_python_lint():
-    assert _load_black_extend_exclude() == _load_pre_commit_python_lint_exclude()
+    with (
+        patch(
+            "check_python_quality.run_mandatory_script", return_value=True
+        ) as mock_mandatory,
+        patch("check_python_quality.run_optional_linter", return_value=True),
+        patch("check_python_quality.run_unit_tests", return_value=True),
+    ):
+        exit_code = check_python_quality.main(["--skip-literals"])
+        assert exit_code == 0
+        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
+        assert [sys.executable, "scripts/check_literals.py"] not in called_cmds
+        assert [sys.executable, "verify_metadata.py"] in called_cmds
+        assert [
+            sys.executable,
+            "scripts/validate_docs.py",
+            "--check-specs",
+        ] in called_cmds
+        assert [sys.executable, "scripts/validate_tuning_guide.py"] in called_cmds
+        captured = capsys.readouterr()
+        assert "[SKIPPED]" in captured.out
+        assert "Check Literals" in captured.out

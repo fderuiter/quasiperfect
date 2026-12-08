@@ -150,8 +150,8 @@
             cp -r ${leanDeps}/.lake .lake
             chmod -R +w .lake
             ${rewriteManifest}
-            lake build UALBF
-            lake build
+            lake build -Kwarnings_as_errors UALBF
+            lake build -Kwarnings_as_errors
           '';
 
           installPhase = ''
@@ -417,40 +417,7 @@ with open("pubkey.txt", "w") as f:
             '';
           };
 
-          warnings = pkgs.stdenv.mkDerivation {
-            pname = "ualbf-lean4-warnings-check";
-            version = "0.1.0";
-            src = ./ualbf-project/lean4-proofs;
-
-            nativeBuildInputs = [ pkgs.lean4 pkgs.git pkgs.cacert pkgs.jq ];
-
-            preBuild = ''
-              chmod +w ..
-              mkdir -p ../verification-lib/include ../target/include ../verification-lib/target/release ../target/release ../target/debug
-              ln -s ${verificationLib}/lib/libverification_lib.* ../verification-lib/target/release/ || true
-              ln -s ${verificationLib}/lib/libverification_lib.* ../target/release/ || true
-              cp -f ${verificationLib}/include/verification_ffi.h ../verification-lib/include/ || true
-              cp -f ${verificationLib}/include/verification_ffi.h ../target/include/ || true
-              export CPATH="../verification-lib/include:../target/include:$CPATH"
-            '';
-
-            buildPhase = ''
-              echo "Building Lean project with warnings treated as errors..."
-              # Pass warnings_as_errors configuration to treat compiler warnings in ualbf as fatal errors
-              export HOME=$TMPDIR
-              export GIT_SSL_CAINFO="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              cp -r ${leanDeps}/.lake .lake
-            chmod -R +w .lake
-            ${rewriteManifest}
-              lake build -Kwarnings_as_errors
-            '';
-
-            installPhase = ''
-              mkdir -p $out
-              touch $out/success
-            '';
-          };
+          warnings = leanPkg;
         };
 
         devShells.default = pkgs.mkShell {
