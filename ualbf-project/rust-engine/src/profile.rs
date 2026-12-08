@@ -138,7 +138,7 @@ pub fn load_profile_from_path<P: AsRef<std::path::Path>>(path: P) -> Performance
 
 pub fn get_profile() -> &'static PerformanceProfile {
     static PROFILE: OnceLock<PerformanceProfile> = OnceLock::new();
-    PROFILE.get_or_init(|| load_profile())
+    PROFILE.get_or_init(load_profile)
 }
 
 #[cfg(test)]

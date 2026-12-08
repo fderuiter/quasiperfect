@@ -9,7 +9,7 @@ pub fn get_divisors_greater_than_one(n: u32) -> Vec<u32> {
     }
     let limit = (n as f64).sqrt() as u32;
     for d in 1..=limit {
-        if n % d == 0 {
+        if n.is_multiple_of(d) {
             if d > 1 {
                 divisors.push(d);
             }

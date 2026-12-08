@@ -73,8 +73,8 @@ impl TrialSieve {
         let spf_limit = (limit as usize).min(10_000_000);
         let mut spf = vec![0u32; spf_limit + 1];
         if spf_limit >= 2 {
-            for i in 2..=spf_limit {
-                spf[i] = i as u32;
+            for (i, slot) in spf.iter_mut().enumerate().skip(2) {
+                *slot = i as u32;
             }
             let mut i = 2;
             while i * i <= spf_limit {
@@ -290,7 +290,7 @@ pub fn rho_factor_u256(mut n: Uint) -> FactorizationResult {
     }
 
     match res {
-        FactorizationResult::Complete(mut v) => {
+        FactorizationResult::Complete(v) => {
             twos.extend(v);
             twos.sort_unstable();
             FactorizationResult::Complete(twos)
@@ -379,11 +379,8 @@ fn rho_factor_u256_internal(n: Uint) -> FactorizationResult {
         }
     } else if let Some(n_u128) = n.try_as_u128() {
         if let Ok(fact) = catch_unwind(|| Factorization::run(n_u128)) {
-            let mut v: smallvec::SmallVec<[Uint; 8]> = fact
-                .factors
-                .into_iter()
-                .map(|f| Uint::from_u128(f))
-                .collect();
+            let mut v: smallvec::SmallVec<[Uint; 8]> =
+                fact.factors.into_iter().map(Uint::from_u128).collect();
             v.sort_unstable();
             FactorizationResult::Complete(v)
         } else {
@@ -470,7 +467,7 @@ pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
         if n_u64 == b {
             return None;
         }
-        if n_u64 % b == 0 {
+        if n_u64.is_multiple_of(b) {
             return Some(CompositenessWitness {
                 candidate: n_u64,
                 witness_type: "divisor".to_string(),
@@ -481,7 +478,7 @@ pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
 
     let mut d = n_u64 - 1;
     let mut s = 0;
-    while d % 2 == 0 {
+    while d.is_multiple_of(2) {
         d /= 2;
         s += 1;
     }
@@ -532,14 +529,14 @@ pub fn verified_is_prime_low(n: Uint) -> bool {
         if n_u64 == b {
             return true;
         }
-        if n_u64 % b == 0 {
+        if n_u64.is_multiple_of(b) {
             return false;
         }
     }
 
     let mut d = n_u64 - 1;
     let mut s = 0;
-    while d % 2 == 0 {
+    while d.is_multiple_of(2) {
         d /= 2;
         s += 1;
     }
@@ -594,13 +591,13 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
         }
     }
 
-    let mut is_pocklington = f.checked_mul(f).map_or(true, |f2| f2 > n_minus_1);
+    let mut is_pocklington = f.checked_mul(f).is_none_or(|f2| f2 > n_minus_1);
     let mut is_bls = if is_pocklington {
         false
     } else {
         f.checked_mul(f)
             .and_then(|f2| f2.checked_mul(f))
-            .map_or(true, |f3| f3 > n_minus_1)
+            .is_none_or(|f3| f3 > n_minus_1)
     };
 
     if remaining > Uint::one() && !is_pocklington && !is_bls {
@@ -625,13 +622,13 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
                 }
             }
         }
-        is_pocklington = f.checked_mul(f).map_or(true, |f2| f2 > n_minus_1);
+        is_pocklington = f.checked_mul(f).is_none_or(|f2| f2 > n_minus_1);
         is_bls = if is_pocklington {
             false
         } else {
             f.checked_mul(f)
                 .and_then(|f2| f2.checked_mul(f))
-                .map_or(true, |f3| f3 > n_minus_1)
+                .is_none_or(|f3| f3 > n_minus_1)
         };
     }
 
@@ -698,11 +695,7 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
                     }
                 }
 
-                if is_composite {
-                    return false;
-                } else {
-                    return true;
-                }
+                return !is_composite;
             }
         }
     }
@@ -792,13 +785,13 @@ pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
     if n < threshold {
         let mut n_u64 = n.as_u128() as u64;
         let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
-        while n_u64 % 2 == 0 {
+        while n_u64.is_multiple_of(2) {
             factors.push(Uint::from_u128(2));
             n_u64 /= 2;
         }
         let mut d = 3u64;
         while (d * d) <= n_u64 && d < 10_000 {
-            while n_u64 % d == 0 {
+            while n_u64.is_multiple_of(d) {
                 factors.push(Uint::from_u128(d as u128));
                 n_u64 /= d;
             }
@@ -896,7 +889,7 @@ pub fn small_divisors_pub(n: u32) -> Vec<u32> {
     let mut divisors = Vec::new();
     let limit = (n as f64).sqrt() as u32;
     for i in 1..=limit {
-        if n % i == 0 {
+        if n.is_multiple_of(i) {
             divisors.push(i);
             if i * i != n {
                 divisors.push(n / i);

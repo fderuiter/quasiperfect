@@ -2,6 +2,8 @@ use crate::types::{PrimePower, Uint, UintExt};
 use rayon::prelude::*;
 use std::sync::Arc;
 
+pub type LazyFactorCache = Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>;
+
 pub struct SearchBackbone {
     pub compatibility_matrix: Vec<Vec<u64>>,
     pub min_n_product: Vec<Vec<Uint>>,
@@ -14,13 +16,10 @@ pub struct SearchBackbone {
 }
 
 impl SearchBackbone {
-    pub fn new(
-        components: &[PrimePower],
-        lazy_cache: &Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>,
-    ) -> Self {
+    pub fn new(components: &[PrimePower], lazy_cache: &LazyFactorCache) -> Self {
         let n = components.len();
         println!("Backbone|DIAG|Building backbone for {} components", n);
-        let num_u64 = (n + 63) / 64;
+        let num_u64 = n.div_ceil(64);
 
         let pre_resolved_factors: Vec<Vec<u64>> = (0..n)
             .into_par_iter()
@@ -54,14 +53,9 @@ impl SearchBackbone {
                     let comp_j = &components[j];
                     let sigma_j_u64 = &pre_resolved_factors[j];
 
-                    let mut compatible = true;
-                    if comp_i.p == comp_j.p {
-                        compatible = false;
-                    } else if sigma_i_u64.contains(&comp_j.p) {
-                        compatible = false;
-                    } else if sigma_j_u64.contains(&comp_i.p) {
-                        compatible = false;
-                    }
+                    let compatible = comp_i.p != comp_j.p
+                        && !sigma_i_u64.contains(&comp_j.p)
+                        && !sigma_j_u64.contains(&comp_i.p);
 
                     if compatible {
                         row[j / 64] |= 1 << (j % 64);
@@ -79,8 +73,7 @@ impl SearchBackbone {
                 let mut last_p = 0;
                 let mut products = Vec::new();
 
-                for j in i..n {
-                    let comp = &components[j];
+                for comp in &components[i..n] {
                     if comp.p != last_p {
                         if let Some(next_p) = product.checked_mul(comp.val) {
                             product = next_p;
@@ -147,7 +140,7 @@ mod tests {
     #[test]
     fn test_backbone_new_empty_inputs() {
         let components: Vec<PrimePower> = vec![];
-        let lazy_cache: Arc<Vec<OnceLock<Result<Vec<Uint>, ()>>>> = Arc::new(vec![]);
+        let lazy_cache: LazyFactorCache = Arc::new(vec![]);
 
         let backbone = SearchBackbone::new(&components, &lazy_cache);
 

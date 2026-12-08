@@ -2,7 +2,6 @@
 use crate::types::{Int, IntExt, Uint, UintExt};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Once;
 
 pub static STARTUP_COMPLETE: AtomicBool = AtomicBool::new(false);
 
@@ -69,12 +68,14 @@ extern "C" {
     ) -> *mut lean_object;
 
     pub fn rs_lean_get_external_data(obj: *mut lean_object) -> *mut c_void;
+    #[allow(dead_code)] // Lean C runtime FFI symbol.
     pub fn rs_lean_inc(obj: *mut lean_object);
     pub fn rs_lean_dec(obj: *mut lean_object);
     pub fn rs_lean_is_scalar(obj: *mut lean_object) -> bool;
     pub fn rs_lean_ctor_get(obj: *mut lean_object, idx: u32) -> *mut lean_object;
     pub fn initialize_ualbf_UALBF(builtin: u8) -> *mut lean_object;
     pub fn lean_string_cstr(str: *mut lean_object) -> *const std::ffi::c_char;
+    #[allow(dead_code)] // Lean C runtime FFI symbol.
     pub fn lean_mk_string(s: *const std::ffi::c_char) -> *mut lean_object;
 
     pub fn rs_lean_io_result_mk_ok(a: *mut lean_object) -> *mut lean_object;
@@ -89,7 +90,12 @@ extern "C" {
     ) -> bool;
 }
 
-include!("ffi_generated.rs");
+// Auto-generated Lean C-FFI declarations; not every exported Lean symbol is invoked directly by Rust.
+#[allow(dead_code)]
+mod ffi_generated {
+    include!("ffi_generated.rs");
+}
+pub use ffi_generated::*;
 
 const _: () = {
     // Check 256-bit integer layout
@@ -143,6 +149,7 @@ impl Drop for LeanObjectWrapper {
     }
 }
 
+#[allow(dead_code)] // FFI conversion trait paired with ToLean and TryFromLean.
 pub trait FromLean {
     fn from_lean(obj: *mut lean_object) -> Self;
 }
@@ -153,13 +160,13 @@ pub trait ToLean {
 
 pub fn words_to_bytes<const N: usize, const B: usize>(w: &[u64; N]) -> [u8; B] {
     let mut bytes = [0u8; B];
-    for i in 0..N {
+    for (i, &word) in w.iter().enumerate() {
         let start = i * 8;
         if start >= B {
             break;
         }
         let end = std::cmp::min(start + 8, B);
-        let chunk = w[i].to_le_bytes();
+        let chunk = word.to_le_bytes();
         bytes[start..end].copy_from_slice(&chunk[..end - start]);
     }
     bytes
@@ -167,13 +174,13 @@ pub fn words_to_bytes<const N: usize, const B: usize>(w: &[u64; N]) -> [u8; B] {
 
 pub fn bytes_to_words<const B: usize, const N: usize>(bytes: &[u8; B]) -> [u64; N] {
     let mut w = [0u64; N];
-    for i in 0..N {
+    for (i, slot) in w.iter_mut().enumerate() {
         let start = i * 8;
         if start < B {
             let mut b = [0u8; 8];
             let end = std::cmp::min(start + 8, B);
             b[..end - start].copy_from_slice(&bytes[start..end]);
-            w[i] = u64::from_le_bytes(b);
+            *slot = u64::from_le_bytes(b);
         }
     }
     w
@@ -238,7 +245,9 @@ pub fn get_u512_ptr(obj: *mut lean_object) -> Option<&'static crate::lean_ffi::U
     }
     initialize_lean_runtime();
     let ptr = unsafe { rs_lean_get_external_data(obj) as *const crate::lean_ffi::U512Data };
-    if ptr.is_null() || (ptr as usize) % std::mem::align_of::<crate::lean_ffi::U512Data>() != 0 {
+    if ptr.is_null()
+        || !(ptr as usize).is_multiple_of(std::mem::align_of::<crate::lean_ffi::U512Data>())
+    {
         return None;
     }
     unsafe { ptr.as_ref() }
@@ -409,7 +418,7 @@ pub fn run_runtime_parity_check() {
 }
 
 thread_local! {
-    static IS_LEAN_THREAD_INIT: std::cell::Cell<bool> = std::cell::Cell::new(false);
+    static IS_LEAN_THREAD_INIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn initialize_lean_runtime() {
@@ -673,15 +682,13 @@ pub fn compute_sigma_checked(p: u64, pow: u32) -> Option<Uint> {
             let mut current = Uint::one();
             let p_uint = Uint::from_u64(p);
             for _ in 1..=pow {
-                if let Some(next) = current.checked_mul(p_uint) {
+                {
+                    let next = current.checked_mul(p_uint)?;
                     current = next;
-                    if let Some(next_sum) = sum.checked_add(current) {
+                    {
+                        let next_sum = sum.checked_add(current)?;
                         sum = next_sum;
-                    } else {
-                        return None;
                     }
-                } else {
-                    return None;
                 }
             }
             Some(sum)
@@ -750,7 +757,7 @@ pub fn native_cyclotomic_eval_aux(d: u32, p: &Uint, div: u32) -> Option<Uint> {
         Some(Uint::zero())
     } else if div == 0 {
         Some(Uint::one())
-    } else if d % div == 0 {
+    } else if d.is_multiple_of(div) {
         let prev = native_cyclotomic_eval_aux(d, p, div - 1)?;
         let term = native_cyclotomic_eval(div, p)?;
         prev.checked_mul(term)
@@ -934,6 +941,7 @@ pub fn run_obstruction_differential_fuzzing() {
     );
 }
 
+#[cfg(test)]
 pub fn cyclotomic_eval(n: u32, p: Uint) -> Option<Uint> {
     native_cyclotomic_eval(n, &p)
 }
@@ -945,7 +953,6 @@ mod tests {
         initialize_lean_runtime();
         initialize_lean_worker_thread();
     }
-    use super::*;
 
     #[test]
     fn test_obstruction_differential_fuzzing() {
@@ -1278,19 +1285,19 @@ mod tests {
         setup();
         // 1. p = 3, 2e = 2 => sigma(3^2) = 13 % 24 = 13.
         // sum % 2 != 0 and sum != 9. Should return false (not forbidden).
-        assert_eq!(check_touchard(3, 2), false);
+        assert!(!check_touchard(3, 2));
 
         // 2. p = 5, 2e = 2 => sigma(5^2) = 31 % 24 = 7.
         // Should return false (not forbidden).
-        assert_eq!(check_touchard(5, 2), false);
+        assert!(!check_touchard(5, 2));
 
         // 3. p = 3, 2e = 1 => sigma(3^1) = 4 % 24 = 4.
         // sum % 2 == 0. Should return true (forbidden).
-        assert_eq!(check_touchard(3, 1), true);
+        assert!(check_touchard(3, 1));
 
         // 4. p = 7, 2e = 2 => sigma(7^2) = 57 % 24 = 9.
         // Since 9 is odd, it should return false (not forbidden).
-        assert_eq!(check_touchard(7, 2), false);
+        assert!(!check_touchard(7, 2));
     }
 
     #[test]
@@ -1326,7 +1333,7 @@ mod tests {
         assert_eq!(hash1, hash2);
 
         let handles: Vec<_> = (0..10)
-            .map(|_| std::thread::spawn(|| get_logic_hash()))
+            .map(|_| std::thread::spawn(get_logic_hash))
             .collect();
 
         for h in handles {
@@ -1352,7 +1359,7 @@ mod tests {
         assert_eq!(rust_u512_get_w7(null_obj), 0);
 
         // 2. Scalar handles (lean_box(0) == 1, tagged scalars with LSB set)
-        let scalar_obj_0: *mut lean_object = 1 as *mut lean_object;
+        let scalar_obj_0: *mut lean_object = std::ptr::dangling_mut::<lean_object>();
         assert_eq!(get_u512_ptr(scalar_obj_0), None);
         assert_eq!(rust_u512_get_w0(scalar_obj_0), 0);
         assert_eq!(rust_u512_get_w1(scalar_obj_0), 0);
@@ -1371,7 +1378,7 @@ mod tests {
         // 3. Valid allocated U512 object
         let data: crate::lean_ffi::U512Data = [10, 20, 30, 40, 50, 60, 70, 80];
         let valid_obj = alloc_u512(data);
-        assert!(valid_obj != std::ptr::null_mut());
+        assert!(!valid_obj.is_null());
         let ptr_res = get_u512_ptr(valid_obj);
         assert_eq!(ptr_res, Some(&data));
 

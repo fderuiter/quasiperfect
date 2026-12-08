@@ -1,4 +1,3 @@
-#![allow(warnings)]
 pub mod backbone;
 pub mod cdg;
 pub mod events;
@@ -11,27 +10,34 @@ use ed25519_dalek::{Signer, SigningKey};
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::env;
 use std::fs;
 
 mod dfs_tree;
 mod lean_ffi;
+// Constants shared with Verus proofs and bounds_manifest.json.
+#[allow(dead_code)]
 mod manifest_constants;
 pub mod math;
 mod profile;
 pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
+// vstd::prelude::* is required by Verus ghost verification.
+#[allow(unused_imports)]
 pub mod verus_proofs;
 
 mod distributed;
 mod math_utils;
 mod policy;
 mod raycast;
+// Auto-generated from schema_manifest.json.
+#[allow(dead_code, unused_imports, clippy::clone_on_copy)]
 mod schema_generated;
 mod sieve;
 pub mod state;
 mod types;
+// Proc-macro generates multi-argument pruning bound functions from bounds_manifest.json.
+#[allow(clippy::too_many_arguments)]
 mod universal_bounds;
 
 #[cfg(feature = "lattice")]
@@ -66,6 +72,7 @@ pub struct VerificationProfile {
     pub deterministic_seed: u64,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 #[derive(Serialize, Debug)]
 struct SearchTelemetry {
     target_min_log10: u32,
@@ -98,6 +105,7 @@ struct SearchTelemetry {
     verification_profile: Option<VerificationProfile>,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct Citation {
     author: String,
@@ -106,6 +114,7 @@ struct Citation {
     identifier: String,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 #[derive(Serialize, Debug)]
 struct CertificateCitations {
     target_min_log10: Option<Citation>,
@@ -114,6 +123,7 @@ struct CertificateCitations {
     euler_ceiling: Option<Citation>,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 struct ConjectureMetadata {
     pub conditional: bool,
@@ -121,6 +131,7 @@ struct ConjectureMetadata {
     pub conjectural_max_log10_ceiling: u32,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 #[derive(Serialize, Debug)]
 struct Certificate {
     manifest_hash: String,
@@ -159,234 +170,6 @@ pub struct WorkerTaskReceipt {
     pub math_interruptions: usize,
     pub phase2_execution_time_ms: u128,
     pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::Value;
-
-    fn sample_telemetry(baseline: usize, ps_bound: usize) -> SearchTelemetry {
-        crate::lean_ffi::initialize_lean_runtime();
-        SearchTelemetry {
-            target_min_log10: crate::lean_ffi::get_target_min_log10(),
-            target_max_log10: crate::lean_ffi::get_target_max_log10(),
-            sieve_limit: 1000,
-            max_exponent: 4,
-            prefix_stop: 100_000_000_000,
-            total_branches_searched: 42,
-            abundance_pruned: 10,
-            raycast_pruned: 0,
-            boundary_pruned: 0,
-            phase1_retained: 0,
-            phase1_pruned: 0,
-            phase1_trial_only: 0,
-            phase1_ecm_fallback: 0,
-            phase1_execution_time_ms: 0,
-            search_space_density: 0.5,
-            math_interruptions: 0,
-            phase2_execution_time_ms: 1234,
-            total_execution_time_ms: 1234,
-            explored_ranges: vec![],
-            baseline_min_prime_factors: baseline,
-            prasad_sunitha_bound: ps_bound,
-            trace_hash: "dummy_hash".to_string(),
-            sidecar_hash: "dummy_sidecar_hash".to_string(),
-            factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
-            bounds_exceeded: false,
-            verification_profile: None,
-        }
-    }
-
-    /// SearchTelemetry must serialise the new baseline_min_prime_factors field.
-    #[test]
-    fn test_telemetry_serialises_baseline_min_prime_factors() {
-        let tel = sample_telemetry(
-            7,
-            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
-        );
-        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
-        assert!(
-            json.get("baseline_min_prime_factors").is_some(),
-            "JSON must contain 'baseline_min_prime_factors' key"
-        );
-        assert_eq!(
-            json["baseline_min_prime_factors"].as_u64().unwrap(),
-            7,
-            "baseline_min_prime_factors must serialise as 7"
-        );
-    }
-
-    /// SearchTelemetry must serialise the new boundary_pruned field.
-    #[test]
-    fn test_telemetry_serialises_boundary_pruned() {
-        let mut tel = sample_telemetry(
-            7,
-            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
-        );
-        tel.boundary_pruned = 123;
-        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
-        assert!(
-            json.get("boundary_pruned").is_some(),
-            "JSON must contain 'boundary_pruned' key"
-        );
-        assert_eq!(
-            json["boundary_pruned"].as_u64().unwrap(),
-            123,
-            "boundary_pruned must serialise as 123"
-        );
-    }
-
-    /// SearchTelemetry must serialise the new prasad_sunitha_bound field.
-    #[test]
-    fn test_telemetry_serialises_prasad_sunitha_bound() {
-        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
-        let tel = sample_telemetry(7, ps_bound as usize);
-        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
-        assert!(
-            json.get("prasad_sunitha_bound").is_some(),
-            "JSON must contain 'prasad_sunitha_bound' key"
-        );
-        assert_eq!(
-            json["prasad_sunitha_bound"].as_u64().unwrap(),
-            ps_bound,
-            "prasad_sunitha_bound must serialise correctly"
-        );
-    }
-
-    /// Both new fields must survive a round-trip through JSON deserialisation.
-    #[test]
-    fn test_telemetry_new_fields_round_trip() {
-        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
-        let tel = sample_telemetry(7, ps_bound as usize);
-        let json_str = serde_json::to_string(&tel).expect("serialisation must succeed");
-        let decoded: Value = serde_json::from_str(&json_str).expect("deserialisation must succeed");
-        assert_eq!(decoded["baseline_min_prime_factors"], 7);
-        assert_eq!(decoded["prasad_sunitha_bound"], ps_bound);
-    }
-
-    /// The Prasad-Sunitha bound stored in the telemetry must exceed the baseline.
-    #[test]
-    fn test_telemetry_ps_bound_exceeds_baseline() {
-        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
-        let tel = sample_telemetry(7, ps_bound as usize);
-        assert!(
-            tel.prasad_sunitha_bound > tel.baseline_min_prime_factors,
-            "prasad_sunitha_bound ({}) must exceed baseline_min_prime_factors ({})",
-            tel.prasad_sunitha_bound,
-            tel.baseline_min_prime_factors
-        );
-    }
-
-    /// Verify neither new field is accidentally zero, which would indicate a
-    /// failed FFI resolution.
-    #[test]
-    fn test_telemetry_new_fields_nonzero() {
-        let tel = sample_telemetry(
-            7,
-            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
-        );
-        assert!(
-            tel.baseline_min_prime_factors > 0,
-            "baseline_min_prime_factors must be > 0"
-        );
-        assert!(
-            tel.prasad_sunitha_bound > 0,
-            "prasad_sunitha_bound must be > 0"
-        );
-    }
-
-    #[test]
-    fn test_certificate_verification_mode_serialization() {
-        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
-        let tel = sample_telemetry(7, ps_bound as usize);
-        let cert_citations = CertificateCitations {
-            target_min_log10: None,
-            baseline_min_prime_factors: None,
-            prasad_sunitha_bound: None,
-            euler_ceiling: None,
-        };
-        let cert = Certificate {
-            manifest_hash: "dummy_manifest_hash".to_string(),
-            verified_logic_hash: "dummy_logic_hash".to_string(),
-            verified_extension_hash: None,
-            is_conditional: false,
-            conjecture: None,
-            telemetry: tel,
-            citations: cert_citations,
-            signature: "dummy_sig".to_string(),
-            public_key: "dummy_pub".to_string(),
-            engine_version: "1.0.0".to_string(),
-            commit_hash: "dummy_commit".to_string(),
-            verification_mode: "pure".to_string(),
-            lattice_witnesses: None,
-            gpu_witnesses: None,
-            compositeness_witnesses: None,
-        };
-        let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
-        assert_eq!(json_val["verification_mode"], "pure");
-    }
-
-    #[test]
-    fn test_worker_task_receipt_serialization() {
-        let receipt = WorkerTaskReceipt {
-            node_id: 12345,
-            mode: "worker".to_string(),
-            status: "completed".to_string(),
-            target_min_log10: 37,
-            target_max_log10: 43,
-            total_branches_searched: 100,
-            abundance_pruned: 10,
-            raycast_pruned: 5,
-            boundary_pruned: 2,
-            math_interruptions: 0,
-            phase2_execution_time_ms: 123,
-            explored_ranges: vec![crate::distributed::RangeWorkUnit {
-                start_bound: vec![2],
-                end_bound: vec![3],
-            }],
-        };
-        let json_val: Value = serde_json::to_value(&receipt).unwrap();
-        assert_eq!(json_val["mode"], "worker");
-        assert_eq!(json_val["status"], "completed");
-        assert_eq!(json_val["node_id"], 12345);
-        assert_eq!(json_val["explored_ranges"][0]["start_bound"][0], 2);
-    }
-
-    #[test]
-    fn test_validate_suffix_bounds_valid() {
-        let expected_k0 = 1u128 << 64;
-        let expected_k1 = (1u128 << 64) * 3 / 2;
-        let valid_seq = vec![expected_k0, expected_k1, expected_k1 + 10, expected_k1 + 20];
-        assert!(validate_suffix_bounds_sequence(&valid_seq).is_ok());
-    }
-
-    #[test]
-    fn test_validate_suffix_bounds_invalid_k0() {
-        let invalid_seq = vec![0, 100];
-        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
-    }
-
-    #[test]
-    fn test_validate_suffix_bounds_invalid_k1() {
-        let expected_k0 = 1u128 << 64;
-        let invalid_seq = vec![expected_k0, 100];
-        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
-    }
-
-    #[test]
-    fn test_validate_suffix_bounds_non_monotonic() {
-        let expected_k0 = 1u128 << 64;
-        let expected_k1 = (1u128 << 64) * 3 / 2;
-        let invalid_seq = vec![expected_k0, expected_k1, expected_k1 - 1];
-        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
-    }
-
-    #[test]
-    fn test_validate_suffix_bounds_empty() {
-        let invalid_seq = vec![];
-        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
-    }
 }
 
 pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), String> {
@@ -849,8 +632,8 @@ fn main() {
 
     let max_factors = max_factors_needed.min(valid_components.len());
     let mut suffix_abundance = vec![0u128; max_factors + 1];
-    for k in 0..=max_factors {
-        suffix_abundance[k] = lean_ffi::get_static_suffix_bound(k as u32);
+    for (k, slot) in suffix_abundance.iter_mut().enumerate() {
+        *slot = lean_ffi::get_static_suffix_bound(k as u32);
     }
 
     {
@@ -896,7 +679,6 @@ fn main() {
                         ranges.len(),
                         total_work_units
                     );
-                    controller_state = Some(crate::distributed::ControllerExecutionState::Failed);
                     std::process::exit(1);
                 }
                 ranges.sort_by(|a, b| {
@@ -915,7 +697,6 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("Controller initialization or execution failed: {}", e);
-                controller_state = Some(crate::distributed::ControllerExecutionState::Failed);
                 std::process::exit(1);
             }
         }
@@ -1034,14 +815,14 @@ fn main() {
     }
 
     // ── Generate Formal Exhaustion Certificate ──
-    if mode == "controller" {
-        if controller_state != Some(crate::distributed::ControllerExecutionState::Completed) {
-            eprintln!(
-                "ERROR: Refusing to generate certificate: Controller execution state is not Completed (state: {:?})",
-                controller_state
-            );
-            std::process::exit(1);
-        }
+    if mode == "controller"
+        && controller_state != Some(crate::distributed::ControllerExecutionState::Completed)
+    {
+        eprintln!(
+            "ERROR: Refusing to generate certificate: Controller execution state is not Completed (state: {:?})",
+            controller_state
+        );
+        std::process::exit(1);
     }
 
     if skip_cert {
@@ -1054,152 +835,391 @@ fn main() {
         return;
     }
 
-    #[cfg(feature = "signing")]
-    let (signature_hex, public_key_hex) = {
-        let mut csprng = OsRng;
-        let signing_key = SigningKey::generate(&mut csprng);
-        let payload_to_sign = verification_lib::format_payload(
+    #[cfg(not(feature = "signing"))]
+    {
+        let _ = (
+            &total_start,
+            &verified_extension_hash,
+            &sidecar_hash,
+            &trace_hash,
             &manifest_hash,
             &verified_logic_hash,
-            verified_extension_hash.as_deref(),
-            telemetry_data.total_branches,
-            target_min_log10,
-            target_max_log10,
-            &trace_hash,
-            crate::lean_ffi::get_pollard_rho_iteration_limit(),
-            config.sampling_rate,
-            config.deterministic_seed,
-            Some(crate::lean_ffi::is_conjectural_active()),
-            if crate::lean_ffi::is_conjectural_active() {
-                Some(crate::manifest_constants::CONJECTURE_NAME)
-            } else {
-                None
-            },
-            serde_json::to_value(&explored_ranges_out).ok(),
-            Some(&config.proof_mode),
-            Some(&sidecar_hash),
         );
-        let signature = signing_key.sign(payload_to_sign.as_bytes());
-        (
-            hex::encode(signature.to_bytes()),
-            hex::encode(signing_key.verifying_key().to_bytes()),
-        )
-    };
-
-    #[cfg(not(feature = "signing"))]
-    let (signature_hex, public_key_hex): (String, String) = {
         panic!(
             "ERROR: Refusing to generate certificate. Certificate generation requires the 'signing' feature flag."
         );
-    };
+    }
 
-    let telemetry = SearchTelemetry {
-        target_min_log10,
-        target_max_log10,
-        sieve_limit,
-        max_exponent,
-        prefix_stop,
-        total_branches_searched: telemetry_data.total_branches,
-        abundance_pruned: telemetry_data.abundance_pruned,
-        raycast_pruned: telemetry_data.raycast_pruned,
-        boundary_pruned: telemetry_data.boundary_pruned,
-        phase1_retained: valid_components.len(),
-        phase1_pruned: sieve_result.pruned,
-        phase1_trial_only: sieve_result.trial_only,
-        phase1_ecm_fallback: sieve_result.ecm_fallback,
-        phase1_execution_time_ms: sieve_result.execution_time_ms,
-        search_space_density: telemetry_data.search_space_density,
-        math_interruptions: telemetry_data.math_interruptions,
-        phase2_execution_time_ms: phase2_elapsed.as_millis(),
-        total_execution_time_ms: total_start.elapsed().as_millis(),
-        baseline_min_prime_factors: lean_ffi::get_baseline_min_prime_factors(),
-        prasad_sunitha_bound: lean_ffi::get_prasad_sunitha_bound(),
-        trace_hash: trace_hash.clone(),
-        sidecar_hash: sidecar_hash.clone(),
-        factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
-        bounds_exceeded: false,
-        explored_ranges: explored_ranges_out,
-        verification_profile: config.sampling_rate.map(|rate| VerificationProfile {
-            sampling_rate: rate,
-            deterministic_seed: config.deterministic_seed.unwrap_or(0),
-        }),
-    };
+    #[cfg(feature = "signing")]
+    {
+        let (signature_hex, public_key_hex) = {
+            let mut csprng = OsRng;
+            let signing_key = SigningKey::generate(&mut csprng);
+            let payload_to_sign = verification_lib::format_payload(
+                &manifest_hash,
+                &verified_logic_hash,
+                verified_extension_hash.as_deref(),
+                telemetry_data.total_branches,
+                target_min_log10,
+                target_max_log10,
+                &trace_hash,
+                crate::lean_ffi::get_pollard_rho_iteration_limit(),
+                config.sampling_rate,
+                config.deterministic_seed,
+                Some(crate::lean_ffi::is_conjectural_active()),
+                if crate::lean_ffi::is_conjectural_active() {
+                    Some(crate::manifest_constants::CONJECTURE_NAME)
+                } else {
+                    None
+                },
+                serde_json::to_value(&explored_ranges_out).ok(),
+                Some(&config.proof_mode),
+                Some(&sidecar_hash),
+            );
+            let signature = signing_key.sign(payload_to_sign.as_bytes());
+            (
+                hex::encode(signature.to_bytes()),
+                hex::encode(signing_key.verifying_key().to_bytes()),
+            )
+        };
 
-    let bounds_manifest_str = include_str!("../../bounds_manifest.json");
-    let bounds_json: serde_json::Value =
-        serde_json::from_str(bounds_manifest_str).expect("Failed to parse bounds_manifest.json");
+        let telemetry = SearchTelemetry {
+            target_min_log10,
+            target_max_log10,
+            sieve_limit,
+            max_exponent,
+            prefix_stop,
+            total_branches_searched: telemetry_data.total_branches,
+            abundance_pruned: telemetry_data.abundance_pruned,
+            raycast_pruned: telemetry_data.raycast_pruned,
+            boundary_pruned: telemetry_data.boundary_pruned,
+            phase1_retained: valid_components.len(),
+            phase1_pruned: sieve_result.pruned,
+            phase1_trial_only: sieve_result.trial_only,
+            phase1_ecm_fallback: sieve_result.ecm_fallback,
+            phase1_execution_time_ms: sieve_result.execution_time_ms,
+            search_space_density: telemetry_data.search_space_density,
+            math_interruptions: telemetry_data.math_interruptions,
+            phase2_execution_time_ms: phase2_elapsed.as_millis(),
+            total_execution_time_ms: total_start.elapsed().as_millis(),
+            baseline_min_prime_factors: lean_ffi::get_baseline_min_prime_factors(),
+            prasad_sunitha_bound: lean_ffi::get_prasad_sunitha_bound(),
+            trace_hash: trace_hash.clone(),
+            sidecar_hash: sidecar_hash.clone(),
+            factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
+            bounds_exceeded: false,
+            explored_ranges: explored_ranges_out,
+            verification_profile: config.sampling_rate.map(|rate| VerificationProfile {
+                sampling_rate: rate,
+                deterministic_seed: config.deterministic_seed.unwrap_or(0),
+            }),
+        };
 
-    let cert_citations = CertificateCitations {
-        target_min_log10: serde_json::from_value(
-            bounds_json["search_bounds"]["target_min_log10"]["citation"].clone(),
-        )
-        .unwrap_or(None),
-        baseline_min_prime_factors: serde_json::from_value(
-            bounds_json["omega_bounds"]["hagis1982"]["citation"].clone(),
-        )
-        .unwrap_or(None),
-        prasad_sunitha_bound: serde_json::from_value(
-            bounds_json["omega_bounds"]["prasad_sunitha"]["citation"].clone(),
-        )
-        .unwrap_or(None),
-        euler_ceiling: serde_json::from_value(bounds_json["euler_ceiling"]["citation"].clone())
+        let bounds_manifest_str = include_str!("../../bounds_manifest.json");
+        let bounds_json: serde_json::Value = serde_json::from_str(bounds_manifest_str)
+            .expect("Failed to parse bounds_manifest.json");
+
+        let cert_citations = CertificateCitations {
+            target_min_log10: serde_json::from_value(
+                bounds_json["search_bounds"]["target_min_log10"]["citation"].clone(),
+            )
             .unwrap_or(None),
-    };
+            baseline_min_prime_factors: serde_json::from_value(
+                bounds_json["omega_bounds"]["hagis1982"]["citation"].clone(),
+            )
+            .unwrap_or(None),
+            prasad_sunitha_bound: serde_json::from_value(
+                bounds_json["omega_bounds"]["prasad_sunitha"]["citation"].clone(),
+            )
+            .unwrap_or(None),
+            euler_ceiling: serde_json::from_value(bounds_json["euler_ceiling"]["citation"].clone())
+                .unwrap_or(None),
+        };
 
-    let is_cond = crate::lean_ffi::is_conjectural_active();
-    let conjecture_meta = if is_cond {
-        Some(ConjectureMetadata {
-            conditional: true,
-            conjecture_name: crate::manifest_constants::CONJECTURE_NAME.to_string(),
-            conjectural_max_log10_ceiling: crate::lean_ffi::get_conjectural_max_log10_ceiling(),
-        })
-    } else {
-        None
-    };
-
-    #[cfg(feature = "lattice")]
-    let lattice_witnesses = {
-        let witnesses = crate::lattice::get_lattice_witnesses();
-        if witnesses.is_empty() {
-            None
+        let is_cond = crate::lean_ffi::is_conjectural_active();
+        let conjecture_meta = if is_cond {
+            Some(ConjectureMetadata {
+                conditional: true,
+                conjecture_name: crate::manifest_constants::CONJECTURE_NAME.to_string(),
+                conjectural_max_log10_ceiling: crate::lean_ffi::get_conjectural_max_log10_ceiling(),
+            })
         } else {
-            serde_json::to_value(witnesses).ok()
-        }
-    };
-    #[cfg(not(feature = "lattice"))]
-    let lattice_witnesses = None;
-
-    let gpu_witnesses: Option<serde_json::Value> = None;
-
-    let compositeness_witnesses = {
-        let witnesses = crate::math_utils::get_compositeness_witnesses();
-        if witnesses.is_empty() {
             None
-        } else {
-            serde_json::to_value(witnesses).ok()
+        };
+
+        #[cfg(feature = "lattice")]
+        let lattice_witnesses = {
+            let witnesses = crate::lattice::get_lattice_witnesses();
+            if witnesses.is_empty() {
+                None
+            } else {
+                serde_json::to_value(witnesses).ok()
+            }
+        };
+        #[cfg(not(feature = "lattice"))]
+        let lattice_witnesses = None;
+
+        let gpu_witnesses: Option<serde_json::Value> = None;
+
+        let compositeness_witnesses = {
+            let witnesses = crate::math_utils::get_compositeness_witnesses();
+            if witnesses.is_empty() {
+                None
+            } else {
+                serde_json::to_value(witnesses).ok()
+            }
+        };
+
+        let cert = Certificate {
+            manifest_hash,
+            verified_logic_hash,
+            verified_extension_hash,
+            is_conditional: is_cond,
+            conjecture: conjecture_meta,
+            telemetry,
+            citations: cert_citations,
+            signature: signature_hex,
+            public_key: public_key_hex,
+            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            commit_hash: option_env!("GIT_HASH").unwrap_or("unknown").to_string(),
+            verification_mode: config.proof_mode.clone(),
+            lattice_witnesses,
+            gpu_witnesses,
+            compositeness_witnesses,
+        };
+
+        let cert_json =
+            serde_json::to_string_pretty(&cert).expect("Failed to serialize certificate");
+        fs::write("formal_certificate.json", &cert_json).expect("Failed to write certificate");
+        fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
+        println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    fn sample_telemetry(baseline: usize, ps_bound: usize) -> SearchTelemetry {
+        crate::lean_ffi::initialize_lean_runtime();
+        SearchTelemetry {
+            target_min_log10: crate::lean_ffi::get_target_min_log10(),
+            target_max_log10: crate::lean_ffi::get_target_max_log10(),
+            sieve_limit: 1000,
+            max_exponent: 4,
+            prefix_stop: 100_000_000_000,
+            total_branches_searched: 42,
+            abundance_pruned: 10,
+            raycast_pruned: 0,
+            boundary_pruned: 0,
+            phase1_retained: 0,
+            phase1_pruned: 0,
+            phase1_trial_only: 0,
+            phase1_ecm_fallback: 0,
+            phase1_execution_time_ms: 0,
+            search_space_density: 0.5,
+            math_interruptions: 0,
+            phase2_execution_time_ms: 1234,
+            total_execution_time_ms: 1234,
+            explored_ranges: vec![],
+            baseline_min_prime_factors: baseline,
+            prasad_sunitha_bound: ps_bound,
+            trace_hash: "dummy_hash".to_string(),
+            sidecar_hash: "dummy_sidecar_hash".to_string(),
+            factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
+            bounds_exceeded: false,
+            verification_profile: None,
         }
-    };
+    }
 
-    let cert = Certificate {
-        manifest_hash,
-        verified_logic_hash,
-        verified_extension_hash,
-        is_conditional: is_cond,
-        conjecture: conjecture_meta,
-        telemetry,
-        citations: cert_citations,
-        signature: signature_hex,
-        public_key: public_key_hex,
-        engine_version: env!("CARGO_PKG_VERSION").to_string(),
-        commit_hash: option_env!("GIT_HASH").unwrap_or("unknown").to_string(),
-        verification_mode: config.proof_mode.clone(),
-        lattice_witnesses,
-        gpu_witnesses,
-        compositeness_witnesses,
-    };
+    /// SearchTelemetry must serialise the new baseline_min_prime_factors field.
+    #[test]
+    fn test_telemetry_serialises_baseline_min_prime_factors() {
+        let tel = sample_telemetry(
+            7,
+            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
+        );
+        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
+        assert!(
+            json.get("baseline_min_prime_factors").is_some(),
+            "JSON must contain 'baseline_min_prime_factors' key"
+        );
+        assert_eq!(
+            json["baseline_min_prime_factors"].as_u64().unwrap(),
+            7,
+            "baseline_min_prime_factors must serialise as 7"
+        );
+    }
 
-    let cert_json = serde_json::to_string_pretty(&cert).expect("Failed to serialize certificate");
-    fs::write("formal_certificate.json", &cert_json).expect("Failed to write certificate");
-    fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
-    println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
+    /// SearchTelemetry must serialise the new boundary_pruned field.
+    #[test]
+    fn test_telemetry_serialises_boundary_pruned() {
+        let mut tel = sample_telemetry(
+            7,
+            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
+        );
+        tel.boundary_pruned = 123;
+        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
+        assert!(
+            json.get("boundary_pruned").is_some(),
+            "JSON must contain 'boundary_pruned' key"
+        );
+        assert_eq!(
+            json["boundary_pruned"].as_u64().unwrap(),
+            123,
+            "boundary_pruned must serialise as 123"
+        );
+    }
+
+    /// SearchTelemetry must serialise the new prasad_sunitha_bound field.
+    #[test]
+    fn test_telemetry_serialises_prasad_sunitha_bound() {
+        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
+        let tel = sample_telemetry(7, ps_bound as usize);
+        let json: Value = serde_json::to_value(&tel).expect("serialisation must succeed");
+        assert!(
+            json.get("prasad_sunitha_bound").is_some(),
+            "JSON must contain 'prasad_sunitha_bound' key"
+        );
+        assert_eq!(
+            json["prasad_sunitha_bound"].as_u64().unwrap(),
+            ps_bound,
+            "prasad_sunitha_bound must serialise correctly"
+        );
+    }
+
+    /// Both new fields must survive a round-trip through JSON deserialisation.
+    #[test]
+    fn test_telemetry_new_fields_round_trip() {
+        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
+        let tel = sample_telemetry(7, ps_bound as usize);
+        let json_str = serde_json::to_string(&tel).expect("serialisation must succeed");
+        let decoded: Value = serde_json::from_str(&json_str).expect("deserialisation must succeed");
+        assert_eq!(decoded["baseline_min_prime_factors"], 7);
+        assert_eq!(decoded["prasad_sunitha_bound"], ps_bound);
+    }
+
+    /// The Prasad-Sunitha bound stored in the telemetry must exceed the baseline.
+    #[test]
+    fn test_telemetry_ps_bound_exceeds_baseline() {
+        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
+        let tel = sample_telemetry(7, ps_bound as usize);
+        assert!(
+            tel.prasad_sunitha_bound > tel.baseline_min_prime_factors,
+            "prasad_sunitha_bound ({}) must exceed baseline_min_prime_factors ({})",
+            tel.prasad_sunitha_bound,
+            tel.baseline_min_prime_factors
+        );
+    }
+
+    /// Verify neither new field is accidentally zero, which would indicate a
+    /// failed FFI resolution.
+    #[test]
+    fn test_telemetry_new_fields_nonzero() {
+        let tel = sample_telemetry(
+            7,
+            crate::lean_ffi::get_prasad_sunitha_bound() as u64 as usize,
+        );
+        assert!(
+            tel.baseline_min_prime_factors > 0,
+            "baseline_min_prime_factors must be > 0"
+        );
+        assert!(
+            tel.prasad_sunitha_bound > 0,
+            "prasad_sunitha_bound must be > 0"
+        );
+    }
+
+    #[test]
+    fn test_certificate_verification_mode_serialization() {
+        let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound() as u64;
+        let tel = sample_telemetry(7, ps_bound as usize);
+        let cert_citations = CertificateCitations {
+            target_min_log10: None,
+            baseline_min_prime_factors: None,
+            prasad_sunitha_bound: None,
+            euler_ceiling: None,
+        };
+        let cert = Certificate {
+            manifest_hash: "dummy_manifest_hash".to_string(),
+            verified_logic_hash: "dummy_logic_hash".to_string(),
+            verified_extension_hash: None,
+            is_conditional: false,
+            conjecture: None,
+            telemetry: tel,
+            citations: cert_citations,
+            signature: "dummy_sig".to_string(),
+            public_key: "dummy_pub".to_string(),
+            engine_version: "1.0.0".to_string(),
+            commit_hash: "dummy_commit".to_string(),
+            verification_mode: "pure".to_string(),
+            lattice_witnesses: None,
+            gpu_witnesses: None,
+            compositeness_witnesses: None,
+        };
+        let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
+        assert_eq!(json_val["verification_mode"], "pure");
+    }
+
+    #[test]
+    fn test_worker_task_receipt_serialization() {
+        let receipt = WorkerTaskReceipt {
+            node_id: 12345,
+            mode: "worker".to_string(),
+            status: "completed".to_string(),
+            target_min_log10: 37,
+            target_max_log10: 43,
+            total_branches_searched: 100,
+            abundance_pruned: 10,
+            raycast_pruned: 5,
+            boundary_pruned: 2,
+            math_interruptions: 0,
+            phase2_execution_time_ms: 123,
+            explored_ranges: vec![crate::distributed::RangeWorkUnit {
+                start_bound: vec![2],
+                end_bound: vec![3],
+            }],
+        };
+        let json_val: Value = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(json_val["mode"], "worker");
+        assert_eq!(json_val["status"], "completed");
+        assert_eq!(json_val["node_id"], 12345);
+        assert_eq!(json_val["explored_ranges"][0]["start_bound"][0], 2);
+    }
+
+    #[test]
+    fn test_validate_suffix_bounds_valid() {
+        let expected_k0 = 1u128 << 64;
+        let expected_k1 = (1u128 << 64) * 3 / 2;
+        let valid_seq = vec![expected_k0, expected_k1, expected_k1 + 10, expected_k1 + 20];
+        assert!(validate_suffix_bounds_sequence(&valid_seq).is_ok());
+    }
+
+    #[test]
+    fn test_validate_suffix_bounds_invalid_k0() {
+        let invalid_seq = vec![0, 100];
+        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
+
+    #[test]
+    fn test_validate_suffix_bounds_invalid_k1() {
+        let expected_k0 = 1u128 << 64;
+        let invalid_seq = vec![expected_k0, 100];
+        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
+
+    #[test]
+    fn test_validate_suffix_bounds_non_monotonic() {
+        let expected_k0 = 1u128 << 64;
+        let expected_k1 = (1u128 << 64) * 3 / 2;
+        let invalid_seq = vec![expected_k0, expected_k1, expected_k1 - 1];
+        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
+
+    #[test]
+    fn test_validate_suffix_bounds_empty() {
+        let invalid_seq = vec![];
+        assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
 }

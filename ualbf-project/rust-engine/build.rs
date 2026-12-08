@@ -1,6 +1,4 @@
-#![allow(warnings)]
 // build.rs — Compile the Lean 4 C-IR for UALBF and link it with the Lean runtime.
-#![allow(dead_code, clippy::needless_borrows_for_generic_args)]
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -275,7 +273,7 @@ pub fn validate_proof_manifest(
             if thm
                 .hypothesis_dependency
                 .as_ref()
-                .map_or(true, |s| s.trim().is_empty())
+                .is_none_or(|s| s.trim().is_empty())
             {
                 return Err(format!(
                     "FATAL: Conjectural theorem '{}' in '{}' lacks required 'hypothesis_dependency'. Compilation halted.",
@@ -457,7 +455,7 @@ pub fn validate_constant_spec_equivalence(
                     let name = trimmed["pub const ".len()..colon_idx].trim();
                     let mut val_str = trimmed[eq_idx + 1..].trim();
                     if val_str.ends_with(';') {
-                        val_str = &val_str[..val_str.len() - 1].trim();
+                        val_str = val_str[..val_str.len() - 1].trim();
                     }
                     constants_map.insert(name.to_string(), val_str.to_string());
                 }
@@ -759,6 +757,8 @@ fn main() {
         panic!("{}", e);
     }
 
+    println!("cargo:rustc-check-cfg=cfg(verus_keep_ghost)");
+    println!("cargo:rustc-check-cfg=cfg(unverified_build)");
     println!("cargo:rerun-if-changed=../bounds_manifest.json");
 
     let ir_dir = lean_project.join(".lake/build/ir");
@@ -773,7 +773,7 @@ fn main() {
         && ualbf_ir_dir.exists()
         && ualbf_ir_dir
             .read_dir()
-            .map_or(false, |mut entries| entries.next().is_some())
+            .is_ok_and(|mut entries| entries.next().is_some())
         && lean_project.join(PREBUILT_LEAN_LIB_FILE).exists();
 
     if !has_prebuilt {
@@ -861,6 +861,8 @@ fn main() {
         if let Ok(metadata) = std::fs::metadata(path) {
             let mut perms = metadata.permissions();
             if perms.readonly() {
+                // Build script restores writability on read-only Nix/cache .lake artifacts before touching timestamps.
+                #[allow(clippy::permissions_set_readonly_false)]
                 perms.set_readonly(false);
                 let _ = std::fs::set_permissions(path, perms);
             }
@@ -880,10 +882,8 @@ fn main() {
     ) {
         if path.is_dir() {
             if let Ok(entries) = std::fs::read_dir(path) {
-                for entry in entries {
-                    if let Ok(entry) = entry {
-                        touch_recursively_robust(&entry.path(), now, past);
-                    }
+                for entry in entries.flatten() {
+                    touch_recursively_robust(&entry.path(), now, past);
                 }
             }
             touch_path_robust(path, past);
@@ -1126,7 +1126,7 @@ fn main() {
 
     // --- Git Commit Hash ---
     let git_output = Command::new("git")
-        .args(&["rev-parse", "HEAD"])
+        .args(["rev-parse", "HEAD"])
         .current_dir(&manifest_dir)
         .output();
     if let Ok(output) = git_output {
