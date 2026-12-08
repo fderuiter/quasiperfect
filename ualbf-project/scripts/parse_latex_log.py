@@ -73,7 +73,67 @@ def parse_log(log_content: str):
     return sorted(list(missing_refs)), sorted(list(missing_cits))
 
 
-def main():
+def parse_blg(blg_content: str) -> tuple[list[str], list[str]]:
+    """
+    Parses BibTeX .blg log content for errors and warnings.
+    Returns a tuple of (bibtex_errors, bibtex_warnings).
+    """
+    error_patterns = (
+        re.compile(r"(?<!-)---line\s+\d+\s+of\s+file\b", re.IGNORECASE),
+        re.compile(r"---while\s+reading\s+file\b", re.IGNORECASE),
+        re.compile(r"^\s*I\s+couldn't\s+open\b", re.IGNORECASE),
+        re.compile(r"^\s*I\s+found\s+no\b", re.IGNORECASE),
+        re.compile(r"^\s*I'm\s+skipping\s+whatever\s+remains\b", re.IGNORECASE),
+        re.compile(r"^\s*Repeated\s+entry\b", re.IGNORECASE),
+        re.compile(r"^\s*Illegal\s+end\s+of\s+database\s+file\b", re.IGNORECASE),
+        re.compile(r"^\s*Illegal,\s+another\b", re.IGNORECASE),
+        re.compile(r"^\s*A\s+bad\s+cross\s+reference\b", re.IGNORECASE),
+        re.compile(r"^\s*Too\s+many\s+commas\s+in\s+name\b", re.IGNORECASE),
+        re.compile(r"^\s*Case\s+mismatch\s+error\b", re.IGNORECASE),
+        re.compile(r"^\s*You're\s+missing\s+a\s+field\s+name\b", re.IGNORECASE),
+        re.compile(r"^\s*(?:BibTeX\s+)?(?:Fatal\s+)?Error:", re.IGNORECASE),
+    )
+    error_summary_pattern = re.compile(
+        r"^\s*\(There\s+(?:was\s+1\s+error\s+message|were\s+[1-9]\d*\s+error\s+messages)\)\s*$",
+        re.IGNORECASE,
+    )
+    warning_pattern = re.compile(r"^\s*Warning--", re.IGNORECASE)
+    warning_summary_pattern = re.compile(
+        r"^\s*\(There\s+(?:was\s+1\s+warning|were\s+[1-9]\d*\s+warnings)\)\s*$",
+        re.IGNORECASE,
+    )
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    error_summaries: list[str] = []
+    warning_summaries: list[str] = []
+
+    for raw_line in blg_content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if warning_pattern.search(line):
+            if line not in warnings:
+                warnings.append(line)
+        elif warning_summary_pattern.search(line):
+            if line not in warning_summaries:
+                warning_summaries.append(line)
+        elif error_summary_pattern.search(line):
+            if line not in error_summaries:
+                error_summaries.append(line)
+        elif any(pattern.search(line) for pattern in error_patterns):
+            if line not in errors:
+                errors.append(line)
+
+    if not errors and error_summaries:
+        errors.extend(error_summaries)
+    if not warnings and warning_summaries:
+        warnings.extend(warning_summaries)
+
+    return errors, warnings
+
+
+def main() -> None:
     if len(sys.argv) < 2:
         # Default to checking paper/main.log or main.log if no file is provided
         possible_defaults = ["paper/main.log", "main.log"]
@@ -83,13 +143,20 @@ def main():
                 log_path = path
                 break
         if not log_path:
-            print("Usage: python3 parse_latex_log.py <path_to_log_file>")
+            print(
+                "Usage: python3 parse_latex_log.py <path_to_log_file> [path_to_blg_file]"
+            )
             print(
                 "Error: No log file provided, and default log files ('paper/main.log', 'main.log') were not found."
             )
             sys.exit(1)
     else:
         log_path = sys.argv[1]
+
+    if len(sys.argv) >= 3:
+        blg_path = sys.argv[2]
+    else:
+        blg_path = os.path.splitext(log_path)[0] + ".blg"
 
     if not os.path.exists(log_path):
         print(f"Error: LaTeX log file not found at '{log_path}'.")
@@ -104,12 +171,39 @@ def main():
 
     missing_refs, missing_cits = parse_log(content)
 
-    if missing_refs or missing_cits:
+    blg_missing = False
+    blg_read_error: str | None = None
+    bibtex_errors: list[str] = []
+    bibtex_warnings: list[str] = []
+
+    if not os.path.exists(blg_path):
+        blg_missing = True
+    else:
+        try:
+            with open(blg_path, "r", encoding="utf-8", errors="ignore") as f:
+                blg_content = f.read()
+            bibtex_errors, bibtex_warnings = parse_blg(blg_content)
+        except Exception as e:
+            blg_read_error = str(e)
+
+    has_failure = bool(
+        missing_refs
+        or missing_cits
+        or blg_missing
+        or blg_read_error
+        or bibtex_errors
+        or bibtex_warnings
+    )
+
+    if has_failure:
         print("=" * 72)
         print("                  LaTeX LOG VALIDATION FAILURE")
         print("=" * 72)
-        print("CRITICAL: Undefined references or citations were detected in the build!")
-        print(f"Source Log File: {log_path}\n")
+        print(
+            "CRITICAL: LaTeX or BibTeX validation errors/warnings were detected in the build!"
+        )
+        print(f"Source Log File: {log_path}")
+        print(f"BibTeX Log File: {blg_path}\n")
 
         if missing_refs:
             print(f"Missing References ({len(missing_refs)}):")
@@ -123,15 +217,36 @@ def main():
                 print(f"  - {cit}")
             print()
 
-        print("Please resolve these broken keys in your LaTeX source files.")
+        if blg_missing:
+            print(f"Missing BibTeX Log File: '{blg_path}' was not found.\n")
+
+        if blg_read_error:
+            print(
+                f"BibTeX Log Read Error: Failed to read '{blg_path}': {blg_read_error}\n"
+            )
+
+        if bibtex_errors:
+            print(f"BibTeX Errors ({len(bibtex_errors)}):")
+            for err in bibtex_errors:
+                print(f"  - {err}")
+            print()
+
+        if bibtex_warnings:
+            print(f"BibTeX Warnings ({len(bibtex_warnings)}):")
+            for warn in bibtex_warnings:
+                print(f"  - {warn}")
+            print()
+
+        print("Please resolve these LaTeX/BibTeX issues in your paper source files.")
         print("=" * 72)
         sys.exit(1)
     else:
         print("=" * 72)
         print("                  LaTeX LOG VALIDATION SUCCESS")
         print("=" * 72)
-        print("All references and citations are fully resolved.")
+        print("All references, citations, and BibTeX logs are clean.")
         print(f"Source Log File: {log_path}")
+        print(f"BibTeX Log File: {blg_path}")
         print("=" * 72)
         sys.exit(0)
 
