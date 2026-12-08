@@ -607,6 +607,17 @@ fn main() {
          This run is NOT an exhaustive search of the target interval.",
         sieve_limit, max_exponent
     );
+    println!(
+        "{}",
+        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
+            target_min_log10,
+            target_max_log10,
+            sieve_limit,
+            max_exponent,
+            exhaustive: false,
+        })
+        .unwrap()
+    );
 
     let (euler_num, euler_den) = lean_ffi::get_euler_ceiling();
     println!(
@@ -832,7 +843,10 @@ fn main() {
         serde_json::to_string(&crate::events::SearchEvent::Done {
             target_min_log10,
             target_max_log10,
-            elapsed_ms: phase2_elapsed.as_millis() as u64
+            elapsed_ms: phase2_elapsed.as_millis() as u64,
+            exhaustive: false,
+            sieve_limit,
+            max_exponent,
         })
         .unwrap()
     );

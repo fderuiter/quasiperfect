@@ -17,6 +17,7 @@ headers (z3.h). All local checks (including check-core and check-python targets)
 This suite has been thoroughly verified across all gating environments.
 """
 
+import json
 import os
 import re
 import sys
