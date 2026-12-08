@@ -1,0 +1,337 @@
+"""
+UALBF Manifest & Toolchain Parsing Utility Module
+==================================================
+
+Pure helpers for loading `lean-toolchain`, `docs_manifest.json`,
+`env_manifest.json`, unpacking `bounds_manifest.json`, and emitting
+table-driven Rust manifest constant declarations.
+"""
+
+from dataclasses import dataclass
+import json
+import os
+from pathlib import Path
+import re
+from typing import Any
+
+import env_util
+
+TOOLCHAIN_VERSION_PATTERN: re.Pattern[str] = re.compile(
+    r"(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_START\s*-->)(.*?)(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_END\s*-->)",
+    re.DOTALL,
+)
+
+TOOLCHAIN_ENV_PATTERN: re.Pattern[str] = re.compile(
+    r"(<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_START\s*-->)(.*?)(<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_END\s*-->)",
+    re.DOTALL,
+)
+
+
+def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
+    """Return `(monorepo_root, ualbf_project_dir)` given either root path."""
+    root_str = os.fspath(repo_root)
+    if os.path.exists(
+        os.path.join(root_str, "ualbf-project", "lean4-proofs", "lean-toolchain")
+    ):
+        return root_str, os.path.join(root_str, "ualbf-project")
+    if os.path.exists(os.path.join(root_str, "lean4-proofs", "lean-toolchain")):
+        return os.path.dirname(root_str), root_str
+    return root_str, os.path.join(root_str, "ualbf-project")
+
+
+def load_lean_toolchain(repo_root: str | Path) -> tuple[str, str] | None:
+    """
+    Locate and parse `lean4-proofs/lean-toolchain` relative to `repo_root`.
+    Returns `(version_str, env_str)` or `None` if the toolchain file does not exist.
+    """
+    _, ualbf_project_dir = _resolve_repo_layout(repo_root)
+    toolchain_path = os.path.join(ualbf_project_dir, "lean4-proofs", "lean-toolchain")
+    if not os.path.exists(toolchain_path):
+        return None
+
+    with open(toolchain_path, "r", encoding="utf-8") as f:
+        raw_toolchain = f.read().strip()
+
+    if ":" in raw_toolchain:
+        env_str = raw_toolchain
+        version_str = raw_toolchain.split(":")[-1]
+    else:
+        version_str = raw_toolchain
+        env_str = f"leanprover/lean4:{version_str}"
+
+    return version_str, env_str
+
+
+def load_docs_manifest_paths(
+    repo_root: str | Path,
+    fallback_paths: list[str] | None = None,
+) -> list[str]:
+    """
+    Load documentation file paths registered in `docs_manifest.json` relative
+    to `repo_root` (or its parent monorepo root). Falls back to `fallback_paths`
+    or the standard README/TODO paths when `docs_manifest.json` is absent.
+    """
+    root_str = os.fspath(repo_root)
+    monorepo_root, ualbf_project_dir = _resolve_repo_layout(root_str)
+
+    manifest_path = os.path.join(root_str, "docs_manifest.json")
+    if not os.path.exists(manifest_path):
+        manifest_path = os.path.join(monorepo_root, "docs_manifest.json")
+    if not os.path.exists(manifest_path):
+        manifest_path = os.path.join(os.path.dirname(root_str), "docs_manifest.json")
+
+    if os.path.exists(manifest_path):
+        manifest_root = os.path.dirname(manifest_path)
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+        return [os.path.join(manifest_root, p) for p in manifest.keys()]
+
+    if fallback_paths is not None:
+        return list(fallback_paths)
+
+    return [
+        os.path.join(monorepo_root, "README.md"),
+        os.path.join(ualbf_project_dir, "TODO.md"),
+        os.path.join(ualbf_project_dir, "README.md"),
+    ]
+
+
+def load_env_manifest(repo_root: str | Path) -> dict[str, Any] | None:
+    """
+    Load `env_manifest.json` from `repo_root`, falling back to
+    `env_util.find_repo_root()`. Returns `None` if not found.
+    """
+    manifest_path = os.path.join(os.fspath(repo_root), "env_manifest.json")
+    if not os.path.exists(manifest_path):
+        real_root = env_util.find_repo_root()
+        manifest_path = os.path.join(real_root, "env_manifest.json")
+
+    if not os.path.exists(manifest_path):
+        return None
+
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        data: dict[str, Any] = json.load(f)
+    return data
+
+
+@dataclass(frozen=True)
+class BoundsConfig:
+    """Structured representation of unpacked `bounds_manifest.json` parameters."""
+
+    euler_num: int
+    euler_den: int
+    hagis1982_proof: int
+    hagis1982_gap: int
+    baseline_min: int
+    prasad_proof: int
+    prasad_gap: int
+    prasad_bound: int
+    div_5_coprime_3_proof: int
+    div_5_coprime_3_gap: int
+    div_5_coprime_3_bound: int
+    mr_20_base_axiomatic: bool
+    conjectural_active: bool
+    conjecture_name: str
+    conjectural_max_log10: int
+    crt_modulus_product: int
+    crt_moduli: list[int]
+    target_min_log10: int
+    target_max_log10: int
+    sieve_limit: int
+    trial_division_limit: int
+    max_exponent: int
+    prefix_stop_threshold: int
+    prime_split_threshold: int
+    pollard_rho_iteration_limit: int
+    pollard_rho_batch_size: int
+    overflow_num: int
+    overflow_den: int
+    raycast_gpu_threshold: int
+    raycast_chunk_size: int
+    touchard_mod: int
+    touchard_residues: list[int]
+    lattice_precision_tolerance: float
+    lattice_target_penalty_base: float
+    prime_factor_list: list[int]
+    static_suffix_bounds: list[int]
+
+
+def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
+    """
+    Unpack `bounds_manifest.json` into a typed `BoundsConfig` and enforce
+    the safety invariant `prime_split_threshold == 61`.
+    """
+    omega = bounds["omega_bounds"]
+    search = bounds["search_bounds"]
+
+    hagis1982_proof = omega["hagis1982"]["proof_bound"]
+    hagis1982_gap = omega["hagis1982"]["engine_justified_gap"]
+    prasad_proof = omega["prasad_sunitha"]["proof_bound"]
+    prasad_gap = omega["prasad_sunitha"]["engine_justified_gap"]
+    div_5_proof = omega["div_5_coprime_3"]["proof_bound"]
+    div_5_gap = omega["div_5_coprime_3"]["engine_justified_gap"]
+
+    prime_split_threshold = search.get("prime_split_threshold", {}).get("value", 61)
+    if prime_split_threshold != 61:
+        raise ValueError(
+            f"Safety Constraint Violation: prime_split_threshold ({prime_split_threshold}) "
+            "does not equal the baseline of 61. The threshold must equal 61."
+        )
+
+    conjectural = bounds.get("conjectural_bounds", {})
+    touchard = bounds.get("touchard_mod_24", {})
+    crt = bounds["crt_obstruction"]
+
+    return BoundsConfig(
+        euler_num=bounds["euler_ceiling"]["num"],
+        euler_den=bounds["euler_ceiling"]["den"],
+        hagis1982_proof=hagis1982_proof,
+        hagis1982_gap=hagis1982_gap,
+        baseline_min=hagis1982_proof + hagis1982_gap,
+        prasad_proof=prasad_proof,
+        prasad_gap=prasad_gap,
+        prasad_bound=prasad_proof + prasad_gap,
+        div_5_coprime_3_proof=div_5_proof,
+        div_5_coprime_3_gap=div_5_gap,
+        div_5_coprime_3_bound=div_5_proof + div_5_gap,
+        mr_20_base_axiomatic=bounds.get("miller_rabin_20_base_sufficiency", {}).get(
+            "is_axiomatic", False
+        ),
+        conjectural_active=conjectural.get("active", False),
+        conjecture_name=conjectural.get("conjecture_name", "None"),
+        conjectural_max_log10=conjectural.get("target_max_log10_ceiling", 0),
+        crt_modulus_product=crt["modulus_product"],
+        crt_moduli=list(crt.get("moduli", [])),
+        target_min_log10=search["target_min_log10"]["value"],
+        target_max_log10=search["target_max_log10"]["value"],
+        sieve_limit=search["sieve_limit"]["value"],
+        trial_division_limit=search.get("trial_division_limit", {}).get(
+            "value", 10000000
+        ),
+        max_exponent=search["max_exponent"]["value"],
+        prefix_stop_threshold=search["prefix_stop_threshold"]["value"],
+        prime_split_threshold=prime_split_threshold,
+        pollard_rho_iteration_limit=search["pollard_rho"]["iteration_limit"],
+        pollard_rho_batch_size=search["pollard_rho"]["batch_size"],
+        overflow_num=bounds["overflow_threshold"]["num"],
+        overflow_den=bounds["overflow_threshold"]["den"],
+        raycast_gpu_threshold=search["raycast"]["gpu_threshold"],
+        raycast_chunk_size=search["raycast"]["chunk_size"],
+        touchard_mod=touchard.get("modulus", 24),
+        touchard_residues=list(touchard.get("residues", [])),
+        lattice_precision_tolerance=bounds.get("lattice_precision_tolerance", 1e-9),
+        lattice_target_penalty_base=bounds.get("lattice_target_penalty_base", 1e9),
+        prime_factor_list=list(bounds.get("prime_factor_list", [])),
+        static_suffix_bounds=list(bounds.get("static_suffix_bounds", [])),
+    )
+
+
+def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
+    """
+    Emit `rust-engine/src/manifest_constants.rs` from a single table of
+    constant definitions for both standard Rust and Verus ghost builds.
+    """
+    touchard_residues_str = ", ".join(map(str, cfg.touchard_residues))
+    crt_moduli_str = ", ".join(map(str, cfg.crt_moduli))
+    conjectural_str = str(cfg.conjectural_active).lower()
+
+    # Tuple layout: (name, rust_type, value_expr, include_in_verus, verus_type_override)
+    const_table: list[tuple[str, str, str, bool, str | None]] = [
+        ("PRIME_SPLIT_THRESHOLD", "u64", str(cfg.prime_split_threshold), True, None),
+        ("PRASAD_SUNITHA_PROOF_BOUND", "u64", str(cfg.prasad_proof), True, None),
+        ("PRASAD_SUNITHA_BOUND_NO_3_5", "u64", str(cfg.prasad_bound), True, None),
+        (
+            "DIV_5_COPRIME_3_PROOF_BOUND",
+            "u64",
+            str(cfg.div_5_coprime_3_proof),
+            True,
+            None,
+        ),
+        ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound), True, None),
+        ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min), True, None),
+        ("EULER_CEILING_NUM", "u64", str(cfg.euler_num), True, None),
+        ("EULER_CEILING_DEN", "u64", str(cfg.euler_den), True, None),
+        ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10), True, None),
+        ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10), True, None),
+        ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit), True, None),
+        ("TRIAL_DIVISION_LIMIT", "usize", str(cfg.trial_division_limit), True, None),
+        ("MAX_EXPONENT", "u32", str(cfg.max_exponent), True, None),
+        ("PREFIX_STOP_THRESHOLD", "u64", str(cfg.prefix_stop_threshold), True, None),
+        (
+            "POLLARD_RHO_ITERATION_LIMIT",
+            "u32",
+            str(cfg.pollard_rho_iteration_limit),
+            True,
+            None,
+        ),
+        (
+            "POLLARD_RHO_BATCH_SIZE",
+            "u32",
+            str(cfg.pollard_rho_batch_size),
+            True,
+            None,
+        ),
+        ("OVERFLOW_THRESHOLD_NUM", "u64", str(cfg.overflow_num), True, None),
+        ("OVERFLOW_THRESHOLD_DEN", "u64", str(cfg.overflow_den), True, None),
+        ("RAYCAST_GPU_THRESHOLD", "usize", str(cfg.raycast_gpu_threshold), True, None),
+        ("RAYCAST_CHUNK_SIZE", "usize", str(cfg.raycast_chunk_size), True, None),
+        ("CONJECTURAL_ACTIVE", "bool", conjectural_str, True, None),
+        ("CONJECTURE_NAME", "&str", f'"{cfg.conjecture_name}"', False, None),
+        (
+            "CONJECTURAL_MAX_LOG10_CEILING",
+            "u32",
+            str(cfg.conjectural_max_log10),
+            True,
+            None,
+        ),
+        ("TOUCHARD_MOD_24_MODULUS", "u32", str(cfg.touchard_mod), True, None),
+        (
+            "TOUCHARD_MOD_24_RESIDUES",
+            f"[u32; {len(cfg.touchard_residues)}]",
+            f"[{touchard_residues_str}]",
+            False,
+            None,
+        ),
+        ("CRT_MODULUS_PRODUCT", "u32", str(cfg.crt_modulus_product), True, None),
+        (
+            "CRT_MODULI",
+            f"[u32; {len(cfg.crt_moduli)}]",
+            f"[{crt_moduli_str}]",
+            False,
+            None,
+        ),
+        (
+            "LATTICE_PRECISION_TOLERANCE",
+            "f64",
+            str(cfg.lattice_precision_tolerance),
+            False,
+            None,
+        ),
+        (
+            "LATTICE_TARGET_PENALTY_BASE",
+            "f64",
+            str(cfg.lattice_target_penalty_base),
+            False,
+            None,
+        ),
+        ("MANIFEST_HASH", "&str", f'"{bounds_hash}"', True, "&'static str"),
+    ]
+
+    lines = ["// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT."]
+    for name, rust_type, value_expr, _, _ in const_table:
+        lines.append("#[cfg(not(verus_keep_ghost))]")
+        lines.append(f"pub const {name}: {rust_type} = {value_expr};")
+
+    lines.append("")
+    lines.append("#[cfg(verus_keep_ghost)]")
+    lines.append("use vstd::prelude::*;")
+    lines.append("")
+    lines.append("#[cfg(verus_keep_ghost)]")
+    lines.append("verus! {")
+    for name, rust_type, value_expr, include_in_verus, verus_type in const_table:
+        if include_in_verus:
+            v_type = verus_type if verus_type is not None else rust_type
+            lines.append(f"    pub const {name}: {v_type} = {value_expr};")
+    lines.append("}")
+    lines.append("")
+    return "\n".join(lines)

@@ -9,6 +9,7 @@ import tempfile
 
 import cert_util
 import env_util
+import lean_util
 from matrix_utils import (
     exact_det,
     mat_mul,
@@ -765,20 +766,7 @@ def verify_certificate(
             )
     else:
         # Check for unmanifested .lean proof files on disk
-        disk_files = set()
-        for root, _, files in os.walk(proof_dir):
-            if ".lake" in root:
-                continue
-            for file in files:
-                if (
-                    file.endswith(".lean")
-                    and file != "lakefile.lean"
-                    and file != "find_axioms.lean"
-                    and file != "Validator.lean"
-                ):
-                    full_p = os.path.join(root, file)
-                    rel_p = os.path.relpath(full_p, proof_dir)
-                    disk_files.add(rel_p)
+        disk_files = {rel_p for _, rel_p in lean_util.iter_lean_proof_files(proof_dir)}
 
         registered_files = {pf["file"] for pf in proof_files}
         for df in sorted(disk_files):
@@ -813,22 +801,9 @@ def verify_certificate(
             )
             print(f"Expected: {thm.get('checksum')}")
             # Compute physical hash for display if possible, otherwise metadata hash
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            file_path = os.path.join(base_dir, "lean4-proofs", thm["file"])
-            if not os.path.exists(file_path) and manifest_path:
-                manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
-                file_path = os.path.join(manifest_dir, "lean4-proofs", thm["file"])
-                if not os.path.exists(file_path):
-                    file_path = os.path.join(manifest_dir, thm["file"])
-            if not os.path.exists(file_path):
-                file_path = os.path.join("lean4-proofs", thm["file"])
-
-            if os.path.exists(file_path):
-                computed = hash_util.hash_file_bounded(file_path)
-            else:
-                computed = hash_util.hash_theorem_metadata(
-                    thm["name"], thm["file"], thm["status"]
-                )
+            computed = cert_util.compute_theorem_checksum(
+                thm, manifest_path=manifest_path, allow_missing_sources=True
+            )
             print(f"Computed: {computed}")
             sys.exit(1)
     print(f"✓ All {len(manifest.get('theorems', []))} theorem checksums verified.")
