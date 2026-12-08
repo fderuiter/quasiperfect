@@ -10,6 +10,7 @@ if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
 import hash_util
+import manifest_util
 
 
 def normalize_mtime_if_lean_spec(filepath):
@@ -381,51 +382,8 @@ def generate_lean_types(schema, repo_root):
 
 def generate_verus_specs(bounds, repo_root, bounds_hash):
     export_path = os.path.join(repo_root, "rust-engine", "src", "lean_export.rs")
+    cfg = manifest_util.unpack_bounds_manifest(bounds)
     with open(export_path, "w", encoding="utf-8") as f:
-        tot_num = bounds["euler_ceiling"]["num"]
-        tot_den = bounds["euler_ceiling"]["den"]
-
-        hagis1982 = bounds["omega_bounds"]["hagis1982"]["proof_bound"]
-        hagis1982_offset = bounds["omega_bounds"]["hagis1982"]["engine_justified_gap"]
-        hagis1982_combined = hagis1982 + hagis1982_offset
-
-        ps_bound = bounds["omega_bounds"]["prasad_sunitha"]["proof_bound"]
-        ps_offset = bounds["omega_bounds"]["prasad_sunitha"]["engine_justified_gap"]
-        ps_combined = ps_bound + ps_offset
-        div_5_bound = bounds["omega_bounds"]["div_5_coprime_3"]["proof_bound"]
-        div_5_offset = bounds["omega_bounds"]["div_5_coprime_3"]["engine_justified_gap"]
-        div_5_combined = div_5_bound + div_5_offset
-        mr_20_base_axiomatic = bounds.get("miller_rabin_20_base_sufficiency", {}).get(
-            "is_axiomatic", False
-        )
-        conjectural_active = bounds.get("conjectural_bounds", {}).get("active", False)
-        conjectural_max_log10_ceiling = bounds.get("conjectural_bounds", {}).get(
-            "target_max_log10_ceiling", 0
-        )
-
-        crt_modulus_product = bounds["crt_obstruction"]["modulus_product"]
-
-        target_min_log10 = bounds["search_bounds"]["target_min_log10"]["value"]
-        target_max_log10 = bounds["search_bounds"]["target_max_log10"]["value"]
-        sieve_limit = bounds["search_bounds"]["sieve_limit"]["value"]
-        trial_division_limit = (
-            bounds["search_bounds"]
-            .get("trial_division_limit", {})
-            .get("value", 10000000)
-        )
-        max_exponent = bounds["search_bounds"]["max_exponent"]["value"]
-        prefix_stop_threshold = bounds["search_bounds"]["prefix_stop_threshold"][
-            "value"
-        ]
-        pollard_rho_iteration_limit = bounds["search_bounds"]["pollard_rho"][
-            "iteration_limit"
-        ]
-        pollard_rho_batch_size = bounds["search_bounds"]["pollard_rho"]["batch_size"]
-        overflow_num = bounds["overflow_threshold"]["num"]
-        overflow_den = bounds["overflow_threshold"]["den"]
-        raycast_gpu_threshold = bounds["search_bounds"]["raycast"]["gpu_threshold"]
-        raycast_chunk_size = bounds["search_bounds"]["raycast"]["chunk_size"]
-
         f.write(f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = "{bounds_hash}";
@@ -434,34 +392,34 @@ use vstd::prelude::*;
 
 verus! {{
     pub open spec fn lean_prime_split_threshold() -> nat {{ 61 }}
-    pub open spec fn lean_prasad_sunitha_bound() -> nat {{ {ps_bound} }}
-    pub open spec fn lean_prasad_sunitha_combined() -> nat {{ {ps_combined} }}
-    pub open spec fn lean_div_5_coprime_3_bound() -> nat {{ {div_5_bound} }}
-    pub open spec fn lean_div_5_coprime_3_combined() -> nat {{ {div_5_combined} }}
-    pub open spec fn lean_hagis1982_combined() -> nat {{ {hagis1982_combined} }}
-    pub open spec fn lean_qpn_totient_bound_num() -> nat {{ {tot_num} }}
-    pub open spec fn lean_qpn_totient_bound_den() -> nat {{ {tot_den} }}
-    pub open spec fn lean_target_min_log10() -> nat {{ {target_min_log10} }}
-    pub open spec fn lean_target_max_log10() -> nat {{ {target_max_log10} }}
-    pub open spec fn lean_sieve_limit() -> nat {{ {sieve_limit} }}
-    pub open spec fn lean_trial_division_limit() -> nat {{ {trial_division_limit} }}
-    pub open spec fn lean_max_exponent() -> nat {{ {max_exponent} }}
-    pub open spec fn lean_prefix_stop_threshold() -> nat {{ {prefix_stop_threshold} }}
-    pub open spec fn lean_pollard_rho_iteration_limit() -> nat {{ {pollard_rho_iteration_limit} }}
-    pub open spec fn lean_pollard_rho_batch_size() -> nat {{ {pollard_rho_batch_size} }}
-    pub open spec fn lean_overflow_threshold_num() -> nat {{ {overflow_num} }}
-    pub open spec fn lean_overflow_threshold_den() -> nat {{ {overflow_den} }}
-    pub open spec fn lean_raycast_gpu_threshold() -> nat {{ {raycast_gpu_threshold} }}
-    pub open spec fn lean_raycast_chunk_size() -> nat {{ {raycast_chunk_size} }}
-    pub open spec fn lean_conjectural_active() -> bool {{ {str(conjectural_active).lower()} }}
-    pub open spec fn lean_conjectural_max_log10_ceiling() -> nat {{ {conjectural_max_log10_ceiling} }}
-    pub open spec fn lean_crt_modulus_product() -> nat {{ {crt_modulus_product} }}
+    pub open spec fn lean_prasad_sunitha_bound() -> nat {{ {cfg.prasad_proof} }}
+    pub open spec fn lean_prasad_sunitha_combined() -> nat {{ {cfg.prasad_bound} }}
+    pub open spec fn lean_div_5_coprime_3_bound() -> nat {{ {cfg.div_5_coprime_3_proof} }}
+    pub open spec fn lean_div_5_coprime_3_combined() -> nat {{ {cfg.div_5_coprime_3_bound} }}
+    pub open spec fn lean_hagis1982_combined() -> nat {{ {cfg.baseline_min} }}
+    pub open spec fn lean_qpn_totient_bound_num() -> nat {{ {cfg.euler_num} }}
+    pub open spec fn lean_qpn_totient_bound_den() -> nat {{ {cfg.euler_den} }}
+    pub open spec fn lean_target_min_log10() -> nat {{ {cfg.target_min_log10} }}
+    pub open spec fn lean_target_max_log10() -> nat {{ {cfg.target_max_log10} }}
+    pub open spec fn lean_sieve_limit() -> nat {{ {cfg.sieve_limit} }}
+    pub open spec fn lean_trial_division_limit() -> nat {{ {cfg.trial_division_limit} }}
+    pub open spec fn lean_max_exponent() -> nat {{ {cfg.max_exponent} }}
+    pub open spec fn lean_prefix_stop_threshold() -> nat {{ {cfg.prefix_stop_threshold} }}
+    pub open spec fn lean_pollard_rho_iteration_limit() -> nat {{ {cfg.pollard_rho_iteration_limit} }}
+    pub open spec fn lean_pollard_rho_batch_size() -> nat {{ {cfg.pollard_rho_batch_size} }}
+    pub open spec fn lean_overflow_threshold_num() -> nat {{ {cfg.overflow_num} }}
+    pub open spec fn lean_overflow_threshold_den() -> nat {{ {cfg.overflow_den} }}
+    pub open spec fn lean_raycast_gpu_threshold() -> nat {{ {cfg.raycast_gpu_threshold} }}
+    pub open spec fn lean_raycast_chunk_size() -> nat {{ {cfg.raycast_chunk_size} }}
+    pub open spec fn lean_conjectural_active() -> bool {{ {str(cfg.conjectural_active).lower()} }}
+    pub open spec fn lean_conjectural_max_log10_ceiling() -> nat {{ {cfg.conjectural_max_log10} }}
+    pub open spec fn lean_crt_modulus_product() -> nat {{ {cfg.crt_modulus_product} }}
 
-    pub open spec fn lean_hagis1982_min_prime_factors() -> nat {{ {hagis1982} }}
-    pub open spec fn lean_hagis1982_offset() -> nat {{ {hagis1982_offset} }}
-    pub open spec fn lean_prasad_sunitha_offset() -> nat {{ {ps_offset} }}
-    pub open spec fn lean_div_5_coprime_3_offset() -> nat {{ {div_5_offset} }}
-    pub open spec fn lean_miller_rabin_20_base_sufficiency() -> bool {{ {str(mr_20_base_axiomatic).lower()} }}
+    pub open spec fn lean_hagis1982_min_prime_factors() -> nat {{ {cfg.hagis1982_proof} }}
+    pub open spec fn lean_hagis1982_offset() -> nat {{ {cfg.hagis1982_gap} }}
+    pub open spec fn lean_prasad_sunitha_offset() -> nat {{ {cfg.prasad_gap} }}
+    pub open spec fn lean_div_5_coprime_3_offset() -> nat {{ {cfg.div_5_coprime_3_gap} }}
+    pub open spec fn lean_miller_rabin_20_base_sufficiency() -> bool {{ {str(cfg.mr_20_base_axiomatic).lower()} }}
 
     pub proof fn prove_prime_split_threshold_equivalence()
         ensures (crate::manifest_constants::PRIME_SPLIT_THRESHOLD as nat) == lean_prime_split_threshold()
@@ -1004,164 +962,8 @@ def main():
         generate_ffi(repo_root, schema, schema_hash)
 
         # Generate manifest constants
-        prasad_proof = bounds["omega_bounds"]["prasad_sunitha"]["proof_bound"]
-        prasad_bound = (
-            prasad_proof
-            + bounds["omega_bounds"]["prasad_sunitha"]["engine_justified_gap"]
-        )
-        div_5_coprime_3_proof = bounds["omega_bounds"]["div_5_coprime_3"]["proof_bound"]
-        div_5_coprime_3_bound = (
-            div_5_coprime_3_proof
-            + bounds["omega_bounds"]["div_5_coprime_3"]["engine_justified_gap"]
-        )
-        baseline_min = (
-            bounds["omega_bounds"]["hagis1982"]["proof_bound"]
-            + bounds["omega_bounds"]["hagis1982"]["engine_justified_gap"]
-        )
-        euler_num = bounds["euler_ceiling"]["num"]
-        euler_den = bounds["euler_ceiling"]["den"]
-        target_min_log10 = bounds["search_bounds"]["target_min_log10"]["value"]
-        target_max_log10 = bounds["search_bounds"]["target_max_log10"]["value"]
-        sieve_limit = bounds["search_bounds"]["sieve_limit"]["value"]
-        trial_division_limit = (
-            bounds["search_bounds"]
-            .get("trial_division_limit", {})
-            .get("value", 10000000)
-        )
-        max_exponent = bounds["search_bounds"]["max_exponent"]["value"]
-        prefix_stop_threshold = bounds["search_bounds"]["prefix_stop_threshold"][
-            "value"
-        ]
-        prime_split_threshold = (
-            bounds["search_bounds"].get("prime_split_threshold", {}).get("value", 61)
-        )
-
-        # Validation checks on configuration parameters
-        if prime_split_threshold != 61:
-            raise ValueError(
-                f"Safety Constraint Violation: prime_split_threshold ({prime_split_threshold}) does not equal the baseline of 61. The threshold must equal 61."
-            )
-
-        pollard_rho_iteration_limit = bounds["search_bounds"]["pollard_rho"][
-            "iteration_limit"
-        ]
-        pollard_rho_batch_size = bounds["search_bounds"]["pollard_rho"]["batch_size"]
-        overflow_num = bounds["overflow_threshold"]["num"]
-        overflow_den = bounds["overflow_threshold"]["den"]
-        raycast_gpu_threshold = bounds["search_bounds"]["raycast"]["gpu_threshold"]
-        raycast_chunk_size = bounds["search_bounds"]["raycast"]["chunk_size"]
-
-        conjectural_active = bounds.get("conjectural_bounds", {}).get("active", False)
-        conjecture_name = bounds.get("conjectural_bounds", {}).get(
-            "conjecture_name", "None"
-        )
-        conjectural_max_log10 = bounds.get("conjectural_bounds", {}).get(
-            "target_max_log10_ceiling", 0
-        )
-
-        touchard_mod = bounds["touchard_mod_24"]["modulus"]
-        touchard_residues = bounds["touchard_mod_24"]["residues"]
-
-        crt_modulus_product = bounds["crt_obstruction"]["modulus_product"]
-        crt_moduli = bounds["crt_obstruction"]["moduli"]
-
-        lattice_precision_tolerance = bounds.get("lattice_precision_tolerance", 1e-9)
-        lattice_target_penalty_base = bounds.get("lattice_target_penalty_base", 1e9)
-
-        rust_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
-#[cfg(not(verus_keep_ghost))]
-pub const PRIME_SPLIT_THRESHOLD: u64 = {prime_split_threshold};
-#[cfg(not(verus_keep_ghost))]
-pub const PRASAD_SUNITHA_PROOF_BOUND: u64 = {prasad_proof};
-#[cfg(not(verus_keep_ghost))]
-pub const PRASAD_SUNITHA_BOUND_NO_3_5: u64 = {prasad_bound};
-#[cfg(not(verus_keep_ghost))]
-pub const DIV_5_COPRIME_3_PROOF_BOUND: u64 = {div_5_coprime_3_proof};
-#[cfg(not(verus_keep_ghost))]
-pub const DIV_5_COPRIME_3_BOUND: u64 = {div_5_coprime_3_bound};
-#[cfg(not(verus_keep_ghost))]
-pub const BASELINE_MIN_PRIME_FACTORS: u64 = {baseline_min};
-#[cfg(not(verus_keep_ghost))]
-pub const EULER_CEILING_NUM: u64 = {euler_num};
-#[cfg(not(verus_keep_ghost))]
-pub const EULER_CEILING_DEN: u64 = {euler_den};
-#[cfg(not(verus_keep_ghost))]
-pub const TARGET_MIN_LOG10: u32 = {target_min_log10};
-#[cfg(not(verus_keep_ghost))]
-pub const TARGET_MAX_LOG10: u32 = {target_max_log10};
-#[cfg(not(verus_keep_ghost))]
-pub const SIEVE_LIMIT: usize = {sieve_limit};
-#[cfg(not(verus_keep_ghost))]
-pub const TRIAL_DIVISION_LIMIT: usize = {trial_division_limit};
-#[cfg(not(verus_keep_ghost))]
-pub const MAX_EXPONENT: u32 = {max_exponent};
-#[cfg(not(verus_keep_ghost))]
-pub const PREFIX_STOP_THRESHOLD: u64 = {prefix_stop_threshold};
-#[cfg(not(verus_keep_ghost))]
-pub const POLLARD_RHO_ITERATION_LIMIT: u32 = {pollard_rho_iteration_limit};
-#[cfg(not(verus_keep_ghost))]
-pub const POLLARD_RHO_BATCH_SIZE: u32 = {pollard_rho_batch_size};
-#[cfg(not(verus_keep_ghost))]
-pub const OVERFLOW_THRESHOLD_NUM: u64 = {overflow_num};
-#[cfg(not(verus_keep_ghost))]
-pub const OVERFLOW_THRESHOLD_DEN: u64 = {overflow_den};
-#[cfg(not(verus_keep_ghost))]
-pub const RAYCAST_GPU_THRESHOLD: usize = {raycast_gpu_threshold};
-#[cfg(not(verus_keep_ghost))]
-pub const RAYCAST_CHUNK_SIZE: usize = {raycast_chunk_size};
-#[cfg(not(verus_keep_ghost))]
-pub const CONJECTURAL_ACTIVE: bool = {str(conjectural_active).lower()};
-#[cfg(not(verus_keep_ghost))]
-pub const CONJECTURE_NAME: &str = "{conjecture_name}";
-#[cfg(not(verus_keep_ghost))]
-pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = {conjectural_max_log10};
-#[cfg(not(verus_keep_ghost))]
-pub const TOUCHARD_MOD_24_MODULUS: u32 = {touchard_mod};
-#[cfg(not(verus_keep_ghost))]
-pub const TOUCHARD_MOD_24_RESIDUES: [u32; {len(touchard_residues)}] = [{', '.join(map(str, touchard_residues))}];
-#[cfg(not(verus_keep_ghost))]
-pub const CRT_MODULUS_PRODUCT: u32 = {crt_modulus_product};
-#[cfg(not(verus_keep_ghost))]
-pub const CRT_MODULI: [u32; {len(crt_moduli)}] = [{', '.join(map(str, crt_moduli))}];
-#[cfg(not(verus_keep_ghost))]
-pub const LATTICE_PRECISION_TOLERANCE: f64 = {lattice_precision_tolerance};
-#[cfg(not(verus_keep_ghost))]
-pub const LATTICE_TARGET_PENALTY_BASE: f64 = {lattice_target_penalty_base};
-#[cfg(not(verus_keep_ghost))]
-pub const MANIFEST_HASH: &str = "{bounds_hash}";
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
-#[cfg(verus_keep_ghost)]
-verus! {{
-    pub const PRIME_SPLIT_THRESHOLD: u64 = {prime_split_threshold};
-    pub const PRASAD_SUNITHA_PROOF_BOUND: u64 = {prasad_proof};
-    pub const PRASAD_SUNITHA_BOUND_NO_3_5: u64 = {prasad_bound};
-    pub const DIV_5_COPRIME_3_PROOF_BOUND: u64 = {div_5_coprime_3_proof};
-    pub const DIV_5_COPRIME_3_BOUND: u64 = {div_5_coprime_3_bound};
-    pub const BASELINE_MIN_PRIME_FACTORS: u64 = {baseline_min};
-    pub const EULER_CEILING_NUM: u64 = {euler_num};
-    pub const EULER_CEILING_DEN: u64 = {euler_den};
-    pub const TARGET_MIN_LOG10: u32 = {target_min_log10};
-    pub const TARGET_MAX_LOG10: u32 = {target_max_log10};
-    pub const SIEVE_LIMIT: usize = {sieve_limit};
-    pub const TRIAL_DIVISION_LIMIT: usize = {trial_division_limit};
-    pub const MAX_EXPONENT: u32 = {max_exponent};
-    pub const PREFIX_STOP_THRESHOLD: u64 = {prefix_stop_threshold};
-    pub const POLLARD_RHO_ITERATION_LIMIT: u32 = {pollard_rho_iteration_limit};
-    pub const POLLARD_RHO_BATCH_SIZE: u32 = {pollard_rho_batch_size};
-    pub const OVERFLOW_THRESHOLD_NUM: u64 = {overflow_num};
-    pub const OVERFLOW_THRESHOLD_DEN: u64 = {overflow_den};
-    pub const RAYCAST_GPU_THRESHOLD: usize = {raycast_gpu_threshold};
-    pub const RAYCAST_CHUNK_SIZE: usize = {raycast_chunk_size};
-    pub const CONJECTURAL_ACTIVE: bool = {str(conjectural_active).lower()};
-    pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = {conjectural_max_log10};
-    pub const TOUCHARD_MOD_24_MODULUS: u32 = {touchard_mod};
-    pub const CRT_MODULUS_PRODUCT: u32 = {crt_modulus_product};
-    pub const MANIFEST_HASH: &'static str = "{bounds_hash}";
-}}
-"""
+        cfg = manifest_util.unpack_bounds_manifest(bounds)
+        rust_code = manifest_util.render_rust_manifest_constants(cfg, bounds_hash)
         rust_constants_path = os.path.join(
             repo_root, "rust-engine", "src", "manifest_constants.rs"
         )
@@ -1178,39 +980,39 @@ verus! {{
             pass
 
         c_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
-#define PRIME_SPLIT_THRESHOLD {prime_split_threshold}
-#define PRASAD_SUNITHA_PROOF_BOUND {prasad_proof}
-#define DIV_5_COPRIME_3_PROOF_BOUND {div_5_coprime_3_proof}
-#define DIV_5_COPRIME_3_BOUND {div_5_coprime_3_bound}
-#define BASELINE_MIN_PRIME_FACTORS {baseline_min}
-#define EULER_CEILING_NUM {euler_num}
-#define EULER_CEILING_DEN {euler_den}
-#define TARGET_MIN_LOG10 {target_min_log10}
-#define TARGET_MAX_LOG10 {target_max_log10}
-#define SIEVE_LIMIT {sieve_limit}
-#define TRIAL_DIVISION_LIMIT {trial_division_limit}
-#define MAX_EXPONENT {max_exponent}
-#define PREFIX_STOP_THRESHOLD {prefix_stop_threshold}
-#define POLLARD_RHO_ITERATION_LIMIT {pollard_rho_iteration_limit}
-#define POLLARD_RHO_BATCH_SIZE {pollard_rho_batch_size}
-#define OVERFLOW_THRESHOLD_NUM {overflow_num}
-#define OVERFLOW_THRESHOLD_DEN {overflow_den}
-#define RAYCAST_GPU_THRESHOLD {raycast_gpu_threshold}
-#define RAYCAST_CHUNK_SIZE {raycast_chunk_size}
-#define CONJECTURAL_ACTIVE {1 if conjectural_active else 0}
-#define CONJECTURE_NAME "{conjecture_name}"
-#define CONJECTURAL_MAX_LOG10_CEILING {conjectural_max_log10}
-#define TOUCHARD_MOD_24_MODULUS {touchard_mod}
-#define TOUCHARD_MOD_24_RESIDUES_LEN {len(touchard_residues)}
-#define TOUCHARD_MOD_24_RESIDUES {{ {', '.join(map(str, touchard_residues))} }}
-#define CRT_MODULUS_PRODUCT {crt_modulus_product}
-#define CRT_MODULI_LEN {len(crt_moduli)}
-#define CRT_MODULI {{ {', '.join(map(str, crt_moduli))} }}
-#define LATTICE_PRECISION_TOLERANCE {lattice_precision_tolerance}
-#define LATTICE_TARGET_PENALTY_BASE {lattice_target_penalty_base}
-#define STATIC_SUFFIX_BOUNDS_LEN {len(bounds.get('static_suffix_bounds', []))}
-#define STATIC_SUFFIX_BOUNDS_W0 {{ {', '.join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in bounds.get('static_suffix_bounds', []))} }}
-#define STATIC_SUFFIX_BOUNDS_W1 {{ {', '.join(f"0x{(b >> 64):x}ULL" for b in bounds.get('static_suffix_bounds', []))} }}
+#define PRIME_SPLIT_THRESHOLD {cfg.prime_split_threshold}
+#define PRASAD_SUNITHA_PROOF_BOUND {cfg.prasad_proof}
+#define DIV_5_COPRIME_3_PROOF_BOUND {cfg.div_5_coprime_3_proof}
+#define DIV_5_COPRIME_3_BOUND {cfg.div_5_coprime_3_bound}
+#define BASELINE_MIN_PRIME_FACTORS {cfg.baseline_min}
+#define EULER_CEILING_NUM {cfg.euler_num}
+#define EULER_CEILING_DEN {cfg.euler_den}
+#define TARGET_MIN_LOG10 {cfg.target_min_log10}
+#define TARGET_MAX_LOG10 {cfg.target_max_log10}
+#define SIEVE_LIMIT {cfg.sieve_limit}
+#define TRIAL_DIVISION_LIMIT {cfg.trial_division_limit}
+#define MAX_EXPONENT {cfg.max_exponent}
+#define PREFIX_STOP_THRESHOLD {cfg.prefix_stop_threshold}
+#define POLLARD_RHO_ITERATION_LIMIT {cfg.pollard_rho_iteration_limit}
+#define POLLARD_RHO_BATCH_SIZE {cfg.pollard_rho_batch_size}
+#define OVERFLOW_THRESHOLD_NUM {cfg.overflow_num}
+#define OVERFLOW_THRESHOLD_DEN {cfg.overflow_den}
+#define RAYCAST_GPU_THRESHOLD {cfg.raycast_gpu_threshold}
+#define RAYCAST_CHUNK_SIZE {cfg.raycast_chunk_size}
+#define CONJECTURAL_ACTIVE {1 if cfg.conjectural_active else 0}
+#define CONJECTURE_NAME "{cfg.conjecture_name}"
+#define CONJECTURAL_MAX_LOG10_CEILING {cfg.conjectural_max_log10}
+#define TOUCHARD_MOD_24_MODULUS {cfg.touchard_mod}
+#define TOUCHARD_MOD_24_RESIDUES_LEN {len(cfg.touchard_residues)}
+#define TOUCHARD_MOD_24_RESIDUES {{ {', '.join(map(str, cfg.touchard_residues))} }}
+#define CRT_MODULUS_PRODUCT {cfg.crt_modulus_product}
+#define CRT_MODULI_LEN {len(cfg.crt_moduli)}
+#define CRT_MODULI {{ {', '.join(map(str, cfg.crt_moduli))} }}
+#define LATTICE_PRECISION_TOLERANCE {cfg.lattice_precision_tolerance}
+#define LATTICE_TARGET_PENALTY_BASE {cfg.lattice_target_penalty_base}
+#define STATIC_SUFFIX_BOUNDS_LEN {len(cfg.static_suffix_bounds)}
+#define STATIC_SUFFIX_BOUNDS_W0 {{ {', '.join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_W1 {{ {', '.join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
 """
         with open(
             os.path.join(repo_root, "rust-engine", "src", "manifest_constants.h"), "w"
@@ -1222,41 +1024,41 @@ set_option linter.all false
 namespace UALBF.Manifest
 
 def PRIME_SPLIT_THRESHOLD : Nat := 61
-def PRASAD_SUNITHA_PROOF_BOUND : Nat := {prasad_proof}
-def PRASAD_SUNITHA_BOUND_NO_3_5 : Nat := {prasad_bound}
-def DIV_5_COPRIME_3_PROOF_BOUND : Nat := {div_5_coprime_3_proof}
-def DIV_5_COPRIME_3_BOUND : Nat := {div_5_coprime_3_bound}
-def BASELINE_MIN_PRIME_FACTORS : Nat := {baseline_min}
-def EULER_CEILING_NUM : Nat := {euler_num}
-def EULER_CEILING_DEN : Nat := {euler_den}
-def TARGET_MIN_LOG10 : Nat := {target_min_log10}
-def TARGET_MAX_LOG10 : Nat := {target_max_log10}
-def SIEVE_LIMIT : Nat := {sieve_limit}
-def TRIAL_DIVISION_LIMIT : Nat := {trial_division_limit}
-def MAX_EXPONENT : Nat := {max_exponent}
-def PREFIX_STOP_THRESHOLD : Nat := {prefix_stop_threshold}
-def POLLARD_RHO_ITERATION_LIMIT : Nat := {pollard_rho_iteration_limit}
-def POLLARD_RHO_BATCH_SIZE : Nat := {pollard_rho_batch_size}
-def OVERFLOW_THRESHOLD_NUM : Nat := {overflow_num}
-def OVERFLOW_THRESHOLD_DEN : Nat := {overflow_den}
-def RAYCAST_GPU_THRESHOLD : Nat := {raycast_gpu_threshold}
-def RAYCAST_CHUNK_SIZE : Nat := {raycast_chunk_size}
+def PRASAD_SUNITHA_PROOF_BOUND : Nat := {cfg.prasad_proof}
+def PRASAD_SUNITHA_BOUND_NO_3_5 : Nat := {cfg.prasad_bound}
+def DIV_5_COPRIME_3_PROOF_BOUND : Nat := {cfg.div_5_coprime_3_proof}
+def DIV_5_COPRIME_3_BOUND : Nat := {cfg.div_5_coprime_3_bound}
+def BASELINE_MIN_PRIME_FACTORS : Nat := {cfg.baseline_min}
+def EULER_CEILING_NUM : Nat := {cfg.euler_num}
+def EULER_CEILING_DEN : Nat := {cfg.euler_den}
+def TARGET_MIN_LOG10 : Nat := {cfg.target_min_log10}
+def TARGET_MAX_LOG10 : Nat := {cfg.target_max_log10}
+def SIEVE_LIMIT : Nat := {cfg.sieve_limit}
+def TRIAL_DIVISION_LIMIT : Nat := {cfg.trial_division_limit}
+def MAX_EXPONENT : Nat := {cfg.max_exponent}
+def PREFIX_STOP_THRESHOLD : Nat := {cfg.prefix_stop_threshold}
+def POLLARD_RHO_ITERATION_LIMIT : Nat := {cfg.pollard_rho_iteration_limit}
+def POLLARD_RHO_BATCH_SIZE : Nat := {cfg.pollard_rho_batch_size}
+def OVERFLOW_THRESHOLD_NUM : Nat := {cfg.overflow_num}
+def OVERFLOW_THRESHOLD_DEN : Nat := {cfg.overflow_den}
+def RAYCAST_GPU_THRESHOLD : Nat := {cfg.raycast_gpu_threshold}
+def RAYCAST_CHUNK_SIZE : Nat := {cfg.raycast_chunk_size}
 
-def CONJECTURAL_ACTIVE : Bool := {'true' if conjectural_active else 'false'}
-def CONJECTURE_NAME : String := "{conjecture_name}"
-def CONJECTURAL_MAX_LOG10_CEILING : Nat := {conjectural_max_log10}
+def CONJECTURAL_ACTIVE : Bool := {'true' if cfg.conjectural_active else 'false'}
+def CONJECTURE_NAME : String := "{cfg.conjecture_name}"
+def CONJECTURAL_MAX_LOG10_CEILING : Nat := {cfg.conjectural_max_log10}
 
-def TOUCHARD_MOD_24_MODULUS : Nat := {touchard_mod}
-def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{', '.join(map(str, touchard_residues))}]
+def TOUCHARD_MOD_24_MODULUS : Nat := {cfg.touchard_mod}
+def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{', '.join(map(str, cfg.touchard_residues))}]
 
-def CRT_MODULUS_PRODUCT : Nat := {crt_modulus_product}
-def CRT_MODULI : Array Nat := #[{', '.join(map(str, crt_moduli))}]
+def CRT_MODULUS_PRODUCT : Nat := {cfg.crt_modulus_product}
+def CRT_MODULI : Array Nat := #[{', '.join(map(str, cfg.crt_moduli))}]
 
-def LATTICE_PRECISION_TOLERANCE : Float := {lattice_precision_tolerance}
-def LATTICE_TARGET_PENALTY_BASE : Float := {lattice_target_penalty_base}
+def LATTICE_PRECISION_TOLERANCE : Float := {cfg.lattice_precision_tolerance}
+def LATTICE_TARGET_PENALTY_BASE : Float := {cfg.lattice_target_penalty_base}
 
-def PRIME_FACTOR_LIST : Array Nat := #[{', '.join(map(str, bounds.get('prime_factor_list', [])))}]
-def STATIC_SUFFIX_BOUNDS : Array Nat := #[{', '.join(map(str, bounds.get('static_suffix_bounds', [])))}]
+def PRIME_FACTOR_LIST : Array Nat := #[{', '.join(map(str, cfg.prime_factor_list))}]
+def STATIC_SUFFIX_BOUNDS : Array Nat := #[{', '.join(map(str, cfg.static_suffix_bounds))}]
 
 def LOGIC_HASH : String := "{bounds_hash}"
 
@@ -1278,53 +1080,16 @@ end UALBF.Manifest
 
 
 def sync_toolchain_docs(repo_root):
-    if os.path.exists(
-        os.path.join(repo_root, "ualbf-project", "lean4-proofs", "lean-toolchain")
-    ):
-        monorepo_root = repo_root
-        ualbf_project_dir = os.path.join(repo_root, "ualbf-project")
-    elif os.path.exists(os.path.join(repo_root, "lean4-proofs", "lean-toolchain")):
-        ualbf_project_dir = repo_root
-        monorepo_root = os.path.dirname(repo_root)
-    else:
-        monorepo_root = repo_root
-        ualbf_project_dir = os.path.join(repo_root, "ualbf-project")
-
-    toolchain_path = os.path.join(ualbf_project_dir, "lean4-proofs", "lean-toolchain")
-    if not os.path.exists(toolchain_path):
+    toolchain = manifest_util.load_lean_toolchain(repo_root)
+    if toolchain is None:
+        toolchain_path = os.path.join(
+            repo_root, "ualbf-project", "lean4-proofs", "lean-toolchain"
+        )
         print(f"Warning: {toolchain_path} not found.")
         return
 
-    with open(toolchain_path, "r", encoding="utf-8") as f:
-        raw_toolchain = f.read().strip()
-
-    if ":" in raw_toolchain:
-        env_str = raw_toolchain
-        version_str = raw_toolchain.split(":")[-1]
-    else:
-        version_str = raw_toolchain
-        env_str = f"leanprover/lean4:{version_str}"
-
-    manifest_path = os.path.join(monorepo_root, "docs_manifest.json")
-    if os.path.exists(manifest_path):
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-        target_files = [os.path.join(monorepo_root, p) for p in manifest.keys()]
-    else:
-        target_files = [
-            os.path.join(monorepo_root, "README.md"),
-            os.path.join(ualbf_project_dir, "TODO.md"),
-            os.path.join(ualbf_project_dir, "README.md"),
-        ]
-
-    version_pattern = re.compile(
-        r"(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_START\s*-->)(.*?)(<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_END\s*-->)",
-        re.DOTALL,
-    )
-    env_pattern = re.compile(
-        r"(<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_START\s*-->)(.*?)(<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_END\s*-->)",
-        re.DOTALL,
-    )
+    version_str, env_str = toolchain
+    target_files = manifest_util.load_docs_manifest_paths(repo_root)
 
     for target_path in target_files:
         if not os.path.exists(target_path):
@@ -1333,8 +1098,12 @@ def sync_toolchain_docs(repo_root):
         with open(target_path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        new_content = version_pattern.sub(r"\g<1>" + version_str + r"\g<3>", content)
-        new_content = env_pattern.sub(r"\g<1>" + env_str + r"\g<3>", new_content)
+        new_content = manifest_util.TOOLCHAIN_VERSION_PATTERN.sub(
+            r"\g<1>" + version_str + r"\g<3>", content
+        )
+        new_content = manifest_util.TOOLCHAIN_ENV_PATTERN.sub(
+            r"\g<1>" + env_str + r"\g<3>", new_content
+        )
 
         if new_content != content:
             with open(target_path, "w", encoding="utf-8") as f:

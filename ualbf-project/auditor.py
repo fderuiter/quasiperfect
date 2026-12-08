@@ -8,6 +8,7 @@ import hash_util
 import shutil
 import cert_util
 import env_util
+import lean_util
 import re
 import contextlib
 import uuid
@@ -122,37 +123,7 @@ def offline_lake_manifest(cwd):
     manifest_bak = None
     lakefile_bak = None
 
-    min_mtime = None
-    lake_dir = os.path.join(cwd, ".lake")
-    if os.path.exists(lake_dir):
-        for root, _, files in walk_dir(lake_dir):
-            for f in files:
-                if f.endswith(
-                    (
-                        ".olean",
-                        ".trace",
-                        ".hash",
-                        ".o",
-                        ".ot",
-                        ".a",
-                        ".so",
-                        ".ilean",
-                        ".dylib",
-                        ".dll",
-                        ".c",
-                    )
-                ):
-                    try:
-                        st = os.stat(os.path.join(root, f))
-                        if min_mtime is None or st.st_mtime < min_mtime:
-                            min_mtime = st.st_mtime
-                    except Exception:
-                        pass
-
-    if min_mtime is None:
-        past = 0.0
-    else:
-        past = max(0.0, min_mtime - 3600.0)
+    past = lean_util.get_lake_artifact_past_mtime(cwd, walk_dir)
 
     try:
         if os.path.exists(manifest_path):
@@ -824,22 +795,10 @@ def _generate_manifest_impl():
             pass
 
     # Discover physical proof source files on disk
-    disk_proof_files = []
     proof_dir = os.path.join(repo_root, "lean4-proofs")
-    if os.path.exists(proof_dir):
-        for root, _, files in os.walk(proof_dir):
-            if ".lake" in root:
-                continue
-            for file in files:
-                if (
-                    file.endswith(".lean")
-                    and file != "lakefile.lean"
-                    and file != "find_axioms.lean"
-                    and file != "Validator.lean"
-                ):
-                    full_path = os.path.join(root, file)
-                    rel_path = os.path.relpath(full_path, proof_dir)
-                    disk_proof_files.append(rel_path)
+    disk_proof_files = [
+        rel_path for _, rel_path in lean_util.iter_lean_proof_files(proof_dir)
+    ]
 
     # Gate: Fail immediately if any unmanifested source file exists on disk
     if existing_registered_files and old_manifest.get("proof_files"):
@@ -864,37 +823,7 @@ def _generate_manifest_impl():
 
     # Robust touch logic to resolve Nix epoch mtimes mismatch and prevent Lean cache invalidation
     if has_lean:
-        min_mtime = None
-        lake_dir = os.path.join(cwd, ".lake")
-        if os.path.exists(lake_dir):
-            for root, _, files in walk_dir(lake_dir):
-                for f in files:
-                    if f.endswith(
-                        (
-                            ".olean",
-                            ".trace",
-                            ".hash",
-                            ".o",
-                            ".ot",
-                            ".a",
-                            ".so",
-                            ".ilean",
-                            ".dylib",
-                            ".dll",
-                            ".c",
-                        )
-                    ):
-                        try:
-                            st = os.stat(os.path.join(root, f))
-                            if min_mtime is None or st.st_mtime < min_mtime:
-                                min_mtime = st.st_mtime
-                        except Exception:
-                            pass
-
-        if min_mtime is None:
-            past = 0.0
-        else:
-            past = max(0.0, min_mtime - 3600.0)
+        past = lean_util.get_lake_artifact_past_mtime(cwd, walk_dir)
 
         if os.path.exists(cwd):
             for root, dirs, files in os.walk(cwd):
@@ -1231,52 +1160,9 @@ def _generate_manifest_impl():
                     has_error = True
 
     for thm in CORE_THEOREMS:
-        # map name to file
-        # improve heuristic to find actual file
-        parts = thm.split(".")
-        short_name = parts[-1]
-        found_file = None
-        for i in range(len(parts) - 1, 0, -1):
-            possible_rel = "/".join(parts[:i]) + ".lean"
-            possible_path = os.path.join(cwd, possible_rel)
-            if os.path.exists(possible_path):
-                try:
-                    with open(possible_path, "r", encoding="utf-8") as f:
-                        content = f.read()
-                    if re.search(
-                        r"\b(theorem|def|class|structure|lemma)\s+(?:[a-zA-Z0-9_]+\.)*"
-                        + re.escape(short_name)
-                        + r"\b",
-                        content,
-                    ):
-                        found_file = possible_rel
-                        break
-                except Exception:
-                    pass
-
-        if not found_file or found_file == "UALBF.lean":
-            for pf in disk_proof_files:
-                pf_path = (
-                    os.path.join(proof_dir, pf)
-                    if os.path.exists(os.path.join(proof_dir, pf))
-                    else os.path.join(cwd, pf)
-                )
-                if os.path.exists(pf_path):
-                    try:
-                        with open(pf_path, "r", encoding="utf-8") as f:
-                            content = f.read()
-                        if re.search(
-                            r"\b(theorem|def|class|structure|lemma)\s+(?:[a-zA-Z0-9_]+\.)*"
-                            + re.escape(short_name)
-                            + r"\b",
-                            content,
-                        ):
-                            found_file = pf
-                            break
-                    except Exception:
-                        pass
-
-        rel_file = found_file if found_file else "UALBF.lean"
+        rel_file = lean_util.resolve_theorem_file(
+            thm, cwd, proof_dir, disk_proof_files, "UALBF.lean"
+        )
 
         if not has_lean:
             status = existing_statuses.get(thm, "unverified")
@@ -1290,50 +1176,9 @@ def _generate_manifest_impl():
         )
 
     for thm in CONJECTURAL_THEOREMS:
-        parts = thm.split(".")
-        short_name = parts[-1]
-        found_file = None
-        for i in range(len(parts) - 1, 0, -1):
-            possible_rel = "/".join(parts[:i]) + ".lean"
-            possible_path = os.path.join(cwd, possible_rel)
-            if os.path.exists(possible_path):
-                try:
-                    with open(possible_path, "r", encoding="utf-8") as f:
-                        content = f.read()
-                    if re.search(
-                        r"\b(theorem|def|class|structure|lemma)\s+(?:[a-zA-Z0-9_]+\.)*"
-                        + re.escape(short_name)
-                        + r"\b",
-                        content,
-                    ):
-                        found_file = possible_rel
-                        break
-                except Exception:
-                    pass
-
-        if not found_file or found_file == "UALBF.lean":
-            for pf in disk_proof_files:
-                pf_path = (
-                    os.path.join(proof_dir, pf)
-                    if os.path.exists(os.path.join(proof_dir, pf))
-                    else os.path.join(cwd, pf)
-                )
-                if os.path.exists(pf_path):
-                    try:
-                        with open(pf_path, "r", encoding="utf-8") as f:
-                            content = f.read()
-                        if re.search(
-                            r"\b(theorem|def|class|structure|lemma)\s+(?:[a-zA-Z0-9_]+\.)*"
-                            + re.escape(short_name)
-                            + r"\b",
-                            content,
-                        ):
-                            found_file = pf
-                            break
-                    except Exception:
-                        pass
-
-        rel_file = found_file if found_file else "UALBF/Pure/ABCConjecture.lean"
+        rel_file = lean_util.resolve_theorem_file(
+            thm, cwd, proof_dir, disk_proof_files, "UALBF/Pure/ABCConjecture.lean"
+        )
         status = "conjectural"
         existing_entry = existing_entries.get(thm, {})
         hyp = existing_entry.get("hypothesis_dependency", "ABCConjectureStatement")
@@ -1383,23 +1228,11 @@ def _generate_manifest_impl():
     manifest["verus_hashes"] = cert_util.get_verus_proof_hashes(rust_src_dir)
 
     # Scan and hash all 23 proof files
-    proof_files = []
     proof_dir = os.path.join(repo_root, "lean4-proofs")
-    if os.path.exists(proof_dir):
-        for root, _, files in os.walk(proof_dir):
-            if ".lake" in root:
-                continue
-            for file in files:
-                if (
-                    file.endswith(".lean")
-                    and file != "lakefile.lean"
-                    and file != "find_axioms.lean"
-                    and file != "Validator.lean"
-                ):
-                    full_path = os.path.join(root, file)
-                    rel_path = os.path.relpath(full_path, proof_dir)
-                    checksum = hash_util.hash_file_bounded(full_path)
-                    proof_files.append({"file": rel_path, "checksum": checksum})
+    proof_files = [
+        {"file": rel_path, "checksum": hash_util.hash_file_bounded(full_path)}
+        for full_path, rel_path in lean_util.iter_lean_proof_files(proof_dir)
+    ]
     manifest["proof_files"] = sorted(proof_files, key=lambda x: x["file"])
 
     # Compute bounds_manifest.json hash and validate trial_division_limit against ManifestConstants.lean

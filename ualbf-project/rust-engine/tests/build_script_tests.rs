@@ -516,3 +516,147 @@ fn test_validate_verus_hashes() {
     map_b.insert("fn1".to_string(), "hash2".to_string());
     assert!(validate_verus_hashes(&map_a, &map_b).is_err());
 }
+
+// =========================================================================
+// Verified FFI Hygiene Regression Tests
+// =========================================================================
+
+#[test]
+fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let c_shims_path = manifest_dir.join("src/c_shims.c");
+    let content = std::fs::read_to_string(&c_shims_path).expect("Failed to read src/c_shims.c");
+
+    assert!(
+        !content.contains("LEAN_SHIMS_IMPL"),
+        "src/c_shims.c must not define or reference LEAN_SHIMS_IMPL"
+    );
+    assert!(
+        !content.contains("rs_lean_register_external_class"),
+        "src/c_shims.c must not contain unused rs_lean_register_external_class wrapper"
+    );
+    assert!(
+        !content.contains("rs_lean_inc"),
+        "src/c_shims.c must not contain unused rs_lean_inc wrapper"
+    );
+
+    // Ensure the lean_string_cstr macro rename around <lean/lean.h> is preserved.
+    assert!(
+        content.contains("#define lean_string_cstr ualbf_lean_string_cstr_inline"),
+        "src/c_shims.c must preserve lean_string_cstr macro rename"
+    );
+    assert!(
+        content.contains("#include <lean/lean.h>"),
+        "src/c_shims.c must include <lean/lean.h>"
+    );
+    assert!(
+        content.contains("#undef lean_string_cstr"),
+        "src/c_shims.c must undef lean_string_cstr after including <lean/lean.h>"
+    );
+
+    // Ensure the 11 active out-of-line wrappers are present.
+    let expected_wrappers = [
+        "extern bool rs_lean_is_scalar(",
+        "extern void* rs_lean_ctor_get(",
+        "extern void* rs_lean_alloc_external(",
+        "extern void* rs_lean_get_external_data(",
+        "extern void rs_lean_dec(",
+        "extern bool ualbf_mod_inverse_raw(",
+        "extern const char* lean_string_cstr(",
+        "extern void* rs_lean_io_result_mk_ok(",
+        "extern void* rs_lean_box_uint32(",
+        "extern void* rs_lean_box_bool(",
+        "extern void* rs_lean_box_unit(",
+    ];
+    for wrapper in expected_wrappers {
+        assert!(
+            content.contains(wrapper),
+            "src/c_shims.c is missing required active wrapper: {}",
+            wrapper
+        );
+    }
+
+    // Ensure ualbf_mod_inverse_ok_limbs and ualbf_mod_inverse_limb are extern declarations,
+    // not stub bodies.
+    let cleaned = clean_source(&content);
+    for decl_sig in [
+        "extern uint8_t ualbf_mod_inverse_ok_limbs(",
+        "extern uint64_t ualbf_mod_inverse_limb(",
+    ] {
+        assert!(
+            cleaned.contains(decl_sig),
+            "src/c_shims.c must contain extern declaration: {}",
+            decl_sig
+        );
+    }
+
+    // Inspect top-level definitions (brace depth 0) to guarantee no dummy lean_* or ualbf_*
+    // runtime/constant/function stubs are defined in c_shims.c.
+    let mut brace_depth: i32 = 0;
+    let mut current_stmt = String::new();
+    for raw_line in cleaned.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+
+        if brace_depth == 0 {
+            current_stmt.push(' ');
+            current_stmt.push_str(line);
+
+            if line.contains('{') {
+                let header = current_stmt.split('{').next().unwrap_or("").trim();
+                let is_allowed_fn = header.contains("rs_lean_")
+                    || header.contains("ualbf_mod_inverse_raw(")
+                    || header.contains("lean_string_cstr(");
+                assert!(
+                    is_allowed_fn,
+                    "src/c_shims.c contains unexpected function definition: {}",
+                    header
+                );
+                current_stmt.clear();
+            } else if line.ends_with(';') {
+                let stmt = current_stmt.trim();
+                assert!(
+                    !stmt.contains('='),
+                    "src/c_shims.c must not define stub globals/constants: {}",
+                    stmt
+                );
+                assert!(
+                    stmt.starts_with("extern "),
+                    "Top-level declarations in src/c_shims.c must be extern: {}",
+                    stmt
+                );
+                current_stmt.clear();
+            }
+        }
+
+        let (open, close) = count_non_literal_braces(line);
+        brace_depth = brace_depth + open - close;
+    }
+}
+
+#[test]
+fn test_rogue_lean_h_stub_header_absent() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let include_dir = manifest_dir.join("../lean4-proofs/include");
+    let rogue_header = include_dir.join("lean/lean.h");
+    let rogue_dir = include_dir.join("lean");
+    let verification_header = include_dir.join("verification_lib.h");
+
+    assert!(
+        !rogue_header.exists(),
+        "Rogue stub header must not exist at {}",
+        rogue_header.display()
+    );
+    assert!(
+        !rogue_dir.exists(),
+        "Empty stub header directory must not exist at {}",
+        rogue_dir.display()
+    );
+    assert!(
+        verification_header.exists(),
+        "Authoritative header must remain intact at {}",
+        verification_header.display()
+    );
+}

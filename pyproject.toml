@@ -9,7 +9,7 @@ dependencies = []
 
 [tool.setuptools]
 package-dir = {"" = "ualbf-project"}
-py-modules = ["cert_util", "verify_cert", "auditor", "verify_metadata"]
+py-modules = ["cert_util", "verify_cert", "auditor", "verify_metadata", "lean_util", "manifest_util"]
 
 [tool.black]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
@@ -55,4 +55,4 @@ show_missing = true
 # Certificate verification tests in test_verify_cert.py run offline using local ephemeral Ed25519 keys.
 pythonpath = ["ualbf-project"]
 norecursedirs = ["scripts", "prototypes", "experimental", ".lake"]
-addopts = "--cov=auditor --cov=cert_util --cov=hash_util --cov=matrix_utils --cov=time_utils --cov=verify_cert --cov=verify_metadata --cov=paper --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"
+addopts = "--cov=auditor --cov=cert_util --cov=hash_util --cov=lean_util --cov=manifest_util --cov=matrix_utils --cov=time_utils --cov=verify_cert --cov=verify_metadata --cov=paper --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"
