@@ -6,8 +6,5 @@ members = [
 ]
 resolver = "2"
 
-[profile.dev]
-incremental = false
-
 [profile.release]
 incremental = false
