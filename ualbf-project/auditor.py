@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 import argparse
 import ast
-import subprocess
+import cli_util
+import contextlib
+import difflib
 import json
-import sys
 import os
-import hash_util
+import re
 import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+import hash_util
 import cert_util
 import env_util
 import lean_util
-import re
-import contextlib
-import uuid
 from verify_metadata import (
     extract_fqns_from_lean_content,
     extract_axioms_from_lean_source,
@@ -234,6 +237,101 @@ def check_lean_environment():
     return True
 
 
+def _emit_stage(message: str) -> None:
+    """Emit a flushed progress stage header to stderr."""
+    print(f"[auditor] {message}", file=sys.stderr, flush=True)
+
+
+def _atomic_copy_file(src_path: str, dst_path: str) -> None:
+    """Atomically copy src_path to dst_path using a temp file in dst_path's directory."""
+    dst_abs = os.path.abspath(dst_path)
+    dst_dir = os.path.dirname(dst_abs)
+    os.makedirs(dst_dir, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=dst_dir,
+            prefix=".proof_manifest.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = tmp_file.name
+            with open(src_path, "rb") as src_file:
+                shutil.copyfileobj(src_file, tmp_file)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, dst_abs)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def _compare_manifests(host_manifest_path: str, staging_manifest_path: str) -> bool:
+    """
+    Compare finalized staging manifest against host proof_manifest.json.
+    Returns True if identical; otherwise prints actionable drift details to stderr and returns False.
+    """
+    if not os.path.exists(host_manifest_path):
+        print(
+            f"Error: Manifest drift detected: host manifest not found at '{host_manifest_path}'.",
+            file=sys.stderr,
+        )
+        return False
+
+    with open(host_manifest_path, "r", encoding="utf-8") as host_f:
+        host_text = host_f.read()
+    with open(staging_manifest_path, "r", encoding="utf-8") as staging_f:
+        staging_text = staging_f.read()
+
+    if host_text == staging_text:
+        return True
+
+    print(
+        f"Error: Manifest drift detected between host '{host_manifest_path}' and freshly audited manifest.",
+        file=sys.stderr,
+    )
+    try:
+        host_json = json.loads(host_text)
+        staging_json = json.loads(staging_text)
+        if isinstance(host_json, dict) and isinstance(staging_json, dict):
+            all_keys = sorted(set(host_json.keys()) | set(staging_json.keys()))
+            changed_keys = [
+                k for k in all_keys if host_json.get(k) != staging_json.get(k)
+            ]
+            if changed_keys:
+                print(
+                    f"Changed top-level manifest keys: {', '.join(changed_keys)}",
+                    file=sys.stderr,
+                )
+    except Exception:
+        pass
+
+    diff_lines = list(
+        difflib.unified_diff(
+            host_text.splitlines(),
+            staging_text.splitlines(),
+            fromfile=host_manifest_path,
+            tofile="staging/proof_manifest.json",
+            lineterm="",
+            n=2,
+        )
+    )
+    max_diff_lines = 40
+    for line in diff_lines[:max_diff_lines]:
+        print(line, file=sys.stderr)
+    if len(diff_lines) > max_diff_lines:
+        print(
+            f"... ({len(diff_lines) - max_diff_lines} more diff lines omitted)",
+            file=sys.stderr,
+        )
+    return False
+
+
 def _find_compiled_verification_lib(search_dirs):
     for d in search_dirs:
         for fname in ("libverification_lib.so", "libverification_lib.dylib"):
@@ -270,6 +368,9 @@ def ensure_verification_lib():
     if (not has_so or not has_bin or not has_staged_so) and os.path.isfile(
         manifest_path
     ):
+        _emit_stage(
+            "Stage: Building verification-lib and verification_cli via cargo..."
+        )
         subprocess.run(
             [
                 "cargo",
@@ -503,9 +604,9 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         pass
 
 
-def generate_manifest():
+def generate_manifest(check: bool = False):
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
-        return _generate_manifest_impl()
+        return _generate_manifest_impl(check_mode=check)
 
     host_dir = get_repo_root()
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -522,6 +623,8 @@ def generate_manifest():
 
     old_cwd = os.getcwd()
     old_env_staging = os.environ.get("UALBF_IN_STAGING_WORKSPACE")
+    host_manifest = os.path.join(host_dir, "proof_manifest.json")
+    commit_state = {"finalized": False}
 
     try:
         _setup_staging_workspace(host_dir, staging_dir)
@@ -530,12 +633,19 @@ def generate_manifest():
         os.chdir(staging_dir)
 
         try:
-            return _generate_manifest_impl()
+            return _generate_manifest_impl(
+                check_mode=check,
+                host_manifest_path=host_manifest,
+                commit_state=commit_state,
+            )
         finally:
             staging_manifest = os.path.join(staging_dir, "proof_manifest.json")
-            host_manifest = os.path.join(host_dir, "proof_manifest.json")
-            if os.path.exists(staging_manifest):
-                shutil.copy2(staging_manifest, host_manifest)
+            if (
+                not check
+                and commit_state["finalized"]
+                and os.path.exists(staging_manifest)
+            ):
+                _atomic_copy_file(staging_manifest, host_manifest)
     finally:
         os.chdir(old_cwd)
         if old_env_staging is None:
@@ -780,8 +890,21 @@ def parse_semantic_verification_report(report_path, manifest=None, repo_root=Non
     return bindings
 
 
-def _generate_manifest_impl():
+def _generate_manifest_impl(
+    check_mode=False,
+    host_manifest_path=None,
+    commit_state=None,
+):
+    failure_categories = {}
+
+    def record_failure(category, detail=None):
+        details = failure_categories.setdefault(category, [])
+        if detail and detail not in details:
+            details.append(detail)
+
     has_lean = check_lean_environment()
+    if not has_lean:
+        record_failure("missing_lean")
     manifest = {"theorems": []}
 
     repo_root = get_repo_root()
@@ -883,7 +1006,6 @@ def _generate_manifest_impl():
                     except Exception:
                         pass
 
-    has_error = False
     # Always build and stage verification_lib before Lean/Verus steps (even without Lean)
     ensure_verification_lib()
     # Pre-build the isolated target to avoid full environment checks and repeated builds
@@ -904,18 +1026,21 @@ def _generate_manifest_impl():
             and not os.path.exists(lake_build_dir)
             and shutil.which("lake") is not None
         ):
+            _emit_stage("Stage: Fetching Mathlib cache via lake exe cache get...")
             subprocess.run(
                 ["lake", "exe", "cache", "get"], cwd=cwd, env=env, check=False
             )
+            _emit_stage("Stage: Building ProofWidgets via lake build proofwidgets...")
             subprocess.run(
                 ["lake", "build", "proofwidgets"], cwd=cwd, env=env, check=False
             )
+            _emit_stage("Stage: Building Lean 4 proofs via lake build UALBF...")
             build_res = subprocess.run(
                 ["lake", "build", "UALBF"], cwd=cwd, env=env, check=False
             )
             if build_res.returncode != 0:
                 print("Error: Lean compilation failed during build.", file=sys.stderr)
-                has_error = True
+                record_failure("lean_build", "lake build UALBF returned non-zero")
 
     theorem_statuses = {}
     if has_lean:
@@ -1041,8 +1166,10 @@ def _generate_manifest_impl():
 
         result = None
         output = ""
+        lean_timed_out = False
         with offline_lake_manifest(cwd):
             if os.path.exists(lean_path):
+                _emit_stage("Stage: Extracting Lean 4 theorem axioms via lean...")
                 try:
                     if dynlib_args:
                         res_direct = subprocess.run(
@@ -1073,6 +1200,9 @@ def _generate_manifest_impl():
                     pass
 
             if result is None:
+                _emit_stage(
+                    "Stage: Extracting Lean 4 theorem axioms via lake env lean..."
+                )
                 try:
                     result = subprocess.run(
                         ["lake", "env", "lean", lean_file],
@@ -1086,6 +1216,10 @@ def _generate_manifest_impl():
                     print(
                         "Error: 'lake env lean' timed out after 30 seconds during axiom extraction.",
                         file=sys.stderr,
+                    )
+                    lean_timed_out = True
+                    record_failure(
+                        "lean_timeout", "'lake env lean' timed out after 30 seconds"
                     )
                     result = subprocess.CompletedProcess(
                         args=["lake", "env", "lean", lean_file],
@@ -1122,8 +1256,9 @@ def _generate_manifest_impl():
             if result.returncode != 0 and not has_thm_in_output:
                 # If there was a hard failure and the theorem isn't even in output
                 theorem_statuses[thm] = "error"
-                has_error = True
-                print(f"Error resolving {thm}: {result.stderr}", file=sys.stderr)
+                if not lean_timed_out:
+                    record_failure("lean_resolution", thm)
+                    print(f"Error resolving {thm}: {result.stderr}", file=sys.stderr)
                 continue
 
             idx = output.find(f"'{thm}' depends on axioms:")
@@ -1145,7 +1280,8 @@ def _generate_manifest_impl():
             if idx == -1:
                 # Theorem header missing from output: fail closed by marking as error
                 theorem_statuses[thm] = "error"
-                has_error = True
+                if not lean_timed_out:
+                    record_failure("lean_resolution", thm)
                 if (
                     f"unknown identifier '{thm}'" in output
                     or "error: " in output
@@ -1172,7 +1308,9 @@ def _generate_manifest_impl():
                     for ax in axioms:
                         if ax == "sorryAx":
                             status = "sorry"
-                            has_error = True
+                            record_failure(
+                                "unapproved_axiom_or_sorry", f"{thm} (sorryAx)"
+                            )
                             break
                         elif ax not in [
                             "propext",
@@ -1181,12 +1319,15 @@ def _generate_manifest_impl():
                         ]:
                             status = "axiom"
                             if thm not in ALLOWED_AXIOMS and ax not in ALLOWED_AXIOMS:
-                                has_error = True
+                                record_failure(
+                                    "unapproved_axiom_or_sorry", f"{thm} ({ax})"
+                                )
                             break
                     theorem_statuses[thm] = status
                 else:
                     theorem_statuses[thm] = "error"
-                    has_error = True
+                    if not lean_timed_out:
+                        record_failure("lean_resolution", thm)
 
     for thm in CORE_THEOREMS:
         rel_file = lean_util.resolve_theorem_file(
@@ -1248,7 +1389,7 @@ def _generate_manifest_impl():
                 }
             )
             if has_lean and ax_name not in ALLOWED_AXIOMS:
-                has_error = True
+                record_failure("unapproved_axiom_or_sorry", ax_name)
 
     # Scan and hash all proof files
     proof_dir = os.path.join(repo_root, "lean4-proofs")
@@ -1330,7 +1471,7 @@ def _generate_manifest_impl():
             manifest["cross_language_bindings"] = cross_bindings
         except Exception as e:
             print(f"Error validating cross_language_bindings: {e}", file=sys.stderr)
-            has_error = True
+            record_failure("cross_language_bindings", str(e))
             manifest["cross_language_bindings"] = []
     else:
         manifest["cross_language_bindings"] = []
@@ -1361,6 +1502,7 @@ def _generate_manifest_impl():
                 break
 
         # Fallback to cargo if binary is not pre-compiled
+        _emit_stage("Stage: Computing verified_logic_hash via verification_cli...")
         result = None
         if cli_path and os.path.exists(cli_path):
             result = subprocess.run(
@@ -1405,6 +1547,7 @@ def _generate_manifest_impl():
         manifest["verified_logic_hash"] = logic_hash
 
         # Compute extension hash
+        _emit_stage("Stage: Computing verified_extension_hash via verification_cli...")
         result_ext = None
         if cli_path and os.path.exists(cli_path):
             result_ext = subprocess.run(
@@ -1438,31 +1581,63 @@ def _generate_manifest_impl():
                 text=True,
             )
 
-        if result_ext.returncode == 0:
-            ext_hash = result_ext.stdout.strip()
-            manifest["verified_extension_hash"] = ext_hash
+        if result_ext.returncode != 0:
+            raise RuntimeError(
+                f"Failed to compute verified_extension_hash: {result_ext.stderr}"
+            )
+
+        ext_hash = result_ext.stdout.strip()
+        manifest["verified_extension_hash"] = ext_hash
 
     with open("proof_manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
-    print("Proof manifest generated at proof_manifest.json")
+    if commit_state is not None:
+        commit_state["finalized"] = True
 
     doc_check_passed = check_documentation(manifest)
-    imports_passed = check_imports(repo_root)
+    if not doc_check_passed:
+        record_failure("documentation")
 
-    if not has_lean or has_error or not doc_check_passed or not imports_passed:
-        if not has_lean:
-            print(
-                "Error: Manifest generation failed / tainted due to missing Lean compiler.",
-                file=sys.stderr,
-            )
-        elif has_error:
-            print(
-                "Error: Unproven placeholders ('sorry' or 'axiom') detected in CORE_THEOREMS.",
-                file=sys.stderr,
-            )
+    imports_passed = check_imports(repo_root)
+    if not imports_passed:
+        record_failure("imports")
+
+    if check_mode and host_manifest_path is not None:
+        if not _compare_manifests(host_manifest_path, "proof_manifest.json"):
+            record_failure("manifest_drift")
+
+    if failure_categories:
+        category_messages = {
+            "missing_lean": "Error: Manifest generation failed / tainted due to missing Lean compiler.",
+            "lean_build": "Error: Lean build failed during 'lake build UALBF'.",
+            "lean_timeout": "Error: Lean axiom extraction timed out after 30 seconds.",
+            "lean_resolution": "Error: Lean theorem resolution failed for one or more CORE_THEOREMS.",
+            "unapproved_axiom_or_sorry": "Error: Unproven placeholders ('sorry' or 'axiom') detected in CORE_THEOREMS.",
+            "cross_language_bindings": "Error: Cross-language binding verification failed against semantic_verification_report.md.",
+            "documentation": "Error: Documentation consistency checks failed.",
+            "imports": "Error: Python import policy checks failed.",
+            "manifest_drift": "Error: proof_manifest.json is out of sync with the current workspace. Run 'python3 auditor.py' to update it.",
+        }
+        for category, details in failure_categories.items():
+            msg = category_messages.get(category, f"Error: Audit failed ({category}).")
+            if details and category in (
+                "lean_resolution",
+                "unapproved_axiom_or_sorry",
+            ):
+                preview = ", ".join(details[:5])
+                if len(details) > 5:
+                    preview += f", ... (+{len(details) - 5} more)"
+                print(f"{msg} [{preview}]", file=sys.stderr)
+            else:
+                print(msg, file=sys.stderr)
         sys.exit(1)
+
+    if check_mode:
+        print("Proof manifest check passed: proof_manifest.json is up to date.")
+    else:
+        print("Proof manifest generated at proof_manifest.json")
 
 
 def check_documentation(manifest, repo_root=None):
@@ -2114,6 +2289,15 @@ def build_arg_parser():
         )
     )
     parser.add_argument(
+        "--check",
+        action="store_true",
+        default=False,
+        help=(
+            "Run the full audit in staging without modifying proof_manifest.json, "
+            "and exit 1 if proof_manifest.json is missing, out of sync, or if any audit check fails."
+        ),
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -2125,8 +2309,14 @@ def parse_args(argv=None):
     return build_arg_parser().parse_args(argv)
 
 
-def main(argv=None):
-    parse_args(argv)
+def _format_cli_command(cmd) -> str:
+    if isinstance(cmd, (list, tuple)):
+        return " ".join(str(part) for part in cmd)
+    return str(cmd)
+
+
+def _run_audit_cli(argv=None) -> int:
+    args = parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     if not (
         os.path.exists("proof_manifest.json")
@@ -2135,7 +2325,41 @@ def main(argv=None):
     ):
         if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
             os.chdir(script_dir)
-    generate_manifest()
+    try:
+        generate_manifest(check=args.check)
+    except subprocess.CalledProcessError as exc:
+        cmd_str = _format_cli_command(exc.cmd)
+        detail = f" ({exc.stderr.strip()})" if getattr(exc, "stderr", None) else ""
+        hint = (
+            "Ensure Rust/Cargo and native dependencies (e.g. Z3 headers or 'nix develop') are installed, then retry."
+            if "cargo" in cmd_str
+            else "Inspect the failing toolchain command output above and verify your build environment."
+        )
+        raise cli_util.CLIInputError(
+            f"ERROR: Toolchain command failed with exit code {exc.returncode}: {cmd_str}{detail}",
+            hint=hint,
+        ) from exc
+    except FileNotFoundError as exc:
+        missing = exc.filename or str(exc)
+        raise cli_util.CLIInputError(
+            f"ERROR: Required file or executable not found: {missing}",
+            hint="Verify required toolchain binaries (cargo, lake, lean) and workspace manifests exist in your environment.",
+        ) from exc
+    except RuntimeError as exc:
+        raise cli_util.CLIInputError(
+            f"ERROR: {exc}",
+            hint="Ensure verification-lib and verification_cli build cleanly (e.g. 'make -C ualbf-project verification-lib') and retry.",
+        ) from exc
+    except ValueError as exc:
+        raise cli_util.CLIInputError(
+            f"ERROR: {exc}",
+            hint="Check environment variables (against env_manifest.json) and workspace manifest or report inputs.",
+        ) from exc
+    return 0
+
+
+def main(argv=None):
+    cli_util.run_cli(lambda: _run_audit_cli(argv))
 
 
 if __name__ == "__main__":
