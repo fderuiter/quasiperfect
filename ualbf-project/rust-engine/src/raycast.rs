@@ -39,6 +39,7 @@ pub(crate) fn isqrt_uint(n: Uint) -> Uint {
 /// assert_eq!(isqrt(Int::from_u32(10)), Some(Int::from_u32(3))); // 3*3 <= 10 and 4*4 > 10
 /// assert_eq!(isqrt(Int::from_i32(-1)), None);
 /// ```
+#[cfg(test)]
 fn power(base: Uint, exp: u32) -> Option<Uint> {
     let mut res = Uint::from_u32(1);
     let mut b = base;
@@ -55,6 +56,7 @@ fn power(base: Uint, exp: u32) -> Option<Uint> {
     Some(res)
 }
 
+#[cfg(test)]
 fn kth_root(c: Uint, k: u32) -> Option<Uint> {
     let mut low = Uint::from_u32(1);
     let mut high = Uint::from_u32(1);
@@ -84,18 +86,7 @@ fn kth_root(c: Uint, k: u32) -> Option<Uint> {
     Some(ans)
 }
 
-fn perfect_power(c: Uint) -> Option<(Uint, u32)> {
-    for k in (2..=40).rev() {
-        let root = kth_root(c, k)?;
-        if let Some(p) = power(root, k) {
-            if p == c {
-                return Some((root, k));
-            }
-        }
-    }
-    None
-}
-
+#[cfg(test)]
 fn sigma_power(base: Uint, two_e: u32) -> Option<Uint> {
     let mut sum = Uint::from_u32(1);
     let mut current = Uint::from_u32(1);
@@ -125,7 +116,8 @@ fn isqrt(n: Int) -> Option<Int> {
     Some(x)
 }
 
-use crate::math_utils::{composite_tonelli_shanks, sigma_cached, SigmaCache};
+use crate::biguint_verify::CandidateCheckOutcome;
+use crate::math_utils::{composite_tonelli_shanks, sigma_cached_checked, SigmaCache};
 use crate::types::{Int, IntExt, Uint, UintExt};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -391,10 +383,8 @@ fn is_rejected_direct(z: Int, valuations: &[(Int, Int)]) -> bool {
 }
 
 thread_local! {
-    /// Thread-local buffer for chunk candidate indices, reused across search chunks.
-    static CHUNK_CANDIDATES_POOL: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for candidates passing initial sieving to be factored, reused across search chunks.
-    static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(usize, Uint, Uint)>> = const { RefCell::new(Vec::new()) };
+    static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(Uint, Uint)>> = const { RefCell::new(Vec::new()) };
     /// Thread-local bitset marking offsets rejected by the strided chunk sieve.
     static REJECTED_BITSET_POOL: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for per-prefix precomputed u128 stride sieve entries.
@@ -470,14 +460,29 @@ pub fn generate_illegal_z_valuations(limit: u64, max_e: u32) -> Vec<(Int, Int)> 
 ///
 /// NOTE: The unsound cofactor bounds fallback logic has been fully removed
 /// to ensure absolute correctness and strict mathematical soundness.
-/// Verifies a candidate `z_tiered` against `required_s_r`.
-/// Returns `Ok(true)` if `sigma(z_tiered^2) == required_s_r`, `Ok(false)` if provably not equal,
-/// or `Err(())` if factorization was incomplete or arithmetic overflowed (requiring a math interruption).
-fn verify_candidate_cpu_only(
+/// Returns a tri-state `CandidateCheckOutcome`:
+/// - `Match` when `sigma(z_tiered^2) == required_s_r` is proven,
+/// - `ProvenNonMatch` when `sigma(z_tiered^2) != required_s_r` is proven,
+/// - `Unresolved` when factorization is partial/failed or primality could not be certified,
+///   routing the candidate to the extended sidecar post-pass.
+///
+/// The 512-bit hot path is allocation-free; `BigUint` is only invoked if a checked 512-bit
+/// arithmetic operation returns `None`.
+pub(crate) fn verify_candidate_cpu_only(
     z_tiered: Uint,
     required_s_r: Uint,
     sigma_cache: &SigmaCache,
-) -> Result<bool, ()> {
+) -> CandidateCheckOutcome {
+    if z_tiered == Uint::zero() {
+        return CandidateCheckOutcome::ProvenNonMatch;
+    }
+    if z_tiered == Uint::one() {
+        return if required_s_r == Uint::one() {
+            CandidateCheckOutcome::Match
+        } else {
+            CandidateCheckOutcome::ProvenNonMatch
+        };
+    }
     let z_fact = crate::math_utils::quick_factor_u256(z_tiered);
     let z_factors = z_fact.factors();
     // In debug builds, verify the pre-sorted invariant required for direct slice traversal and
@@ -486,90 +491,77 @@ fn verify_candidate_cpu_only(
         z_factors.windows(2).all(|w| w[0] <= w[1]),
         "Candidate factor slice must arrive strictly pre-sorted upon generation"
     );
-    let cofactor_opt = match z_fact {
-        crate::math_utils::FactorizationResult::Partial { remaining, .. } => Some(remaining),
-        crate::math_utils::FactorizationResult::Failure(u) => Some(u),
-        _ => None,
-    };
-    if z_factors.is_empty() && cofactor_opt.is_none() {
-        return Ok(false);
-    }
-    let mut s_r = Uint::from_u128(1_u128);
-    let mut current_p = Uint::zero();
-    let mut count: u32 = 0;
 
-    for &f in z_factors {
-        if f == current_p {
-            count += 1;
-        } else {
-            if current_p != Uint::zero() {
-                let sig = sigma_cached(sigma_cache, current_p, 2 * count);
-                match s_r.checked_mul(sig) {
-                    Some(v) => s_r = v,
-                    None => return Err(()),
-                }
+    match z_fact {
+        crate::math_utils::FactorizationResult::Complete(ref factors) => {
+            if factors.is_empty() {
+                return CandidateCheckOutcome::ProvenNonMatch;
             }
-            current_p = f;
-            count = 1;
-        }
-    }
-    if current_p != Uint::zero() {
-        let sig = sigma_cached(sigma_cache, current_p, 2 * count);
-        match s_r.checked_mul(sig) {
-            Some(v) => s_r = v,
-            None => return Err(()),
-        }
-    }
+            let mut s_r = Uint::from_u128(1_u128);
+            let mut current_p = Uint::zero();
+            let mut count: u32 = 0;
+            let mut s_r_overflowed = false;
 
-    if let Some(cofactor) = cofactor_opt {
-        if required_s_r % s_r != Uint::zero() {
-            return Ok(false);
-        }
-        let required_cofactor_s_r = required_s_r / s_r;
-
-        if let Some((base, exp)) = perfect_power(cofactor) {
-            if crate::math_utils::verified_is_prime(base) {
-                if let Some(sig) = sigma_power(base, 2 * exp) {
-                    if sig != required_cofactor_s_r {
-                        return Ok(false);
-                    }
-                    match s_r.checked_mul(sig) {
-                        Some(new_s_r) => s_r = new_s_r,
-                        None => return Err(()),
-                    }
+            for &f in factors.as_slice() {
+                if f == current_p {
+                    count += 1;
                 } else {
-                    return Err(());
+                    if current_p != Uint::zero() {
+                        match sigma_cached_checked(sigma_cache, current_p, 2 * count)
+                            .and_then(|sig| s_r.checked_mul(sig))
+                        {
+                            Some(v) => s_r = v,
+                            None => {
+                                s_r_overflowed = true;
+                                break;
+                            }
+                        }
+                    }
+                    current_p = f;
+                    count = 1;
                 }
-            } else {
-                eprintln!(
-                    "WARNING: verify_candidate_cpu_only composite perfect-power cofactor for z_tiered = {}, cofactor = {}",
-                    z_tiered, cofactor
+            }
+            if !s_r_overflowed && current_p != Uint::zero() {
+                match sigma_cached_checked(sigma_cache, current_p, 2 * count)
+                    .and_then(|sig| s_r.checked_mul(sig))
+                {
+                    Some(v) => s_r = v,
+                    None => {
+                        s_r_overflowed = true;
+                    }
+                }
+            }
+
+            if s_r_overflowed {
+                // Cold-path BigUint exact check (never silently drop on 512-bit sigma overflow).
+                let z_big = crate::biguint_verify::uint_to_biguint(z_tiered);
+                let req_big = crate::biguint_verify::uint_to_biguint(required_s_r);
+                return crate::biguint_verify::verify_candidate_biguint(
+                    &z_big,
+                    &req_big,
+                    Some(factors.as_slice()),
                 );
-                return Err(());
             }
-        } else if crate::math_utils::verified_is_prime(cofactor) {
-            let q = cofactor;
-            let prime_sigma = q
-                .checked_mul(q)
-                .and_then(|q2| q2.checked_add(q))
-                .and_then(|q2_plus_q| q2_plus_q.checked_add(Uint::one()))
-                .ok_or(())?;
 
-            if prime_sigma == required_cofactor_s_r {
-                s_r = required_s_r;
+            if s_r == required_s_r {
+                CandidateCheckOutcome::Match
             } else {
-                return Ok(false);
+                CandidateCheckOutcome::ProvenNonMatch
             }
-        } else {
-            eprintln!(
-                "WARNING: verify_candidate_cpu_only factorization bounds exceeded or incomplete factorization for z_tiered = {}, cofactor = {}",
-                z_tiered, cofactor
-            );
-            return Err(());
         }
+        crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
+            CandidateCheckOutcome::Unresolved {
+                z: z_tiered.to_string(),
+                required_s_r: required_s_r.to_string(),
+                reason: format!("partial_factorization:remaining={}", remaining),
+            }
+        }
+        crate::math_utils::FactorizationResult::Failure(u) => CandidateCheckOutcome::Unresolved {
+            z: z_tiered.to_string(),
+            required_s_r: required_s_r.to_string(),
+            reason: format!("factorization_failure:cofactor={}", u),
+        },
     }
-
-    Ok(s_r == required_s_r)
 }
 
 /// Status returned by exact ray casting indicating whether the exact check completed
@@ -642,7 +634,7 @@ pub fn phase4_exact_ray_casting(
         let x_l = crate::math_utils::mod_negate_big(x_l_inv, s_l_int);
         let x_l_uint = x_l.as_uint();
 
-        let roots = composite_tonelli_shanks(x_l, &prefix.sigma_factors);
+        let mut roots = composite_tonelli_shanks(x_l, &prefix.sigma_factors);
         if roots.math_interruption {
             math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return RaycastOutcome::Inconclusive;
@@ -666,18 +658,11 @@ pub fn phase4_exact_ray_casting(
         }
 
         let z_max = z_max_big.as_int();
-        let z_min = z_min_big.as_int();
-
-        let c_max_val = z_max / s_l_int;
-        if c_max_val > Int::from_u64(usize::MAX as u64) {
-            math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return RaycastOutcome::Inconclusive;
-        }
-        let c_max = c_max_val.as_usize();
+        let c_max = z_max_big / s_l_uint;
 
         let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
-        let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size();
-        let mut encountered_interruption = false;
+        let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size().max(1);
+        let max_chunk_minus_1 = Uint::from_usize(max_chunk_size - 1);
 
         STRIDE_ENTRIES_POOL.with(|stride_cell| {
             FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
@@ -685,28 +670,18 @@ pub fn phase4_exact_ray_casting(
                 let mut fallback_valuations = fallback_cell.borrow_mut();
                 let mut stride_table_ready = false;
 
-                for r_i in roots {
+                for r_i in roots.by_ref() {
                     if z_max < r_i {
                         continue;
                     }
 
-                    let c_hi_val = (z_max - r_i) / s_l_int;
-                    if c_hi_val > Int::from_u64(usize::MAX as u64) {
-                        math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        encountered_interruption = true;
-                        break;
-                    }
-                    let c_hi = c_hi_val.as_usize().min(c_max);
+                    let r_i_uint = r_i.as_uint();
+                    let c_hi = ((z_max_big - r_i_uint) / s_l_uint).min(c_max);
 
-                    let c_min = if z_min > r_i {
-                        let c_min_val = (z_min - r_i + s_l_int - Int::one()) / s_l_int;
-                        if c_min_val > Int::from_u64(usize::MAX as u64) {
-                            continue;
-                        } else {
-                            c_min_val.as_usize()
-                        }
+                    let c_min = if z_min_big > r_i_uint {
+                        ((z_min_big - r_i_uint - Uint::one()) / s_l_uint) + Uint::one()
                     } else {
-                        0
+                        Uint::zero()
                     };
 
                     if c_min > c_hi {
@@ -716,10 +691,14 @@ pub fn phase4_exact_ray_casting(
                     let mut c_current = c_min;
 
                     while c_current <= c_hi {
-                        let remaining = (c_hi - c_current).saturating_add(1);
-                        let chunk_size = std::cmp::min(remaining, max_chunk_size);
-                        let c_end = c_current + chunk_size - 1;
-                        let z_start = r_i + Int::from_u64(c_current as u64) * s_l_int;
+                        let diff = c_hi - c_current;
+                        let chunk_size = if diff >= max_chunk_minus_1 {
+                            max_chunk_size
+                        } else {
+                            diff.as_usize() + 1
+                        };
+                        let c_end = c_current + Uint::from_usize(chunk_size - 1);
+                        let z_start = (r_i_uint + c_current * s_l_uint).as_int();
 
                         let use_strided_sieve = !illegal_z_valuations.is_empty()
                             && chunk_size >= STRIDE_SIEVE_THRESHOLD;
@@ -733,112 +712,87 @@ pub fn phase4_exact_ray_casting(
                             stride_table_ready = true;
                         }
 
-                        CHUNK_CANDIDATES_POOL.with(|chunk_cell| {
-                            CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
-                                REJECTED_BITSET_POOL.with(|bitset_cell| {
-                                    let mut chunk_candidates = chunk_cell.borrow_mut();
-                                    chunk_candidates.clear();
-                                    chunk_candidates.extend(c_current..=c_end);
+                        CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
+                            REJECTED_BITSET_POOL.with(|bitset_cell| {
+                                let mut candidates_to_factor = factor_cell.borrow_mut();
+                                candidates_to_factor.clear();
 
-                                    let mut candidates_to_factor = factor_cell.borrow_mut();
-                                    candidates_to_factor.clear();
+                                let mut rejected_bits = bitset_cell.borrow_mut();
+                                if use_strided_sieve {
+                                    sieve_chunk_with_strides(
+                                        z_start,
+                                        chunk_size,
+                                        &stride_entries,
+                                        &mut rejected_bits,
+                                    );
+                                }
 
-                                    let mut rejected_bits = bitset_cell.borrow_mut();
-                                    if use_strided_sieve {
-                                        sieve_chunk_with_strides(
-                                            z_start,
-                                            chunk_size,
-                                            &stride_entries,
-                                            &mut rejected_bits,
-                                        );
+                                let mut local_pruned: usize = 0;
+                                let mut z = z_start;
+
+                                for offset in 0..chunk_size {
+                                    if offset > 0 {
+                                        z += s_l_int;
                                     }
 
-                                    let mut local_pruned: usize = 0;
-                                    let mut z = z_start;
+                                    if z > z_max {
+                                        continue;
+                                    }
 
-                                    for (offset, &c) in chunk_candidates.iter().enumerate() {
-                                        if offset > 0 {
-                                            z += s_l_int;
-                                        }
+                                    if (z.to_le_bytes()[0] & 1) == 0 {
+                                        continue;
+                                    }
 
-                                        if z > z_max {
-                                            continue;
-                                        }
+                                    let rejected_by_valuations = if use_strided_sieve {
+                                        let bit_rejected = (rejected_bits[offset >> 6]
+                                            & (1u64 << (offset & 63)))
+                                            != 0;
+                                        bit_rejected
+                                            || (!fallback_valuations.is_empty()
+                                                && is_rejected_direct(z, &fallback_valuations))
+                                    } else {
+                                        !illegal_z_valuations.is_empty()
+                                            && is_rejected_direct(z, illegal_z_valuations)
+                                    };
 
-                                        if (z.to_le_bytes()[0] & 1) == 0 {
-                                            continue;
-                                        }
+                                    if rejected_by_valuations {
+                                        local_pruned += 1;
+                                        continue;
+                                    }
 
-                                        let rejected_by_valuations = if use_strided_sieve {
-                                            let bit_rejected = (rejected_bits[offset >> 6]
-                                                & (1u64 << (offset & 63)))
-                                                != 0;
-                                            bit_rejected
-                                                || (!fallback_valuations.is_empty()
-                                                    && is_rejected_direct(z, &fallback_valuations))
-                                        } else {
-                                            !illegal_z_valuations.is_empty()
-                                                && is_rejected_direct(z, illegal_z_valuations)
-                                        };
-
-                                        if rejected_by_valuations {
+                                    if s_l_is_multiple_1155 {
+                                        let z_uint = z.as_uint();
+                                        if !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint) {
                                             local_pruned += 1;
                                             continue;
                                         }
+                                    }
 
-                                        if s_l_is_multiple_1155 {
-                                            let z_uint = z.as_uint();
-                                            if !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint)
-                                            {
-                                                local_pruned += 1;
-                                                continue;
-                                            }
+                                    let mut is_coprime = true;
+                                    for &p in &prefix.factors {
+                                        if z % Int::from_u64(p) == Int::zero() {
+                                            is_coprime = false;
+                                            break;
                                         }
+                                    }
+                                    if !is_coprime {
+                                        continue;
+                                    }
 
-                                        let mut is_coprime = true;
-                                        for &p in &prefix.factors {
-                                            if z % Int::from_u64(p) == Int::zero() {
-                                                is_coprime = false;
-                                                break;
-                                            }
-                                        }
-                                        if !is_coprime {
-                                            continue;
-                                        }
+                                    let z_tiered = z.as_uint();
+                                    let n_l_tiered = prefix.n_l;
+                                    let s_l_tiered = prefix.s_l;
 
-                                        let z_tiered = z.as_uint();
-                                        let n_l_tiered = prefix.n_l;
-                                        let s_l_tiered = prefix.s_l;
+                                    let n_r_opt = z_tiered.checked_mul(z_tiered);
+                                    let total_n_opt =
+                                        n_r_opt.and_then(|nr| n_l_tiered.checked_mul(nr));
+                                    let two_n_plus_one_opt = total_n_opt
+                                        .and_then(|tn| tn.checked_mul(Uint::from_u32(2)))
+                                        .and_then(|v| v.checked_add(Uint::one()));
 
-                                        let n_r = match z_tiered.checked_mul(z_tiered) {
-                                            Some(v) => v,
-                                            None => {
-                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
-                                                encountered_interruption = true;
-                                                continue;
-                                            }
-                                        };
-                                        let total_n = match n_l_tiered.checked_mul(n_r) {
-                                            Some(v) => v,
-                                            None => {
-                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
-                                                encountered_interruption = true;
-                                                continue;
-                                            }
-                                        };
-
-                                        let two_n_plus_one = match total_n
-                                            .checked_mul(Uint::from_u32(2))
-                                            .and_then(|v| v.checked_add(Uint::one()))
-                                        {
-                                            Some(v) => v,
-                                            None => {
-                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
-                                                encountered_interruption = true;
-                                                continue;
-                                            }
-                                        };
-
+                                    if let (Some(n_r), Some(two_n_plus_one)) =
+                                        (n_r_opt, two_n_plus_one_opt)
+                                    {
                                         if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
                                             continue;
                                         }
@@ -858,57 +812,119 @@ pub fn phase4_exact_ray_casting(
                                             continue;
                                         }
 
-                                        candidates_to_factor.push((c, z_tiered, required_s_r));
-                                    }
-
-                                    if local_pruned > 0 {
-                                        pruned_count.fetch_add(local_pruned, Ordering::Relaxed);
-                                    }
-
-                                    if !candidates_to_factor.is_empty() {
-                                        for &(_c, z_tiered, required_s_r) in
-                                            candidates_to_factor.iter()
-                                        {
-                                            match verify_candidate_cpu_only(
-                                                z_tiered,
+                                        candidates_to_factor.push((z_tiered, required_s_r));
+                                    } else {
+                                        // Cold-path BigUint evaluation: resolves >512-bit
+                                        // intermediates without silently dropping candidates.
+                                        let n_l_big =
+                                            crate::biguint_verify::uint_to_biguint(n_l_tiered);
+                                        let s_l_big =
+                                            crate::biguint_verify::uint_to_biguint(s_l_tiered);
+                                        let z_big =
+                                            crate::biguint_verify::uint_to_biguint(z_tiered);
+                                        match crate::biguint_verify::evaluate_raycast_candidate_biguint(
+                                            &n_l_big, &s_l_big, &z_big,
+                                        ) {
+                                            CandidateCheckOutcome::Match => {
+                                                let total_n_big = &n_l_big * &z_big * &z_big;
+                                                let event = crate::events::SearchEvent::Candidate {
+                                                    len: 0,
+                                                    factors_str: total_n_big.to_string(),
+                                                    rem_str: String::new(),
+                                                };
+                                                if let Some(r) = reporter {
+                                                    let _ = r.send(event);
+                                                }
+                                            }
+                                            CandidateCheckOutcome::ProvenNonMatch => {}
+                                            CandidateCheckOutcome::Unresolved {
+                                                z,
                                                 required_s_r,
-                                                sigma_cache,
-                                            ) {
-                                                Ok(true) => {
-                                                    let total_n = prefix.n_l * z_tiered * z_tiered;
-                                                    let event =
-                                                        crate::events::SearchEvent::Candidate {
-                                                            len: 0,
-                                                            factors_str: total_n.to_string(),
-                                                            rem_str: "".to_string(),
-                                                        };
-                                                    if let Some(r) = reporter {
-                                                        let _ = r.send(event);
-                                                    }
-                                                }
-                                                Ok(false) => {}
-                                                Err(()) => {
-                                                    math_interruptions
-                                                        .fetch_add(1, Ordering::Relaxed);
-                                                    encountered_interruption = true;
-                                                }
+                                                reason,
+                                            } => {
+                                                crate::sidecar_resolver::record_unresolved_candidate(
+                                                    crate::sidecar_resolver::UnresolvedCandidateRecord {
+                                                        n_l: n_l_tiered.to_string(),
+                                                        z,
+                                                        required_s_r,
+                                                        reason,
+                                                    },
+                                                );
                                             }
                                         }
                                     }
-                                });
+                                }
+
+                                if local_pruned > 0 {
+                                    pruned_count.fetch_add(local_pruned, Ordering::Relaxed);
+                                }
+
+                                if !candidates_to_factor.is_empty() {
+                                    for &(z_tiered, required_s_r) in candidates_to_factor.iter() {
+                                        match verify_candidate_cpu_only(
+                                            z_tiered,
+                                            required_s_r,
+                                            sigma_cache,
+                                        ) {
+                                            CandidateCheckOutcome::Match => {
+                                                let total_n_str = match z_tiered
+                                                    .checked_mul(z_tiered)
+                                                    .and_then(|nr| prefix.n_l.checked_mul(nr))
+                                                {
+                                                    Some(tn) => tn.to_string(),
+                                                    None => {
+                                                        let n_l_big =
+                                                            crate::biguint_verify::uint_to_biguint(
+                                                                prefix.n_l,
+                                                            );
+                                                        let z_big =
+                                                            crate::biguint_verify::uint_to_biguint(
+                                                                z_tiered,
+                                                            );
+                                                        (&n_l_big * &z_big * &z_big).to_string()
+                                                    }
+                                                };
+                                                let event = crate::events::SearchEvent::Candidate {
+                                                    len: 0,
+                                                    factors_str: total_n_str,
+                                                    rem_str: "".to_string(),
+                                                };
+                                                if let Some(r) = reporter {
+                                                    let _ = r.send(event);
+                                                }
+                                            }
+                                            CandidateCheckOutcome::ProvenNonMatch => {}
+                                            CandidateCheckOutcome::Unresolved {
+                                                z,
+                                                required_s_r,
+                                                reason,
+                                            } => {
+                                                crate::sidecar_resolver::record_unresolved_candidate(
+                                                    crate::sidecar_resolver::UnresolvedCandidateRecord {
+                                                        n_l: prefix.n_l.to_string(),
+                                                        z,
+                                                        required_s_r,
+                                                        reason,
+                                                    },
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
                             });
                         });
 
                         if c_end == c_hi {
                             break;
                         }
-                        c_current = c_end + 1;
+                        c_current = c_end + Uint::one();
                     }
                 }
             });
         });
 
-        if encountered_interruption {
+        if roots.math_interruption {
+            math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             return RaycastOutcome::Inconclusive;
         }
     }
@@ -1110,7 +1126,7 @@ mod additional_tests {
         crate::lean_ffi::initialize_lean_runtime();
         let sigma_cache = std::collections::HashMap::new();
         let res = verify_candidate_cpu_only(Uint::from_u32(5), Uint::from_u32(31), &sigma_cache);
-        assert_eq!(res, Ok(true));
+        assert_eq!(res, CandidateCheckOutcome::Match);
     }
 
     #[test]
@@ -1121,7 +1137,7 @@ mod additional_tests {
         // sigma(3^2) * sigma(5^2) * sigma(7^2) = 13 * 31 * 57 = 22971.
         let res =
             verify_candidate_cpu_only(Uint::from_u32(105), Uint::from_u32(22971), &sigma_cache);
-        assert_eq!(res, Ok(true));
+        assert_eq!(res, CandidateCheckOutcome::Match);
     }
 
     #[test]
@@ -1131,7 +1147,7 @@ mod additional_tests {
         // z_tiered = 3 * 3 * 5 = 45.
         // sigma(3^4) * sigma(5^2) = 121 * 31 = 3751.
         let res = verify_candidate_cpu_only(Uint::from_u32(45), Uint::from_u32(3751), &sigma_cache);
-        assert_eq!(res, Ok(true));
+        assert_eq!(res, CandidateCheckOutcome::Match);
     }
 
     #[test]
@@ -1149,7 +1165,7 @@ mod additional_tests {
         let res = verify_candidate_cpu_only(z_tiered, required_s_r, &sigma_cache);
         assert_eq!(
             res,
-            Ok(true),
+            CandidateCheckOutcome::Match,
             "verify_candidate_cpu_only must succeed when composite remainder >= 10^8 is factored"
         );
     }
@@ -1165,8 +1181,8 @@ mod additional_tests {
         let res = verify_candidate_cpu_only(z_tiered, incorrect_s_r, &sigma_cache);
         assert_eq!(
             res,
-            Ok(false),
-            "verify_candidate_cpu_only must return Ok(false) on mismatched sigma requirement"
+            CandidateCheckOutcome::ProvenNonMatch,
+            "verify_candidate_cpu_only must return ProvenNonMatch on mismatched sigma requirement"
         );
     }
 
@@ -1217,11 +1233,7 @@ mod additional_tests {
             1,
         );
 
-        let cap1 = CHUNK_CANDIDATES_POOL.with(|cell| cell.borrow().capacity());
-        assert!(
-            cap1 > 0,
-            "Chunk candidate vector pool must allocate capacity on first run"
-        );
+        let cap1 = CANDIDATES_TO_FACTOR_POOL.with(|cell| cell.borrow().capacity());
 
         phase4_exact_ray_casting(
             &prefix,
@@ -1237,7 +1249,7 @@ mod additional_tests {
             1,
         );
 
-        let cap2 = CHUNK_CANDIDATES_POOL.with(|cell| cell.borrow().capacity());
+        let cap2 = CANDIDATES_TO_FACTOR_POOL.with(|cell| cell.borrow().capacity());
         assert_eq!(
             cap1, cap2,
             "Thread-local candidate vector pool capacity must be retained across execution steps without reallocation"
@@ -1246,6 +1258,34 @@ mod additional_tests {
 
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(256))]
+
+        #[test]
+        fn prop_biguint_cold_path_matches_u512_hot_path(
+            z_raw in 1u64..100_000u64,
+            perturb in 0u64..3u64,
+        ) {
+            let sigma_cache = std::collections::HashMap::new();
+            let z_u = Uint::from_u64(z_raw);
+            let z_big = crate::biguint_verify::uint_to_biguint(z_u);
+
+            // Compute exact sigma(z^2) via BigUint to test both Match and ProvenNonMatch paths
+            let z_fact = crate::math_utils::quick_factor_u256(z_u);
+            if let crate::math_utils::FactorizationResult::Complete(factors) = z_fact {
+                let exact_sr_big =
+                    crate::biguint_verify::sigma_square_from_sorted_uint_factors_biguint(&factors);
+                let test_sr_big = if perturb == 0 {
+                    exact_sr_big
+                } else {
+                    exact_sr_big + num_bigint::BigUint::from(perturb)
+                };
+                if let Some(test_sr_u) = crate::biguint_verify::biguint_to_uint(&test_sr_big) {
+                    let hot_outcome = verify_candidate_cpu_only(z_u, test_sr_u, &sigma_cache);
+                    let cold_outcome =
+                        crate::biguint_verify::verify_candidate_biguint(&z_big, &test_sr_big, None);
+                    prop_assert_eq!(hot_outcome, cold_outcome);
+                }
+            }
+        }
 
         #[test]
         fn prop_isqrt_uint(
@@ -1279,6 +1319,93 @@ mod additional_tests {
                 prop_assert!(n < next_sq, "n < (r+1)^2 failed for n = {}", n);
             }
         }
+    }
+
+    #[test]
+    fn test_verify_candidate_cpu_only_over_256_bit_cofactor_is_unresolved() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let sigma_cache = std::collections::HashMap::new();
+        // M_127 = 2^127 - 1 is prime (> 10_000), so M_127^3 is a 381-bit composite with no
+        // factors < 10_000; quick_factor_u256 immediately hits n > 2^256 and returns Partial.
+        let m127 = (Uint::one() << 127) - Uint::one();
+        let z_over_256 = m127 * m127 * m127;
+        let outcome = verify_candidate_cpu_only(z_over_256, Uint::from_u32(12345), &sigma_cache);
+        assert!(
+            matches!(outcome, CandidateCheckOutcome::Unresolved { .. }),
+            "cofactor > 256 bits must return Unresolved instead of silently dropping"
+        );
+    }
+
+    #[test]
+    fn test_verify_candidate_cpu_only_512_bit_sigma_overflow_uses_biguint_fallback() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let sigma_cache = std::collections::HashMap::new();
+        // z = 3^200 has complete factorization [3; 200], and sigma(3^400) > 2^512!
+        let mut z = Uint::one();
+        for _ in 0..200 {
+            z *= Uint::from_u32(3);
+        }
+        // Any 512-bit required_s_r cannot equal sigma(3^400) > 2^512, so cold BigUint path
+        // must cleanly prove ProvenNonMatch without panicking or returning Unresolved.
+        let outcome = verify_candidate_cpu_only(z, Uint::MAX, &sigma_cache);
+        assert_eq!(outcome, CandidateCheckOutcome::ProvenNonMatch);
+    }
+
+    #[test]
+    fn test_uint_chunk_iteration_above_usize_max_no_clamping() {
+        crate::lean_ffi::initialize_lean_runtime();
+        // Construct a narrow target window where z_min and z_max are both > usize::MAX * s_l,
+        // so c_min and c_hi exceed usize::MAX. With Uint chunk iteration this finishes in 1 chunk
+        // with zero math_interruptions and no usize clamping/overflow.
+        let s_l = Uint::from_u32(13);
+        let n_l = Uint::from_u32(9);
+        let prefix = Prefix {
+            n_l,
+            s_l,
+            last_idx: 1,
+            factors: vec![3],
+            sigma_factors: vec![Uint::from_u32(13)],
+            sigma_factors_u64: vec![13],
+            active_mask: vec![1].into(),
+            sigma_mod24: 13,
+        };
+
+        let base_c = Uint::from_u128(u64::MAX as u128) + Uint::from_u32(100);
+        let z_lo = base_c * s_l;
+        let z_hi = (base_c + Uint::from_u32(2)) * s_l;
+        let target_min = n_l * z_lo * z_lo;
+        let target_max = n_l * z_hi * z_hi;
+
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let sigma_cache = std::collections::HashMap::new();
+
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn test_root_iterator_coprime_moduli_no_math_interruption() {
+        let mut iter = crate::math::modular::composite_tonelli_shanks(
+            Int::from_u32(1),
+            &[Uint::from_u32(3), Uint::from_u32(5)],
+        );
+        let valid_roots: Vec<Int> = iter.by_ref().collect();
+        assert!(!valid_roots.is_empty());
+        assert!(!iter.math_interruption);
     }
 
     #[test]

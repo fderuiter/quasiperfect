@@ -1,16 +1,19 @@
 pub mod backbone;
+pub mod biguint_verify;
 pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 use crate::types::UintExt;
 use clap::{Parser, ValueEnum};
 pub mod obstruction;
+pub mod sidecar_resolver;
 #[cfg(feature = "signing")]
 use ed25519_dalek::{Signer, SigningKey};
 #[cfg(feature = "signing")]
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(feature = "signing")]
 use std::fs;
 
 mod dfs_tree;
@@ -35,37 +38,24 @@ mod raycast;
 #[allow(dead_code, unused_imports, clippy::clone_on_copy)]
 mod schema_generated;
 mod sieve;
+mod startup;
 pub mod state;
 mod types;
 // Proc-macro generates multi-argument pruning bound functions from bounds_manifest.json.
 #[allow(clippy::too_many_arguments)]
 mod universal_bounds;
+mod worker_receipt;
 
 #[cfg(feature = "lattice")]
 pub mod lattice;
+#[cfg(not(feature = "signing"))]
+use crate::startup::StartupError;
+use crate::startup::{
+    check_signing_preflight, is_custom_bounds, load_and_verify_manifest, EXIT_CONFIG_ERROR,
+    EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS,
+};
 use crate::types::Uint;
-
-#[derive(Deserialize, Debug)]
-struct Theorem {
-    name: String,
-    file: String,
-    status: String,
-    checksum: String,
-}
-
-#[derive(Deserialize, Debug)]
-struct GhostBinding {
-    lean_theorem: String,
-    theorem_hash: String,
-}
-
-#[derive(Deserialize, Debug)]
-struct Manifest {
-    theorems: Vec<Theorem>,
-    verus_hashes: std::collections::HashMap<String, String>,
-    ghost_pruning_bindings: Option<std::collections::HashMap<String, GhostBinding>>,
-    bounds_manifest_hash: String,
-}
+use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipts};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct VerificationProfile {
@@ -157,55 +147,6 @@ struct Certificate {
     pub compositeness_witnesses: Option<serde_json::Value>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct WorkerTaskReceipt {
-    pub node_id: u32,
-    pub mode: String,
-    pub status: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
-    pub target_min_log10: u32,
-    pub target_max_log10: u32,
-    pub total_branches_searched: usize,
-    pub abundance_pruned: usize,
-    pub raycast_pruned: usize,
-    pub boundary_pruned: usize,
-    pub math_interruptions: usize,
-    pub phase2_execution_time_ms: u128,
-    pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn build_worker_task_receipt(
-    node_id: u32,
-    target_min_log10: u32,
-    target_max_log10: u32,
-    telemetry: &crate::dfs_tree::DfsTelemetry,
-    phase2_execution_time_ms: u128,
-    explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
-    worker_error: Option<&crate::distributed::WorkerError>,
-) -> WorkerTaskReceipt {
-    let (status, error_message) = match worker_error {
-        None => ("completed".to_string(), None),
-        Some(err) => ("failed".to_string(), Some(err.to_string())),
-    };
-    WorkerTaskReceipt {
-        node_id,
-        mode: "worker".to_string(),
-        status,
-        error_message,
-        target_min_log10,
-        target_max_log10,
-        total_branches_searched: telemetry.total_branches,
-        abundance_pruned: telemetry.abundance_pruned,
-        raycast_pruned: telemetry.raycast_pruned,
-        boundary_pruned: telemetry.boundary_pruned,
-        math_interruptions: telemetry.math_interruptions,
-        phase2_execution_time_ms,
-        explored_ranges,
-    }
-}
-
 pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), String> {
     let expected_k0 = 1u128 << 64;
     if suffix_abundance.is_empty() {
@@ -274,54 +215,6 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
 /// // working directory:
 /// // UALBF_PROOF_MANIFEST=proof_manifest.json UALBF_MODE=standalone ./ualbf_engine
 /// ```
-fn find_lean_file(thm_file: &str, manifest_path: &str) -> Option<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-
-    let candidates = [
-        Path::new("lean4-proofs").join(thm_file),
-        PathBuf::from(thm_file),
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join("lean4-proofs").join(thm_file)
-        } else {
-            PathBuf::new()
-        },
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join(thm_file)
-        } else {
-            PathBuf::new()
-        },
-        Path::new("../lean4-proofs").join(thm_file),
-    ];
-
-    for cand in candidates {
-        if cand.as_os_str().is_empty() {
-            continue;
-        }
-        if cand.exists() && cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
-}
-
-fn sha256_digest_file(path: &std::path::Path) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::fs::File;
-    use std::io::Read;
-
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 4096];
-    loop {
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hasher.update(&buffer[..count]);
-    }
-    Ok(hex::encode(hasher.finalize()))
-}
-
 fn spawn_stdout_reporter() -> (
     crossbeam_channel::Sender<crate::events::SearchEvent>,
     std::thread::JoinHandle<()>,
@@ -460,6 +353,18 @@ struct EngineCli {
     #[arg(long = "allow-ephemeral-signing-key")]
     allow_ephemeral_signing_key: bool,
 
+    /// Opt out of Ed25519 certificate generation for unsigned development runs (env: UALBF_SKIP_CERT)
+    #[arg(long = "skip-cert", num_args = 0..=1, default_missing_value = "true")]
+    skip_cert: Option<bool>,
+
+    /// Enable DFS trace emission (env: UALBF_ENABLE_TRACE)
+    #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
+    enable_trace: Option<bool>,
+
+    /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
+    #[arg(long = "threads")]
+    threads: Option<usize>,
+
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
     #[arg(long = "allow-unverified-gpu")]
     allow_unverified_gpu: bool,
@@ -545,6 +450,15 @@ impl EngineCli {
                 "true".to_string(),
             );
         }
+        if let Some(v) = self.skip_cert {
+            map.insert("--skip-cert".to_string(), v.to_string());
+        }
+        if let Some(v) = self.enable_trace {
+            map.insert("--enable-trace".to_string(), v.to_string());
+        }
+        if let Some(v) = self.threads {
+            map.insert("--threads".to_string(), v.to_string());
+        }
         map
     }
 }
@@ -554,7 +468,7 @@ fn main() {
     if let Some(proof_tree_args) = cli.emit_proof_tree {
         let bound: u128 = proof_tree_args[0].parse().unwrap_or_else(|e| {
             eprintln!("ERROR: Invalid bound '{}': {}", proof_tree_args[0], e);
-            std::process::exit(1);
+            std::process::exit(EXIT_CONFIG_ERROR);
         });
         let out_path = &proof_tree_args[1];
         let cert = dfs_tree::emit_bounded_proof_tree(bound);
@@ -563,52 +477,85 @@ fn main() {
                 "ERROR: Failed to write proof-tree certificate to '{}': {}",
                 out_path, e
             );
-            std::process::exit(1);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
         println!(
             "Emitted proof-tree certificate for N <= {} to {}",
             bound, out_path
         );
-        std::process::exit(0);
+        std::process::exit(EXIT_SUCCESS);
     }
 
-    let config = policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars());
+    let config = match policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars()) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            eprintln!("{}", err);
+            std::process::exit(EXIT_CONFIG_ERROR);
+        }
+    };
 
     if let Some(path) = &config.verify_sidecar {
         if let Err(e) = sieve::run_offline_verification(path) {
             eprintln!("Verification failed: {}", e);
-            std::process::exit(1);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
-        std::process::exit(0);
+        std::process::exit(EXIT_SUCCESS);
     }
 
     let total_start = std::time::Instant::now();
     crate::lean_ffi::initialize_lean_runtime();
 
+    let custom_bounds = is_custom_bounds(
+        config.target_min_log10,
+        config.target_max_log10,
+        crate::lean_ffi::get_target_min_log10(),
+        crate::lean_ffi::get_target_max_log10(),
+    );
+
+    if let Err(err) = check_signing_preflight(
+        cfg!(feature = "signing"),
+        config.skip_cert,
+        custom_bounds,
+        &config.mode,
+    ) {
+        eprintln!("{}", err);
+        std::process::exit(err.exit_code());
+    }
+
     // Initialize sidecar logger
     let sidecar_path = &config.sidecar_path;
     if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
         eprintln!(
-            "FATAL: Failed to initialize sidecar logger at {}: {}",
+            "ERROR: Failed to initialize sidecar logger at {}: {}",
             sidecar_path, e
         );
-        std::process::exit(1);
+        std::process::exit(EXIT_RUNTIME_IO_ERROR);
     }
 
     // ── Formal Certification Initialization ──
     let manifest_path = config.proof_manifest.clone();
 
-    let manifest_content = fs::read_to_string(&manifest_path).expect(
-        "Failed to read proof manifest. Engine must ingest a machine-readable manifest at startup.",
-    );
-    let manifest: Manifest =
-        serde_json::from_str(&manifest_content).expect("Failed to parse proof manifest");
+    // Hash the verified search logic (Verus proofs + core logic)
+    let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
+    let verified_extension_hash: Option<String> = None;
 
-    // Hash the manifest for the certificate
-    let manifest_hash = {
-        let mut hasher = Sha256::new();
-        hasher.update(&manifest_content);
-        hex::encode(hasher.finalize())
+    // --- Runtime Audit: Verus Specification Hashes ---
+    let verus_content = include_str!("verus_proofs.rs");
+    let lean_export_content = include_str!("lean_export.rs");
+    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
+    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
+
+    let (_manifest, manifest_hash) = match load_and_verify_manifest(
+        &manifest_path,
+        &runtime_verus_hashes,
+        crate::manifest_constants::MANIFEST_HASH,
+    ) {
+        Ok(result) => result,
+        Err(err) => {
+            eprintln!("{}", err);
+            sieve::finalize_sidecar_logger();
+            std::process::exit(err.exit_code());
+        }
     };
 
     #[cfg(feature = "signing")]
@@ -668,158 +615,8 @@ fn main() {
         println!();
     }
 
-    // Hash the verified search logic (Verus proofs + core logic)
-    let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
     println!("Verified core search logic hash: {}", verified_logic_hash);
-
-    let verified_extension_hash: Option<String> = None;
-
-    // --- Runtime Audit: Verus Specification Hashes ---
-    let verus_content = include_str!("verus_proofs.rs");
-    let lean_export_content = include_str!("lean_export.rs");
-    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
-    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
-
-    if runtime_verus_hashes != manifest.verus_hashes {
-        println!("ERROR: Runtime Verus specification hashes do not match the proof manifest!");
-        println!("Manifest hashes: {:?}", manifest.verus_hashes);
-        println!("Runtime hashes: {:?}", runtime_verus_hashes);
-        panic!("FATAL: Epistemological severance detected: Logic version mismatch.");
-    }
-
-    if manifest.bounds_manifest_hash != crate::manifest_constants::MANIFEST_HASH {
-        println!("ERROR: Configuration hash does not match the proven execution certificate!");
-        println!("Manifest hash: {}", manifest.bounds_manifest_hash);
-        println!("Runtime hash: {}", crate::manifest_constants::MANIFEST_HASH);
-        panic!("FATAL: Configuration mismatch. The execution certificate bounds do not match the binary bounds.");
-    }
-
     println!("Epistemological Linkage Verified.");
-    let mut proof_incomplete = false;
-    for thm in &manifest.theorems {
-        let mut matched = false;
-        if let Some(file_path) = find_lean_file(&thm.file, &manifest_path) {
-            if let Ok(file_hash) = sha256_digest_file(&file_path) {
-                if file_hash == thm.checksum {
-                    matched = true;
-                }
-            }
-        }
-
-        if !matched {
-            let expected_payload = format!("{}|{}|{}", thm.name, thm.file, thm.status);
-            let mut hasher = sha2::Sha256::new();
-            sha2::Digest::update(&mut hasher, expected_payload.as_bytes());
-            let computed_checksum = hex::encode(hasher.finalize());
-            if computed_checksum == thm.checksum {
-                matched = true;
-            }
-        }
-
-        if !matched {
-            panic!("FATAL: Checksum mismatch for theorem {}. The proof manifest has been tampered with.", thm.name);
-        }
-
-        // No Lean axioms are whitelisted, so an axiom is as incomplete as a sorry.
-        if thm.status == "sorry" || thm.status == "unverified" || thm.status == "axiom" {
-            println!(
-                "ERROR: Theorem '{}' in '{}' is incomplete (status: {}).",
-                thm.name, thm.file, thm.status
-            );
-            proof_incomplete = true;
-        }
-    }
-    if proof_incomplete {
-        panic!("FATAL: The verification process refuses to start/sign the certificate because 'sorry' or 'axiom' was detected in the formal proof manifest.");
-    }
-
-    // --- Ghost Pruning Assumption Binding Validation ---
-    let required_ghost_functions = [
-        "ruleA_safe",
-        "ruleB_safe",
-        "ruleA_pruning",
-        "ruleB_pruning",
-        "check_starvation_kill",
-        "check_abundancy_overflow",
-        "check_cdg_forced_kill",
-        "lean_abundancy_starvation_theorem",
-        "verify_starvation_pruning",
-        "is_starved",
-        "is_cdg_forced_pruned",
-        "lemma_sigma_multiplicative",
-        "lemma_coprime_implies_multiplicative_nonlinear",
-        "lemma_coprime_implies_multiplicative",
-        "lemma_disjoint_by_construction",
-        "prasad_sunitha_bound_satisfied",
-        "verify_prasad_sunitha",
-        "screen_mod_8",
-        "reachability_soundness",
-        "is_valid_mod_8",
-        "passes_raycast_sieve_spec",
-        "verified_passes_raycast_sieve",
-        "zsigmondy_preconditions_satisfied",
-        "proof_verify_zsigmondy_preconditions",
-        "lemma_composite_has_prime_factor_le_sqrt",
-        "lemma_smallest_factor_is_prime",
-        "lemma_modpow_mod_divisibility",
-        "lemma_modpow_add_mul",
-        "lemma_order_exists",
-        "lemma_order_prime_factor",
-        "lemma_divisibility_bounds",
-        "lemma_fermat_little_theorem",
-        "lemma_order_le_p_minus_1",
-        "lemma_square_comparison_contradiction",
-        "lemma_f_squared_gt_n_minus_1",
-        "lemma_pocklington_certificate",
-        "lemma_divisibility_transitive",
-        "scale_bound_ceil",
-    ];
-
-    if let Some(ref bindings) = manifest.ghost_pruning_bindings {
-        let thm_map: std::collections::HashMap<String, &Theorem> = manifest
-            .theorems
-            .iter()
-            .map(|t| (t.name.clone(), t))
-            .collect();
-
-        for fn_name in &required_ghost_functions {
-            let binding = match bindings.get(*fn_name) {
-                Some(b) => b,
-                None => {
-                    panic!(
-                        "FATAL: Search pruning assumption '{}' lacks a matching Lean 4 manifest entry in ghost_pruning_bindings!",
-                        fn_name
-                    );
-                }
-            };
-
-            let target_thm = match thm_map.get(&binding.lean_theorem) {
-                Some(t) => t,
-                None => {
-                    panic!(
-                        "FATAL: Search pruning assumption '{}' references unknown Lean theorem '{}'!",
-                        fn_name, binding.lean_theorem
-                    );
-                }
-            };
-
-            if target_thm.status != "proven" {
-                panic!(
-                    "FATAL: Lean theorem '{}' bound to pruning assumption '{}' is incomplete (status: {}).",
-                    target_thm.name, fn_name, target_thm.status
-                );
-            }
-
-            if target_thm.checksum != binding.theorem_hash {
-                panic!(
-                    "FATAL: SHA-256 hash mismatch for Lean theorem '{}' bound to pruning assumption '{}'! Expected: '{}', Found in binding: '{}'",
-                    target_thm.name, fn_name, target_thm.checksum, binding.theorem_hash
-                );
-            }
-        }
-    } else {
-        panic!("FATAL: proof_manifest.json is missing required 'ghost_pruning_bindings' field!");
-    }
 
     // Initialize the Lean 4 runtime before any FFI calls
     lean_ffi::initialize_lean_runtime();
@@ -840,10 +637,12 @@ fn main() {
     dfs_tree::init_bounds();
 
     // Force Rayon to initialize Lean's memory allocator on all worker threads
-    rayon::ThreadPoolBuilder::new()
-        .start_handler(|_| lean_ffi::initialize_lean_worker_thread())
-        .build_global()
-        .unwrap();
+    let mut pool_builder = rayon::ThreadPoolBuilder::new()
+        .start_handler(|_| lean_ffi::initialize_lean_worker_thread());
+    if let Some(num_threads) = config.threads {
+        pool_builder = pool_builder.num_threads(num_threads);
+    }
+    pool_builder.build_global().unwrap();
 
     // ── Read configurable parameters via Policy Registry ──
     let target_min_log10 = config.target_min_log10;
@@ -859,6 +658,7 @@ fn main() {
         sieve::compute_effective_sieve_limit(sieve_limit, threshold, target_bound);
 
     println!("=== UALBF Engine Initializing ===");
+    println!("Worker Threads: {}", rayon::current_num_threads());
     println!(
         "Target Bound: 10^{} < N < 10^{}",
         target_min_log10, target_max_log10
@@ -885,7 +685,12 @@ fn main() {
         euler_num, euler_den
     );
 
-    let mut skip_cert = false;
+    let mut skip_cert = config.skip_cert;
+    if config.skip_cert {
+        println!(
+            "Notice: Certificate generation explicitly disabled via --skip-cert / UALBF_SKIP_CERT."
+        );
+    }
     if sieve_limit > 0 || max_exponent > 0 {
         println!(
             "WARNING: Fixed sieve_limit ({}) or max_exponent ({}) truncates the prime-power universe. \
@@ -900,9 +705,7 @@ fn main() {
             target_min_log10, target_max_log10, effective_sieve_limit
         );
     }
-    if !(target_max_log10 == crate::lean_ffi::get_target_max_log10()
-        && target_min_log10 == crate::lean_ffi::get_target_min_log10())
-    {
+    if custom_bounds {
         println!("WARNING: Immutable Bounds constraint violated. The engine prohibits the generation of a 'Formal' certificate if custom, non-standard search bounds are used. The bound must be 10^{} < N < 10^{}. Certificate generation will be skipped.", crate::lean_ffi::get_target_min_log10(), crate::lean_ffi::get_target_max_log10());
         skip_cert = true;
     }
@@ -980,7 +783,7 @@ fn main() {
 
     let phase2_start = std::time::Instant::now();
     let mut explored_ranges_out = Vec::new();
-    let telemetry_data;
+    let mut telemetry_data;
     let mut controller_is_complete = true;
 
     let mut controller_state: Option<crate::distributed::ControllerExecutionState> = None;
@@ -1134,8 +937,34 @@ fn main() {
     }
     let phase2_elapsed = phase2_start.elapsed();
 
-    // Finalize sidecar logger so all log writes finish before certificate signature generation
+    // Finalize sidecar logger so all log writes finish before sidecar post-pass and hashing
     sieve::finalize_sidecar_logger();
+
+    // Execute deterministic sidecar resolution post-pass and compute sidecar SHA-256 digest
+    if mode != "controller" {
+        let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
+        match sidecar_resolver::run_sidecar_post_pass(&config.sidecar_path, budget, None) {
+            Ok(summary) => {
+                if summary.total_candidates > 0 {
+                    println!(
+                        "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                        summary.total_candidates,
+                        summary.resolved_non_matches,
+                        summary.matches_found,
+                        summary.unresolved_count
+                    );
+                }
+                telemetry_data.math_interruptions = telemetry_data
+                    .math_interruptions
+                    .saturating_add(summary.unresolved_count);
+            }
+            Err(e) => {
+                eprintln!("ERROR: Sidecar post-pass failed: {}", e);
+                telemetry_data.math_interruptions =
+                    telemetry_data.math_interruptions.saturating_add(1);
+            }
+        }
+    }
 
     // Compute sidecar log SHA-256 digest from the configured sidecar path
     let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
@@ -1168,18 +997,21 @@ fn main() {
             explored_ranges_out,
             worker_error.as_ref(),
         );
-        let receipt_json = serde_json::to_string_pretty(&receipt)
-            .expect("Failed to serialize worker task receipt");
-        let receipt_path = format!("worker_receipt_{}.json", pid);
-        fs::write(&receipt_path, &receipt_json)
-            .expect("Failed to write node-scoped worker receipt");
-        fs::write("worker_receipt.json", &receipt_json)
-            .expect("Failed to write default worker receipt");
+        let receipt_path = match write_worker_task_receipts(&receipt, std::path::Path::new(".")) {
+            Ok(path) => path,
+            Err(e) => {
+                eprintln!("ERROR: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
         if let Some(err) = worker_error {
             eprintln!("FATAL: Worker execution failed: {}", err);
-            std::process::exit(1);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
-        println!("=== Worker Task Receipt Generated: {} ===", receipt_path);
+        println!(
+            "=== Worker Task Receipt Generated: {} ===",
+            receipt_path.display()
+        );
         return;
     }
 
@@ -1191,16 +1023,23 @@ fn main() {
             "ERROR: Refusing to generate certificate: Controller execution state is not Completed (state: {:?})",
             controller_state
         );
-        std::process::exit(1);
+        std::process::exit(EXIT_RUNTIME_IO_ERROR);
     }
 
-    if let Err(e) = validate_certificate_eligibility(telemetry_data.math_interruptions, false) {
-        eprintln!("ERROR: {}", e);
+    let bounds_exceeded = telemetry_data.math_interruptions > 0;
+    if let Err(reason) =
+        validate_certificate_readiness(telemetry_data.math_interruptions, bounds_exceeded)
+    {
+        eprintln!("ERROR: {}", reason);
         std::process::exit(1);
     }
 
     if skip_cert {
-        println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
+        if config.skip_cert {
+            println!("=== Certificate Generation Skipped (--skip-cert / UALBF_SKIP_CERT) ===");
+        } else {
+            println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
+        }
         return;
     }
 
@@ -1219,9 +1058,8 @@ fn main() {
             &manifest_hash,
             &verified_logic_hash,
         );
-        panic!(
-            "ERROR: Refusing to generate certificate. Certificate generation requires the 'signing' feature flag."
-        );
+        eprintln!("{}", StartupError::SigningUnavailable);
+        std::process::exit(EXIT_CONFIG_ERROR);
     }
 
     #[cfg(feature = "signing")]
@@ -1267,6 +1105,8 @@ fn main() {
                 serde_json::to_value(&explored_ranges_out).ok(),
                 Some(&config.proof_mode),
                 Some(&sidecar_hash),
+                Some(telemetry_data.math_interruptions as u64),
+                Some(bounds_exceeded),
             );
             let signature = signing_key.sign(payload_to_sign.as_bytes());
             (
@@ -1299,7 +1139,7 @@ fn main() {
             trace_hash: trace_hash.clone(),
             sidecar_hash: sidecar_hash.clone(),
             factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
-            bounds_exceeded: false,
+            bounds_exceeded,
             explored_ranges: explored_ranges_out,
             verification_profile: config.sampling_rate.map(|rate| VerificationProfile {
                 sampling_rate: rate,
@@ -1396,14 +1236,39 @@ fn main() {
             compositeness_witnesses,
         };
 
-        let cert_json =
-            serde_json::to_string_pretty(&cert).expect("Failed to serialize certificate");
-        fs::write("formal_certificate.json", &cert_json).expect("Failed to write certificate");
-        fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
+        let cert_json = match serde_json::to_string_pretty(&cert) {
+            Ok(json) => json,
+            Err(e) => {
+                eprintln!("ERROR: Failed to serialize certificate: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+        if let Err(e) = fs::write("formal_certificate.json", &cert_json) {
+            eprintln!("ERROR: Failed to write formal_certificate.json: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        if let Err(e) = fs::write("certificate.json", &cert_json) {
+            eprintln!("ERROR: Failed to write certificate.json: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
         println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
     }
 }
 
+pub fn validate_certificate_readiness(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 || bounds_exceeded {
+        return Err(format!(
+            "Refusing to sign exhaustion certificate: math_interruptions={}, bounds_exceeded={}.",
+            math_interruptions, bounds_exceeded
+        ));
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 fn validate_certificate_eligibility(
     math_interruptions: usize,
     bounds_exceeded: bool,
@@ -1552,6 +1417,14 @@ mod tests {
 
     /// SearchTelemetry must serialise the new baseline_min_prime_factors field.
     #[test]
+    fn test_validate_certificate_readiness_fail_closed() {
+        assert!(validate_certificate_readiness(0, false).is_ok());
+        assert!(validate_certificate_readiness(1, false).is_err());
+        assert!(validate_certificate_readiness(0, true).is_err());
+        assert!(validate_certificate_readiness(3, true).is_err());
+    }
+
+    #[test]
     fn test_telemetry_serialises_baseline_min_prime_factors() {
         let tel = sample_telemetry(
             7,
@@ -1677,61 +1550,6 @@ mod tests {
         };
         let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
         assert_eq!(json_val["verification_mode"], "pure");
-    }
-
-    #[test]
-    fn test_worker_task_receipt_serialization() {
-        let receipt = WorkerTaskReceipt {
-            node_id: 12345,
-            mode: "worker".to_string(),
-            status: "completed".to_string(),
-            error_message: None,
-            target_min_log10: 37,
-            target_max_log10: 43,
-            total_branches_searched: 100,
-            abundance_pruned: 10,
-            raycast_pruned: 5,
-            boundary_pruned: 2,
-            math_interruptions: 0,
-            phase2_execution_time_ms: 123,
-            explored_ranges: vec![crate::distributed::RangeWorkUnit {
-                start_bound: vec![2],
-                end_bound: vec![3],
-            }],
-        };
-        let json_val: Value = serde_json::to_value(&receipt).unwrap();
-        assert_eq!(json_val["mode"], "worker");
-        assert_eq!(json_val["status"], "completed");
-        assert_eq!(json_val["node_id"], 12345);
-        assert_eq!(json_val["explored_ranges"][0]["start_bound"][0], 2);
-        assert!(
-            json_val.get("error_message").is_none(),
-            "error_message must be omitted when None for backward compatibility"
-        );
-    }
-
-    #[test]
-    fn test_worker_task_receipt_failed_serialization() {
-        let tel = crate::dfs_tree::DfsTelemetry {
-            total_branches: 42,
-            abundance_pruned: 3,
-            raycast_pruned: 1,
-            search_space_density: 0.0,
-            math_interruptions: 0,
-            boundary_pruned: 0,
-        };
-        let err = crate::distributed::WorkerError::HandshakeRejected {
-            reason: "Invalid auth token".to_string(),
-        };
-        let receipt = build_worker_task_receipt(999, 37, 43, &tel, 55, vec![], Some(&err));
-        let json_val: Value = serde_json::to_value(&receipt).unwrap();
-        assert_eq!(json_val["mode"], "worker");
-        assert_eq!(json_val["status"], "failed");
-        assert_eq!(json_val["total_branches_searched"], 42);
-        let msg = json_val["error_message"]
-            .as_str()
-            .expect("error_message must be present on failed receipt");
-        assert!(msg.contains("Invalid auth token"));
     }
 
     #[test]
@@ -1929,9 +1747,12 @@ mod tests {
             "--pure-proofs",
             "--allow-unverified-gpu",
             "--allow-ephemeral-signing-key",
+            "--threads",
+            "4",
         ])
         .unwrap();
         assert!(cli.allow_unverified_gpu);
+        assert_eq!(cli.threads, Some(4));
         let map = cli.into_cli_map();
         assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));
         assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
@@ -1939,6 +1760,7 @@ mod tests {
             map.get("--allow-ephemeral-signing-key").map(String::as_str),
             Some("true")
         );
+        assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
     }
 
     #[test]
@@ -1964,7 +1786,8 @@ mod tests {
                 "UALBF_SIDECAR_PATH".to_string(),
                 "/tmp/ignored_env_sidecar.log".to_string(),
             )],
-        );
+        )
+        .unwrap();
         assert_eq!(config.sidecar_path, custom_path.display().to_string());
 
         let actual_hash = compute_sidecar_hash(&config.sidecar_path);
