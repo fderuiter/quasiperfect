@@ -11,10 +11,46 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+fn default_mod3_partition() -> crate::obstruction::Mod3Partition {
+    crate::obstruction::Mod3Partition::DivisibleBy3
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RangeWorkUnit {
+    #[serde(default = "default_mod3_partition")]
+    pub partition: crate::obstruction::Mod3Partition,
     pub start_bound: Vec<u64>,
     pub end_bound: Vec<u64>,
+}
+
+/// Verifies that both disjoint Mod-3 partitions (`DivisibleBy3` and `CoprimeTo3`)
+/// are present and each forms a complete, continuous path cover (`[] -> []`).
+#[allow(dead_code)]
+pub fn verify_both_partitions_complete(ranges: &[RangeWorkUnit]) -> Result<(), String> {
+    let has_div3 = ranges
+        .iter()
+        .any(|r| r.partition == crate::obstruction::Mod3Partition::DivisibleBy3);
+    let has_cop3 = ranges
+        .iter()
+        .any(|r| r.partition == crate::obstruction::Mod3Partition::CoprimeTo3);
+    if !has_div3 || !has_cop3 {
+        return Err(format!(
+            "Incomplete mod-3 partition coverage: divisible_by_3={}, coprime_to_3={}. Both disjoint partitions must complete before signing.",
+            has_div3, has_cop3
+        ));
+    }
+    let json = serde_json::to_string(ranges)
+        .map_err(|e| format!("Failed to serialize explored ranges: {}", e))?;
+    let res_json = verification_lib::compute_path_continuity(&json)?;
+    let res: verification_lib::ContinuityResult = serde_json::from_str(&res_json)
+        .map_err(|e| format!("Failed to parse continuity result: {}", e))?;
+    if !res.is_continuous || !res.gaps.is_empty() {
+        return Err(format!(
+            "Partition path continuity check failed: is_continuous={}, gaps={:?}",
+            res.is_continuous, res.gaps
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -387,6 +423,7 @@ pub fn generate_work_units(
     components: &[PrimePower],
     target_bound: &Uint,
     depth_limit: usize,
+    partition: crate::obstruction::Mod3Partition,
 ) -> Vec<RangeWorkUnit> {
     let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
@@ -398,6 +435,12 @@ pub fn generate_work_units(
     let mut units = Vec::new();
     for i in 0..components.len() {
         let comp = &components[i];
+        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
+            continue;
+        }
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
+            continue;
+        }
         let mut curr = Prefix {
             n_l: comp.val,
             s_l: comp.sigma,
@@ -435,21 +478,25 @@ pub fn generate_work_units(
     let mut ranges = Vec::new();
     if paths.is_empty() {
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: vec![],
             end_bound: vec![],
         });
     } else {
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: vec![],
             end_bound: paths[0].clone(),
         });
         for i in 0..paths.len() - 1 {
             ranges.push(RangeWorkUnit {
+                partition,
                 start_bound: paths[i].clone(),
                 end_bound: paths[i + 1].clone(),
             });
         }
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: paths.last().unwrap().clone(),
             end_bound: vec![],
         });
@@ -1855,19 +1902,24 @@ fn stream_witnesses_in_batches(
     Ok(())
 }
 
+pub struct PartitionWorkerContext<'a> {
+    pub components: &'a [PrimePower],
+    pub suffix_abundance: &'a [u128],
+    pub total_weight_scaled: usize,
+    pub sigma_cache: &'a SigmaCache,
+    pub max_idx_3: usize,
+    pub max_idx_5: usize,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_worker(
     addr: &str,
-    components: &[PrimePower],
+    div3_ctx: &PartitionWorkerContext<'_>,
+    coprime3_ctx: &PartitionWorkerContext<'_>,
     stop_threshold: &Uint,
     target_min: &Uint,
     target_bound: &Uint,
     illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    total_weight_scaled: usize,
-    sigma_cache: &SigmaCache,
-    max_idx_3: usize,
-    max_idx_5: usize,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
 ) -> (crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>) {
@@ -1876,14 +1928,23 @@ pub fn run_worker(
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
         .take(crate::profile::get_profile().active_prime_slots)
         .collect();
-    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+    let div3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
+            .take(div3_ctx.components.len())
             .collect(),
     );
-    let backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        components,
-        &lazy_cache,
+    let div3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        div3_ctx.components,
+        &div3_lazy_cache,
+    ));
+    let coprime3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(coprime3_ctx.components.len())
+            .collect(),
+    );
+    let coprime3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        coprime3_ctx.components,
+        &coprime3_lazy_cache,
     ));
 
     let stream = match TcpStream::connect(addr) {
@@ -1969,13 +2030,22 @@ pub fn run_worker(
                 let work_unit_id = assignment.work_unit_id;
                 let attempt_id = assignment.attempt_id;
                 let range_bound = assignment.range;
+                let partition = range_bound.partition;
+                let (part_ctx, lazy_cache, backbone) = match partition {
+                    crate::obstruction::Mod3Partition::DivisibleBy3 => {
+                        (div3_ctx, &div3_lazy_cache, &div3_backbone)
+                    }
+                    crate::obstruction::Mod3Partition::CoprimeTo3 => {
+                        (coprime3_ctx, &coprime3_lazy_cache, &coprime3_backbone)
+                    }
+                };
 
                 // Clear process-local witness stores at the start of each work unit
                 #[cfg(feature = "lattice")]
                 crate::lattice::clear_lattice_witnesses();
                 crate::math_utils::clear_compositeness_witnesses();
 
-                let mask_len = if !components.is_empty() {
+                let mask_len = if !part_ctx.components.is_empty() {
                     backbone.compatibility_matrix[0].len()
                 } else {
                     1
@@ -2090,29 +2160,30 @@ pub fn run_worker(
                     start_bound,
                     end_bound,
                     &mut prefix,
-                    components,
+                    part_ctx.components,
                     stop_threshold,
                     target_min,
                     target_bound,
                     illegal_valuations,
-                    suffix_abundance,
+                    part_ctx.suffix_abundance,
                     &count,
                     &pruned_count,
                     &abundance_pruned,
                     &boundary_pruned,
                     &completed_weight_scaled,
                     &math_interruptions,
-                    total_weight_scaled,
+                    part_ctx.total_weight_scaled,
                     &active_primes,
                     0,
-                    sigma_cache,
+                    part_ctx.sigma_cache,
                     Some(&tx),
-                    max_idx_3,
-                    max_idx_5,
-                    &lazy_cache,
-                    &backbone,
+                    part_ctx.max_idx_3,
+                    part_ctx.max_idx_5,
+                    lazy_cache,
+                    backbone,
                     Some(&trace_tx),
                     work_unit_id,
+                    partition,
                 );
                 drop(trace_tx);
                 let _ = trace_thread.join();
@@ -2241,14 +2312,17 @@ mod tests {
         let _ = fs::remove_file(temp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let p2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
         let a1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![9, 10],
             end_bound: vec![11, 12],
         };
@@ -2288,10 +2362,12 @@ mod tests {
         let _ = fs::remove_file(temp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let p2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
@@ -2321,6 +2397,7 @@ mod tests {
         fs::write(temp_path, "{invalid_json: true").unwrap();
 
         let p_default = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![99],
             end_bound: vec![100],
         };
@@ -2344,14 +2421,17 @@ mod tests {
         let _ = fs::remove_file(temp_tmp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let a1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
         let c1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![9, 10],
             end_bound: vec![11, 12],
         };
@@ -2429,6 +2509,7 @@ mod tests {
             work_unit_id: 7,
             attempt_id: 2,
             range: RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![1, 2, 3],
                 end_bound: vec![4, 5, 6],
             },
@@ -2517,6 +2598,7 @@ mod tests {
                 work_unit_id: 0,
                 attempt_id: 1,
                 range: RangeWorkUnit {
+                    partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                     start_bound: vec![10],
                     end_bound: vec![20],
                 },
@@ -2614,10 +2696,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1],
             end_bound: vec![2],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![2],
             end_bound: vec![3],
         };
@@ -2734,10 +2818,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![20],
             end_bound: vec![30],
         };
@@ -2819,6 +2905,7 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
@@ -2843,6 +2930,7 @@ mod tests {
 
         // Client attempts to report completion for an invalid / non-matching range [99, 100]
         let invalid_work = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![99],
             end_bound: vec![100],
         };
@@ -2893,10 +2981,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![100],
             end_bound: vec![200],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![200],
             end_bound: vec![300],
         };
@@ -2993,6 +3083,7 @@ mod tests {
         drop(listener);
 
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10, 20],
             end_bound: vec![30, 40],
         };
@@ -3074,6 +3165,7 @@ mod tests {
         drop(listener);
 
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![100, 200],
             end_bound: vec![300, 400],
         };
@@ -3137,6 +3229,7 @@ mod tests {
 
         // 2. Test invalid bind address returns error
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1],
             end_bound: vec![2],
         };
@@ -3145,10 +3238,12 @@ mod tests {
 
         // 3. Test partial checkpoint resumption returns error on invalid address
         let unit_done = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
         let unit_pending = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![20],
             end_bound: vec![30],
         };
@@ -3222,6 +3317,7 @@ mod tests {
         let token = "super-secret-cluster-token";
 
         let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![],
         };
@@ -3341,10 +3437,12 @@ mod tests {
         let cfg = test_handshake_config();
         let token = "trace-witness-token";
         let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![5],
         };
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5],
             end_bound: vec![],
         };
@@ -3507,10 +3605,12 @@ mod tests {
         fs::create_dir_all(&staging_dir).unwrap();
 
         let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![5],
         };
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5],
             end_bound: vec![],
         };
@@ -3630,24 +3730,45 @@ mod tests {
         let target_min = crate::types::Uint::from_u32(10).pow(37);
         let target_bound = crate::types::Uint::from_u32(10).pow(43);
         let threshold = crate::types::Uint::from_u128(10_000);
-        let sieve_result =
-            crate::sieve::phase1_global_annihilation_sieve(sieve_limit, max_exponent, target_bound);
-        let valid_components = sieve_result.components;
-        let sigma_cache = sieve_result.sigma_cache;
-        let mut suffix_abundance = vec![0u128; valid_components.len() + 1];
-        for (k, slot) in suffix_abundance.iter_mut().enumerate() {
-            *slot = crate::lean_ffi::get_static_suffix_bound(k as u32);
-        }
         let illegal_z_valuations =
             crate::raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
-        let total_weight_scaled: usize = valid_components
-            .iter()
-            .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
-            .sum();
-        let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
-        let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-        let units = generate_work_units(&valid_components, &target_bound, 1);
+        let build_partition_data = |partition: crate::obstruction::Mod3Partition| {
+            let sieve_result = crate::sieve::phase1_global_annihilation_sieve(
+                sieve_limit,
+                max_exponent,
+                target_bound,
+                partition,
+            );
+            let valid_components = sieve_result.components;
+            let sigma_cache = sieve_result.sigma_cache;
+            let mut suffix_abundance = vec![0u128; valid_components.len() + 1];
+            for (k, slot) in suffix_abundance.iter_mut().enumerate() {
+                *slot = crate::lean_ffi::get_static_suffix_bound(k as u32);
+            }
+            let total_weight_scaled: usize = valid_components
+                .iter()
+                .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
+                .sum();
+            let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
+            let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
+            let units = generate_work_units(&valid_components, &target_bound, 1, partition);
+            (
+                valid_components,
+                sigma_cache,
+                suffix_abundance,
+                total_weight_scaled,
+                max_idx_3,
+                max_idx_5,
+                units,
+            )
+        };
+
+        let (div3_vc, div3_sigma, div3_suffix, div3_weight, div3_max3, div3_max5, mut units) =
+            build_partition_data(crate::obstruction::Mod3Partition::DivisibleBy3);
+        let (cop3_vc, cop3_sigma, cop3_suffix, cop3_weight, cop3_max3, cop3_max5, cop3_units) =
+            build_partition_data(crate::obstruction::Mod3Partition::CoprimeTo3);
+        units.extend(cop3_units);
         assert!(units.len() >= 2);
 
         let cfg = HandshakeConfig {
@@ -3684,29 +3805,37 @@ mod tests {
         let mut worker_handles = Vec::new();
         for _ in 0..2 {
             let w_addr = addr.clone();
-            let w_vc = valid_components.clone();
+            let w_div3_vc = div3_vc.clone();
+            let w_div3_sigma = div3_sigma.clone();
+            let w_div3_suffix = div3_suffix.clone();
+            let w_cop3_vc = cop3_vc.clone();
+            let w_cop3_sigma = cop3_sigma.clone();
+            let w_cop3_suffix = cop3_suffix.clone();
             let w_thresh = threshold;
             let w_tmin = target_min;
             let w_tbound = target_bound;
             let w_illegal = illegal_z_valuations.clone();
-            let w_suffix = suffix_abundance.clone();
-            let w_sigma = sigma_cache.clone();
             let w_cfg = cfg.clone();
             worker_handles.push(thread::spawn(move || {
+                let div3_ctx = PartitionWorkerContext {
+                    components: &w_div3_vc,
+                    suffix_abundance: &w_div3_suffix,
+                    total_weight_scaled: div3_weight,
+                    sigma_cache: &w_div3_sigma,
+                    max_idx_3: div3_max3,
+                    max_idx_5: div3_max5,
+                };
+                let cop3_ctx = PartitionWorkerContext {
+                    components: &w_cop3_vc,
+                    suffix_abundance: &w_cop3_suffix,
+                    total_weight_scaled: cop3_weight,
+                    sigma_cache: &w_cop3_sigma,
+                    max_idx_3: cop3_max3,
+                    max_idx_5: cop3_max5,
+                };
                 run_worker(
-                    &w_addr,
-                    &w_vc,
-                    &w_thresh,
-                    &w_tmin,
-                    &w_tbound,
-                    &w_illegal,
-                    &w_suffix,
-                    total_weight_scaled,
-                    &w_sigma,
-                    max_idx_3,
-                    max_idx_5,
-                    &w_cfg,
-                    token,
+                    &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
+                    &w_cfg, token,
                 )
             }));
         }
@@ -3724,14 +3853,10 @@ mod tests {
             assert!(ctrl_out.telemetry.total_branches > 0);
         }
 
-        // Verify path continuity via verification_lib
-        let mut sorted_ranges = ctrl_out.completed_ranges.clone();
-        sorted_ranges.sort_by(|a, b| {
-            a.start_bound
-                .cmp(&b.start_bound)
-                .then_with(|| a.end_bound.cmp(&b.end_bound))
-        });
-        let ranges_json = serde_json::to_string(&sorted_ranges).unwrap();
+        // Verify dual-partition completeness and path continuity via verification_lib
+        verify_both_partitions_complete(&ctrl_out.completed_ranges)
+            .expect("both divisible_by_3 and coprime_to_3 partitions must be complete");
+        let ranges_json = serde_json::to_string(&ctrl_out.completed_ranges).unwrap();
         verification_lib::compute_path_continuity(&ranges_json).expect("path continuity must hold");
 
         // Merge committed traces into canonical trace.jsonl and verify JSONL validity
@@ -3755,5 +3880,40 @@ mod tests {
         assert!(!ctrl_out.staging_dir.exists());
         let _ = fs::remove_file(merged_trace);
         let _ = fs::remove_file(checkpoint);
+    }
+
+    #[test]
+    fn test_verify_both_partitions_complete_rejects_single_partition() {
+        let div3_only = vec![RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![],
+        }];
+        let err = verify_both_partitions_complete(&div3_only)
+            .expect_err("single partition must be rejected");
+        assert!(err.contains("coprime_to_3"), "unexpected error: {}", err);
+
+        let cop3_only = vec![RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![],
+            end_bound: vec![],
+        }];
+        let err = verify_both_partitions_complete(&cop3_only)
+            .expect_err("single partition must be rejected");
+        assert!(err.contains("divisible_by_3"), "unexpected error: {}", err);
+
+        let both = vec![
+            RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+            RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        ];
+        assert!(verify_both_partitions_complete(&both).is_ok());
     }
 }

@@ -141,6 +141,7 @@ mod tests {
             bp: 15,
             math_interruptions: 42,
             range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![1, 2],
                 end_bound: vec![3, 4],
             },
@@ -158,6 +159,7 @@ mod tests {
             math_interruptions: 2,
             error_metadata: "Math evaluation overflow detected in division loop".to_string(),
             range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::CoprimeTo3,
                 start_bound: vec![1, 2],
                 end_bound: vec![3, 4],
             },

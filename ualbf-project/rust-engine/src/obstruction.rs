@@ -1,11 +1,45 @@
 use crate::lean_ffi::{check_mod_3, check_mod_5, check_mod_8, check_mod_9, check_touchard};
 use crate::types::Uint;
+use serde::{Deserialize, Serialize};
+
+/// Disjoint modulo-3 search partition for quasiperfect number candidates `N`.
+///
+/// - `DivisibleBy3`: `3 | N` (`N % 3 = 0`), where `σ(N) = 2N + 1 ≡ 1 (mod 3)`, so no
+///   prime-power component may satisfy `3 | σ(p^(2e))` (`rust_sieve_soundness_mod_3`).
+/// - `CoprimeTo3`: `3 ∤ N` (`N % 3 ≠ 0`), where `p = 3` is excluded and `N = m^2 ≡ 1 (mod 3)`
+///   implies `σ(N) = 2N + 1 ≡ 0 (mod 3)`, so at least one component must satisfy `3 | σ(p^(2e))`
+///   (`coprime_3_reachability_soundness`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Mod3Partition {
+    #[serde(rename = "divisible_by_3")]
+    DivisibleBy3,
+    #[serde(rename = "coprime_to_3")]
+    CoprimeTo3,
+}
+
+impl Mod3Partition {
+    pub const ALL: [Mod3Partition; 2] = [Self::DivisibleBy3, Self::CoprimeTo3];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::DivisibleBy3 => "divisible_by_3",
+            Self::CoprimeTo3 => "coprime_to_3",
+        }
+    }
+}
+
+impl std::fmt::Display for Mod3Partition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticRejectionReason {
     Mod3,
     Mod5,
     Mod8,
+    #[allow(dead_code)]
     Mod9,
     Touchard,
 }
@@ -23,24 +57,26 @@ impl StaticRejectionReason {
 
     pub fn lean_theorem_tag(&self) -> &'static str {
         match self {
-            Self::Mod3 => "lean: UALBF.Obstruction.mod3_component",
-            Self::Mod5 => "lean: UALBF.Obstruction.mod5_component",
-            Self::Mod8 => "lean: UALBF.Obstruction.mod8_component",
-            Self::Mod9 => "lean: UALBF.Obstruction.mod9_component",
-            Self::Touchard => "lean: UALBF.Obstruction.touchard_component",
+            Self::Mod3 => "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
+            Self::Mod5 => "lean: UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi",
+            Self::Mod8 => "lean: UALBF.Engine.SieveSoundness.rust_sieve_soundness",
+            Self::Mod9 => "lean: UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9",
+            Self::Touchard => "lean: UALBF.Engine.TouchardBridge.touchard_bridge",
         }
     }
 }
 
-pub fn get_component_static_rejection(p: u64, two_e: u32) -> Option<StaticRejectionReason> {
-    if check_mod_3(p, two_e) {
+pub fn get_component_static_rejection(
+    p: u64,
+    two_e: u32,
+    partition: Mod3Partition,
+) -> Option<StaticRejectionReason> {
+    if partition == Mod3Partition::DivisibleBy3 && check_mod_3(p, two_e) {
         Some(StaticRejectionReason::Mod3)
     } else if check_mod_5(p, two_e) {
         Some(StaticRejectionReason::Mod5)
     } else if check_mod_8_native(p, two_e) {
         Some(StaticRejectionReason::Mod8)
-    } else if check_mod_9(p, two_e) {
-        Some(StaticRejectionReason::Mod9)
     } else if check_touchard(p, two_e) {
         Some(StaticRejectionReason::Touchard)
     } else {
@@ -119,8 +155,8 @@ pub fn check_touchard_native(p: u64, two_e: u32) -> bool {
 
 /// Combined inline check for whether component $(p, 2e)$ is statically rejected by any obstruction.
 #[inline(always)]
-pub fn is_component_statically_rejected(p: u64, two_e: u32) -> bool {
-    get_component_static_rejection(p, two_e).is_some()
+pub fn is_component_statically_rejected(p: u64, two_e: u32, partition: Mod3Partition) -> bool {
+    get_component_static_rejection(p, two_e, partition).is_some()
 }
 
 pub trait Obstruction: Sync + Send {
@@ -281,5 +317,67 @@ mod tests {
         assert!(!touchard.check_component(5, 2));
         assert!(touchard.check_component(3, 1));
         assert!(!touchard.check_component(7, 2));
+    }
+
+    #[test]
+    fn test_partitioned_static_rejection_mod3_and_mod9() {
+        crate::lean_ffi::initialize_lean_runtime();
+        crate::lean_ffi::initialize_lean_worker_thread();
+
+        // p = 7, 2e = 2: sigma(7^2) = 57 = 3 * 19; 57 % 3 == 0, 57 % 8 == 1, 57 % 5 == 2.
+        // DivisibleBy3 must reject via Mod3; CoprimeTo3 must retain it!
+        assert_eq!(
+            get_component_static_rejection(7, 2, Mod3Partition::DivisibleBy3),
+            Some(StaticRejectionReason::Mod3)
+        );
+        assert_eq!(
+            get_component_static_rejection(7, 2, Mod3Partition::CoprimeTo3),
+            None
+        );
+
+        // p = 13, 2e = 2: sigma(13^2) = 183 = 3 * 61; 183 % 8 == 7 (rejected by Mod8 in CoprimeTo3,
+        // rejected by Mod3 in DivisibleBy3 — never Mod9).
+        assert_eq!(
+            get_component_static_rejection(13, 2, Mod3Partition::DivisibleBy3),
+            Some(StaticRejectionReason::Mod3)
+        );
+        assert_eq!(
+            get_component_static_rejection(13, 2, Mod3Partition::CoprimeTo3),
+            Some(StaticRejectionReason::Mod8)
+        );
+
+        // p = 11, 2e = 4: sigma(11^4) = 16105 = 5 * 3221; rejected by Mod5 in both partitions.
+        assert_eq!(
+            get_component_static_rejection(11, 4, Mod3Partition::DivisibleBy3),
+            Some(StaticRejectionReason::Mod5)
+        );
+        assert_eq!(
+            get_component_static_rejection(11, 4, Mod3Partition::CoprimeTo3),
+            Some(StaticRejectionReason::Mod5)
+        );
+    }
+
+    #[test]
+    fn test_static_rejection_lean_theorem_tags_are_proven_names() {
+        assert_eq!(
+            StaticRejectionReason::Mod3.lean_theorem_tag(),
+            "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi"
+        );
+        assert_eq!(
+            StaticRejectionReason::Mod5.lean_theorem_tag(),
+            "lean: UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi"
+        );
+        assert_eq!(
+            StaticRejectionReason::Mod8.lean_theorem_tag(),
+            "lean: UALBF.Engine.SieveSoundness.rust_sieve_soundness"
+        );
+        assert_eq!(
+            StaticRejectionReason::Mod9.lean_theorem_tag(),
+            "lean: UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9"
+        );
+        assert_eq!(
+            StaticRejectionReason::Touchard.lean_theorem_tag(),
+            "lean: UALBF.Engine.TouchardBridge.touchard_bridge"
+        );
     }
 }
