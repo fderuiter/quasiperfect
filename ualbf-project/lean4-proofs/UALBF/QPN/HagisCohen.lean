@@ -1,5 +1,6 @@
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
+import UALBF.QPN.Valuation
 import UALBF.Engine.SieveSoundness
 import UALBF.Pure.Cyclotomic
 import Mathlib.Data.Nat.Factorization.Basic
@@ -24,6 +25,7 @@ namespace UALBF.QPN.HagisCohen
 open UALBF
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
+open UALBF.QPN.Valuation
 open UALBF.Engine.SieveSoundness
 
 /-! ### Part 1: Basic QPN Structural & Abundancy Lemmas -/
@@ -37,60 +39,6 @@ lemma qpn_gt_one {N : ℕ} (h_qpn : IsQuasiperfect N) : 1 < N := by
     revert h_eq; decide
   · have h_eq : sigma 1 = 2 * 1 + 1 := h_qpn.2
     revert h_eq; decide
-
-lemma qpn_factorization_even {N : ℕ} (h_qpn : IsQuasiperfect N) (p : ℕ) :
-    2 ∣ N.factorization p := by
-  obtain ⟨_, m, hm⟩ := qpn_is_odd_square h_qpn
-  have hm_sq : N.factorization p = 2 * m.factorization p := by
-    rw [hm, Nat.factorization_pow]
-    simp [Finsupp.coe_smul, Pi.smul_apply, smul_eq_mul]
-  exact ⟨m.factorization p, hm_sq⟩
-
-lemma qpn_factorization_ge_two {N : ℕ} (h_qpn : IsQuasiperfect N)
-    {p : ℕ} (hp : p ∈ N.primeFactors) : 2 ≤ N.factorization p := by
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have h1 : 1 ≤ N.factorization p :=
-    Nat.one_le_iff_ne_zero.mpr (Finsupp.mem_support_iff.mp hp)
-  omega
-
-lemma qpn_exact_val {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) :
-    ExactValuation p (N.factorization p) N := by
-  have hprime := Nat.prime_of_mem_primeFactors hp
-  have hN : N ≠ 0 := h_qpn.1.ne'
-  refine ⟨(hprime.pow_dvd_iff_le_factorization hN).mpr le_rfl, ?_⟩
-  intro h_dvd
-  have h_le := (hprime.pow_dvd_iff_le_factorization hN).mp h_dvd
-  omega
-
-lemma qpn_coprime_sigma {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    Nat.Coprime N (sigma N) := by
-  rw [h_qpn.2]
-  rw [Nat.coprime_iff_gcd_eq_one]
-  have h1 : Nat.gcd N (2 * N + 1) ∣ N := Nat.gcd_dvd_left _ _
-  have h2 : Nat.gcd N (2 * N + 1) ∣ 2 * N + 1 := Nat.gcd_dvd_right _ _
-  have h3 : Nat.gcd N (2 * N + 1) ∣ 2 * N := dvd_mul_of_dvd_right h1 2
-  have h4 : Nat.gcd N (2 * N + 1) ∣ 1 := by
-    have := (Nat.dvd_add_right h3).mp h2
-    exact this
-  exact Nat.eq_one_of_dvd_one h4
-
-lemma qpn_dvd_sigma_not_dvd {N q : ℕ} (h_qpn : IsQuasiperfect N)
-    (hq : q.Prime) (h_sig : q ∣ sigma N) : ¬ (q ∣ N) := by
-  intro h_dvd
-  have h_g := Nat.dvd_gcd h_dvd h_sig
-  rw [(qpn_coprime_sigma h_qpn).gcd_eq_one] at h_g
-  exact hq.not_dvd_one h_g
-
-lemma sigma_ge_self {n : ℕ} (hn : 0 < n) : n ≤ sigma n := by
-  unfold sigma
-  have hmem : n ∈ n.divisors := Nat.mem_divisors.mpr ⟨dvd_refl n, hn.ne'⟩
-  exact Finset.single_le_sum (f := id) (fun _ _ => Nat.zero_le _) hmem
-
-lemma sigma_pp_eq_geom {p e : ℕ} (hp : p.Prime) :
-    sigma (p ^ e) = ∑ i ∈ Finset.range (e + 1), p ^ i := by
-  unfold sigma
-  exact Nat.sum_divisors_prime_pow hp
 
 lemma sigma_pp_mul_sub_one {p e : ℕ} (hp : p.Prime) :
     sigma (p ^ e) * (p - 1) = p ^ (e + 1) - 1 := by
@@ -148,194 +96,7 @@ lemma sigma_pp_div {p e : ℕ} (hp : p.Prime) :
   have h := sigma_pp_mul_sub_one (e := e) hp
   rw [← h, Nat.mul_div_cancel _ hp_sub]
 
-/-! ### Part 2: Cattaneo Mod-8 and Mod-3 Exponent Obstructions -/
-
-lemma prod_mod8_one_or_three {a b : ℕ}
-    (ha : a % 8 = 1 ∨ a % 8 = 3) (hb : b % 8 = 1 ∨ b % 8 = 3) :
-    (a * b) % 8 = 1 ∨ (a * b) % 8 = 3 := by
-  rcases ha with ha | ha <;> rcases hb with hb | hb <;>
-    simp [Nat.mul_mod, ha, hb]
-
-lemma mod8_one_or_three_of_prime_factors {s : ℕ} (hs : 0 < s)
-    (hodd : ¬ 2 ∣ s)
-    (hpf : ∀ q, q.Prime → q ∣ s → q % 8 = 1 ∨ q % 8 = 3) :
-    s % 8 = 1 ∨ s % 8 = 3 := by
-  induction s using Nat.strong_induction_on with
-  | h n ih =>
-    by_cases hn1 : n = 1
-    · left; subst hn1; rfl
-    · have hq : n.minFac.Prime := Nat.minFac_prime hn1
-      have hq_dvd : n.minFac ∣ n := Nat.minFac_dvd n
-      obtain ⟨k, hk⟩ := hq_dvd
-      have hk_pos : 0 < k := by
-        rcases Nat.eq_zero_or_pos k with rfl | hpos
-        · simp at hk; omega
-        · exact hpos
-      have hk_lt : k < n := by
-        have h2 : 2 ≤ n.minFac := hq.two_le
-        nlinarith
-      have hk_odd : ¬ 2 ∣ k := by
-        intro h2k
-        exact hodd (hk ▸ dvd_mul_of_dvd_right h2k _)
-      have hk_pf : ∀ q, q.Prime → q ∣ k → q % 8 = 1 ∨ q % 8 = 3 := by
-        intro q hqp hqk
-        exact hpf q hqp (hk ▸ dvd_mul_of_dvd_right hqk _)
-      have h_ih := ih k hk_lt hk_pos hk_odd hk_pf
-      have h_q := hpf n.minFac hq (Nat.minFac_dvd n)
-      rw [hk]
-      exact prod_mod8_one_or_three h_q h_ih
-
-lemma qpn_sigma_pp_mod_8 {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) :
-    sigma (p ^ (N.factorization p)) % 8 = 1 ∨ sigma (p ^ (N.factorization p)) % 8 = 3 := by
-  have hprime := Nat.prime_of_mem_primeFactors hp
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have hexact : ExactValuation p (2 * k) N := by
-    rw [← hk]; exact qpn_exact_val h_qpn hp
-  have hdvd : sigma (p ^ (2 * k)) ∣ sigma N := exact_val_sigma_dvd hprime hexact
-  rw [← hk] at hdvd
-  have hpos : 0 < sigma (p ^ (N.factorization p)) :=
-    lt_of_lt_of_le (Nat.pow_pos hprime.pos) (sigma_ge_self (Nat.pow_pos hprime.pos))
-  have hodd : ¬ 2 ∣ sigma (p ^ (N.factorization p)) := by
-    intro h2
-    have h2N : 2 ∣ sigma N := dvd_trans h2 hdvd
-    rw [h_qpn.2] at h2N
-    omega
-  apply mod8_one_or_three_of_prime_factors hpos hodd
-  intro q hq hqs
-  have hqN : q ∣ sigma N := dvd_trans hqs hdvd
-  have hq_ne2 : q ≠ 2 := by
-    rintro rfl; exact hodd hqs
-  exact legendre_cattaneo_obstruction h_qpn hq hq_ne2 hqN
-
-lemma odd_sq_mod_8 {p : ℕ} (hp : p % 2 = 1) : (p * p) % 8 = 1 := by
-  have h : p % 8 = 1 ∨ p % 8 = 3 ∨ p % 8 = 5 ∨ p % 8 = 7 := by omega
-  rcases h with h | h | h | h <;> simp [Nat.mul_mod, h]
-
-lemma sigma_pp_even_mod_8 {p k : ℕ} (hp : p.Prime) (hodd : p % 2 = 1) :
-    sigma (p ^ (2 * k)) % 8 = (1 + k * (p + 1)) % 8 := by
-  rw [sigma_pp_eq_geom hp]
-  induction k with
-  | zero => simp
-  | succ k ih =>
-    have h1 : 2 * (k + 1) + 1 = (2 * k + 1) + 2 := by omega
-    rw [h1, Finset.sum_range_succ, Finset.sum_range_succ]
-    have h_even_pow : p ^ (2 * k) % 8 = 1 := by
-      rw [pow_mul]
-      have hsq : p ^ 2 % 8 = 1 := by simpa [sq] using odd_sq_mod_8 hodd
-      rw [Nat.pow_mod, hsq]
-      simp
-    have h_p2k1 : p ^ (2 * k + 1) % 8 = p % 8 := by
-      rw [pow_succ, Nat.mul_mod, h_even_pow]
-      simp
-    have h_p2k2 : p ^ (2 * k + 2) % 8 = 1 := by
-      have : 2 * k + 2 = 2 * (k + 1) := by omega
-      rw [this, pow_mul, Nat.pow_mod]
-      have hsq : p ^ 2 % 8 = 1 := by simpa [sq] using odd_sq_mod_8 hodd
-      rw [hsq]; simp
-    have h_step : (∑ x ∈ Finset.range (2 * k + 1), p ^ x + p ^ (2 * k + 1) + p ^ (2 * k + 2)) % 8 =
-        ((∑ x ∈ Finset.range (2 * k + 1), p ^ x) % 8 + p ^ (2 * k + 1) % 8 + p ^ (2 * k + 2) % 8) % 8 := by
-      omega
-    rw [h_step, ih, h_p2k1, h_p2k2]
-    have h_alg : 1 + (k + 1) * (p + 1) = (1 + k * (p + 1)) + p + 1 := by ring
-    rw [h_alg]
-    omega
-
-lemma qpn_prime_odd {N p : ℕ} (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors) :
-    p % 2 = 1 := by
-  have hprime := Nat.prime_of_mem_primeFactors hp
-  have hdvd := Nat.dvd_of_mem_primeFactors hp
-  have hne2 : p ≠ 2 := by
-    rintro rfl
-    obtain ⟨k, hk⟩ := (qpn_is_odd_square h_qpn).1
-    omega
-  have h2le := hprime.two_le
-  cases Nat.mod_two_eq_zero_or_one p with
-  | inl h0 =>
-    have h2dvd : 2 ∣ p := Nat.dvd_of_mod_eq_zero h0
-    have := (Nat.prime_dvd_prime_iff_eq Nat.prime_two hprime).mp h2dvd
-    exact absurd this.symm hne2
-  | inr h1 => exact h1
-
-lemma qpn_exp_mod8_3 {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) (hmod : p % 8 = 3) :
-    N.factorization p % 4 = 0 := by
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have h8 := qpn_sigma_pp_mod_8 h_qpn hp
-  rw [hk, sigma_pp_even_mod_8 (Nat.prime_of_mem_primeFactors hp) (qpn_prime_odd h_qpn hp)] at h8
-  have h_eq : (1 + k * (p + 1)) % 8 = (1 + 4 * (k % 2)) % 8 := by
-    have h_p4 : (p + 1) % 8 = 4 := by omega
-    have h_mul : (k * (p + 1)) % 8 = ((k % 2) * 4) % 8 := by
-      rw [Nat.mul_mod, h_p4]
-      have : k = 2 * (k / 2) + k % 2 := (Nat.div_add_mod k 2).symm
-      omega
-    omega
-  rw [h_eq] at h8
-  omega
-
-lemma qpn_exp_mod8_5 {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) (hmod : p % 8 = 5) :
-    N.factorization p % 8 = 0 ∨ N.factorization p % 8 = 6 := by
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have h8 := qpn_sigma_pp_mod_8 h_qpn hp
-  rw [hk, sigma_pp_even_mod_8 (Nat.prime_of_mem_primeFactors hp) (qpn_prime_odd h_qpn hp)] at h8
-  have h_p6 : (p + 1) % 8 = 6 := by omega
-  have h_mul : (k * (p + 1)) % 8 = ((k % 4) * 6) % 8 := by
-    rw [Nat.mul_mod, h_p6]
-    omega
-  have h_eq : (1 + k * (p + 1)) % 8 = (1 + (k % 4) * 6) % 8 := by omega
-  rw [h_eq] at h8
-  omega
-
-lemma qpn_exp_mod8_1 {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (hp : p ∈ N.primeFactors) (hmod : p % 8 = 1) :
-    N.factorization p % 8 = 0 ∨ N.factorization p % 8 = 2 := by
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have h8 := qpn_sigma_pp_mod_8 h_qpn hp
-  rw [hk, sigma_pp_even_mod_8 (Nat.prime_of_mem_primeFactors hp) (qpn_prime_odd h_qpn hp)] at h8
-  have h_p2 : (p + 1) % 8 = 2 := by omega
-  have h_mul : (k * (p + 1)) % 8 = ((k % 4) * 2) % 8 := by
-    rw [Nat.mul_mod, h_p2]
-    omega
-  have h_eq : (1 + k * (p + 1)) % 8 = (1 + (k % 4) * 2) % 8 := by omega
-  rw [h_eq] at h8
-  omega
-
-lemma sigma_pp_mod_3_of_mod_1 {p e : ℕ} (hp : p.Prime) (hmod : p % 3 = 1) :
-    sigma (p ^ e) % 3 = (e + 1) % 3 := by
-  rw [sigma_pp_eq_geom hp]
-  induction e with
-  | zero => simp
-  | succ e ih =>
-    rw [Finset.sum_range_succ]
-    have hpow : p ^ (e + 1) % 3 = 1 := by
-      rw [Nat.pow_mod, hmod]; simp
-    omega
-
-lemma qpn_exp_mod3_rule {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (h3 : 3 ∣ N) (hp : p ∈ N.primeFactors) (hmod : p % 3 = 1) :
-    (N.factorization p + 1) % 3 ≠ 0 := by
-  intro h0
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  have hprime := Nat.prime_of_mem_primeFactors hp
-  have hexact : ExactValuation p (2 * k) N := by
-    rw [← hk]; exact qpn_exact_val h_qpn hp
-  have hmod3 : N % 3 = 0 := Nat.mod_eq_zero_of_dvd h3
-  have hbad : sigma (p ^ (2 * k)) % 3 = 0 := by
-    rw [sigma_pp_mod_3_of_mod_1 hprime hmod, ← hk]
-    exact h0
-  exact rust_sieve_soundness_mod_3 h_qpn hmod3 hprime hbad hexact
-
-lemma qpn_exp_ge_four_of_mod {N p : ℕ} (h_qpn : IsQuasiperfect N)
-    (h3 : 3 ∣ N) (hp : p ∈ N.primeFactors)
-    (hcond : p % 8 = 3 ∨ p % 8 = 5 ∨ p % 3 = 1) :
-    4 ≤ N.factorization p := by
-  have hge2 := qpn_factorization_ge_two h_qpn hp
-  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
-  rcases hcond with h83 | h85 | h31
-  · have := qpn_exp_mod8_3 h_qpn hp h83; omega
-  · have := qpn_exp_mod8_5 h_qpn hp h85; omega
-  · have := qpn_exp_mod3_rule h_qpn h3 hp h31; omega
+/-! ### Part 2: Exponent Exclusion Helpers -/
 
 lemma qpn_exp_ne_of_cattaneo {N p e q : ℕ} (h_qpn : IsQuasiperfect N)
     (hp : p ∈ N.primeFactors) (he : 2 ∣ e)
