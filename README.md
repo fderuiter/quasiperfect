@@ -422,7 +422,7 @@ cargo test
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including pytest unit tests, black, flake8, mypy, and document verification) locally:
+To run all Python specific checks and tests (including building `verification-lib`, running all offline certificate verification tests in `tests/test_verify_cert.py`, pytest unit tests with coverage gating, black, flake8, mypy, and document verification) locally:
 ```bash
 cd ualbf-project
 make check-python
