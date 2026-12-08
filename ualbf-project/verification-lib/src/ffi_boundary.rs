@@ -153,14 +153,14 @@ impl<T> NonNullContext<T> {
     /// The inner pointer must be valid for reading `'a`.
     #[inline(always)]
     pub unsafe fn as_ref<'a>(&self) -> Option<&'a T> {
-        self.raw.as_ref()
+        unsafe { self.raw.as_ref() }
     }
 
     /// # Safety
     /// The inner pointer must be valid for writing `'a`.
     #[inline(always)]
     pub unsafe fn as_mut<'a>(&self) -> Option<&'a mut T> {
-        self.raw.as_mut()
+        unsafe { self.raw.as_mut() }
     }
 }
 

@@ -11,7 +11,7 @@ pub use verification_lib::{clean_source, count_non_literal_braces};
 
 pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
     "ualbf_compute_sigma",
-    "ualbf_mod_inverse_ok_limbs",
+    "ualbf_mod_inverse_opt",
     "ualbf_check_mod_3",
     "ualbf_check_mod_5",
     "ualbf_check_mod_8",

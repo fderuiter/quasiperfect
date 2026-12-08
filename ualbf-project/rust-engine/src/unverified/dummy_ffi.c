@@ -210,6 +210,17 @@ void* ualbf_cyclotomic_eval_pub(uint32_t d, void* p) {
     return make_some(u512_obj);
 }
 
+void* ualbf_mod_inverse_opt(
+    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
+    uint8_t a_neg,
+    uint64_t m0, uint64_t m1, uint64_t m2, uint64_t m3, uint64_t m4, uint64_t m5, uint64_t m6, uint64_t m7
+) {
+    (void)a0; (void)a1; (void)a2; (void)a3; (void)a4; (void)a5; (void)a6; (void)a7;
+    (void)a_neg;
+    (void)m0; (void)m1; (void)m2; (void)m3; (void)m4; (void)m5; (void)m6; (void)m7;
+    return (void*)1;
+}
+
 uint8_t ualbf_mod_inverse_ok_limbs(
     uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
     uint8_t a_neg,

@@ -1847,6 +1847,8 @@ def check_documentation(manifest, repo_root=None):
         with open(manifest_path, "r", encoding="utf-8") as f:
             docs_manifest = json.load(f)
         for key, classification in docs_manifest.items():
+            if key == "prefix_rules" or not isinstance(classification, str):
+                continue
             cand1 = os.path.join(manifest_dir, key)
             cand2 = os.path.join(os.path.dirname(manifest_dir), key)
             cand3 = (
