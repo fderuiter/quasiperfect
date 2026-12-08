@@ -4,6 +4,24 @@ use std::collections::HashMap;
 
 pub type SigmaCache = HashMap<(Uint, u32), Uint>;
 
+/// Checked variant of `sigma_cached` that returns `None` if `sigma(p^pow)` overflows 512 bits.
+#[inline]
+pub fn sigma_cached_checked(cache: &SigmaCache, p: Uint, pow: u32) -> Option<Uint> {
+    if let Some(&val) = cache.get(&(p, pow)) {
+        return Some(val);
+    }
+    if p <= Uint::from_u128(u64::MAX as u128) {
+        return crate::lean_ffi::compute_sigma_checked(p.as_u128() as u64, pow);
+    }
+    let mut sum = Uint::one();
+    let mut current = Uint::one();
+    for _ in 1..=pow {
+        current = current.checked_mul(p)?;
+        sum = sum.checked_add(current)?;
+    }
+    Some(sum)
+}
+
 #[inline]
 pub fn sigma_cached(cache: &SigmaCache, p: Uint, pow: u32) -> Uint {
     if let Some(&val) = cache.get(&(p, pow)) {

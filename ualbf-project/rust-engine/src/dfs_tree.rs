@@ -560,6 +560,33 @@ pub fn check_and_evaluate_node(
         return false;
     }
 
+    // Direct QPN leaf check: if this prefix itself is in [target_min, target_bound] and
+    // satisfies sigma(N) == 2N + 1, report it before any pruning or raycast fallback.
+    if curr.n_l >= *target_min {
+        let is_qpn = match curr
+            .n_l
+            .checked_mul(Uint::from_u32(2))
+            .and_then(|v| v.checked_add(Uint::one()))
+        {
+            Some(two_n_plus_1) => curr.s_l == two_n_plus_1,
+            None => {
+                let n_big = crate::biguint_verify::uint_to_biguint(curr.n_l);
+                let s_big = crate::biguint_verify::uint_to_biguint(curr.s_l);
+                s_big == (&n_big << 1usize) + num_bigint::BigUint::from(1u32)
+            }
+        };
+        if is_qpn {
+            if let Some(r) = reporter {
+                let _ = r.send(crate::events::SearchEvent::Candidate {
+                    len: curr.factors.len(),
+                    factors_str: curr.n_l.to_string(),
+                    rem_str: String::new(),
+                });
+            }
+            return false;
+        }
+    }
+
     // Touchard mod-24 filter reachability check dispatched through proof mode guard
     if crate::pruning_dispatch::dispatch_touchard_reachability_check(
         curr.sigma_mod24,
@@ -4206,6 +4233,85 @@ mod tests {
     }
 
     #[test]
+    fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let comps: Vec<PrimePower> = vec![];
+        let lazy_cache = make_lazy_cache(0);
+        let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+
+        let target_min = Uint::from_u64(100);
+        let target_bound = Uint::from_u64(1_000);
+        let stop_threshold = Uint::from_u64(1_000);
+        let suffix_abundance: Vec<u128> = vec![1u128 << 64; 8];
+
+        // Synthetic leaf node satisfying sigma(N) == 2N + 1 within [target_min, target_bound]
+        let n_l = Uint::from_u64(225);
+        let s_l = Uint::from_u64(451); // 2 * 225 + 1
+        let mut curr = Prefix {
+            n_l,
+            s_l,
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![Uint::from_u64(451)],
+            sigma_factors_u64: vec![451],
+            active_mask: vec![].into(),
+            sigma_mod24: 451 % 24,
+        };
+
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let count = AtomicUsize::new(0);
+        let pruned_count = AtomicUsize::new(0);
+        let abundance_pruned = AtomicUsize::new(0);
+        let completed_weight_scaled = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let active_primes = make_active_primes();
+        let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+        let (event_tx, event_rx) = crossbeam_channel::bounded(16);
+
+        let should_explore = check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            Some(&event_tx),
+            0,
+            0,
+            &backbone,
+            None,
+            0,
+            &AtomicU64::new(0),
+        );
+        assert!(!should_explore);
+
+        let received = event_rx
+            .try_recv()
+            .expect("Direct QPN leaf must emit SearchEvent::Candidate");
+        match received {
+            crate::events::SearchEvent::Candidate {
+                len,
+                factors_str,
+                rem_str,
+            } => {
+                assert_eq!(len, 2);
+                assert_eq!(factors_str, "225");
+                assert_eq!(rem_str, "");
+            }
+            other => panic!("Expected SearchEvent::Candidate, got {:?}", other),
+        }
+    }
+
+    #[test]
     fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
         let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
         std::env::remove_var("UALBF_PROOF_MODE");
@@ -4783,20 +4889,9 @@ mod tests {
     fn test_phase2_and_4_fused_default_unsigned_skips_trace_file() {
         crate::lean_ffi::initialize_lean_runtime();
 
-        static CWD_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = CWD_MUTEX.lock().unwrap();
-
-        struct CwdRestore(std::path::PathBuf);
-        impl Drop for CwdRestore {
-            fn drop(&mut self) {
-                let _ = std::env::set_current_dir(&self.0);
-            }
-        }
-
-        let orig_dir = std::env::current_dir().expect("current_dir");
-        let _restore = CwdRestore(orig_dir);
         let tmp_dir = TempTestDir::new("default_unsigned_trace");
-        std::env::set_current_dir(tmp_dir.path()).expect("set_current_dir");
+        let trace_file = tmp_dir.path().join("trace.jsonl");
+        let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
 
         let comps = build_small_standalone_components();
         let stop_threshold = Uint::from_u64(1_000_000);
@@ -4808,7 +4903,7 @@ mod tests {
             .collect();
         let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
 
-        let _tel = phase2_and_4_fused(
+        let _tel = phase2_and_4_fused_with_trace(
             &comps,
             &stop_threshold,
             &target_min,
@@ -4817,10 +4912,10 @@ mod tests {
             &suffix_abundance,
             &sigma_cache,
             None,
+            expected_trace,
+            trace_file.to_str().expect("valid utf-8 trace path"),
         );
 
-        let trace_file = tmp_dir.path().join("trace.jsonl");
-        let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
         assert_eq!(
             trace_file.exists(),
             expected_trace,

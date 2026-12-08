@@ -66,6 +66,7 @@ def _sign_leaf(
         "target_max_log10": tel["target_max_log10"],
         "trace_hash": "",
         "factorization_depth": 0,
+        "math_interruptions": tel["math_interruptions"],
         "path_ranges": tel["path_ranges"],
     }
     if ext_hash is not None:
