@@ -145,7 +145,9 @@ impl SuffixPrimeCollector {
 
 use std::sync::OnceLock;
 
+#[cfg(not(test))]
 static MIN_PRIME_FACTORS: OnceLock<usize> = OnceLock::new();
+static MIN_PRIME_FACTORS_PROOF: OnceLock<usize> = OnceLock::new();
 static PRASAD_SUNITHA_BOUND: OnceLock<usize> = OnceLock::new();
 static DIV_5_COPRIME_3_BOUND: OnceLock<usize> = OnceLock::new();
 static TARGET_ABUNDANCE_NUM: OnceLock<u64> = OnceLock::new();
@@ -153,11 +155,20 @@ static TARGET_ABUNDANCE_DEN: OnceLock<u64> = OnceLock::new();
 
 pub fn init_bounds() {
     crate::lean_ffi::initialize_lean_runtime();
-    let min_pf = crate::lean_ffi::get_baseline_min_prime_factors();
-    if min_pf == 0 {
-        panic!("Failed to resolve baseline min prime factors from proof bridge");
+    let min_pf_proof = crate::lean_ffi::get_baseline_min_prime_factors_proof_bound();
+    if min_pf_proof == 0 {
+        panic!("Failed to resolve baseline min prime factors proof bound from proof bridge");
     }
-    MIN_PRIME_FACTORS.set(min_pf).unwrap();
+    MIN_PRIME_FACTORS_PROOF.set(min_pf_proof).unwrap();
+
+    #[cfg(not(test))]
+    {
+        let min_pf = crate::lean_ffi::get_baseline_min_prime_factors();
+        if min_pf == 0 {
+            panic!("Failed to resolve baseline min prime factors from proof bridge");
+        }
+        MIN_PRIME_FACTORS.set(min_pf).unwrap();
+    }
 
     let ps_bound = crate::lean_ffi::get_prasad_sunitha_bound();
     if ps_bound == 0 {
@@ -180,15 +191,37 @@ pub fn init_bounds() {
     TARGET_ABUNDANCE_DEN.set(den).unwrap();
 }
 
+pub fn get_min_prime_factors_proof_bound() -> usize {
+    crate::lean_ffi::initialize_lean_runtime();
+    *MIN_PRIME_FACTORS_PROOF.get_or_init(|| {
+        let v = crate::lean_ffi::get_baseline_min_prime_factors_proof_bound();
+        if v == 0 {
+            panic!("Failed to resolve baseline min prime factors proof bound from proof bridge");
+        }
+        v
+    })
+}
+
 pub fn get_min_prime_factors() -> usize {
     crate::lean_ffi::initialize_lean_runtime();
-    *MIN_PRIME_FACTORS.get_or_init(|| {
+    #[cfg(test)]
+    {
         let v = crate::lean_ffi::get_baseline_min_prime_factors();
         if v == 0 {
             panic!("Failed to resolve baseline min prime factors from proof bridge");
         }
         v
-    })
+    }
+    #[cfg(not(test))]
+    {
+        *MIN_PRIME_FACTORS.get_or_init(|| {
+            let v = crate::lean_ffi::get_baseline_min_prime_factors();
+            if v == 0 {
+                panic!("Failed to resolve baseline min prime factors from proof bridge");
+            }
+            v
+        })
+    }
 }
 
 pub fn get_prasad_sunitha_bound() -> usize {
@@ -861,6 +894,7 @@ pub fn check_and_evaluate_node(
     }
 
     let prasad_sunitha_bound = get_prasad_sunitha_bound();
+    let baseline_proof_bound = get_min_prime_factors_proof_bound();
     let baseline_min_val = get_min_prime_factors();
     let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
     let remaining_components = components.len().saturating_sub(curr.last_idx);
@@ -875,23 +909,26 @@ pub fn check_and_evaluate_node(
     let pad = remaining_components.saturating_sub(hypothetical.len() - curr.factors.len());
     // arbitrary non-3/5 prime to simulate maximum possible length
     hypothetical.resize(hypothetical.len() + pad, 7);
-    let baseline_min = if factor_3_starved && factor_5_starved {
-        prasad_sunitha_bound
+    let (baseline_min, is_coprime_15, is_coprime_3) = if factor_3_starved && factor_5_starved {
+        (prasad_sunitha_bound, true, true)
     } else if factor_3_starved {
-        div_5_coprime_3_bound
+        (div_5_coprime_3_bound, false, true)
     } else {
-        baseline_min_val
+        (baseline_min_val, false, false)
     };
 
-    let has_3 = hypothetical.contains(&3);
-    let has_5 = hypothetical.contains(&5);
-    let ps_satisfied = if !has_3 && !has_5 {
-        hypothetical.len() >= 15
-    } else {
-        hypothetical.len() >= baseline_min
-    };
+    let ps_satisfied = hypothetical.len() >= baseline_min;
 
     if !ps_satisfied {
+        let verification_status = if is_coprime_15 {
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+        } else if is_coprime_3 {
+            "lean: UALBF.Engine.coprime_3_component_bound_qpn"
+        } else if hypothetical.len() < baseline_proof_bound {
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
+        } else {
+            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+        };
         if let Some(tx) = trace_tx {
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
@@ -909,7 +946,7 @@ pub fn check_and_evaluate_node(
                         curr_factors: curr.factors.len(),
                         remaining_components,
                     },
-                    verification_status: "lean: UALBF.Engine.prasad_sunitha_component_bound",
+                    verification_status,
                 },
             );
         }
@@ -2886,6 +2923,8 @@ mod tests {
 
     #[test]
     fn test_refactored_boolean_bounds_selection() {
+        let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+        std::env::remove_var("UALBF_PROOF_MODE");
         crate::lean_ffi::initialize_lean_runtime();
         // Setup a set of components that are not even
         let mut comps = vec![];
@@ -3443,6 +3482,163 @@ mod tests {
         assert!(
             !res_handled,
             "Handled raycasting must return false to conclude branch search"
+        );
+    }
+
+    #[test]
+    fn test_min_factors_pure_and_axiomatic_trace_statuses() {
+        let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+        crate::lean_ffi::initialize_lean_runtime();
+
+        struct ProofModeReset;
+        impl Drop for ProofModeReset {
+            fn drop(&mut self) {
+                std::env::remove_var("UALBF_PROOF_MODE");
+            }
+        }
+        let _reset = ProofModeReset;
+
+        let mut comps = vec![];
+        for i in 0..10 {
+            comps.push(make_prime_power(101 + i, 100, 110));
+        }
+        let tb = Uint::from_u128(u128::MAX);
+
+        // Helper to evaluate a node and capture the first TraceEvent (if any)
+        let eval_with_trace = |mut curr_in: Prefix,
+                               max_idx_3: usize,
+                               max_idx_5: usize|
+         -> (bool, Option<crate::trace::TraceEvent>) {
+            let mut result_explore = false;
+            let mut captured = None;
+            with_dfs_ctx!(
+                curr = curr_in,
+                components = &comps,
+                target_bound = tb,
+                max_idx_3 = max_idx_3,
+                max_idx_5 = max_idx_5,
+                saved_states = vec![],
+                |ptr| {
+                    let (tx, rx) = crossbeam_channel::unbounded();
+                    unsafe {
+                        let ctx = &mut *(ptr as *mut DfsContext);
+                        ctx.trace_tx = Some(tx);
+                        result_explore = __rust_dfs_check_evaluate(ptr, 0);
+                        captured = rx.try_recv().ok();
+                    }
+                }
+            );
+            (result_explore, captured)
+        };
+
+        // --- PURE MODE ---
+        std::env::set_var("UALBF_PROOF_MODE", "pure");
+
+        // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], remaining=1) -> pruned with lean 3-factor theorem
+        let mut curr_3_two = make_prefix(100, 195, 9);
+        curr_3_two.factors = vec![3];
+        curr_3_two.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_3_two, 0, 0);
+        assert!(
+            !explore,
+            "Pure mode must prune 3-divisible branch with < 3 possible factors"
+        );
+        let ev = ev.expect("Expected MinFactors trace event");
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
+        );
+        match ev.reason {
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors,
+                ..
+            } => assert_eq!(dynamic_min_factors, 3),
+            other => panic!("Expected MinFactors, got {:?}", other),
+        }
+
+        // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], remaining=4) -> NOT pruned
+        let mut curr_3_five = make_prefix(100, 195, 6);
+        curr_3_five.factors = vec![3];
+        curr_3_five.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_3_five, 0, 0);
+        assert!(
+            explore,
+            "Pure mode must NOT prune 3-divisible branch with 5 >= 3 possible factors"
+        );
+        assert!(ev.is_none());
+
+        // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 7-factor theorem
+        let mut curr_c3 = make_prefix(100, 195, 4);
+        curr_c3.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_c3, 2, 10);
+        assert!(!explore);
+        let ev = ev.expect("Expected MinFactors trace event for coprime-to-3");
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.coprime_3_component_bound_qpn"
+        );
+        match ev.reason {
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors,
+                ..
+            } => assert_eq!(dynamic_min_factors, 7),
+            other => panic!("Expected MinFactors, got {:?}", other),
+        }
+
+        // 4. Pure mode, coprime to 15 with 6 possible factors -> pruned with lean 15-factor theorem
+        let mut curr_c15 = make_prefix(100, 195, 4);
+        curr_c15.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_c15, 2, 3);
+        assert!(!explore);
+        let ev = ev.expect("Expected MinFactors trace event for coprime-to-15");
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+        );
+        match ev.reason {
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors,
+                ..
+            } => assert_eq!(dynamic_min_factors, 15),
+            other => panic!("Expected MinFactors, got {:?}", other),
+        }
+
+        // --- AXIOMATIC MODE ---
+        std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
+
+        // 5. Axiomatic mode, 3-divisible with 5 possible factors (3..6 gap) -> pruned with unproven status & critical
+        let mut curr_ax_gap = make_prefix(100, 195, 6);
+        curr_ax_gap.factors = vec![3];
+        curr_ax_gap.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_ax_gap, 0, 0);
+        assert!(!explore);
+        let ev = ev.expect("Expected MinFactors trace event in axiomatic mode");
+        assert_eq!(
+            ev.verification_status,
+            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+        );
+        assert!(
+            ev.is_critical(),
+            "Unproven MinFactors trace event must be marked critical"
+        );
+        match ev.reason {
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors,
+                ..
+            } => assert_eq!(dynamic_min_factors, 7),
+            other => panic!("Expected MinFactors, got {:?}", other),
+        }
+
+        // 6. Axiomatic mode, 3-divisible with 2 possible factors (< 3) -> still stamped with lean 3-factor theorem
+        let mut curr_ax_proved = make_prefix(100, 195, 9);
+        curr_ax_proved.factors = vec![3];
+        curr_ax_proved.active_mask = vec![0x3FF; 1].into();
+        let (explore, ev) = eval_with_trace(curr_ax_proved, 0, 0);
+        assert!(!explore);
+        let ev = ev.expect("Expected MinFactors trace event for < 3 factors in axiomatic mode");
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
         );
     }
 }

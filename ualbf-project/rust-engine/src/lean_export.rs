@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "f6d7058bacf4ab4e4cb8c93dc725f34d085c52f0ab6c29be68f97547887c5903";
+    "05055dbb8d79bc17d160eaef6a7a2511b83a93d995a1ebb9f135dbe364b342ac";
 
 use vstd::prelude::*;
 
@@ -30,8 +30,8 @@ verus! {
     pub open spec fn lean_conjectural_max_log10_ceiling() -> nat { 30 }
     pub open spec fn lean_crt_modulus_product() -> nat { 1155 }
 
-    pub open spec fn lean_hagis1982_min_prime_factors() -> nat { 7 }
-    pub open spec fn lean_hagis1982_offset() -> nat { 0 }
+    pub open spec fn lean_hagis1982_min_prime_factors() -> nat { 3 }
+    pub open spec fn lean_hagis1982_offset() -> nat { 4 }
     pub open spec fn lean_prasad_sunitha_offset() -> nat { 0 }
     pub open spec fn lean_div_5_coprime_3_offset() -> nat { 0 }
     pub open spec fn lean_miller_rabin_20_base_sufficiency() -> bool { false }
@@ -54,6 +54,10 @@ verus! {
 
     pub proof fn prove_div_5_coprime_3_combined_equivalence()
         ensures (crate::manifest_constants::DIV_5_COPRIME_3_BOUND as nat) == lean_div_5_coprime_3_combined()
+    {}
+
+    pub proof fn prove_baseline_min_prime_factors_proof_bound_equivalence()
+        ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as nat) == lean_hagis1982_min_prime_factors()
     {}
 
     pub proof fn prove_baseline_min_prime_factors_equivalence()
