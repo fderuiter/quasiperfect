@@ -12,7 +12,7 @@ use crate::schema_generated::Prefix;
 /// // floor(sqrt(15)) == 3
 /// assert_eq!(isqrt_uint(Uint::from_u32(15)), Uint::from_u32(3));
 /// ```
-fn isqrt_uint(n: Uint) -> Uint {
+pub(crate) fn isqrt_uint(n: Uint) -> Uint {
     if n == Uint::zero() {
         return Uint::zero();
     }
@@ -483,7 +483,6 @@ pub(crate) fn verify_candidate_cpu_only(
             CandidateCheckOutcome::ProvenNonMatch
         };
     }
-
     let z_fact = crate::math_utils::quick_factor_u256(z_tiered);
     let z_factors = z_fact.factors();
     // In debug builds, verify the pre-sorted invariant required for direct slice traversal and

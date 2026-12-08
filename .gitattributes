@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Improve hunk header and 3-way merge context boundaries for recurring Rust/Python hotspots
+*.rs diff=rust
+*.py diff=python
+
