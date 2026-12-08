@@ -6,6 +6,7 @@ import time
 
 import cert_util
 from dashboard.config import (
+    MAX_THROUGHPUT_HIST,
     PHASE_ICONS,
     RE_AB_PRUNED,
     RE_DFS_COMPLETE,
@@ -19,6 +20,8 @@ from dashboard.lifecycle import RunState
 
 class TelemetryMixin:
     """Mixin providing engine line parsing, queue handling, and telemetry export."""
+
+    throughput_hist: list[float]
 
     def _parse_line_for_ui(self, line):
         if line.startswith("PROGRESS|UPDATE|"):
@@ -52,18 +55,22 @@ class TelemetryMixin:
                 if event_tag in {
                     "search_scope",
                     "phase",
+                    "sieve_progress",
                     "status_update",
                     "dfs_complete",
                     "d_f_s_complete",
                     "done",
+                    "overflow",
                 } or any(
                     k in payload
                     for k in (
                         "SearchScope",
                         "Phase",
+                        "SieveProgress",
                         "StatusUpdate",
                         "DFSComplete",
                         "Done",
+                        "Overflow",
                     )
                 ):
                     return {"type": "json_progress", "event": payload}
@@ -214,16 +221,32 @@ class TelemetryMixin:
             tag_map = {
                 "search_scope": "SearchScope",
                 "phase": "Phase",
+                "sieve_progress": "SieveProgress",
                 "status_update": "StatusUpdate",
                 "dfs_complete": "DFSComplete",
                 "d_f_s_complete": "DFSComplete",
                 "done": "Done",
+                "overflow": "Overflow",
             }
             return tag_map.get(event.get("event")), event
-        for key in ("SearchScope", "Phase", "StatusUpdate", "DFSComplete", "Done"):
+        for key in (
+            "SearchScope",
+            "Phase",
+            "SieveProgress",
+            "StatusUpdate",
+            "DFSComplete",
+            "Done",
+            "Overflow",
+        ):
             if key in event and isinstance(event[key], dict):
                 return key, event[key]
         return None, None
+
+    def _record_throughput(self, rate: float):
+        if rate >= 0:
+            self.throughput_hist.append(rate)
+            if len(self.throughput_hist) > MAX_THROUGHPUT_HIST:
+                del self.throughput_hist[:-MAX_THROUGHPUT_HIST]
 
     def _handle_json_progress(self, event):
         event_type, data = self._normalize_json_event(event)
@@ -247,31 +270,63 @@ class TelemetryMixin:
             self.search_scope_status = self._format_scope_summary()
             self._log(self.scope_notice, "phase")
         elif event_type == "Phase":
-            self.phase_num = str(data["phase"])
-            phase_desc = data["name"]
+            self.phase_num = str(data.get("phase", "0"))
+            phase_desc = str(data.get("name", ""))
             icon = PHASE_ICONS.get(self.phase_num, "⚙ ")
             self.phase_text = f"{icon} Phase {self.phase_num}: {phase_desc}"
             self.progress_pct = 0.0
             self.phase_start = time.time()
             self.eta_text = "Calculating..."
             self.rate_text = "—"
+            self.processed_text = "0"
             self.is_indeterminate = False
             self._log(f"▶ Started Phase {self.phase_num}: {phase_desc}", "phase")
             if "All work units completed" in phase_desc:
                 self.status_text = "Done"
-        elif event_type == "StatusUpdate":
-            c = data["c"]
-            total_weight = data["total_weight_scaled"]
-            comp = data["comp"]
-            active_str = data["active_str"]
-            prefixes = data["prefixes"]
-            ap = data["ap"]
+        elif event_type == "SieveProgress":
+            current_count = int(data.get("current_count", 0))
+            total_primes = int(data.get("total_primes", 0))
+            prime = int(data.get("prime", 0))
+            rate = float(data.get("rate", 0.0))
+            trial_only = int(data.get("trial_only", 0))
+            ecm_calls = int(data.get("ecm_calls", 0))
+            factor_time_ms = int(data.get("factor_time_ms", 0))
+
+            if total_primes > 0:
+                self.processed_text = f"{current_count:,} / {total_primes:,}"
+                self.progress_pct = min(100.0, (current_count / total_primes) * 100.0)
+            else:
+                self.processed_text = f"{current_count:,}"
+
+            if rate > 0.0:
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
+                if total_primes > current_count:
+                    eta_secs = (total_primes - current_count) / rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                elif total_primes > 0 and current_count >= total_primes:
+                    self.eta_text = "0s"
 
             self.status_text = (
-                f"P-Active: {active_str} | Prefixes: {prefixes} | AbPruned: {ap}"
+                f"p={prime:,} | trial={trial_only:,} ecm={ecm_calls:,} | "
+                f"factor={factor_time_ms:,}ms"
             )
+            self.active_primes_str = str(prime) if prime > 0 else "—"
+            self.active_primes_cnt = 1 if prime > 0 else 0
+        elif event_type == "StatusUpdate":
+            c = int(data.get("c", 0))
+            total_weight = int(data.get("total_weight_scaled", 0))
+            comp = int(data.get("comp", 0))
+            active_str = str(data.get("active_str", ""))
+            prefixes = int(data.get("prefixes", c))
+            ap = int(data.get("ap", 0))
 
-            self.active_primes_str = active_str
+            self.status_text = (
+                f"P-Active: {active_str} | Prefixes: {prefixes:,} | AbPruned: {ap:,}"
+            )
+            self.processed_text = f"{c:,}"
+            self.abundance_pruned = ap
+            self.active_primes_str = active_str if active_str else "—"
             if active_str:
                 cnt = RE_P_ACTIVE_TOTAL.search(active_str)
                 self.active_primes_cnt = (
@@ -282,30 +337,34 @@ class TelemetryMixin:
             else:
                 self.active_primes_cnt = 0
 
-            elapsed = time.time() - self.phase_start
-            if self.phase_num == "2":
-                completed_weight = comp
-                if total_weight > 0:
-                    self.progress_pct = (completed_weight / total_weight) * 100
-                    if completed_weight > 0 and elapsed > 2.0:
-                        rate = completed_weight / elapsed
-                        rem = total_weight - completed_weight
-                        eta_secs = rem / rate
-                        self.eta_text = cert_util.format_duration(
-                            eta_secs, style="short"
-                        )
-                    else:
-                        self.eta_text = "Calculating..."
+            elapsed = max(time.time() - self.phase_start, 1e-6)
+            if self.phase_num == "2" and total_weight > 0:
+                self.progress_pct = min(100.0, (comp / total_weight) * 100.0)
+                if comp > 0:
+                    weight_rate = comp / elapsed
+                    rem = max(0, total_weight - comp)
+                    eta_secs = rem / weight_rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                else:
+                    self.eta_text = "Calculating..."
 
-            if elapsed > 1.0 and c > 0:
-                self.rate_text = f"{c / elapsed:.0f} p/s"
+            if c > 0:
+                rate = c / elapsed
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
         elif event_type == "DFSComplete":
-            total_branches = data["total_branches"]
-            ap = data["ap"]
-            rp = data["rp"]
+            total_branches = int(data.get("total_branches", 0))
+            ap = int(data.get("ap", 0))
+            rp = int(data.get("rp", 0))
             self.progress_pct = 100.0
+            self.processed_text = f"{total_branches:,}"
+            self.abundance_pruned = ap
             self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
             self.eta_text = "0s"
+            self._log(
+                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} raycast_pruned={rp:,}",
+                "success",
+            )
         elif event_type == "Done":
             exhaustive = bool(data.get("exhaustive", False))
             self.search_exhaustive = exhaustive
@@ -334,6 +393,8 @@ class TelemetryMixin:
             self.eta_text = "Done"
             self.is_indeterminate = False
             self.engine_done = True
+        elif event_type == "Overflow":
+            self.overflow_count += 1
 
     def _export_telemetry(self):
         sieve_limit = getattr(self, "scope_sieve_limit", self.sieve_limit)

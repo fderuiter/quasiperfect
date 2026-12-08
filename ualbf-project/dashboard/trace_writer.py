@@ -393,18 +393,46 @@ class TraceWriterMixin:
     @staticmethod
     def _summarize_buffer(buf):
         n = len(buf)
-        updates = [l for l in buf if l.startswith("PROGRESS|UPDATE|")]
-        others = [l for l in buf if not l.startswith("PROGRESS|UPDATE|")]
+        updates = []
+        others = []
+        for l in buf:
+            if l.startswith("PROGRESS|UPDATE|"):
+                updates.append((l, None))
+            elif l.startswith("{"):
+                try:
+                    ev = json.loads(l)
+                    if isinstance(ev, dict) and ev.get("event") in (
+                        "sieve_progress",
+                        "status_update",
+                    ):
+                        updates.append((l, ev))
+                    else:
+                        others.append(l)
+                except json.JSONDecodeError:
+                    others.append(l)
+            else:
+                others.append(l)
         parts = []
         if updates:
-            last = updates[-1]
+            last_line, last_ev = updates[-1]
             parts.append(f"{len(updates)} progress ticks")
-            m = RE_PREFIXES.search(last)
-            if m:
-                parts.append(f"prefixes={m.group(1)}")
-            m = RE_AB_PRUNED.search(last)
-            if m:
-                parts.append(f"z3={m.group(1)}")
+            if isinstance(last_ev, dict):
+                ev_name = last_ev.get("event")
+                if ev_name == "sieve_progress":
+                    parts.append(
+                        f"sieve={last_ev.get('current_count', 0)}/{last_ev.get('total_primes', 0)}"
+                    )
+                    parts.append(f"p={last_ev.get('prime', 0)}")
+                elif ev_name == "status_update":
+                    parts.append(f"prefixes={last_ev.get('prefixes', 0)}")
+                    parts.append(f"ap={last_ev.get('ap', 0)}")
+            else:
+                m = RE_PREFIXES.search(last_line)
+                if m:
+                    parts.append(f"prefixes={m.group(1)}")
+                m = RE_AB_PRUNED.search(last_line)
+                if m:
+                    parts.append(f"z3={m.group(1)}")
         if others:
             for o in others[:3]:
                 parts.append(o[:80])
