@@ -1,8 +1,8 @@
-import sys
 import os
-from pathlib import Path
-import tempfile
 import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 from parse_latex_log import parse_blg, parse_log, unwrap_log_content
 

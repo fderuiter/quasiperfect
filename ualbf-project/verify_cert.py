@@ -4,10 +4,10 @@
 import subprocess  # noqa: F401  (re-exported for test monkeypatching)
 
 import cert_util  # noqa: F401  (re-exported for test monkeypatching)
-from cert_util import VerifiedManifestContext  # noqa: F401
 import cli_util
 import hash_util  # noqa: F401  (re-exported for test monkeypatching)
 import lean_util  # noqa: F401  (re-exported for test monkeypatching)
+from cert_util import VerifiedManifestContext  # noqa: F401
 from verifier_lib.certificate import (
     check_continuity,
     verify_certificate,

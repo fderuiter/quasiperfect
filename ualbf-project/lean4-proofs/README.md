@@ -1,6 +1,6 @@
 # UALBF Lean 4 Proof Library
 
-Welcome to the Lean 4 formalized proof component of the Universal Arithmetic Lower Bound Framework (UALBF). 
+Welcome to the Lean 4 formalized proof component of the Unified Algebraic-Lattice Bipartition Framework (UALBF).
 
 This sub-project is designed to provide complete, machine-checked mathematical verification for the bounds and theorems used by the high-performance Rust engine. The purpose of this library is to guarantee that the mathematical constraints and pruning heuristics hardcoded into the computational search (such as the Prasad-Sunitha abundancy bounds and Legendre-Cattaneo obstructions) have rigorous foundational proofs.
 
@@ -17,18 +17,23 @@ Below is a comprehensive, file-by-file breakdown of the directory structure and 
 ```text
 lean4-proofs/
 ├── UALBF.lean                # Root importer
+├── Validator.lean            # Standalone proof-tree & certificate validator executable
 └── UALBF/
     ├── Basic.lean            # Layer 0 definitions
     ├── FFI.lean              # C-bindings for the Rust engine
     ├── Pure/                 # Layer 1: General Mathematics (No QPN assumptions)
     ├── QPN/                  # Layer 2: Quasiperfect Number Theory
-    └── Engine/               # Application Layer: Search Engine Formalization
+    ├── Engine/               # Application Layer: Search Engine Formalization
+    └── Certificate/          # Standalone proof-tree certificate schema, checker, and soundness
 ```
 
 ### Root Files
 
 - **`UALBF.lean`**
   The root import file for the entire Lean 4 proof library. This file simply sequentially imports the four foundational layers (Basic, Pure, QPN, and Engine/FFI). It ensures that when the Rust engine's `../rust-engine/build.rs` compiles the library, all mathematical dependencies are statically verified.
+
+- **`Validator.lean`**
+  Standalone Lean 4 certificate and proof-tree validator executable (built via **lake build validator** and invoked by **make proof-tree** / **verify_cert.py --proof-tree**). Implements pure FIPS 180-4 SHA-256 verification and runs the formally verified `UALBF/Certificate/` proof-tree checker so the Rust engine and C-FFI bridge stay outside the Trusted Computing Base.
 
 - **`UALBF/Basic.lean` (Layer 0)**
   Contains foundational definitions shared universally across all lower layers. Here, you will find the definitions for the arithmetic sum-of-divisors function `sigma`, the core predicate `IsQuasiperfect`, the `abundancy_index` formulation, `ExactValuation`, and the `Bipartition` structure which defines how the search space is mathematically split.
@@ -65,14 +70,16 @@ lean4-proofs/
 *Domain-specific proofs modeling Quasiperfect Numbers. Every theorem in this folder requires the `h : IsQuasiperfect N` hypothesis.*
 
 - **`UALBF/QPN/BasicProperties.lean`**
-  Proves essential attributes that any Quasiperfect number must possess. Crucially, it proves that $\sigma(N)$ is odd, that QPNs must be perfect squares (specifically, odd perfect squares), and mathematically forbids QPNs from being double squares.
+  Proves essential attributes that any Quasiperfect number must possess. Crucially, it proves that $\sigma(N)$ is odd, that QPNs must be perfect squares (specifically, odd perfect squares), that QPNs cannot be double squares, and that $\gcd(N, \sigma(N)) = 1$ (`qpn_coprime_sigma` and `qpn_exact_val_sigma_not_dvd`).
 
 - **Obstruction.lean**
-  Formalizes the **Universal Modulo-8 Obstruction** (Legendre-Cattaneo Filter). It proves that if $q$ is an odd prime factor of $\sigma(N)$ for a quasiperfect $N$, then $q \equiv 1$ or $3 \pmod 8$. 
+  Formalizes the **Universal Modulo-8 Obstruction** (Legendre-Cattaneo Filter). It proves that if $q$ is an odd prime factor of $\sigma(N)$ for a quasiperfect $N$, then $q \equiv 1$ or $3 \pmod 8$.
 
+- **`UALBF/QPN/Valuation.lean`**
+  Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
 - **`UALBF/QPN/PrasadSunitha.lean`**
-  An extensive proof establishing the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
+  Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) via a pure-kernel certificate verifier and 8 independently kernel-checked certificate chunks (zero axioms, zero sorry, zero native_decide).
@@ -89,7 +96,21 @@ lean4-proofs/
   Formalizes the Prefix-Suffix bipartition theorems utilized by the Rust backend's depth-first search. Proves the multiplicativity of the Sigma function over the bipartition space, formally validating that because left ($N_L$) and right ($N_R$) sub-trees are coprime, $\sigma(N_L \cdot N_R) = \sigma(N_L) \cdot \sigma(N_R)$.
 
 - **`UALBF/Engine/SieveSoundness.lean`**
-  Provides exact valuation theorems that formally prove the Rust engine's valuation sieve (which discards sub-topologies using divisibility invariants) is mathematically sound. This covers the valuation sieve rule only: it does not show that the search as a whole is complete, and other pruning rules in the engine (for example the CDG forced cascade and bounds computed only over the engine's finite component list) are not justified by these theorems.
+  Provides exact valuation theorems that formally prove the Rust engine's valuation sieve (which discards sub-topologies using divisibility invariants) is mathematically sound. This covers the valuation sieve rule only: it does not show that the search as a whole is complete, and other pruning rules in the engine (for example bounds computed only over the engine's finite component list) are not justified by these theorems.
+
+---
+
+### Certificate Verification (`UALBF/Certificate/`)
+*Standalone, TCB-minimizing proof-tree certificate verification.*
+
+- **`UALBF/Certificate/Schema.lean`**
+  Defines the inductive proof-tree certificate types (`LeafReason`, `CertTree`, `CertFile`) encoding exhaustive prime-power and bipartition case splits together with verified leaf refutations.
+
+- **`UALBF/Certificate/Checker.lean`**
+  Implements the executable proof-tree checker (`checkCert`) invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
+
+- **`UALBF/Certificate/Soundness.lean`**
+  Proves kernel-checked soundness of `checkCert`: whenever `checkCert` accepts a certificate for bound $B$, no quasiperfect number $N \le B$ exists (zero new axioms, zero sorry).
 
 ---
 
@@ -127,6 +148,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCert7.lean`
 - `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/Obstruction.lean`
+- `UALBF/QPN/Valuation.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
@@ -134,6 +156,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Engine/SieveSoundness.lean`
 - `UALBF/Engine/Mod3Bridge.lean`
 - `UALBF/Engine/Mod5Bridge.lean`
+- `UALBF/Engine/Obstruction.lean`
 - `UALBF/Engine/CyclotomicGraph.lean`
 - `UALBF/Engine/SearchMonad.lean`
 - `UALBF/Engine/TouchardBridge.lean`

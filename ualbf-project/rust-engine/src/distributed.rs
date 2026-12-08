@@ -160,6 +160,7 @@ pub enum ControllerError {
         addr: String,
         source: std::io::Error,
     },
+    CheckpointValidationError(String),
     #[allow(dead_code)] // Reserved controller state error variant.
     InvalidState(ControllerExecutionState),
     #[allow(dead_code)] // Reserved controller execution error variant.
@@ -175,6 +176,9 @@ impl std::fmt::Display for ControllerError {
                     "Failed to bind controller socket to {}: {}",
                     addr, source
                 )
+            }
+            ControllerError::CheckpointValidationError(msg) => {
+                write!(f, "{}", msg)
             }
             ControllerError::InvalidState(state) => {
                 write!(f, "Controller in invalid state for operation: {:?}", state)
@@ -240,6 +244,7 @@ impl std::error::Error for WorkerError {
 pub struct WorkerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
     pub explored_ranges: Vec<RangeWorkUnit>,
+    pub interrupted_by_signal: bool,
 }
 
 impl std::fmt::Debug for WorkerRunOutput {
@@ -248,6 +253,7 @@ impl std::fmt::Debug for WorkerRunOutput {
             .field("total_branches", &self.telemetry.total_branches)
             .field("math_interruptions", &self.telemetry.math_interruptions)
             .field("explored_ranges", &self.explored_ranges)
+            .field("interrupted_by_signal", &self.interrupted_by_signal)
             .finish()
     }
 }
@@ -672,7 +678,7 @@ fn expand_work_units(
     }
 }
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -802,10 +808,456 @@ pub struct CheckpointSchema {
     pub handshake_config: Option<HandshakeConfig>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ControllerCheckpointConfig {
+    pub checkpoint_path: String,
+    pub no_resume: bool,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ActiveWorkerStatus {
+    pub worker_id: usize,
+    pub work_unit_id: usize,
+    pub attempt_id: u64,
+    pub heartbeat_age_sec: f64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ControllerStatusSnapshot {
+    pub total_units: usize,
+    pub completed: usize,
+    pub pending: usize,
+    pub active_workers: usize,
+    pub retries: usize,
+    pub elapsed_sec: f64,
+    pub units_per_sec: f64,
+    pub eta_sec: Option<f64>,
+    pub workers: Vec<ActiveWorkerStatus>,
+}
+
+impl ControllerStatusSnapshot {
+    pub fn to_search_event(&self) -> crate::events::SearchEvent {
+        crate::events::SearchEvent::ControllerStatus {
+            total_units: self.total_units,
+            completed: self.completed,
+            pending: self.pending,
+            active_workers: self.active_workers,
+            retries: self.retries,
+            elapsed_sec: self.elapsed_sec,
+            units_per_sec: self.units_per_sec,
+            eta_sec: self.eta_sec,
+        }
+    }
+}
+
+struct ControllerStatusState {
+    work_queue: Arc<Mutex<Vec<RangeWorkUnit>>>,
+    active_workers: Arc<Mutex<HashMap<usize, ActiveWorkerState>>>,
+    completed_set: Arc<Mutex<HashSet<RangeWorkUnit>>>,
+    retry_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>>,
+    worker_heartbeats: Arc<Mutex<HashMap<usize, Instant>>>,
+    total_units: usize,
+    initial_completed: usize,
+    started_at: Instant,
+}
+
+impl ControllerStatusState {
+    /// Captures a consistent controller status snapshot using the exact lock acquisition order
+    /// (`work_queue`, `active_workers`, `completed_set`, `retry_counts`, `worker_heartbeats`)
+    /// and releases all locks before computing rates/ETA or performing any formatting/I/O.
+    fn snapshot(&self) -> ControllerStatusSnapshot {
+        let (pending, completed, retries, raw_workers) = {
+            let queue = self.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+            let workers = self
+                .active_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let completed_guard = self.completed_set.lock().unwrap_or_else(|e| e.into_inner());
+            let retry_guard = self.retry_counts.lock().unwrap_or_else(|e| e.into_inner());
+            let heartbeats = self
+                .worker_heartbeats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+
+            let pending = queue.len();
+            let completed = completed_guard.len();
+            let retries: usize = retry_guard.values().sum();
+            let raw_workers: Vec<(usize, usize, u64, Instant)> = workers
+                .iter()
+                .map(|(&worker_id, state)| {
+                    let last_hb = heartbeats
+                        .get(&worker_id)
+                        .copied()
+                        .unwrap_or(state.last_heartbeat);
+                    (worker_id, state.work_unit_id, state.attempt_id, last_hb)
+                })
+                .collect();
+            (pending, completed, retries, raw_workers)
+        };
+
+        let now = Instant::now();
+        let elapsed_sec = now.saturating_duration_since(self.started_at).as_secs_f64();
+        let completed_in_session = completed.saturating_sub(self.initial_completed);
+        let remaining = self.total_units.saturating_sub(completed);
+        let units_per_sec = if completed_in_session > 0 && elapsed_sec > 0.0 {
+            completed_in_session as f64 / elapsed_sec
+        } else {
+            0.0
+        };
+        let eta_sec = if remaining == 0 {
+            Some(0.0)
+        } else if units_per_sec > 0.0 {
+            Some(remaining as f64 / units_per_sec)
+        } else {
+            None
+        };
+
+        let mut workers: Vec<ActiveWorkerStatus> = raw_workers
+            .into_iter()
+            .map(
+                |(worker_id, work_unit_id, attempt_id, last_hb)| ActiveWorkerStatus {
+                    worker_id,
+                    work_unit_id,
+                    attempt_id,
+                    heartbeat_age_sec: now.saturating_duration_since(last_hb).as_secs_f64(),
+                },
+            )
+            .collect();
+        workers.sort_by_key(|w| w.worker_id);
+
+        ControllerStatusSnapshot {
+            total_units: self.total_units,
+            completed,
+            pending,
+            active_workers: workers.len(),
+            retries,
+            elapsed_sec,
+            units_per_sec,
+            eta_sec,
+            workers,
+        }
+    }
+}
+
+const STATUS_HTTP_IO_TIMEOUT: Duration = Duration::from_secs(2);
+const STATUS_HTTP_MAX_HEADER_BYTES: usize = 4096;
+
+fn write_status_http_response(
+    stream: &mut TcpStream,
+    status_line: &str,
+    content_type: &str,
+    extra_headers: &str,
+    body: &[u8],
+) {
+    let header = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n",
+        status_line,
+        content_type,
+        body.len(),
+        extra_headers
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn find_http_header_end(buf: &[u8]) -> Option<usize> {
+    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+        return Some(pos + 4);
+    }
+    if let Some(pos) = buf.windows(2).position(|w| w == b"\n\n") {
+        return Some(pos + 2);
+    }
+    None
+}
+
+fn extract_bearer_token(headers: &str) -> Option<&str> {
+    for line in headers.lines().skip(1) {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("authorization") {
+                let trimmed = value.trim();
+                if let Some((scheme, token)) = trimmed.split_once(' ') {
+                    if scheme.eq_ignore_ascii_case("bearer") {
+                        return Some(token.trim());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn handle_status_http_connection(
+    mut stream: TcpStream,
+    status_state: &ControllerStatusState,
+    cluster_token: &str,
+) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
+
+    let mut buf = Vec::with_capacity(512);
+    let mut chunk = [0u8; 512];
+    let header_end = loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break find_http_header_end(&buf),
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(end) = find_http_header_end(&buf) {
+                    break Some(end);
+                }
+                if buf.len() > STATUS_HTTP_MAX_HEADER_BYTES {
+                    write_status_http_response(
+                        &mut stream,
+                        "431 Request Header Fields Too Large",
+                        "application/json",
+                        "",
+                        b"{\"error\":\"headers_too_large\"}\n",
+                    );
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    };
+
+    if buf.is_empty() {
+        return;
+    }
+
+    let header_slice = match header_end {
+        Some(end) if end <= STATUS_HTTP_MAX_HEADER_BYTES => &buf[..end],
+        Some(_) => {
+            write_status_http_response(
+                &mut stream,
+                "431 Request Header Fields Too Large",
+                "application/json",
+                "",
+                b"{\"error\":\"headers_too_large\"}\n",
+            );
+            return;
+        }
+        None => &buf[..],
+    };
+
+    let Ok(header_text) = std::str::from_utf8(header_slice) else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"invalid_utf8\"}\n",
+        );
+        return;
+    };
+
+    let Some(request_line) = header_text.lines().next() else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"empty_request\"}\n",
+        );
+        return;
+    };
+
+    let mut parts = request_line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"malformed_request_line\"}\n",
+        );
+        return;
+    };
+
+    if method != "GET" {
+        write_status_http_response(
+            &mut stream,
+            "405 Method Not Allowed",
+            "application/json",
+            "Allow: GET\r\n",
+            b"{\"error\":\"method_not_allowed\"}\n",
+        );
+        return;
+    }
+
+    let path = target.split('?').next().unwrap_or(target);
+    match path {
+        "/healthz" => {
+            write_status_http_response(&mut stream, "200 OK", "text/plain", "", b"ok\n");
+        }
+        "/status" => {
+            if !cluster_token.is_empty() {
+                let authorized = extract_bearer_token(header_text)
+                    .map(|tok| constant_time_eq(tok.as_bytes(), cluster_token.as_bytes()))
+                    .unwrap_or(false);
+                if !authorized {
+                    write_status_http_response(
+                        &mut stream,
+                        "401 Unauthorized",
+                        "application/json",
+                        "WWW-Authenticate: Bearer\r\n",
+                        b"{\"error\":\"unauthorized\"}\n",
+                    );
+                    return;
+                }
+            }
+            let snapshot = status_state.snapshot();
+            match serde_json::to_vec(&snapshot) {
+                Ok(body) => {
+                    write_status_http_response(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        "",
+                        &body,
+                    );
+                }
+                Err(_) => {
+                    write_status_http_response(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "application/json",
+                        "",
+                        b"{\"error\":\"serialization_failed\"}\n",
+                    );
+                }
+            }
+        }
+        _ => {
+            write_status_http_response(
+                &mut stream,
+                "404 Not Found",
+                "application/json",
+                "",
+                b"{\"error\":\"not_found\"}\n",
+            );
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CheckpointInspectionSummary {
+    pub checkpoint_path: String,
+    pub total_units: usize,
+    pub completed_units: usize,
+    pub active_units: usize,
+    pub pending_units: usize,
+    pub committed_units: usize,
+    pub retried_units: usize,
+    pub total_retries: usize,
+    pub next_attempt_id: u64,
+    pub committed_telemetry: CommittedUnitTelemetry,
+    pub handshake_config: Option<HandshakeConfig>,
+    pub active_ranges: Vec<RangeWorkUnit>,
+}
+
+pub fn inspect_checkpoint(path: &str) -> Result<CheckpointInspectionSummary, String> {
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read checkpoint '{}': {}", path, e))?;
+    let schema: CheckpointSchema = serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse CheckpointSchema from '{}': {}", path, e))?;
+
+    let mut committed_telemetry = CommittedUnitTelemetry::default();
+    for unit in &schema.committed_units {
+        committed_telemetry.total_branches = committed_telemetry
+            .total_branches
+            .saturating_add(unit.telemetry.total_branches);
+        committed_telemetry.abundance_pruned = committed_telemetry
+            .abundance_pruned
+            .saturating_add(unit.telemetry.abundance_pruned);
+        committed_telemetry.raycast_pruned = committed_telemetry
+            .raycast_pruned
+            .saturating_add(unit.telemetry.raycast_pruned);
+        committed_telemetry.boundary_pruned = committed_telemetry
+            .boundary_pruned
+            .saturating_add(unit.telemetry.boundary_pruned);
+    }
+
+    let completed_units = schema.completed.len();
+    let active_units = schema.active.len();
+    let pending_units = schema.pending.len();
+    let total_units = completed_units + active_units + pending_units;
+    let retried_units = schema.retries.len();
+    let total_retries: usize = schema.retries.iter().map(|(_, count)| *count).sum();
+
+    Ok(CheckpointInspectionSummary {
+        checkpoint_path: path.to_string(),
+        total_units,
+        completed_units,
+        active_units,
+        pending_units,
+        committed_units: schema.committed_units.len(),
+        retried_units,
+        total_retries,
+        next_attempt_id: schema.next_attempt_id,
+        committed_telemetry,
+        handshake_config: schema.handshake_config,
+        active_ranges: schema.active,
+    })
+}
+
+pub fn format_checkpoint_inspection(summary: &CheckpointInspectionSummary) -> String {
+    let mut out = String::new();
+    out.push_str("=== Checkpoint Inspection ===\n");
+    out.push_str(&format!("Path: {}\n", summary.checkpoint_path));
+    out.push_str(&format!(
+        "Work Units: total={}, completed={}, active={}, pending={}, committed={}\n",
+        summary.total_units,
+        summary.completed_units,
+        summary.active_units,
+        summary.pending_units,
+        summary.committed_units
+    ));
+    out.push_str(&format!(
+        "Retries: total_retries={}, retried_units={}, next_attempt_id={}\n",
+        summary.total_retries, summary.retried_units, summary.next_attempt_id
+    ));
+    out.push_str(&format!(
+        "Committed Telemetry: total_branches={}, abundance_pruned={}, raycast_pruned={}, boundary_pruned={}\n",
+        summary.committed_telemetry.total_branches,
+        summary.committed_telemetry.abundance_pruned,
+        summary.committed_telemetry.raycast_pruned,
+        summary.committed_telemetry.boundary_pruned
+    ));
+    if let Some(cfg) = &summary.handshake_config {
+        out.push_str(&format!(
+            "Search Config: target=10^{}..10^{}, sieve_limit={}, max_exponent={}, prefix_stop={}, proof_mode={}\n",
+            cfg.target_min_log10,
+            cfg.target_max_log10,
+            cfg.sieve_limit,
+            cfg.max_exponent,
+            cfg.prefix_stop,
+            cfg.proof_mode
+        ));
+    }
+    if !summary.active_ranges.is_empty() {
+        out.push_str("Active Work Unit Bounds:\n");
+        for (idx, range) in summary.active_ranges.iter().enumerate() {
+            out.push_str(&format!(
+                "  [{}] partition={:?} start={:?} end={:?}\n",
+                idx, range.partition, range.start_bound, range.end_bound
+            ));
+        }
+    }
+    out
+}
+
+pub fn run_inspect_checkpoint(path: &str) -> Result<(), String> {
+    let summary = inspect_checkpoint(path)?;
+    print!("{}", format_checkpoint_inspection(&summary));
+    Ok(())
+}
+
 pub struct ControllerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
     pub completed_ranges: Vec<RangeWorkUnit>,
     pub is_complete: bool,
+    pub interrupted_by_signal: bool,
     pub committed_trace_paths: Vec<(usize, String)>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub lattice_witnesses: Vec<serde_json::Value>,
@@ -813,6 +1265,8 @@ pub struct ControllerRunOutput {
     pub compositeness_witnesses: Vec<CompositenessWitness>,
     pub interruption_diagnostics: Vec<String>,
     pub staging_dir: PathBuf,
+    pub total_work_units: usize,
+    pub completed_work_units: usize,
 }
 
 pub fn staging_dir_for_checkpoint(checkpoint_path: &str) -> PathBuf {
@@ -1109,69 +1563,200 @@ pub fn run_controller_with_checkpoint(
 ) -> Result<(crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>, bool), ControllerError> {
     let cfg = crate::policy::get_safe_config();
     let handshake_cfg = HandshakeConfig::default_from_policy();
+    let checkpoint_cfg = ControllerCheckpointConfig {
+        checkpoint_path: checkpoint_path.to_string(),
+        no_resume: false,
+    };
+    let shutdown_flag = AtomicBool::new(false);
     let out = run_controller_with_config(
         addr,
         units,
-        checkpoint_path,
+        &checkpoint_cfg,
         &handshake_cfg,
         &cfg.cluster_token,
+        &shutdown_flag,
     )?;
     if out.is_complete {
-        cleanup_staging_dir(&out.staging_dir);
+        crate::checkpoint::cleanup_completed_checkpoint(checkpoint_path, &out.staging_dir);
     }
     Ok((out.telemetry, out.completed_ranges, out.is_complete))
 }
 
+#[allow(dead_code)]
 pub fn run_controller_with_config(
     addr: &str,
     units: Vec<RangeWorkUnit>,
-    checkpoint_path: &str,
+    checkpoint_cfg: &ControllerCheckpointConfig,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
+) -> Result<ControllerRunOutput, ControllerError> {
+    run_controller_with_status_config(
+        addr,
+        units,
+        checkpoint_cfg,
+        handshake_config,
+        cluster_token,
+        shutdown_flag,
+        None,
+        30,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_controller_with_status_config(
+    addr: &str,
+    units: Vec<RangeWorkUnit>,
+    checkpoint_cfg: &ControllerCheckpointConfig,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    shutdown_flag: &AtomicBool,
+    status_addr: Option<&str>,
+    status_interval_sec: u64,
 ) -> Result<ControllerRunOutput, ControllerError> {
     run_controller_with_config_impl(
         addr,
         units,
-        checkpoint_path,
+        checkpoint_cfg,
         handshake_config,
         cluster_token,
+        shutdown_flag,
+        status_addr,
+        status_interval_sec,
+        #[cfg(test)]
+        None,
         #[cfg(test)]
         None,
     )
+}
+
+#[cfg(test)]
+type StatusEmitHook = Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync>;
+
+#[allow(clippy::too_many_arguments)]
+fn aggregate_controller_output(
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    completed_set: &HashSet<RangeWorkUnit>,
+    is_complete: bool,
+    interrupted_by_signal: bool,
+    unrecovered_math_interruptions: usize,
+    interruption_diagnostics: Vec<String>,
+    staging_dir: PathBuf,
+    total_work_units: usize,
+) -> ControllerRunOutput {
+    let completed_count = completed_set.len();
+    let mut committed_list: Vec<CommittedUnitArtifact> =
+        committed_units.values().cloned().collect();
+    committed_list.sort_by_key(|a| a.work_unit_id);
+
+    let mut total_branches = 0usize;
+    let mut abundance_pruned = 0usize;
+    let mut raycast_pruned = 0usize;
+    let mut boundary_pruned = 0usize;
+    let mut ranges = Vec::with_capacity(committed_list.len());
+    let mut committed_trace_paths = Vec::new();
+    let mut all_lattice_witnesses = Vec::new();
+    let mut all_compositeness_witnesses = Vec::new();
+
+    for art in &committed_list {
+        total_branches += art.telemetry.total_branches;
+        abundance_pruned += art.telemetry.abundance_pruned;
+        raycast_pruned += art.telemetry.raycast_pruned;
+        boundary_pruned += art.telemetry.boundary_pruned;
+        ranges.push(art.range.clone());
+        if let Some(ref tp) = art.trace_path {
+            committed_trace_paths.push((art.work_unit_id, tp.clone()));
+        }
+        if let Some(ref wp) = art.witnesses_path {
+            if let Ok(bytes) = std::fs::read(wp) {
+                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
+                    all_lattice_witnesses.extend(w.lattice_witnesses);
+                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
+                }
+            }
+        }
+    }
+
+    // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
+    if ranges.len() < completed_count {
+        let existing: HashSet<RangeWorkUnit> = ranges.iter().cloned().collect();
+        for r in completed_set.iter() {
+            if !existing.contains(r) {
+                ranges.push(r.clone());
+            }
+        }
+    }
+
+    let tel = crate::dfs_tree::DfsTelemetry {
+        total_branches,
+        abundance_pruned,
+        raycast_pruned,
+        search_space_density: 0.0,
+        math_interruptions: unrecovered_math_interruptions,
+        boundary_pruned,
+    };
+
+    ControllerRunOutput {
+        telemetry: tel,
+        completed_ranges: ranges,
+        is_complete,
+        interrupted_by_signal,
+        committed_trace_paths,
+        lattice_witnesses: all_lattice_witnesses,
+        compositeness_witnesses: all_compositeness_witnesses,
+        interruption_diagnostics,
+        staging_dir,
+        total_work_units,
+        completed_work_units: completed_count,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn run_controller_with_config_impl(
     addr: &str,
     units: Vec<RangeWorkUnit>,
-    checkpoint_path: &str,
+    checkpoint_cfg: &ControllerCheckpointConfig,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
+    status_addr: Option<&str>,
+    status_interval_sec: u64,
     #[cfg(test)] on_checkpoint_write: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)] on_status_emit: Option<StatusEmitHook>,
 ) -> Result<ControllerRunOutput, ControllerError> {
-    let loaded = load_checkpoint_state(checkpoint_path, units);
+    let checkpoint_path = &checkpoint_cfg.checkpoint_path;
+    let prepared = crate::checkpoint::prepare_checkpoint_state(
+        checkpoint_path,
+        checkpoint_cfg.no_resume,
+        true,
+        units,
+        handshake_config,
+    )
+    .map_err(ControllerError::CheckpointValidationError)?;
 
-    let staging_dir = staging_dir_for_checkpoint(checkpoint_path);
+    let staging_dir = prepared.staging_dir;
 
     // Build deterministic canonical work_unit_id mapping across all known units
-    let mut all_known_units = loaded.initial_queue.clone();
-    all_known_units.extend(loaded.completed.iter().cloned());
+    let mut all_known_units = prepared.initial_queue.clone();
+    all_known_units.extend(prepared.completed.iter().cloned());
     let unit_id_map = Arc::new(assign_canonical_work_unit_ids(&all_known_units));
 
-    let retry_counts = Arc::new(Mutex::new(loaded.retries));
-    let is_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let retry_counts = Arc::new(Mutex::new(prepared.retries));
+    let is_failed = Arc::new(AtomicBool::new(false));
     let completed_set = Arc::new(Mutex::new(HashSet::<RangeWorkUnit>::from_iter(
-        loaded.completed,
+        prepared.completed,
     )));
-    let committed_units = Arc::new(Mutex::new(loaded.committed_units));
-    let work_queue = Arc::new(Mutex::new(loaded.initial_queue));
-    let attempt_id_counter = Arc::new(AtomicU64::new(loaded.next_attempt_id.max(1)));
+    let committed_units = Arc::new(Mutex::new(prepared.committed_units));
+    let work_queue = Arc::new(Mutex::new(prepared.initial_queue));
+    let attempt_id_counter = Arc::new(AtomicU64::new(prepared.next_attempt_id.max(1)));
 
-    let total_units = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len()
-        + completed_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len();
+    let pending_count = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let completed_count = completed_set
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len();
+    let initial_completed = completed_count;
+    let total_units = pending_count + completed_count;
 
     let listener = match TcpListener::bind(addr) {
         Ok(l) => l,
@@ -1199,8 +1784,8 @@ fn run_controller_with_config_impl(
 
     println!("Controller listening on {}", addr);
     println!(
-        "Partitioned search space into {} discrete pending work units.",
-        total_units
+        "Partitioned search space into {} total work units ({} pending, {} already completed).",
+        total_units, pending_count, completed_count
     );
 
     if total_units == 0 {
@@ -1215,19 +1800,41 @@ fn run_controller_with_config_impl(
             },
             completed_ranges: Vec::new(),
             is_complete: false,
+            interrupted_by_signal: false,
             committed_trace_paths: Vec::new(),
             lattice_witnesses: Vec::new(),
             compositeness_witnesses: Vec::new(),
             interruption_diagnostics: Vec::new(),
             staging_dir,
+            total_work_units: 0,
+            completed_work_units: 0,
         });
+    }
+
+    if pending_count == 0 && completed_count == total_units {
+        println!(
+            "All {} work units are already completed in checkpoint '{}'; finishing immediately without waiting for workers.",
+            total_units, checkpoint_path
+        );
+        let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
+        let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
+        return Ok(aggregate_controller_output(
+            &committed_map,
+            &completed_guard,
+            true,
+            false,
+            0,
+            Vec::new(),
+            staging_dir,
+            total_units,
+        ));
     }
 
     let _ = std::fs::create_dir_all(&staging_dir);
 
     // Dedicated coalescing background checkpoint writer thread.
     // If loaded from disk, mark dirty version 1 so the normalized schema is persisted asynchronously.
-    let checkpoint_notifier = CheckpointNotifier::new(loaded.loaded_from_disk);
+    let checkpoint_notifier = CheckpointNotifier::new(prepared.loaded_from_disk);
     let checkpoint_writer_handle = {
         let writer_state = Arc::clone(&checkpoint_notifier.state);
         let work_queue_writer = Arc::clone(&work_queue);
@@ -1298,6 +1905,89 @@ fn run_controller_with_config_impl(
     let is_finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let expected_config = Arc::new(handshake_config.clone());
     let shared_token = Arc::new(cluster_token.to_string());
+
+    let status_state = Arc::new(ControllerStatusState {
+        work_queue: Arc::clone(&work_queue),
+        active_workers: Arc::clone(&active_workers),
+        completed_set: Arc::clone(&completed_set),
+        retry_counts: Arc::clone(&retry_counts),
+        worker_heartbeats: Arc::clone(&worker_heartbeats),
+        total_units,
+        initial_completed,
+        started_at: Instant::now(),
+    });
+
+    // Optional read-only HTTP/1.1 status server thread
+    let status_http_handle = if let Some(s_addr) = status_addr {
+        let status_listener = match TcpListener::bind(s_addr) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!(
+                    "Failed to bind controller status HTTP server to {}: {}",
+                    s_addr, e
+                );
+                checkpoint_notifier.shutdown();
+                let _ = checkpoint_writer_handle.join();
+                return Err(ControllerError::BindError {
+                    addr: s_addr.to_string(),
+                    source: e,
+                });
+            }
+        };
+        let _ = status_listener.set_nonblocking(true);
+        println!("Controller HTTP status server listening on {}", s_addr);
+
+        let status_state_http = Arc::clone(&status_state);
+        let is_finished_http = Arc::clone(&is_finished);
+        let token_http = Arc::clone(&shared_token);
+
+        Some(thread::spawn(move || {
+            while !is_finished_http.load(Ordering::Relaxed) {
+                match status_listener.accept() {
+                    Ok((stream, _)) => {
+                        handle_status_http_connection(stream, &status_state_http, &token_http);
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        }))
+    } else {
+        None
+    };
+
+    // Periodic ControllerStatus JSON summary emitter
+    let status_log_handle = {
+        let status_state_log = Arc::clone(&status_state);
+        let is_finished_log = Arc::clone(&is_finished);
+        let interval = Duration::from_secs(status_interval_sec.max(1));
+        #[cfg(test)]
+        let on_emit_hook = on_status_emit;
+
+        thread::spawn(move || {
+            let mut last_emit = Instant::now();
+            while !is_finished_log.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(50));
+                if is_finished_log.load(Ordering::Relaxed) {
+                    break;
+                }
+                if last_emit.elapsed() >= interval {
+                    let snapshot = status_state_log.snapshot();
+                    let event = snapshot.to_search_event();
+                    if let Ok(json) = serde_json::to_string(&event) {
+                        println!("{}", json);
+                    }
+                    #[cfg(test)]
+                    if let Some(ref hook) = on_emit_hook {
+                        hook(&event);
+                    }
+                    last_emit = Instant::now();
+                }
+            }
+        })
+    };
 
     // Heartbeat timeout monitor (scans worker_heartbeats without touching work_queue/snapshot locks)
     let active_workers_monitor = Arc::clone(&active_workers);
@@ -1375,7 +2065,7 @@ fn run_controller_with_config_impl(
 
     listener.set_nonblocking(true).ok();
 
-    while !is_finished.load(Ordering::Relaxed) {
+    while !is_finished.load(Ordering::Relaxed) && !shutdown_flag.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let work_queue = Arc::clone(&work_queue);
@@ -2072,8 +2762,16 @@ fn run_controller_with_config_impl(
         }
     }
 
-    // Signal shutdown to monitor and flush final checkpoint state durably before returning.
+    // Signal shutdown to monitor, status threads, and flush final checkpoint state durably before returning.
+    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
     is_finished.store(true, Ordering::SeqCst);
+    let _ = status_log_handle.join();
+    if let Some(handle) = status_http_handle {
+        let _ = handle.join();
+    }
+    if interrupted_by_signal {
+        checkpoint_notifier.mark_dirty();
+    }
     checkpoint_notifier.shutdown();
     let _ = checkpoint_writer_handle.join();
 
@@ -2081,8 +2779,10 @@ fn run_controller_with_config_impl(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .len();
-    let is_complete =
-        total_units > 0 && completed_count >= total_units && !is_failed.load(Ordering::SeqCst);
+    let is_complete = total_units > 0
+        && completed_count >= total_units
+        && !is_failed.load(Ordering::SeqCst)
+        && !interrupted_by_signal;
 
     if !is_complete {
         println!(
@@ -2090,50 +2790,6 @@ fn run_controller_with_config_impl(
             completed_count, total_units
         );
         println!("Preserving {} for task recovery.", checkpoint_path);
-    }
-
-    // Aggregate telemetry, ranges, trace paths, and witnesses strictly from committed units
-    let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
-    let mut committed_list: Vec<CommittedUnitArtifact> = committed_map.values().cloned().collect();
-    committed_list.sort_by_key(|a| a.work_unit_id);
-
-    let mut total_branches = 0usize;
-    let mut abundance_pruned = 0usize;
-    let mut raycast_pruned = 0usize;
-    let mut boundary_pruned = 0usize;
-    let mut ranges = Vec::with_capacity(committed_list.len());
-    let mut committed_trace_paths = Vec::new();
-    let mut all_lattice_witnesses = Vec::new();
-    let mut all_compositeness_witnesses = Vec::new();
-
-    for art in &committed_list {
-        total_branches += art.telemetry.total_branches;
-        abundance_pruned += art.telemetry.abundance_pruned;
-        raycast_pruned += art.telemetry.raycast_pruned;
-        boundary_pruned += art.telemetry.boundary_pruned;
-        ranges.push(art.range.clone());
-        if let Some(ref tp) = art.trace_path {
-            committed_trace_paths.push((art.work_unit_id, tp.clone()));
-        }
-        if let Some(ref wp) = art.witnesses_path {
-            if let Ok(bytes) = std::fs::read(wp) {
-                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
-                    all_lattice_witnesses.extend(w.lattice_witnesses);
-                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
-                }
-            }
-        }
-    }
-
-    // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
-    if ranges.len() < completed_count {
-        let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
-        let existing: HashSet<RangeWorkUnit> = ranges.iter().cloned().collect();
-        for r in completed_guard.iter() {
-            if !existing.contains(r) {
-                ranges.push(r.clone());
-            }
-        }
     }
 
     // Only report unrecovered math_interruptions for units that failed to complete
@@ -2147,30 +2803,23 @@ fn run_controller_with_config_impl(
             .sum()
     };
 
-    let tel = crate::dfs_tree::DfsTelemetry {
-        total_branches,
-        abundance_pruned,
-        raycast_pruned,
-        search_space_density: 0.0,
-        math_interruptions: unrecovered_math_interruptions,
-        boundary_pruned,
-    };
-
     let diagnostics = interruption_diagnostics
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
 
-    Ok(ControllerRunOutput {
-        telemetry: tel,
-        completed_ranges: ranges,
+    let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
+    let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(aggregate_controller_output(
+        &committed_map,
+        &completed_guard,
         is_complete,
-        committed_trace_paths,
-        lattice_witnesses: all_lattice_witnesses,
-        compositeness_witnesses: all_compositeness_witnesses,
-        interruption_diagnostics: diagnostics,
+        interrupted_by_signal,
+        unrecovered_math_interruptions,
+        diagnostics,
         staging_dir,
-    })
+        total_units,
+    ))
 }
 
 fn stream_witnesses_in_batches(
@@ -2252,15 +2901,33 @@ fn is_fatal_handshake_error(err: &std::io::Error) -> bool {
     )
 }
 
+fn sleep_with_shutdown(duration: Duration, shutdown_flag: &AtomicBool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < duration {
+        if shutdown_flag.load(Ordering::Acquire) {
+            return true;
+        }
+        let remaining = duration.saturating_sub(start.elapsed());
+        thread::sleep(remaining.min(Duration::from_millis(25)));
+    }
+    shutdown_flag.load(Ordering::Acquire)
+}
+
+type WorkerConnection = (TcpStream, Arc<Mutex<TcpStream>>);
+
 fn connect_and_handshake_with_backoff(
     addr: &str,
     cluster_token: &str,
     handshake_config: &HandshakeConfig,
     policy: &ReconnectPolicy,
     consecutive_failures: &mut u32,
-) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    shutdown_flag: &AtomicBool,
+) -> Result<Option<WorkerConnection>, WorkerError> {
     let max_attempts = policy.max_consecutive_failures.max(1);
     loop {
+        if shutdown_flag.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let attempt_err = match TcpStream::connect(addr) {
             Ok(stream) => match stream.try_clone() {
                 Ok(mut reader) => {
@@ -2273,7 +2940,7 @@ fn connect_and_handshake_with_backoff(
                     ) {
                         Ok(()) => {
                             println!("Connected to controller at {}", addr);
-                            return Ok((reader, stream_mutex));
+                            return Ok(Some((reader, stream_mutex)));
                         }
                         Err(e) if is_fatal_handshake_error(&e) => {
                             eprintln!("FATAL: Worker handshake with controller failed: {}", e);
@@ -2288,6 +2955,10 @@ fn connect_and_handshake_with_backoff(
             },
             Err(e) => e,
         };
+
+        if shutdown_flag.load(Ordering::Acquire) {
+            return Ok(None);
+        }
 
         *consecutive_failures += 1;
         if *consecutive_failures >= max_attempts {
@@ -2307,7 +2978,9 @@ fn connect_and_handshake_with_backoff(
             "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
             *consecutive_failures, max_attempts, addr, attempt_err, delay
         );
-        thread::sleep(delay);
+        if sleep_with_shutdown(delay, shutdown_flag) {
+            return Ok(None);
+        }
     }
 }
 
@@ -2319,6 +2992,7 @@ fn effective_worker_heartbeat_interval_secs(configured: u64) -> u64 {
     configured.max(1)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reconnect_after_transport_error(
     addr: &str,
     cluster_token: &str,
@@ -2327,8 +3001,12 @@ fn reconnect_after_transport_error(
     consecutive_failures: &mut u32,
     context: &str,
     err: std::io::Error,
-) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    shutdown_flag: &AtomicBool,
+) -> Result<Option<WorkerConnection>, WorkerError> {
     clear_local_witness_stores();
+    if shutdown_flag.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     let max_attempts = policy.max_consecutive_failures.max(1);
     *consecutive_failures += 1;
     if *consecutive_failures >= max_attempts {
@@ -2348,13 +3026,16 @@ fn reconnect_after_transport_error(
         "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
         context, err, addr, delay, *consecutive_failures, max_attempts
     );
-    thread::sleep(delay);
+    if sleep_with_shutdown(delay, shutdown_flag) {
+        return Ok(None);
+    }
     let conn = connect_and_handshake_with_backoff(
         addr,
         cluster_token,
         handshake_config,
         policy,
         consecutive_failures,
+        shutdown_flag,
     )?;
     clear_local_witness_stores();
     Ok(conn)
@@ -2380,6 +3061,7 @@ pub fn run_worker(
     illegal_valuations: &[(Int, Int)],
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
 ) -> WorkerRunResult {
     run_worker_with_policy(
         addr,
@@ -2392,6 +3074,7 @@ pub fn run_worker(
         handshake_config,
         cluster_token,
         ReconnectPolicy::default(),
+        shutdown_flag,
     )
 }
 
@@ -2407,6 +3090,7 @@ pub fn run_worker_with_policy(
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
     policy: ReconnectPolicy,
+    shutdown_flag: &AtomicBool,
 ) -> WorkerRunResult {
     use std::sync::atomic::AtomicU64;
 
@@ -2455,8 +3139,22 @@ pub fn run_worker_with_policy(
         handshake_config,
         &policy,
         &mut consecutive_failures,
+        shutdown_flag,
     ) {
-        Ok(conn) => conn,
+        Ok(Some(conn)) => conn,
+        Ok(None) => {
+            return Ok(WorkerRunOutput {
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+                interrupted_by_signal: true,
+            });
+        }
         Err(error) => {
             return Err(WorkerFailure {
                 error,
@@ -2473,6 +3171,21 @@ pub fn run_worker_with_policy(
     };
 
     loop {
+        if shutdown_flag.load(Ordering::Acquire) {
+            let _ = reader.shutdown(std::net::Shutdown::Both);
+            return Ok(WorkerRunOutput {
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+                interrupted_by_signal: true,
+            });
+        }
+
         // Request work
         let req = Message::RequestWork;
         if let Err(e) = send_message(&stream_mutex, &req) {
@@ -2485,11 +3198,25 @@ pub fn run_worker_with_policy(
                 &mut consecutive_failures,
                 "Failed to send RequestWork to controller",
                 e,
+                shutdown_flag,
             ) {
-                Ok((new_reader, new_stream_mutex)) => {
+                Ok(Some((new_reader, new_stream_mutex))) => {
                     reader = new_reader;
                     stream_mutex = new_stream_mutex;
                     continue;
+                }
+                Ok(None) => {
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: true,
+                    });
                 }
                 Err(error) => {
                     return Err(WorkerFailure {
@@ -2519,11 +3246,25 @@ pub fn run_worker_with_policy(
                     &mut consecutive_failures,
                     "Worker stream error or disconnect",
                     e,
+                    shutdown_flag,
                 ) {
-                    Ok((new_reader, new_stream_mutex)) => {
+                    Ok(Some((new_reader, new_stream_mutex))) => {
                         reader = new_reader;
                         stream_mutex = new_stream_mutex;
                         continue;
+                    }
+                    Ok(None) => {
+                        return Ok(WorkerRunOutput {
+                            telemetry: make_telemetry(
+                                total_branches,
+                                total_abundance_pruned,
+                                total_raycast_pruned,
+                                total_math_interruptions,
+                                total_boundary_pruned,
+                            ),
+                            explored_ranges,
+                            interrupted_by_signal: true,
+                        });
                     }
                     Err(error) => {
                         return Err(WorkerFailure {
@@ -2680,7 +3421,12 @@ pub fn run_worker_with_policy(
                     Some(range_bound.end_bound.as_slice())
                 };
 
-                crate::dfs_tree::explore_prefix(
+                let trace_sink = trace_tx
+                    .as_ref()
+                    .cloned()
+                    .map(crate::trace::TraceSink::from_sender);
+
+                crate::dfs_tree::explore_prefix_with_shutdown(
                     start_bound,
                     end_bound,
                     &mut prefix,
@@ -2705,10 +3451,12 @@ pub fn run_worker_with_policy(
                     part_ctx.max_idx_5,
                     lazy_cache,
                     backbone,
-                    trace_tx.as_ref(),
+                    trace_sink.as_ref(),
                     work_unit_id,
                     partition,
+                    Some(shutdown_flag),
                 );
+                drop(trace_sink);
                 drop(trace_tx);
                 if let Some(trace_thread) = trace_thread {
                     let _ = trace_thread.join();
@@ -2719,6 +3467,28 @@ pub fn run_worker_with_policy(
 
                 drop(hb_tx);
                 let _ = hb_thread.join();
+
+                if shutdown_flag.load(Ordering::Acquire) {
+                    clear_local_witness_stores();
+                    total_branches += count.load(Ordering::Relaxed);
+                    total_abundance_pruned += abundance_pruned.load(Ordering::Relaxed);
+                    total_raycast_pruned += pruned_count.load(Ordering::Relaxed);
+                    total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    drop(reader);
+                    drop(stream_mutex);
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: true,
+                    });
+                }
 
                 // Collect witnesses generated during this work unit
                 #[cfg(feature = "lattice")]
@@ -2759,11 +3529,25 @@ pub fn run_worker_with_policy(
                             &mut consecutive_failures,
                             "Failed to send witness batch to controller",
                             e,
+                            shutdown_flag,
                         ) {
-                            Ok((new_reader, new_stream_mutex)) => {
+                            Ok(Some((new_reader, new_stream_mutex))) => {
                                 reader = new_reader;
                                 stream_mutex = new_stream_mutex;
                                 continue;
+                            }
+                            Ok(None) => {
+                                return Ok(WorkerRunOutput {
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                    interrupted_by_signal: true,
+                                });
                             }
                             Err(error) => {
                                 return Err(WorkerFailure {
@@ -2819,11 +3603,25 @@ pub fn run_worker_with_policy(
                         &mut consecutive_failures,
                         "Failed to send event to controller",
                         e,
+                        shutdown_flag,
                     ) {
-                        Ok((new_reader, new_stream_mutex)) => {
+                        Ok(Some((new_reader, new_stream_mutex))) => {
                             reader = new_reader;
                             stream_mutex = new_stream_mutex;
                             continue;
+                        }
+                        Ok(None) => {
+                            return Ok(WorkerRunOutput {
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                                interrupted_by_signal: true,
+                            });
                         }
                         Err(error) => {
                             return Err(WorkerFailure {
@@ -2857,6 +3655,7 @@ pub fn run_worker_with_policy(
                         total_boundary_pruned,
                     ),
                     explored_ranges,
+                    interrupted_by_signal: false,
                 });
             }
             _ => {}
@@ -2868,6 +3667,54 @@ pub fn run_worker_with_policy(
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Panic-safe RAII temporary directory for distributed tests.
+    /// Automatically removes the directory and all nested checkpoint/trace/staging artifacts on Drop.
+    struct TempTestDir {
+        path: PathBuf,
+    }
+
+    impl TempTestDir {
+        fn new(prefix: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
+            let path =
+                std::env::temp_dir().join(format!("ualbf_distributed_{}_{}_{}", prefix, pid, id));
+            fs::create_dir_all(&path).expect("failed to create temporary test directory");
+            Self { path }
+        }
+
+        fn path_str(&self, name: &str) -> String {
+            self.path.join(name).to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn test_temp_test_dir_cleans_up_on_panic() {
+        let created_path = Arc::new(Mutex::new(None::<PathBuf>));
+        let path_slot = Arc::clone(&created_path);
+        let result = std::panic::catch_unwind(move || {
+            let tmp = TempTestDir::new("panic_cleanup");
+            let file_path = tmp.path_str("checkpoint.json");
+            fs::write(&file_path, "{}").unwrap();
+            assert!(Path::new(&file_path).exists());
+            *path_slot.lock().unwrap() = Some(tmp.path.clone());
+            panic!("simulated test failure");
+        });
+        assert!(result.is_err());
+        let dir_path = created_path.lock().unwrap().clone().unwrap();
+        assert!(
+            !dir_path.exists(),
+            "TempTestDir must remove its directory even when a test panics"
+        );
+    }
 
     fn test_handshake_config() -> HandshakeConfig {
         HandshakeConfig::default_from_policy()
@@ -2887,8 +3734,8 @@ mod tests {
 
     #[test]
     fn test_save_and_load_checkpoint_unified() {
-        let temp_path = "test_checkpoint_unified.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("unified");
+        let temp_path = tmp.path_str("test_checkpoint_unified.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2918,12 +3765,12 @@ mod tests {
         };
 
         let json = serde_json::to_string(&schema).unwrap();
-        fs::write(temp_path, json).unwrap();
+        fs::write(&temp_path, json).unwrap();
 
         // Load it back
         let default_units = vec![];
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(ok);
         assert!(completed.is_empty());
         // It should have: pending + active.
@@ -2932,14 +3779,12 @@ mod tests {
         assert_eq!(loaded[0].start_bound, vec![1, 2]);
         assert_eq!(loaded[1].start_bound, vec![5, 6]);
         assert_eq!(loaded[2].start_bound, vec![9, 10]); // Recovered active task priority!
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_load_checkpoint_legacy_fallback() {
-        let temp_path = "test_checkpoint_legacy.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("legacy");
+        let temp_path = tmp.path_str("test_checkpoint_legacy.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2954,27 +3799,25 @@ mod tests {
 
         let legacy_data = vec![p1, p2];
         let json = serde_json::to_string(&legacy_data).unwrap();
-        fs::write(temp_path, json).unwrap();
+        fs::write(&temp_path, json).unwrap();
 
         // Load it back
         let default_units = vec![];
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(ok);
         assert!(completed.is_empty());
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].start_bound, vec![1, 2]);
         assert_eq!(loaded[1].start_bound, vec![5, 6]);
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_load_checkpoint_corrupt_fallback() {
-        let temp_path = "test_checkpoint_corrupt.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("corrupt");
+        let temp_path = tmp.path_str("test_checkpoint_corrupt.json");
 
-        fs::write(temp_path, "{invalid_json: true").unwrap();
+        fs::write(&temp_path, "{invalid_json: true").unwrap();
 
         let p_default = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2984,21 +3827,17 @@ mod tests {
         let default_units = vec![p_default.clone()];
 
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(!ok); // Rejected corrupt JSON
         assert!(completed.is_empty());
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].start_bound, vec![99]);
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_save_checkpoint_atomic() {
-        let temp_path = "test_checkpoint_atomic.json";
-        let _ = fs::remove_file(temp_path);
-        let temp_tmp_path = "test_checkpoint_atomic.json.tmp";
-        let _ = fs::remove_file(temp_tmp_path);
+        let tmp = TempTestDir::new("atomic");
+        let temp_path = tmp.path_str("test_checkpoint_atomic.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -3035,7 +3874,7 @@ mod tests {
         retries.insert(c1, 1);
 
         save_checkpoint(
-            temp_path,
+            &temp_path,
             &queue,
             &active_workers,
             &completed_set,
@@ -3045,8 +3884,8 @@ mod tests {
         );
 
         // Verify test_checkpoint_atomic.json exists and contains correct content
-        assert!(std::path::Path::new(temp_path).exists());
-        let content = fs::read_to_string(temp_path).unwrap();
+        assert!(std::path::Path::new(&temp_path).exists());
+        let content = fs::read_to_string(&temp_path).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.pending.len(), 1);
         assert_eq!(schema.active.len(), 1);
@@ -3054,10 +3893,6 @@ mod tests {
         assert_eq!(schema.pending[0].start_bound, vec![1, 2]);
         assert_eq!(schema.active[0].start_bound, vec![5, 6]);
         assert_eq!(schema.completed[0].start_bound, vec![9, 10]);
-
-        // Clean up
-        let _ = fs::remove_file(temp_path);
-        let _ = fs::remove_file(temp_tmp_path);
     }
 
     #[test]
@@ -3269,8 +4104,8 @@ mod tests {
 
     #[test]
     fn test_run_controller_telemetry_and_ranges() {
-        let checkpoint = "checkpoint_test_telemetry.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("telemetry");
+        let checkpoint = _tmp.path_str("checkpoint_test_telemetry.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3287,8 +4122,9 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3386,13 +4222,12 @@ mod tests {
         assert_eq!(telemetry.boundary_pruned, 3);
         assert_eq!(telemetry.math_interruptions, 0);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_duplicate_work_request_requeues_task() {
-        let checkpoint = "checkpoint_test_duplicate.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("duplicate");
+        let checkpoint = _tmp.path_str("checkpoint_test_duplicate.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3409,8 +4244,9 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3473,13 +4309,12 @@ mod tests {
         assert!(is_complete);
         assert_eq!(telemetry.total_branches, 100);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_lagging_worker_event_rejection() {
-        let checkpoint = "checkpoint_test_lagging.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("lagging");
+        let checkpoint = _tmp.path_str("checkpoint_test_lagging.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3492,8 +4327,9 @@ mod tests {
 
         let addr_clone = addr.clone();
         let unit1_clone = unit1.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1_clone], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1_clone], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3549,13 +4385,12 @@ mod tests {
         assert_eq!(telemetry.total_branches, 100);
         assert_eq!(ranges.len(), 1);
         assert_eq!(ranges[0], unit1);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_requeued_task_completion_deduplication() {
-        let checkpoint = "checkpoint_test_dedup.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("dedup");
+        let checkpoint = _tmp.path_str("checkpoint_test_dedup.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3572,11 +4407,12 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
             run_controller_with_checkpoint(
                 &addr_clone,
                 vec![unit1.clone(), unit2.clone()],
-                checkpoint,
+                &checkpoint_clone,
             )
         });
 
@@ -3651,13 +4487,12 @@ mod tests {
         assert!(is_complete);
         assert_eq!(telemetry.total_branches, 400);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_bounded_task_requeue_on_dfs_interrupted() {
-        let checkpoint = "checkpoint_test_interrupted.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("interrupted");
+        let checkpoint = _tmp.path_str("checkpoint_test_interrupted.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3670,8 +4505,9 @@ mod tests {
         let work_units = vec![u1.clone()];
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, work_units, checkpoint)
+            run_controller_with_checkpoint(&addr_clone, work_units, &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3733,13 +4569,12 @@ mod tests {
         assert_eq!(telemetry.abundance_pruned, 2);
         assert_eq!(telemetry.math_interruptions, 0);
         assert_eq!(ranges.len(), 1);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_bounded_task_requeue_exceed_max_retries() {
-        let checkpoint = "checkpoint_test_exceed.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("exceed");
+        let checkpoint = _tmp.path_str("checkpoint_test_exceed.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3752,8 +4587,9 @@ mod tests {
         let work_units = vec![u1.clone()];
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, work_units, checkpoint)
+            run_controller_with_checkpoint(&addr_clone, work_units, &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3791,20 +4627,20 @@ mod tests {
         assert!(!is_complete);
         assert_eq!(telemetry.math_interruptions, 4);
         assert!(ranges.is_empty()); // Range was NOT completed
-        let _ = fs::remove_file(checkpoint);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
     }
 
     #[test]
     fn test_run_controller_incomplete_run_returns_false() {
-        let _ = fs::remove_file("checkpoint.json");
+        let tmp = TempTestDir::new("incomplete");
+        let checkpoint = tmp.path_str("checkpoint.json");
 
         // 1. Test total_units == 0 returns is_complete == false
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
 
-        let (_, _, is_complete_empty) = run_controller(&addr, vec![]).unwrap();
+        let (_, _, is_complete_empty) =
+            run_controller_with_checkpoint(&addr, vec![], &checkpoint).unwrap();
         assert!(!is_complete_empty);
 
         // 2. Test invalid bind address returns error
@@ -3813,7 +4649,8 @@ mod tests {
             start_bound: vec![1],
             end_bound: vec![2],
         };
-        let bind_res = run_controller("invalid_address:99999", vec![unit1]);
+        let bind_res =
+            run_controller_with_checkpoint("invalid_address:99999", vec![unit1], &checkpoint);
         assert!(bind_res.is_err());
 
         // 3. Test partial checkpoint resumption returns error on invalid address
@@ -3828,7 +4665,7 @@ mod tests {
             end_bound: vec![30],
         };
         save_checkpoint(
-            "checkpoint.json",
+            &checkpoint,
             std::slice::from_ref(&unit_pending),
             &HashMap::new(),
             &HashSet::from([unit_done.clone()]),
@@ -3837,19 +4674,20 @@ mod tests {
             1,
         );
 
-        let res_partial = run_controller("invalid_address:99999", vec![]);
+        let res_partial =
+            run_controller_with_checkpoint("invalid_address:99999", vec![], &checkpoint);
         assert!(res_partial.is_err());
-        assert!(fs::metadata("checkpoint.json").is_ok());
-
-        let _ = fs::remove_file("checkpoint.json");
+        assert!(fs::metadata(&checkpoint).is_ok());
     }
 
     #[test]
     fn test_run_controller_socket_bind_error() {
+        let tmp = TempTestDir::new("bind_error");
+        let checkpoint = tmp.path_str("checkpoint.json");
         let bound_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = bound_listener.local_addr().unwrap().to_string();
 
-        let res = run_controller(&addr, vec![]);
+        let res = run_controller_with_checkpoint(&addr, vec![], &checkpoint);
         assert!(res.is_err());
         match res {
             Err(ControllerError::BindError { addr: err_addr, .. }) => {
@@ -3876,9 +4714,8 @@ mod tests {
 
     #[test]
     fn test_handshake_rejection_invalid_token_and_config_mismatch() {
-        let checkpoint = "checkpoint_test_handshake_reject.json";
-        let _ = fs::remove_file(checkpoint);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let _tmp = TempTestDir::new("handshake_reject");
+        let checkpoint = _tmp.path_str("checkpoint_test_handshake_reject.json");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -3904,8 +4741,21 @@ mod tests {
 
         let addr_clone = addr.clone();
         let ctrl_cfg = base_cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![unit], checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![unit],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3999,16 +4849,13 @@ mod tests {
         assert_eq!(out.telemetry.total_branches, 42);
         assert_eq!(out.telemetry.math_interruptions, 0);
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_trace_assembly_and_witness_transactional_commits_across_retries() {
-        let checkpoint = "checkpoint_test_trace_witness.json";
-        let merged_trace = "test_merged_distributed_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("trace_witness");
+        let checkpoint = tmp.path_str("checkpoint_test_trace_witness.json");
+        let merged_trace = tmp.path_str("test_merged_distributed_trace.jsonl");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -4029,13 +4876,20 @@ mod tests {
 
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config(
                 &addr_clone,
                 vec![u0.clone(), u1.clone()],
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -4160,8 +5014,8 @@ mod tests {
         assert_eq!(out.compositeness_witnesses[1].candidate, 16);
 
         // Merge traces and verify canonical order and absence of stale lines
-        merge_committed_traces(&out.committed_trace_paths, merged_trace).unwrap();
-        let merged_content = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&out.committed_trace_paths, &merged_trace).unwrap();
+        let merged_content = fs::read_to_string(&merged_trace).unwrap();
         let lines: Vec<&str> = merged_content.lines().collect();
         assert_eq!(lines.len(), 2);
         assert!(!merged_content.contains("stale_attempt"));
@@ -4169,19 +5023,15 @@ mod tests {
         assert!(lines[1].contains(r#""work_unit_id":1"#));
 
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_checkpoint_restart_preserves_committed_telemetry_and_artifacts() {
-        let checkpoint = "checkpoint_test_restart_accounting.json";
-        let merged_trace = "test_restart_merged_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("restart_accounting");
+        let checkpoint = tmp.path_str("checkpoint_test_restart_accounting.json");
+        let merged_trace = tmp.path_str("test_restart_merged_trace.jsonl");
 
-        let staging_dir = staging_dir_for_checkpoint(checkpoint);
+        let staging_dir = staging_dir_for_checkpoint(&checkpoint);
         fs::create_dir_all(&staging_dir).unwrap();
 
         let u0 = RangeWorkUnit {
@@ -4234,7 +5084,7 @@ mod tests {
             next_attempt_id: 5,
             handshake_config: None,
         };
-        fs::write(checkpoint, serde_json::to_string(&schema).unwrap()).unwrap();
+        fs::write(&checkpoint, serde_json::to_string(&schema).unwrap()).unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -4244,8 +5094,21 @@ mod tests {
         let token = "restart-token";
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![u0, u1], checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![u0, u1],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4293,14 +5156,12 @@ mod tests {
         assert_eq!(out.lattice_witnesses.len(), 1);
         assert_eq!(out.compositeness_witnesses.len(), 1);
 
-        merge_committed_traces(&out.committed_trace_paths, merged_trace).unwrap();
-        let merged = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&out.committed_trace_paths, &merged_trace).unwrap();
+        let merged = fs::read_to_string(&merged_trace).unwrap();
         assert!(merged.contains("pre_restart"));
         assert!(merged.contains("post_restart"));
 
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
@@ -4369,17 +5230,23 @@ mod tests {
         drop(listener);
         let addr = format!("127.0.0.1:{}", port);
 
-        let checkpoint = "test_e2e_two_workers_checkpoint.json";
-        let merged_trace = "test_e2e_two_workers_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("e2e_two_workers");
+        let checkpoint = tmp.path_str("test_e2e_two_workers_checkpoint.json");
+        let merged_trace = tmp.path_str("test_e2e_two_workers_trace.jsonl");
 
         let ctrl_addr = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
-            run_controller_with_config(&ctrl_addr, ctrl_units, checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &ctrl_addr, ctrl_units, &ckpt_cfg, &ctrl_cfg, token, &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4414,9 +5281,10 @@ mod tests {
                     max_idx_3: cop3_max3,
                     max_idx_5: cop3_max5,
                 };
+                let shutdown = AtomicBool::new(false);
                 run_worker(
                     &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
-                    &w_cfg, token,
+                    &w_cfg, token, &shutdown,
                 )
             }));
         }
@@ -4441,8 +5309,8 @@ mod tests {
         verification_lib::compute_path_continuity(&ranges_json).expect("path continuity must hold");
 
         // Merge committed traces into canonical trace.jsonl and verify JSONL validity
-        merge_committed_traces(&ctrl_out.committed_trace_paths, merged_trace).unwrap();
-        let merged = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&ctrl_out.committed_trace_paths, &merged_trace).unwrap();
+        let merged = fs::read_to_string(&merged_trace).unwrap();
         let lines: Vec<&str> = merged.lines().filter(|l| !l.trim().is_empty()).collect();
         if !cfg!(feature = "allow-unverified-stub-fallback") {
             assert!(!lines.is_empty(), "merged trace.jsonl must be non-empty");
@@ -4459,8 +5327,6 @@ mod tests {
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
         assert!(!ctrl_out.staging_dir.exists());
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
@@ -4564,10 +5430,8 @@ mod tests {
 
     #[test]
     fn test_heartbeat_and_request_work_nonblocking_during_checkpoint_io() {
-        let checkpoint = "/tmp/test_checkpoint_nonblocking_io.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("nonblocking_io");
+        let checkpoint = tmp.path_str("test_checkpoint_nonblocking_io.json");
 
         let num_units = 16usize;
         let units: Vec<RangeWorkUnit> = (0..num_units)
@@ -4604,14 +5468,24 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
+                None,
+                30,
                 Some(hook),
+                None,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -4713,7 +5587,7 @@ mod tests {
         assert_eq!(ctrl_out.completed_ranges.len(), num_units);
 
         // Verify clean-exit flush wrote the complete final state to disk.
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.completed.len(), num_units);
         assert!(schema.pending.is_empty());
@@ -4729,16 +5603,12 @@ mod tests {
         );
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     #[test]
     fn test_clean_exit_flushes_final_checkpoint_on_retry_exhaustion() {
-        let checkpoint = "/tmp/test_checkpoint_flush_retry_exhaustion.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("flush_retry_exhaustion");
+        let checkpoint = tmp.path_str("test_checkpoint_flush_retry_exhaustion.json");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -4751,8 +5621,9 @@ mod tests {
         };
         let addr_clone = addr.clone();
         let u1_clone = u1.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![u1_clone], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![u1_clone], &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4783,24 +5654,18 @@ mod tests {
         assert!(ranges.is_empty());
 
         // Immediately inspect checkpoint on disk with no extra sleep: clean exit must have flushed it.
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.pending, vec![u1.clone()]);
         assert!(schema.active.is_empty());
         assert!(schema.completed.is_empty());
         assert_eq!(schema.retries, vec![(u1, DEFAULT_MAX_RETRIES + 1)]);
-
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     #[test]
     fn test_concurrent_multi_worker_checkpoint_coalescing() {
-        let checkpoint = "/tmp/bench_checkpoint_throughput.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("checkpoint_coalescing");
+        let checkpoint = tmp.path_str("bench_checkpoint_throughput.json");
 
         let num_units = 400usize;
         let num_workers = 8usize;
@@ -4827,14 +5692,24 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint_clone,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
+                None,
+                30,
                 Some(hook),
+                None,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -4896,7 +5771,7 @@ mod tests {
             sync_calls
         );
 
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.completed.len(), num_units);
         assert!(schema.pending.is_empty());
@@ -4915,8 +5790,6 @@ mod tests {
         );
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     struct MinimalWorkerFixture {
@@ -5098,6 +5971,7 @@ mod tests {
             max_backoff: std::time::Duration::from_millis(60),
             max_consecutive_failures: 10,
         };
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5109,6 +5983,7 @@ mod tests {
             &cfg,
             token,
             policy,
+            &shutdown,
         );
         server_handle.join().unwrap();
 
@@ -5133,6 +6008,7 @@ mod tests {
         };
 
         let start = std::time::Instant::now();
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5144,6 +6020,7 @@ mod tests {
             &cfg,
             "token",
             policy,
+            &shutdown,
         );
         let elapsed = start.elapsed();
 
@@ -5186,6 +6063,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5197,6 +6075,7 @@ mod tests {
                 &test_handshake_config(),
                 "wrong-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5229,6 +6108,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5240,6 +6120,7 @@ mod tests {
                 &worker_cfg,
                 "shared-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5268,6 +6149,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5279,6 +6161,7 @@ mod tests {
                 &test_handshake_config(),
                 "shared-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5429,6 +6312,7 @@ mod tests {
             max_backoff: std::time::Duration::from_millis(40),
             max_consecutive_failures: 4,
         };
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5440,6 +6324,7 @@ mod tests {
             &cfg,
             token,
             policy,
+            &shutdown,
         );
         server_handle.join().unwrap();
 
@@ -5460,5 +6345,942 @@ mod tests {
         } else {
             assert!(!should_worker_enable_trace(false));
         }
+    }
+
+    #[test]
+    fn test_controller_repeat_run_removes_checkpoint_and_completes_cleanly() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_repeat_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+        let cfg = test_handshake_config();
+        let token = crate::policy::get_safe_config().cluster_token.clone();
+
+        for run_idx in 0..2 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            drop(listener);
+
+            let addr_clone = addr.clone();
+            let ckpt_clone = checkpoint_str.clone();
+            let unit_clone = unit.clone();
+            let ctrl_handle = thread::spawn(move || {
+                run_controller_with_checkpoint(&addr_clone, vec![unit_clone], &ckpt_clone)
+            });
+            thread::sleep(Duration::from_millis(50));
+
+            let (mut reader, mutex) = connect_and_handshake(&addr, &token, &cfg);
+            send_message(&mutex, &Message::RequestWork).unwrap();
+            let a = match recv_message(&mut reader).unwrap() {
+                Message::WorkUnit(Some(a)) => a,
+                other => panic!("Run {}: expected WorkUnit, got {:?}", run_idx, other),
+            };
+            send_message(
+                &mutex,
+                &Message::Event(crate::events::SearchEvent::DFSComplete {
+                    total_branches: 10 + run_idx,
+                    ap: 1,
+                    rp: 0,
+                    bp: 0,
+                    math_interruptions: 0,
+                    range: a.range,
+                }),
+            )
+            .unwrap();
+
+            let (tel, ranges, is_complete) = ctrl_handle.join().unwrap().unwrap();
+            assert!(is_complete, "Run {} must complete", run_idx);
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(tel.total_branches, 10 + run_idx);
+            assert!(
+                !checkpoint.exists(),
+                "Run {}: completed controller run must remove checkpoint file",
+                run_idx
+            );
+            assert!(
+                !staging.exists(),
+                "Run {}: completed controller run must remove staging dir",
+                run_idx
+            );
+        }
+    }
+
+    #[test]
+    fn test_controller_preexisting_completed_checkpoint_short_circuits_immediately() {
+        let checkpoint = std::env::temp_dir().join(format!(
+            "ualbf_ctrl_precompleted_{}.json",
+            std::process::id()
+        ));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![],
+        };
+        let cfg = test_handshake_config();
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![],
+            completed: vec![u0.clone(), u1.clone()],
+            retries: vec![],
+            committed_units: vec![
+                CommittedUnitArtifact {
+                    work_unit_id: 0,
+                    range: u0.clone(),
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 30,
+                        abundance_pruned: 3,
+                        raycast_pruned: 2,
+                        boundary_pruned: 1,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 1,
+                    range: u1.clone(),
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 40,
+                        abundance_pruned: 4,
+                        raycast_pruned: 1,
+                        boundary_pruned: 2,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+            ],
+            next_attempt_id: 3,
+            handshake_config: Some(cfg.clone()),
+        };
+        write_checkpoint_atomic(&checkpoint_str, &schema).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_str.clone(),
+            no_resume: false,
+        };
+        let shutdown = AtomicBool::new(false);
+        let start = Instant::now();
+        let out =
+            run_controller_with_config(&addr, vec![u0, u1], &ckpt_cfg, &cfg, "tok", &shutdown)
+                .unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "completed checkpoint must short-circuit without waiting for workers"
+        );
+        assert!(out.is_complete);
+        assert!(!out.interrupted_by_signal);
+        assert_eq!(out.total_work_units, 2);
+        assert_eq!(out.completed_work_units, 2);
+        assert_eq!(out.completed_ranges.len(), 2);
+        assert_eq!(out.telemetry.total_branches, 70);
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_no_resume_discards_corrupt_checkpoint_and_runs_fresh() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_no_resume_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("staged_unit_0_attempt_1.jsonl"), "stale\n").unwrap();
+        fs::write(&checkpoint, "{corrupt json").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "no-resume-token";
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+
+        let addr_clone = addr.clone();
+        let ckpt_clone = checkpoint_str.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ckpt_clone,
+                no_resume: true,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![unit],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut reader, mutex) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&mutex, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &mutex,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 15,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+
+        let out = ctrl_handle.join().unwrap().unwrap();
+        assert!(out.is_complete);
+        assert_eq!(out.telemetry.total_branches, 15);
+        assert!(
+            !staging.join("staged_unit_0_attempt_1.jsonl").exists(),
+            "stale staged trace must have been cleared by --no-resume"
+        );
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_rejects_corrupt_checkpoint_and_mismatched_handshake_config() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_reject_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+        let cfg = test_handshake_config();
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_str.clone(),
+            no_resume: false,
+        };
+        let shutdown = AtomicBool::new(false);
+
+        // Case 1: Corrupt checkpoint
+        let corrupt_payload = "{invalid checkpoint json";
+        fs::write(&checkpoint, corrupt_payload).unwrap();
+        let err = match run_controller_with_config(
+            "127.0.0.1:0",
+            vec![unit.clone()],
+            &ckpt_cfg,
+            &cfg,
+            "tok",
+            &shutdown,
+        ) {
+            Ok(_) => panic!("corrupt checkpoint must return CheckpointValidationError"),
+            Err(e) => e,
+        };
+        match &err {
+            ControllerError::CheckpointValidationError(msg) => {
+                assert!(msg.contains("corrupt") && msg.contains("--no-resume"));
+            }
+            other => panic!("Expected CheckpointValidationError, got {:?}", other),
+        }
+        assert_eq!(
+            fs::read_to_string(&checkpoint).unwrap(),
+            corrupt_payload,
+            "corrupt checkpoint must not be overwritten"
+        );
+
+        // Case 2: Mismatched HandshakeConfig
+        let mut other_cfg = cfg.clone();
+        other_cfg.sieve_limit = cfg.sieve_limit + 100;
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![unit.clone()],
+            completed: vec![],
+            retries: vec![],
+            committed_units: vec![],
+            next_attempt_id: 1,
+            handshake_config: Some(cfg.clone()),
+        };
+        write_checkpoint_atomic(&checkpoint_str, &schema).unwrap();
+        let before = fs::read_to_string(&checkpoint).unwrap();
+
+        let err2 = match run_controller_with_config(
+            "127.0.0.1:0",
+            vec![unit],
+            &ckpt_cfg,
+            &other_cfg,
+            "tok",
+            &shutdown,
+        ) {
+            Ok(_) => panic!("mismatched HandshakeConfig must return CheckpointValidationError"),
+            Err(e) => e,
+        };
+        match &err2 {
+            ControllerError::CheckpointValidationError(msg) => {
+                assert!(msg.contains("Refusing to resume") && msg.contains("sieve_limit"));
+            }
+            other => panic!("Expected CheckpointValidationError, got {:?}", other),
+        }
+        assert_eq!(
+            fs::read_to_string(&checkpoint).unwrap(),
+            before,
+            "mismatched checkpoint must not be overwritten"
+        );
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_signal_shutdown_flushes_checkpoint_and_preserves_staging() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_sigint_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "sig-ctrl-token";
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![],
+        };
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown);
+        let addr_clone = addr.clone();
+        let ckpt_clone = checkpoint_str.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ckpt_clone,
+                no_resume: false,
+            };
+            run_controller_with_config(
+                &addr_clone,
+                vec![u0, u1],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &ctrl_shutdown,
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Worker completes 1 of 2 units, then controller receives shutdown signal
+        let (mut reader, mutex) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&mutex, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &mutex,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 22,
+                ap: 2,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_millis(50));
+
+        shutdown.store(true, Ordering::Release);
+
+        let out = ctrl_handle.join().unwrap().unwrap();
+        assert!(out.interrupted_by_signal);
+        assert!(!out.is_complete);
+        assert_eq!(out.completed_work_units, 1);
+        assert_eq!(out.total_work_units, 2);
+        assert!(
+            checkpoint.exists(),
+            "checkpoint file must be flushed and preserved on signal"
+        );
+        assert!(
+            staging.exists(),
+            "staging directory must be preserved on signal"
+        );
+
+        let saved: CheckpointSchema =
+            serde_json::from_str(&fs::read_to_string(&checkpoint).unwrap()).unwrap();
+        assert_eq!(saved.completed.len(), 1);
+        assert_eq!(saved.pending.len(), 1);
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_worker_signal_shutdown_during_backoff_and_mid_unit() {
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let cfg = test_handshake_config();
+
+        // Case 1: Signaled during reconnect backoff against unreachable controller
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            drop(listener);
+
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let trigger = Arc::clone(&shutdown);
+            let setter = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                trigger.store(true, Ordering::Release);
+            });
+
+            let policy = ReconnectPolicy {
+                initial_backoff: Duration::from_secs(5),
+                max_backoff: Duration::from_secs(30),
+                max_consecutive_failures: 10,
+            };
+            let start = Instant::now();
+            let res = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                "tok",
+                policy,
+                &shutdown,
+            );
+            setter.join().unwrap();
+
+            let out = res.expect("signal during backoff should exit cleanly with interrupted flag");
+            assert!(out.interrupted_by_signal);
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "worker must wake promptly from backoff sleep on signal"
+            );
+        }
+
+        // Case 2: Signaled while holding a work unit — must skip DFSComplete and close socket cleanly
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let token = "worker-sig-token";
+            let range_0 = RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![0],
+                end_bound: vec![1],
+            };
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server_shutdown = Arc::clone(&shutdown);
+            let server_cfg = cfg.clone();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+
+                // Set shutdown flag right as the unit is dispatched so explore_prefix_with_shutdown
+                // halts immediately and worker skips DFSComplete.
+                server_shutdown.store(true, Ordering::Release);
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 0,
+                        attempt_id: 1,
+                        range: range_0,
+                    })),
+                )
+                .unwrap();
+
+                // Verify worker disconnects cleanly without sending DFSComplete.
+                loop {
+                    match recv_message::<_, Message>(&mut stream) {
+                        Ok(Message::Event(crate::events::SearchEvent::DFSComplete { .. })) => {
+                            panic!("interrupted worker must NOT send DFSComplete");
+                        }
+                        Ok(_) => continue,
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            let policy = ReconnectPolicy {
+                initial_backoff: Duration::from_millis(15),
+                max_backoff: Duration::from_millis(60),
+                max_consecutive_failures: 3,
+            };
+            let out = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                token,
+                policy,
+                &shutdown,
+            )
+            .expect("signaled worker should return Ok with interrupted_by_signal=true");
+            server_handle.join().unwrap();
+
+            assert!(out.interrupted_by_signal);
+            assert!(
+                out.explored_ranges.is_empty(),
+                "interrupted work unit must not be recorded as explored"
+            );
+        }
+    }
+
+    fn send_http_request(addr: &str, request: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(addr).expect("connect to status HTTP server");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let status_code = response
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse::<u16>().ok())
+            .expect("valid HTTP status line");
+        let body = response
+            .split_once("\r\n\r\n")
+            .map(|(_, b)| b.to_string())
+            .unwrap_or_default();
+        (status_code, body)
+    }
+
+    #[test]
+    fn test_controller_status_snapshot_and_http_endpoints() {
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![7],
+        };
+        let u2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![7],
+            end_bound: vec![11],
+        };
+
+        let work_queue = Arc::new(Mutex::new(vec![u2.clone()]));
+        let mut active_map = HashMap::new();
+        active_map.insert(
+            7,
+            ActiveWorkerState {
+                work_unit_id: 1,
+                attempt_id: 4,
+                active_task: u1.clone(),
+                last_heartbeat: Instant::now() - Duration::from_secs(2),
+            },
+        );
+        let active_workers = Arc::new(Mutex::new(active_map));
+        let mut completed_map = HashSet::new();
+        completed_map.insert(u0.clone());
+        let completed_set = Arc::new(Mutex::new(completed_map));
+        let mut retry_map = HashMap::new();
+        retry_map.insert(u1.clone(), 2);
+        let retry_counts = Arc::new(Mutex::new(retry_map));
+        let mut hb_map = HashMap::new();
+        hb_map.insert(7, Instant::now() - Duration::from_secs(2));
+        let worker_heartbeats = Arc::new(Mutex::new(hb_map));
+
+        let state = Arc::new(ControllerStatusState {
+            work_queue,
+            active_workers,
+            completed_set,
+            retry_counts,
+            worker_heartbeats,
+            total_units: 3,
+            initial_completed: 0,
+            started_at: Instant::now() - Duration::from_secs(4),
+        });
+
+        let snap = state.snapshot();
+        assert_eq!(snap.total_units, 3);
+        assert_eq!(snap.completed, 1);
+        assert_eq!(snap.pending, 1);
+        assert_eq!(snap.active_workers, 1);
+        assert_eq!(snap.retries, 2);
+        assert!(snap.elapsed_sec >= 3.5);
+        assert!(snap.units_per_sec > 0.0);
+        assert!(snap.eta_sec.unwrap() > 0.0);
+        assert_eq!(snap.workers.len(), 1);
+        assert_eq!(snap.workers[0].worker_id, 7);
+        assert_eq!(snap.workers[0].work_unit_id, 1);
+        assert_eq!(snap.workers[0].attempt_id, 4);
+        assert!(snap.workers[0].heartbeat_age_sec >= 1.5);
+
+        // Bind an ephemeral HTTP listener and exercise all status routes & auth
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let state_srv = Arc::clone(&state);
+        let srv_handle = thread::spawn(move || {
+            for _ in 0..6 {
+                let (stream, _) = listener.accept().unwrap();
+                handle_status_http_connection(stream, &state_srv, "secret-token");
+            }
+        });
+
+        // 1. /healthz returns 200 without auth
+        let (code, body) =
+            send_http_request(&addr, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 200);
+        assert_eq!(body.trim(), "ok");
+
+        // 2. /status without token returns 401
+        let (code, _) = send_http_request(&addr, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 401);
+
+        // 3. /status with wrong token returns 401
+        let (code, _) = send_http_request(
+            &addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer wrong\r\n\r\n",
+        );
+        assert_eq!(code, 401);
+
+        // 4. /status with valid bearer token returns 200 and valid ControllerStatusSnapshot JSON
+        let (code, body) = send_http_request(
+            &addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-token\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        let parsed: ControllerStatusSnapshot =
+            serde_json::from_str(&body).expect("valid ControllerStatusSnapshot JSON");
+        assert_eq!(parsed.total_units, 3);
+        assert_eq!(parsed.completed, 1);
+        assert_eq!(parsed.pending, 1);
+        assert_eq!(parsed.active_workers, 1);
+        assert_eq!(parsed.retries, 2);
+        assert!(!body.contains("secret-token"));
+
+        // 5. POST /status returns 405 Method Not Allowed
+        let (code, _) =
+            send_http_request(&addr, "POST /status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 405);
+
+        // 6. GET /unknown returns 404 Not Found
+        let (code, _) =
+            send_http_request(&addr, "GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 404);
+
+        srv_handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_controller_live_periodic_status_and_http_shutdown() {
+        let ctrl_probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ctrl_addr = ctrl_probe.local_addr().unwrap().to_string();
+        drop(ctrl_probe);
+
+        let status_probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let status_addr = status_probe.local_addr().unwrap().to_string();
+        drop(status_probe);
+
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_ctrl_status_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ckpt_path = dir.join("ctrl_status_test.json");
+        let ckpt_str = ckpt_path.to_str().unwrap().to_string();
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let cfg = HandshakeConfig::default_from_policy();
+        let token = "live-status-token";
+
+        let emitted_events: Arc<Mutex<Vec<crate::events::SearchEvent>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let emitted_hook_ref = Arc::clone(&emitted_events);
+        let status_hook: Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync> =
+            Arc::new(move |ev| {
+                emitted_hook_ref.lock().unwrap().push(ev.clone());
+            });
+
+        let ctrl_addr_clone = ctrl_addr.clone();
+        let status_addr_clone = status_addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_unit = unit.clone();
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ckpt_str,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config_impl(
+                &ctrl_addr_clone,
+                vec![ctrl_unit],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+                Some(&status_addr_clone),
+                1,
+                None,
+                Some(status_hook),
+            )
+        });
+        thread::sleep(Duration::from_millis(80));
+
+        // Check /healthz and /status while controller is running
+        let (code, body) = send_http_request(
+            &status_addr,
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        assert_eq!(body.trim(), "ok");
+
+        // Connect a worker and request the single unit so active_workers == 1
+        let (mut r1, m1) = connect_and_handshake(&ctrl_addr, token, &cfg);
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let assignment = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+
+        // Wait slightly over 1s so at least one periodic ControllerStatus event fires
+        thread::sleep(Duration::from_millis(1150));
+
+        let (code, body) = send_http_request(
+            &status_addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer live-status-token\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        let live_snap: ControllerStatusSnapshot = serde_json::from_str(&body).unwrap();
+        assert_eq!(live_snap.total_units, 1);
+        assert_eq!(live_snap.completed, 0);
+        assert_eq!(live_snap.pending, 0);
+        assert_eq!(live_snap.active_workers, 1);
+        assert_eq!(live_snap.workers.len(), 1);
+        assert_eq!(live_snap.workers[0].work_unit_id, assignment.work_unit_id);
+        assert_eq!(live_snap.workers[0].attempt_id, assignment.attempt_id);
+
+        // Complete the work unit so controller shuts down cleanly
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 2,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: unit.clone(),
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle
+            .join()
+            .unwrap()
+            .expect("controller should finish cleanly");
+        assert!(ctrl_out.is_complete);
+
+        // Verify periodic ControllerStatus event was emitted
+        let events = emitted_events.lock().unwrap();
+        assert!(
+            !events.is_empty(),
+            "Expected at least one periodic ControllerStatus event"
+        );
+        match &events[0] {
+            crate::events::SearchEvent::ControllerStatus {
+                total_units,
+                active_workers,
+                elapsed_sec,
+                ..
+            } => {
+                assert_eq!(*total_units, 1);
+                assert_eq!(*active_workers, 1);
+                assert!(*elapsed_sec >= 0.9);
+            }
+            other => panic!("Expected ControllerStatus event, got {:?}", other),
+        }
+
+        // Verify HTTP status listener shut down cleanly (port can no longer be connected to)
+        assert!(
+            TcpStream::connect(&status_addr).is_err(),
+            "Expected HTTP status listener to close cleanly on controller shutdown"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_inspect_checkpoint_controller_standalone_and_errors() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_inspect_ckpt_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. Controller checkpoint with active, pending, completed, retries, and committed telemetry
+        let ctrl_ckpt = dir.join("controller_ckpt.json");
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![7],
+        };
+        let u2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![7],
+            end_bound: vec![11],
+        };
+        let ctrl_schema = CheckpointSchema {
+            active: vec![u1.clone()],
+            pending: vec![u2.clone()],
+            completed: vec![u0.clone()],
+            retries: vec![(u1.clone(), 2)],
+            committed_units: vec![CommittedUnitArtifact {
+                work_unit_id: 0,
+                range: u0.clone(),
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 1234,
+                    abundance_pruned: 100,
+                    raycast_pruned: 50,
+                    boundary_pruned: 12,
+                },
+                trace_path: None,
+                witnesses_path: None,
+            }],
+            next_attempt_id: 5,
+            handshake_config: Some(HandshakeConfig::default_from_policy()),
+        };
+        write_checkpoint_atomic(ctrl_ckpt.to_str().unwrap(), &ctrl_schema).unwrap();
+
+        let summary = inspect_checkpoint(ctrl_ckpt.to_str().unwrap()).unwrap();
+        assert_eq!(summary.total_units, 3);
+        assert_eq!(summary.completed_units, 1);
+        assert_eq!(summary.active_units, 1);
+        assert_eq!(summary.pending_units, 1);
+        assert_eq!(summary.committed_units, 1);
+        assert_eq!(summary.retried_units, 1);
+        assert_eq!(summary.total_retries, 2);
+        assert_eq!(summary.next_attempt_id, 5);
+        assert_eq!(summary.committed_telemetry.total_branches, 1234);
+        assert_eq!(summary.committed_telemetry.abundance_pruned, 100);
+        assert_eq!(summary.committed_telemetry.raycast_pruned, 50);
+        assert_eq!(summary.committed_telemetry.boundary_pruned, 12);
+
+        let formatted = format_checkpoint_inspection(&summary);
+        assert!(formatted.contains("total=3, completed=1, active=1, pending=1, committed=1"));
+        assert!(formatted.contains("total_retries=2"));
+        assert!(formatted.contains("total_branches=1234"));
+        assert!(formatted.contains("Active Work Unit Bounds:"));
+
+        // 2. Standalone checkpoint (empty retries, active=[] when cleanly paused)
+        let standalone_ckpt = dir.join("standalone_ckpt.json");
+        let standalone_schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![u2.clone()],
+            completed: vec![u0.clone(), u1.clone()],
+            retries: vec![],
+            committed_units: vec![
+                CommittedUnitArtifact {
+                    work_unit_id: 0,
+                    range: u0,
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 500,
+                        abundance_pruned: 20,
+                        raycast_pruned: 10,
+                        boundary_pruned: 1,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 1,
+                    range: u1,
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 700,
+                        abundance_pruned: 30,
+                        raycast_pruned: 15,
+                        boundary_pruned: 2,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+            ],
+            next_attempt_id: 3,
+            handshake_config: None,
+        };
+        write_checkpoint_atomic(standalone_ckpt.to_str().unwrap(), &standalone_schema).unwrap();
+        let standalone_summary = inspect_checkpoint(standalone_ckpt.to_str().unwrap()).unwrap();
+        assert_eq!(standalone_summary.total_units, 3);
+        assert_eq!(standalone_summary.completed_units, 2);
+        assert_eq!(standalone_summary.active_units, 0);
+        assert_eq!(standalone_summary.pending_units, 1);
+        assert_eq!(standalone_summary.committed_telemetry.total_branches, 1200);
+        assert!(run_inspect_checkpoint(standalone_ckpt.to_str().unwrap()).is_ok());
+
+        // 3. Missing file error
+        let missing = dir.join("does_not_exist.json");
+        assert!(inspect_checkpoint(missing.to_str().unwrap()).is_err());
+
+        // 4. Corrupt JSON error
+        let corrupt = dir.join("corrupt.json");
+        std::fs::write(&corrupt, "{ not valid json").unwrap();
+        assert!(inspect_checkpoint(corrupt.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

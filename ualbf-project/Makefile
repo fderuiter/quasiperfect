@@ -4,6 +4,8 @@ PROOF_TREE_BOUND ?= 1000
 PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
 PROOF_TREE_BUNDLE_OUT ?= target/proof_tree_bundle_$(PROOF_TREE_BOUND)
 PROOF_TREE_SHARD_DEPTH ?= 2
+REF_PROOF_TREE_BOUND ?= 1000000
+REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 
 # Opt-in skip flags for CI Stage 2 jobs when a check or build already succeeded
 # in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
@@ -22,6 +24,7 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
 #   make proof-tree-bundle — Emit a sharded proof-tree bundle and verify it in parallel with Lean
+#   make reference-proof-tree — Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
 #   make check    — Runs check-core, check-python, and check-paper targets
@@ -85,6 +88,13 @@ proof-tree-bundle: all ## Emit a sharded proof-tree bundle and verify it in para
 	"$$engine" --emit-proof-tree-bundle "$(PROOF_TREE_BOUND)" "$(PROOF_TREE_BUNDLE_OUT)" --shard-depth "$(PROOF_TREE_SHARD_DEPTH)"; \
 	python3 verify_cert.py --proof-tree-bundle "$(PROOF_TREE_BUNDLE_OUT)"
 
+.PHONY: reference-proof-tree
+reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
+	@set -eu; \
+	mkdir -p "$$(dirname "$(REF_PROOF_TREE_OUT)")"; \
+	python3 reference_search.py --bound "$(REF_PROOF_TREE_BOUND)" --output "$(REF_PROOF_TREE_OUT)"; \
+	python3 verify_cert.py --proof-tree "$(REF_PROOF_TREE_OUT)"
+
 .PHONY: help
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
@@ -96,6 +106,8 @@ audit: verification-lib ## Run safety and proof audit checks
 .PHONY: check
 check: check-core check-python check-paper ## Runs check-core, check-python, and check-paper targets
 
+RUST_COV_IGNORE_REGEX := (ffi_generated|schema_generated)\.rs$$
+
 .PHONY: check-core
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
@@ -104,7 +116,14 @@ check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo clippy -p verification-lib --features python,signing --all-targets -- -D warnings
 	cargo clippy -p ualbf_engine --no-default-features --all-targets -- -D warnings
 	cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings
-	cargo llvm-cov --workspace --fail-under-functions 80 --summary-only --cobertura --output-path coverage.xml --ignore-filename-regex "(generated|verification_cli|distributed|main\.rs)"
+	cargo llvm-cov clean --profraw-only
+	cargo llvm-cov --no-report --workspace
+	cargo llvm-cov --no-report -p verification-lib --features cli,signing
+	cargo llvm-cov report --summary-only --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	cargo llvm-cov report --cobertura --output-path coverage.xml --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	mkdir -p target
+	cargo llvm-cov report --json --summary-only --output-path target/rust-coverage-summary.json --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	python3 scripts/check_coverage_gates.py --rust-summary target/rust-coverage-summary.json
 ifeq ($(SKIP_LEAN_FMT),1)
 	@echo "Skipping ./scripts/check_lean_fmt.sh (SKIP_LEAN_FMT=1)"
 else
@@ -163,6 +182,7 @@ site-check: site-build ## Validate static site links, manifests, KaTeX, and acce
 verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 	./scripts/export_lean_specs.py
 	python3 auditor.py
+	python3 scripts/export_site_data.py
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "Error: Workspace is dirty after regenerating specifications!"; \
 		echo "Out of sync files:"; \

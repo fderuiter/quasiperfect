@@ -42,7 +42,7 @@ def check_imports(repo_root):
             if not file.endswith(".py"):
                 continue
             path = os.path.join(root, file)
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 content = f.read()
             try:
                 tree = ast.parse(content, filename=path)
@@ -60,9 +60,11 @@ def check_imports(repo_root):
                         for alias in node.names:
                             if alias.name == "verification_lib":
                                 is_verif = True
-                    elif isinstance(node, ast.ImportFrom):
-                        if node.module == "verification_lib":
-                            is_verif = True
+                    elif (
+                        isinstance(node, ast.ImportFrom)
+                        and node.module == "verification_lib"
+                    ):
+                        is_verif = True
                     if is_verif and not path.endswith("cert_util.py"):
                         errors.append(
                             f"[IMPORT ERROR] {os.path.relpath(path, repo_root)}:{node.lineno} - Direct import of verification_lib is forbidden outside of cert_util.py"

@@ -1,5 +1,7 @@
 import UALBF.Basic
 import UALBF.Pure.Arithmetic
+import Mathlib.Data.Nat.Factorization.Basic
+import Mathlib.Data.Nat.Prime.Basic
 
 /-!
 # QPN Basic Properties
@@ -8,6 +10,8 @@ Core theorems about Quasiperfect Numbers (QPNs):
 - σ(N) is odd
 - QPNs cannot be double squares
 - QPNs are odd perfect squares
+- All prime exponents of a QPN are even and at least 2
+- `gcd(N, σ(N)) = 1` and its exact-valuation exclusion corollary
 
 Every theorem here has `h : IsQuasiperfect N` in its hypothesis.
 -/
@@ -165,5 +169,82 @@ theorem qpn_is_odd_square {n : ℕ} (h : IsQuasiperfect n) :
       exact False.elim (h_not_dbl h_dbl)
     · exact h_odd
   exact ⟨h_odd_n, h_is_sq⟩
+
+/-- For a QPN (which is an odd square `m^2`), every prime in its factorization
+    has an even exponent. -/
+lemma qpn_factorization_even {N : ℕ} (h_qpn : IsQuasiperfect N) (p : ℕ) :
+    2 ∣ N.factorization p := by
+  obtain ⟨_, m, hm⟩ := qpn_is_odd_square h_qpn
+  have hm_sq : N.factorization p = 2 * m.factorization p := by
+    rw [hm, Nat.factorization_pow]
+    simp [Finsupp.coe_smul, Pi.smul_apply, smul_eq_mul]
+  exact ⟨m.factorization p, hm_sq⟩
+
+/-- For a QPN (which is an odd square `m^2`), every prime factor has exponent at least 2. -/
+lemma qpn_factorization_ge_two {N : ℕ} (h_qpn : IsQuasiperfect N)
+    {p : ℕ} (hp : p ∈ N.primeFactors) : 2 ≤ N.factorization p := by
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have h1 : 1 ≤ N.factorization p :=
+    Nat.one_le_iff_ne_zero.mpr (Finsupp.mem_support_iff.mp hp)
+  omega
+
+/-- Every prime factor `p` of a QPN `N` satisfies `ExactValuation p (N.factorization p) N`. -/
+lemma qpn_exact_val {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) :
+    ExactValuation p (N.factorization p) N := by
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hN : N ≠ 0 := h_qpn.1.ne'
+  refine ⟨(hprime.pow_dvd_iff_le_factorization hN).mpr le_rfl, ?_⟩
+  intro h_dvd
+  have h_le := (hprime.pow_dvd_iff_le_factorization hN).mp h_dvd
+  omega
+
+/-- Every quasiperfect number `N` is coprime to `σ(N)`, immediate from `σ(N) = 2N + 1`. -/
+theorem qpn_coprime_sigma {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    Nat.Coprime N (sigma N) := by
+  rw [h_qpn.2]
+  rw [Nat.coprime_iff_gcd_eq_one]
+  have h1 : Nat.gcd N (2 * N + 1) ∣ N := Nat.gcd_dvd_left _ _
+  have h2 : Nat.gcd N (2 * N + 1) ∣ 2 * N + 1 := Nat.gcd_dvd_right _ _
+  have h3 : Nat.gcd N (2 * N + 1) ∣ 2 * N := dvd_mul_of_dvd_right h1 2
+  have h4 : Nat.gcd N (2 * N + 1) ∣ 1 := by
+    have := (Nat.dvd_add_right h3).mp h2
+    exact this
+  exact Nat.eq_one_of_dvd_one h4
+
+/-- No prime dividing `σ(N)` can divide a quasiperfect number `N`. -/
+lemma qpn_dvd_sigma_not_dvd {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (hq : q.Prime) (h_sig : q ∣ sigma N) : ¬ (q ∣ N) := by
+  intro h_dvd
+  have h_g := Nat.dvd_gcd h_dvd h_sig
+  rw [(qpn_coprime_sigma h_qpn).gcd_eq_one] at h_g
+  exact hq.not_dvd_one h_g
+
+/-- Relational exclusion corollary of `qpn_coprime_sigma`: if `p^(2e) ‖ N` and
+    `q ∣ σ(p^(2e))` for primes `p, q`, then `q ∤ N`. -/
+theorem qpn_exact_val_sigma_not_dvd {N p e q : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p.Prime) (hq : q.Prime)
+    (h_exact : ExactValuation p (2 * e) N) (hdvd : q ∣ sigma (p ^ (2 * e))) :
+    ¬ (q ∣ N) := by
+  obtain ⟨k, hk⟩ := h_exact.1
+  have hk_not_dvd : ¬ (p ∣ k) := by
+    intro h_p_dvd_k
+    obtain ⟨m, hm⟩ := h_p_dvd_k
+    have h_contra : p ^ (2 * e + 1) ∣ N := by
+      rw [hk, hm, pow_add, pow_one]
+      exact ⟨m, by rw [Nat.mul_assoc]⟩
+    exact h_exact.2 h_contra
+  have h_coprime_p_k : Nat.Coprime p k :=
+    (Nat.Prime.coprime_iff_not_dvd hp).mpr hk_not_dvd
+  have h_coprime : Nat.Coprime (p ^ (2 * e)) k :=
+    Nat.Coprime.pow_left (2 * e) h_coprime_p_k
+  have h_sigma_dvd : sigma (p ^ (2 * e)) ∣ sigma N := by
+    have h_sigma_mul : sigma N = sigma (p ^ (2 * e)) * sigma k := by
+      rw [hk]
+      unfold sigma
+      exact Nat.Coprime.sum_divisors_mul h_coprime
+    rw [h_sigma_mul]
+    exact dvd_mul_right _ _
+  exact qpn_dvd_sigma_not_dvd h_qpn hq (dvd_trans hdvd h_sigma_dvd)
 
 end UALBF.QPN.BasicProperties

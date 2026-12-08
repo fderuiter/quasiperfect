@@ -17,7 +17,7 @@ def test_lean_exports_conjectural_ffi():
     ffi_path = os.path.join(_PROJECT_DIR, "lean4-proofs", "UALBF", "FFI.lean")
     assert os.path.exists(ffi_path), f"FFI.lean not found at {ffi_path}"
 
-    with open(ffi_path, "r", encoding="utf-8") as f:
+    with open(ffi_path, encoding="utf-8") as f:
         content = f.read()
 
     # Check for exported ualbf_conjectural_active
@@ -28,15 +28,15 @@ def test_lean_exports_conjectural_ffi():
     ceiling_match = re.search(
         r"@\[export ualbf_conjectural_max_log10_ceiling\]", content
     )
-    assert (
-        ceiling_match is not None
-    ), "ualbf_conjectural_max_log10_ceiling not exported in FFI.lean"
+    assert ceiling_match is not None, (
+        "ualbf_conjectural_max_log10_ceiling not exported in FFI.lean"
+    )
 
     # Check that verified-bit (1 <<< 31) is applied
     bit_check = re.findall(r"\(1\s*:\s*UInt32\)\s*<<<\s*31", content)
-    assert (
-        len(bit_check) >= 2
-    ), "Verified-bit signature (1 <<< 31) not found for conjectural parameters"
+    assert len(bit_check) >= 2, (
+        "Verified-bit signature (1 <<< 31) not found for conjectural parameters"
+    )
 
 
 def test_rust_ffi_getters_and_guardrails():
@@ -47,7 +47,7 @@ def test_rust_ffi_getters_and_guardrails():
     lean_ffi_path = os.path.join(_PROJECT_DIR, "rust-engine", "src", "lean_ffi.rs")
     assert os.path.exists(lean_ffi_path), f"lean_ffi.rs not found at {lean_ffi_path}"
 
-    with open(lean_ffi_path, "r", encoding="utf-8") as f:
+    with open(lean_ffi_path, encoding="utf-8") as f:
         content = f.read()
 
     # Verify define_verified_getter! macro enforces verified-bit check and strips bit
@@ -77,7 +77,7 @@ def test_pure_proof_mode_dynamic_fallback():
     conjectural bounds under pure proof mode.
     """
     lean_ffi_path = os.path.join(_PROJECT_DIR, "rust-engine", "src", "lean_ffi.rs")
-    with open(lean_ffi_path, "r", encoding="utf-8") as f:
+    with open(lean_ffi_path, encoding="utf-8") as f:
         content = f.read()
 
     # Verify that is_conjectural_active checks the proof mode and falls back dynamically

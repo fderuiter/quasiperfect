@@ -6,6 +6,7 @@ import os
 import subprocess
 
 import hash_util
+
 from cert_lib import resolve_cert_util_attr
 from cert_lib.json_loader import BoundedJSONLoader
 
@@ -24,7 +25,7 @@ def _ed25519_generate_and_sign(
     q = 2**252 + 27742317777372353535851937790883648493
     r = 2**255 - 19
     d = -121665 * pow(121666, r - 2, r) % r
-    I = pow(2, (r - 1) // 4, r)
+    sqrt_neg1 = pow(2, (r - 1) // 4, r)
 
     def inv(x: int) -> int:
         return pow(x, r - 2, r)
@@ -33,7 +34,7 @@ def _ed25519_generate_and_sign(
         xx = (y * y - 1) * inv(d * y * y + 1)
         x = pow(xx, (r + 3) // 8, r)
         if (x * x - xx) % r != 0:
-            x = (x * I) % r
+            x = (x * sqrt_neg1) % r
         if x % 2 != 0:
             x = r - x
         return x
@@ -170,9 +171,7 @@ def create_signed_test_cert(
     if has_crypto and priv_cls is not None:
         priv = priv_cls.generate()
         pub_hex = (
-            priv.public_key()
-            .public_bytes(encoding_cls.Raw, pub_fmt_cls.Raw)
-            .hex()  # type: ignore[arg-type]
+            priv.public_key().public_bytes(encoding_cls.Raw, pub_fmt_cls.Raw).hex()
         )
         sig_hex = priv.sign(payload.encode("utf-8")).hex()
     else:

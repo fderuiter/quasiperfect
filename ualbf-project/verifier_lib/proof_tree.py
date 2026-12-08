@@ -1,6 +1,6 @@
 """Lean 4 compiled proof-tree validator discovery and execution."""
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+import contextlib
 import hashlib
 import json
 import os
@@ -9,8 +9,10 @@ import sys
 import sysconfig
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -242,10 +244,8 @@ def _save_checkpoint_atomic(checkpoint_path, state):
             os.fsync(handle.fileno())
         os.replace(tmp_path, checkpoint_path)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp_path)
-        except OSError:
-            pass
         raise
 
 
