@@ -772,15 +772,18 @@ fn main() {
             checkpoint_path: config.checkpoint_path.clone(),
             no_resume: config.no_resume,
         };
-        match distributed::run_controller_with_status_config(
+        match distributed::run_controller_with_options(
             &addr,
             work_units,
             &controller_ckpt_cfg,
             &handshake_cfg,
             &config.cluster_token,
-            &shutdown_flag,
-            config.status_addr.as_deref(),
-            config.status_interval_sec,
+            distributed::ControllerRunOptions {
+                shutdown_flag: Some(shutdown_flag.as_ref()),
+                drain_timeout: std::time::Duration::from_secs(config.drain_timeout_sec),
+                status_addr: config.status_addr.as_deref(),
+                status_interval_sec: config.status_interval_sec,
+            },
         ) {
             Ok(ctrl_out) => {
                 if ctrl_out.interrupted_by_signal {
@@ -1077,6 +1080,7 @@ fn main() {
             phase2_elapsed.as_millis(),
             explored_ranges_out,
             worker_error.as_ref(),
+            worker_interrupted,
         );
         let receipt_path = match write_worker_task_receipts(&receipt, std::path::Path::new(".")) {
             Ok(path) => path,
@@ -1088,6 +1092,13 @@ fn main() {
         if let Some(err) = worker_error {
             eprintln!("FATAL: Worker execution failed: {}", err);
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        if worker_interrupted {
+            eprintln!(
+                "Worker interrupted by signal. Wrote receipt to '{}'.",
+                receipt_path.display()
+            );
+            std::process::exit(130);
         }
         println!(
             "=== Worker Task Receipt Generated: {} ===",
