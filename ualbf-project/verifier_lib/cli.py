@@ -1,6 +1,8 @@
 """CLI argument parsing and verification orchestration for verify_cert.py."""
 
 import argparse
+import contextlib
+import io
 import json
 import os
 import sys
@@ -9,12 +11,16 @@ import cert_util
 import cli_util
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.certificate import (
-    check_continuity,
     verify_certificate,
     verify_telemetry_paths,
 )
+from verifier_lib.cli_json import (
+    _classify_verify_cert_exit_code,
+    _extract_diagnostics,
+)
 from verifier_lib.manifest import build_verified_manifest_context
 from verifier_lib.meta import (
+    _aggregate_node_certs,
     discover_candidate_certificates,
     verify_meta_certificate,
 )
@@ -84,7 +90,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional path to the compiled Lean 4 validator executable",
     )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit a machine-readable JSON result envelope on stdout and exit with typed exit codes",
+    )
     return parser
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    return build_arg_parser().parse_args(argv)
 
 
 def _resolve_cert_inputs(cert_arg):
@@ -131,9 +147,10 @@ def _resolve_cert_inputs(cert_arg):
 
 
 def _try_handle_single_meta_cert(
-    cert_path, args, allow_missing_sources, allow_logic_mismatch
+    cert_path, args, allow_missing_sources, allow_logic_mismatch, run_state
 ):
     """If cert_path is a meta-certificate JSON, verify it and exit."""
+    summary = run_state["summary"]
     try:
         content_json = cert_util.BoundedJSONLoader().load_file(cert_path)
     except cert_util.CertificateError as e:
@@ -157,6 +174,7 @@ def _try_handle_single_meta_cert(
     if not (isinstance(content_json, dict) and "node_certificates" in content_json):
         return
 
+    run_state["mode"] = "meta_certificate"
     verify_meta_fn = resolve_verify_cert_attr(
         "verify_meta_certificate", verify_meta_certificate
     )
@@ -174,6 +192,7 @@ def _try_handle_single_meta_cert(
             allow_missing_sources=allow_missing_sources,
             allow_logic_mismatch=allow_logic_mismatch,
         )
+        summary["verified_leaves"] = len(verified_leaves)
         verify_meta_traces_fn(
             verified_leaves,
             args.trace,
@@ -181,6 +200,7 @@ def _try_handle_single_meta_cert(
         )
         proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
         if proof_tree_path:
+            summary["proof_tree_path"] = proof_tree_path
             verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
         sys.exit(0)
     except cert_util.CertificateError as e:
@@ -188,124 +208,7 @@ def _try_handle_single_meta_cert(
         sys.exit(1)
 
 
-def _aggregate_node_certs(
-    cert_files, args, allow_missing_sources, allow_logic_mismatch
-):
-    """Verify multiple node certificates, check continuity, and emit meta_certificate.json."""
-    print(f"\n--- Aggregating and Verifying {len(cert_files)} Node Certificates ---")
-    build_ctx_fn = resolve_verify_cert_attr(
-        "build_verified_manifest_context", build_verified_manifest_context
-    )
-    verify_cert_fn = resolve_verify_cert_attr("verify_certificate", verify_certificate)
-    check_cont_fn = resolve_verify_cert_attr("check_continuity", check_continuity)
-    verify_paths_fn = resolve_verify_cert_attr(
-        "verify_telemetry_paths", verify_telemetry_paths
-    )
-    verify_proof_tree_fn = resolve_verify_cert_attr(
-        "verify_proof_tree_file", verify_proof_tree_file
-    )
-
-    manifest_ctx = build_ctx_fn(
-        args.manifest,
-        allow_missing_sources=allow_missing_sources,
-        allow_logic_mismatch=allow_logic_mismatch,
-    )
-    loaded_certs = [
-        verify_cert_fn(
-            cf,
-            args.manifest,
-            allow_missing_sources=allow_missing_sources,
-            allow_logic_mismatch=allow_logic_mismatch,
-            manifest_ctx=manifest_ctx,
-        )
-        for cf in cert_files
-    ]
-
-    check_cont_fn(loaded_certs)
-    verify_paths_fn(loaded_certs)
-
-    agg_tel = loaded_certs[0]["telemetry"].copy()
-    all_path_ranges: list = []
-    for c in loaded_certs:
-        path_ranges = (
-            c["telemetry"].get("path_ranges") or c["telemetry"].get("inner_paths") or []
-        )
-        all_path_ranges.extend(path_ranges)
-    if all_path_ranges:
-        agg_tel["path_ranges"] = all_path_ranges
-
-    agg_tel["target_min_log10"] = loaded_certs[0]["telemetry"]["target_min_log10"]
-    agg_tel["target_max_log10"] = loaded_certs[-1]["telemetry"]["target_max_log10"]
-    agg_tel["total_branches_searched"] = sum(
-        c["telemetry"]["total_branches_searched"] for c in loaded_certs
-    )
-    agg_tel["abundance_pruned"] = sum(
-        c["telemetry"]["abundance_pruned"] for c in loaded_certs
-    )
-    agg_tel["raycast_pruned"] = sum(
-        c["telemetry"]["raycast_pruned"] for c in loaded_certs
-    )
-    agg_tel["phase2_execution_time_ms"] = sum(
-        c["telemetry"]["phase2_execution_time_ms"] for c in loaded_certs
-    )
-    agg_tel["total_execution_time_ms"] = sum(
-        c["telemetry"]["total_execution_time_ms"] for c in loaded_certs
-    )
-    agg_tel["math_interruptions"] = sum(
-        c["telemetry"]["math_interruptions"] for c in loaded_certs
-    )
-    if agg_tel["math_interruptions"] > 0:
-        print(
-            f"ERROR: Aggregated certificate set contains {agg_tel['math_interruptions']} math interruption(s). Rejecting master certificate aggregation.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    assert (
-        agg_tel["math_interruptions"] == 0
-    ), f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
-    agg_tel["bounds_exceeded"] = any(
-        c["telemetry"].get("bounds_exceeded", False) for c in loaded_certs
-    )
-    if agg_tel["bounds_exceeded"]:
-        print(
-            "ERROR: Aggregated certificate set contains bounds_exceeded == true. Rejecting master certificate aggregation.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    agg_sigs = [c["signature"] for c in loaded_certs]
-    any_conditional = any(c.get("is_conditional", False) for c in loaded_certs)
-    conjecture_info = None
-    for c in loaded_certs:
-        if c.get("conjecture"):
-            conjecture_info = c.get("conjecture")
-            break
-
-    all_comp_witnesses = []
-    for c in loaded_certs:
-        if c.get("compositeness_witnesses"):
-            all_comp_witnesses.extend(c["compositeness_witnesses"])
-
-    master_cert = {
-        "meta_manifest_hash": loaded_certs[0]["manifest_hash"],
-        "aggregated_signatures": agg_sigs,
-        "telemetry": agg_tel,
-        "total_nodes": len(loaded_certs),
-        "node_certificates": loaded_certs,
-        "is_conditional": any_conditional,
-        "conjecture": conjecture_info,
-        "compositeness_witnesses": (all_comp_witnesses if all_comp_witnesses else None),
-    }
-
-    with open("meta_certificate.json", "w", encoding="utf-8") as f:
-        json.dump(master_cert, f, indent=4)
-    print("=== Master Meta-Certificate Generated: meta_certificate.json ===")
-    if args.proof_tree:
-        verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
-    sys.exit(0)
-
-
-def _check_rigor_profile(tel, min_rigor):
+def _check_rigor_profile(tel, min_rigor, summary=None):
     """Print statistical verification profile and enforce min_rigor."""
     profile = tel.get("verification_profile")
     if profile:
@@ -313,6 +216,8 @@ def _check_rigor_profile(tel, min_rigor):
         seed = profile.get("deterministic_seed", "N/A")
         confidence = sampling_rate * 100.0
         risk = (1.0 - sampling_rate) * 100.0
+        if summary is not None:
+            summary["sampling_rate"] = sampling_rate
         print("\n--- Statistical Verification Profile ---")
         print(f"Sampling Rate: {sampling_rate:.4f} ({confidence:.2f}% Coverage)")
         print(f"Sampling Risk: {risk:.2f}%")
@@ -333,14 +238,15 @@ def _check_rigor_profile(tel, min_rigor):
             sys.exit(1)
 
 
-def main() -> None:
-    parser = build_arg_parser()
-    args = parser.parse_args()
+def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
+    summary = run_state["summary"]
 
     verify_proof_tree_fn = resolve_verify_cert_attr(
         "verify_proof_tree_file", verify_proof_tree_file
     )
     if args.proof_tree and args.cert is None:
+        run_state["mode"] = "proof_tree"
+        summary["proof_tree_path"] = args.proof_tree
         verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
@@ -356,11 +262,16 @@ def main() -> None:
         "UALBF_ALLOW_MISSING_SOURCES", False
     )
 
+    summary["allow_logic_mismatch"] = bool(allow_logic_mismatch)
+    summary["allow_missing_sources"] = bool(allow_missing_sources)
+    summary["min_rigor"] = min_rigor
+
     certs = _resolve_cert_inputs(args.cert)
+    summary["cert_paths"] = list(certs)
 
     if len(certs) == 1 and not os.path.isdir(certs[0]):
         _try_handle_single_meta_cert(
-            certs[0], args, allow_missing_sources, allow_logic_mismatch
+            certs[0], args, allow_missing_sources, allow_logic_mismatch, run_state
         )
 
     cert_files = []
@@ -383,11 +294,17 @@ def main() -> None:
             "ERROR: No .json certificate files found to verify."
         )
 
+    summary["cert_paths"] = list(cert_files)
+
     if len(cert_files) > 1:
         _aggregate_node_certs(
-            cert_files, args, allow_missing_sources, allow_logic_mismatch
+            cert_files, args, allow_missing_sources, allow_logic_mismatch, run_state
         )
 
+    run_state["mode"] = "single_certificate"
+    build_ctx_fn = resolve_verify_cert_attr(
+        "build_verified_manifest_context", build_verified_manifest_context
+    )
     verify_cert_fn = resolve_verify_cert_attr("verify_certificate", verify_certificate)
     verify_paths_fn = resolve_verify_cert_attr(
         "verify_telemetry_paths", verify_telemetry_paths
@@ -397,18 +314,27 @@ def main() -> None:
         "verify_sidecar_file", verify_sidecar_file
     )
 
+    manifest_ctx = build_ctx_fn(
+        args.manifest,
+        allow_missing_sources=allow_missing_sources,
+        allow_logic_mismatch=allow_logic_mismatch,
+    )
     cert = verify_cert_fn(
         cert_files[0],
         args.manifest,
         allow_missing_sources=allow_missing_sources,
         allow_logic_mismatch=allow_logic_mismatch,
+        manifest_ctx=manifest_ctx,
     )
     verify_paths_fn([cert])
     tel = cert.get("telemetry", {})
+    summary["target_min_log10"] = tel.get("target_min_log10")
+    summary["target_max_log10"] = tel.get("target_max_log10")
 
-    _check_rigor_profile(tel, min_rigor)
+    _check_rigor_profile(tel, min_rigor, summary=summary)
 
     trace_paths = args.trace if isinstance(args.trace, list) else [args.trace]
+    summary["trace_paths"] = list(trace_paths)
     if len(trace_paths) != 1:
         print(
             f"ERROR: Expected exactly one --trace file for a single certificate, got {len(trace_paths)}."
@@ -419,10 +345,75 @@ def main() -> None:
         trace_paths[0],
         allow_conditional_traces=args.allow_conditional_traces,
         manifest_path=args.manifest,
+        manifest_ctx=manifest_ctx,
     )
 
     verify_sidecar_fn(cert, args.sidecar)
 
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
+        summary["proof_tree_path"] = proof_tree_path
         verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    run_state: dict = {
+        "mode": (
+            "proof_tree"
+            if (args.proof_tree and args.cert is None)
+            else "single_certificate"
+        ),
+        "summary": {
+            "manifest_path": args.manifest,
+            "trace_paths": (
+                list(args.trace) if isinstance(args.trace, list) else [args.trace]
+            ),
+            "sidecar_path": args.sidecar,
+            "proof_tree_path": args.proof_tree,
+        },
+    }
+
+    if not args.json:
+        _execute_verify_cli(args, run_state)
+        return
+
+    json_out = sys.stdout
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    exit_code = cli_util.EXIT_SUCCESS
+    caught_exc: BaseException | None = None
+
+    with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            _execute_verify_cli(args, run_state)
+        except SystemExit as exc:
+            if exc.code in (None, 0):
+                exit_code = cli_util.EXIT_SUCCESS
+            else:
+                caught_exc = exc
+                diagnostics = _extract_diagnostics(
+                    stdout_buf.getvalue(), stderr_buf.getvalue()
+                )
+                exit_code = _classify_verify_cert_exit_code(diagnostics)
+        except cli_util.CLIInputError as exc:
+            caught_exc = exc
+            diagnostics = _extract_diagnostics(
+                stdout_buf.getvalue(), stderr_buf.getvalue(), exc
+            )
+            exit_code = _classify_verify_cert_exit_code(diagnostics, exc)
+
+    diagnostics = _extract_diagnostics(
+        stdout_buf.getvalue(), stderr_buf.getvalue(), caught_exc
+    )
+    payload = {
+        "status": "ok" if exit_code == cli_util.EXIT_SUCCESS else "error",
+        "tool": "verify_cert",
+        "mode": run_state["mode"],
+        "exit_code": exit_code,
+        "summary": run_state["summary"],
+        "diagnostics": diagnostics,
+    }
+    cli_util.emit_json_result(payload, stream=json_out)
+    if exit_code != cli_util.EXIT_SUCCESS:
+        sys.exit(exit_code)

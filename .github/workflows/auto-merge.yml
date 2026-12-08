@@ -92,7 +92,21 @@ jobs:
       - name: Approve and Auto-Merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh pr review "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --approve -b "Automated approval for non-core changes." || echo "Could not approve PR (may already be approved or lack permissions)."
-          gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --auto --squash || \
-          echo "Could not merge PR automatically. It may require manual merge or checks are failing."
+          set -euo pipefail
+          ALREADY_APPROVED="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
+            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and .state == \"APPROVED\" and .commit_id == \"${HEAD_SHA}\")] | length")"
+          if [ "${ALREADY_APPROVED}" -eq 0 ]; then
+            gh pr review "${PR_NUMBER}" --repo "${REPO}" --approve -b "Automated approval for non-core changes."
+          else
+            echo "PR #${PR_NUMBER} is already approved by github-actions[bot] for commit ${HEAD_SHA}."
+          fi
+          AUTO_MERGE_ENABLED="$(gh pr view "${PR_NUMBER}" --repo "${REPO}" --json autoMergeRequest --jq '.autoMergeRequest != null')"
+          if [ "${AUTO_MERGE_ENABLED}" != "true" ]; then
+            gh pr merge "${PR_NUMBER}" --repo "${REPO}" --auto --squash
+          else
+            echo "Auto-merge is already enabled for PR #${PR_NUMBER}."
+          fi

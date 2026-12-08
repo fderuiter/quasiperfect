@@ -122,11 +122,15 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
         )
     except subprocess.TimeoutExpired as exc:
         raise cli_util.CLIInputError(
-            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying '{proof_tree_path}'."
+            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying '{proof_tree_path}'.",
+            error_code="proof_tree_timeout",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         ) from exc
     except OSError as exc:
         raise cli_util.CLIInputError(
-            f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}"
+            f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}",
+            error_code="proof_tree_exec_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         ) from exc
 
     if proc.stdout:
@@ -135,6 +139,8 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
         if proc.stderr:
             print(proc.stderr.rstrip(), file=sys.stderr)
         raise cli_util.CLIInputError(
-            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode})."
+            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode}).",
+            error_code="proof_tree_rejected",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
     return True

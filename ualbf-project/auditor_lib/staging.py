@@ -149,10 +149,10 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         pass
 
 
-def generate_manifest(check: bool = False):
+def generate_manifest(check: bool = False, json_mode: bool = False):
     impl_fn = resolve_auditor_attr("_generate_manifest_impl", _default_manifest_impl)
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
-        return impl_fn(check_mode=check)
+        return impl_fn(check_mode=check, json_mode=json_mode)
 
     host_dir = resolve_auditor_attr("get_repo_root", get_repo_root)()
     if not (
@@ -187,6 +187,7 @@ def generate_manifest(check: bool = False):
                 check_mode=check,
                 host_manifest_path=host_manifest,
                 commit_state=commit_state,
+                json_mode=json_mode,
             )
         finally:
             staging_manifest = os.path.join(staging_dir, "proof_manifest.json")

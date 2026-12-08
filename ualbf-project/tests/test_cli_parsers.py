@@ -76,6 +76,8 @@ def test_python_cli_rejects_unknown_flag(tmp_path, script_name):
 
 def test_auditor_and_verify_metadata_parse_args_helpers():
     assert auditor.parse_args([]) is not None
+    assert auditor.parse_args([]).json is False
+    assert auditor.parse_args(["--json"]).json is True
     assert verify_metadata.parse_args([]) is not None
 
     with pytest.raises(SystemExit) as exc_auditor:
@@ -85,6 +87,27 @@ def test_auditor_and_verify_metadata_parse_args_helpers():
     with pytest.raises(SystemExit) as exc_meta:
         verify_metadata.main(["--version"])
     assert exc_meta.value.code == 0
+
+
+@pytest.mark.parametrize(
+    "script_name",
+    ["auditor.py", "verify_cert.py"],
+)
+def test_python_cli_json_with_unknown_flag_exits_two_no_side_effects(
+    tmp_path, script_name
+):
+    script_path = os.path.join(PROJECT_DIR, script_name)
+    proc = subprocess.run(
+        [sys.executable, script_path, "--json", "--nonexistent-cli-flag"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
+    assert "unrecognized arguments" in proc.stderr.lower()
+    assert proc.stdout == ""
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_run_gui_threads_flag_parsing():

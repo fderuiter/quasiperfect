@@ -13,7 +13,11 @@ from verifier_lib.certificate import (
     verify_certificate,
     verify_telemetry_paths,
 )
-from verifier_lib.cli import build_arg_parser, main
+from verifier_lib.cli import build_arg_parser, main, parse_args
+from verifier_lib.cli_json import (
+    _classify_verify_cert_exit_code,
+    _extract_diagnostics,
+)
 from verifier_lib.manifest import build_verified_manifest_context
 from verifier_lib.meta import (
     MAX_RECURSION_DEPTH,
@@ -27,6 +31,8 @@ from verifier_lib.proof_tree import (
 )
 from verifier_lib.trace import (
     NON_PRUNING_DIAGNOSTIC_REASONS,
+    _canonicalize_and_parse_trace,
+    _extract_proven_manifest_theorems,
     _load_proven_manifest_theorems,
     _partition_sort_rank,
     _strip_lean_comments,
@@ -51,6 +57,10 @@ __all__ = [
     "TRUSTED_PUBLIC_KEY",
     "VerifiedManifestContext",
     "_build_validator_env",
+    "_canonicalize_and_parse_trace",
+    "_classify_verify_cert_exit_code",
+    "_extract_diagnostics",
+    "_extract_proven_manifest_theorems",
     "_load_proven_manifest_theorems",
     "_partition_sort_rank",
     "_strip_lean_comments",
@@ -61,6 +71,7 @@ __all__ = [
     "discover_candidate_certificates",
     "find_lean_validator",
     "main",
+    "parse_args",
     "subprocess",
     "verify_certificate",
     "verify_compositeness_witnesses",

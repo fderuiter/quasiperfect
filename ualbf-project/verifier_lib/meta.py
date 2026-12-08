@@ -1,6 +1,7 @@
 """Recursive meta-certificate verification and candidate certificate discovery."""
 
 import fnmatch
+import json
 import os
 import sys
 
@@ -13,6 +14,7 @@ from verifier_lib.certificate import (
     verify_telemetry_paths,
 )
 from verifier_lib.manifest import build_verified_manifest_context
+from verifier_lib.proof_tree import verify_proof_tree_file
 
 MAX_RECURSION_DEPTH = 5
 
@@ -275,3 +277,127 @@ def discover_candidate_certificates(search_dir="."):
                     break
 
     return sorted(list(candidates))
+
+
+def _aggregate_node_certs(
+    cert_files, args, allow_missing_sources, allow_logic_mismatch, run_state
+):
+    """Verify multiple node certificates, check continuity, and emit meta_certificate.json."""
+    run_state["mode"] = "aggregate"
+    summary = run_state["summary"]
+    print(f"\n--- Aggregating and Verifying {len(cert_files)} Node Certificates ---")
+    build_ctx_fn = resolve_verify_cert_attr(
+        "build_verified_manifest_context", build_verified_manifest_context
+    )
+    verify_cert_fn = resolve_verify_cert_attr("verify_certificate", verify_certificate)
+    check_cont_fn = resolve_verify_cert_attr("check_continuity", check_continuity)
+    verify_paths_fn = resolve_verify_cert_attr(
+        "verify_telemetry_paths", verify_telemetry_paths
+    )
+    verify_proof_tree_fn = resolve_verify_cert_attr(
+        "verify_proof_tree_file", verify_proof_tree_file
+    )
+
+    manifest_ctx = build_ctx_fn(
+        args.manifest,
+        allow_missing_sources=allow_missing_sources,
+        allow_logic_mismatch=allow_logic_mismatch,
+    )
+    loaded_certs = [
+        verify_cert_fn(
+            cf,
+            args.manifest,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
+            manifest_ctx=manifest_ctx,
+        )
+        for cf in cert_files
+    ]
+
+    check_cont_fn(loaded_certs)
+    verify_paths_fn(loaded_certs)
+
+    agg_tel = loaded_certs[0]["telemetry"].copy()
+    all_path_ranges: list = []
+    for c in loaded_certs:
+        path_ranges = (
+            c["telemetry"].get("path_ranges") or c["telemetry"].get("inner_paths") or []
+        )
+        all_path_ranges.extend(path_ranges)
+    if all_path_ranges:
+        agg_tel["path_ranges"] = all_path_ranges
+
+    agg_tel["target_min_log10"] = loaded_certs[0]["telemetry"]["target_min_log10"]
+    agg_tel["target_max_log10"] = loaded_certs[-1]["telemetry"]["target_max_log10"]
+    agg_tel["total_branches_searched"] = sum(
+        c["telemetry"]["total_branches_searched"] for c in loaded_certs
+    )
+    agg_tel["abundance_pruned"] = sum(
+        c["telemetry"]["abundance_pruned"] for c in loaded_certs
+    )
+    agg_tel["raycast_pruned"] = sum(
+        c["telemetry"]["raycast_pruned"] for c in loaded_certs
+    )
+    agg_tel["phase2_execution_time_ms"] = sum(
+        c["telemetry"]["phase2_execution_time_ms"] for c in loaded_certs
+    )
+    agg_tel["total_execution_time_ms"] = sum(
+        c["telemetry"]["total_execution_time_ms"] for c in loaded_certs
+    )
+    agg_tel["math_interruptions"] = sum(
+        c["telemetry"]["math_interruptions"] for c in loaded_certs
+    )
+    if agg_tel["math_interruptions"] > 0:
+        print(
+            f"ERROR: Aggregated certificate set contains {agg_tel['math_interruptions']} math interruption(s). Rejecting master certificate aggregation.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    assert (
+        agg_tel["math_interruptions"] == 0
+    ), f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+    agg_tel["bounds_exceeded"] = any(
+        c["telemetry"].get("bounds_exceeded", False) for c in loaded_certs
+    )
+    if agg_tel["bounds_exceeded"]:
+        print(
+            "ERROR: Aggregated certificate set contains bounds_exceeded == true. Rejecting master certificate aggregation.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    agg_sigs = [c["signature"] for c in loaded_certs]
+    any_conditional = any(c.get("is_conditional", False) for c in loaded_certs)
+    conjecture_info = None
+    for c in loaded_certs:
+        if c.get("conjecture"):
+            conjecture_info = c.get("conjecture")
+            break
+
+    all_comp_witnesses = []
+    for c in loaded_certs:
+        if c.get("compositeness_witnesses"):
+            all_comp_witnesses.extend(c["compositeness_witnesses"])
+
+    master_cert = {
+        "meta_manifest_hash": loaded_certs[0]["manifest_hash"],
+        "aggregated_signatures": agg_sigs,
+        "telemetry": agg_tel,
+        "total_nodes": len(loaded_certs),
+        "node_certificates": loaded_certs,
+        "is_conditional": any_conditional,
+        "conjecture": conjecture_info,
+        "compositeness_witnesses": (all_comp_witnesses if all_comp_witnesses else None),
+    }
+
+    with open("meta_certificate.json", "w", encoding="utf-8") as f:
+        json.dump(master_cert, f, indent=4)
+    print("=== Master Meta-Certificate Generated: meta_certificate.json ===")
+    summary["total_nodes"] = len(loaded_certs)
+    summary["target_min_log10"] = agg_tel["target_min_log10"]
+    summary["target_max_log10"] = agg_tel["target_max_log10"]
+    summary["output_path"] = "meta_certificate.json"
+    if args.proof_tree:
+        summary["proof_tree_path"] = args.proof_tree
+        verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
+    sys.exit(0)

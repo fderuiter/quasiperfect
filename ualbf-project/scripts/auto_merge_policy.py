@@ -19,6 +19,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import AbstractSet, Optional, Sequence
 
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(_PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(_PROJECT_ROOT))
+
+import manifest_util  # noqa: E402
+
 INFORMAL_AUTHORITY = "informal"
 ALLOWLISTED_SCRATCH_PREFIXES: tuple[str, ...] = ("ualbf-project/prototypes/",)
 
@@ -41,59 +47,53 @@ def normalize_repo_path(raw_path: str) -> Optional[str]:
     """
     Normalize a repository-relative POSIX path, or return None if invalid.
 
-    Rejects empty paths, absolute paths, backslashes, null bytes, trailing
-    slashes, and any ``.`` or ``..`` path segments so path traversal fails
-    closed.
+    Delegates to ``manifest_util.normalize_repo_path`` so path traversal and
+    malformed paths fail closed identically across policy and docs validation.
     """
-    cleaned = raw_path.strip()
-    if not cleaned:
-        return None
-    if "\\" in cleaned or "\x00" in cleaned:
-        return None
-    if cleaned.startswith("/"):
-        return None
-
-    while cleaned.startswith("./"):
-        cleaned = cleaned[2:]
-
-    if not cleaned or cleaned.endswith("/"):
-        return None
-
-    parts = cleaned.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        return None
-
-    return "/".join(parts)
+    return manifest_util.normalize_repo_path(raw_path)
 
 
-def load_informal_docs(manifest_path: Path) -> frozenset[str]:
+def load_docs_manifest(manifest_path: Path) -> manifest_util.DocsManifest:
     """
-    Load ``docs_manifest.json`` and return normalized paths marked ``informal``.
+    Load and schema-validate ``docs_manifest.json``.
 
     Raises ``OSError``, ``json.JSONDecodeError``, or ``ValueError`` if the
     manifest cannot be read or has an invalid schema.
     """
-    with manifest_path.open("r", encoding="utf-8") as handle:
-        data = json.load(handle)
+    return manifest_util.load_docs_manifest(manifest_path)
 
-    if not isinstance(data, dict):
-        raise ValueError("docs_manifest.json must contain a JSON object.")
 
-    informal_paths: set[str] = set()
-    for key, value in data.items():
-        if not isinstance(key, str) or not isinstance(value, str):
-            raise ValueError("docs_manifest.json entries must map strings to strings.")
-        if value == INFORMAL_AUTHORITY:
-            normalized = normalize_repo_path(key)
-            if normalized is not None:
-                informal_paths.add(normalized)
+def load_informal_docs(manifest_path: Path) -> frozenset[str]:
+    """
+    Load ``docs_manifest.json`` and return normalized exact paths marked ``informal``.
 
-    return frozenset(informal_paths)
+    Raises ``OSError``, ``json.JSONDecodeError``, or ``ValueError`` if the
+    manifest cannot be read or has an invalid schema.
+    """
+    docs_manifest = load_docs_manifest(manifest_path)
+    return frozenset(
+        path
+        for path, authority in docs_manifest.exact_entries.items()
+        if authority == INFORMAL_AUTHORITY
+    )
+
+
+def _coerce_docs_manifest(
+    docs_manifest: manifest_util.DocsManifest | AbstractSet[str],
+) -> manifest_util.DocsManifest:
+    if isinstance(docs_manifest, manifest_util.DocsManifest):
+        return docs_manifest
+    exact_entries: dict[str, str] = {}
+    for raw_path in docs_manifest:
+        normalized = normalize_repo_path(raw_path)
+        if normalized is not None:
+            exact_entries[normalized] = INFORMAL_AUTHORITY
+    return manifest_util.DocsManifest(exact_entries=exact_entries, prefix_rules={})
 
 
 def is_path_allowlisted(
     file_path: str,
-    informal_docs: AbstractSet[str],
+    informal_docs: manifest_util.DocsManifest | AbstractSet[str],
     scratch_prefixes: Sequence[str] = ALLOWLISTED_SCRATCH_PREFIXES,
 ) -> bool:
     """Return True only if ``file_path`` explicitly matches the auto-merge allowlist."""
@@ -101,8 +101,12 @@ def is_path_allowlisted(
     if normalized is None:
         return False
 
-    if normalized in informal_docs:
+    docs_manifest = _coerce_docs_manifest(informal_docs)
+    classification = manifest_util.classify_doc_path(normalized, docs_manifest)
+    if classification == INFORMAL_AUTHORITY:
         return True
+    if classification is not None:
+        return False
 
     for prefix in scratch_prefixes:
         prefix_dir = prefix if prefix.endswith("/") else f"{prefix}/"
@@ -114,7 +118,7 @@ def is_path_allowlisted(
 
 def evaluate_pr_files(
     file_paths: Sequence[str],
-    informal_docs: AbstractSet[str],
+    informal_docs: manifest_util.DocsManifest | AbstractSet[str],
     scratch_prefixes: Sequence[str] = ALLOWLISTED_SCRATCH_PREFIXES,
 ) -> PolicyDecision:
     """
@@ -161,7 +165,7 @@ def evaluate_pr_files_from_manifest(
     else:
         resolved_manifest = manifest_path
     try:
-        informal_docs = load_informal_docs(resolved_manifest)
+        docs_manifest = load_docs_manifest(resolved_manifest)
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         return PolicyDecision(
             allowed=False,
@@ -169,7 +173,7 @@ def evaluate_pr_files_from_manifest(
             reason=f"Failed to load docs manifest '{resolved_manifest}': {exc}",
         )
 
-    return evaluate_pr_files(file_paths, informal_docs, scratch_prefixes)
+    return evaluate_pr_files(file_paths, docs_manifest, scratch_prefixes)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

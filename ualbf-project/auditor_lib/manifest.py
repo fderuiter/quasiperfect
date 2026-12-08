@@ -1,11 +1,13 @@
 """Proof manifest assembly, bounds validation, TCB hashing, and orchestration."""
 
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
 
+import cli_util
 import hash_util
 import lean_util
 from auditor_lib import resolve_auditor_attr
@@ -25,6 +27,10 @@ from auditor_lib.env import (
     walk_dir,
 )
 from auditor_lib.imports import check_imports
+from auditor_lib.json_output import (
+    _build_audit_json_payload,
+    _report_manifest_failures,
+)
 from auditor_lib.manifest_lean import (
     _load_existing_manifest,
     _run_lean_verification_stage,
@@ -258,34 +264,69 @@ def _compute_tcb_hashes(manifest, repo_root):
     manifest["verified_extension_hash"] = result_ext.stdout.strip()
 
 
-def _report_manifest_failures(failure_categories):
-    category_messages = {
-        "missing_lean": "Error: Manifest generation failed / tainted due to missing Lean compiler.",
-        "lean_build": "Error: Lean build failed during 'lake build UALBF'.",
-        "lean_timeout": "Error: Lean axiom extraction timed out after 30 seconds.",
-        "lean_resolution": "Error: Lean theorem resolution failed for one or more CORE_THEOREMS.",
-        "unapproved_axiom_or_sorry": "Error: Unproven placeholders ('sorry' or 'axiom') detected in CORE_THEOREMS.",
-        "cross_language_bindings": "Error: Cross-language binding verification failed against semantic_verification_report.md.",
-        "documentation": "Error: Documentation consistency checks failed.",
-        "imports": "Error: Python import policy checks failed.",
-        "manifest_drift": "Error: proof_manifest.json is out of sync with the current workspace. Run 'python3 auditor.py' to update it.",
-    }
-    for category, details in failure_categories.items():
-        msg = category_messages.get(category, f"Error: Audit failed ({category}).")
-        if details and category in ("lean_resolution", "unapproved_axiom_or_sorry"):
-            preview = ", ".join(details[:5])
-            if len(details) > 5:
-                preview += f", ... (+{len(details) - 5} more)"
-            print(f"{msg} [{preview}]", file=sys.stderr)
-        else:
-            print(msg, file=sys.stderr)
-    sys.exit(1)
-
-
 def _generate_manifest_impl(
     check_mode=False,
     host_manifest_path=None,
     commit_state=None,
+    json_mode=False,
+):
+    json_out = sys.stdout
+    stdout_ctx = (
+        contextlib.redirect_stdout(sys.stderr)
+        if json_mode
+        else contextlib.nullcontext()
+    )
+    with stdout_ctx:
+        return _generate_manifest_body(
+            check_mode=check_mode,
+            host_manifest_path=host_manifest_path,
+            commit_state=commit_state,
+            json_mode=json_mode,
+            json_out=json_out,
+        )
+
+
+def _check_unmanifested_proof_files(
+    existing_registered_files,
+    old_manifest,
+    disk_proof_files,
+    *,
+    check_mode=False,
+    json_mode=False,
+    json_out=None,
+):
+    if not (existing_registered_files and old_manifest.get("proof_files")):
+        return
+    unmanifested = [
+        df for df in disk_proof_files if df not in existing_registered_files
+    ]
+    if not unmanifested:
+        return
+    for df in unmanifested:
+        print(
+            f"ERROR: Unmanifested proof source file found on disk: {df}",
+            file=sys.stderr,
+        )
+    if json_mode:
+        payload = _build_audit_json_payload(
+            check_mode=check_mode,
+            exit_code=cli_util.EXIT_MANIFEST_ERROR,
+            theorem_count=None,
+            verified_logic_hash=None,
+            verified_extension_hash=None,
+            failure_categories={"unmanifested_proof_file": list(unmanifested)},
+        )
+        cli_util.emit_json_result(payload, stream=json_out)
+        sys.exit(cli_util.EXIT_MANIFEST_ERROR)
+    sys.exit(1)
+
+
+def _generate_manifest_body(
+    check_mode=False,
+    host_manifest_path=None,
+    commit_state=None,
+    json_mode=False,
+    json_out=None,
 ):
     failure_categories = {}
 
@@ -319,17 +360,14 @@ def _generate_manifest_impl(
         rel_path for _, rel_path in lean_util.iter_lean_proof_files(proof_dir)
     ]
 
-    if existing_registered_files and old_manifest.get("proof_files"):
-        unmanifested = [
-            df for df in disk_proof_files if df not in existing_registered_files
-        ]
-        if unmanifested:
-            for df in unmanifested:
-                print(
-                    f"ERROR: Unmanifested proof source file found on disk: {df}",
-                    file=sys.stderr,
-                )
-            sys.exit(1)
+    _check_unmanifested_proof_files(
+        existing_registered_files,
+        old_manifest,
+        disk_proof_files,
+        check_mode=check_mode,
+        json_mode=json_mode,
+        json_out=json_out,
+    )
 
     if not has_lean:
         if existing_manifest_status is not None:
@@ -410,9 +448,25 @@ def _generate_manifest_impl(
             record_failure("manifest_drift")
 
     if failure_categories:
-        _report_manifest_failures(failure_categories)
+        _report_manifest_failures(
+            failure_categories,
+            check_mode=check_mode,
+            manifest=manifest,
+            json_mode=json_mode,
+            json_out=json_out,
+        )
 
-    if check_mode:
+    if json_mode:
+        payload = _build_audit_json_payload(
+            check_mode=check_mode,
+            exit_code=cli_util.EXIT_SUCCESS,
+            theorem_count=len(manifest.get("theorems", [])),
+            verified_logic_hash=manifest.get("verified_logic_hash"),
+            verified_extension_hash=manifest.get("verified_extension_hash"),
+            failure_categories={},
+        )
+        cli_util.emit_json_result(payload, stream=json_out)
+    elif check_mode:
         print("Proof manifest check passed: proof_manifest.json is up to date.")
     else:
         print("Proof manifest generated at proof_manifest.json")

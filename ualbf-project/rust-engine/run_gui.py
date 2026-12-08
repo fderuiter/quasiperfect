@@ -32,6 +32,7 @@ Keybindings:
 """
 
 import argparse
+import collections
 import curses
 import os
 import queue
@@ -40,7 +41,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from dashboard import cli as _dashboard_cli
 from dashboard.cli import (
@@ -203,7 +204,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
             self.C_LABEL = self.C_BOLD = self.C_BLUE = 0
 
         self.queue = queue.Queue()
-        self.log_lines = []
+        self.log_lines: Union[
+            collections.deque[tuple[str, str, str]], list[tuple[str, str, str]]
+        ] = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
 

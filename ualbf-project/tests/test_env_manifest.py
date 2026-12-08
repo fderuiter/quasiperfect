@@ -162,30 +162,55 @@ class TestEnvManifestAndUtil(unittest.TestCase):
     def test_env_docs_alignment_detects_table_drift_and_sync_fixes_it(self):
         import export_lean_specs
 
+        readme_live = Path(self.repo_root) / "README.md"
+        tcb_live = Path(self.repo_root) / "ualbf-project" / "TCB.md"
+        self.assertNotIn("ENV_TABLE_README", readme_live.read_text(encoding="utf-8"))
+        self.assertNotIn("ENV_TABLE_TCB", tcb_live.read_text(encoding="utf-8"))
+
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp_root = Path(tmpdir)
             shutil.copy2(
                 os.path.join(self.repo_root, "env_manifest.json"),
                 tmp_root / "env_manifest.json",
             )
-            shutil.copy2(
-                os.path.join(self.repo_root, "README.md"),
-                tmp_root / "README.md",
-            )
+            shutil.copy2(readme_live, tmp_root / "README.md")
             ualbf_dir = tmp_root / "ualbf-project"
             ualbf_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(
-                os.path.join(self.repo_root, "ualbf-project", "TCB.md"),
-                ualbf_dir / "TCB.md",
+            shutil.copy2(tcb_live, ualbf_dir / "TCB.md")
+
+            readme_before = (tmp_root / "README.md").read_text(encoding="utf-8")
+            tcb_before = (ualbf_dir / "TCB.md").read_text(encoding="utf-8")
+
+            # Missing ENV_REFERENCE.md fails alignment
+            self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
+
+            # Syncing generates ENV_REFERENCE.md without touching README.md or TCB.md
+            export_lean_specs.sync_env_docs(str(ualbf_dir))
+            env_ref_path = ualbf_dir / "ENV_REFERENCE.md"
+            self.assertTrue(env_ref_path.exists())
+            self.assertTrue(validate_docs.validate_env_docs_alignment(str(tmp_root)))
+            self.assertEqual(
+                (tmp_root / "README.md").read_text(encoding="utf-8"), readme_before
+            )
+            self.assertEqual(
+                (ualbf_dir / "TCB.md").read_text(encoding="utf-8"), tcb_before
             )
 
-            # Corrupt a default value inside the marked README table
-            readme_path = tmp_root / "README.md"
-            corrupted = readme_path.read_text(encoding="utf-8").replace(
-                "| `UALBF_TARGET_MIN_LOG10` | `37` |",
-                "| `UALBF_TARGET_MIN_LOG10` | `35` |",
+            # Corrupt a default value inside ENV_REFERENCE.md
+            corrupted = env_ref_path.read_text(encoding="utf-8").replace(
+                "| `UALBF_TARGET_MIN_LOG10` | integer | `37` |",
+                "| `UALBF_TARGET_MIN_LOG10` | integer | `35` |",
             )
-            readme_path.write_text(corrupted, encoding="utf-8")
+            env_ref_path.write_text(corrupted, encoding="utf-8")
+            self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
+
+            # Remove an active variable row from ENV_REFERENCE.md
+            missing_var = "\n".join(
+                line
+                for line in env_ref_path.read_text(encoding="utf-8").splitlines()
+                if "UALBF_TARGET_MIN_LOG10" not in line
+            )
+            env_ref_path.write_text(missing_var + "\n", encoding="utf-8")
             self.assertFalse(validate_docs.validate_env_docs_alignment(str(tmp_root)))
 
             # Re-syncing restores alignment

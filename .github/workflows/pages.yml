@@ -41,7 +41,7 @@ jobs:
 
       - name: Build and Check Static Site (Nix)
         run: |
-          SITE_OUT=$(nix build .#checks.${NIX_ARCH}.site --no-link --print-out-paths)
+          SITE_OUT=$(nix build ".#checks.${NIX_ARCH}.site" --no-link --print-out-paths)
           echo "Built static site at: $SITE_OUT"
           rm -rf _site
           mkdir -p _site
@@ -52,7 +52,7 @@ jobs:
       - name: Build Compiled LaTeX Paper and Bundle main.pdf
         if: github.event_name != 'pull_request'
         run: |
-          PAPER_OUT=$(nix build .#checks.${NIX_ARCH}.latex-paper --no-link --print-out-paths)
+          PAPER_OUT=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --no-link --print-out-paths)
           cp "$PAPER_OUT/main.pdf" _site/main.pdf
 
       - name: Configure GitHub Pages
