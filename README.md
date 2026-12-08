@@ -365,11 +365,11 @@ make clean
 ```bash
 cd ualbf-project/rust-engine
 
-# Default search: 10^35 < N < 10^37
+# Default search: 10^37 < N < 10^43
 python3 run_gui.py
 
 # Custom range
-python3 run_gui.py --min 35 --max 37
+python3 run_gui.py --min 37 --max 43
 
 # Larger sieve (more thorough, slower)
 python3 run_gui.py --sieve-limit 500000
@@ -516,17 +516,46 @@ Because the macOS automated CI runner has been deprecated to save resources and 
 
 Note: The `bounds_manifest.json` file is the sole source of truth for the engine's search safety threshold bounds, including the OverflowKill threshold. The build script automatically synchronizes these configuration constants into both the Rust engine and the Lean verification environment.
 
-The Rust engine reads the following environment variables at startup (all have sensible defaults):
+The Rust engine and verification scripts read the following environment variables (synchronized from `env_manifest.json`):
 
-| Variable | Default | Description |
-|---|---|---|
-| `UALBF_TARGET_MIN_LOG10` | `35` | Lower bound exponent (N > 10^min) |
-| `UALBF_TARGET_MAX_LOG10` | `37` | Upper bound exponent (N < 10^max) |
-| `UALBF_SIEVE_LIMIT` | `250000` | Number of primes evaluated in Phase 1 |
-| `UALBF_MAX_EXPONENT` | `4` | Maximum prime-power exponent considered |
-| `UALBF_PREFIX_STOP_THRESHOLD` | `100000000000` | DFS stops building a prefix when n_L exceeds this value |
-| `UALBF_ALLOW_MISSING_SOURCES` | `false` | Allows certificate verification when Lean source files are missing |
-| `UALBF_ALLOW_UNVERIFIED_GPU` | `false` | Allows execution of unverified GPU sieve algorithms and inclusion of GPU witness data |
+<!-- ENV_TABLE_README_START -->
+| Variable | Default | Status | Description |
+|---|---|---|---|
+| `LEAN_SYSROOT` | `null` | Active | Path to the mandatory Lean toolchain sysroot directory required for standard engine builds |
+| `MOCK_LEAN` | `null` | Active | Bypasses external Lean binary invocation during tests by enabling mock verification |
+| `UALBF_ALLOW_LOGIC_MISMATCH` | `null` | Active | Allows execution to proceed despite logic or manifest hash mismatch during certificate verification |
+| `UALBF_ALLOW_MISSING_SOURCES` | `null` | Active | Allows certificate verification without requiring local Lean 4 proof source files |
+| `UALBF_CERT_PATH` | `null` | Active | Custom path to the formal certificate JSON file for ingest and verification |
+| `UALBF_CLUSTER_TOKEN` | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
+| `UALBF_CONTROLLER_ADDR` | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
+| `UALBF_DETERMINISTIC_SEED` | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
+| `UALBF_HEARTBEAT_INTERVAL_SEC` | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
+| `UALBF_HEARTBEAT_TIMEOUT_SEC` | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
+| `UALBF_IN_STAGING_WORKSPACE` | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
+| `UALBF_MAX_CERT_SIZE_MB` | `10.0` | Active | Maximum allowed formal certificate file size in megabytes |
+| `UALBF_MAX_EXPONENT` | `4` | Active | Maximum prime-power exponent considered in Phase 1 search space |
+| `UALBF_MIN_RIGOR` | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
+| `UALBF_MODE` | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
+| `UALBF_PREFIX_STOP_THRESHOLD` | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
+| `UALBF_PROOF_MANIFEST` | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
+| `UALBF_PROOF_MODE` | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
+| `UALBF_SAMPLING_RATE` | `null` | Active | Optional sampling rate for probabilistic trace event recording |
+| `UALBF_SIDECAR_PATH` | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
+| `UALBF_SIEVE_LIMIT` | `250000` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve |
+| `UALBF_SIGNING_KEY_PATH` | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
+| `UALBF_SKIP_CERT` | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
+| `UALBF_TARGET_MAX_LOG10` | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
+| `UALBF_TARGET_MIN_LOG10` | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
+| `UALBF_TRIAL_DIVISION_LIMIT` | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
+| `UALBF_TRUSTED_PUBLIC_KEY` | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
+| `UALBF_VERIFY_SIDECAR` | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |
+| `ALLOW_UNVERIFIED_BUILD` | `null` | Deprecated | Deprecated bypass flag for unverified builds; execution is halted if detected |
+| `UALBF_ALLOW_UNVERIFIED_GPU` | `false` | Deprecated | Deprecated legacy GPU sieve flag; unverified GPU paths have been removed and all calculations run on the CPU |
+| `UALBF_DUMMY_PAPER_CI` | `null` | Deprecated | Deprecated bypass flag for CI paper macro generation; execution is halted if detected |
+| `UALBF_ENABLE_DIAGNOSTICS` | `null` | Deprecated | Removed no-op diagnostics flag; rejected at engine startup if set |
+| `UALBF_FP_RATE` | `null` | Deprecated | Removed no-op false-positive rate flag; rejected at engine startup if set |
+| `UALBF_SKIP_VALIDATION` | `null` | Deprecated | Deprecated bypass flag for certificate validation; execution is halted if detected |
+<!-- ENV_TABLE_README_END -->
 
 Example:
 
