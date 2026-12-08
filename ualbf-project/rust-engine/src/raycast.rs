@@ -600,7 +600,8 @@ pub fn phase4_exact_ray_casting(
 ) -> RaycastOutcome {
     let _config = crate::policy::get_safe_config();
 
-    if prefix.s_l.is_zero() {
+    let s_l_int = prefix.s_l.as_int();
+    if prefix.s_l.is_zero() || s_l_int <= Int::zero() {
         math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return RaycastOutcome::Inconclusive;
     }
@@ -610,7 +611,6 @@ pub fn phase4_exact_ray_casting(
     let s_minus_r = prefix.s_l - r;
     let a_uint = if r < s_minus_r { r + r } else { r - s_minus_r };
     let a = a_uint.as_int();
-    let s_l_int = prefix.s_l.as_int();
 
     let x_l_inv_opt = crate::math_utils::mod_inverse_big(a, s_l_int);
 
@@ -1774,6 +1774,47 @@ mod additional_tests {
         assert_eq!(outcome, RaycastOutcome::Handled);
         assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
         assert_eq!(pruned_count.load(Ordering::Relaxed), expected_pruned);
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_rejects_high_bit_s_l() {
+        let target_min = Uint::from_u64(100);
+        let target_max = Uint::from_u64(100_000);
+        let illegal: Vec<(Int, Int)> = vec![];
+        let sigma_cache = std::collections::HashMap::new();
+
+        for high_bit_s_l in [Uint::MAX, Uint::one() << 511] {
+            let prefix = Prefix {
+                n_l: Uint::from_u64(9),
+                s_l: high_bit_s_l,
+                last_idx: 1,
+                factors: vec![3],
+                sigma_factors: vec![],
+                sigma_factors_u64: vec![],
+                active_mask: vec![0u64].into(),
+                sigma_mod24: 1,
+            };
+            let pruned_count = AtomicUsize::new(0);
+            let math_interruptions = AtomicUsize::new(0);
+
+            let outcome = phase4_exact_ray_casting(
+                &prefix,
+                &target_min,
+                &target_max,
+                &illegal,
+                &pruned_count,
+                &math_interruptions,
+                &sigma_cache,
+                None,
+                0,
+                0,
+                1,
+            );
+
+            assert_eq!(outcome, RaycastOutcome::Inconclusive);
+            assert_eq!(math_interruptions.load(Ordering::Relaxed), 1);
+            assert_eq!(pruned_count.load(Ordering::Relaxed), 0);
+        }
     }
 
     #[test]

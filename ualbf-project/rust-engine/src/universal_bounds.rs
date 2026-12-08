@@ -79,10 +79,22 @@ mod tests {
 
     #[test]
     fn test_cpu_check_abundancy_overflow_above() {
-        // s_l / n_l = 21 / 10 = 2.1 > target_num / target_den = 2 / 1 = 2.0 -> returns true
-        let s_l = Uint::from_u64(21);
+        // Exact QPN boundary: s_l = 21, n_l = 10 -> 21 * 1 > 10 * 2 + 1 is false
+        let s_l_exact = Uint::from_u64(21);
         let n_l = Uint::from_u64(10);
-        assert!(cpu_check_abundancy_overflow(&s_l, &n_l, 2, 1));
+        assert!(!cpu_check_abundancy_overflow(&s_l_exact, &n_l, 2, 1));
+
+        // Strictly above QPN boundary: s_l = 22, n_l = 10 -> 22 * 1 > 10 * 2 + 1 is true
+        let s_l_above = Uint::from_u64(22);
+        assert!(cpu_check_abundancy_overflow(&s_l_above, &n_l, 2, 1));
+    }
+
+    #[test]
+    fn test_cpu_check_abundancy_overflow_rhs_add_overflow() {
+        // n_l * target_num fits, but adding target_den overflows 512-bit Uint -> returns false
+        let s_l = Uint::MAX;
+        let n_l = Uint::MAX;
+        assert!(!cpu_check_abundancy_overflow(&s_l, &n_l, 1, 1));
     }
 
     #[test]

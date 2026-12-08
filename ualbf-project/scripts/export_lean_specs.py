@@ -1082,7 +1082,52 @@ end UALBF.Manifest
         print(f"Warning: {bounds_path} not found.")
 
     sync_toolchain_docs(repo_root)
+    sync_env_docs(repo_root)
     generate_c_headers(repo_root)
+
+
+def sync_env_docs(repo_root):
+    root_str = os.fspath(repo_root)
+    monorepo_root, ualbf_project_dir = manifest_util._resolve_repo_layout(root_str)
+    if os.path.basename(root_str) == "ualbf-project":
+        monorepo_root = os.path.dirname(root_str)
+        ualbf_project_dir = root_str
+
+    manifest = None
+    for cand in (monorepo_root, ualbf_project_dir):
+        if os.path.exists(os.path.join(cand, "env_manifest.json")):
+            manifest = manifest_util.load_env_manifest(cand)
+            break
+    if manifest is None:
+        return
+
+    readme_table = manifest_util.render_readme_env_table(manifest)
+    tcb_table = manifest_util.render_tcb_env_table(manifest)
+
+    candidate_docs = {
+        os.path.join(monorepo_root, "README.md"),
+        os.path.join(ualbf_project_dir, "README.md"),
+        os.path.join(ualbf_project_dir, "TCB.md"),
+        os.path.join(monorepo_root, "TCB.md"),
+    }
+
+    for target_path in sorted(candidate_docs):
+        if not os.path.exists(target_path):
+            continue
+        with open(target_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        new_content = manifest_util.ENV_TABLE_README_PATTERN.sub(
+            lambda m: m.group(1) + readme_table + m.group(3), content
+        )
+        new_content = manifest_util.ENV_TABLE_TCB_PATTERN.sub(
+            lambda m: m.group(1) + tcb_table + m.group(3), new_content
+        )
+
+        if new_content != content:
+            with open(target_path, "w", encoding="utf-8") as f:
+                f.write(new_content)
+            print(f"Updated environment variable table markers in {target_path}")
 
 
 def sync_toolchain_docs(repo_root):

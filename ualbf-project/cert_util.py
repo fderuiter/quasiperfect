@@ -1,9 +1,13 @@
+from collections.abc import Mapping
+import dataclasses
 import hashlib
+import importlib
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 try:
@@ -161,26 +165,121 @@ def count_non_literal_braces_py(line: str) -> tuple[int, int]:
     return open_count, close_count
 
 
-def _missing_verification_lib(*args: Any, **kwargs: Any) -> Any:
+_VERIFICATION_LIB_RECOVERY_CMD = "make -C ualbf-project verification-lib"
+
+
+def require_verification_lib() -> Any:
+    """
+    Ensure the native verification_lib extension is loaded and return the module.
+    Distinguishes missing-module errors from ABI/symbol/load errors and reports
+    one accurate recovery command.
+    """
+    if _has_verification_lib and _verification_lib_module is not None:
+        return _verification_lib_module
+
+    if _verification_lib_load_error is not None and not _verification_lib_missing:
+        err_type = type(_verification_lib_load_error).__name__
+        raise ImportError(
+            f"Native verification_lib failed to load ({err_type}: {_verification_lib_load_error}). "
+            f"Rebuild it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
+        ) from _verification_lib_load_error
+
+    cause = (
+        f" ({_verification_lib_load_error})"
+        if _verification_lib_load_error is not None
+        else ""
+    )
     raise ImportError(
-        "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
+        f"Native verification_lib not found{cause}. "
+        f"Build it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
+    ) from _verification_lib_load_error
+
+
+def _missing_verification_lib(*args: Any, **kwargs: Any) -> Any:
+    require_verification_lib()
+    raise ImportError(
+        f"Native verification_lib not found. Build it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
     )
 
 
-_has_verification_lib = True
+_has_verification_lib: bool = True
+_verification_lib_missing: bool = False
+_verification_lib_load_error: BaseException | None = None
+_verification_lib_module: Any = None
 try:
     import verification_lib  # type: ignore
 
+    _verification_lib_module = verification_lib
     hash_tcb = verification_lib.hash_tcb
     hash_extension_tcb = verification_lib.hash_extension_tcb
     check_path_continuity = verification_lib.check_path_continuity
     compute_verus_hashes = verification_lib.compute_verus_hashes
-except Exception:
+except ModuleNotFoundError as exc:
     _has_verification_lib = False
+    _verification_lib_missing = exc.name == "verification_lib"
+    _verification_lib_load_error = exc
     hash_tcb = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
     compute_verus_hashes = _missing_verification_lib
+except (ImportError, OSError) as exc:
+    _has_verification_lib = False
+    _verification_lib_missing = False
+    _verification_lib_load_error = exc
+    hash_tcb = _missing_verification_lib
+    hash_extension_tcb = _missing_verification_lib
+    check_path_continuity = _missing_verification_lib
+    compute_verus_hashes = _missing_verification_lib
+
+
+def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
+    """
+    Attempt to import (or re-import) the native verification_lib extension,
+    optionally prepending search_dir to sys.path. Updates module-level bindings
+    and diagnostic error state.
+    """
+    global _has_verification_lib, _verification_lib_missing, _verification_lib_load_error
+    global _verification_lib_module, hash_tcb, hash_extension_tcb
+    global check_path_continuity, compute_verus_hashes
+
+    if search_dir is not None:
+        search_str = str(search_dir)
+        if search_str not in sys.path:
+            sys.path.insert(0, search_str)
+
+    importlib.invalidate_caches()
+    sys.modules.pop("verification_lib", None)
+    try:
+        mod = importlib.import_module("verification_lib")
+        _verification_lib_module = mod
+        hash_tcb = mod.hash_tcb
+        hash_extension_tcb = mod.hash_extension_tcb
+        check_path_continuity = mod.check_path_continuity
+        compute_verus_hashes = mod.compute_verus_hashes
+        _has_verification_lib = True
+        _verification_lib_missing = False
+        _verification_lib_load_error = None
+        return True
+    except ModuleNotFoundError as exc:
+        _verification_lib_module = None
+        _has_verification_lib = False
+        _verification_lib_missing = exc.name == "verification_lib"
+        _verification_lib_load_error = exc
+        hash_tcb = _missing_verification_lib
+        hash_extension_tcb = _missing_verification_lib
+        check_path_continuity = _missing_verification_lib
+        compute_verus_hashes = _missing_verification_lib
+        return False
+    except (ImportError, OSError) as exc:
+        _verification_lib_module = None
+        _has_verification_lib = False
+        _verification_lib_missing = False
+        _verification_lib_load_error = exc
+        hash_tcb = _missing_verification_lib
+        hash_extension_tcb = _missing_verification_lib
+        check_path_continuity = _missing_verification_lib
+        compute_verus_hashes = _missing_verification_lib
+        return False
 
 
 CertificateError = hash_util.CertificateError
@@ -484,21 +583,84 @@ def validate_file_size(file_path: str, max_bytes: int | None = None) -> None:
             )
 
 
-def load_and_validate_cert(cert_path, trusted_public_key=None):
+@dataclasses.dataclass(frozen=True)
+class VerifiedManifestContext:
     """
-    Loads and validates an exhaustion certificate from the given path.
-    Delegates to the shared Rust native library to ensure 100% schema parity
-    and correct cryptographic logic.
+    Immutable, run-scoped snapshot of verified certificate-independent manifest,
+    bounds, TCB, Lean proof file, and theorem checks.
+
+    Never cache or share across separate verification invocations.
     """
-    if not os.path.exists(cert_path):
-        raise CertificateValidationError(f"Certificate file not found: {cert_path}")
 
-    validate_file_size(cert_path)
+    manifest_path: str
+    manifest_hash: str
+    manifest: dict[str, Any]
+    bounds_manifest_hash: str
+    bounds_path: str = ""
+    repo_root: str | None = None
+    computed_logic_hash: str | None = None
+    computed_ext_hash: str | None = None
+    file_hashes: Mapping[str, str] = dataclasses.field(
+        default_factory=lambda: MappingProxyType({})
+    )
+    allow_missing_sources: bool = False
+    has_physical_files: bool = True
+    total_theorems: int = 0
+    unconditional_proven_count: int = 0
+    conjectural_count: int = 0
+    proof_files_count: int = 0
+    _ext_hash_checked: bool = dataclasses.field(
+        default=False, repr=False, compare=False
+    )
+    _ext_hash_error: Exception | None = dataclasses.field(
+        default=None, repr=False, compare=False
+    )
 
-    if not _has_verification_lib:
-        raise ImportError(
-            "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop`)."
+    def __post_init__(self) -> None:
+        if not isinstance(self.file_hashes, MappingProxyType):
+            object.__setattr__(
+                self, "file_hashes", MappingProxyType(dict(self.file_hashes))
+            )
+
+    def get_or_compute_extension_hash(self) -> tuple[str | None, Exception | None]:
+        """Lazily computes and caches the GPU extension TCB hash once per run."""
+        if not self._ext_hash_checked:
+            if self.repo_root is not None:
+                try:
+                    ext_hash = hash_extension_tcb(self.repo_root)
+                    object.__setattr__(self, "computed_ext_hash", ext_hash)
+                except Exception as ext_e:
+                    object.__setattr__(self, "_ext_hash_error", ext_e)
+            object.__setattr__(self, "_ext_hash_checked", True)
+        return self.computed_ext_hash, self._ext_hash_error
+
+
+def validate_cert_json(
+    cert_json_str: str,
+    trusted_public_key: str | None = None,
+    expected_manifest_hash: str | None = None,
+) -> dict:
+    """
+    Validates an in-memory exhaustion certificate JSON string.
+    Enforces byte size limits and deprecated environment variable checks before
+    delegating to the shared Rust native library.
+    """
+    if not isinstance(cert_json_str, str):
+        raise CertificateValidationError(
+            f"Certificate JSON payload must be a string, got {type(cert_json_str).__name__}."
         )
+
+    max_bytes = get_max_cert_size_bytes()
+    byte_len = len(cert_json_str.encode("utf-8"))
+    if byte_len > max_bytes:
+        actual_mb = byte_len / (1024 * 1024)
+        max_mb = max_bytes / (1024 * 1024)
+        raise CertificateValidationError(
+            f"Certificate payload size ({actual_mb:.2f} MB / {byte_len} bytes) "
+            f"exceeds maximum allowed limit of {max_mb:.2f} MB ({max_bytes} bytes)."
+        )
+
+    native_lib = require_verification_lib()
 
     trusted_key = trusted_public_key or env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
     if not trusted_key or not trusted_key.strip():
@@ -510,19 +672,44 @@ def load_and_validate_cert(cert_path, trusted_public_key=None):
             "ERROR: No trusted public key is pinned (UALBF_TRUSTED_PUBLIC_KEY not set)."
         )
 
-    loader = BoundedJSONLoader()
-    cert_str = loader.read_file_text(cert_path)
-
     try:
         # Halt execution on deprecated flags
         env_util.check_deprecated_env_vars()
 
         # The native library validates the signature, key, and structure
-        cert = verification_lib.validate_certificate(cert_str, trusted_key.strip())
+        if expected_manifest_hash is not None:
+            cert = native_lib.validate_certificate(
+                cert_json_str, trusted_key.strip(), expected_manifest_hash
+            )
+        else:
+            cert = native_lib.validate_certificate(cert_json_str, trusted_key.strip())
     except Exception as e:
         raise CertificateValidationError(f"Validation failed: {e}")
 
     return cert
+
+
+def load_and_validate_cert(
+    cert_path, trusted_public_key=None, expected_manifest_hash=None
+):
+    """
+    Loads and validates an exhaustion certificate from the given path.
+    Delegates to the shared Rust native library to ensure 100% schema parity
+    and correct cryptographic logic.
+    """
+    if not os.path.exists(cert_path):
+        raise CertificateValidationError(f"Certificate file not found: {cert_path}")
+
+    validate_file_size(cert_path)
+
+    loader = BoundedJSONLoader()
+    cert_str = loader.read_file_text(cert_path)
+
+    return validate_cert_json(
+        cert_str,
+        trusted_public_key=trusted_public_key,
+        expected_manifest_hash=expected_manifest_hash,
+    )
 
 
 CORE_THEOREMS = [
@@ -642,41 +829,58 @@ def format_duration(seconds: float, style: str = "short") -> str:
     return str(seconds)
 
 
-def verify_manifest_chain(manifest: dict, manifest_path: str, bounds_path: str) -> None:
+def verify_manifest_chain(
+    manifest: dict,
+    manifest_path: str,
+    bounds_path: str,
+    precomputed_manifest_hash: str | None = None,
+    manifest_data: dict | None = None,
+    verify_bounds: bool = True,
+) -> None:
     """
     Validates proof manifest hashes and bounds manifest hashes in a single call.
 
     Raises CertificateValidationError if any part of the chain of trust fails validation.
     """
-    if not os.path.exists(manifest_path):
-        raise CertificateValidationError(
-            f"Proof manifest '{manifest_path}' not found, cannot verify chain of trust."
-        )
+    if precomputed_manifest_hash is None or manifest_data is None:
+        if not os.path.exists(manifest_path):
+            raise CertificateValidationError(
+                f"Proof manifest '{manifest_path}' not found, cannot verify chain of trust."
+            )
 
-    computed_manifest_hash = hash_util.hash_file_bounded(manifest_path)
+    computed_manifest_hash = (
+        precomputed_manifest_hash
+        if precomputed_manifest_hash is not None
+        else hash_util.hash_file_bounded(manifest_path)
+    )
     expected_manifest_hash = manifest.get("manifest_hash")
     if expected_manifest_hash and computed_manifest_hash != expected_manifest_hash:
         raise CertificateValidationError(
             f"Manifest hash mismatch!\nExpected: {expected_manifest_hash}\nGot:      {computed_manifest_hash}"
         )
 
-    manifest_data = BoundedJSONLoader().load_file(manifest_path)
-    expected_bounds_hash = manifest_data.get("bounds_manifest_hash")
+    resolved_manifest_data = (
+        manifest_data
+        if manifest_data is not None
+        else BoundedJSONLoader().load_file(manifest_path)
+    )
+    expected_bounds_hash = resolved_manifest_data.get("bounds_manifest_hash")
     if not expected_bounds_hash:
         raise CertificateValidationError(
             "Proof manifest does not contain bounds_manifest_hash"
         )
 
-    if not os.path.exists(bounds_path):
-        raise CertificateValidationError(
-            f"Bounds manifest '{bounds_path}' not found but hash is specified in proof manifest."
-        )
+    if verify_bounds:
+        if not os.path.exists(bounds_path):
+            raise CertificateValidationError(
+                f"Bounds manifest '{bounds_path}' not found but hash is specified in proof manifest."
+            )
 
-    computed_bounds_hash = hash_util.hash_file_bounded(bounds_path)
-    if computed_bounds_hash != expected_bounds_hash:
-        raise CertificateValidationError(
-            f"Bounds manifest hash mismatch!\nExpected: {expected_bounds_hash}\nGot:      {computed_bounds_hash}"
-        )
+        computed_bounds_hash = hash_util.hash_file_bounded(bounds_path)
+        if computed_bounds_hash != expected_bounds_hash:
+            raise CertificateValidationError(
+                f"Bounds manifest hash mismatch!\nExpected: {expected_bounds_hash}\nGot:      {computed_bounds_hash}"
+            )
 
 
 def get_verus_proof_hashes(rust_src_dir: str | Path) -> dict[str, str]:
@@ -684,10 +888,7 @@ def get_verus_proof_hashes(rust_src_dir: str | Path) -> dict[str, str]:
     Scans Rust source files (verus_proofs.rs, lean_export.rs) in rust_src_dir
     and returns computed function digest maps.
     """
-    if not _has_verification_lib:
-        raise ImportError(
-            "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
-        )
+    require_verification_lib()
     verus_hashes: dict[str, str] = {}
     rust_src_path = Path(rust_src_dir)
     loader = BoundedJSONLoader()
@@ -703,13 +904,18 @@ def compute_theorem_checksum(
     thm: dict,
     manifest_path: str | None = None,
     allow_missing_sources: bool = False,
+    file_hash_cache: Mapping[str, str] | None = None,
 ) -> str | None:
     """
     Compute the checksum for a single theorem entry.
     Uses the physical file content hash bounded by size limits when the file exists.
+    If file_hash_cache contains thm["file"], returns the cached digest without reading disk.
     If the physical proof file is missing, returns None unless metadata fallback
     is explicitly enabled via allow_missing_sources or UALBF_ALLOW_MISSING_SOURCES=1.
     """
+    if file_hash_cache is not None and thm["file"] in file_hash_cache:
+        return file_hash_cache[thm["file"]]
+
     base_dir = os.path.dirname(os.path.abspath(__file__))
     file_path = os.path.join(base_dir, "lean4-proofs", thm["file"])
 
@@ -737,6 +943,7 @@ def verify_theorem_checksum(
     thm: dict,
     manifest_path: str | None = None,
     allow_missing_sources: bool = False,
+    file_hash_cache: Mapping[str, str] | None = None,
 ) -> bool:
     """
     Compute and verify the checksum for a single theorem entry.
@@ -748,6 +955,7 @@ def verify_theorem_checksum(
         thm,
         manifest_path=manifest_path,
         allow_missing_sources=allow_missing_sources,
+        file_hash_cache=file_hash_cache,
     )
     if computed is None:
         return False
@@ -925,6 +1133,7 @@ def verify_meta_certificate_envelope(
     meta_cert_data: dict,
     manifest_path: str,
     verified_leaf_certs: list[dict],
+    precomputed_manifest_hash: str | None = None,
 ) -> dict:
     """
     Validates top-level meta-certificate envelope integrity, manifest hash binding,
@@ -971,12 +1180,15 @@ def verify_meta_certificate_envelope(
             )
 
     # 2. Top-level manifest hash validation
-    if not os.path.exists(manifest_path):
-        raise CertificateValidationError(
-            f"Proof manifest file not found: '{manifest_path}'"
-        )
+    if precomputed_manifest_hash is not None:
+        computed_manifest_hash = precomputed_manifest_hash
+    else:
+        if not os.path.exists(manifest_path):
+            raise CertificateValidationError(
+                f"Proof manifest file not found: '{manifest_path}'"
+            )
 
-    computed_manifest_hash = hash_util.hash_file_bounded(manifest_path)
+        computed_manifest_hash = hash_util.hash_file_bounded(manifest_path)
     if meta_cert_data["meta_manifest_hash"] != computed_manifest_hash:
         raise CertificateValidationError(
             f"Top-level meta_manifest_hash mismatch!\nExpected: {computed_manifest_hash}\nGot:      {meta_cert_data['meta_manifest_hash']}"
