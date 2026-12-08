@@ -18,7 +18,7 @@ If running outside Nix, install native Z3 development headers (`libz3-dev` on De
 
 Local pre-commit hooks are defined in `.pre-commit-config.yaml` using `repo: local` and `language: system` so they use pinned tools from the active environment without remote hook fetches.
 
-Run all six pre-commit hooks manually across the repository:
+Run all configured pre-commit hooks manually across the repository:
 
 ```bash
 pre-commit run --all-files
@@ -31,7 +31,7 @@ The commit hooks run fast static checks:
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
 - **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
-- **GitHub Actions SHA pins** (`check-action-pins`): runs `python3 ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
+- **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
 
@@ -71,7 +71,7 @@ make check
 
 ### GitHub Actions SHA Pin Verification (`ci.yml: verify-python`)
 
-Run from the repository root to verify all external `uses:` references in `.github/workflows/` and `.github/actions/` are pinned to 40-character commit SHAs:
+Run from the repository root to verify all external action references in `.github/workflows/` and `.github/actions/` are pinned to 40-character commit SHAs:
 
 ```bash
 python3 ualbf-project/scripts/check_action_pins.py
