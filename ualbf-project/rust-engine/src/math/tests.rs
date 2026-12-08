@@ -450,9 +450,32 @@ fn test_raw_limb_ffi_parity() {
     assert!(crate::lean_ffi::check_crt_1155(&z, &xl));
 }
 
+fn uint_to_biguint(val: Uint) -> num_bigint::BigUint {
+    num_bigint::BigUint::from_bytes_le(&val.to_le_bytes())
+}
+
+fn biguint_to_uint(val: &num_bigint::BigUint) -> Uint {
+    let bytes = val.to_bytes_le();
+    assert!(bytes.len() <= 64, "BigUint exceeds 512 bits");
+    let mut buf = [0u8; 64];
+    buf[..bytes.len()].copy_from_slice(&bytes);
+    Uint::from_le_bytes(buf)
+}
+
+fn reference_mul_mod_u512(a: Uint, b: Uint, m: Uint) -> Uint {
+    let a_big = uint_to_biguint(a);
+    let b_big = uint_to_biguint(b);
+    let m_big = uint_to_biguint(m);
+    biguint_to_uint(&((a_big * b_big) % m_big))
+}
+
 #[test]
 fn test_mul_mod_fast_paths_comprehensive() {
-    // 128-bit fast path
+    let u256_max =
+        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
+    let u256_max_plus_one = u256_max + Uint::one();
+
+    // 128-bit fast path (reduced and unreduced)
     let a_128 = Uint::from_u128(123456789012345678901234567890_u128);
     let b_128 = Uint::from_u128(987654321098765432109876543210_u128);
     let m_128 = Uint::from_u128(1000000000000000000000000000007_u128);
@@ -461,6 +484,7 @@ fn test_mul_mod_fast_paths_comprehensive() {
     let expected_128 = mul_mod_u128(a_128.as_u128(), b_128.as_u128(), m_128.as_u128());
     assert_eq!(res_256, Uint::from_u128(expected_128));
     assert_eq!(res_512, Uint::from_u128(expected_128));
+    assert_eq!(res_512, reference_mul_mod_u512(a_128, b_128, m_128));
 
     // 256-bit fast path (product exceeds 256 bits but fits in 512 bits)
     let a_256 = Uint::one() << 200;
@@ -472,6 +496,14 @@ fn test_mul_mod_fast_paths_comprehensive() {
     let expected_256 = m_256 - (Uint::one() << 150);
     assert_eq!(res_256_path, expected_256);
 
+    // 256-bit fast path where product fits within U256 (a_256 * b_256 < 2^256)
+    let a_256_small = (Uint::one() << 120) + Uint::from_u64(12345);
+    let b_256_small = (Uint::one() << 120) + Uint::from_u64(67890);
+    assert_eq!(
+        mul_mod_u512(a_256_small, b_256_small, m_256),
+        reference_mul_mod_u512(a_256_small, b_256_small, m_256)
+    );
+
     // Operands > 256 bits (uses U1024 fallback)
     let a_512 = Uint::one() << 300;
     let b_512 = Uint::one() << 300;
@@ -480,9 +512,174 @@ fn test_mul_mod_fast_paths_comprehensive() {
     let expected_512 = m_512 - (Uint::one() << 100);
     assert_eq!(res_512_path, expected_512);
 
-    // Edge case: m = 1
-    assert_eq!(mul_mod_u256(a_256, b_256, Uint::one()), Uint::zero());
-    assert_eq!(mul_mod_u512(a_256, b_256, Uint::one()), Uint::zero());
+    // Modulus > 256 bits where product fits within U512 (uses U512 checked_mul)
+    let a_512_small = (Uint::one() << 200) + Uint::from_u64(77);
+    let b_512_small = (Uint::one() << 200) + Uint::from_u64(99);
+    assert_eq!(
+        mul_mod_u512(a_512_small, b_512_small, m_512),
+        reference_mul_mod_u512(a_512_small, b_512_small, m_512)
+    );
+
+    // Comprehensive boundary moduli and unreduced operand matrix verified against BigUint
+    let boundary_moduli = [
+        Uint::one(),
+        Uint::from_u64(2),
+        Uint::from_u64(1_000_000_007),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(u64::MAX as u128 + 1),
+        Uint::from_u128(u128::MAX - 159), // largest 128-bit prime
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::one(),
+        m_256,
+        u256_max,
+        u256_max_plus_one,
+        m_512,
+        Uint::MAX - Uint::one(),
+        Uint::MAX,
+    ];
+
+    let sample_operands = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(u64::MAX - 1),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(u128::MAX - 1),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::from_u64(12345),
+        u256_max - Uint::one(),
+        u256_max,
+        u256_max_plus_one + Uint::from_u64(99999),
+        Uint::one() << 300,
+        Uint::MAX - Uint::one(),
+        Uint::MAX,
+    ];
+
+    for &m in &boundary_moduli {
+        for &a in &sample_operands {
+            for &b in &sample_operands {
+                let expected = reference_mul_mod_u512(a, b, m);
+                assert_eq!(
+                    mul_mod_u512(a, b, m),
+                    expected,
+                    "mul_mod_u512 mismatch for a={a}, b={b}, m={m}"
+                );
+                assert_eq!(
+                    mul_mod_u256(a, b, m),
+                    expected,
+                    "mul_mod_u256 mismatch for a={a}, b={b}, m={m}"
+                );
+            }
+        }
+        // Exact multiples of m that exceed m (and may exceed u128::MAX or U256::MAX)
+        if let Some(m_times_3) = m.checked_mul(Uint::from_u64(3)) {
+            assert_eq!(mul_mod_u512(m_times_3, Uint::MAX, m), Uint::zero());
+            assert_eq!(mul_mod_u512(Uint::MAX, m_times_3, m), Uint::zero());
+        }
+    }
+
+    // Edge cases for mul_mod_u128 (reduced, unreduced, zero, m == 1, overflow to U256)
+    assert_eq!(mul_mod_u128(0, u128::MAX, u128::MAX), 0);
+    assert_eq!(mul_mod_u128(u128::MAX, 0, u128::MAX), 0);
+    assert_eq!(mul_mod_u128(u128::MAX, u128::MAX, 1), 0);
+    assert_eq!(mul_mod_u128(u128::MAX, u128::MAX, u128::MAX), 0);
+    assert_eq!(mul_mod_u128(u128::MAX - 1, u128::MAX - 1, u128::MAX), 1);
+    assert_eq!(
+        mul_mod_u128(u128::MAX, u128::MAX - 2, u128::MAX - 1),
+        u128::MAX - 2
+    );
+}
+
+#[test]
+#[should_panic(expected = "m must be greater than 0")]
+fn test_mul_mod_u512_zero_modulus_panics() {
+    let _ = mul_mod_u512(Uint::from_u64(5), Uint::from_u64(7), Uint::zero());
+}
+
+#[test]
+#[should_panic(expected = "m must be greater than 0")]
+fn test_mul_mod_u512_zero_modulus_zero_operand_panics() {
+    let _ = mul_mod_u512(Uint::zero(), Uint::zero(), Uint::zero());
+}
+
+#[test]
+#[should_panic(expected = "m must be greater than 0")]
+fn test_mul_mod_u128_zero_modulus_panics() {
+    let _ = mul_mod_u128(0, 0, 0);
+}
+
+#[test]
+fn test_mul_mod_u512_and_modpow_u256_microbenchmark() {
+    let iterations: u64 = 20_000;
+    let m64 = Uint::from_u64(18_446_744_073_709_551_557); // largest 64-bit prime
+    let m128 = Uint::from_u128(u128::MAX - 158); // largest 128-bit prime (2^128 - 159)
+
+    let mut acc64 = Uint::from_u64(123_456_789_012_345_679);
+    let step64 = Uint::from_u64(9_876_543_210_987_654_323);
+    let t0 = std::time::Instant::now();
+    for _ in 0..iterations {
+        acc64 = std::hint::black_box(mul_mod_u512(std::hint::black_box(acc64), step64, m64));
+    }
+    let mul64_us = t0.elapsed().as_micros();
+    let expected_acc64 = modpow_u256(step64, Uint::from_u64(iterations), m64);
+    let expected_acc64 =
+        reference_mul_mod_u512(Uint::from_u64(123_456_789_012_345_679), expected_acc64, m64);
+    assert_eq!(acc64, expected_acc64);
+
+    let mut acc128 = Uint::from_u128(0x1234_5678_9abc_def0_fedc_ba98_7654_3211);
+    let step128 = Uint::from_u128(0x0fed_cba9_8765_4321_1357_9bdf_2468_ace1);
+    let t1 = std::time::Instant::now();
+    for _ in 0..iterations {
+        acc128 = std::hint::black_box(mul_mod_u512(std::hint::black_box(acc128), step128, m128));
+    }
+    let mul128_us = t1.elapsed().as_micros();
+    let expected_acc128 = reference_mul_mod_u512(
+        Uint::from_u128(0x1234_5678_9abc_def0_fedc_ba98_7654_3211),
+        modpow_u256(step128, Uint::from_u64(iterations), m128),
+        m128,
+    );
+    assert_eq!(acc128, expected_acc128);
+
+    let pow_iters: u64 = 500;
+    let exp64 = m64 - Uint::one();
+    let t2 = std::time::Instant::now();
+    for i in 2..(2 + pow_iters) {
+        let r = std::hint::black_box(modpow_u256(Uint::from_u64(i), exp64, m64));
+        assert_eq!(r, Uint::one()); // Fermat's Little Theorem
+    }
+    let pow64_us = t2.elapsed().as_micros();
+
+    let exp128 = m128 - Uint::one();
+    let t3 = std::time::Instant::now();
+    for i in 2..(2 + pow_iters) {
+        let r = std::hint::black_box(modpow_u256(Uint::from_u64(i), exp128, m128));
+        assert_eq!(r, Uint::one()); // Fermat's Little Theorem
+    }
+    let pow128_us = t3.elapsed().as_micros();
+
+    eprintln!(
+        "[microbench] mul_mod_u512(64b x{iterations})={mul64_us}us, mul_mod_u512(128b x{iterations})={mul128_us}us, modpow_u256(64b x{pow_iters})={pow64_us}us, modpow_u256(128b x{pow_iters})={pow128_us}us"
+    );
+}
+
+#[test]
+#[ignore]
+fn bench_phase1_167_prime_baseline() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let target_bound = Uint::from_u128(u128::MAX);
+    let t0 = std::time::Instant::now();
+    let res = crate::sieve::phase1_global_annihilation_sieve(
+        1000,
+        4,
+        target_bound,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    let elapsed_ms = t0.elapsed().as_millis();
+    assert!(!res.components.is_empty());
+    eprintln!(
+        "[phase1-167-prime-baseline] elapsed={}ms, components={}",
+        elapsed_ms,
+        res.components.len()
+    );
 }
 
 #[test]
@@ -696,6 +893,49 @@ fn test_quick_factor_u256_with_sieve_avoids_rho_for_medium_composites() {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
+
+    #[test]
+    fn prop_mul_mod_u512_all_widths(
+        a_limbs in any::<[u64; 8]>(),
+        b_limbs in any::<[u64; 8]>(),
+        m_limbs in any::<[u64; 8]>(),
+        m_regime in 0u8..4u8,
+        a_unreduced in any::<bool>(),
+        b_unreduced in any::<bool>(),
+    ) {
+        let mut m_bytes = [0u8; 64];
+        let active_limbs = match m_regime {
+            0 => 1, // m < 2^64
+            1 => 2, // m < 2^128
+            2 => 4, // m < 2^256
+            _ => 8, // m up to 2^512 - 1
+        };
+        for (i, &limb) in m_limbs.iter().take(active_limbs).enumerate() {
+            m_bytes[i * 8..(i + 1) * 8].copy_from_slice(&limb.to_le_bytes());
+        }
+        let mut m = Uint::from_le_bytes(m_bytes);
+        if m == Uint::zero() {
+            m = Uint::one();
+        }
+
+        let mut a_bytes = [0u8; 64];
+        let mut b_bytes = [0u8; 64];
+        for (i, &limb) in a_limbs.iter().enumerate() {
+            a_bytes[i * 8..(i + 1) * 8].copy_from_slice(&limb.to_le_bytes());
+        }
+        for (i, &limb) in b_limbs.iter().enumerate() {
+            b_bytes[i * 8..(i + 1) * 8].copy_from_slice(&limb.to_le_bytes());
+        }
+        let a_raw = Uint::from_le_bytes(a_bytes);
+        let b_raw = Uint::from_le_bytes(b_bytes);
+        let a = if a_unreduced { a_raw } else { a_raw % m };
+        let b = if b_unreduced { b_raw } else { b_raw % m };
+
+        let res = mul_mod_u512(a, b, m);
+        let expected = reference_mul_mod_u512(a, b, m);
+        prop_assert_eq!(res, expected);
+        prop_assert_eq!(res, mul_mod_u512(b, a, m));
+    }
 
     #[test]
     fn prop_mul_mod_u128(
