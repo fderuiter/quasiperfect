@@ -150,8 +150,8 @@
             cp -r ${leanDeps}/.lake .lake
             chmod -R +w .lake
             ${rewriteManifest}
-            lake build UALBF
-            lake build
+            lake build -Kwarnings_as_errors UALBF
+            lake build -Kwarnings_as_errors
           '';
 
           installPhase = ''
@@ -280,6 +280,39 @@
           '';
         };
 
+        sitePkg = pkgs.buildNpmPackage {
+          pname = "ualbf-quasiperfect-site";
+          version = "1.0.0";
+          src = pkgs.lib.cleanSourceWith {
+            src = ./site;
+            filter = path: type:
+              let
+                base = baseNameOf path;
+              in
+                !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
+          };
+
+          npmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+
+          ASTRO_TELEMETRY_DISABLED = "1";
+          UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
+          UALBF_BOUNDS_MANIFEST_PATH = ./ualbf-project/bounds_manifest.json;
+
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            npm run check
+            runHook postCheck
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp -r dist/. $out/
+            runHook postInstall
+          '';
+        };
+
       in
       {
         packages = {
@@ -287,6 +320,7 @@
           engine = ualbfEngine;
           leanDeps = leanDeps;
           lean = leanPkg;
+          site = sitePkg;
         };
 
         checks = {
@@ -417,40 +451,8 @@ with open("pubkey.txt", "w") as f:
             '';
           };
 
-          warnings = pkgs.stdenv.mkDerivation {
-            pname = "ualbf-lean4-warnings-check";
-            version = "0.1.0";
-            src = ./ualbf-project/lean4-proofs;
-
-            nativeBuildInputs = [ pkgs.lean4 pkgs.git pkgs.cacert pkgs.jq ];
-
-            preBuild = ''
-              chmod +w ..
-              mkdir -p ../verification-lib/include ../target/include ../verification-lib/target/release ../target/release ../target/debug
-              ln -s ${verificationLib}/lib/libverification_lib.* ../verification-lib/target/release/ || true
-              ln -s ${verificationLib}/lib/libverification_lib.* ../target/release/ || true
-              cp -f ${verificationLib}/include/verification_ffi.h ../verification-lib/include/ || true
-              cp -f ${verificationLib}/include/verification_ffi.h ../target/include/ || true
-              export CPATH="../verification-lib/include:../target/include:$CPATH"
-            '';
-
-            buildPhase = ''
-              echo "Building Lean project with warnings treated as errors..."
-              # Pass warnings_as_errors configuration to treat compiler warnings in ualbf as fatal errors
-              export HOME=$TMPDIR
-              export GIT_SSL_CAINFO="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              export SSL_CERT_FILE="${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
-              cp -r ${leanDeps}/.lake .lake
-            chmod -R +w .lake
-            ${rewriteManifest}
-              lake build -Kwarnings_as_errors
-            '';
-
-            installPhase = ''
-              mkdir -p $out
-              touch $out/success
-            '';
-          };
+          warnings = leanPkg;
+          site = sitePkg;
         };
 
         devShells.default = pkgs.mkShell {
@@ -462,6 +464,7 @@ with open("pubkey.txt", "w") as f:
           ];
           buildInputs = [
             pkgs.lean4
+            pkgs.nodejs
             (pkgs.python3.withPackages (ps: with ps; [
               black
               flake8

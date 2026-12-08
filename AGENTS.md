@@ -18,7 +18,7 @@ If running outside Nix, install native Z3 development headers (`libz3-dev` on De
 
 Local pre-commit hooks are defined in `.pre-commit-config.yaml` using `repo: local` and `language: system` so they use pinned tools from the active environment without remote hook fetches.
 
-Run all five pre-commit hooks manually across the repository:
+Run all configured pre-commit hooks manually across the repository:
 
 ```bash
 pre-commit run --all-files
@@ -30,7 +30,8 @@ The commit hooks run fast static checks:
 - **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
-- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (respecting exclusions in `pyproject.toml`).
+- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
+- **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
 
@@ -47,6 +48,8 @@ cd ualbf-project
 
 # Core Rust & Lean quality checks (ci.yml: verify-and-build)
 # Runs: cargo fmt --check, cargo clippy --workspace -- -D warnings,
+#       cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings,
+#       cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings,
 #       cargo llvm-cov --workspace --fail-under-functions 80,
 #       ./scripts/check_lean_fmt.sh, and ./scripts/check-code-quality.sh
 make check-core
@@ -55,7 +58,10 @@ make check-core
 # Builds verification-lib and runs: check_literals.py, verify_metadata.py,
 #       black, flake8, mypy, validate_docs.py --check-specs,
 #       validate_tuning_guide.py, and pytest (including offline certificate
-#       verification tests in tests/test_verify_cert.py with 80% coverage gating)
+#       verification tests in tests/test_verify_cert.py with 80% coverage gating).
+# Coverage scope is configured via [tool.coverage.run] in root pyproject.toml;
+# when invoking pytest directly from ualbf-project/ with coverage enabled, pass
+# `--cov-config=../pyproject.toml`.
 make check-python
 
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
@@ -66,6 +72,28 @@ make verify-sync
 
 # Combined convenience target: runs check-core, check-python, and check-paper
 make check
+```
+
+Local invocations should always omit skip flags so every target remains standalone and enforces all guardrails by default. In CI Stage 2 jobs (after Stage 1 `core-gating` or an earlier step in the same job has already passed the corresponding check), `.github/workflows/ci.yml` passes opt-in skip flags to avoid redundant work:
+
+```bash
+# CI Stage 2 only (do not use for standalone local verification):
+# - SKIP_LEAN_FMT=1 skips ./scripts/check_lean_fmt.sh (already checked by checks.formatting)
+# - SKIP_LITERALS_CHECK=1 passes --skip-literals to scripts/check_python_quality.py
+#   (already checked by checks.rust-literals)
+# - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in verify-sync
+#   when make verification-lib already ran in the same job
+make check-core SKIP_LEAN_FMT=1
+make check-python SKIP_LITERALS_CHECK=1
+make verify-sync SKIP_VERIFICATION_LIB=1
+```
+
+### GitHub Actions SHA Pin Verification (`ci.yml: verify-python`)
+
+Run from the repository root to verify all external action references in `.github/workflows/` and `.github/actions/` are pinned to 40-character commit SHAs:
+
+```bash
+python3 ualbf-project/scripts/check_action_pins.py
 ```
 
 ### Targeted Certificate Verification Tests
@@ -83,6 +111,8 @@ pytest tests/test_verify_cert.py --no-cov
 ```bash
 cd ualbf-project
 cargo test --workspace --release
+cargo test -p verification-lib --features cli,signing --release
+cargo test -p ualbf_engine --features lattice --release lattice
 ```
 
 ### Nix Flake Checks (`ci.yml: core-gating`)
@@ -97,6 +127,17 @@ nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
 ```
+
+In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
+
+For local paper build parity with `checks.${NIX_ARCH}.latex-paper` (producing `ualbf-project/paper/main.pdf`):
+
+```bash
+cd ualbf-project/paper
+make all
+```
+
+`make all` runs strict three-pass `pdflatex -shell-escape -interaction=nonstopmode -halt-on-error` and BibTeX without error suppression (`|| true`), followed by `ualbf-project/scripts/parse_latex_log.py` on main.log and the generated BibTeX log (main.blg). Any fatal LaTeX error on any pass, any BibTeX error or warning, any unresolved reference or citation, or a missing BibTeX log fails the build immediately with a non-zero exit code.
 
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
 

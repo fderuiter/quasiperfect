@@ -102,6 +102,7 @@ def test_non_exhaustive_done_and_scope_handling(monkeypatch, tmp_path):
         sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
     )
     gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
+    gui.script_dir = str(tmp_path)
 
     long_notice = (
         "Search scope: only N whose prime powers p^(2e) have p < 250000 and e <= 4. "

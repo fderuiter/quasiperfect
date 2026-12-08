@@ -15,7 +15,9 @@ Orchestrates Python code quality, style, typing, and verification passes:
 By default, missing linters (black, flake8, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while preserving test_verify_cert.py exclusions.
+with warnings while preserving test_verify_cert.py exclusions. Passing
+--skip-literals skips scripts/check_literals.py when it has already been
+verified in an earlier CI stage (e.g., Nix checks.rust-literals).
 """
 
 import argparse
@@ -46,6 +48,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Local development escape hatch: warn and skip missing linters or "
             "pytest_cov instead of failing. Forbidden when CI is set."
+        ),
+    )
+    parser.add_argument(
+        "--skip-literals",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip scripts/check_literals.py when it has already been verified "
+            "in an earlier CI stage (e.g., Nix checks.rust-literals)."
         ),
     )
     return parser.parse_args(argv)
@@ -179,6 +190,9 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
                 "--ignore=tests/test_verify_cert.py",
             ]
         )
+    else:
+        cov_config = (cwd.parent / "pyproject.toml").resolve()
+        cmd.append(f"--cov-config={cov_config}")
 
     cmd.extend(["tests", "paper"])
 
@@ -216,8 +230,13 @@ def main(argv: list[str] | None = None) -> int:
 
     failures = 0
 
-    # 1. Mandatory: Check hardcoded literals
-    if not run_mandatory_script(
+    # 1. Mandatory: Check hardcoded literals (opt-in skip when already verified in CI Stage 1)
+    if args.skip_literals:
+        print(
+            "==> [SKIPPED] Check Literals (--skip-literals specified; "
+            "already verified in earlier CI stage)"
+        )
+    elif not run_mandatory_script(
         [sys.executable, "scripts/check_literals.py"], "Check Literals", project_root
     ):
         failures += 1

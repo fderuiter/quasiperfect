@@ -38,7 +38,7 @@ The framework fuses two traditionally separate concerns:
 | **Search prototype** | Rust (Rayon, num-bigint) | Lock-free parallel search engine (coverage incomplete; see [Key Results](#key-results)) |
 | **Cross-language bridge** | C FFI | Lean-verified hot-path arithmetic in the Rust engine |
 
-Critical arithmetic routines—128-bit modular inverses and exact σ(p²ᵉ) evaluations—are compiled from Lean code and called at runtime by the Rust engine, and Lean bridge theorems relate them to the mathematical definitions. This covers those individual routines only: nothing proves that the search as a whole is complete.
+Critical arithmetic routines—512-bit (`U512`) modular inverses and exact σ(p²ᵉ) evaluations—are compiled from Lean code and called at runtime by the Rust engine, and Lean bridge theorems relate them to the mathematical definitions. This covers those individual routines only: nothing proves that the search as a whole is complete.
 
 ---
 
@@ -65,7 +65,7 @@ The Lean 4 library formally verifies the results below. The Rust search is an en
 
 | Result | Description |
 |---|---|
-| **Search toward 10⁴³** | Target of the search engine, not an established result. Known gaps: only primes below 250,000 with exponent 2e ≤ 8 are considered; the CDG "forced cascade" pruning rule reads a Lean theorem about primes dividing σ(N) as if it forced those primes into N; several pruning bounds only account for components in the engine's own list; and the exact ray-casting stage has never run. No lower bound on N is claimed |
+| **Search toward 10⁴³** | Target of the search engine, not an established result. Search bounds are configured dynamically in `bounds_manifest.json` (sieve_limit = 0 and max_exponent = 0 derive bounds from the target range and prefix stop threshold), but the engine remains a prototype: several pruning rules rest on unproven assumptions or only account for components in the engine's current list, and the exact ray-casting stage has not established exhaustive coverage. No lower bound on N is claimed |
 | **Odd perfect square** | Mechanically proved in Lean 4: any QPN must be an odd perfect square |
 | **Modulo-8 obstruction** | Formalized Legendre-Cattaneo filter: odd prime factors q of σ(N) satisfy q ≡ 1 or 3 (mod 8) |
 | **ω(N) ≥ 15** | Prasad-Sunitha bound: any QPN with gcd(N, 15) = 1 has at least 15 distinct prime factors |
@@ -245,7 +245,7 @@ Located in `ualbf-project/rust-engine/`. Written in Rust 2021 edition using the 
 | File | Role |
 |---|---|
 | `main.rs` | Entry point; reads env config; orchestrates all phases |
-| `types.rs` | `Uint` type alias (u128) |
+| `types.rs` | `Uint` (`U512`) and `Int` (I512) 512-bit integer type aliases |
 | `sieve.rs` | Phase 1: parallel Legendre-Cattaneo sieve over prime powers |
 | `dfs_tree.rs` | Phase 2: lock-free DFS prefix construction with abundance pruning |
 | `raycast.rs` | Phase 4: Tonelli-Shanks, Hensel lifting, CRT, Miller-Rabin |
@@ -269,7 +269,7 @@ Requires Python 3 (standard library only).
 
 ### Research Paper (LaTeX)
 
-Located in `ualbf-project/paper/`. The PDF is not committed, so it cannot fall out of date with the sources. The Core Nix Verification Gating job in CI builds it from the current sources and uploads it as the compiled-paper artifact of each run.
+Located in `ualbf-project/paper/`. The PDF is not committed, so it cannot fall out of date with the sources. The Core Nix Verification Gating job in CI builds it from the current sources and uploads it as the compiled-paper artifact of each run. On pushes to the main branch, the GitHub Pages workflow also publishes the interactive Astro research site and compiled paper PDF at [https://fderuiter.github.io/quasiperfect/](https://fderuiter.github.io/quasiperfect/) (direct PDF: [https://fderuiter.github.io/quasiperfect/main.pdf](https://fderuiter.github.io/quasiperfect/main.pdf)).
 
 | Section | Content |
 |---|---|
@@ -510,7 +510,6 @@ nix build .#checks.${NIX_ARCH}.formatting
 nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
-nix build .#checks.${NIX_ARCH}.verus-proofs
 ```
 
 The test suite covers:
@@ -650,7 +649,7 @@ Contributions to UALBF are welcome. Enter `nix develop` (which activates the `.p
 - Fast pre-commit hooks pass (run pre-commit across all files via `.pre-commit-config.yaml`)
 - Lean 4 proofs compile cleanly (`lake build`) and Rust workspace release tests pass (`cargo test`)
 - Makefile quality gates pass (check-core, `make check-python`, check-paper, and `make verify-sync`)
-- Nix flake checks pass (formatting, warnings, rust-literals, latex-paper, and verus-proofs)
+- Nix flake checks pass (formatting, warnings, rust-literals, and latex-paper)
 
 ---
 

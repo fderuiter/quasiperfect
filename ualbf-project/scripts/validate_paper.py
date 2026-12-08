@@ -9,10 +9,19 @@ Validates LaTeX paper sources in ualbf-project/paper/:
   4. Validates code file references against repository workspace files.
 """
 
-import os
+import argparse
 import glob
+import json
+import os
 import re
 import sys
+
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SCRIPTS_DIR)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
+import cli_util
 
 
 def find_project_roots(
@@ -322,13 +331,41 @@ def validate_paper_sources(
     return valid
 
 
-def main() -> None:
-    paper_dir_arg = sys.argv[1] if len(sys.argv) > 1 else None
-    repo_root_arg = sys.argv[2] if len(sys.argv) > 2 else None
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for validate_paper.py."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Validate LaTeX paper sources: \\input targets, section \\label/\\ref "
+            "anchors, bibliography \\cite keys, and repository code file references."
+        )
+    )
+    parser.add_argument(
+        "paper_dir",
+        nargs="?",
+        default=None,
+        help="Optional path to the LaTeX paper directory (defaults to ualbf-project/paper).",
+    )
+    parser.add_argument(
+        "repo_root",
+        nargs="?",
+        default=None,
+        help="Optional path to the repository root directory.",
+    )
+    return parser.parse_args(argv)
 
-    paper_dir, repo_root = find_project_roots(paper_dir_arg, repo_root_arg)
-    ok = validate_paper_sources(paper_dir, repo_root)
+
+def _run_cli(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        paper_dir, repo_root = find_project_roots(args.paper_dir, args.repo_root)
+        ok = validate_paper_sources(paper_dir, repo_root)
+    except (ImportError, ValueError, KeyError, json.JSONDecodeError, OSError) as exc:
+        raise cli_util.CLIInputError(f"Error: {exc}") from exc
     sys.exit(0 if ok else 1)
+
+
+def main(argv: list[str] | None = None) -> None:
+    cli_util.run_cli(lambda: _run_cli(argv))
 
 
 if __name__ == "__main__":

@@ -14,7 +14,13 @@ import sys
 from pathlib import Path
 import pytest  # type: ignore
 
-from verify_cert import find_lean_validator
+import cli_util
+import verify_cert
+from verify_cert import (
+    _build_validator_env,
+    find_lean_validator,
+    verify_proof_tree_file,
+)
 
 
 def _valid_small_tree() -> dict:
@@ -183,3 +189,304 @@ class TestProofTreeWorkflowDiscovery:
         assert content.index("## Proof-Tree Certificate Quickstart") < content.index(
             "## Running"
         )
+
+
+def _run_validator(
+    args: list[str], cwd: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    validator_bin = find_lean_validator()
+    if not validator_bin:
+        pytest.skip("Compiled Lean 4 validator binary not built")
+    base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = _build_validator_env(base_dir)
+    return subprocess.run(
+        [validator_bin, *args],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+class TestValidatorCLIDirect:
+    @pytest.mark.parametrize("flag", ["--help", "-h"])
+    def test_help_flags_print_usage_to_stdout(self, flag):
+        proc = _run_validator([flag])
+        assert proc.returncode == 0
+        assert "Usage:" in proc.stdout
+        assert "--proof-tree" in proc.stdout
+        assert "--version" in proc.stdout
+        assert proc.stderr == ""
+
+    def test_version_flag_prints_version_to_stdout(self):
+        proc = _run_validator(["--version"])
+        assert proc.returncode == 0
+        assert proc.stdout.strip().startswith("validator ")
+        assert proc.stderr == ""
+
+    def test_unknown_flag_rejected_without_loading_manifest(self, tmp_path):
+        proc = _run_validator(["--unknown-flag"], cwd=str(tmp_path))
+        assert proc.returncode == 1
+        assert proc.stdout == ""
+        assert "Unknown option '--unknown-flag'" in proc.stderr
+        assert "Usage:" in proc.stderr
+        assert (
+            "manifest" not in proc.stderr.lower()
+            or "proof_manifest.json" in proc.stderr
+        )
+        assert "Could not find manifest" not in proc.stderr
+
+    def test_bare_proof_tree_flag_rejected(self, tmp_path):
+        proc = _run_validator(["--proof-tree"], cwd=str(tmp_path))
+        assert proc.returncode == 1
+        assert proc.stdout == ""
+        assert "Missing file path after '--proof-tree'" in proc.stderr
+        assert "Usage:" in proc.stderr
+
+    def test_proof_tree_extra_args_rejected(self, tmp_path):
+        proc = _run_validator(
+            ["--proof-tree", "a.json", "extra.json"], cwd=str(tmp_path)
+        )
+        assert proc.returncode == 1
+        assert proc.stdout == ""
+        assert "Unexpected extra arguments" in proc.stderr
+        assert "Usage:" in proc.stderr
+
+    def test_proof_tree_directory_rejected_cleanly(self, tmp_path):
+        proc = _run_validator(["--proof-tree", str(tmp_path)])
+        assert proc.returncode == 1
+        assert "is a directory, not a file" in proc.stderr
+        assert "uncaught" not in proc.stderr.lower()
+
+    @pytest.mark.parametrize(
+        "rule_name,reason_obj,expected_label",
+        [
+            ("target_bound", {"kind": "target_bound"}, "forced divisor"),
+            ("touchard_mod24", {"kind": "touchard_mod24"}, "prefix divisor sum"),
+            (
+                "prasad_sunitha",
+                {"kind": "prasad_sunitha", "prime_limit": 5, "components": []},
+                "prime limit",
+            ),
+            ("suffix_congruence", {"kind": "suffix_congruence"}, "prefix product N_L"),
+            ("direct_check", {"kind": "direct_check"}, "prefix product N_L"),
+        ],
+    )
+    def test_rejection_diagnostics_use_plain_domain_labels_on_stderr(
+        self, tmp_path, rule_name, reason_obj, expected_label
+    ):
+        cert_file = tmp_path / f"reject_{rule_name}.json"
+        cert_file.write_text(
+            json.dumps(
+                {"bound": "100", "tree": {"node": "leaf", "reason": reason_obj}}
+            ),
+            encoding="utf-8",
+        )
+        proc = _run_validator(["--proof-tree", str(cert_file)])
+        assert proc.returncode == 1
+        assert "root:" in proc.stderr
+        assert rule_name in proc.stderr
+        assert expected_label in proc.stderr
+        combined = proc.stdout + proc.stderr
+        for internal_ident in ("forcedDiv", "sigmaPrefix", "fixedSuffix", "prefixProd"):
+            assert internal_ident not in combined
+
+
+class TestVerifyProofTreeWrapper:
+    def test_missing_file_raises_cli_input_error(self, tmp_path):
+        missing = str(tmp_path / "does_not_exist.json")
+        with pytest.raises(cli_util.CLIInputError, match="not found"):
+            verify_proof_tree_file(missing)
+
+    def test_directory_path_rejected_in_wrapper_and_cli(self, tmp_path):
+        with pytest.raises(cli_util.CLIInputError, match="is a directory, not a file"):
+            verify_proof_tree_file(str(tmp_path))
+
+        proc = subprocess.run(
+            [sys.executable, _verify_cert_script(), "--proof-tree", str(tmp_path)],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 1
+        assert "is a directory, not a file" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_missing_binary_hint_matches_makefile(self, tmp_path):
+        cert_file = tmp_path / "tree.json"
+        cert_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+        missing_bin = str(tmp_path / "missing_validator")
+
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            verify_proof_tree_file(str(cert_file), validator_bin=missing_bin)
+        assert exc_info.value.hint is not None
+        assert "cd ualbf-project && make lean" in exc_info.value.hint
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                _verify_cert_script(),
+                "--proof-tree",
+                str(cert_file),
+                "--validator-bin",
+                missing_bin,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 1
+        assert "cd ualbf-project && make lean" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_subprocess_timeout_raises_cli_input_error(self, tmp_path, monkeypatch):
+        cert_file = tmp_path / "tree.json"
+        cert_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+        fake_bin = tmp_path / "validator"
+        fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        def _raise_timeout(*args, **kwargs):
+            raise subprocess.TimeoutExpired(
+                cmd=args[0], timeout=kwargs.get("timeout", 5)
+            )
+
+        monkeypatch.setattr(verify_cert.subprocess, "run", _raise_timeout)
+        with pytest.raises(cli_util.CLIInputError, match="timed out after 5s"):
+            verify_proof_tree_file(
+                str(cert_file), validator_bin=str(fake_bin), timeout=5
+            )
+
+    def test_subprocess_oserror_raises_cli_input_error(self, tmp_path, monkeypatch):
+        cert_file = tmp_path / "tree.json"
+        cert_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+        fake_bin = tmp_path / "validator"
+        fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        def _raise_oserror(*args, **kwargs):
+            raise OSError("Permission denied")
+
+        monkeypatch.setattr(verify_cert.subprocess, "run", _raise_oserror)
+        with pytest.raises(
+            cli_util.CLIInputError, match="Failed to execute Lean 4 validator"
+        ):
+            verify_proof_tree_file(str(cert_file), validator_bin=str(fake_bin))
+
+    def test_nonzero_exit_forwards_stderr_and_raises(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        cert_file = tmp_path / "tree.json"
+        cert_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+        fake_bin = tmp_path / "validator"
+        fake_bin.write_text("#!/bin/sh\n", encoding="utf-8")
+
+        def _return_failure(*args, **kwargs):
+            return subprocess.CompletedProcess(
+                args=args[0],
+                returncode=1,
+                stdout="--- Formally Verified Lean 4 Proof-Tree Certificate Checker ---\n",
+                stderr="ERROR: root: target_bound failed\n",
+            )
+
+        monkeypatch.setattr(verify_cert.subprocess, "run", _return_failure)
+        with pytest.raises(cli_util.CLIInputError, match="rejected"):
+            verify_proof_tree_file(str(cert_file), validator_bin=str(fake_bin))
+        captured = capsys.readouterr()
+        assert "ERROR: root: target_bound failed" in captured.err
+
+
+class TestProofTreeWrapperCertificateModes:
+    def test_meta_certificate_runs_proof_tree_check(self, tmp_path, monkeypatch):
+        meta_file = tmp_path / "meta_cert.json"
+        meta_file.write_text(json.dumps({"node_certificates": []}), encoding="utf-8")
+        tree_file = tmp_path / "tree.json"
+        tree_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+
+        called: list[str] = []
+
+        monkeypatch.setattr(verify_cert, "verify_meta_certificate", lambda *a, **k: [])
+        monkeypatch.setattr(
+            verify_cert, "verify_meta_certificate_traces", lambda *a, **k: None
+        )
+
+        def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
+            called.append(path)
+            raise cli_util.CLIInputError("ERROR: invalid proof tree")
+
+        monkeypatch.setattr(
+            verify_cert, "verify_proof_tree_file", _fake_verify_proof_tree
+        )
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "verify_cert.py",
+                "--cert",
+                str(meta_file),
+                "--proof-tree",
+                str(tree_file),
+            ],
+        )
+
+        with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
+            verify_cert.main()
+        assert called == [str(tree_file)]
+
+    def test_multi_certificate_runs_proof_tree_check(self, tmp_path, monkeypatch):
+        cert1 = tmp_path / "cert1.json"
+        cert2 = tmp_path / "cert2.json"
+        cert1.write_text("{}", encoding="utf-8")
+        cert2.write_text("{}", encoding="utf-8")
+        tree_file = tmp_path / "tree.json"
+        tree_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+
+        def _fake_cert(min_log: int, max_log: int) -> dict:
+            return {
+                "manifest_hash": "a" * 64,
+                "signature": "b" * 128,
+                "telemetry": {
+                    "target_min_log10": min_log,
+                    "target_max_log10": max_log,
+                    "total_branches_searched": 1,
+                    "abundance_pruned": 0,
+                    "raycast_pruned": 0,
+                    "phase2_execution_time_ms": 1,
+                    "total_execution_time_ms": 2,
+                    "math_interruptions": 0,
+                    "bounds_exceeded": False,
+                },
+            }
+
+        certs_iter = iter([_fake_cert(35, 36), _fake_cert(36, 37)])
+        called: list[str] = []
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(
+            verify_cert, "build_verified_manifest_context", lambda *a, **k: {}
+        )
+        monkeypatch.setattr(
+            verify_cert, "verify_certificate", lambda *a, **k: next(certs_iter)
+        )
+        monkeypatch.setattr(verify_cert, "check_continuity", lambda *a, **k: None)
+        monkeypatch.setattr(verify_cert, "verify_telemetry_paths", lambda *a, **k: None)
+
+        def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
+            called.append(path)
+            raise cli_util.CLIInputError("ERROR: invalid proof tree")
+
+        monkeypatch.setattr(
+            verify_cert, "verify_proof_tree_file", _fake_verify_proof_tree
+        )
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "verify_cert.py",
+                "--cert",
+                str(cert1),
+                str(cert2),
+                "--proof-tree",
+                str(tree_file),
+            ],
+        )
+
+        with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
+            verify_cert.main()
+        assert called == [str(tree_file)]

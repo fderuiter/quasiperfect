@@ -1,5 +1,14 @@
 """Modular dashboard components extracted from rust-engine/run_gui.py."""
 
+from dashboard.cli import (
+    _ENGINE_NAME,
+    __version__,
+    _load_engine_metadata,
+    get_dashboard_telemetry_interval,
+    parse_args,
+    validate_bounds_against_manifest,
+    validate_preflight,
+)
 from dashboard.config import (
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
@@ -18,17 +27,37 @@ from dashboard.config import (
 from dashboard.lean_status import LeanProofStatus
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
+    ActionOutcome,
     PipelineAction,
     ProcessGroupRunner,
     RunState,
+)
+from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
+from dashboard.rendering import (
+    HEADER_ART,
+    LEAN_THEOREMS,
+    MAX_LOG_LINES,
+    REFRESH_HZ,
+    RenderMixin,
+    safe_addstr,
 )
 from dashboard.telemetry import TelemetryMixin
 from dashboard.trace_writer import TraceWriterMixin
 
 __all__ = [
+    "ActionOutcome",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
+    "HEADER_ART",
+    "LEAN_THEOREMS",
+    "LOG_THROTTLE_SEC",
+    "LeanProofStatus",
     "MANIFEST_TARGET_MIN_EXP",
+    "MAX_LOG_LINES",
     "PHASE_ICONS",
+    "PipelineAction",
+    "PipelineMixin",
+    "ProcessGroupRunner",
+    "REFRESH_HZ",
     "RE_AB_PRUNED",
     "RE_DFS_COMPLETE",
     "RE_DFS_TRACE",
@@ -37,13 +66,19 @@ __all__ = [
     "RE_PREFIXES",
     "RE_RETAINED_PRUNED",
     "RE_TARGET_BOUND",
-    "VERIFIED_BASELINE",
-    "VERIFIED_BASELINE_EXP",
-    "LeanProofStatus",
-    "SHUTDOWN_GRACE_SEC",
-    "PipelineAction",
-    "ProcessGroupRunner",
+    "RenderMixin",
     "RunState",
+    "SHUTDOWN_GRACE_SEC",
     "TelemetryMixin",
     "TraceWriterMixin",
+    "VERIFIED_BASELINE",
+    "VERIFIED_BASELINE_EXP",
+    "_ENGINE_NAME",
+    "__version__",
+    "_load_engine_metadata",
+    "get_dashboard_telemetry_interval",
+    "parse_args",
+    "safe_addstr",
+    "validate_bounds_against_manifest",
+    "validate_preflight",
 ]

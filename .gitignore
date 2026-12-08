@@ -78,3 +78,9 @@ make_check.log
 result*
 lean-built
 ualbf-project/lean-built
+
+# Static Research Site (Astro)
+site/node_modules/
+site/dist/
+site/.astro/
+_site/

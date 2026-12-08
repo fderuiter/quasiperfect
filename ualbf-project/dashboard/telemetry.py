@@ -1,6 +1,7 @@
 """Engine telemetry parsing, queue dispatch, and JSON telemetry export."""
 
 import json
+import os
 import queue
 import time
 
@@ -151,6 +152,8 @@ class TelemetryMixin:
                     self.run_state = RunState.FAILED_ENGINE
             elif t == "error":
                 self._log(f"✗ {msg.get('msg', '')}", "error")
+            elif t == "log":
+                self._log(msg.get("text", ""), msg.get("level", "info"))
             elif t == "lean_build":
                 sub = msg.get("sub")
                 if sub == "START":
@@ -181,9 +184,14 @@ class TelemetryMixin:
                 ):
                     self._log(f"  {text_log[:100]}", "phase")
             elif t == "lean_scan":
+                scan_ok = msg.get("scan_ok", True)
+                scan_error = msg.get("scan_error")
                 sorry_n = msg.get("sorry", 0)
                 axiom_n = msg.get("axiom", 0)
-                if sorry_n > 0:
+                if scan_ok is False:
+                    detail = scan_error or "unable to load proof_manifest.json"
+                    self._log(f"✗ Lean scan failed: {detail}", "error")
+                elif sorry_n > 0:
                     self._log(
                         f"⚠ Lean scan: {sorry_n} sorry, {axiom_n} axiom(s)", "phase"
                     )
@@ -441,10 +449,26 @@ class TelemetryMixin:
                 "build_ok": (
                     self.lean_status.build_ok if hasattr(self, "lean_status") else None
                 ),
+                "scan_ok": (
+                    getattr(self.lean_status, "scan_ok", None)
+                    if hasattr(self, "lean_status")
+                    else None
+                ),
+                "scan_error": (
+                    getattr(self.lean_status, "scan_error", None)
+                    if hasattr(self, "lean_status")
+                    else None
+                ),
             },
         }
+        output_dir = getattr(self, "script_dir", "")
+        telemetry_path = (
+            os.path.join(output_dir, "telemetry.json")
+            if output_dir
+            else "telemetry.json"
+        )
         try:
-            with open("telemetry.json", "w", encoding="utf-8") as f:
+            with open(telemetry_path, "w", encoding="utf-8") as f:
                 json.dump(telemetry, f, indent=2)
         except Exception:
             pass

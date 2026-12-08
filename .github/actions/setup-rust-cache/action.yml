@@ -31,7 +31,7 @@ runs:
         "$RUSTC_BIN/rustc" -Vv
 
     - name: Setup Rust Cache
-      uses: Swatinem/rust-cache@v2
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         workspaces: ${{ inputs.workspaces }}
         prefix-key: v1-nix-${{ steps.nix-rust.outputs.toolchain-id }}

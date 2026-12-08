@@ -233,15 +233,88 @@ fn spawn_stdout_reporter() -> (
     (tx, handle)
 }
 
+const PROOF_TREE_USAGE_HINT: &str =
+    "Usage: ualbf_engine --emit-proof-tree <BOUND> <OUT_PATH> (example: ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json)";
+
+fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
+    let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "Invalid --emit-proof-tree bound '{}': BOUND must be a non-negative base-10 integer in 0..={} (10^12).\n{}",
+            raw, max_bound, PROOF_TREE_USAGE_HINT
+        ));
+    }
+    let bound = raw.parse::<u128>().map_err(|_| {
+        format!(
+            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^12).\n{}",
+            raw, max_bound, PROOF_TREE_USAGE_HINT
+        )
+    })?;
+    if bound > max_bound {
+        return Err(format!(
+            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^12).\n{}",
+            raw, max_bound, PROOF_TREE_USAGE_HINT
+        ));
+    }
+    Ok(bound)
+}
+
 fn main() {
     let cli = EngineCli::parse();
     if let Some(proof_tree_args) = cli.emit_proof_tree {
-        let bound: u128 = proof_tree_args[0].parse().unwrap_or_else(|e| {
-            eprintln!("ERROR: Invalid bound '{}': {}", proof_tree_args[0], e);
+        let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
+            eprintln!("ERROR: {}", msg);
             std::process::exit(EXIT_CONFIG_ERROR);
         });
         let out_path = &proof_tree_args[1];
-        let cert = dfs_tree::emit_bounded_proof_tree(bound);
+        if let Err(e) = trace::preflight_proof_tree_output_path(out_path) {
+            eprintln!(
+                "ERROR: Cannot write proof-tree certificate to '{}': {}",
+                out_path, e
+            );
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let cert = match dfs_tree::emit_bounded_proof_tree_checked(
+            bound,
+            Some(&shutdown_flag),
+            true,
+        ) {
+            Ok(cert) => cert,
+            Err(dfs_tree::ProofTreeError::Interrupted {
+                nodes_visited,
+                leaves_pruned,
+            }) => {
+                eprintln!(
+                    "Proof-tree emission interrupted by signal (nodes_visited={}, leaves_pruned={}); no output file was written.",
+                    nodes_visited, leaves_pruned
+                );
+                std::process::exit(130);
+            }
+            Err(err) => {
+                eprintln!("ERROR: Proof-tree emission failed: {}", err);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+
+        if shutdown_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("Proof-tree emission interrupted by signal before write; no output file was written.");
+            std::process::exit(130);
+        }
+
         if let Err(e) = trace::write_proof_tree_certificate(out_path, &cert) {
             eprintln!(
                 "ERROR: Failed to write proof-tree certificate to '{}': {}",
@@ -304,7 +377,7 @@ fn main() {
         Ok(key) => key,
         Err(e) => {
             eprintln!("ERROR: {}", e);
-            std::process::exit(1);
+            std::process::exit(EXIT_CONFIG_ERROR);
         }
     };
     #[cfg(not(feature = "signing"))]
@@ -421,7 +494,19 @@ fn main() {
     if let Some(num_threads) = config.threads {
         pool_builder = pool_builder.num_threads(num_threads);
     }
-    pool_builder.build_global().unwrap();
+    if let Err(e) = pool_builder.build_global() {
+        eprintln!(
+            "ERROR: Failed to initialize Rayon worker thread pool{}: {}.\n\
+             Hint: Reduce --threads / UALBF_THREADS or omit it to use available host cores.",
+            config
+                .threads
+                .map(|n| format!(" with --threads={}", n))
+                .unwrap_or_default(),
+            e
+        );
+        sieve::finalize_sidecar_logger();
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
 
     // ── Read configurable parameters via Policy Registry ──
     let target_min_log10 = config.target_min_log10;
@@ -1737,6 +1822,53 @@ mod tests {
         ])
         .unwrap_err();
         assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+
+        let help = <EngineCli as clap::CommandFactory>::command()
+            .render_long_help()
+            .to_string();
+        assert!(help.contains("1000000000000"));
+        assert!(help.contains("base-10"));
+    }
+
+    #[test]
+    fn test_parse_proof_tree_bound_accepts_valid_and_rejects_invalid_or_unsafe() {
+        assert_eq!(parse_proof_tree_bound("0").unwrap(), 0);
+        assert_eq!(parse_proof_tree_bound("1000").unwrap(), 1000);
+        assert_eq!(
+            parse_proof_tree_bound(&dfs_tree::PROOF_TREE_MAX_BOUND.to_string()).unwrap(),
+            dfs_tree::PROOF_TREE_MAX_BOUND
+        );
+
+        for invalid in ["", "abc", "-1", "+1000", "1e9", "0x10", "1_000"] {
+            let err = parse_proof_tree_bound(invalid).unwrap_err();
+            assert!(
+                err.contains("base-10") && err.contains("Usage:"),
+                "Expected clear message and usage hint for '{}', got: {}",
+                invalid,
+                err
+            );
+            assert!(
+                !err.contains("invalid digit found in string"),
+                "Should not leak raw ParseIntError for '{}': {}",
+                invalid,
+                err
+            );
+        }
+
+        let above_max = (dfs_tree::PROOF_TREE_MAX_BOUND + 1).to_string();
+        for too_large in [
+            above_max.as_str(),
+            "10000000000000000000000000000000000000",
+            "99999999999999999999999999999999999999999999999999",
+        ] {
+            let err = parse_proof_tree_bound(too_large).unwrap_err();
+            assert!(
+                err.contains("exceeds the maximum supported safe bound") && err.contains("Usage:"),
+                "Expected safe-ceiling message and usage hint for '{}', got: {}",
+                too_large,
+                err
+            );
+        }
     }
 
     #[test]

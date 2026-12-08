@@ -165,7 +165,8 @@ def check_deprecated_env_vars() -> None:
             if key in os.environ:
                 print(
                     f"Error: Bypass options are deprecated and verification cannot be skipped. "
-                    f"Found deprecated flag '{key}'."
+                    f"Found deprecated flag '{key}'.",
+                    file=sys.stderr,
                 )
                 sys.exit(1)
 

@@ -84,7 +84,7 @@ pub fn add_lattice_witness(witness: LatticeWitness) {
 
 pub fn compute_target_penalty_rat(m: usize) -> Rational {
     let base = crate::manifest_constants::LATTICE_TARGET_PENALTY_BASE as u64;
-    if m < 2 || m > 16 {
+    if !(2..=16).contains(&m) {
         return Rational::from(base);
     }
     Rational::from(base << (m - 2))
@@ -237,8 +237,8 @@ impl LllWorkspace {
     pub fn new() -> Self {
         let mut matrices = Vec::with_capacity(18);
         matrices.resize_with(18, || None);
-        for d in 3..=17 {
-            matrices[d] = Some(Matrix::init(d, d));
+        for (d, slot) in matrices.iter_mut().enumerate().skip(3) {
+            *slot = Some(Matrix::init(d, d));
         }
 
         Self {
@@ -284,8 +284,8 @@ impl LllWorkspace {
         self.r_exact.assign(0);
         self.r_sq_exact.assign(0);
 
-        for i in 0..17 {
-            self.w[i].assign(0);
+        for w in &mut self.w {
+            w.assign(0);
         }
 
         if d < self.matrices.len() {
@@ -297,6 +297,12 @@ impl LllWorkspace {
                 }
             }
         }
+    }
+}
+
+impl Default for LllWorkspace {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -337,7 +343,7 @@ pub fn lll_prune_decision(curr: &Prefix, components: &[PrimePower]) -> bool {
         }
     }
 
-    if m < 2 || m > 16 {
+    if !(2..=16).contains(&m) {
         return false;
     }
 
@@ -378,6 +384,7 @@ pub fn lll_prune_decision(curr: &Prefix, components: &[PrimePower]) -> bool {
         }
 
         ws.two_n.assign(&ws.n_int << 1);
+        ws.two_n += 1u32;
         if ws.s_int > ws.two_n {
             return true;
         }
@@ -493,7 +500,7 @@ mod tests {
     fn test_lll_prune_decision_basic() {
         crate::lean_ffi::initialize_lean_runtime();
 
-        let mut curr = Prefix {
+        let curr = Prefix {
             n_l: crate::types::Uint::from_u32(100),
             s_l: crate::types::Uint::from_u32(150),
             last_idx: 0,
@@ -645,9 +652,9 @@ mod tests {
     fn test_exact_rational_bound_pruning_deep_node() {
         crate::lean_ffi::initialize_lean_runtime();
 
-        // Deep node with S_l > 2 * N_l (abundancy already > 2), with accumulators near 10^150
+        // Deep node with S_l > 2 * N_l + 1 (strict abundancy overflow), with accumulators near 10^150
         let n_l = Uint::from_u128(10).pow(150);
-        let s_l = n_l * Uint::from_u32(2) + Uint::from_u32(1); // S_l = 2 * N_l + 1
+        let s_l = n_l * Uint::from_u32(2) + Uint::from_u32(2); // S_l = 2 * N_l + 2
 
         let curr = Prefix {
             n_l,
@@ -684,7 +691,66 @@ mod tests {
         // Must prune (return true) due to exact rational bound proving unreachability,
         // without producing NaN or overflowing.
         let pruned = lll_prune_decision(&curr, &components);
-        assert!(pruned, "Deep node with S_l > 2 * N_l must be pruned");
+        assert!(pruned, "Deep node with S_l > 2 * N_l + 1 must be pruned");
+    }
+
+    #[test]
+    fn test_lll_prune_decision_does_not_prune_exact_qpn_prefix() {
+        crate::lean_ffi::initialize_lean_runtime();
+
+        let n_l = Uint::from_u128(10).pow(150);
+        let components = vec![
+            PrimePower {
+                p: 7,
+                two_e: 2,
+                val: crate::types::Uint::from_u32(49),
+                sigma: crate::types::Uint::from_u32(57),
+                sigma_factors: vec![],
+                needs_rho: vec![],
+                abundance_fp: (57u128 << 64) / 49,
+            },
+            PrimePower {
+                p: 11,
+                two_e: 2,
+                val: crate::types::Uint::from_u32(121),
+                sigma: crate::types::Uint::from_u32(133),
+                sigma_factors: vec![],
+                needs_rho: vec![],
+                abundance_fp: (133u128 << 64) / 121,
+            },
+        ];
+
+        // Exact quasiperfect prefix: s_l == 2 * n_l + 1 must NOT be pruned.
+        let exact_curr = Prefix {
+            n_l,
+            s_l: n_l * Uint::from_u32(2) + Uint::from_u32(1),
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![0b11].into(),
+            sigma_mod24: 1,
+        };
+        assert!(
+            !lll_prune_decision(&exact_curr, &components),
+            "Exact QPN prefix (s_l == 2 * n_l + 1) must not be pruned by lll_prune_decision"
+        );
+
+        // Strict overflow prefix: s_l == 2 * n_l + 2 MUST be pruned.
+        let overflow_curr = Prefix {
+            n_l,
+            s_l: n_l * Uint::from_u32(2) + Uint::from_u32(2),
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![0b11].into(),
+            sigma_mod24: 1,
+        };
+        assert!(
+            lll_prune_decision(&overflow_curr, &components),
+            "Strict overflow prefix (s_l == 2 * n_l + 2) must be pruned by lll_prune_decision"
+        );
     }
 
     #[test]
@@ -757,16 +823,6 @@ mod tests {
             active_mask: vec![0b1].into(),
             sigma_mod24: 1,
         };
-
-        let components = vec![PrimePower {
-            p: 7,
-            two_e: 2,
-            val: crate::types::Uint::from_u32(49),
-            sigma: crate::types::Uint::from_u32(57),
-            sigma_factors: vec![],
-            needs_rho: vec![],
-            abundance_fp: (57u128 << 64) / 49,
-        }];
 
         // S_l == 2 * N_l must NOT trigger the S_l > 2 * N_l pruning rule
         let s_int = uint_to_rug_integer(&curr.s_l);
@@ -873,8 +929,8 @@ mod tests {
             res1, res1_again,
             "Consecutive evaluations must yield identical decisions"
         );
-        assert_eq!(res1, false);
-        assert_eq!(res2, false);
+        assert!(!res1);
+        assert!(!res2);
     }
 
     #[test]

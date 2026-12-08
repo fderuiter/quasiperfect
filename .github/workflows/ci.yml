@@ -26,7 +26,7 @@ jobs:
     name: Core Nix Verification Gating
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -58,6 +58,21 @@ jobs:
       - name: Run LaTeX Paper Verification
         run: nix build .#checks.${NIX_ARCH}.latex-paper
 
+      - name: Prepare Lean Artifact
+        if: success()
+        run: |
+          OUT_PATH=$(nix build .#checks.${NIX_ARCH}.warnings --no-link --print-out-paths)
+          tar -czf "${{ runner.temp }}/lean-lake.tar.gz" -C "$OUT_PATH" .lake
+
+      - name: Upload Pre-built Lean Objects
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lean-lake-${{ env.NIX_ARCH }}
+          path: ${{ runner.temp }}/lean-lake.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Prepare PDF Artifact
         if: success()
         run: |
@@ -66,7 +81,7 @@ jobs:
 
       - name: Upload Compiled PDF
         if: success()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compiled-paper
           path: main.pdf
@@ -81,7 +96,7 @@ jobs:
       SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
       GIT_SSL_CAINFO: "/etc/ssl/certs/ca-certificates.crt"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -95,19 +110,24 @@ jobs:
         with:
           workspaces: ualbf-project
 
+      - name: Download Pre-built Lean Objects
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: lean-lake-${{ env.NIX_ARCH }}
+          path: ${{ runner.temp }}/lean-artifact
+
       - name: Populate Pre-built Lean Objects
         run: |
-          nix build .#packages.${NIX_ARCH}.lean -o ualbf-project/lean-built
           chmod -R +w ualbf-project/lean4-proofs || true
           rm -rf ualbf-project/lean4-proofs/.lake || true
-          cp -rL ualbf-project/lean-built/.lake ualbf-project/lean4-proofs/.lake
+          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
           chmod -R +w ualbf-project/lean4-proofs/.lake || true
           python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
           nix develop --command bash -c "cd ualbf-project && make verification-lib"
 
       - name: Run Unified Quality Checks
         run: |
-          nix develop --command bash -c "cd ualbf-project && make check-core" > make_check.log 2>&1 || {
+          nix develop --command bash -c "cd ualbf-project && make check-core SKIP_LEAN_FMT=1" > make_check.log 2>&1 || {
             cat make_check.log
             exit 1
           }
@@ -127,21 +147,27 @@ jobs:
 
       - name: Upload Failure Log Artifact
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verify-and-build-failure-log
           path: make_check.log
           if-no-files-found: ignore
 
       - name: Verify Workspace Cleanliness
-        run: nix develop --command bash -c "cd ualbf-project && make verify-sync"
+        run: nix develop --command bash -c "cd ualbf-project && make verify-sync SKIP_VERIFICATION_LIB=1"
 
       - name: Run Cargo Test Workspace
-        run: nix develop --command bash -c "cd ualbf-project && cargo test --workspace --release"
+        run: |
+          nix develop --command bash -euo pipefail -c "
+            cd ualbf-project
+            cargo test --workspace --release
+            cargo test -p verification-lib --features cli,signing --release
+            cargo test -p ualbf_engine --features lattice --release lattice
+          "
 
       - name: Upload Rust Coverage Report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-coverage-xml
           path: ualbf-project/coverage.xml
@@ -152,7 +178,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [core-gating]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify GitHub Action SHA Pins
+        run: python3 ualbf-project/scripts/check_action_pins.py
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -168,11 +197,14 @@ jobs:
           shared-key: verification-lib
 
       - name: Run Python Quality Checks
-        run: nix develop --command bash -c "cd ualbf-project && make check-python"
+        run: nix develop --command bash -c "cd ualbf-project && make check-python SKIP_LITERALS_CHECK=1"
+
+      - name: Verify Site Data Bundle
+        run: nix develop --command bash -c "cd ualbf-project && make verify-site-data"
 
       - name: Upload Python Coverage Report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-xml
           path: ualbf-project/coverage.xml
@@ -183,7 +215,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: core-gating
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
