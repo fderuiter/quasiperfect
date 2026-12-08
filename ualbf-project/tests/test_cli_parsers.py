@@ -76,6 +76,8 @@ def test_python_cli_rejects_unknown_flag(tmp_path, script_name):
 
 def test_auditor_and_verify_metadata_parse_args_helpers():
     assert auditor.parse_args([]) is not None
+    assert auditor.parse_args([]).json is False
+    assert auditor.parse_args(["--json"]).json is True
     assert verify_metadata.parse_args([]) is not None
 
     with pytest.raises(SystemExit) as exc_auditor:
@@ -87,10 +89,28 @@ def test_auditor_and_verify_metadata_parse_args_helpers():
     assert exc_meta.value.code == 0
 
 
+@pytest.mark.parametrize(
+    "script_name",
+    ["auditor.py", "verify_cert.py"],
+)
+def test_python_cli_json_with_unknown_flag_exits_two_no_side_effects(
+    tmp_path, script_name
+):
+    script_path = os.path.join(PROJECT_DIR, script_name)
+    proc = subprocess.run(
+        [sys.executable, script_path, "--json", "--nonexistent-cli-flag"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
+    assert "unrecognized arguments" in proc.stderr.lower()
+    assert proc.stdout == ""
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_run_gui_threads_flag_parsing():
-    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
-    if rust_engine_dir not in sys.path:
-        sys.path.insert(0, rust_engine_dir)
     import run_gui
 
     default_args = run_gui.parse_args([])
@@ -106,9 +126,6 @@ def test_run_gui_threads_flag_parsing():
 
 
 def test_run_gui_forwards_threads_env_only_when_set(monkeypatch, tmp_path):
-    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
-    if rust_engine_dir not in sys.path:
-        sys.path.insert(0, rust_engine_dir)
     import run_gui
 
     monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
@@ -147,9 +164,6 @@ def test_run_gui_forwards_threads_env_only_when_set(monkeypatch, tmp_path):
 
 
 def test_run_gui_signing_flags_and_cargo_features(monkeypatch, tmp_path):
-    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
-    if rust_engine_dir not in sys.path:
-        sys.path.insert(0, rust_engine_dir)
     import run_gui
 
     monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
@@ -199,9 +213,6 @@ def test_run_gui_signing_flags_and_cargo_features(monkeypatch, tmp_path):
 
 
 def test_run_gui_preflight_bounds_and_signing_validation(monkeypatch, tmp_path, capsys):
-    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
-    if rust_engine_dir not in sys.path:
-        sys.path.insert(0, rust_engine_dir)
     import run_gui
 
     # Rejects max exceeding manifest ceiling
@@ -297,9 +308,15 @@ def test_run_gui_version_flag_matches_cargo_toml(tmp_path):
     assert 'name = "ualbf_engine"' in cargo_text
     assert 'version = "0.1.0"' in cargo_text
 
+    env = os.environ.copy()
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        f"{PROJECT_DIR}{os.pathsep}{existing_pp}" if existing_pp else PROJECT_DIR
+    )
     proc = subprocess.run(
         [sys.executable, script_path, "--version"],
         cwd=str(tmp_path),
+        env=env,
         capture_output=True,
         text=True,
         check=False,
@@ -311,9 +328,6 @@ def test_run_gui_version_flag_matches_cargo_toml(tmp_path):
 
 
 def test_run_gui_auto_raise_stops_at_manifest_ceiling(monkeypatch, tmp_path):
-    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
-    if rust_engine_dir not in sys.path:
-        sys.path.insert(0, rust_engine_dir)
     import run_gui
 
     monkeypatch.chdir(tmp_path)

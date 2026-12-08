@@ -39,29 +39,29 @@ jobs:
         run: |
           echo "Evaluating packages on aarch64-darwin..."
           nix eval .#packages.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
-          
+
           echo "Evaluating devShells on aarch64-darwin..."
           nix eval .#devShells.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
-          
+
           echo "Evaluating checks on aarch64-darwin..."
           nix eval .#checks.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
 
       - name: Run Formatting Check
-        run: nix build .#checks.${NIX_ARCH}.formatting
+        run: nix build ".#checks.${NIX_ARCH}.formatting"
 
       - name: Run Warnings Check
-        run: nix build .#checks.${NIX_ARCH}.warnings
+        run: nix build ".#checks.${NIX_ARCH}.warnings"
 
       - name: Run Rust Literals Check
-        run: nix build .#checks.${NIX_ARCH}.rust-literals
+        run: nix build ".#checks.${NIX_ARCH}.rust-literals"
 
       - name: Run LaTeX Paper Verification
-        run: nix build .#checks.${NIX_ARCH}.latex-paper
+        run: nix build ".#checks.${NIX_ARCH}.latex-paper"
 
       - name: Prepare Lean Artifact
         if: success()
         run: |
-          OUT_PATH=$(nix build .#checks.${NIX_ARCH}.warnings --no-link --print-out-paths)
+          OUT_PATH=$(nix build ".#checks.${NIX_ARCH}.warnings" --no-link --print-out-paths)
           tar -czf "${{ runner.temp }}/lean-lake.tar.gz" -C "$OUT_PATH" .lake
 
       - name: Upload Pre-built Lean Objects
@@ -76,7 +76,7 @@ jobs:
       - name: Prepare PDF Artifact
         if: success()
         run: |
-          OUT_PATH=$(nix build .#checks.${NIX_ARCH}.latex-paper --print-out-paths)
+          OUT_PATH=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --print-out-paths)
           cp "$OUT_PATH/main.pdf" ./main.pdf
 
       - name: Upload Compiled PDF
@@ -87,14 +87,47 @@ jobs:
           path: main.pdf
           if-no-files-found: error
 
-  # Stage 2: Parallel Quality Verification (Rust, Lean, and Python)
-  verify-and-build:
-    name: Build and Verify
+  build-verification-lib:
+    name: Build verification-lib Extension
     runs-on: ubuntu-latest
-    needs: [core-gating]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
+        with:
+          cache-role: devshell
+          gc-max-store-size-linux: 3G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          workspaces: ualbf-project
+          shared-key: verification-lib
+
+      - name: Build verification-lib
+        run: nix develop --command bash -c "cd ualbf-project && make verification-lib"
+
+      - name: Upload verification-lib Artifact
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verification-lib-${{ env.NIX_ARCH }}
+          path: ualbf-project/verification_lib.so
+          retention-days: 1
+          if-no-files-found: error
+
+  # Stage 2: Parallel Quality Verification (Rust, Lean, Python, and Paper)
+  verify-rust-quality:
+    name: Verify Rust Quality & Sync
+    runs-on: ubuntu-latest
+    needs: [core-gating, build-verification-lib]
     env:
       SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
       GIT_SSL_CAINFO: "/etc/ssl/certs/ca-certificates.crt"
+      UALBF_SKIP_BUILD_LITERALS_CHECK: "1"
+      GIT_HASH: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -116,6 +149,12 @@ jobs:
           name: lean-lake-${{ env.NIX_ARCH }}
           path: ${{ runner.temp }}/lean-artifact
 
+      - name: Download Pre-built verification-lib
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verification-lib-${{ env.NIX_ARCH }}
+          path: ualbf-project
+
       - name: Populate Pre-built Lean Objects
         run: |
           chmod -R +w ualbf-project/lean4-proofs || true
@@ -123,7 +162,6 @@ jobs:
           tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
           chmod -R +w ualbf-project/lean4-proofs/.lake || true
           python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
-          nix develop --command bash -c "cd ualbf-project && make verification-lib"
 
       - name: Run Unified Quality Checks
         run: |
@@ -149,12 +187,64 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verify-and-build-failure-log
+          name: verify-rust-quality-failure-log
           path: make_check.log
           if-no-files-found: ignore
 
       - name: Verify Workspace Cleanliness
         run: nix develop --command bash -c "cd ualbf-project && make verify-sync SKIP_VERIFICATION_LIB=1"
+
+      - name: Upload Rust Coverage Report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-coverage-xml
+          path: ualbf-project/coverage.xml
+          if-no-files-found: ignore
+
+  verify-rust-release-tests:
+    name: Run Rust Release Tests
+    runs-on: ubuntu-latest
+    needs: [core-gating, build-verification-lib]
+    env:
+      SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
+      GIT_SSL_CAINFO: "/etc/ssl/certs/ca-certificates.crt"
+      UALBF_SKIP_BUILD_LITERALS_CHECK: "1"
+      GIT_HASH: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
+        with:
+          cache-role: verify-and-build
+          gc-max-store-size-linux: 4G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          workspaces: ualbf-project
+
+      - name: Download Pre-built Lean Objects
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: lean-lake-${{ env.NIX_ARCH }}
+          path: ${{ runner.temp }}/lean-artifact
+
+      - name: Download Pre-built verification-lib
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verification-lib-${{ env.NIX_ARCH }}
+          path: ualbf-project
+
+      - name: Populate Pre-built Lean Objects
+        run: |
+          chmod -R +w ualbf-project/lean4-proofs || true
+          rm -rf ualbf-project/lean4-proofs/.lake || true
+          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
+          chmod -R +w ualbf-project/lean4-proofs/.lake || true
+          python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
 
       - name: Run Cargo Test Workspace
         run: |
@@ -165,18 +255,10 @@ jobs:
             cargo test -p ualbf_engine --features lattice --release lattice
           "
 
-      - name: Upload Rust Coverage Report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rust-coverage-xml
-          path: ualbf-project/coverage.xml
-          if-no-files-found: ignore
-
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
-    needs: [core-gating]
+    needs: [build-verification-lib]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -190,14 +272,28 @@ jobs:
           gc-max-store-size-linux: 3G
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Run Shell, Action, and YAML Linters
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            shellcheck ualbf-project/scripts/*.sh
+            actionlint
+            yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
+          '
+
       - name: Setup Rust Cache
         uses: ./.github/actions/setup-rust-cache
         with:
           workspaces: ualbf-project
           shared-key: verification-lib
 
+      - name: Download Pre-built verification-lib
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: verification-lib-${{ env.NIX_ARCH }}
+          path: ualbf-project
+
       - name: Run Python Quality Checks
-        run: nix develop --command bash -c "cd ualbf-project && make check-python SKIP_LITERALS_CHECK=1"
+        run: nix develop --command bash -c "cd ualbf-project && make check-python SKIP_LITERALS_CHECK=1 SKIP_VERIFICATION_LIB=1"
 
       - name: Verify Site Data Bundle
         run: nix develop --command bash -c "cd ualbf-project && make verify-site-data"
@@ -213,7 +309,7 @@ jobs:
   verify-paper-sync:
     name: Verify Paper Macros & Compliance
     runs-on: ubuntu-latest
-    needs: core-gating
+    needs: [build-verification-lib]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -224,14 +320,76 @@ jobs:
           gc-max-store-size-linux: 3G
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Setup Rust Cache
-        uses: ./.github/actions/setup-rust-cache
+      - name: Download Pre-built verification-lib
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          workspaces: ualbf-project
-          shared-key: verification-lib
+          name: verification-lib-${{ env.NIX_ARCH }}
+          path: ualbf-project
 
       - name: Run Paper Sync & Compliance Checks
-        run: nix develop --command bash -c "cd ualbf-project && make check-paper"
+        run: nix develop --command bash -c "cd ualbf-project && make check-paper SKIP_VERIFICATION_LIB=1"
 
+  verify-frontend:
+    name: Verify Frontend (Static, Playwright Axe, Lighthouse)
+    runs-on: ubuntu-latest
+    needs: [core-gating]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Setup Nix & Cache
+        uses: ./.github/actions/setup-nix
+        with:
+          cache-role: frontend
+          gc-max-store-size-linux: 3G
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Run Nix Frontend Static Check
+        run: nix build ".#checks.${NIX_ARCH}.frontend-static"
+
+      - name: Build Static Site (Nix)
+        run: |
+          SITE_OUT=$(nix build ".#packages.${NIX_ARCH}.site" --no-link --print-out-paths)
+          rm -rf site/dist
+          mkdir -p site/dist
+          cp -rL "$SITE_OUT"/. site/dist/
+          chmod -R u+w site/dist
+
+      - name: Install Locked Frontend Audit Dependencies
+        run: nix develop --command bash -c "cd site-audit && npm ci"
+
+      - name: Install Playwright Chromium Browser
+        run: nix develop --command bash -c "cd site-audit && npx playwright install --with-deps chromium"
+
+      - name: Run Playwright WCAG 2.1 AA, Keyboard & Reduced-Motion Audits
+        id: playwright
+        run: nix develop --command bash -c "cd site-audit && npm run test:a11y"
+
+      - name: Run Lighthouse CI Budgets (3 runs / median)
+        id: lighthouse
+        run: |
+          CHROME_BIN=$(nix develop --command bash -c "cd site-audit && node -e \"import('@playwright/test').then(m => console.log(m.chromium.executablePath()))\"")
+          nix develop --command env CHROME_PATH="$CHROME_BIN" bash -c "cd site-audit && npm run test:lighthouse"
+
+      - name: Write Frontend Audit Summary
+        if: always()
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_OUTCOME: ${{ steps.playwright.outcome }}
+          LIGHTHOUSE_OUTCOME: ${{ steps.lighthouse.outcome }}
+        run: |
+          {
+            echo "### Frontend Verification Summary"
+            echo "- Nix static check (\`checks.frontend-static\`): completed"
+            echo "- Playwright WCAG 2.1 AA, keyboard & reduced-motion: \`${PLAYWRIGHT_OUTCOME}\`"
+            echo "- Lighthouse CI (3-run median CWV & transfer budgets): \`${LIGHTHOUSE_OUTCOME}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Frontend Audit Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-audit-reports
+          path: |
+            site-audit/reports/
+            .lighthouseci/
+          if-no-files-found: ignore

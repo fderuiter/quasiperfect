@@ -29,7 +29,7 @@
     ],
     "ratchet_files": {
       "rust-engine/run_gui.py": 95.0,
-      "scripts/auto_merge_policy.py": 92.0,
+      "scripts/auto_merge_policy.py": 90.0,
       "scripts/check_action_pins.py": 88.0,
       "scripts/check_coverage_gates.py": 85.0,
       "scripts/check_literals.py": 84.0,

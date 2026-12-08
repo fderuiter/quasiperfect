@@ -8,10 +8,6 @@ import pytest
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 PAPER_DIR = PROJECT_DIR / "paper"
-if str(PROJECT_DIR) not in sys.path:
-    sys.path.insert(0, str(PROJECT_DIR))
-if str(PAPER_DIR) not in sys.path:
-    sys.path.insert(0, str(PAPER_DIR))
 
 import auditor
 import cert_util

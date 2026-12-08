@@ -14,17 +14,31 @@ import json
 import os
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, TextIO
 
 import env_util
+
+EXIT_SUCCESS = 0
+EXIT_RUNTIME_IO_ERROR = 1
+EXIT_CONFIG_ERROR = 2
+EXIT_MANIFEST_ERROR = 3
 
 
 class CLIInputError(Exception):
     """Actionable CLI input, environment, filesystem, or JSON parsing error."""
 
-    def __init__(self, message: str, hint: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        hint: str | None = None,
+        *,
+        error_code: str = "input_error",
+        exit_code: int = EXIT_CONFIG_ERROR,
+    ) -> None:
         self.message = message
         self.hint = hint
+        self.error_code = error_code
+        self.exit_code = exit_code
         full_message = f"{message}\nHint: {hint}" if hint else message
         super().__init__(full_message)
 
@@ -42,6 +56,8 @@ def get_env_var(name: str, default: Any = None) -> Any:
         raise CLIInputError(
             f"ERROR: {exc}",
             hint=f"Check environment variable '{name}' and ensure it matches env_manifest.json.",
+            error_code="config_error",
+            exit_code=EXIT_CONFIG_ERROR,
         ) from exc
 
 
@@ -87,18 +103,45 @@ def load_json_file(
     return data
 
 
-def run_cli(main_fn: Callable[[], int | None]) -> None:
+def emit_json_result(payload: dict[str, Any], *, stream: TextIO | None = None) -> None:
+    """Serialize a structured CLI result as a single JSON document."""
+    target = stream if stream is not None else sys.stdout
+    print(json.dumps(payload, indent=2), file=target)
+
+
+def run_cli(
+    main_fn: Callable[[], int | None],
+    *,
+    json_mode: bool = False,
+    tool: str | None = None,
+) -> None:
     """
     Execute a CLI entrypoint function.
 
-    Catches `CLIInputError`, prints the diagnostic to `sys.stderr`, and exits
-    with status 1. Unexpected internal exceptions are intentionally propagated.
+    In default text mode (`json_mode=False`), catches `CLIInputError`, prints
+    the diagnostic to `sys.stderr`, and exits with status 1.
+    In `json_mode=True`, emits a structured JSON error payload to `sys.stdout`
+    and exits with `exc.exit_code`.
+    Unexpected internal exceptions are intentionally propagated.
     """
     try:
         exit_code = main_fn()
     except CLIInputError as exc:
+        if json_mode:
+            payload: dict[str, Any] = {
+                "status": "error",
+                "tool": tool or os.path.basename(sys.argv[0]) or "cli",
+                "exit_code": exc.exit_code,
+                "error_code": exc.error_code,
+                "message": exc.message,
+                "diagnostics": [exc.message],
+            }
+            if exc.hint:
+                payload["hint"] = exc.hint
+            emit_json_result(payload)
+            sys.exit(exc.exit_code)
         print(str(exc), file=sys.stderr)
-        sys.exit(1)
+        sys.exit(EXIT_RUNTIME_IO_ERROR)
 
-    if isinstance(exit_code, int) and exit_code != 0:
+    if isinstance(exit_code, int) and exit_code != EXIT_SUCCESS:
         sys.exit(exit_code)

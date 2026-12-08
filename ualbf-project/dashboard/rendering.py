@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import collections
 import curses
+import itertools
 import queue
 import sys
 import threading
@@ -19,6 +21,7 @@ REFRESH_HZ = (
     1000 / get_dashboard_telemetry_interval()
 )  # UI refresh rate (frames per second)
 MAX_LOG_LINES = 300  # scrollback buffer for the live event stream
+MAX_QUEUE_ITEMS_PER_TICK = 256  # per-tick cap for interactive UI queue draining
 
 LEAN_THEOREMS: list[tuple[str, str]] = []
 for _thm in cert_util.CORE_THEOREMS:
@@ -64,7 +67,7 @@ class RenderMixin:
     paused: bool
     show_lean_overlay: bool
     lean_scroll_offset: int
-    log_lines: list[tuple[str, str, str]]
+    log_lines: collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
     log_scroll_offset: int
     auto_follow: bool
     throughput_hist: list[float]
@@ -111,7 +114,7 @@ class RenderMixin:
         def _install_signal_handlers(self) -> None: ...
         def _restore_signal_handlers(self) -> None: ...
         def shutdown(self, grace_seconds: float = ...) -> None: ...
-        def _process_queue(self) -> None: ...
+        def _process_queue(self, max_items: Optional[int] = None) -> int: ...
         def _export_telemetry(self) -> None: ...
 
     def _get_lean_theorems(self) -> list[tuple[str, str]]:
@@ -125,11 +128,23 @@ class RenderMixin:
             if level in ("phase", "success", "error", "qp"):
                 print(f"[{ts}] {text}")
                 sys.stdout.flush()
-        self.log_lines.append((ts, text, level))
-        if len(self.log_lines) > MAX_LOG_LINES:
-            self.log_lines.pop(0)
-            if not self.auto_follow:
+        if isinstance(self.log_lines, collections.deque):
+            if self.log_lines.maxlen is not None:
+                evicted = len(self.log_lines) >= self.log_lines.maxlen
+                self.log_lines.append((ts, text, level))
+            else:
+                self.log_lines.append((ts, text, level))
+                evicted = len(self.log_lines) > MAX_LOG_LINES
+                if evicted:
+                    self.log_lines.popleft()
+            if evicted and not self.auto_follow:
                 self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
+        else:
+            self.log_lines.append((ts, text, level))
+            if len(self.log_lines) > MAX_LOG_LINES:
+                self.log_lines.pop(0)
+                if not self.auto_follow:
+                    self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
 
     # ═══════════════════════════════════════════════════════════════════
     #  Rendering & scrolling layout helpers
@@ -337,8 +352,22 @@ class RenderMixin:
                 self._export_telemetry()
                 return
 
+            normal_timeout_ms = int(1000 / REFRESH_HZ)
+            fast_drain_active = False
             while not self.stop_event.is_set():
-                self._process_queue()
+                processed = self._process_queue(max_items=MAX_QUEUE_ITEMS_PER_TICK)
+                has_backlog = (
+                    processed >= MAX_QUEUE_ITEMS_PER_TICK
+                    and hasattr(self, "queue")
+                    and not self.queue.empty()
+                )
+                if hasattr(self.stdscr, "timeout"):
+                    if has_backlog and not fast_drain_active:
+                        self.stdscr.timeout(0)
+                        fast_drain_active = True
+                    elif not has_backlog and fast_drain_active:
+                        self.stdscr.timeout(normal_timeout_ms)
+                        fast_drain_active = False
                 self._render()
                 try:
                     c = self.stdscr.getch()
@@ -640,9 +669,13 @@ class RenderMixin:
             max_visible = max(0, log_h - 2)
             self._clamp_log_scroll(max_visible)
             visible = (
-                self.log_lines[
-                    self.log_scroll_offset : self.log_scroll_offset + max_visible
-                ]
+                list(
+                    itertools.islice(
+                        self.log_lines,
+                        self.log_scroll_offset,
+                        self.log_scroll_offset + max_visible,
+                    )
+                )
                 if max_visible > 0
                 else []
             )

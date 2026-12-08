@@ -4,13 +4,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-# Add ualbf-project/scripts to sys.path so we can import check_python_quality directly
-project_root = Path(__file__).resolve().parent.parent
-scripts_dir = project_root / "scripts"
-if str(scripts_dir) not in sys.path:
-    sys.path.insert(0, str(scripts_dir))
-
 import check_python_quality
+
+project_root = Path(__file__).resolve().parent.parent
 
 
 def test_resolve_project_root():
@@ -180,10 +176,14 @@ def test_run_unit_tests_with_pytest_cov_keeps_addopts():
             sys.executable,
             "-m",
             "pytest",
+            "--cov",
+            "--cov-report=term-missing",
+            "--cov-report=xml:coverage.xml",
             f"--cov-config={expected_cov_config}",
             "tests",
             "paper",
         ]
+        assert "--cov-fail-under=80" not in pytest_cmd
         assert "addopts=" not in pytest_cmd
         gate_cmd = mock_run.call_args_list[1][0][0]
         assert gate_cmd == [

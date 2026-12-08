@@ -94,6 +94,37 @@ class TestCliUtil:
         with pytest.raises(RuntimeError, match="internal bug"):
             cli_util.run_cli(buggy_main)
 
+    def test_exit_code_constants_match_rust_startup(self) -> None:
+        assert cli_util.EXIT_SUCCESS == 0
+        assert cli_util.EXIT_RUNTIME_IO_ERROR == 1
+        assert cli_util.EXIT_CONFIG_ERROR == 2
+        assert cli_util.EXIT_MANIFEST_ERROR == 3
+
+    def test_run_cli_json_mode_emits_json_and_typed_exit_code(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def failing_main() -> None:
+            raise cli_util.CLIInputError(
+                "ERROR: invalid manifest",
+                hint="regenerate manifest",
+                error_code="manifest_error",
+                exit_code=cli_util.EXIT_MANIFEST_ERROR,
+            )
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli_util.run_cli(failing_main, json_mode=True, tool="test_tool")
+        assert exc_info.value.code == cli_util.EXIT_MANIFEST_ERROR
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "test_tool"
+        assert payload["exit_code"] == cli_util.EXIT_MANIFEST_ERROR
+        assert payload["error_code"] == "manifest_error"
+        assert payload["message"] == "ERROR: invalid manifest"
+        assert payload["hint"] == "regenerate manifest"
+        assert payload["diagnostics"] == ["ERROR: invalid manifest"]
+
 
 class TestVerifyCertNegativeCli:
     def test_help_succeeds_without_import_time_env_failure(self) -> None:
@@ -117,6 +148,22 @@ class TestVerifyCertNegativeCli:
         assert "UALBF_MIN_RIGOR" in proc.stderr
         assert "abc" in proc.stderr
         assert "Traceback" not in proc.stderr
+
+    def test_invalid_min_rigor_env_json_mode_exits_two(self, tmp_path: Path) -> None:
+        cert_path = tmp_path / "cert.json"
+        cert_path.write_text("{}", encoding="utf-8")
+        proc = _run_script(
+            "verify_cert.py",
+            ["--cert", str(cert_path), "--json"],
+            env_overrides={"UALBF_MIN_RIGOR": "abc"},
+        )
+        assert proc.returncode == 2
+        assert "Traceback" not in proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "verify_cert"
+        assert payload["exit_code"] == 2
+        assert any("UALBF_MIN_RIGOR" in d for d in payload["diagnostics"])
 
     def test_invalid_allow_missing_sources_env_exits_cleanly(
         self, tmp_path: Path

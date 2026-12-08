@@ -24,9 +24,9 @@
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
   --radius: 0.625rem;
   --max-width: 72rem;
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
 *,
@@ -149,7 +149,7 @@ a:hover {
   color: var(--accent-hover);
 }
 
-.nav-link[aria-current='page'] {
+.nav-link[aria-current="page"] {
   background: var(--accent-soft);
   color: var(--accent-hover);
   font-weight: 700;
@@ -450,6 +450,18 @@ code {
   border-color: var(--border);
 }
 
+.pill-unverified {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+}
+
+.pill-tcb {
+  background: var(--accent-soft);
+  color: #1e3a8a;
+  border-color: #93c5fd;
+}
+
 /* Interactive Island Container */
 .island-panel {
   background: var(--surface);
@@ -460,14 +472,45 @@ code {
   margin: 1.25rem 0 1.75rem;
 }
 
+.island-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
 .island-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1rem;
   align-items: flex-end;
-  margin-bottom: 1rem;
-  padding-bottom: 1rem;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.85rem;
   border-bottom: 1px solid var(--border);
+}
+
+.step-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  padding: 0.65rem 0.85rem;
+  margin-bottom: 0.9rem;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.step-status {
+  font-size: 0.875rem;
+  color: var(--text);
+  flex: 1 1 14rem;
+}
+
+.motion-toggle {
+  font-size: 0.8rem;
 }
 
 .control-group {
@@ -515,7 +558,7 @@ code {
   background: var(--surface-alt);
 }
 
-.chip-btn[aria-pressed='true'] {
+.chip-btn[aria-pressed="true"] {
   background: var(--accent);
   color: #ffffff;
   border-color: var(--accent);
@@ -530,6 +573,22 @@ code {
   padding: 0.5rem;
 }
 
+.svg-aspect-mod8 {
+  aspect-ratio: 780 / 248;
+}
+
+.svg-aspect-dfs {
+  aspect-ratio: 820 / 326;
+}
+
+.svg-aspect-raycast {
+  aspect-ratio: 820 / 282;
+}
+
+.svg-aspect-proof {
+  aspect-ratio: 920 / 444;
+}
+
 .svg-stage svg {
   display: block;
   width: 100%;
@@ -539,12 +598,35 @@ code {
 
 .svg-node {
   cursor: pointer;
-  transition: transform 140ms ease, filter 140ms ease;
+  transition:
+    transform 150ms ease,
+    opacity 150ms ease;
 }
 
 .svg-node:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
+}
+
+.cert-schema-strip {
+  margin-top: 0.9rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.cert-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.65rem;
+}
+
+.cert-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  padding: 0.65rem 0.8rem;
 }
 
 .detail-box {
@@ -560,6 +642,46 @@ code {
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: 0.75rem;
   margin-top: 0.65rem;
+}
+
+.synced-table-wrap {
+  margin-top: 0.9rem;
+  margin-bottom: 0;
+  box-shadow: none;
+}
+
+.table-select-btn {
+  background: none;
+  border: none;
+  padding: 0.15rem 0.25rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 0.25rem;
+}
+
+.table-select-btn:hover {
+  color: var(--accent-hover);
+}
+
+.row-highlight-active {
+  background: var(--accent-soft);
+}
+
+.row-highlight-danger {
+  background: #fef2f2;
+}
+
+[data-reduced-motion="true"] *,
+[data-reduced-motion="true"] *::before,
+[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
 }
 
 .site-footer {

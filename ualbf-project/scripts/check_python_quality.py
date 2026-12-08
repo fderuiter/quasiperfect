@@ -192,7 +192,14 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
         )
     else:
         cov_config = (cwd.parent / "pyproject.toml").resolve()
-        cmd.append(f"--cov-config={cov_config}")
+        cmd.extend(
+            [
+                "--cov",
+                "--cov-report=term-missing",
+                "--cov-report=xml:coverage.xml",
+                f"--cov-config={cov_config}",
+            ]
+        )
 
     cmd.extend(["tests", "paper"])
 

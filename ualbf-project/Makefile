@@ -6,14 +6,17 @@ PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
 # Opt-in skip flags for CI Stage 2 jobs when a check or build already succeeded
 # in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
 SKIP_LEAN_FMT ?= 0
+SKIP_LEAN_CACHE ?= 0
 SKIP_LITERALS_CHECK ?= 0
 SKIP_VERIFICATION_LIB ?= 0
+VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebuilt-verification-lib,verification-lib)
 
 # UALBF Project — Monorepo Build Script
 #
 # Usage:
 #   make          — Build Lean proofs, then Rust engine
-#   make lean     — Build only Lean (requires mathlib)
+#   make lean-cache — Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
+#   make lean     — Build only Lean (fetches Mathlib cache on first build; set SKIP_LEAN_CACHE=1 to skip)
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
@@ -73,8 +76,10 @@ RUST_COV_IGNORE_REGEX := (ffi_generated|schema_generated)\.rs$$
 .PHONY: check-core
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
-	cargo clippy --workspace -- -D warnings
+	cargo clippy --workspace --all-targets -- -D warnings
 	cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings
+	cargo clippy -p verification-lib --features python,signing --all-targets -- -D warnings
+	cargo clippy -p ualbf_engine --no-default-features --all-targets -- -D warnings
 	cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings
 	cargo llvm-cov clean --profraw-only
 	cargo llvm-cov --no-report --workspace
@@ -91,8 +96,17 @@ else
 endif
 	./scripts/check-code-quality.sh
 
+.PHONY: verify-prebuilt-verification-lib
+verify-prebuilt-verification-lib:
+	@echo "Skipping verification-lib build (SKIP_VERIFICATION_LIB=1)"
+	@if [ ! -f ./verification_lib.so ]; then \
+		echo "Error: ./verification_lib.so not found; run 'make verification-lib' first or omit SKIP_VERIFICATION_LIB=1." >&2; \
+		exit 1; \
+	fi
+	@python3 -c "import os, sys; sys.path.insert(0, '.'); import verification_lib; expected = os.path.realpath('./verification_lib.so'); actual = os.path.realpath(getattr(verification_lib, '__file__', '')); assert actual == expected, f'Imported verification_lib from {actual}, expected {expected}'"
+
 .PHONY: check-python
-check-python: verification-lib ## Runs Python style checks, type-checking, doc validation, and unit tests
+check-python: $(VERIFICATION_LIB_DEPS) ## Runs Python style checks, type-checking, doc validation, and unit tests
 ifeq ($(SKIP_LITERALS_CHECK),1)
 	python3 scripts/check_python_quality.py --skip-literals
 else
@@ -100,7 +114,7 @@ else
 endif
 
 .PHONY: check-paper
-check-paper: verification-lib ## Verifies paper unit tests and LaTeX macro synchronization
+check-paper: $(VERIFICATION_LIB_DEPS) ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
 
 .PHONY: export-site-data
@@ -129,16 +143,8 @@ site-dev: ## Run the Astro local development server for ../site
 site-check: site-build ## Validate static site links, manifests, KaTeX, and accessibility
 	cd ../site && npm run check
 
-VERIFY_SYNC_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),,verification-lib)
 .PHONY: verify-sync
-verify-sync: $(VERIFY_SYNC_DEPS) ## Verify generated specifications alignment and workspace cleanliness
-ifeq ($(SKIP_VERIFICATION_LIB),1)
-	@echo "Skipping verification-lib build (SKIP_VERIFICATION_LIB=1)"
-	@if [ ! -f ./verification_lib.so ]; then \
-		echo "Error: ./verification_lib.so not found; run 'make verification-lib' first or omit SKIP_VERIFICATION_LIB=1." >&2; \
-		exit 1; \
-	fi
-endif
+verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 	./scripts/export_lean_specs.py
 	python3 auditor.py
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
@@ -177,9 +183,19 @@ verification-lib: ## Build and stage the native verification_lib Python extensio
 	cp -f "$$src" ./verification_lib.so; \
 	python3 -c "import os, sys; sys.path.insert(0, '.'); import verification_lib; expected = os.path.realpath('./verification_lib.so'); actual = os.path.realpath(getattr(verification_lib, '__file__', '')); assert actual == expected, f'Imported verification_lib from {actual}, expected {expected}'"
 
+.PHONY: lean-cache
+lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
+	cd lean4-proofs && lake exe cache get || true
+
 .PHONY: lean
-lean: verification-lib ## Build only Lean (requires mathlib)
+lean: verification-lib ## Build only Lean (fetches Mathlib cache on first build)
 	./scripts/export_lean_specs.py
+ifneq ($(SKIP_LEAN_CACHE),1)
+	@if [ ! -d lean4-proofs/.lake/build ]; then \
+		echo "Fetching precompiled Mathlib cache (set SKIP_LEAN_CACHE=1 to skip)..."; \
+		(cd lean4-proofs && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
+	fi
+endif
 	cd lean4-proofs && lake build UALBF validator
 
 .PHONY: rust

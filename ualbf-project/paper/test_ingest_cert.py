@@ -25,13 +25,11 @@ try:
 except ImportError:
     pass
 
-paper_dir = os.path.dirname(os.path.abspath(__file__))
-if paper_dir not in sys.path:
-    sys.path.insert(0, paper_dir)
+import cert_util
+import hash_util
+import ingest_cert
 
-import cert_util  # noqa: E402
-import hash_util  # noqa: E402
-import ingest_cert  # noqa: E402
+paper_dir = os.path.dirname(os.path.abspath(__file__))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -275,8 +273,6 @@ class TestCollisionDetection(unittest.TestCase):
                     os.environ.pop("UALBF_CERT_PATH", None)
                 else:
                     os.environ["UALBF_CERT_PATH"] = orig_env
-                if root_dir in sys.path:
-                    sys.path.remove(root_dir)
                 if orig_cert is not None:
                     sys.modules["cert_util"] = orig_cert
                 else:
@@ -342,8 +338,6 @@ class TestManifestStatusGate(unittest.TestCase):
                     importlib.import_module("verification_lib")
                 except ImportError:
                     pass
-            if root_dir in sys.path:
-                sys.path.remove(root_dir)
             os.chdir(orig_cwd)
             os.environ.clear()
             os.environ.update(orig_env)

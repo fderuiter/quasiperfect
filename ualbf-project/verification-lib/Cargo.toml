@@ -26,3 +26,6 @@ cli = ["dep:clap", "signing"]
 name = "verification_cli"
 path = "src/bin/verification_cli.rs"
 required-features = ["cli"]
+
+[lints]
+workspace = true
