@@ -84,6 +84,18 @@ pub struct EngineCli {
     #[arg(long = "controller-addr")]
     pub controller_addr: Option<String>,
 
+    /// Optional read-only HTTP status bind address host:port for controller mode (env: UALBF_STATUS_ADDR)
+    #[arg(long = "status-addr")]
+    pub status_addr: Option<String>,
+
+    /// Periodic controller status summary interval in seconds (env: UALBF_STATUS_INTERVAL_SEC)
+    #[arg(long = "status-interval-sec")]
+    pub status_interval_sec: Option<u64>,
+
+    /// Inspect a controller or standalone checkpoint JSON file offline and exit
+    #[arg(long = "inspect-checkpoint", exclusive = true)]
+    pub inspect_checkpoint: Option<String>,
+
     /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
     #[arg(long = "cluster-token")]
     pub cluster_token: Option<String>,
@@ -221,6 +233,15 @@ impl EngineCli {
         if let Some(v) = self.controller_addr {
             map.insert("--controller-addr".to_string(), v);
         }
+        if let Some(v) = self.status_addr {
+            map.insert("--status-addr".to_string(), v);
+        }
+        if let Some(v) = self.status_interval_sec {
+            map.insert("--status-interval-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.inspect_checkpoint {
+            map.insert("--inspect-checkpoint".to_string(), v);
+        }
         if let Some(v) = self.cluster_token {
             map.insert("--cluster-token".to_string(), v);
         }
@@ -314,6 +335,10 @@ mod tests {
             "controller",
             "--controller-addr",
             "127.0.0.1:8080",
+            "--status-addr",
+            "127.0.0.1:8081",
+            "--status-interval-sec",
+            "10",
             "--cluster-token",
             "tok",
             "--sampling-rate",
@@ -369,6 +394,14 @@ mod tests {
             map.get("--controller-addr").map(String::as_str),
             Some("127.0.0.1:8080")
         );
+        assert_eq!(
+            map.get("--status-addr").map(String::as_str),
+            Some("127.0.0.1:8081")
+        );
+        assert_eq!(
+            map.get("--status-interval-sec").map(String::as_str),
+            Some("10")
+        );
         assert_eq!(map.get("--cluster-token").map(String::as_str), Some("tok"));
         assert_eq!(map.get("--sampling-rate").map(String::as_str), Some("0.25"));
         assert_eq!(
@@ -419,6 +452,15 @@ mod tests {
         assert_eq!(
             verify_map.get("--verify-sidecar").map(String::as_str),
             Some("verify.jsonl")
+        );
+
+        let inspect_cli =
+            EngineCli::try_parse_from(["ualbf_engine", "--inspect-checkpoint", "checkpoint.json"])
+                .expect("--inspect-checkpoint alone should parse");
+        let inspect_map = inspect_cli.into_cli_map();
+        assert_eq!(
+            inspect_map.get("--inspect-checkpoint").map(String::as_str),
+            Some("checkpoint.json")
         );
 
         let ephemeral_cli =
@@ -507,6 +549,19 @@ mod tests {
         .unwrap_err();
         assert_eq!(
             verify_sidecar_exclusive.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_checkpoint_exclusive = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--threads",
+            "4",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_checkpoint_exclusive.kind(),
             clap::error::ErrorKind::ArgumentConflict
         );
 
