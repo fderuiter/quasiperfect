@@ -15,6 +15,7 @@ pub struct EngineConfig {
     pub enable_diagnostics: bool,
     pub mode: String,
     pub controller_addr: String,
+    pub cluster_token: String,
     #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub fp_rate: f64,
     #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
@@ -123,6 +124,7 @@ where
         "--proof-manifest",
         "--mode",
         "--controller-addr",
+        "--cluster-token",
         "--fp-rate",
         "--sampling-rate",
         "--deterministic-seed",
@@ -175,6 +177,7 @@ where
                 | "--enable-diagnostics"
                 | "--mode"
                 | "--controller-addr"
+                | "--cluster-token"
                 | "--fp-rate"
                 | "--sampling-rate"
                 | "--deterministic-seed"
@@ -299,14 +302,10 @@ where
         ),
     };
 
-    let controller_addr =
-        get_opt("--controller-addr", "UALBF_CONTROLLER_ADDR").unwrap_or_else(|| {
-            if mode == "controller" {
-                "0.0.0.0:8080".to_string()
-            } else {
-                "127.0.0.1:8080".to_string()
-            }
-        });
+    let controller_addr = get_opt("--controller-addr", "UALBF_CONTROLLER_ADDR")
+        .unwrap_or_else(|| "127.0.0.1:8080".to_string());
+
+    let cluster_token = get_opt("--cluster-token", "UALBF_CLUSTER_TOKEN").unwrap_or_default();
 
     let fp_rate = match get_opt("--fp-rate", "UALBF_FP_RATE") {
         Some(v) => v
@@ -379,6 +378,7 @@ where
         enable_diagnostics,
         mode,
         controller_addr,
+        cluster_token,
         fp_rate,
         perf_profile,
         sampling_rate,
@@ -615,5 +615,42 @@ mod tests {
         );
         let env_cfg = env_res.unwrap();
         assert_eq!(env_cfg.proof_mode, default_cfg.proof_mode);
+    }
+
+    #[test]
+    fn test_controller_addr_defaults_to_loopback_and_cluster_token() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let ctrl_default = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![],
+        );
+        assert_eq!(ctrl_default.controller_addr, "127.0.0.1:8080");
+        assert_eq!(ctrl_default.cluster_token, "");
+
+        let ctrl_explicit_flag = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--controller-addr=0.0.0.0:9090".to_string(),
+                "--cluster-token=secret-token-123".to_string(),
+            ],
+            vec![],
+        );
+        assert_eq!(ctrl_explicit_flag.controller_addr, "0.0.0.0:9090");
+        assert_eq!(ctrl_explicit_flag.cluster_token, "secret-token-123");
+
+        let ctrl_explicit_env = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![
+                (
+                    "UALBF_CONTROLLER_ADDR".to_string(),
+                    "0.0.0.0:9091".to_string(),
+                ),
+                ("UALBF_CLUSTER_TOKEN".to_string(), "env-secret".to_string()),
+            ],
+        );
+        assert_eq!(ctrl_explicit_env.controller_addr, "0.0.0.0:9091");
+        assert_eq!(ctrl_explicit_env.cluster_token, "env-secret");
     }
 }

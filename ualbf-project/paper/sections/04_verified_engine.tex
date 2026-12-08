@@ -31,39 +31,48 @@ that prove equivalence between the FFI executables and the mathematical
 definitions used in the proof library:
 
 \begin{itemize}
-  \item \textbf{\texttt{computeSigmaNat\_eq\_sigma}}: Proves that
-    \texttt{computeSigmaNat~p~e} equals
-    $\sigma(p^e) = \sum_{d \mid p^e} d$ for prime~$p$, composing
-    Mathlib's \texttt{sum\_divisors\_prime\_pow} with the geometric sum
-    identity \texttt{nat\_geom\_sum}.
-  \item \textbf{\texttt{extGcdAux\_bezout}}: Proves B\'ezout's identity
+  \item \textbf{\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma\_\allowbreak{}eq\_\allowbreak{}sigma}}: Proves that
+    \texttt{computeSigmaNat p pow} equals
+    $\sigma(p^{\text{pow}}) = \sum_{d \mid p^{\text{pow}}} d$ for prime~$p$, composing
+    Mathlib's \texttt{sum\_\allowbreak{}divisors\_\allowbreak{}prime\_\allowbreak{}pow} with the geometric sum
+    identity \texttt{geom\_\allowbreak{}sum\_\allowbreak{}div\_\allowbreak{}eq}.
+  \item \textbf{\texttt{extGcdAux\_\allowbreak{}bezout}}: Proves B\'ezout's identity
     $a x + b y = g$ for the extended GCD, establishing the core invariant
     underlying the modular inverse computation.
-  \item \textbf{\texttt{modInverse\_spec}}: Proves that when
+  \item \textbf{\texttt{modInverse\_\allowbreak{}spec}}: Proves that when
     \texttt{modInverse a m} returns \texttt{some~v}, we have
     $(a \cdot v) \equiv 1 \pmod{m}$, closing the correctness gap between
     the FFI's extended-GCD computation and genuine modular invertibility.
     This theorem is fully proven---no \texttt{sorry}s remain.
 \end{itemize}
 
-\paragraph{Overflow guards.}
-To prevent silent truncation when splitting arbitrary-precision Lean
-\texttt{Nat} values into 64-bit word pairs, every exported function
-pairs its \texttt{\_lo}/\texttt{\_hi} word outputs with a dedicated
-\texttt{\_ok} sentinel:
+\paragraph{512-bit FFI exports and overflow guards.}
+To prevent silent truncation when passing arbitrary-precision Lean
+\texttt{Nat} values across the C~FFI, the hot-path arithmetic exports
+return 512-bit \texttt{Option~U512} values (eight 64-bit limbs) rather
+than truncated word pairs:
 \begin{itemize}
-  \item \textbf{\texttt{ualbf\_compute\_sigma\_ok}}: Returns~1 iff
-    $\sigma(p^e) < 2^{128}$; the Rust engine treats a~0 return as a
-    \texttt{None} result and skips the component.
-  \item \textbf{\texttt{ualbf\_mod\_inverse\_ok}}: Returns~1 iff
-    $\gcd(a, m) = 1$, i.e.\ the inverse exists and fits in the
-    128-bit word pair; a~0 return signals that the ray-cast targeting
-    step is inapplicable.
+  \item \textbf{\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma}}: Evaluates
+    \texttt{computeSigmaNat~p~pow} and returns \texttt{some~(toU512~val)}
+    iff $\sigma(p^{\text{pow}}) < 2^{512}$; otherwise it returns
+    \texttt{none}, which the Rust engine treats as an out-of-range result
+    and skips.
+  \item \textbf{\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}}: Accepts
+    512-bit \texttt{U512} inputs (with a sign flag for~$a$) and returns
+    \texttt{Option~U512}.  Because the result is reduced modulo
+    $m < 2^{512}$, any existing inverse fits within 512~bits without
+    truncation; \texttt{none} signals that $\gcd(a, m) \neq 1$.
+  \item \textbf{\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}ok\_\allowbreak{}limbs}}:
+    A limb-wise wrapper taking the eight 64-bit limbs of~$a$ and~$m$
+    directly, returning \texttt{true} iff
+    \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse} produces
+    \texttt{some} (paired with
+    \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}limb}
+    to read each limb without allocating Lean \texttt{U512} objects).
 \end{itemize}
-The Rust engine reads \texttt{\_lo}/\texttt{\_hi} only when the
-corresponding \texttt{\_ok} flag is non-zero, guaranteeing that
-no modulo-truncated garbage enters the search arithmetic, including
-if the search bounds are raised. (See \cref{app:verification} for an exhaustive technical appendix detailing the low-level execution invariants, specifically the Pocklington primality testing and RNS512 arithmetic models used within the computational engine.)
+Because out-of-range $\sigma$ evaluations and non-invertible inputs
+yield \texttt{none}, no modulo-truncated garbage enters the search
+arithmetic, including if the search bounds are raised. (See \cref{app:verification} for an exhaustive technical appendix detailing the low-level execution invariants, specifically the Pocklington primality testing and RNS512 arithmetic models used within the computational engine.)
 
 This architecture integrates the FFI bridge as an executable boundary atop our
 stratified four-layer Lean formalisation (\cref{sec:math_foundations}): the executable
@@ -76,13 +85,17 @@ binaries that the Rust engine invokes without any Lean runtime overhead.
 \subsection{Phase~1: The Global Annihilation Sieve}
 \label{subsec:global_sieve}
 
-The UALBF computational engine is driven by a Lean-managed loop
-(\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl}) that fuses the generation of candidate prefixes with
-immediate algebraic validation.  The engine traverses an array of valid
-prime power components $p^{2e}$ using a Lean-orchestrated Depth-First Search (DFS)
-architecture. Lean retains absolute control over the search space flow, making deterministic
-state transitions via FFI calls (push, backtrack, evaluate). To eliminate memory allocation bottlenecks,
-the search operates on a sequential, zero-allocation push/pop stack model.
+The UALBF computational engine dispatches top-level root components in
+parallel across Rust Rayon worker threads via
+\texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
+(\texttt{dfs\_\allowbreak{}tree.rs}); each worker constructs an initial
+root prefix and enters the Lean-managed Depth-First Search (DFS) loop
+(\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
+\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl})
+that fuses candidate prefix extension with immediate algebraic validation.
+Inside each worker's subtree, Lean drives deterministic state transitions
+via FFI callbacks (push, evaluate, pop) over a sequential push/pop stack
+model.
 Throughout the DFS, active branches are subjected to
 aggressive mathematical sieves, dynamically tracking accumulated metrics
 such as the running abundancy ratio
@@ -135,32 +148,39 @@ The engine constructs candidate prefixes via a Lean-managed DFS over the
 sieved components, mapping the formalized exact valuation
 constraints directly onto the computational state.
 
-\paragraph{Lean orchestration and FFI state management.}
-Rather than delegating control flow to Rust, Lean orchestrates the primary
-search loop (\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl}). Lean retains absolute control over the search space
-flow, executing deterministic state transitions via explicit FFI bridge protocols:
+\paragraph{Top-level parallelism and Lean DFS orchestration.}
+At the top level, Rust distributes the root prime-power components across
+worker threads using Rayon's \texttt{into\_\allowbreak{}par\_\allowbreak{}iter}
+work-stealing iterator (\texttt{dfs\_\allowbreak{}tree.rs}).  Each worker
+resolves lazy factors for its assigned root component, initializes a local
+\texttt{Prefix} state, and invokes the exported Lean DFS loop
+(\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, implemented by
+\texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop\_\allowbreak{}impl}).
+Once inside \texttt{ualbf\_\allowbreak{}dfs\_\allowbreak{}loop}, Lean
+orchestrates the sequential traversal of that worker's subtree, executing
+deterministic state transitions via explicit FFI callbacks into Rust:
 \begin{itemize}
-  \item \textbf{Push:} Lean dictates when a valid component extends the current prefix, invoking FFI calls to mutate the underlying Rust state stack.
-  \item \textbf{Evaluate:} At each node, Lean requests pruning evaluations from the Rust engine to dynamically calculate metrics such as abundancy limits.
-  \item \textbf{Backtrack (Pop):} When a branch is exhausted or pruned, Lean explicitly signals the FFI to pop the state, ensuring the formal proof checker maintains a continuous, verified chain of the traversal history.
+  \item \textbf{Push:} Lean selects the next candidate component index and invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}try\_\allowbreak{}push} to extend the worker's local prefix stack.
+  \item \textbf{Evaluate:} At each node, Lean computes the dynamic minimum-factor floor and invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}check\_\allowbreak{}evaluate} so Rust evaluates the active pruning predicates.
+  \item \textbf{Backtrack (Pop):} When a branch is exhausted or pruned, Lean invokes \texttt{\_rust\_\allowbreak{}dfs\_\allowbreak{}pop} to restore the parent state, preserving exact push/pop pairing throughout the subtree traversal.
 \end{itemize}
 
-\paragraph{Breadth-level parallelism.}
-The combinatorial explosion of possible QPN prime factors necessitates parallel evaluation without surrendering flow control. Rust's parallelism, via the Rayon framework, is strictly limited to breadth-level component selection. At any given depth layer dictated by Lean, Rayon utilizes work-stealing to concurrently evaluate and filter the valid siblings (components) for the next potential push. Rust does not control parallel depth search paths, ensuring that Lean's sequential verification model remains the undisputed source of truth.
-
 \paragraph{Running abundancy tracking.}
-Each \texttt{Prefix} struct carries a
-\texttt{current\_\allowbreak{}abundancy} field---the running product
-$\prod_{i} \sigma(p_i^{2e_i})/p_i^{2e_i}$ over all components assigned
-to the prefix.  This field is updated incrementally (multiply on push,
-restore on pop) and drives several pruning mechanisms:
+Each \texttt{Prefix} struct tracks the exact accumulated numerator
+$\sigma(N_L)$ and denominator $N_L$ (updated incrementally on push and
+restored on pop), driving several pruning mechanisms:
 
 \begin{itemize}
   \item \textbf{Overflow Kill:}
-    If $\texttt{current\_\allowbreak{}abundancy} > 2.000001$, the
-    prefix is immediately discarded.  Since
-    $H(N) = 2 + 1/N \approx 2$ for large~$N$, exceeding this
-    threshold indicates an impossible abundancy overrun.
+    The engine checks the running abundancy $\sigma(N_L)/N_L$ against the
+    exact rational target $2/1$ exported by Lean via
+    \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}num}
+    ($= 2$) and
+    \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}den}
+    ($= 1$) in \texttt{FFI.lean}.  Checked in exact integer arithmetic
+    in \texttt{dfs\_\allowbreak{}tree.rs}, any prefix exceeding $2/1$ is
+    immediately discarded because any further prime-power factor strictly
+    increases the abundancy above the QPN target $2 + 1/N$.
 
   \item \textbf{Suffix Starvation Kill:}
     Before each DFS extension, the engine checks whether

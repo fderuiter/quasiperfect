@@ -37,17 +37,22 @@ The Unified Algebraic-Lattice Bipartition Framework (UALBF) attacks the
 verification gap head-on.  Instead of presenting mathematics and
 computation as separate concerns, the UALBF \emph{fuses} them: the Rust
 search engine calls compiled Lean~4 binaries through a C-level Foreign
-Function Interface (FFI)\@.  Critical hot-path operations---128-bit
-modular inverses for ray-cast targeting and exact $\sigma(p^{2e})$
+Function Interface (FFI)\@.  Critical hot-path operations---512-bit
+modular inverses and exact $\sigma(p^{2e})$
 evaluations---are dispatched into Lean code whose correctness is
-established by formal bridge theorems: \texttt{computeSigmaNat\_eq\_sigma}
+established by formal bridge theorems:
+\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma\_\allowbreak{}eq\_\allowbreak{}sigma}
 proves that the FFI's $\sigma$ computation equals Mathlib's
-sum-of-divisors function, and \texttt{extGcdAux\_bezout} establishes
+sum-of-divisors function, and \texttt{extGcdAux\_\allowbreak{}bezout} establishes
 B\'ezout's identity for the extended GCD underlying every modular inverse.
-Runtime overflow is prevented by \texttt{\_ok} sentinel exports
-(\texttt{ualbf\_compute\_sigma\_ok}, \texttt{ualbf\_mod\_inverse\_ok})
-that verify results fit within 128 bits before the Rust engine reads the
-truncated word halves.  The result is a system that executes
+Runtime overflow is prevented by 512-bit \texttt{Option~U512} exports
+(\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma} and
+\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}, together with the
+limb-wise check
+\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}ok\_\allowbreak{}limbs})
+that return \texttt{none} whenever $\sigma(p^{2e}) \ge 2^{512}$ or no
+modular inverse exists, preventing truncated values from entering the
+search arithmetic.  The result is a system that executes
 \emph{mathematically certified, C-linked binaries} inside a high-speed,
 lock-free search engine.
 

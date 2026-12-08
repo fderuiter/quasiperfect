@@ -35,8 +35,8 @@ reflecting the logical dependency structure of the proofs:
 \end{enumerate}
 Finally, a root-level \texttt{FFI.lean} module exposes the executable definitions
 directly through Lean's C-level FFI---such as
-\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma\_\allowbreak{}lo\_\allowbreak{}impl} and
-\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}lo\_\allowbreak{}impl}---that are
+\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma} and
+\texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}---that are
 called by the Rust search engine, ensuring the hot-path arithmetic is
 formally verified native code. This strict stratification guarantees that
 each layer depends only on the ones below it, enabling independent auditing
@@ -281,19 +281,23 @@ $\sigma(p^v)/p^v = (1-p^{-(v+1)})/(1-p^{-1}) < 1/(1-p^{-1}) = p/(p-1)$).
 Hence $H(N) < \prod_{p \mid N} p/(p-1)$.
 
 Since $\gcd(N,15)=1$ and $N$ is an odd square, $2, 3, 5 \nmid N$, so
-every prime factor satisfies $p \ge 7$.  The function $p/(p-1)$ is strictly
-decreasing in $p$, so the product $\prod_{p \mid N} p/(p-1)$ is maximised
-by choosing the 15 smallest primes $\ge 7$:
-$\{7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61\}$.
-A direct computation (verified by exact integer arithmetic) gives:
+every prime factor satisfies $p \ge 7$.  Under the assumption
+$\omega(N) < 15$, $N$ has at most 14 distinct prime factors.  Because the
+function $p/(p-1)$ is strictly decreasing in $p$, the product
+$\prod_{p \mid N} p/(p-1)$ is maximised by choosing the 14 smallest primes
+$\ge 7$, namely the set
+$P_{14} = \{7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59\}$.
+A direct computation (verified by exact rational arithmetic in Lean's
+\texttt{p14\_\allowbreak{}prod\_\allowbreak{}lt\_\allowbreak{}2}) gives:
 \[
-  \prod_{i=1}^{15} \frac{p_i}{p_i - 1}
-  = \frac{7}{6}\cdot\frac{11}{10}\cdot\frac{13}{12}\cdot\frac{17}{16}\cdots\frac{61}{60}
-  \approx 1.996 < 2.
+  \prod_{p \in P_{14}} \frac{p}{p - 1}
+  = \frac{7}{6}\cdot\frac{11}{10}\cdot\frac{13}{12}\cdot\frac{17}{16}\cdots\frac{59}{58}
+  = \frac{95993978542907}{48157949952000}
+  \approx 1.993315 < 2.
 \]
 Specifically, the cross-multiplied form of the abundancy bound states
-$\sigma(N) \cdot \prod_{p\mid N}(p-1) < N \cdot \prod_{p\mid N} p$.  With exactly
-15 primes all $\ge 7$, the right-hand side product is $< 2 \cdot N \cdot \prod(p-1)$,
+$\sigma(N) \cdot \prod_{p\mid N}(p-1) < N \cdot \prod_{p\mid N} p$.  With at most
+14 primes all $\ge 7$, the right-hand side product is $< 2 \cdot N \cdot \prod(p-1)$,
 i.e.\ $\sigma(N) < 2N$, contradicting $\sigma(N) = 2N+1 > 2N$.
 Hence $\omega(N) \ge 15$.
 \end{proof}
@@ -311,7 +315,7 @@ circumventing potentially trillions of useless topological
 sub-enumerations where the target abundance
 $\sigma(N_L)/N_L \ge 2.0$ would ultimately be unreachable.
 In our Lean codebase this is
-\texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}15\_\allowbreak{}omega\_\allowbreak{}14}
+\texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}15\_\allowbreak{}omega\_\allowbreak{}bound}
 in \texttt{QPN/PrasadSunitha.lean}.
 
 
@@ -500,9 +504,10 @@ The correction factor bound gives $C < 1022/1000$.
 Hence $N/\varphi(N) < (20001/10000)(1022/1000) = 20441022/10^7 < 2.0442$.
 \end{proof}
 
-This bound has direct computational significance: it constrains the
-Euler product of any QPN candidate, enabling the Rust engine to prune
-branches whose accumulated $\prod p/(p-1)$ exceeds $2.0442$.
+This bound constrains the Euler product of any QPN candidate; in the
+current Rust engine (\texttt{dfs\_\allowbreak{}tree.rs}), branches whose
+accumulated $\prod p/(p-1)$ exceeds $2.0442$ are logged as diagnostic
+telemetry events rather than pruned.
 The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean},
 where \texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound}
 establishes $C < 1.022$ via \texttt{decide} and \texttt{norm\_\allowbreak{}num} for the
