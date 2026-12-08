@@ -779,7 +779,29 @@ pub fn check_and_evaluate_node(
     let can_still_commit_3 = curr.last_idx <= max_idx_3;
     let can_still_commit_5 = curr.last_idx <= max_idx_5;
 
-    // Overflow Kill: Instantly drop if running fraction > target_num/target_den
+    // Exact QPN Prefix Check: if N_L > 0 and sigma(N_L) == 2 * N_L + 1,
+    // emit a Candidate event regardless of target_min and skip proper extensions (N_R > 1),
+    // which are ruled out by abundancy_overflow_proper_extension_not_qpn.
+    if curr.n_l > Uint::zero() {
+        let exact_qpn_sigma = curr
+            .n_l
+            .checked_mul(Uint::from_u64(2))
+            .and_then(|v| v.checked_add(Uint::one()));
+        if exact_qpn_sigma == Some(curr.s_l) {
+            if let Some(r) = reporter {
+                let event = crate::events::SearchEvent::Candidate {
+                    len: curr.factors.len(),
+                    factors_str: curr.n_l.to_string(),
+                    rem_str: "".to_string(),
+                };
+                let _ = r.send(event);
+            }
+            return false;
+        }
+    }
+
+    // Overflow Kill: Instantly drop if running sigma exceeds 2 * n_l + 1
+    // (s_l * target_den > n_l * target_num + target_den)
     if crate::universal_bounds::cpu_check_abundancy_overflow(
         &curr.s_l,
         &curr.n_l,
@@ -4189,5 +4211,180 @@ mod tests {
             rx.try_recv().is_err(),
             "No starvation trace event should be emitted for N_L = 5^2 under 10^43"
         );
+    }
+
+    #[test]
+    fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_kill() {
+        crate::lean_ffi::initialize_lean_runtime();
+
+        let primes = [3u64, 5, 7, 11];
+        let mut comps = Vec::new();
+        for &p in &primes {
+            let p_u = Uint::from_u64(p);
+            let val = p_u * p_u;
+            let sigma = val + p_u + Uint::one();
+            let shifted = sigma << 64;
+            let div_res: Uint = shifted / val;
+            let mut ab = div_res.as_u128();
+            if shifted % val != Uint::zero() {
+                ab += 1;
+            }
+            comps.push(PrimePower {
+                p,
+                two_e: 2,
+                val,
+                sigma,
+                sigma_factors: vec![],
+                needs_rho: vec![],
+                abundance_fp: ab,
+            });
+        }
+        comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+
+        let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+        let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+        let lazy_cache = make_lazy_cache(comps.len());
+        let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+
+        let target_min = Uint::from_u32(10).pow(35);
+        let target_bound = Uint::from_u32(10).pow(43);
+        let stop_threshold = Uint::from_u64(100_000_000_000);
+        let suffix_abundance: Vec<u128> = (0..=20)
+            .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
+            .collect();
+
+        // Synthetic exact QPN prefix: s_l == 2 * n_l + 1 with n_l < target_min.
+        // Choose n_l = 9 so s_l = 19 ≡ 19 (mod 24), passing the Touchard mod-24 filter.
+        let n_l = Uint::from_u64(9);
+        let s_l = Uint::from_u64(19);
+        let mut curr = Prefix {
+            n_l,
+            s_l,
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![s_l],
+            sigma_factors_u64: vec![19],
+            active_mask: crate::state::BitSet::new(),
+            sigma_mod24: 19,
+        };
+
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let count = AtomicUsize::new(0);
+        let pruned_count = AtomicUsize::new(0);
+        let abundance_pruned = AtomicUsize::new(0);
+        let completed_weight_scaled = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let active_primes = make_active_primes();
+        let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+        let (event_tx, event_rx) = crossbeam_channel::bounded(16);
+        let (trace_tx, trace_rx) = crossbeam_channel::bounded(16);
+
+        let should_explore = check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            Some(&event_tx),
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            Some(&trace_tx),
+            0,
+            &AtomicU64::new(0),
+        );
+
+        assert!(
+            !should_explore,
+            "Exact QPN prefix must return false to skip proper extensions (N_R > 1)"
+        );
+        assert_eq!(
+            abundance_pruned.load(Ordering::Relaxed),
+            0,
+            "Exact QPN prefix must not increment abundance_pruned"
+        );
+        assert!(
+            trace_rx.try_recv().is_err(),
+            "Exact QPN prefix must not emit PruneReason::OverflowKill"
+        );
+
+        match event_rx.try_recv() {
+            Ok(crate::events::SearchEvent::Candidate {
+                len,
+                factors_str,
+                rem_str,
+            }) => {
+                assert_eq!(len, 2);
+                assert_eq!(factors_str, "9");
+                assert_eq!(rem_str, "");
+            }
+            other => panic!("Expected SearchEvent::Candidate, got {:?}", other),
+        }
+
+        // Strict overflow (s_l == 2 * n_l + 2) must trigger PruneReason::OverflowKill.
+        let mut overflow_curr = Prefix {
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(20),
+            last_idx: 0,
+            factors: vec![3, 5],
+            sigma_factors: vec![Uint::from_u64(20)],
+            sigma_factors_u64: vec![20],
+            active_mask: crate::state::BitSet::new(),
+            sigma_mod24: 19,
+        };
+        let overflow_explore = check_and_evaluate_node(
+            &mut overflow_curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            Some(&event_tx),
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            Some(&trace_tx),
+            0,
+            &AtomicU64::new(0),
+        );
+
+        assert!(!overflow_explore);
+        assert_eq!(abundance_pruned.load(Ordering::Relaxed), 1);
+        assert!(
+            event_rx.try_recv().is_err(),
+            "Overflow prefix must not emit SearchEvent::Candidate"
+        );
+        match trace_rx.try_recv() {
+            Ok(ev) => {
+                assert!(matches!(
+                    ev.reason,
+                    crate::trace::PruneReason::OverflowKill { .. }
+                ));
+                assert_eq!(
+                    ev.verification_status,
+                    "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound"
+                );
+            }
+            Err(e) => panic!("Expected OverflowKill trace event, got {:?}", e),
+        }
     }
 }

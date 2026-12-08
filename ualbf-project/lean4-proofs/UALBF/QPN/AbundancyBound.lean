@@ -390,40 +390,81 @@ theorem is_starved_bound (sl nl best_num best_den : ℕ) (hnl : 0 < nl) (hbd : 0
 
 /--
 Soundness of abundancy overflow kill:
-If a prefix `b.N_L` has abundancy index exceeding the target ratio `target_num / target_den`,
-then any bipartition extension `b.N = b.N_L * b.N_R` has abundancy index strictly exceeding
-`target_num / target_den`.
+If a prefix `b.N_L` satisfies `sigma b.N_L * target_den > b.N_L * target_num + target_den`
+for the quasiperfect target ratio `target_num = 2 * target_den` (`target_den > 0`),
+then no bipartition `b.N = b.N_L * b.N_R` can be a quasiperfect number.
 -/
 theorem abundancy_overflow_kill_sound (b : UALBF.Bipartition) (target_num target_den : ℕ)
     (h_den_pos : 0 < target_den)
-    (h_overflow : (sigma b.N_L * target_den : ℚ) > (b.N_L * target_num : ℚ)) :
-    abundancy_index b.N > (target_num : ℚ) / (target_den : ℚ) := by
-  have h_NL_pos : (b.N_L : ℚ) > 0 := Nat.cast_pos.mpr b.h_pos.1
-  have h_NR_pos : (b.N_R : ℚ) > 0 := Nat.cast_pos.mpr b.h_pos.2
-  have h_tden_pos : (target_den : ℚ) > 0 := Nat.cast_pos.mpr h_den_pos
-  have h_sigma_NR : (sigma b.N_R : ℚ) ≥ (b.N_R : ℚ) := by
+    (h_target : target_num = 2 * target_den)
+    (h_overflow : sigma b.N_L * target_den > b.N_L * target_num + target_den) :
+    ¬ IsQuasiperfect b.N := by
+  intro h_qpn
+  have _h_den_ge1 : 1 ≤ target_den := h_den_pos
+  have h_sigma_NL_gt : 2 * b.N_L + 1 < sigma b.N_L := by
+    rw [h_target] at h_overflow
+    have h_eq : b.N_L * (2 * target_den) + target_den = (2 * b.N_L + 1) * target_den := by ring
+    rw [h_eq] at h_overflow
+    by_contra h_le
+    have h_le' : sigma b.N_L ≤ 2 * b.N_L + 1 := Nat.le_of_not_lt h_le
+    have h_mul_le : sigma b.N_L * target_den ≤ (2 * b.N_L + 1) * target_den :=
+      Nat.mul_le_mul_right target_den h_le'
+    omega
+  have h_sigma_NR : b.N_R ≤ sigma b.N_R := by
+    unfold sigma
     have h_mem : b.N_R ∈ b.N_R.divisors := Nat.mem_divisors_self b.N_R (Nat.ne_of_gt b.h_pos.2)
-    have h_sum : b.N_R ≤ ∑ d ∈ b.N_R.divisors, d :=
-      Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _) h_mem
-    exact_mod_cast h_sum
-  have h_abund_NR : abundancy_index b.N_R ≥ 1 := by
-    unfold abundancy_index
-    rw [ge_iff_le, one_le_div₀ h_NR_pos]
-    exact h_sigma_NR
-  have h_abund_NL : abundancy_index b.N_L > (target_num : ℚ) / (target_den : ℚ) := by
-    unfold abundancy_index
-    rw [gt_iff_lt, div_lt_div_iff₀ h_tden_pos h_NL_pos]
-    linarith
-  have h_mul : abundancy_index b.N = abundancy_index b.N_L * abundancy_index b.N_R := by
+    exact Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _) h_mem
+  have h_sigma_mul : sigma b.N = sigma b.N_L * sigma b.N_R := by
+    unfold sigma
     rw [b.h_mul]
-    exact abundancy_index_mul b.h_coprime
-  have h_pos_NL : abundancy_index b.N_L ≥ 0 := by
-    unfold abundancy_index
-    positivity
-  calc abundancy_index b.N
-    _ = abundancy_index b.N_L * abundancy_index b.N_R := h_mul
-    _ ≥ abundancy_index b.N_L * 1 := mul_le_mul_of_nonneg_left h_abund_NR h_pos_NL
-    _ = abundancy_index b.N_L := mul_one _
-    _ > (target_num : ℚ) / (target_den : ℚ) := h_abund_NL
+    exact Nat.Coprime.sum_divisors_mul b.h_coprime
+  have h_NR_ge1 : 1 ≤ b.N_R := b.h_pos.2
+  have h_ge : (2 * b.N_L + 2) * b.N_R ≤ sigma b.N_L * sigma b.N_R :=
+    Nat.mul_le_mul (Nat.succ_le_of_lt h_sigma_NL_gt) h_sigma_NR
+  have h_expand : (2 * b.N_L + 2) * b.N_R = 2 * (b.N_L * b.N_R) + 2 * b.N_R := by ring
+  rw [h_expand] at h_ge
+  have h_qpn_eq : sigma b.N = 2 * b.N + 1 := h_qpn.2
+  rw [h_sigma_mul, b.h_mul] at h_qpn_eq
+  omega
+
+/--
+Companion lemma for exact QPN prefixes:
+If a prefix `b.N_L` already satisfies `sigma b.N_L > 2 * b.N_L` (for example, an exact
+quasiperfect prefix with `sigma b.N_L = 2 * b.N_L + 1`), then no proper extension
+`b.N = b.N_L * b.N_R` with `b.N_R > 1` can be a quasiperfect number.
+-/
+theorem abundancy_overflow_proper_extension_not_qpn (b : UALBF.Bipartition)
+    (h_NR_gt1 : b.N_R > 1)
+    (h_sigma_NL : sigma b.N_L > 2 * b.N_L) :
+    ¬ IsQuasiperfect b.N := by
+  intro h_qpn
+  have h_sub : ({1, b.N_R} : Finset ℕ) ⊆ b.N_R.divisors := by
+    intro d hd
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hd
+    rcases hd with rfl | rfl
+    · exact Nat.mem_divisors.mpr ⟨Nat.one_dvd _, Nat.ne_of_gt b.h_pos.2⟩
+    · exact Nat.mem_divisors_self b.N_R (Nat.ne_of_gt b.h_pos.2)
+  have h_not_mem : (1 : ℕ) ∉ ({b.N_R} : Finset ℕ) := by
+    simp only [Finset.mem_singleton]
+    omega
+  have h_pair_sum : ∑ d ∈ ({1, b.N_R} : Finset ℕ), d = 1 + b.N_R := by
+    rw [Finset.sum_insert h_not_mem, Finset.sum_singleton]
+  have h_sigma_NR : 1 + b.N_R ≤ sigma b.N_R := by
+    unfold sigma
+    rw [← h_pair_sum]
+    exact Finset.sum_le_sum_of_subset_of_nonneg h_sub (fun _ _ _ => Nat.zero_le _)
+  have h_sigma_mul : sigma b.N = sigma b.N_L * sigma b.N_R := by
+    unfold sigma
+    rw [b.h_mul]
+    exact Nat.Coprime.sum_divisors_mul b.h_coprime
+  have h_NL_ge1 : 1 ≤ b.N_L := b.h_pos.1
+  have h_ge : (2 * b.N_L + 1) * (1 + b.N_R) ≤ sigma b.N_L * sigma b.N_R :=
+    Nat.mul_le_mul (Nat.succ_le_of_lt h_sigma_NL) h_sigma_NR
+  have h_expand :
+      (2 * b.N_L + 1) * (1 + b.N_R) = 2 * (b.N_L * b.N_R) + 2 * b.N_L + b.N_R + 1 := by ring
+  rw [h_expand] at h_ge
+  have h_qpn_eq : sigma b.N = 2 * b.N + 1 := h_qpn.2
+  rw [h_sigma_mul, b.h_mul] at h_qpn_eq
+  omega
 
 end UALBF.QPN.AbundancyBound

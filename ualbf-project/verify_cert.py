@@ -1233,10 +1233,10 @@ def verify_telemetry_paths(certs_list: list) -> None:
         all_path_ranges.extend(path_ranges)
 
     # Pass to the Rust-backed validation core
-    if not cert_util._has_verification_lib:
-        print(
-            "ERROR: Native verification_lib not found. Cannot verify path continuity."
-        )
+    try:
+        cert_util.require_verification_lib()
+    except ImportError as e:
+        print(f"ERROR: {e}")
         sys.exit(1)
 
     try:

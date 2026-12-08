@@ -234,40 +234,55 @@ def check_lean_environment():
     return True
 
 
+def _find_compiled_verification_lib(search_dirs):
+    for d in search_dirs:
+        for fname in ("libverification_lib.so", "libverification_lib.dylib"):
+            candidate = os.path.join(d, fname)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
 def ensure_verification_lib():
     repo_root = get_repo_root()
     verif_lib_dir = os.path.join(repo_root, "verification-lib")
     rel_target = os.path.join(repo_root, "target", "release")
     verif_target = os.path.join(verif_lib_dir, "target", "release")
+    staged_so = os.path.join(repo_root, "verification_lib.so")
+    manifest_path = os.path.join(repo_root, "Cargo.toml")
     os.makedirs(verif_target, exist_ok=True)
     os.makedirs(rel_target, exist_ok=True)
 
+    search_dirs = [rel_target, verif_target]
+
     has_so = any(
-        os.path.exists(os.path.join(rel_target, f"libverification_lib.{ext}"))
-        for ext in ["so", "dylib", "dll", "a"]
-    ) or any(
-        os.path.exists(os.path.join(verif_target, f"libverification_lib.{ext}"))
+        os.path.exists(os.path.join(d, f"libverification_lib.{ext}"))
+        for d in search_dirs
         for ext in ["so", "dylib", "dll", "a"]
     )
 
-    has_bin = os.path.exists(
-        os.path.join(rel_target, "verification_cli")
-    ) or os.path.exists(os.path.join(verif_target, "verification_cli"))
+    has_bin = any(
+        os.path.exists(os.path.join(d, "verification_cli")) for d in search_dirs
+    )
 
-    if not has_so or not has_bin:
+    has_staged_so = os.path.isfile(staged_so)
+
+    if (not has_so or not has_bin or not has_staged_so) and os.path.isfile(
+        manifest_path
+    ):
         subprocess.run(
             [
                 "cargo",
                 "build",
                 "--release",
                 "--features",
-                "signing,cli",
+                "python,signing,cli",
                 "-p",
                 "verification-lib",
                 "--manifest-path",
-                os.path.join(repo_root, "Cargo.toml"),
+                manifest_path,
             ],
-            check=False,
+            check=True,
         )
 
     for d_src, d_dst in [(rel_target, verif_target), (verif_target, rel_target)]:
@@ -286,6 +301,17 @@ def ensure_verification_lib():
                                 shutil.copy2(src_f, dst_f)
                             except Exception:
                                 pass
+
+    compiled_so = _find_compiled_verification_lib(search_dirs)
+    if compiled_so is not None:
+        if os.path.islink(staged_so):
+            os.unlink(staged_so)
+        if not os.path.isfile(staged_so) or not os.path.samefile(
+            compiled_so, staged_so
+        ):
+            shutil.copy2(compiled_so, staged_so)
+        if not cert_util._has_verification_lib:
+            cert_util.reload_verification_lib(repo_root)
 
 
 def fetch_proofwidgets_assets(cwd=None, env=None):
@@ -858,9 +884,10 @@ def _generate_manifest_impl():
                         pass
 
     has_error = False
+    # Always build and stage verification_lib before Lean/Verus steps (even without Lean)
+    ensure_verification_lib()
     # Pre-build the isolated target to avoid full environment checks and repeated builds
     if has_lean:
-        ensure_verification_lib()
         env = os.environ.copy()
         lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
         if lean_sysroot:
