@@ -159,6 +159,121 @@ impl std::error::Error for ControllerError {
     }
 }
 
+#[derive(Debug)]
+pub enum WorkerError {
+    HandshakeRejected {
+        reason: String,
+    },
+    ConnectionExhausted {
+        addr: String,
+        attempts: u32,
+        last_error: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for WorkerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkerError::HandshakeRejected { reason } => {
+                write!(f, "Worker handshake rejected by controller: {}", reason)
+            }
+            WorkerError::ConnectionExhausted {
+                addr,
+                attempts,
+                last_error,
+            } => {
+                write!(
+                    f,
+                    "Worker exhausted {} consecutive connection attempts to {}: {}",
+                    attempts, addr, last_error
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for WorkerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            WorkerError::HandshakeRejected { .. } => None,
+            WorkerError::ConnectionExhausted { last_error, .. } => Some(last_error),
+        }
+    }
+}
+
+pub struct WorkerRunOutput {
+    pub telemetry: crate::dfs_tree::DfsTelemetry,
+    pub explored_ranges: Vec<RangeWorkUnit>,
+}
+
+impl std::fmt::Debug for WorkerRunOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerRunOutput")
+            .field("total_branches", &self.telemetry.total_branches)
+            .field("math_interruptions", &self.telemetry.math_interruptions)
+            .field("explored_ranges", &self.explored_ranges)
+            .finish()
+    }
+}
+
+pub struct WorkerFailure {
+    pub error: WorkerError,
+    pub telemetry: crate::dfs_tree::DfsTelemetry,
+    pub explored_ranges: Vec<RangeWorkUnit>,
+}
+
+impl std::fmt::Debug for WorkerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerFailure")
+            .field("error", &self.error)
+            .field("total_branches", &self.telemetry.total_branches)
+            .field("math_interruptions", &self.telemetry.math_interruptions)
+            .field("explored_ranges", &self.explored_ranges)
+            .finish()
+    }
+}
+
+impl std::fmt::Display for WorkerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.error)
+    }
+}
+
+impl std::error::Error for WorkerFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+pub type WorkerRunResult = Result<WorkerRunOutput, WorkerFailure>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconnectPolicy {
+    pub initial_backoff: std::time::Duration,
+    pub max_backoff: std::time::Duration,
+    pub max_consecutive_failures: u32,
+}
+
+impl Default for ReconnectPolicy {
+    fn default() -> Self {
+        Self {
+            initial_backoff: std::time::Duration::from_secs(1),
+            max_backoff: std::time::Duration::from_secs(30),
+            max_consecutive_failures: 10,
+        }
+    }
+}
+
+impl ReconnectPolicy {
+    pub fn backoff_for_failure(&self, failure_count: u32) -> std::time::Duration {
+        let shift = failure_count.saturating_sub(1).min(30);
+        let multiplier = 1u32 << shift;
+        self.initial_backoff
+            .saturating_mul(multiplier)
+            .min(self.max_backoff)
+    }
+}
+
 impl RangeWorkUnit {
     pub fn task_id(&self) -> u64 {
         use std::hash::{Hash, Hasher};
@@ -2011,6 +2126,119 @@ fn stream_witnesses_in_batches(
     Ok(())
 }
 
+fn clear_local_witness_stores() {
+    #[cfg(feature = "lattice")]
+    crate::lattice::clear_lattice_witnesses();
+    crate::math_utils::clear_compositeness_witnesses();
+}
+
+fn is_fatal_handshake_error(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::InvalidData
+    )
+}
+
+fn connect_and_handshake_with_backoff(
+    addr: &str,
+    cluster_token: &str,
+    handshake_config: &HandshakeConfig,
+    policy: &ReconnectPolicy,
+    consecutive_failures: &mut u32,
+) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    let max_attempts = policy.max_consecutive_failures.max(1);
+    loop {
+        let attempt_err = match TcpStream::connect(addr) {
+            Ok(stream) => match stream.try_clone() {
+                Ok(mut reader) => {
+                    let stream_mutex = Arc::new(Mutex::new(stream));
+                    match perform_worker_handshake(
+                        &mut reader,
+                        &stream_mutex,
+                        cluster_token,
+                        handshake_config,
+                    ) {
+                        Ok(()) => {
+                            println!("Connected to controller at {}", addr);
+                            return Ok((reader, stream_mutex));
+                        }
+                        Err(e) if is_fatal_handshake_error(&e) => {
+                            eprintln!("FATAL: Worker handshake with controller failed: {}", e);
+                            return Err(WorkerError::HandshakeRejected {
+                                reason: e.to_string(),
+                            });
+                        }
+                        Err(e) => e,
+                    }
+                }
+                Err(e) => e,
+            },
+            Err(e) => e,
+        };
+
+        *consecutive_failures += 1;
+        if *consecutive_failures >= max_attempts {
+            eprintln!(
+                "FATAL: Worker exhausted {} consecutive connection attempts to {}: {}",
+                *consecutive_failures, addr, attempt_err
+            );
+            return Err(WorkerError::ConnectionExhausted {
+                addr: addr.to_string(),
+                attempts: *consecutive_failures,
+                last_error: attempt_err,
+            });
+        }
+
+        let delay = policy.backoff_for_failure(*consecutive_failures);
+        eprintln!(
+            "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
+            *consecutive_failures, max_attempts, addr, attempt_err, delay
+        );
+        thread::sleep(delay);
+    }
+}
+
+fn reconnect_after_transport_error(
+    addr: &str,
+    cluster_token: &str,
+    handshake_config: &HandshakeConfig,
+    policy: &ReconnectPolicy,
+    consecutive_failures: &mut u32,
+    context: &str,
+    err: std::io::Error,
+) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    clear_local_witness_stores();
+    let max_attempts = policy.max_consecutive_failures.max(1);
+    *consecutive_failures += 1;
+    if *consecutive_failures >= max_attempts {
+        eprintln!(
+            "FATAL: {} ({}); worker exhausted {} consecutive attempts to {}",
+            context, err, *consecutive_failures, addr
+        );
+        return Err(WorkerError::ConnectionExhausted {
+            addr: addr.to_string(),
+            attempts: *consecutive_failures,
+            last_error: err,
+        });
+    }
+
+    let delay = policy.backoff_for_failure(*consecutive_failures);
+    eprintln!(
+        "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
+        context, err, addr, delay, *consecutive_failures, max_attempts
+    );
+    thread::sleep(delay);
+    let conn = connect_and_handshake_with_backoff(
+        addr,
+        cluster_token,
+        handshake_config,
+        policy,
+        consecutive_failures,
+    )?;
+    clear_local_witness_stores();
+    Ok(conn)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_worker(
     addr: &str,
@@ -2026,7 +2254,42 @@ pub fn run_worker(
     max_idx_5: usize,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
-) -> (crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>) {
+) -> WorkerRunResult {
+    run_worker_with_policy(
+        addr,
+        components,
+        stop_threshold,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        suffix_abundance,
+        total_weight_scaled,
+        sigma_cache,
+        max_idx_3,
+        max_idx_5,
+        handshake_config,
+        cluster_token,
+        ReconnectPolicy::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_worker_with_policy(
+    addr: &str,
+    components: &[PrimePower],
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    suffix_abundance: &[u128],
+    total_weight_scaled: usize,
+    sigma_cache: &SigmaCache,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    policy: ReconnectPolicy,
+) -> WorkerRunResult {
     use std::sync::atomic::AtomicU64;
 
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
@@ -2042,81 +2305,113 @@ pub fn run_worker(
         &lazy_cache,
     ));
 
-    let stream = match TcpStream::connect(addr) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Failed to connect to controller at {}: {}", addr, e);
-            return (
-                crate::dfs_tree::DfsTelemetry {
-                    total_branches: 0,
-                    abundance_pruned: 0,
-                    raycast_pruned: 0,
-                    search_space_density: 0.0,
-                    math_interruptions: 0,
-                    boundary_pruned: 0,
-                },
-                Vec::new(),
-            );
-        }
-    };
-    println!("Connected to controller at {}", addr);
-
-    let mut reader = match stream.try_clone() {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("Failed to clone stream handle: {}", e);
-            return (
-                crate::dfs_tree::DfsTelemetry {
-                    total_branches: 0,
-                    abundance_pruned: 0,
-                    raycast_pruned: 0,
-                    search_space_density: 0.0,
-                    math_interruptions: 0,
-                    boundary_pruned: 0,
-                },
-                Vec::new(),
-            );
-        }
-    };
-    let stream_mutex = Arc::new(Mutex::new(stream));
-
-    if let Err(e) =
-        perform_worker_handshake(&mut reader, &stream_mutex, cluster_token, handshake_config)
-    {
-        eprintln!("FATAL: Worker handshake with controller failed: {}", e);
-        return (
-            crate::dfs_tree::DfsTelemetry {
-                total_branches: 0,
-                abundance_pruned: 0,
-                raycast_pruned: 0,
-                search_space_density: 0.0,
-                math_interruptions: 0,
-                boundary_pruned: 0,
-            },
-            Vec::new(),
-        );
-    }
-
     let mut total_branches = 0;
     let mut total_abundance_pruned = 0;
     let mut total_raycast_pruned = 0;
     let mut total_math_interruptions = 0;
     let mut total_boundary_pruned = 0;
     let mut explored_ranges = Vec::new();
+    let mut consecutive_failures: u32 = 0;
+
+    let make_telemetry = |tb, ap, rp, mi, bp| crate::dfs_tree::DfsTelemetry {
+        total_branches: tb,
+        abundance_pruned: ap,
+        raycast_pruned: rp,
+        search_space_density: 0.0,
+        math_interruptions: mi,
+        boundary_pruned: bp,
+    };
+
+    let (mut reader, mut stream_mutex) = match connect_and_handshake_with_backoff(
+        addr,
+        cluster_token,
+        handshake_config,
+        &policy,
+        &mut consecutive_failures,
+    ) {
+        Ok(conn) => conn,
+        Err(error) => {
+            return Err(WorkerFailure {
+                error,
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+            });
+        }
+    };
 
     loop {
         // Request work
         let req = Message::RequestWork;
-        if send_message(&stream_mutex, &req).is_err() {
-            eprintln!("Failed to send RequestWork to controller.");
-            break;
+        if let Err(e) = send_message(&stream_mutex, &req) {
+            let _ = reader.shutdown(std::net::Shutdown::Both);
+            match reconnect_after_transport_error(
+                addr,
+                cluster_token,
+                handshake_config,
+                &policy,
+                &mut consecutive_failures,
+                "Failed to send RequestWork to controller",
+                e,
+            ) {
+                Ok((new_reader, new_stream_mutex)) => {
+                    reader = new_reader;
+                    stream_mutex = new_stream_mutex;
+                    continue;
+                }
+                Err(error) => {
+                    return Err(WorkerFailure {
+                        error,
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                    });
+                }
+            }
         }
 
         let msg: Message = match recv_message(&mut reader) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("Worker stream error or disconnect: {}", e);
-                break;
+                let _ = reader.shutdown(std::net::Shutdown::Both);
+                match reconnect_after_transport_error(
+                    addr,
+                    cluster_token,
+                    handshake_config,
+                    &policy,
+                    &mut consecutive_failures,
+                    "Worker stream error or disconnect",
+                    e,
+                ) {
+                    Ok((new_reader, new_stream_mutex)) => {
+                        reader = new_reader;
+                        stream_mutex = new_stream_mutex;
+                        continue;
+                    }
+                    Err(error) => {
+                        return Err(WorkerFailure {
+                            error,
+                            telemetry: make_telemetry(
+                                total_branches,
+                                total_abundance_pruned,
+                                total_raycast_pruned,
+                                total_math_interruptions,
+                                total_boundary_pruned,
+                            ),
+                            explored_ranges,
+                        });
+                    }
+                }
             }
         };
 
@@ -2127,9 +2422,7 @@ pub fn run_worker(
                 let range_bound = assignment.range;
 
                 // Clear process-local witness stores at the start of each work unit
-                #[cfg(feature = "lattice")]
-                crate::lattice::clear_lattice_witnesses();
-                crate::math_utils::clear_compositeness_witnesses();
+                clear_local_witness_stores();
 
                 let mask_len = if !components.is_empty() {
                     backbone.compatibility_matrix[0].len()
@@ -2291,9 +2584,7 @@ pub fn run_worker(
 
                 let unit_compositeness_witnesses = crate::math_utils::get_compositeness_witnesses();
 
-                #[cfg(feature = "lattice")]
-                crate::lattice::clear_lattice_witnesses();
-                crate::math_utils::clear_compositeness_witnesses();
+                clear_local_witness_stores();
 
                 // Report back
                 total_branches += count.load(Ordering::Relaxed);
@@ -2303,22 +2594,47 @@ pub fn run_worker(
                 total_math_interruptions += unit_math_interruptions;
                 total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
 
-                if unit_math_interruptions == 0
-                    && stream_witnesses_in_batches(
+                if unit_math_interruptions == 0 {
+                    if let Err(e) = stream_witnesses_in_batches(
                         &stream_mutex,
                         work_unit_id,
                         attempt_id,
                         unit_lattice_witnesses,
                         unit_compositeness_witnesses,
-                    )
-                    .is_err()
-                {
-                    eprintln!("Failed to send witness batch to controller.");
-                    break;
+                    ) {
+                        let _ = reader.shutdown(std::net::Shutdown::Both);
+                        match reconnect_after_transport_error(
+                            addr,
+                            cluster_token,
+                            handshake_config,
+                            &policy,
+                            &mut consecutive_failures,
+                            "Failed to send witness batch to controller",
+                            e,
+                        ) {
+                            Ok((new_reader, new_stream_mutex)) => {
+                                reader = new_reader;
+                                stream_mutex = new_stream_mutex;
+                                continue;
+                            }
+                            Err(error) => {
+                                return Err(WorkerFailure {
+                                    error,
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                });
+                            }
+                        }
+                    }
                 }
 
                 let rep = if unit_math_interruptions == 0 {
-                    explored_ranges.push(range_bound.clone());
                     Message::Event(crate::events::SearchEvent::DFSComplete {
                         total_branches: count.into_inner(),
                         ap: abundance_pruned.into_inner(),
@@ -2345,29 +2661,59 @@ pub fn run_worker(
                         range: range_bound.clone(),
                     })
                 };
-                if send_message(&stream_mutex, &rep).is_err() {
-                    eprintln!("Failed to send event to controller.");
-                    break;
+                if let Err(e) = send_message(&stream_mutex, &rep) {
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    match reconnect_after_transport_error(
+                        addr,
+                        cluster_token,
+                        handshake_config,
+                        &policy,
+                        &mut consecutive_failures,
+                        "Failed to send event to controller",
+                        e,
+                    ) {
+                        Ok((new_reader, new_stream_mutex)) => {
+                            reader = new_reader;
+                            stream_mutex = new_stream_mutex;
+                            continue;
+                        }
+                        Err(error) => {
+                            return Err(WorkerFailure {
+                                error,
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                            });
+                        }
+                    }
                 }
+
+                if unit_math_interruptions == 0 {
+                    explored_ranges.push(range_bound);
+                }
+                consecutive_failures = 0;
             }
             Message::WorkUnit(None) => {
                 println!("No more work. Worker exiting.");
-                break;
+                return Ok(WorkerRunOutput {
+                    telemetry: make_telemetry(
+                        total_branches,
+                        total_abundance_pruned,
+                        total_raycast_pruned,
+                        total_math_interruptions,
+                        total_boundary_pruned,
+                    ),
+                    explored_ranges,
+                });
             }
             _ => {}
         }
     }
-    (
-        crate::dfs_tree::DfsTelemetry {
-            total_branches,
-            abundance_pruned: total_abundance_pruned,
-            raycast_pruned: total_raycast_pruned,
-            search_space_density: 0.0,
-            math_interruptions: total_math_interruptions,
-            boundary_pruned: total_boundary_pruned,
-        },
-        explored_ranges,
-    )
 }
 
 #[cfg(test)]
@@ -3868,8 +4214,8 @@ mod tests {
         }
 
         for h in worker_handles {
-            let (w_tel, _w_ranges) = h.join().unwrap();
-            assert_eq!(w_tel.math_interruptions, 0);
+            let worker_out = h.join().unwrap().expect("worker should complete cleanly");
+            assert_eq!(worker_out.telemetry.math_interruptions, 0);
         }
 
         let ctrl_out = ctrl_handle.join().unwrap().unwrap();
@@ -4329,5 +4675,563 @@ mod tests {
         cleanup_staging_dir(&ctrl_out.staging_dir);
         let _ = fs::remove_file(checkpoint);
         let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+    }
+
+    struct MinimalWorkerFixture {
+        components: Vec<PrimePower>,
+        threshold: Uint,
+        target_min: Uint,
+        target_bound: Uint,
+        illegal_valuations: Vec<(Int, Int)>,
+        suffix_abundance: Vec<u128>,
+        sigma_cache: SigmaCache,
+    }
+
+    fn minimal_worker_fixture() -> MinimalWorkerFixture {
+        let components = vec![PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            abundance_fp: 0,
+            needs_rho: vec![],
+        }];
+        MinimalWorkerFixture {
+            components,
+            threshold: Uint::from_u64(10),
+            target_min: Uint::from_u64(10),
+            target_bound: Uint::from_u64(100),
+            illegal_valuations: Vec::new(),
+            suffix_abundance: vec![1u128 << 64, (1u128 << 64) * 3 / 2],
+            sigma_cache: SigmaCache::new(),
+        }
+    }
+
+    fn mock_controller_handshake(
+        stream: &mut TcpStream,
+        expected_token: &str,
+        expected_cfg: &HandshakeConfig,
+    ) -> Result<(), String> {
+        let nonce = "test-nonce-1234";
+        write_framed_msg(
+            stream,
+            &Message::HelloChallenge {
+                nonce: nonce.to_string(),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let hello: Message = recv_message(stream).map_err(|e| e.to_string())?;
+        match hello {
+            Message::Hello {
+                nonce: got_nonce,
+                auth_tag,
+                config,
+            } => {
+                let expected_tag = compute_handshake_hmac(expected_token, nonce, &config);
+                if got_nonce != nonce
+                    || !constant_time_eq(auth_tag.as_bytes(), expected_tag.as_bytes())
+                {
+                    let _ = write_framed_msg(
+                        stream,
+                        &Message::HelloAck {
+                            accepted: false,
+                            error: Some("Invalid authentication token".to_string()),
+                        },
+                    );
+                    return Err("bad token".to_string());
+                }
+                if let Err(mismatch) = expected_cfg.verify_parity(&config) {
+                    let _ = write_framed_msg(
+                        stream,
+                        &Message::HelloAck {
+                            accepted: false,
+                            error: Some(format!("HandshakeConfig mismatch: {}", mismatch)),
+                        },
+                    );
+                    return Err(mismatch);
+                }
+                write_framed_msg(
+                    stream,
+                    &Message::HelloAck {
+                        accepted: true,
+                        error: None,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            other => Err(format!("Unexpected handshake message: {:?}", other)),
+        }
+    }
+
+    #[test]
+    fn test_reconnect_policy_default_backoff_timing() {
+        let policy = ReconnectPolicy::default();
+        assert_eq!(policy.initial_backoff, std::time::Duration::from_secs(1));
+        assert_eq!(policy.max_backoff, std::time::Duration::from_secs(30));
+        assert_eq!(policy.max_consecutive_failures, 10);
+
+        let expected_secs = [1, 2, 4, 8, 16, 30, 30, 30, 30];
+        for (idx, expected) in expected_secs.iter().enumerate() {
+            let failure_count = (idx + 1) as u32;
+            assert_eq!(
+                policy.backoff_for_failure(failure_count),
+                std::time::Duration::from_secs(*expected),
+                "unexpected backoff for failure {}",
+                failure_count
+            );
+        }
+    }
+
+    #[test]
+    fn test_worker_connects_when_controller_starts_late() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "late-start-token";
+        let expected_range = RangeWorkUnit {
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+
+        let server_addr = addr.clone();
+        let server_cfg = cfg.clone();
+        let server_range = expected_range.clone();
+        let server_handle = thread::spawn(move || {
+            // Simulate controller starting after the worker begins retrying.
+            thread::sleep(std::time::Duration::from_millis(75));
+            let listener = TcpListener::bind(&server_addr).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            write_framed_msg(
+                &mut stream,
+                &Message::WorkUnit(Some(WorkAssignment {
+                    work_unit_id: 0,
+                    attempt_id: 1,
+                    range: server_range,
+                })),
+            )
+            .unwrap();
+
+            // Drain events until DFSComplete
+            loop {
+                let msg: Message = recv_message(&mut stream).unwrap();
+                if matches!(
+                    msg,
+                    Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                ) {
+                    break;
+                }
+            }
+
+            let req2: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req2, Message::RequestWork));
+            write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+        });
+
+        let MinimalWorkerFixture {
+            components,
+            threshold,
+            target_min,
+            target_bound,
+            illegal_valuations: illegal,
+            suffix_abundance: suffix,
+            sigma_cache,
+        } = minimal_worker_fixture();
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(15),
+            max_backoff: std::time::Duration::from_millis(60),
+            max_consecutive_failures: 10,
+        };
+        let result = run_worker_with_policy(
+            &addr,
+            &components,
+            &threshold,
+            &target_min,
+            &target_bound,
+            &illegal,
+            &suffix,
+            100,
+            &sigma_cache,
+            0,
+            0,
+            &cfg,
+            token,
+            policy,
+        );
+        server_handle.join().unwrap();
+
+        let out = result.expect("worker should attach to late-starting controller and complete");
+        assert_eq!(out.explored_ranges, vec![expected_range]);
+        assert_eq!(out.telemetry.math_interruptions, 0);
+    }
+
+    #[test]
+    fn test_worker_exhausts_retries_against_unreachable_controller() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let MinimalWorkerFixture {
+            components,
+            threshold,
+            target_min,
+            target_bound,
+            illegal_valuations: illegal,
+            suffix_abundance: suffix,
+            sigma_cache,
+        } = minimal_worker_fixture();
+        let cfg = test_handshake_config();
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(15),
+            max_backoff: std::time::Duration::from_millis(60),
+            max_consecutive_failures: 3,
+        };
+
+        let start = std::time::Instant::now();
+        let result = run_worker_with_policy(
+            &addr,
+            &components,
+            &threshold,
+            &target_min,
+            &target_bound,
+            &illegal,
+            &suffix,
+            100,
+            &sigma_cache,
+            0,
+            0,
+            &cfg,
+            "token",
+            policy,
+        );
+        let elapsed = start.elapsed();
+
+        let fail = result.expect_err("worker must fail when controller is unreachable");
+        match &fail.error {
+            WorkerError::ConnectionExhausted { attempts, .. } => {
+                assert_eq!(*attempts, 3);
+            }
+            other => panic!("Expected ConnectionExhausted, got {:?}", other),
+        }
+        assert!(
+            elapsed >= std::time::Duration::from_millis(40),
+            "expected backoff sleeps (15ms + 30ms = 45ms), elapsed {:?}",
+            elapsed
+        );
+        assert!(fail.explored_ranges.is_empty());
+        assert!(std::error::Error::source(&fail.error).is_some());
+    }
+
+    #[test]
+    fn test_worker_fast_fails_on_bad_token_and_config_mismatch() {
+        let MinimalWorkerFixture {
+            components,
+            threshold,
+            target_min,
+            target_bound,
+            illegal_valuations: illegal,
+            suffix_abundance: suffix,
+            sigma_cache,
+        } = minimal_worker_fixture();
+        // Large initial backoff proves no retry sleep occurred.
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_secs(5),
+            max_backoff: std::time::Duration::from_secs(30),
+            max_consecutive_failures: 10,
+        };
+
+        // Case 1: Bad UALBF_CLUSTER_TOKEN
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_cfg = test_handshake_config();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let res = mock_controller_handshake(&mut stream, "expected-token", &server_cfg);
+                assert!(res.is_err());
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &components,
+                &threshold,
+                &target_min,
+                &target_bound,
+                &illegal,
+                &suffix,
+                100,
+                &sigma_cache,
+                0,
+                0,
+                &test_handshake_config(),
+                "wrong-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("bad token must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "bad token must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+
+        // Case 2: Mismatched HandshakeConfig
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_cfg = test_handshake_config();
+            let mut worker_cfg = server_cfg.clone();
+            worker_cfg.target_max_log10 += 1;
+
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let res = mock_controller_handshake(&mut stream, "shared-token", &server_cfg);
+                assert!(res.is_err());
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &components,
+                &threshold,
+                &target_min,
+                &target_bound,
+                &illegal,
+                &suffix,
+                100,
+                &sigma_cache,
+                0,
+                0,
+                &worker_cfg,
+                "shared-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("config mismatch must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "config mismatch must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+
+        // Case 3: Protocol mismatch (InvalidData from perform_worker_handshake)
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                // Send an unexpected message instead of HelloChallenge
+                write_framed_msg(&mut stream, &Message::Heartbeat).unwrap();
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &components,
+                &threshold,
+                &target_min,
+                &target_bound,
+                &illegal,
+                &suffix,
+                100,
+                &sigma_cache,
+                0,
+                0,
+                &test_handshake_config(),
+                "shared-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("protocol mismatch must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "protocol mismatch must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+    }
+
+    #[test]
+    fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+
+        let cfg = test_handshake_config();
+        let token = "reconnect-token";
+        let range_0 = RangeWorkUnit {
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let range_1 = RangeWorkUnit {
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+
+        let server_addr = addr.clone();
+        let server_cfg = cfg.clone();
+        let server_r0 = range_0.clone();
+        let server_r1 = range_1.clone();
+        let server_handle = thread::spawn(move || {
+            // Generation 1: complete range_0, then drop connection on next RequestWork
+            {
+                let (mut stream, _) = listener.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 0,
+                        attempt_id: 1,
+                        range: server_r0,
+                    })),
+                )
+                .unwrap();
+
+                loop {
+                    let msg: Message = recv_message(&mut stream).unwrap();
+                    if matches!(
+                        msg,
+                        Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                    ) {
+                        break;
+                    }
+                }
+
+                // Inject a stale witness to verify worker clears local witness store on reconnect.
+                crate::math::factorization::add_compositeness_witness(CompositenessWitness {
+                    candidate: 15,
+                    witness_type: "stale_test".to_string(),
+                    witness: 3,
+                });
+
+                let req2: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req2, Message::RequestWork));
+                // Drop both stream and listener to simulate controller restart.
+                drop(stream);
+                drop(listener);
+            }
+
+            thread::sleep(std::time::Duration::from_millis(50));
+
+            // Generation 2: re-bind on the same address, assign range_1, then drop again
+            // (verifying failure budget was reset after range_0 and range_1!)
+            let listener2 = TcpListener::bind(&server_addr).unwrap();
+            {
+                let (mut stream, _) = listener2.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                // Confirm stale witness was cleared before requesting new work.
+                assert!(
+                    crate::math_utils::get_compositeness_witnesses().is_empty(),
+                    "stale compositeness witnesses must be cleared before requesting new work"
+                );
+
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 1,
+                        attempt_id: 1,
+                        range: server_r1,
+                    })),
+                )
+                .unwrap();
+
+                loop {
+                    let msg: Message = recv_message(&mut stream).unwrap();
+                    if matches!(
+                        msg,
+                        Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                    ) {
+                        break;
+                    }
+                }
+
+                let req2: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req2, Message::RequestWork));
+                drop(stream);
+            }
+
+            // Generation 3: accept reconnect and cleanly finish with WorkUnit(None)
+            {
+                let (mut stream, _) = listener2.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+            }
+        });
+
+        let MinimalWorkerFixture {
+            components,
+            threshold,
+            target_min,
+            target_bound,
+            illegal_valuations: illegal,
+            suffix_abundance: suffix,
+            sigma_cache,
+        } = minimal_worker_fixture();
+        // max_consecutive_failures = 2 per outage: if the failure counter were NOT reset
+        // after range_0 and range_1, the second outage would exhaust retries.
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(20),
+            max_backoff: std::time::Duration::from_millis(40),
+            max_consecutive_failures: 4,
+        };
+        let result = run_worker_with_policy(
+            &addr,
+            &components,
+            &threshold,
+            &target_min,
+            &target_bound,
+            &illegal,
+            &suffix,
+            100,
+            &sigma_cache,
+            0,
+            0,
+            &cfg,
+            token,
+            policy,
+        );
+        server_handle.join().unwrap();
+
+        let out = result.expect("worker should recover from mid-run controller restarts");
+        assert_eq!(out.explored_ranges, vec![range_0, range_1]);
+        assert_eq!(out.telemetry.math_interruptions, 0);
     }
 }

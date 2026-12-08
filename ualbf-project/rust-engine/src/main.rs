@@ -162,6 +162,8 @@ pub struct WorkerTaskReceipt {
     pub node_id: u32,
     pub mode: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_message: Option<String>,
     pub target_min_log10: u32,
     pub target_max_log10: u32,
     pub total_branches_searched: usize,
@@ -171,6 +173,37 @@ pub struct WorkerTaskReceipt {
     pub math_interruptions: usize,
     pub phase2_execution_time_ms: u128,
     pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_worker_task_receipt(
+    node_id: u32,
+    target_min_log10: u32,
+    target_max_log10: u32,
+    telemetry: &crate::dfs_tree::DfsTelemetry,
+    phase2_execution_time_ms: u128,
+    explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
+    worker_error: Option<&crate::distributed::WorkerError>,
+) -> WorkerTaskReceipt {
+    let (status, error_message) = match worker_error {
+        None => ("completed".to_string(), None),
+        Some(err) => ("failed".to_string(), Some(err.to_string())),
+    };
+    WorkerTaskReceipt {
+        node_id,
+        mode: "worker".to_string(),
+        status,
+        error_message,
+        target_min_log10,
+        target_max_log10,
+        total_branches_searched: telemetry.total_branches,
+        abundance_pruned: telemetry.abundance_pruned,
+        raycast_pruned: telemetry.raycast_pruned,
+        boundary_pruned: telemetry.boundary_pruned,
+        math_interruptions: telemetry.math_interruptions,
+        phase2_execution_time_ms,
+        explored_ranges,
+    }
 }
 
 pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), String> {
@@ -969,6 +1002,8 @@ fn main() {
         verified_logic_hash: verified_logic_hash.clone(),
     };
 
+    let mut worker_error: Option<distributed::WorkerError> = None;
+
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
         if let Some((tx, handle)) = stdout_reporter.take() {
@@ -1052,7 +1087,7 @@ fn main() {
         let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
         let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-        let (tel, ranges) = distributed::run_worker(
+        match distributed::run_worker(
             &addr,
             &valid_components,
             &threshold,
@@ -1066,9 +1101,17 @@ fn main() {
             max_idx_5,
             &handshake_cfg,
             &config.cluster_token,
-        );
-        telemetry_data = tel;
-        explored_ranges_out = ranges;
+        ) {
+            Ok(out) => {
+                telemetry_data = out.telemetry;
+                explored_ranges_out = out.explored_ranges;
+            }
+            Err(fail) => {
+                telemetry_data = fail.telemetry;
+                explored_ranges_out = fail.explored_ranges;
+                worker_error = Some(fail.error);
+            }
+        }
     } else {
         telemetry_data = dfs_tree::phase2_and_4_fused(
             &valid_components,
@@ -1116,20 +1159,15 @@ fn main() {
 
     if mode == "worker" {
         let pid = std::process::id();
-        let receipt = WorkerTaskReceipt {
-            node_id: pid,
-            mode: "worker".to_string(),
-            status: "completed".to_string(),
+        let receipt = build_worker_task_receipt(
+            pid,
             target_min_log10,
             target_max_log10,
-            total_branches_searched: telemetry_data.total_branches,
-            abundance_pruned: telemetry_data.abundance_pruned,
-            raycast_pruned: telemetry_data.raycast_pruned,
-            boundary_pruned: telemetry_data.boundary_pruned,
-            math_interruptions: telemetry_data.math_interruptions,
-            phase2_execution_time_ms: phase2_elapsed.as_millis(),
-            explored_ranges: explored_ranges_out,
-        };
+            &telemetry_data,
+            phase2_elapsed.as_millis(),
+            explored_ranges_out,
+            worker_error.as_ref(),
+        );
         let receipt_json = serde_json::to_string_pretty(&receipt)
             .expect("Failed to serialize worker task receipt");
         let receipt_path = format!("worker_receipt_{}.json", pid);
@@ -1137,6 +1175,10 @@ fn main() {
             .expect("Failed to write node-scoped worker receipt");
         fs::write("worker_receipt.json", &receipt_json)
             .expect("Failed to write default worker receipt");
+        if let Some(err) = worker_error {
+            eprintln!("FATAL: Worker execution failed: {}", err);
+            std::process::exit(1);
+        }
         println!("=== Worker Task Receipt Generated: {} ===", receipt_path);
         return;
     }
@@ -1643,6 +1685,7 @@ mod tests {
             node_id: 12345,
             mode: "worker".to_string(),
             status: "completed".to_string(),
+            error_message: None,
             target_min_log10: 37,
             target_max_log10: 43,
             total_branches_searched: 100,
@@ -1661,6 +1704,34 @@ mod tests {
         assert_eq!(json_val["status"], "completed");
         assert_eq!(json_val["node_id"], 12345);
         assert_eq!(json_val["explored_ranges"][0]["start_bound"][0], 2);
+        assert!(
+            json_val.get("error_message").is_none(),
+            "error_message must be omitted when None for backward compatibility"
+        );
+    }
+
+    #[test]
+    fn test_worker_task_receipt_failed_serialization() {
+        let tel = crate::dfs_tree::DfsTelemetry {
+            total_branches: 42,
+            abundance_pruned: 3,
+            raycast_pruned: 1,
+            search_space_density: 0.0,
+            math_interruptions: 0,
+            boundary_pruned: 0,
+        };
+        let err = crate::distributed::WorkerError::HandshakeRejected {
+            reason: "Invalid auth token".to_string(),
+        };
+        let receipt = build_worker_task_receipt(999, 37, 43, &tel, 55, vec![], Some(&err));
+        let json_val: Value = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(json_val["mode"], "worker");
+        assert_eq!(json_val["status"], "failed");
+        assert_eq!(json_val["total_branches_searched"], 42);
+        let msg = json_val["error_message"]
+            .as_str()
+            .expect("error_message must be present on failed receipt");
+        assert!(msg.contains("Invalid auth token"));
     }
 
     #[test]
