@@ -1,7 +1,7 @@
 import Mathlib.Data.Nat.Prime.Basic
 import Mathlib.Data.Nat.Sqrt
 import UALBF.Basic
-import UALBF.ManifestConstants
+import UALBF.Constants
 import UALBF.Certificate.Schema
 
 /-!
@@ -178,7 +178,7 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     ctx.excluded.any (fun p => p == 3) &&
     ctx.excluded.any (fun p => p == 5) &&
     (primeLimit + 1) * (primeLimit + 1) > bound / ctx.prefixProd &&
-    components.length < UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND &&
+    components.length < UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND &&
     ctx.exactVals.all (fun pe => components.any (fun c => c == pe.1)) &&
     allUnexcludedOddPrimesIn primeLimit ctx.excluded components
   | .suffixCongruence =>

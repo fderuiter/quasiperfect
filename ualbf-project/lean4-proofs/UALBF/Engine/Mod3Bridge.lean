@@ -1,108 +1,11 @@
 import UALBF.Basic
-import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Factorization.Basic
-import Mathlib.Tactic.Ring
-import UALBF.FFI
-import UALBF.Engine.SieveSoundness
 import UALBF.QPN.BasicProperties
 
 namespace UALBF.Engine.Mod3Bridge
 
 open UALBF
-open UALBF.Engine.SieveSoundness
 open UALBF.QPN.BasicProperties
-
-private lemma ualbf_check_mod_3_loop_spec (p_mod : UInt64) (hp_mod : p_mod.toNat < 3) :
-    ∀ (n : ℕ) (term sum : UInt64),
-      term.toNat < 3 → sum.toNat < 3 →
-      UALBF.FFI.ualbf_check_mod_3_loop p_mod n term sum = true →
-      ((sum.toNat : ZMod 3) + (term.toNat : ZMod 3) * ∑ x ∈ Finset.range n, (p_mod.toNat : ZMod 3) ^ x) = 0 := by
-  intro n
-  induction n with
-  | zero =>
-    intro term sum _ _ h_loop
-    unfold UALBF.FFI.ualbf_check_mod_3_loop at h_loop
-    simp only [beq_iff_eq] at h_loop
-    subst h_loop
-    simp
-  | succ k ih =>
-    intro term sum h_term h_sum h_loop
-    unfold UALBF.FFI.ualbf_check_mod_3_loop at h_loop
-    have h_next_term_toNat : ((term * p_mod) % 3).toNat = (term.toNat * p_mod.toNat) % 3 := by
-      have h_mul_le : term.toNat * p_mod.toNat ≤ 2 * 2 :=
-        Nat.mul_le_mul (by omega) (by omega)
-      have h_mul : (term * p_mod).toNat = term.toNat * p_mod.toNat := by
-        rw [UInt64.toNat_mul]
-        exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h_mul_le (by decide))
-      change (term * p_mod).toNat % 3 = (term.toNat * p_mod.toNat) % 3
-      rw [h_mul]
-    have h_next_sum_toNat : ((sum + term) % 3).toNat = (sum.toNat + term.toNat) % 3 := by
-      have h_add_le : sum.toNat + term.toNat ≤ 2 + 2 := by omega
-      have h_add : (sum + term).toNat = sum.toNat + term.toNat := by
-        rw [UInt64.toNat_add]
-        exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h_add_le (by decide))
-      change (sum + term).toNat % 3 = (sum.toNat + term.toNat) % 3
-      rw [h_add]
-    have h_next_term_lt : ((term * p_mod) % 3).toNat < 3 := by
-      rw [h_next_term_toNat]
-      omega
-    have h_next_sum_lt : ((sum + term) % 3).toNat < 3 := by
-      rw [h_next_sum_toNat]
-      omega
-    have h_ih := ih ((term * p_mod) % 3) ((sum + term) % 3) h_next_term_lt h_next_sum_lt h_loop
-    rw [h_next_sum_toNat, h_next_term_toNat] at h_ih
-    rw [ZMod.natCast_mod, ZMod.natCast_mod] at h_ih
-    push_cast at h_ih
-    rw [Finset.sum_range_succ']
-    have h_pow_pull : ∑ x ∈ Finset.range k, (p_mod.toNat : ZMod 3) ^ (x + 1) =
-        (p_mod.toNat : ZMod 3) * ∑ x ∈ Finset.range k, (p_mod.toNat : ZMod 3) ^ x := by
-      rw [Finset.mul_sum]
-      apply Finset.sum_congr rfl
-      intro x _
-      rw [pow_succ']
-    rw [h_pow_pull, pow_zero]
-    calc (sum.toNat : ZMod 3) + (term.toNat : ZMod 3) *
-          ((p_mod.toNat : ZMod 3) * ∑ x ∈ Finset.range k, (p_mod.toNat : ZMod 3) ^ x + 1)
-        = ((sum.toNat : ZMod 3) + (term.toNat : ZMod 3)) +
-          ((term.toNat : ZMod 3) * (p_mod.toNat : ZMod 3)) *
-            ∑ x ∈ Finset.range k, (p_mod.toNat : ZMod 3) ^ x := by ring
-      _ = 0 := h_ih
-
-theorem ualbf_check_mod_3_soundness_ffi (p : UInt64) (two_e : UInt32) (hp : p.toNat.Prime)
-    (h_even : two_e.toNat % 2 = 0)
-    (h_ffi : UALBF.FFI.ualbf_check_mod_3_impl p two_e = true)
-    {N : ℕ} (h_qpn : IsQuasiperfect N) (h_mod3 : N % 3 = 0) :
-    ¬ ExactValuation p.toNat two_e.toNat N := by
-  have h_p_mod_lt : (p % 3).toNat < 3 := by
-    change p.toNat % 3 < 3
-    omega
-  have h_one_lt : (1 : UInt64).toNat < 3 := by decide
-  have h_zero_lt : (0 : UInt64).toNat < 3 := by decide
-  have h_zmod := ualbf_check_mod_3_loop_spec (p % 3) h_p_mod_lt (two_e.toNat + 1) 1 0 h_one_lt h_zero_lt h_ffi
-  have h_p_cast : ((p % 3).toNat : ZMod 3) = (p.toNat : ZMod 3) := by
-    change ((p.toNat % 3 : ℕ) : ZMod 3) = (p.toNat : ZMod 3)
-    exact ZMod.natCast_mod p.toNat 3
-  have h_sum_zmod : (sigma (p.toNat ^ two_e.toNat) : ZMod 3) = 0 := by
-    have h_sum : sigma (p.toNat ^ two_e.toNat) = ∑ x ∈ Finset.range (two_e.toNat + 1), p.toNat ^ x :=
-      Nat.sum_divisors_prime_pow hp
-    rw [h_sum]
-    push_cast
-    have h_eq : ∑ x ∈ Finset.range (two_e.toNat + 1), ((p % 3).toNat : ZMod 3) ^ x =
-        ∑ x ∈ Finset.range (two_e.toNat + 1), (p.toNat : ZMod 3) ^ x := by
-      apply Finset.sum_congr rfl
-      intro x _
-      rw [h_p_cast]
-    rw [← h_eq]
-    simpa using h_zmod
-  have h_bad : sigma (p.toNat ^ two_e.toNat) % 3 = 0 := by
-    have h_val : ((sigma (p.toNat ^ two_e.toNat) : ZMod 3)).val = (0 : ZMod 3).val := by
-      rw [h_sum_zmod]
-    rw [ZMod.val_natCast, ZMod.val_zero] at h_val
-    exact h_val
-  have h_pow_eq : two_e.toNat = 2 * (two_e.toNat / 2) := by omega
-  rw [h_pow_eq] at h_bad
-  rw [h_pow_eq]
-  exact rust_sieve_soundness_mod_3 h_qpn h_mod3 hp h_bad
 
 /--
   For any quasiperfect number `N` coprime to 3 (`N % 3 ≠ 0`),

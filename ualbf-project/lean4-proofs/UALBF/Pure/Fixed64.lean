@@ -1,5 +1,5 @@
 import Mathlib.Data.Nat.Basic
-import UALBF.ManifestConstants
+import UALBF.Constants
 
 namespace UALBF.Fixed64
 
@@ -35,9 +35,9 @@ theorem scaleBoundCeil_conservative (bound p : Nat) (hp : p > 1) :
 /-- Computes the Rust-equivalent static suffix bound using 64.64 fixed point math.
     Uses the static manifest definitions to avoid complex dynamic prime generation. -/
 def getStaticSuffixBound (k : UInt32) : Nat :=
-  if h : k.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS.size then
-    UALBF.Manifest.STATIC_SUFFIX_BOUNDS[k.toNat]
+  if h : k.toNat < UALBF.Constants.STATIC_SUFFIX_BOUNDS.size then
+    UALBF.Constants.STATIC_SUFFIX_BOUNDS[k.toNat]
   else
-    UALBF.Manifest.STATIC_SUFFIX_BOUNDS.back!
+    UALBF.Constants.STATIC_SUFFIX_BOUNDS.back!
 
 end UALBF.Fixed64

@@ -4,7 +4,7 @@ import UALBF.Pure.RationalBounds
 import UALBF.Pure.Fixed64
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.PrasadSunitha
-import UALBF.ManifestConstants
+import UALBF.Constants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
 import Mathlib.Algebra.BigOperators.Ring.Nat
@@ -70,9 +70,9 @@ private lemma correction_factor_pos {p v : ℕ} (hp : Nat.Prime p) :
 lemma correction_factor_le_cube_factor {p v : ℕ} (hp : p ≥ 7) (hv : v ≥ 2) :
     (p ^ (v + 1) : ℚ) / (p ^ (v + 1) - 1) ≤ (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) := by
   have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+    calc (1 : ℚ) < (7 : ℚ) ^ 3 := by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
       _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 7)
+        apply pow_le_pow_left₀ (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN] : (0 : ℚ) ≤ 7)
         exact_mod_cast hp
   have h_le : (p : ℚ) ^ 3 ≤ (p : ℚ) ^ (v + 1) := by
     apply pow_le_pow_right₀
@@ -86,9 +86,9 @@ private lemma cube_factor_pos (p : ℕ) (hp : Nat.Prime p) :
   have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
   have hp3 : (0 : ℚ) < (p : ℚ) ^ 3 := pow_pos hp_pos 3
   have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
       _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
+        apply pow_le_pow_left₀ (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
         exact_mod_cast hp.two_le
   exact div_pos hp3 (by linarith)
 
@@ -98,9 +98,9 @@ private lemma cube_factor_ge_one (p : ℕ) (hp : Nat.Prime p) :
   have hp_pos : (0 : ℚ) < (p : ℚ) := by exact_mod_cast hp.pos
   have hp3 : (0 : ℚ) < (p : ℚ) ^ 3 := pow_pos hp_pos 3
   have hp3_gt1 : (1 : ℚ) < (p : ℚ) ^ 3 := by
-    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+    calc (1 : ℚ) < 2 ^ 3 := by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
       _ ≤ (p : ℚ) ^ 3 := by
-        apply pow_le_pow_left₀ (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
+        apply pow_le_pow_left₀ (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN] : (0 : ℚ) ≤ 2)
         exact_mod_cast hp.two_le
   rw [le_div_iff₀ (by linarith)]
   linarith
@@ -132,7 +132,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     · intro p hp
       exact correction_factor_le_cube_factor (h_ge7 p hp) (h_v_ge2 p hp)
 
-  let T := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
+  let T := UALBF.Constants.PRIME_SPLIT_THRESHOLD
   -- Split into head (p ≤ T) and tail (p > T)
   set head := N.primeFactors.filter (fun p => p ≤ T)
   set tail := N.primeFactors.filter (fun p => ¬ p ≤ T)
@@ -143,7 +143,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     rw [← Finset.prod_filter_mul_prod_filter_not N.primeFactors (fun p => p ≤ T)]
 
   -- Head product: subset of primes in [7, T], bounded by explicit computation using VerifyHeadProduct
-  have h_head_bound : ∏ p ∈ head, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) < 10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) := by
+  have h_head_bound : ∏ p ∈ head, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) < 10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ) := by
     have h_head_sub : head ⊆ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T) := by
       intro p hp
       rw [Finset.mem_filter] at hp ⊢
@@ -161,7 +161,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
         have _h2 : ∏ _p ∈ fullSet \ head, (1 : ℚ) ≤
             ∏ p ∈ fullSet \ head, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := by
           apply Finset.prod_le_prod
-          · intro p _; norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+          · intro p _; norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
           · intro p hp
             have hp_full := (Finset.mem_sdiff.mp hp).1
             exact cube_factor_ge_one p (Finset.mem_filter.mp hp_full).2
@@ -193,7 +193,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
         rw [Finset.prod_singleton]
         norm_num
       rw [h_explicit]
-      norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+      norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
     ⟩
     have h_verified := VerifyHeadProduct.verified (T := T)
     exact lt_of_le_of_lt h_head_le_full h_verified
@@ -212,23 +212,23 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 
   -- Combine: head < 10048/10000, tail ≤ T/(T-1), product < 1022/1000
   have h_combined : ∏ p ∈ N.primeFactors, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) <
-      10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) := by
+      10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) := by
     rw [h_split]
     have h_tail_pos : (0 : ℚ) < ∏ p ∈ tail, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := by
       apply Finset.prod_pos
       intro p hp
       exact cube_factor_pos p (h_prime p (Finset.mem_filter.mp hp).1)
-    apply mul_lt_mul h_head_bound h_tail_bound h_tail_pos (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN])
+    apply mul_lt_mul h_head_bound h_tail_bound h_tail_pos (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN])
 
-  have h_arith : (10048 : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) < 1022 / 1000 := by
+  have h_arith : (10048 : ℚ) / (UALBF.Constants.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) < 1022 / 1000 := by
     have h_eq : T = (60 + 1) := rfl
     rw [h_eq]
-    norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+    norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
 
   calc ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
       ≤ ∏ p ∈ N.primeFactors, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) := h_cube_bound
-    _ < 10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) := h_combined
+    _ < 10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ) * ((T : ℚ) / ((T : ℚ) - 1)) := h_combined
     _ < 1022 / 1000 := h_arith
 
 /-! ### Totient Geometric Window -/
@@ -241,7 +241,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
            product < 2.0442. -/
 theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) :
-  (N : ℚ) / (N.totient : ℚ) < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by
+  (N : ℚ) / (N.totient : ℚ) < ((UALBF.Constants.EULER_CEILING_NUM : ℚ) / (UALBF.Constants.EULER_CEILING_DEN : ℚ)) := by
   have hN_gt1 : N > 1 := by
     by_contra hle; push Not at hle
     have hp_cases : N = 0 ∨ N = 1 := by omega
@@ -259,7 +259,7 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     intro p hp
     have hp_prime := (Nat.mem_primeFactors.mp hp).1
     exact hp_prime.two_le
-  have _hN_ge : (UALBF.Manifest.EULER_CEILING_DEN : ℚ) < (N : ℚ) := by
+  have _hN_ge : (UALBF.Constants.EULER_CEILING_DEN : ℚ) < (N : ℚ) := by
     have h_prod_le : ∏ _p ∈ N.primeFactors, 2 ≤ ∏ p ∈ N.primeFactors, p := by
       apply Finset.prod_le_prod
       · intro i _
@@ -271,18 +271,18 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     have h_div_le : ∏ p ∈ N.primeFactors, p ≤ N := by
       have hdvd : ∏ p ∈ N.primeFactors, p ∣ N := Nat.prod_primeFactors_dvd N
       apply Nat.le_of_dvd (by omega) hdvd
-    have h_bound : 2 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N := by
-      calc 2 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ 2 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h_omega
+    have h_bound : 2 ^ UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ N := by
+      calc 2 ^ UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ 2 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h_omega
         _ = ∏ _p ∈ N.primeFactors, 2 := h_prod_2.symm
         _ ≤ ∏ p ∈ N.primeFactors, p := h_prod_le
         _ ≤ N := h_div_le
-    have h_cast : (2 : ℚ) ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (UALBF.Manifest.EULER_CEILING_DEN : ℚ) < (2 : ℚ) ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN, UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND]
+    have h_cast : (2 : ℚ) ^ UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ (N : ℚ) := by exact_mod_cast h_bound
+    calc (UALBF.Constants.EULER_CEILING_DEN : ℚ) < (2 : ℚ) ^ UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND := by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN, UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND]
       _ ≤ (N : ℚ) := h_cast
-  have h_abund_bound : abundancy_index N < 2 + 1 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) := by
+  have h_abund_bound : abundancy_index N < 2 + 1 / (UALBF.Constants.EULER_CEILING_DEN : ℚ) := by
     rw [h_abund]
-    have _h_inv : 1 / (N : ℚ) < 1 / UALBF.Manifest.EULER_CEILING_DEN := by
-      rw [div_lt_div_iff₀ hN_pos (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN])]
+    have _h_inv : 1 / (N : ℚ) < 1 / UALBF.Constants.EULER_CEILING_DEN := by
+      rw [div_lt_div_iff₀ hN_pos (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN])]
       linarith
     linarith
   rw [h_decomp]
@@ -301,9 +301,9 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     exact div_pos h_pow_pos (by linarith)
   calc abundancy_index N * ∏ p ∈ N.primeFactors,
         ((p ^ (N.factorization p + 1) : ℚ) / (p ^ (N.factorization p + 1) - 1))
-      < (2 + 1 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) * (1022 / 1000) := by
-        apply mul_lt_mul h_abund_bound (le_of_lt h_corr) h_corr_pos (by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN])
-    _ < ((UALBF.Manifest.EULER_CEILING_NUM : ℚ) / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)) := by norm_num [UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN]
+      < (2 + 1 / (UALBF.Constants.EULER_CEILING_DEN : ℚ)) * (1022 / 1000) := by
+        apply mul_lt_mul h_abund_bound (le_of_lt h_corr) h_corr_pos (by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN])
+    _ < ((UALBF.Constants.EULER_CEILING_NUM : ℚ) / (UALBF.Constants.EULER_CEILING_DEN : ℚ)) := by norm_num [UALBF.Constants.EULER_CEILING_NUM, UALBF.Constants.EULER_CEILING_DEN]
 
 /-! ### Starvation Pruning -/
 

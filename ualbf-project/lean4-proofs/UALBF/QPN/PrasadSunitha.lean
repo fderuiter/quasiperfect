@@ -6,8 +6,7 @@ import UALBF.Pure.Cyclotomic
 import UALBF.Pure.EulerProduct
 import UALBF.Engine.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
-import UALBF.FFI
-import UALBF.ManifestConstants
+import UALBF.Constants
 import UALBF.QPN.HagisCohenCert
 
 namespace UALBF.QPN.PrasadSunitha
@@ -126,14 +125,14 @@ lemma not_in_p14_ge_split_aux (T : ℕ) (hT : T = (60 + 1)) : ∀ p ∈ Finset.I
 
 
 theorem qpn_coprime_15_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card := by
+    (h_coprime : N.gcd 15 = 1) : UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card := by
   by_contra h_lt
   push Not at h_lt
-  simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h_lt
+  simp only [UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND] at h_lt
   have h_ge7 : ∀ p ∈ N.primeFactors, p ≥ 7 := qpn_coprime_15_primes_ge_7 h_qpn h_coprime
   have h_prime : ∀ p ∈ N.primeFactors, p.Prime := fun p hp => (Nat.mem_primeFactors.mp hp).1
 
-  let T := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
+  let T := UALBF.Constants.PRIME_SPLIT_THRESHOLD
   have h_T_eq : T = (60 + 1) := rfl
 
   set head := N.primeFactors.filter (fun p => p ≤ T - 1)
@@ -376,7 +375,7 @@ theorem val_13_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeF
     have h_le := (hp.pow_dvd_iff_le_factorization hN).mp h
     omega
   have h_exact : ExactValuation 13 (2 * 1) N := ⟨h_div, h_ndiv⟩
-  let q := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
+  let q := UALBF.Constants.PRIME_SPLIT_THRESHOLD
   have h_T_eq : q = (60 + 1) := rfl
   have hq : Nat.Prime q := by
     rw [h_T_eq]
@@ -583,10 +582,10 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
     `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 5/4 · 7/6 · 11/10 · 13/12 · 17/16 · 19/18 < 2`. -/
 theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card := by
+    UALBF.Constants.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card := by
   by_contra h_lt
   push Not at h_lt
-  simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h_lt
+  simp only [UALBF.Constants.DIV_5_COPRIME_3_PROOF_BOUND] at h_lt
   have h_ge5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
   have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
       ∏ p ∈ P6, ((p : ℚ) / ((p : ℚ) - 1)) := by
@@ -608,7 +607,7 @@ theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     needed by the proof.) -/
 theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
+    UALBF.Constants.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_3_omega_bound h_qpn h_coprime
 
 /-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
@@ -617,7 +616,7 @@ theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 abundancy proof
     (`qpn_coprime_3_omega_bound`). -/
 theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
+    UALBF.Constants.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
   · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
   · have h_coprime : N.gcd 3 = 1 :=
@@ -627,11 +626,11 @@ theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
 /-- Unconditional lower bound on the number of distinct prime factors of any
     quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/
 theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
+    UALBF.Constants.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_hagis1982_omega_bound h_qpn
 
 theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
+    (h_coprime : N.gcd 15 = 1) : UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_15_omega_bound h_qpn h_coprime
 
 end UALBF.QPN.PrasadSunitha

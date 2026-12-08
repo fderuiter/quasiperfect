@@ -4,7 +4,7 @@ import Mathlib.Data.Nat.Sqrt
 import Mathlib.Data.ZMod.Basic
 import UALBF.Basic
 import UALBF.QPN.BasicProperties
-import UALBF.Engine.SearchMonad
+import UALBF.Engine.PruningBounds
 import UALBF.Engine.SieveSoundness
 import UALBF.Engine.TouchardBridge
 import UALBF.Engine.Bipartition
@@ -560,10 +560,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
   cases reason with
   | targetBound =>
     simp only [checkLeaf, decide_eq_true_eq] at hleaf
-    let s : SearchState :=
-      { n_l := ctx.forcedDiv, s_l := 0, last_idx := 0, factors := #[],
-        sigma_factors := #[], sigma_factors_u64 := #[], active_mask := #[], sigma_mod24 := 0 }
-    have hgt : bound < N := ruleA_safe s bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
+    have hgt : bound < N := ruleA_safe ctx.forcedDiv bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
     omega
   | sieveMod8 p e q =>
     simp only [checkLeaf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hleaf

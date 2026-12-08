@@ -1,34 +1,22 @@
 import Mathlib.Data.Nat.Basic
 import Mathlib.Data.Nat.Factorization.Basic
 import UALBF.Basic
-import UALBF.Engine.SearchState
+import UALBF.Constants
 import UALBF.Engine.CyclotomicGraph
 import UALBF.QPN.PrasadSunitha
 
 namespace UALBF.Engine
 
-abbrev SearchM := StateRefT SearchState IO
-
--- Suffix bound checks (Rule A)
-def ruleA_pruning (target_bound : Nat) : SearchM Bool := do
-  let s ← get
-  return s.n_l > target_bound
-
--- Deep Divisibility chain checks (Rule B)
-def ruleB_pruning : SearchM Bool := do
-  let s ← get
-  return s.sigma_factors.any (fun sf => s.factors.any (fun f => f.toNat == sf))
-
 /--
   Rule A soundness for a bounded search.
-  If the partial product `s.n_l` already exceeds `target_bound`, every positive
-  extension `N` of it (every `N` with `s.n_l ∣ N`) also exceeds `target_bound`, so
-  pruning the branch loses no candidate `N ≤ target_bound`. This says nothing about
-  quasiperfect numbers above `target_bound`.
+  If `partial_prod` already exceeds `target_bound`, every positive
+  extension `N` of it (every `N` with `partial_prod ∣ N`) also exceeds
+  `target_bound`, so pruning the branch loses no candidate `N ≤ target_bound`.
+  This says nothing about quasiperfect numbers above `target_bound`.
 -/
-theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
-    (h_prune : s.n_l > target_bound)
-    (h_ext : s.n_l ∣ N)
+theorem ruleA_safe (partial_prod target_bound N : Nat)
+    (h_prune : partial_prod > target_bound)
+    (h_ext : partial_prod ∣ N)
     (h_pos : 0 < N) :
     target_bound < N :=
   Nat.lt_of_lt_of_le h_prune (Nat.le_of_dvd h_pos h_ext)
@@ -37,8 +25,7 @@ theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
   Cyclotomic forcing lemma used by Rule B.
   This is `CyclotomicGraph.forced_inclusion`: an even exponent `2e` on `p` forces a
   prime `q ≡ 1 (mod d)` to divide `σ(N)`. It is a statement about `σ(N)`, not about
-  the factors of `N`, so it does not by itself justify `ruleB_pruning`; that pruning
-  rule has no soundness proof.
+  the factors of `N`.
 -/
 theorem ruleB_safe {p e N : ℕ}
     (hp_prime : p.Prime)
@@ -70,7 +57,7 @@ theorem prasad_sunitha_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1)
     (h_sub : N.primeFactors ⊆ components) :
-    UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ components.card :=
+    UALBF.Constants.PRASAD_SUNITHA_PROOF_BOUND ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound h_qpn h_coprime)
 
 /--
@@ -81,7 +68,7 @@ theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1)
     (h_sub : N.primeFactors ⊆ components) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ components.card :=
+    UALBF.Constants.DIV_5_COPRIME_3_PROOF_BOUND ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound h_qpn h_coprime)
 
 /--
@@ -91,7 +78,7 @@ theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
 theorem baseline_component_bound_qpn {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_sub : N.primeFactors ⊆ components) :
-    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ components.card :=
+    UALBF.Constants.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_omega_bound h_qpn)
 
 /--
@@ -103,7 +90,7 @@ theorem prasad_sunitha_component_bound_div_5_coprime_3 {N : ℕ} {components : F
     (h_coprime : N.gcd 3 = 1)
     (h_div_5 : 5 ∈ N.primeFactors)
     (h_sub : N.primeFactors ⊆ components) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ components.card :=
+    UALBF.Constants.DIV_5_COPRIME_3_PROOF_BOUND ≤ components.card :=
   prasad_sunitha_component_bound h_sub
     (UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound h_qpn h_coprime h_div_5)
 
@@ -114,15 +101,7 @@ theorem prasad_sunitha_component_bound_div_5_coprime_3 {N : ℕ} {components : F
 theorem prasad_sunitha_component_bound_hagis1982 {N : ℕ} {components : Finset ℕ}
     (h_qpn : IsQuasiperfect N)
     (h_sub : N.primeFactors ⊆ components) :
-    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ components.card :=
+    UALBF.Constants.BASELINE_MIN_PRIME_FACTORS ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound h_qpn)
-
-def dfs_step : SearchM Unit := do
-  let s ← get
-  set s
-
-@[export ualbf_search_monad_step]
-def ualbf_search_monad_step_impl (_ctx : UInt64) : IO Unit :=
-  return ()
 
 end UALBF.Engine

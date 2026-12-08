@@ -11,7 +11,7 @@ import Mathlib.Tactic.FieldSimp
 import Mathlib.Tactic.NormNum
 import Mathlib.Order.Interval.Finset.Nat
 import Mathlib.Data.Finset.Max
-import UALBF.ManifestConstants
+import UALBF.Constants
 
 /-!
 # Pure Rational Bounds
@@ -340,8 +340,8 @@ lemma head_product_bound :
     (343 : ℚ) / 342 * (1331 / 1330) * (2197 / 2196) * (4913 / 4912) *
     (6859 / 6858) * (12167 / 12166) * (24389 / 24388) * (29791 / 29790) *
     (50653 / 50652) * (68921 / 68920) * (79507 / 79506) * (103823 / 103822) *
-    (148877 / 148876) * (205379 / 205378) * (226981 / 226980) < 10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) := by
-  norm_num [UALBF.Manifest.EULER_CEILING_DEN]
+    (148877 / 148876) * (205379 / 205378) * (226981 / 226980) < 10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ) := by
+  norm_num [UALBF.Constants.EULER_CEILING_DEN]
 
 /-! ### Weierstrass Inverse Product Inequality -/
 
@@ -607,17 +607,17 @@ instance (T : ℕ) [Fact (T ≥ (60 + 1))] : PrimeSplit T where
   The decidable typeclass verifying head products at compile-time.
 -/
 class VerifyHeadProduct (T : ℕ) : Prop where
-  verified : (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ)
+  verified : (∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ)
 
-instance (T : ℕ) [h2 : Fact ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ))] : VerifyHeadProduct T where
+instance (T : ℕ) [h2 : Fact ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (Finset.Icc 7 T), ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1))) < 10048 / (UALBF.Constants.EULER_CEILING_DEN : ℚ))] : VerifyHeadProduct T where
   verified := h2.out
 
 lemma tail_correction_bound (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ 62)
     (_hS_prime : ∀ p ∈ S, Nat.Prime p) :
     ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤ (60 + 1 : ℚ) / 60 := by
-  have h_generic := tail_correction_bound_generic UALBF.Manifest.PRIME_SPLIT_THRESHOLD (by decide) S (by exact hS) _hS_prime
-  have h_eq : UALBF.Manifest.PRIME_SPLIT_THRESHOLD = (60 + 1) := rfl
+  have h_generic := tail_correction_bound_generic UALBF.Constants.PRIME_SPLIT_THRESHOLD (by decide) S (by exact hS) _hS_prime
+  have h_eq : UALBF.Constants.PRIME_SPLIT_THRESHOLD = (60 + 1) := rfl
   have h_bound_eq : (((60 + 1 : ℕ) : ℕ) : ℚ) / ((((60 + 1 : ℕ) : ℕ) : ℚ) - 1) = (60 + 1 : ℚ) / 60 := by norm_num
   rw [h_eq] at h_generic
   rw [h_bound_eq] at h_generic

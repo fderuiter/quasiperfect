@@ -3,6 +3,7 @@
 
 -- Layer 0: Definitions
 import UALBF.Basic
+import UALBF.Constants
 
 -- Layer 1: Pure Mathematics (no QPN hypothesis)
 import UALBF.Pure.Arithmetic
@@ -22,16 +23,11 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AbundancyBound
 
 -- Layer 3: Engine Verification
-import UALBF.Engine.SearchState
 import UALBF.Engine.Bipartition
 import UALBF.Engine.SieveSoundness
 import UALBF.Engine.CyclotomicGraph
 import UALBF.Engine.Obstruction
-import UALBF.Engine.SearchMonad
-import UALBF.BloomFilter
-
--- FFI: C-linkage exports
-import UALBF.FFI
+import UALBF.Engine.PruningBounds
 import UALBF.Engine.Mod3Bridge
 import UALBF.Engine.Mod5Bridge
 import UALBF.Engine.TouchardBridge
