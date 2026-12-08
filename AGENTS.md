@@ -57,7 +57,10 @@ make check-core
 # Builds verification-lib and runs: check_literals.py, verify_metadata.py,
 #       black, flake8, mypy, validate_docs.py --check-specs,
 #       validate_tuning_guide.py, and pytest (including offline certificate
-#       verification tests in tests/test_verify_cert.py with 80% coverage gating)
+#       verification tests in tests/test_verify_cert.py with 80% coverage gating).
+# Coverage scope is configured via [tool.coverage.run] in root pyproject.toml;
+# when invoking pytest directly from ualbf-project/ with coverage enabled, pass
+# `--cov-config=../pyproject.toml`.
 make check-python
 
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
