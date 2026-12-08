@@ -585,7 +585,7 @@ pub fn check_and_evaluate_node(
     max_idx_3: usize,
     max_idx_5: usize,
     backbone: &crate::backbone::SearchBackbone,
-    trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
     work_unit_id: usize,
     step_counter: &AtomicU64,
     partition: crate::obstruction::Mod3Partition,
@@ -595,19 +595,16 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::TargetBound,
-                    verification_status: "lean: UALBF.Engine.ruleA_safe",
-                },
-            );
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::TargetBound,
+                verification_status: "lean: UALBF.Engine.ruleA_safe",
+            });
         }
         return false;
     }
@@ -651,21 +648,18 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::Touchard {
-                        sigma_mod24: curr.sigma_mod24,
-                    },
-                    verification_status: "lean: UALBF.Engine.TouchardBridge.reachability_soundness",
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::Touchard {
+                    sigma_mod24: curr.sigma_mod24,
                 },
-            );
+                verification_status: "lean: UALBF.Engine.TouchardBridge.reachability_soundness",
+            });
         }
         return false;
     }
@@ -689,20 +683,17 @@ pub fn check_and_evaluate_node(
                 let mut f_vec = smallvec::SmallVec::new();
                 f_vec.extend_from_slice(&curr.factors);
                 let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                let _ = crate::trace::send_trace_event(
-                    tx,
-                    crate::trace::TraceEvent {
-                        work_unit_id,
-                        step_index,
-                        partition: Some(partition),
-                        factors: f_vec,
-                        n_l: curr.n_l,
-                        s_l: curr.s_l,
-                        reason: crate::trace::PruneReason::Mod3Reachability { s_l_mod3 },
-                        verification_status:
-                            "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
-                    },
-                );
+                tx.emit_trace_event(crate::trace::TraceEvent {
+                    work_unit_id,
+                    step_index,
+                    partition: Some(partition),
+                    factors: f_vec,
+                    n_l: curr.n_l,
+                    s_l: curr.s_l,
+                    reason: crate::trace::PruneReason::Mod3Reachability { s_l_mod3 },
+                    verification_status:
+                        "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
+                });
             }
             return false;
         }
@@ -752,24 +743,21 @@ pub fn check_and_evaluate_node(
                 let mut f_vec = smallvec::SmallVec::new();
                 f_vec.extend_from_slice(&curr.factors);
                 let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                let _ = crate::trace::send_trace_event(
-                    tx,
-                    crate::trace::TraceEvent {
-                        work_unit_id,
-                        step_index,
-                        partition: Some(partition),
-                        factors: f_vec,
-                        n_l: curr.n_l,
-                        s_l: curr.s_l,
-                        reason: crate::trace::PruneReason::UnconditionalStarvation {
-                            max_allowed: max_allowed_universe,
-                            static_best_remaining: bound,
-                            lhs,
-                            rhs,
-                        },
-                        verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (suffix bound assumed)",
+                tx.emit_trace_event(crate::trace::TraceEvent {
+                    work_unit_id,
+                    step_index,
+                    partition: Some(partition),
+                    factors: f_vec,
+                    n_l: curr.n_l,
+                    s_l: curr.s_l,
+                    reason: crate::trace::PruneReason::UnconditionalStarvation {
+                        max_allowed: max_allowed_universe,
+                        static_best_remaining: bound,
+                        lhs,
+                        rhs,
                     },
-                );
+                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (suffix bound assumed)",
+                });
             }
             return false;
         }
@@ -973,23 +961,19 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::OverflowKill {
-                        s_l_mul: curr.s_l * overflow_den_u,
-                        n_l_mul: curr.n_l * overflow_num_u,
-                    },
-                    verification_status:
-                        "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::OverflowKill {
+                    s_l_mul: curr.s_l * overflow_den_u,
+                    n_l_mul: curr.n_l * overflow_num_u,
                 },
-            );
+                verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+            });
         }
         return false;
     }
@@ -1007,24 +991,21 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::EulerCeiling {
-                        num,
-                        den,
-                        euler_num,
-                        euler_den,
-                    },
-                    verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::EulerCeiling {
+                    num,
+                    den,
+                    euler_num,
+                    euler_den,
                 },
-            );
+                verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
+            });
         }
     }
 
@@ -1060,24 +1041,21 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::DynamicStarvation {
-                        dynamic_best_achievable_fp,
-                        lhs: lhs_dyn,
-                        rhs: rhs_dyn,
-                        tail_padded,
-                    },
-                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::DynamicStarvation {
+                    dynamic_best_achievable_fp,
+                    lhs: lhs_dyn,
+                    rhs: rhs_dyn,
+                    tail_padded,
                 },
-            );
+                verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
+            });
         }
         return false;
     }
@@ -1123,23 +1101,20 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::MinFactors {
-                        dynamic_min_factors: baseline_min,
-                        curr_factors: curr.factors.len(),
-                        remaining_components,
-                    },
-                    verification_status,
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::MinFactors {
+                    dynamic_min_factors: baseline_min,
+                    curr_factors: curr.factors.len(),
+                    remaining_components,
                 },
-            );
+                verification_status,
+            });
         }
         return false;
     }
@@ -1217,19 +1192,16 @@ pub fn check_and_evaluate_node(
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::Raycast,
-                    verification_status: "diagnostic: handed off to ray casting (non-pruning)",
-                },
-            );
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id,
+                step_index,
+                partition: Some(partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::Raycast,
+                verification_status: "diagnostic: handed off to ray casting (non-pruning)",
+            });
         }
         let outcome = phase4_exact_ray_casting(
             curr,
@@ -1286,6 +1258,7 @@ pub fn explore_prefix(
     work_unit_id: usize,
     partition: crate::obstruction::Mod3Partition,
 ) {
+    let trace_sink = trace_tx.cloned().map(crate::trace::TraceSink::from_sender);
     explore_prefix_with_shutdown(
         start_bound,
         end_bound,
@@ -1311,7 +1284,7 @@ pub fn explore_prefix(
         max_idx_5,
         lazy_cache,
         backbone,
-        trace_tx,
+        trace_sink.as_ref(),
         work_unit_id,
         partition,
         None,
@@ -1344,7 +1317,7 @@ pub fn explore_prefix_with_shutdown(
     max_idx_5: usize,
     lazy_cache: &crate::backbone::LazyFactorCache,
     backbone: &crate::backbone::SearchBackbone,
-    trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    trace_sink: Option<&crate::trace::TraceSink>,
     work_unit_id: usize,
     partition: crate::obstruction::Mod3Partition,
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
@@ -1372,7 +1345,7 @@ pub fn explore_prefix_with_shutdown(
         max_idx_5,
         lazy_cache,
         backbone,
-        trace_tx,
+        trace_sink,
         start_bound,
         end_bound,
         work_unit_id,
@@ -1405,7 +1378,7 @@ fn explore_prefix_sequential(
     max_idx_5: usize,
     lazy_cache: &crate::backbone::LazyFactorCache,
     backbone: &crate::backbone::SearchBackbone,
-    trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    trace_sink: Option<&crate::trace::TraceSink>,
     start_bound: Option<&[u64]>,
     end_bound: Option<&[u64]>,
     work_unit_id: usize,
@@ -1437,7 +1410,8 @@ fn explore_prefix_sequential(
         saved_states: Vec::with_capacity(64),
         dyn_min_factors: 0,
         should_explore_memo: false,
-        trace_tx: trace_tx.cloned(),
+        trace_tx: None,
+        trace_sink,
         start_bound,
         end_bound,
         work_unit_id,
@@ -1578,6 +1552,7 @@ pub struct DfsContext<'a> {
     #[allow(dead_code)] // Retained in DfsContext layout for FFI/memoization compatibility.
     pub should_explore_memo: bool,
     pub trace_tx: Option<crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    pub trace_sink: Option<&'a crate::trace::TraceSink>,
     pub start_bound: Option<&'a [u64]>,
     pub end_bound: Option<&'a [u64]>,
     pub work_unit_id: usize,
@@ -1947,7 +1922,15 @@ pub fn __rust_dfs_check_evaluate(ctx: u64, _baseline_min: u32) -> bool {
         dfs_ctx.max_idx_3,
         dfs_ctx.max_idx_5,
         dfs_ctx.backbone,
-        dfs_ctx.trace_tx.as_ref(),
+        dfs_ctx
+            .trace_sink
+            .map(|s| s as &dyn crate::trace::TraceEmitter)
+            .or_else(|| {
+                dfs_ctx
+                    .trace_tx
+                    .as_ref()
+                    .map(|tx| tx as &dyn crate::trace::TraceEmitter)
+            }),
         dfs_ctx.work_unit_id,
         &dfs_ctx.step_counter,
         dfs_ctx.partition,
@@ -2647,6 +2630,7 @@ mod tests {
                 dyn_min_factors: 7,
                 should_explore_memo: false,
                 trace_tx: None,
+                trace_sink: None,
                 work_unit_id: 0,
                 step_counter: std::sync::atomic::AtomicU64::new(0),
                 shutdown_flag: None,
@@ -3496,6 +3480,7 @@ mod tests {
             dyn_min_factors: 7,
             should_explore_memo: false,
             trace_tx: None,
+            trace_sink: None,
             work_unit_id: 0,
             step_counter: std::sync::atomic::AtomicU64::new(0),
             shutdown_flag: None,
@@ -5771,6 +5756,7 @@ mod tests {
             dyn_min_factors: 7,
             should_explore_memo: false,
             trace_tx: None,
+            trace_sink: None,
             work_unit_id: 0,
             step_counter: std::sync::atomic::AtomicU64::new(0),
             shutdown_flag: Some(&shutdown_flag),

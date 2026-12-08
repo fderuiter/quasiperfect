@@ -2,6 +2,7 @@ use crate::types::Uint;
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
+use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -143,6 +144,70 @@ struct SerializableTraceEvent<'a> {
 }
 
 pub const DEFAULT_TRACE_CAPACITY: usize = 10_000;
+pub const DIRECT_TRACE_BUFFER_CAPACITY: usize = 64 * 1024;
+
+pub trait TraceEmitter {
+    fn emit_trace_event(&self, event: TraceEvent);
+}
+
+impl TraceEmitter for Sender<TraceEvent> {
+    #[inline]
+    fn emit_trace_event(&self, event: TraceEvent) {
+        let _ = send_trace_event(self, event);
+    }
+}
+
+pub enum TraceSink {
+    Channel(Sender<TraceEvent>),
+    Direct(RefCell<BufWriter<File>>),
+}
+
+impl TraceSink {
+    pub fn from_sender(sender: Sender<TraceEvent>) -> Self {
+        Self::Channel(sender)
+    }
+
+    pub fn open_direct(path: &Path) -> std::io::Result<Self> {
+        let file = File::create(path)?;
+        Ok(Self::Direct(RefCell::new(BufWriter::with_capacity(
+            DIRECT_TRACE_BUFFER_CAPACITY,
+            file,
+        ))))
+    }
+
+    pub fn emit(&self, event: TraceEvent) -> std::io::Result<()> {
+        match self {
+            Self::Channel(tx) => send_trace_event(tx, event)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::BrokenPipe, e.to_string())),
+            Self::Direct(writer) => {
+                let line = serialize_trace_event_to_json_line(&event)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                let mut w = writer.borrow_mut();
+                w.write_all(line.as_bytes())?;
+                w.write_all(b"\n")?;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn finish(self) -> std::io::Result<()> {
+        match self {
+            Self::Channel(_) => Ok(()),
+            Self::Direct(writer) => {
+                let mut w = writer.into_inner();
+                w.flush()?;
+                Ok(())
+            }
+        }
+    }
+}
+
+impl TraceEmitter for TraceSink {
+    #[inline]
+    fn emit_trace_event(&self, event: TraceEvent) {
+        let _ = self.emit(event);
+    }
+}
 
 impl PruneReason {
     pub fn is_critical(&self) -> bool {
@@ -924,5 +989,77 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with("lean: "));
+    }
+
+    #[test]
+    fn test_direct_trace_sink_matches_trace_writer_byte_for_byte() {
+        let unique = format!(
+            "ualbf_direct_sink_{}_{}",
+            std::process::id(),
+            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = std::env::temp_dir().join(&unique);
+        std::fs::create_dir_all(&dir).unwrap();
+        let writer_path = dir.join("writer.jsonl");
+        let direct_path = dir.join("direct.jsonl");
+
+        let make_events = || {
+            vec![
+                TraceEvent {
+                    work_unit_id: 3,
+                    step_index: 0,
+                    partition: Some(crate::obstruction::Mod3Partition::DivisibleBy3),
+                    factors: SmallVec::from_slice(&[3, 5]),
+                    n_l: Uint::from_u64(225),
+                    s_l: Uint::from_u64(403),
+                    reason: PruneReason::TargetBound,
+                    verification_status: "lean: UALBF.Engine.ruleA_safe",
+                },
+                TraceEvent {
+                    work_unit_id: 3,
+                    step_index: 1,
+                    partition: Some(crate::obstruction::Mod3Partition::CoprimeTo3),
+                    factors: SmallVec::from_slice(&[5, 7]),
+                    n_l: Uint::from_u64(1225),
+                    s_l: Uint::from_u64(1767),
+                    reason: PruneReason::OverflowKill {
+                        s_l_mul: Uint::from_u64(100),
+                        n_l_mul: Uint::from_u64(50),
+                    },
+                    verification_status:
+                        "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+                },
+                TraceEvent {
+                    work_unit_id: 3,
+                    step_index: 2,
+                    partition: None,
+                    factors: SmallVec::new(),
+                    n_l: Uint::from_u64(9),
+                    s_l: Uint::from_u64(13),
+                    reason: PruneReason::Raycast,
+                    verification_status: "diagnostic: handed off to ray casting (non-pruning)",
+                },
+            ]
+        };
+
+        let tw = TraceWriter::new(writer_path.to_str().unwrap());
+        for ev in make_events() {
+            send_trace_event(&tw.sender, ev).unwrap();
+        }
+        tw.finish().unwrap();
+
+        let sink = TraceSink::open_direct(&direct_path).unwrap();
+        for ev in make_events() {
+            sink.emit(ev).unwrap();
+        }
+        sink.finish().unwrap();
+
+        assert_eq!(
+            std::fs::read(&writer_path).unwrap(),
+            std::fs::read(&direct_path).unwrap(),
+            "Direct TraceSink output must match TraceWriter byte-for-byte"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
