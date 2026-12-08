@@ -111,8 +111,18 @@ To execute the computational framework natively:
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Compile and execute the engine natively scaling across cores
+# (`signing` is enabled by default for Ed25519 exhaustion certificates)
 cargo run --release
 ```
+
+To run a minimal unsigned development build without the signing feature, pass the Cargo no-default-features flag together with the skip-cert flag (or set `UALBF_SKIP_CERT` to `1`):
+
+```bash
+# Unsigned development run (skips certificate generation and exits with code 0)
+cargo run --release --no-default-features -- --skip-cert
+```
+
+If the signing feature is disabled and neither `UALBF_SKIP_CERT`, custom search bounds, nor worker mode is active, the engine fails fast at startup with exit code 2 and prints instructions to rebuild with default features or opt out of certificate signing.
 
 ## ⚖️ Logical Safeguards
 Strictly ensures all roots derived computationally are validated via intrinsic structural invariant checks (Miller-Rabin verification before claiming topological discoveries) to prevent infinite loops and false positives present in classical iterative sieves.
@@ -127,6 +137,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
+- `src/startup.rs`
 - `src/types.rs`
 - `src/sieve.rs`
 - `src/cdg.rs`
@@ -152,5 +163,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/trace.rs`
 - `src/distributed.rs`
 - `src/lean_export.rs`
+- `src/biguint_verify.rs`
+- `src/sidecar_resolver.rs`
 - `src/math/mod.rs`
 

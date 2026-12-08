@@ -18,7 +18,6 @@ This suite has been thoroughly verified across all gating environments.
 """
 
 import argparse
-import json
 import os
 import re
 import sys
@@ -1211,8 +1210,11 @@ def run_verification(base_dir: str | None = None) -> None:
 
         env_manifest_path = os.path.join(repo_root, "env_manifest.json")
         if os.path.exists(env_manifest_path):
-            with open(env_manifest_path, "r", encoding="utf-8") as ef:
-                env_manifest_data = json.load(ef)
+            env_manifest_data = cli_util.load_json_file(
+                env_manifest_path,
+                description="environment manifest",
+                require_object=True,
+            )
             for env_key, env_meta in env_manifest_data.items():
                 valid_params.add(env_key)
                 env_default = env_meta.get("default")

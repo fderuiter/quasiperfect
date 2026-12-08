@@ -489,37 +489,67 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
                         f"Line {line_num}: record is not a JSON object: '{line_str}'"
                     )
 
-                expected_keys = {"event", "p", "pow"}
+                event_type = record.get("event")
                 actual_keys = set(record.keys())
-                if actual_keys != expected_keys:
-                    missing = expected_keys - actual_keys
-                    extra = actual_keys - expected_keys
-                    err_msg = (
-                        f"Line {line_num}: schema mismatch in record '{line_str}'."
-                    )
-                    if missing:
-                        err_msg += f" Missing required key(s): {sorted(missing)}."
-                    if extra:
-                        err_msg += f" Unexpected extra key(s): {sorted(extra)}."
-                    raise CertificateValidationError(err_msg)
 
-                if record["event"] != "overflow":
-                    raise CertificateValidationError(
-                        f"Line {line_num}: invalid 'event' value in record '{line_str}' (expected 'overflow', got '{record['event']}')"
-                    )
+                if event_type == "overflow":
+                    expected_keys = {"event", "p", "pow"}
+                    if actual_keys != expected_keys:
+                        missing = expected_keys - actual_keys
+                        extra = actual_keys - expected_keys
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
+                        if missing:
+                            err_msg += f" Missing required key(s): {sorted(missing)}."
+                        if extra:
+                            err_msg += f" Unexpected extra key(s): {sorted(extra)}."
+                        raise CertificateValidationError(err_msg)
 
-                if not isinstance(record["p"], str) or not record["p"].isdigit():
-                    raise CertificateValidationError(
-                        f"Line {line_num}: invalid 'p' field value in record '{line_str}' (expected decimal string)"
-                    )
+                    if not isinstance(record["p"], str) or not record["p"].isdigit():
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'p' field value in record '{line_str}' (expected decimal string)"
+                        )
 
-                if (
-                    not isinstance(record["pow"], int)
-                    or isinstance(record["pow"], bool)
-                    or record["pow"] < 0
-                ):
+                    if (
+                        not isinstance(record["pow"], int)
+                        or isinstance(record["pow"], bool)
+                        or record["pow"] < 0
+                    ):
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'pow' field value in record '{line_str}' (expected non-negative integer)"
+                        )
+                elif event_type == "unresolved_candidate":
+                    expected_keys = {"event", "n_l", "z", "required_s_r", "reason"}
+                    if actual_keys != expected_keys:
+                        missing = expected_keys - actual_keys
+                        extra = actual_keys - expected_keys
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
+                        if missing:
+                            err_msg += f" Missing required key(s): {sorted(missing)}."
+                        if extra:
+                            err_msg += f" Unexpected extra key(s): {sorted(extra)}."
+                        raise CertificateValidationError(err_msg)
+
+                    for num_field in ("n_l", "z", "required_s_r"):
+                        val = record[num_field]
+                        if not isinstance(val, str) or not val.isdigit():
+                            raise CertificateValidationError(
+                                f"Line {line_num}: invalid '{num_field}' field value in record '{line_str}' (expected decimal string)"
+                            )
+                    if not isinstance(record["reason"], str) or not record["reason"]:
+                        raise CertificateValidationError(
+                            f"Line {line_num}: invalid 'reason' field value in record '{line_str}' (expected non-empty string)"
+                        )
+                else:
+                    if "event" not in record:
+                        raise CertificateValidationError(
+                            f"Line {line_num}: schema mismatch in record '{line_str}'. Missing required key(s): ['event']."
+                        )
                     raise CertificateValidationError(
-                        f"Line {line_num}: invalid 'pow' field value in record '{line_str}' (expected non-negative integer)"
+                        f"Line {line_num}: invalid 'event' value in record '{line_str}' (expected 'overflow' or 'unresolved_candidate', got '{event_type}')"
                     )
     except UnicodeDecodeError as e:
         raise CertificateValidationError(
@@ -1082,6 +1112,10 @@ def create_signed_test_cert(
     }
     if "path_ranges" in tel:
         map_obj["path_ranges"] = tel["path_ranges"]
+    if "math_interruptions" in tel:
+        map_obj["math_interruptions"] = tel["math_interruptions"]
+    if "bounds_exceeded" in tel:
+        map_obj["bounds_exceeded"] = tel["bounds_exceeded"]
 
     payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
     if _HAS_CRYPTOGRAPHY and Ed25519PrivateKey is not None:

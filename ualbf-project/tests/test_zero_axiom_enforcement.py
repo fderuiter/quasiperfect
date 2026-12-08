@@ -431,11 +431,12 @@ def test_runtime_panics_on_legacy_axiom():
             text=True,
         )
 
-        # The runtime must panic and return non-zero
+        # The runtime must refuse to start and return non-zero
         assert res.returncode != 0
+        combined_output = res.stderr + res.stdout
         assert (
-            "refuses to start/sign" in res.stderr
-            or "refuses to start/sign" in res.stdout
+            "Refusing to start because incomplete theorems" in combined_output
+            or "refuses to start/sign" in combined_output
         )
 
     finally:

@@ -126,6 +126,23 @@ class TelemetryMixin:
                 self._log("✓ Engine process exited gracefully.", "success")
                 if self.run_state != RunState.SHUTTING_DOWN:
                     self.run_state = RunState.COMPLETED
+            elif t == "config_error_exit":
+                code = msg.get("code", "2")
+                self._log(
+                    f"✗ Engine configuration/CLI error — exit code {code}", "error"
+                )
+                self.status_text = f"CONFIG ERROR (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
+            elif t == "manifest_error_exit":
+                code = msg.get("code", "3")
+                self._log(
+                    f"✗ Engine proof manifest/verification error — exit code {code}",
+                    "error",
+                )
+                self.status_text = f"MANIFEST ERROR (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
             elif t == "crash_exit":
                 code = msg.get("code", "unknown")
                 self._log(f"✗ Engine CRASHED — exit code {code}", "error")
