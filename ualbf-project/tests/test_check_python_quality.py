@@ -167,6 +167,7 @@ def test_run_unit_tests_missing_pytest_cov_allowed_preserves_ignores(capsys):
 
 def test_run_unit_tests_with_pytest_cov_keeps_addopts():
     mock_completed_proc = MagicMock(returncode=0)
+    expected_cov_config = (project_root.parent / "pyproject.toml").resolve()
     with (
         patch("importlib.util.find_spec", return_value=MagicMock()),
         patch("subprocess.run", return_value=mock_completed_proc) as mock_run,
@@ -175,8 +176,73 @@ def test_run_unit_tests_with_pytest_cov_keeps_addopts():
         assert result is True
         mock_run.assert_called_once()
         cmd = mock_run.call_args[0][0]
-        assert cmd == [sys.executable, "-m", "pytest", "tests", "paper"]
+        assert cmd == [
+            sys.executable,
+            "-m",
+            "pytest",
+            f"--cov-config={expected_cov_config}",
+            "tests",
+            "paper",
+        ]
         assert "addopts=" not in cmd
+
+
+def test_pyproject_coverage_config_includes_production_and_omits_non_production(
+    monkeypatch,
+):
+    coverage = pytest.importorskip("coverage")
+    monkeypatch.chdir(project_root)
+
+    config_path = (project_root.parent / "pyproject.toml").resolve()
+    cov = coverage.Coverage(config_file=str(config_path))
+    cov._init()
+    cov._init_for_start()
+    inorout = cov._inorout
+
+    assert cov.config.source == [".", "paper"]
+
+    production_modules = [
+        "auditor.py",
+        "cert_util.py",
+        "cli_util.py",
+        "dashboard/__init__.py",
+        "dashboard/config.py",
+        "dashboard/lean_status.py",
+        "dashboard/lifecycle.py",
+        "dashboard/telemetry.py",
+        "dashboard/trace_writer.py",
+        "env_util.py",
+        "hash_util.py",
+        "lean_util.py",
+        "manifest_util.py",
+        "matrix_utils.py",
+        "paper/ingest_cert.py",
+        "time_utils.py",
+        "verify_cert.py",
+        "verify_metadata.py",
+    ]
+    assert len(production_modules) == 18
+
+    for rel_path in production_modules:
+        abs_path = (project_root / rel_path).resolve()
+        assert abs_path.exists(), f"Expected production module missing: {rel_path}"
+        disp = inorout.should_trace(str(abs_path))
+        assert (
+            disp.trace is True
+        ), f"Expected {rel_path} to be included in coverage (reason={disp.reason!r})"
+
+    omitted_paths = [
+        "tests/test_check_python_quality.py",
+        "scripts/check_python_quality.py",
+        "prototypes/example_proto.py",
+        "experimental/example_exp.py",
+        "rust-engine/run_gui.py",
+        "paper/test_ingest_cert.py",
+    ]
+    for rel_path in omitted_paths:
+        abs_path = (project_root / rel_path).resolve()
+        disp = inorout.should_trace(str(abs_path))
+        assert disp.trace is False, f"Expected {rel_path} to be omitted from coverage"
 
 
 def test_run_mandatory_script_success():

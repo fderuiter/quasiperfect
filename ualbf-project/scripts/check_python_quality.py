@@ -179,6 +179,9 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
                 "--ignore=tests/test_verify_cert.py",
             ]
         )
+    else:
+        cov_config = (cwd.parent / "pyproject.toml").resolve()
+        cmd.append(f"--cov-config={cov_config}")
 
     cmd.extend(["tests", "paper"])
 
