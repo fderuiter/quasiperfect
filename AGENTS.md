@@ -98,6 +98,15 @@ nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
 ```
 
+For local paper build parity with `checks.${NIX_ARCH}.latex-paper` (producing `ualbf-project/paper/main.pdf`):
+
+```bash
+cd ualbf-project/paper
+make all
+```
+
+`make all` runs strict three-pass `pdflatex -shell-escape -interaction=nonstopmode -halt-on-error` and `bibtex` without error suppression (`|| true`), followed by `python3 ../scripts/parse_latex_log.py main.log main.blg`. Any fatal LaTeX error on any pass, any BibTeX error or warning, any unresolved reference or citation, or a missing `main.blg` file fails the build immediately with a non-zero exit code.
+
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
 
 ```bash

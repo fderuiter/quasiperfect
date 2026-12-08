@@ -18,11 +18,11 @@ telemetry: execute-engine
 PARSE_LATEX_LOG ?= $(CURDIR)/../scripts/parse_latex_log.py
 
 $(DOC).pdf: $(DOC).tex references.bib lean-setup.tex telemetry
-	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex || true
-	bibtex $(DOC) || true
-	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex || true
 	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex
-	python3 $(PARSE_LATEX_LOG) $(DOC).log
+	bibtex $(DOC)
+	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex
+	pdflatex -shell-escape -interaction=nonstopmode -halt-on-error $(DOC).tex
+	python3 $(PARSE_LATEX_LOG) $(DOC).log $(DOC).blg
 
 clean:
 	rm -f *.aux *.log *.out *.bbl *.blg *.toc *.fls *.fdb_latexmk
