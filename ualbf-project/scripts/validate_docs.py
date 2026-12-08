@@ -925,7 +925,7 @@ def main():
         classify_pr_files(manifest, pr_files_path)
         return
 
-    # Find all .md files in the repository, whitelisting .jules/skills/ and .agents/skills/ hidden directories
+    # Find all .md files in the repository, whitelisting .jules/skills/ hidden directory
     exclude_exact = {
         "target",
         "node_modules",
@@ -942,7 +942,7 @@ def main():
         "lake-manifest",
         "site-packages",
     }
-    allowed_dot_prefixes = (".jules/skills/", ".agents/skills/")
+    allowed_dot_prefixes = (".jules/skills/",)
 
     filtered_md_files = []
     for root_dir, dirs, files in os.walk(repo_root):
@@ -957,9 +957,7 @@ def main():
                 candidate_rel = f"{norm_rel_root}/{d}" if norm_rel_root else d
                 if candidate_rel in (
                     ".jules",
-                    ".agents",
                     ".jules/skills",
-                    ".agents/skills",
                 ) or candidate_rel.startswith(allowed_dot_prefixes):
                     pruned_dirs.append(d)
             else:

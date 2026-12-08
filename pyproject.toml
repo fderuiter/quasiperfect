@@ -14,7 +14,7 @@ py-modules = ["cert_util", "verify_cert", "auditor", "verify_metadata", "lean_ut
 [tool.black]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
 # (including venv, .venv, .direnv, test-env, test_env, env, .env) to keep the formatting scans highly performant.
-extend-exclude = 'experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target'
+extend-exclude = '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
 
 [tool.mypy]
 # Exclude paths from static analysis to avoid false type errors in external dependencies
@@ -34,13 +34,14 @@ exclude = [
 ]
 
 [tool.coverage.run]
-source = ["."]
+source = [".", "paper"]
 omit = [
-    "*tests*",
-    "*scripts*",
-    "*prototypes*",
-    "*experimental*",
-    "*run_gui.py*"
+    "*/tests/*",
+    "*/scripts/*",
+    "*/prototypes/*",
+    "*/experimental/*",
+    "*/run_gui.py",
+    "*/test_*.py",
 ]
 
 [tool.coverage.report]
@@ -55,4 +56,4 @@ show_missing = true
 # Certificate verification tests in test_verify_cert.py run offline using local ephemeral Ed25519 keys.
 pythonpath = ["ualbf-project"]
 norecursedirs = ["scripts", "prototypes", "experimental", ".lake"]
-addopts = "--cov=auditor --cov=cert_util --cov=hash_util --cov=lean_util --cov=manifest_util --cov=matrix_utils --cov=time_utils --cov=verify_cert --cov=verify_metadata --cov=paper --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"
+addopts = "--cov --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"

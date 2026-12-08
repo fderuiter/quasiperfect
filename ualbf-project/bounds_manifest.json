@@ -25,10 +25,10 @@
       }
     },
     "hagis1982": {
-      "proof_bound": 3,
-      "engine_justified_gap": 4,
-      "justification": "Unconditional 3-factor lower bound is proved in Lean (qpn_omega_bound); the 4-factor gap to 7 relies on Hagis & Cohen (1982) for 3 | N in axiomatic mode.",
-      "is_axiomatic": true,
+      "proof_bound": 7,
+      "engine_justified_gap": 0,
+      "justification": "Unconditional Hagis & Cohen (1982) 7-factor lower bound proved in Lean 4 for all quasiperfect numbers, including 3-divisible cases (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound).",
+      "is_axiomatic": false,
       "citation": {
         "author": "Hagis & Cohen",
         "year": "1982",
@@ -385,5 +385,5 @@
     }
   },
   "lattice_target_penalty_base": 1000000000.0,
-  "lattice_precision_tolerance": 1e-9
+  "lattice_precision_tolerance": 1e-09
 }

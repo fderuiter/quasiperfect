@@ -70,7 +70,6 @@ def test_informal_docs_and_scratch_prototypes_are_allowed():
     allowed_paths = [
         "ualbf-project/TODO.md",
         "ualbf-project/paper/telemetry.tex",
-        ".agents/skills/tdd/SKILL.md",
         ".jules/skills/tdd/SKILL.md",
         "ualbf-project/prototypes/pyproject.toml",
         "ualbf-project/prototypes/sample_proto.py",
@@ -121,24 +120,30 @@ def test_traversal_and_malformed_paths_fail_closed(suspicious_path):
     assert suspicious_path in decision.blocked_files
 
 
-def test_over_100_files_evaluated_in_full():
-    informal_docs = sorted(
-        auto_merge_policy.load_informal_docs(_repo_root() / "docs_manifest.json")
-    )
+def test_over_100_files_evaluated_in_full(tmp_path):
+    synthetic_manifest = tmp_path / "docs_manifest.json"
+    manifest_data = {
+        f".jules/skills/skill-{idx:03d}/SKILL.md": "informal" for idx in range(105)
+    }
+    synthetic_manifest.write_text(json.dumps(manifest_data), encoding="utf-8")
+
+    informal_docs = sorted(auto_merge_policy.load_informal_docs(synthetic_manifest))
     assert len(informal_docs) > 100, (
-        "Expected docs_manifest.json to have >100 informal entries to test "
+        "Expected synthetic manifest to have >100 informal entries to test "
         "full evaluation beyond GitHub's 100-item page size."
     )
 
     # All >100 informal files should be allowed
-    allowed_decision = auto_merge_policy.evaluate_pr_files_from_manifest(informal_docs)
+    allowed_decision = auto_merge_policy.evaluate_pr_files_from_manifest(
+        informal_docs, manifest_path=synthetic_manifest
+    )
     assert allowed_decision.allowed is True
 
     # Adding a blocked file beyond index 100 must still block auto-merge
     files_with_late_blocked = list(informal_docs) + ["pyproject.toml"]
     assert len(files_with_late_blocked) > 100
     blocked_decision = auto_merge_policy.evaluate_pr_files_from_manifest(
-        files_with_late_blocked
+        files_with_late_blocked, manifest_path=synthetic_manifest
     )
     assert blocked_decision.allowed is False
     assert blocked_decision.blocked_files == ("pyproject.toml",)

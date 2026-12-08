@@ -3,6 +3,12 @@ export PYTHONUNBUFFERED=1
 PROOF_TREE_BOUND ?= 1000
 PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
 
+# Opt-in skip flags for CI Stage 2 jobs when a check or build already succeeded
+# in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
+SKIP_LEAN_FMT ?= 0
+SKIP_LITERALS_CHECK ?= 0
+SKIP_VERIFICATION_LIB ?= 0
+
 # UALBF Project — Monorepo Build Script
 #
 # Usage:
@@ -57,17 +63,35 @@ check: check-core check-python check-paper ## Runs check-core, check-python, and
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
 	cargo clippy --workspace -- -D warnings
+	cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings
+	cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings
 	cargo llvm-cov --workspace --fail-under-functions 80 --summary-only --cobertura --output-path coverage.xml --ignore-filename-regex "(generated|verification_cli|distributed|main\.rs)"
+ifeq ($(SKIP_LEAN_FMT),1)
+	@echo "Skipping ./scripts/check_lean_fmt.sh (SKIP_LEAN_FMT=1)"
+else
 	./scripts/check_lean_fmt.sh
+endif
 	./scripts/check-code-quality.sh
 
 check-python: verification-lib ## Runs Python style checks, type-checking, doc validation, and unit tests
+ifeq ($(SKIP_LITERALS_CHECK),1)
+	python3 scripts/check_python_quality.py --skip-literals
+else
 	python3 scripts/check_python_quality.py
+endif
 
 check-paper: verification-lib ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
 
-verify-sync: verification-lib ## Verify generated specifications alignment and workspace cleanliness
+VERIFY_SYNC_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),,verification-lib)
+verify-sync: $(VERIFY_SYNC_DEPS) ## Verify generated specifications alignment and workspace cleanliness
+ifeq ($(SKIP_VERIFICATION_LIB),1)
+	@echo "Skipping verification-lib build (SKIP_VERIFICATION_LIB=1)"
+	@if [ ! -f ./verification_lib.so ]; then \
+		echo "Error: ./verification_lib.so not found; run 'make verification-lib' first or omit SKIP_VERIFICATION_LIB=1." >&2; \
+		exit 1; \
+	fi
+endif
 	./scripts/export_lean_specs.py
 	python3 auditor.py
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \

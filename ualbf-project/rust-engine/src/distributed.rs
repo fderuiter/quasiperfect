@@ -2277,6 +2277,14 @@ fn connect_and_handshake_with_backoff(
     }
 }
 
+fn should_worker_enable_trace(enable_trace_flag: bool) -> bool {
+    cfg!(feature = "signing") || enable_trace_flag
+}
+
+fn effective_worker_heartbeat_interval_secs(configured: u64) -> u64 {
+    configured.max(1)
+}
+
 fn reconnect_after_transport_error(
     addr: &str,
     cluster_token: &str,
@@ -2552,54 +2560,63 @@ pub fn run_worker_with_policy(
                     }
                 });
 
-                let (trace_tx, trace_rx) = crossbeam_channel::bounded::<crate::trace::TraceEvent>(
-                    crate::trace::DEFAULT_TRACE_CAPACITY,
-                );
-                let stream_mutex_trace = Arc::clone(&stream_mutex);
-                let trace_thread = std::thread::spawn(move || {
-                    let mut batch: Vec<String> = Vec::new();
-                    let mut batch_bytes: usize = 0;
-                    let mut seq: u64 = 0;
-                    let mut stream_ok = true;
+                let config = crate::policy::get_safe_config();
+                let (trace_tx, trace_thread) = if should_worker_enable_trace(config.enable_trace) {
+                    let (trace_tx, trace_rx) = crossbeam_channel::bounded::<crate::trace::TraceEvent>(
+                        crate::trace::DEFAULT_TRACE_CAPACITY,
+                    );
+                    let stream_mutex_trace = Arc::clone(&stream_mutex);
+                    let trace_thread = std::thread::spawn(move || {
+                        let mut batch: Vec<String> = Vec::new();
+                        let mut batch_bytes: usize = 0;
+                        let mut seq: u64 = 0;
+                        let mut stream_ok = true;
 
-                    for event in trace_rx {
-                        if !stream_ok {
-                            continue;
-                        }
-                        if let Ok(line) = crate::trace::serialize_trace_event_to_json_line(&event) {
-                            let line_len = line.len() + 4;
-                            if !batch.is_empty()
-                                && batch_bytes + line_len > STREAM_CHUNK_TARGET_BYTES
-                            {
-                                let msg = Message::TraceChunk {
-                                    work_unit_id,
-                                    attempt_id,
-                                    seq,
-                                    lines: std::mem::take(&mut batch),
-                                };
-                                seq += 1;
-                                batch_bytes = 0;
-                                if send_message(&stream_mutex_trace, &msg).is_err() {
-                                    stream_ok = false;
-                                    continue;
-                                }
+                        for event in trace_rx {
+                            if !stream_ok {
+                                continue;
                             }
-                            batch_bytes += line_len;
-                            batch.push(line);
+                            if let Ok(line) =
+                                crate::trace::serialize_trace_event_to_json_line(&event)
+                            {
+                                let line_len = line.len() + 4;
+                                if !batch.is_empty()
+                                    && batch_bytes + line_len > STREAM_CHUNK_TARGET_BYTES
+                                {
+                                    let msg = Message::TraceChunk {
+                                        work_unit_id,
+                                        attempt_id,
+                                        seq,
+                                        lines: std::mem::take(&mut batch),
+                                    };
+                                    seq += 1;
+                                    batch_bytes = 0;
+                                    if send_message(&stream_mutex_trace, &msg).is_err() {
+                                        stream_ok = false;
+                                        continue;
+                                    }
+                                }
+                                batch_bytes += line_len;
+                                batch.push(line);
+                            }
                         }
-                    }
-                    if stream_ok && !batch.is_empty() {
-                        let msg = Message::TraceChunk {
-                            work_unit_id,
-                            attempt_id,
-                            seq,
-                            lines: batch,
-                        };
-                        let _ = send_message(&stream_mutex_trace, &msg);
-                    }
-                });
+                        if stream_ok && !batch.is_empty() {
+                            let msg = Message::TraceChunk {
+                                work_unit_id,
+                                attempt_id,
+                                seq,
+                                lines: batch,
+                            };
+                            let _ = send_message(&stream_mutex_trace, &msg);
+                        }
+                    });
+                    (Some(trace_tx), Some(trace_thread))
+                } else {
+                    (None, None)
+                };
 
-                let heartbeat_interval = crate::policy::get_safe_config().heartbeat_interval_sec;
+                let heartbeat_interval =
+                    effective_worker_heartbeat_interval_secs(config.heartbeat_interval_sec);
 
                 let (hb_tx, hb_rx) = crossbeam_channel::unbounded::<()>();
                 let stream_mutex_hb = Arc::clone(&stream_mutex);
@@ -2654,12 +2671,14 @@ pub fn run_worker_with_policy(
                     part_ctx.max_idx_5,
                     lazy_cache,
                     backbone,
-                    Some(&trace_tx),
+                    trace_tx.as_ref(),
                     work_unit_id,
                     partition,
                 );
                 drop(trace_tx);
-                let _ = trace_thread.join();
+                if let Some(trace_thread) = trace_thread {
+                    let _ = trace_thread.join();
+                }
 
                 drop(tx);
                 let _ = reporter_thread.join();
@@ -5393,5 +5412,19 @@ mod tests {
         let out = result.expect("worker should recover from mid-run controller restarts");
         assert_eq!(out.explored_ranges, vec![range_0, range_1]);
         assert_eq!(out.telemetry.math_interruptions, 0);
+    }
+
+    #[test]
+    fn test_worker_trace_and_heartbeat_guards() {
+        assert_eq!(effective_worker_heartbeat_interval_secs(0), 1);
+        assert_eq!(effective_worker_heartbeat_interval_secs(1), 1);
+        assert_eq!(effective_worker_heartbeat_interval_secs(5), 5);
+
+        assert!(should_worker_enable_trace(true));
+        if cfg!(feature = "signing") {
+            assert!(should_worker_enable_trace(false));
+        } else {
+            assert!(!should_worker_enable_trace(false));
+        }
     }
 }

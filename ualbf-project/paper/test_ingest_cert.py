@@ -7,13 +7,15 @@ Covers:
   - Deprecated bypass flags
 """
 
-import io
 import hashlib
 import importlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest import mock
@@ -233,8 +235,8 @@ class TestCollisionDetection(unittest.TestCase):
                 os.environ["UALBF_CERT_PATH"] = cert_path
                 os.chdir(paper_dir)
 
-                captured_out = io.StringIO()
-                sys.stdout = captured_out
+                captured_err = io.StringIO()
+                sys.stderr = captured_err
 
                 with mock.patch(
                     "cert_util.load_and_validate_cert",
@@ -250,7 +252,7 @@ class TestCollisionDetection(unittest.TestCase):
 
                 self.assertEqual(cm.exception.code, 1)
 
-                output = captured_out.getvalue()
+                output = captured_err.getvalue()
                 self.assertIn("Duplicate LaTeX macro name", output)
                 self.assertIn("fermat_3", output)
                 self.assertIn("fermat.3", output)
@@ -259,7 +261,7 @@ class TestCollisionDetection(unittest.TestCase):
                     os.path.exists(os.path.join(paper_dir, "telemetry.tex"))
                 )
             finally:
-                sys.stdout = sys.__stdout__
+                sys.stderr = sys.__stderr__
                 if orig_verif is not None:
                     sys.modules["verification_lib"] = orig_verif
                 else:
@@ -314,8 +316,8 @@ class TestManifestStatusGate(unittest.TestCase):
 
             os.chdir(paper_dir)
 
-            captured_out = io.StringIO()
-            sys.stdout = captured_out
+            captured_err = io.StringIO()
+            sys.stderr = captured_err
 
             with mock.patch(
                 "cert_util.load_and_validate_cert",
@@ -329,9 +331,9 @@ class TestManifestStatusGate(unittest.TestCase):
                         output_dir=paper_dir,
                     )
 
-            return cm.exception.code, captured_out.getvalue()
+            return cm.exception.code, captured_err.getvalue()
         finally:
-            sys.stdout = sys.__stdout__
+            sys.stderr = sys.__stderr__
             if orig_verif is not None:
                 sys.modules["verification_lib"] = orig_verif
             else:
@@ -944,6 +946,231 @@ class TestMissingVerificationLib(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 ingest_cert.check_manifest("dummy_path")
             self.assertEqual(cm.exception.code, 1)
+
+
+class TestIngestCertCLI(unittest.TestCase):
+    """CLI tests for argparse flags, help, unknown flags, and malformed inputs."""
+
+    def _run_cli(self, args, cwd, env_overrides=None):
+        script_path = os.path.join(paper_dir, "ingest_cert.py")
+        env = os.environ.copy()
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            [sys.executable, script_path, *args],
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_help_and_short_help_exit_zero_with_no_writes(self):
+        for flag in ("--help", "-h"):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                proc = self._run_cli([flag], cwd=tmp_dir)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("usage:", proc.stdout.lower())
+                self.assertIn("--cert", proc.stdout)
+                self.assertIn("--manifest", proc.stdout)
+                self.assertIn("--bounds", proc.stdout)
+                self.assertIn("--output-dir", proc.stdout)
+                self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_unknown_flag_exits_two(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            proc = self._run_cli(["--bogus"], cwd=tmp_dir)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("unrecognized arguments", proc.stderr.lower())
+            self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_cli_flags_override_paths_and_succeed(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            helper = TestTelemetryMathAndHalts()
+            out_dir, bounds_path, manifest_path, cert_path = helper._create_env(
+                root_dir
+            )
+            with tempfile.TemporaryDirectory() as run_cwd:
+                proc = self._run_cli(
+                    [
+                        "--cert",
+                        cert_path,
+                        "--manifest",
+                        manifest_path,
+                        "--bounds",
+                        bounds_path,
+                        "--output-dir",
+                        out_dir,
+                    ],
+                    cwd=run_cwd,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertTrue(os.path.exists(os.path.join(out_dir, "telemetry.tex")))
+                self.assertTrue(
+                    os.path.exists(os.path.join(out_dir, "verification_manifest.tex"))
+                )
+                self.assertEqual(os.listdir(run_cwd), [])
+
+    def test_malformed_json_cert_exits_one_stderr_no_traceback(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            helper = TestTelemetryMathAndHalts()
+            out_dir, bounds_path, manifest_path, cert_path = helper._create_env(
+                root_dir
+            )
+            with open(cert_path, "w", encoding="utf-8") as f:
+                f.write("{not valid json")
+            proc = self._run_cli(
+                [
+                    "--cert",
+                    cert_path,
+                    "--manifest",
+                    manifest_path,
+                    "--bounds",
+                    bounds_path,
+                    "--output-dir",
+                    out_dir,
+                ],
+                cwd=root_dir,
+                env_overrides={"UALBF_TRUSTED_PUBLIC_KEY": ""},
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertTrue(proc.stderr.strip())
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_deprecated_env_var_exits_one_stderr_no_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            proc = self._run_cli(
+                [],
+                cwd=tmp_dir,
+                env_overrides={"UALBF_SKIP_VALIDATION": "1"},
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("Bypass options are deprecated", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
+
+class TestAtomicTelemetryWrite(unittest.TestCase):
+    """Verify telemetry.tex and verification_manifest.tex are never truncated on failure."""
+
+    SENTINEL_TELEMETRY = "% SENTINEL telemetry.tex content\n\\newcommand{\\TelemetryCommitHash}{sentinel123}\n"
+    SENTINEL_VERIF = "% SENTINEL verification_manifest.tex content\n"
+
+    def _prepare_with_sentinels(self, root_dir, cert_extra=None, manifest_data=None):
+        helper = TestTelemetryMathAndHalts()
+        out_dir, bounds_path, manifest_path, cert_path = helper._create_env(
+            root_dir, cert_extra=cert_extra, manifest_data=manifest_data
+        )
+        telemetry_path = os.path.join(out_dir, "telemetry.tex")
+        verif_path = os.path.join(out_dir, "verification_manifest.tex")
+        with open(telemetry_path, "w", encoding="utf-8") as f:
+            f.write(self.SENTINEL_TELEMETRY)
+        with open(verif_path, "w", encoding="utf-8") as f:
+            f.write(self.SENTINEL_VERIF)
+        return (
+            out_dir,
+            bounds_path,
+            manifest_path,
+            cert_path,
+            telemetry_path,
+            verif_path,
+        )
+
+    def _assert_sentinels_intact(self, telemetry_path, verif_path, out_dir):
+        with open(telemetry_path, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), self.SENTINEL_TELEMETRY)
+        with open(verif_path, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), self.SENTINEL_VERIF)
+        leftover_tmps = [p for p in os.listdir(out_dir) if p.endswith(".tmp")]
+        self.assertEqual(leftover_tmps, [])
+
+    def test_atomic_non_truncation_on_validation_failures(self):
+        scenarios = [
+            "bad_signature",
+            "malformed_json",
+            "commit_mismatch",
+            "future_timestamp",
+            "missing_key",
+            "bounds_exceeded",
+            "math_interruptions",
+            "manifest_hash_mismatch",
+        ]
+        for scenario in scenarios:
+            with self.subTest(scenario=scenario):
+                with tempfile.TemporaryDirectory() as root_dir:
+                    cert_extra = None
+                    if scenario == "bounds_exceeded":
+                        cert_extra = {"bounds_exceeded": True}
+                    elif scenario == "math_interruptions":
+                        cert_extra = {"math_interruptions": 2}
+
+                    (
+                        out_dir,
+                        bounds_path,
+                        manifest_path,
+                        cert_path,
+                        telemetry_path,
+                        verif_path,
+                    ) = self._prepare_with_sentinels(root_dir, cert_extra=cert_extra)
+
+                    if scenario == "bad_signature":
+                        with open(cert_path, "r", encoding="utf-8") as f:
+                            cert = json.load(f)
+                        cert["signature"] = "00" * 64
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            json.dump(cert, f)
+                    elif scenario == "malformed_json":
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            f.write("{broken json")
+                    elif scenario == "commit_mismatch":
+                        with open(cert_path, "r", encoding="utf-8") as f:
+                            cert = json.load(f)
+                        cert["commit_hash"] = "deadbeef" * 5
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            json.dump(cert, f)
+                    elif scenario == "future_timestamp":
+                        with open(cert_path, "r", encoding="utf-8") as f:
+                            cert = json.load(f)
+                        cert["timestamp"] = time.time() + 3600
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            json.dump(cert, f)
+                    elif scenario == "missing_key":
+                        with open(cert_path, "r", encoding="utf-8") as f:
+                            cert = json.load(f)
+                        del cert["telemetry"]["phase2_execution_time_ms"]
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            json.dump(cert, f)
+                    elif scenario == "manifest_hash_mismatch":
+                        cert = _minimal_cert(manifest_hash="0" * 64)
+                        with open(cert_path, "w", encoding="utf-8") as f:
+                            json.dump(cert, f)
+
+                    captured_err = io.StringIO()
+                    with mock.patch.object(sys, "stderr", captured_err):
+                        with self.assertRaises(SystemExit) as cm:
+                            ingest_cert.write_telemetry_tex(
+                                cert_path=cert_path,
+                                manifest_path=manifest_path,
+                                bounds_path=bounds_path,
+                                output_dir=out_dir,
+                            )
+                    self.assertEqual(cm.exception.code, 1)
+                    self.assertTrue(captured_err.getvalue().strip())
+                    self._assert_sentinels_intact(telemetry_path, verif_path, out_dir)
+
+    def test_atomic_write_cleans_up_temp_file_on_replace_error(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            target = os.path.join(tmp_dir, "telemetry.tex")
+            with open(target, "w", encoding="utf-8") as f:
+                f.write(self.SENTINEL_TELEMETRY)
+
+            with mock.patch("os.replace", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    ingest_cert._atomic_write_text(target, "new content")
+
+            with open(target, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), self.SENTINEL_TELEMETRY)
+            leftover_tmps = [p for p in os.listdir(tmp_dir) if p.endswith(".tmp")]
+            self.assertEqual(leftover_tmps, [])
 
 
 if __name__ == "__main__":
