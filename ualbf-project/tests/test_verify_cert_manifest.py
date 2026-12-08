@@ -8,22 +8,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -441,3 +441,46 @@ class TestLogicHashMismatch:
 
         captured = capsys.readouterr()
         assert "WARNING: Manifest/Logic hash mismatch!" in captured.out
+
+    def test_cross_language_bindings_file_tamper_rejected_and_overridable(self, capsys):
+        manifest = make_manifest()
+        target_rel = "rust-engine/src/pruning_dispatch.rs"
+        manifest["cross_language_bindings"] = [
+            {
+                "section": "1. Pruning Starvation Logic",
+                "file_checksums": {target_rel: "0" * 64},
+            }
+        ]
+        cert = build_cert("placeholder")
+        cert_path, manifest_path = write_files(manifest, cert)
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_certificate(cert_path, manifest_path)
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "Cross-language binding file checksum mismatch" in captured.err
+
+        verify_certificate(cert_path, manifest_path, allow_logic_mismatch=True)
+        captured = capsys.readouterr()
+        assert "WARNING: Cross-language binding file checksum mismatch" in captured.out
+
+    def test_tcb_files_manifest_tamper_rejected_and_overridable(self, capsys):
+        manifest = make_manifest()
+        manifest["tcb_files"] = [
+            {
+                "file": "rust-engine/src/obstruction.rs",
+                "checksum": "f" * 64,
+            }
+        ]
+        cert = build_cert("placeholder")
+        cert_path, manifest_path = write_files(manifest, cert)
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_certificate(cert_path, manifest_path)
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "TCB file checksum mismatch" in captured.err
+
+        verify_certificate(cert_path, manifest_path, allow_logic_mismatch=True)
+        captured = capsys.readouterr()
+        assert "WARNING: TCB file checksum mismatch" in captured.out

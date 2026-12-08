@@ -7,12 +7,12 @@ Pure helpers for loading `lean-toolchain`, `docs_manifest.json`,
 table-driven Rust manifest constant declarations.
 """
 
-from dataclasses import dataclass
 import importlib
 import json
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 DOCS_MANIFEST_PREFIX_RULES_KEY = "prefix_rules"
@@ -168,7 +168,7 @@ def parse_docs_manifest(data: Any) -> DocsManifest:
 
 def load_docs_manifest(manifest_path: str | Path) -> DocsManifest:
     """Load and schema-validate `docs_manifest.json` from disk."""
-    with open(manifest_path, "r", encoding="utf-8") as handle:
+    with open(manifest_path, encoding="utf-8") as handle:
         data = json.load(handle)
     return parse_docs_manifest(data)
 
@@ -221,7 +221,7 @@ def load_lean_toolchain(repo_root: str | Path) -> tuple[str, str] | None:
     if not os.path.exists(toolchain_path):
         return None
 
-    with open(toolchain_path, "r", encoding="utf-8") as f:
+    with open(toolchain_path, encoding="utf-8") as f:
         raw_toolchain = f.read().strip()
 
     if ":" in raw_toolchain:
@@ -254,11 +254,11 @@ def load_docs_manifest_paths(
 
     if os.path.exists(manifest_path):
         manifest_root = os.path.dirname(manifest_path)
-        with open(manifest_path, "r", encoding="utf-8") as f:
+        with open(manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
         return [
             os.path.join(manifest_root, p)
-            for p in manifest.keys()
+            for p in manifest
             if p != DOCS_MANIFEST_PREFIX_RULES_KEY
         ]
 
@@ -286,7 +286,7 @@ def load_env_manifest(repo_root: str | Path) -> dict[str, Any] | None:
     if not os.path.exists(manifest_path):
         return None
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         data: dict[str, Any] = json.load(f)
     return data
 

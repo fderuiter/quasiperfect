@@ -414,11 +414,15 @@ def _validate_node(value: Any, schema: dict[str, Any], path: str) -> None:
                 f"{path}: string {value!r} does not match pattern {schema['pattern']!r}"
             )
 
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if "minimum" in schema and value < schema["minimum"]:
-            raise SchemaValidationError(
-                f"{path}: value {value} < minimum {schema['minimum']}"
-            )
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and "minimum" in schema
+        and value < schema["minimum"]
+    ):
+        raise SchemaValidationError(
+            f"{path}: value {value} < minimum {schema['minimum']}"
+        )
 
     if isinstance(value, list) and "items" in schema:
         item_schema = schema["items"]
@@ -514,13 +518,13 @@ def build_site_data_bundle(
     if schema_path is None:
         schema_path = repo_root / "ualbf-project" / "site_data.schema.json"
 
-    with open(proof_manifest_path, "r", encoding="utf-8") as f:
+    with open(proof_manifest_path, encoding="utf-8") as f:
         proof_manifest = json.load(f)
-    with open(bounds_manifest_path, "r", encoding="utf-8") as f:
+    with open(bounds_manifest_path, encoding="utf-8") as f:
         bounds_manifest = json.load(f)
-    with open(env_manifest_path, "r", encoding="utf-8") as f:
+    with open(env_manifest_path, encoding="utf-8") as f:
         env_manifest = json.load(f)
-    with open(schema_path, "r", encoding="utf-8") as f:
+    with open(schema_path, encoding="utf-8") as f:
         schema = json.load(f)
 
     provenance_sources = {

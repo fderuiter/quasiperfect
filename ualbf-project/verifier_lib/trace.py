@@ -2,9 +2,11 @@
 
 import os
 import sys
+from typing import Any
 
 import cert_util
 import hash_util
+
 from verifier_lib import resolve_verify_cert_attr
 
 NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(
@@ -32,11 +34,11 @@ def _canonicalize_and_parse_trace(trace_path):
     """
     if not os.path.exists(trace_path):
         return "", hash_util.hash_string(""), []
-    with open(trace_path, "r", encoding="utf-8") as f:
+    with open(trace_path, encoding="utf-8") as f:
         lines = f.readlines()
 
     loader = cert_util.BoundedJSONLoader()
-    records = []
+    records: list[tuple[int, Any, Any, str, Any, Exception | None]] = []
     for line in lines:
         line_str = line.strip()
         if not line_str:
@@ -154,15 +156,14 @@ def _validate_trace_record(
         print(f"ERROR: Invalid trace record missing reason: {line}")
         sys.exit(1)
 
-    if reason == "unconditional_starvation":
-        if (
-            "max_allowed" not in record
-            or "static_best_remaining" not in record
-            or "lhs" not in record
-            or "rhs" not in record
-        ):
-            print(f"ERROR: Trace record missing hypothesis variables: {line}")
-            sys.exit(1)
+    if reason == "unconditional_starvation" and (
+        "max_allowed" not in record
+        or "static_best_remaining" not in record
+        or "lhs" not in record
+        or "rhs" not in record
+    ):
+        print(f"ERROR: Trace record missing hypothesis variables: {line}")
+        sys.exit(1)
 
     if reason == "cdg_forced_cascade":
         # The CDG forced-cascade prune was unsound and has been removed

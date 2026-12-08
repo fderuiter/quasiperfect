@@ -7,7 +7,28 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-pub use verification_lib::{clean_source, count_non_literal_braces};
+pub use verification_lib::{
+    clean_source, compute_verified_core_hash_runtime, count_non_literal_braces,
+    discover_core_tcb_files,
+};
+
+pub fn compute_compile_time_tcb_directives(
+    repo_root: &std::path::Path,
+) -> Result<(String, Vec<String>), String> {
+    let discovery = discover_core_tcb_files(repo_root)
+        .map_err(|e| format!("FATAL: Failed to discover core TCB files: {}", e))?;
+    let hash = compute_verified_core_hash_runtime(repo_root)
+        .map_err(|e| format!("FATAL: Failed to compute compile-time core TCB hash: {}", e))?;
+
+    let mut directives = Vec::with_capacity(discovery.dirs.len() + discovery.files.len());
+    for dir in &discovery.dirs {
+        directives.push(format!("cargo:rerun-if-changed=../{}", dir));
+    }
+    for file in &discovery.files {
+        directives.push(format!("cargo:rerun-if-changed=../{}", file));
+    }
+    Ok((hash, directives))
+}
 
 pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
     "ualbf_compute_sigma",
@@ -823,6 +844,20 @@ fn main() {
 
     if let Err(e) = validate_proof_manifest(&proof_manifest, &current_manifest_hash) {
         panic!("{}", e);
+    }
+
+    // --- Compile-time Core TCB Hash & Rerun Directives ---
+    let repo_root = PathBuf::from(&manifest_dir).join("..");
+    let (tcb_hash, tcb_directives) =
+        compute_compile_time_tcb_directives(&repo_root).unwrap_or_else(|e| panic!("{}", e));
+    let out_dir_early = env::var("OUT_DIR").expect("OUT_DIR must be set by Cargo");
+    fs::write(
+        PathBuf::from(&out_dir_early).join("verified_logic_hash.txt"),
+        &tcb_hash,
+    )
+    .expect("Failed to write verified_logic_hash.txt");
+    for directive in tcb_directives {
+        println!("{}", directive);
     }
 
     println!("cargo:rustc-check-cfg=cfg(unverified_build)");

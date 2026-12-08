@@ -6,6 +6,7 @@ import sys
 import sysconfig
 
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

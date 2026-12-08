@@ -1,5 +1,6 @@
 """Lean 4 build, environment setup, and axiom extraction helpers for manifest generation."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 
 import env_util
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import (
     _emit_stage,
@@ -25,7 +27,7 @@ def _load_existing_manifest(manifest_path):
     existing_registered_files = set()
     if os.path.exists(manifest_path):
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 old_manifest = json.load(f)
                 existing_manifest_status = old_manifest.get("status")
                 for thm in old_manifest.get("theorems", []):
@@ -75,11 +77,14 @@ def _touch_lean_sources(cwd, past):
                 pass
 
 
-def _build_lean_if_needed(cwd, env, record_failure):
+def _build_lean_if_needed(cwd, env, record_failure, repo_root=None):
     fetch_fn = resolve_auditor_attr(
         "fetch_proofwidgets_assets", fetch_proofwidgets_assets
     )
-    fetch_fn(cwd, env)
+    if fetch_fn is fetch_proofwidgets_assets and repo_root is not None:
+        fetch_fn(cwd, env, repo_root=repo_root)
+    else:
+        fetch_fn(cwd, env)
 
     is_gha = os.environ.get("GITHUB_ACTIONS") == "true"
     lake_build_dir = os.path.join(cwd, ".lake", "build")
@@ -101,7 +106,7 @@ def _build_lean_if_needed(cwd, env, record_failure):
             record_failure("lean_build", "lake build UALBF returned non-zero")
 
 
-def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
+def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot, repo_root=None):
     lean_path_dirs = [
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib", "lean")),
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib")),
@@ -125,10 +130,9 @@ def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
 
     lake_dir = os.path.abspath(os.path.join(cwd, ".lake"))
     if os.path.exists(lake_dir):
-        for root, dirs, files in walk_dir(lake_dir):
-            if os.path.basename(root) in ("lib", "lean"):
-                if root not in lean_path_dirs:
-                    lean_path_dirs.append(root)
+        for root, _dirs, _files in walk_dir(lake_dir):
+            if os.path.basename(root) in ("lib", "lean") and root not in lean_path_dirs:
+                lean_path_dirs.append(root)
 
     if not lean_sysroot:
         try:
@@ -156,11 +160,15 @@ def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
                 lean_path_dirs.append(entry)
     env["LEAN_PATH"] = ":".join(lean_path_dirs)
 
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+    resolved_root = (
+        os.path.abspath(repo_root)
+        if repo_root is not None
+        else resolve_auditor_attr("get_repo_root", get_repo_root)()
+    )
     cur_root = os.getcwd()
     cwd_parent = os.path.dirname(os.path.abspath(cwd))
     dynlib_scan_dirs = []
-    for pr in [cur_root, repo_root, cwd_parent]:
+    for pr in [cur_root, resolved_root, cwd_parent]:
         for sub in [
             os.path.join(pr, "target", "release"),
             os.path.join(pr, "verification-lib", "target", "release"),
@@ -318,9 +326,8 @@ def _parse_lean_axiom_output(
             idx = output.find(f"{short_thm}' depends on axioms:")
         if idx == -1:
             idx = output.find(f"{short_thm} depends on axioms:")
-        if idx == -1 and not has_any_thm_matched:
-            if "depends on axioms:" in output:
-                idx = output.find("depends on axioms:")
+        if idx == -1 and not has_any_thm_matched and "depends on axioms:" in output:
+            idx = output.find("depends on axioms:")
 
         if idx == -1:
             theorem_statuses[thm] = "error"
@@ -369,7 +376,7 @@ def _parse_lean_axiom_output(
 
 
 def _run_lean_verification_stage(
-    cwd, past, core_theorems, allowed_axioms, record_failure
+    cwd, past, core_theorems, allowed_axioms, record_failure, repo_root=None
 ):
     env = os.environ.copy()
     lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
@@ -377,7 +384,7 @@ def _run_lean_verification_stage(
         env["LEAN_SYSROOT"] = lean_sysroot
         env["PATH"] = f"{os.path.join(lean_sysroot, 'bin')}:{env.get('PATH', '')}"
 
-    _build_lean_if_needed(cwd, env, record_failure)
+    _build_lean_if_needed(cwd, env, record_failure, repo_root=repo_root)
 
     lean_file = "find_axioms.lean"
     lean_path = os.path.join(cwd, lean_file)
@@ -386,12 +393,12 @@ def _run_lean_verification_stage(
         f.write("import UALBF\n")
         for thm in core_theorems:
             f.write(f"#print axioms {thm}\n")
-    try:
+    with contextlib.suppress(Exception):
         os.utime(lean_path, (past, past))
-    except Exception:
-        pass
 
-    dynlib_args = _build_lean_env_and_dynlibs(cwd, env, lean_sysroot)
+    dynlib_args = _build_lean_env_and_dynlibs(
+        cwd, env, lean_sysroot, repo_root=repo_root
+    )
     result, output, lean_timed_out = _run_lean_axiom_extraction(
         cwd, env, lean_file, lean_path, dynlib_args, record_failure
     )

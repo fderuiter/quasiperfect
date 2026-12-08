@@ -1,10 +1,10 @@
+use crate::checkpoint::prepare_checkpoint_state;
 use crate::dfs_tree::DfsTelemetry;
 use crate::distributed::{
-    assign_canonical_work_unit_ids, cleanup_staging_dir, committed_trace_path,
-    committed_witnesses_path, generate_work_units, load_checkpoint_state, staged_trace_path,
-    staging_dir_for_checkpoint, write_checkpoint_atomic, CheckpointNotifier, CheckpointSchema,
-    CommittedUnitArtifact, CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit,
-    StagedAttemptWitnesses,
+    assign_canonical_work_unit_ids, committed_trace_path, committed_witnesses_path,
+    generate_work_units, staged_trace_path, write_checkpoint_atomic, CheckpointNotifier,
+    CheckpointSchema, CommittedUnitArtifact, CommittedUnitTelemetry, HandshakeConfig,
+    RangeWorkUnit, StagedAttemptWitnesses,
 };
 use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnessGuard};
 use crate::math_utils::SigmaCache;
@@ -123,19 +123,6 @@ type WitnessWriteHook =
 struct StandalonePersistHooks {
     on_checkpoint_write: Option<CheckpointWriteHook>,
     on_witness_write: Option<WitnessWriteHook>,
-}
-
-fn cleanup_stale_staged_traces(staging_dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(staging_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str.starts_with("staged_unit_") && name_str.ends_with(".jsonl") {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
 }
 
 fn write_witnesses_atomic(dest: &Path, witnesses: &StagedAttemptWitnesses) -> std::io::Result<()> {
@@ -413,62 +400,18 @@ where
         + Send,
 {
     let checkpoint_path = &checkpoint_cfg.checkpoint_path;
-    let staging_dir = staging_dir_for_checkpoint(checkpoint_path);
-
-    let (mut initial_queue, mut completed_vec, mut committed_units, next_attempt_id) =
-        if checkpoint_cfg.no_resume {
-            cleanup_staging_dir(&staging_dir);
-            if Path::new(checkpoint_path).exists() {
-                let _ = std::fs::remove_file(checkpoint_path);
-            }
-            (default_units, Vec::new(), HashMap::new(), 1u64)
-        } else if Path::new(checkpoint_path).exists() {
-            let loaded = load_checkpoint_state(checkpoint_path, default_units);
-            if loaded.was_corrupt {
-                return Err(format!(
-                    "Checkpoint file '{}' is corrupt or truncated. Pass --no-resume to discard it and start a fresh search, or specify a different --checkpoint-path.",
-                    checkpoint_path
-                ));
-            }
-            if let Some(ref saved_cfg) = loaded.handshake_config {
-                if let Err(mismatch) = saved_cfg.verify_parity(handshake_config) {
-                    return Err(format!(
-                        "Refusing to resume from '{}': {}. Pass --no-resume to start a fresh search or choose a different --checkpoint-path.",
-                        checkpoint_path, mismatch
-                    ));
-                }
-            }
-            cleanup_stale_staged_traces(&staging_dir);
-            (
-                loaded.initial_queue,
-                loaded.completed,
-                loaded.committed_units,
-                loaded.next_attempt_id.max(1),
-            )
-        } else {
-            (default_units, Vec::new(), HashMap::new(), 1u64)
-        };
-
-    // If a committed unit claims a staged trace file that is missing on disk, re-queue it
-    // so the resumed run never produces a truncated trace.jsonl.
-    if checkpoint_cfg.trace_enabled {
-        let mut missing_ranges = Vec::new();
-        for (range, art) in &committed_units {
-            if let Some(ref tp) = art.trace_path {
-                if !Path::new(tp).exists() {
-                    missing_ranges.push(range.clone());
-                }
-            }
-        }
-        if !missing_ranges.is_empty() {
-            let missing_set: HashSet<RangeWorkUnit> = missing_ranges.iter().cloned().collect();
-            completed_vec.retain(|r| !missing_set.contains(r));
-            for r in &missing_ranges {
-                committed_units.remove(r);
-                initial_queue.push(r.clone());
-            }
-        }
-    }
+    let prepared = prepare_checkpoint_state(
+        checkpoint_path,
+        checkpoint_cfg.no_resume,
+        checkpoint_cfg.trace_enabled,
+        default_units,
+        handshake_config,
+    )?;
+    let staging_dir = prepared.staging_dir;
+    let initial_queue = prepared.initial_queue;
+    let completed_vec = prepared.completed;
+    let committed_units = prepared.committed_units;
+    let next_attempt_id = prepared.next_attempt_id;
 
     let mut all_known_units = initial_queue.clone();
     all_known_units.extend(completed_vec.iter().cloned());
@@ -855,7 +798,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::distributed::merge_committed_traces;
+    use crate::checkpoint::cleanup_stale_staged_traces;
+    use crate::distributed::{merge_committed_traces, staging_dir_for_checkpoint};
     use sha2::{Digest, Sha256};
 
     fn sample_handshake() -> HandshakeConfig {

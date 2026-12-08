@@ -87,8 +87,9 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
 
             captured_out = io.StringIO()
             captured_err = io.StringIO()
-            with patch.object(sys, "stdout", captured_out), patch.object(
-                sys, "stderr", captured_err
+            with (
+                patch.object(sys, "stdout", captured_out),
+                patch.object(sys, "stderr", captured_err),
             ):
                 ok = verify_paper_sync.verify_paper_macro_sync(
                     manifest_path=manifest_path,
@@ -206,13 +207,15 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
 
     def test_main_wraps_errors_via_run_cli_without_traceback(self):
         captured_err = io.StringIO()
-        with patch.object(sys, "stderr", captured_err):
-            with patch(
+        with (
+            patch.object(sys, "stderr", captured_err),
+            patch(
                 "verify_paper_sync.run_paper_unit_tests",
                 side_effect=ValueError("malformed input"),
-            ):
-                with self.assertRaises(SystemExit) as cm:
-                    verify_paper_sync.main([])
+            ),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            verify_paper_sync.main([])
         self.assertEqual(cm.exception.code, 1)
         self.assertIn("malformed input", captured_err.getvalue())
         self.assertNotIn("Traceback", captured_err.getvalue())

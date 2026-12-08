@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 
-import pytest
-
 import manifest_util
+import pytest
 
 
 def _sample_bounds(prime_split: int = 61) -> dict:

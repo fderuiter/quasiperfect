@@ -8,9 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import cli_util
+import pytest
 import verify_cert
 import verify_metadata
 

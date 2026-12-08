@@ -8,22 +8,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -80,9 +80,9 @@ class TestProofTreeVerification:
             capture_output=True,
             text=True,
         )
-        assert (
-            proc.returncode == 0
-        ), f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        assert proc.returncode == 0, (
+            f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        )
         assert "no quasiperfect number exists for N" in proc.stdout
 
     @pytest.mark.parametrize(
@@ -164,6 +164,6 @@ class TestProofTreeVerification:
         )
         assert proc.returncode != 0, f"Expected failure for {name}"
         combined = proc.stdout + proc.stderr
-        assert (
-            expected_fragment in combined
-        ), f"Expected '{expected_fragment}' in:\n{combined}"
+        assert expected_fragment in combined, (
+            f"Expected '{expected_fragment}' in:\n{combined}"
+        )
