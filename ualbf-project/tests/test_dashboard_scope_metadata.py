@@ -6,12 +6,20 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 # Ensure rust-engine directory is in sys.path
 rust_engine_dir = Path(__file__).parent.parent / "rust-engine"
 if str(rust_engine_dir) not in sys.path:
     sys.path.insert(0, str(rust_engine_dir))
 
 import run_gui  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_dashboard_script_dir(monkeypatch, tmp_path):
+    """Isolate run_gui._SCRIPT_DIR so persisted logs/bound_history.json never leaks between tests."""
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
 
 
 def test_header_art_banner_copy():
@@ -304,3 +312,133 @@ def test_render_dashboard_uses_search_scope_and_no_false_claims(monkeypatch, tmp
     assert "Verification Complete" not in rendered
     assert "Confirmed" not in rendered
     assert "No QPN exists below" not in rendered
+
+
+def test_dfs_complete_pruning_metrics_telemetry_render_and_reset(monkeypatch, tmp_path):
+    """DFSComplete must track ap/rp/bp, export pruning in telemetry.json, render all three, and reset cleanly."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+
+    class FakeScreen:
+        def __init__(self, h=24, w=70):
+            self.h = h
+            self.w = w
+            self.writes = []
+
+        def getmaxyx(self):
+            return (self.h, self.w)
+
+        def erase(self):
+            self.writes.clear()
+
+        def addstr(self, y, x, text, attr=0):
+            self.writes.append(text)
+
+        def refresh(self):
+            pass
+
+    monkeypatch.setattr(
+        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
+    )
+    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
+    gui.script_dir = str(tmp_path)
+
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "dfs_complete",
+                "total_branches": 12345,
+                "ap": 456,
+                "rp": 78,
+                "bp": 9,
+                "math_interruptions": 0,
+            },
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {"event": "overflow", "p": "17", "pow": 4},
+        }
+    )
+    gui._process_queue()
+
+    assert gui.abundance_pruned == 456
+    assert gui.raycast_pruned == 78
+    assert gui.boundary_pruned == 9
+    assert gui.overflow_count == 1
+    assert "RaycastPruned: 78" in gui.status_text
+    assert "BoundaryPruned: 9" in gui.status_text
+    assert any(
+        "raycast_pruned=78" in text and "boundary_pruned=9" in text
+        for _, text, _ in gui.log_lines
+    )
+
+    # Export telemetry atomically and verify pruning object + existing top-level keys
+    gui._export_telemetry()
+    telemetry_path = tmp_path / "telemetry.json"
+    telemetry_data = json.loads(telemetry_path.read_text(encoding="utf-8"))
+    assert telemetry_data["pruning"] == {
+        "abundance_pruned": 456,
+        "raycast_pruned": 78,
+        "boundary_pruned": 9,
+        "overflow_count": 1,
+    }
+    assert "candidate_rate" in telemetry_data
+    assert "search_scope" in telemetry_data
+    assert "lean_statuses" in telemetry_data
+    # No leftover temp files
+    assert not list(tmp_path.glob(".telemetry.*.tmp"))
+
+    # Wide terminal renders all three pruning counts
+    gui.stdscr = FakeScreen(h=40, w=120)
+    gui._render()
+    wide_rendered = "\n".join(gui.stdscr.writes)
+    assert "AbundancePrune: 456" in wide_rendered
+    assert "RaycastPrune: 78" in wide_rendered
+    assert "BoundaryPrune: 9" in wide_rendered
+
+    # Narrow 70x24 terminal clips safely without crashing
+    gui.stdscr = FakeScreen(h=24, w=70)
+    gui._render()
+    assert any("AbundancePrune: 456" in line for line in gui.stdscr.writes)
+
+    # _reset_engine_stats clears all pruning counters
+    gui._reset_engine_stats()
+    assert gui.abundance_pruned == 0
+    assert gui.raycast_pruned == 0
+    assert gui.boundary_pruned == 0
+    assert gui.overflow_count == 0
+
+
+def test_trace_write_dfs_results_records_raycast_and_boundary_pruning(
+    monkeypatch, tmp_path
+):
+    """_trace_write_dfs_results must write real raycast_pruned and boundary_pruned counts."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+
+    monkeypatch.setattr(
+        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
+    )
+    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
+
+    trace_path = tmp_path / "dfs_trace.log"
+    with open(trace_path, "w", encoding="utf-8") as f:
+        gui._trace_write_dfs_results(
+            f,
+            "[2026-01-01 00:00:00]",
+            "DFS complete. Evaluated Branches: 9001 | Abundance-pruned: 321",
+            elapsed_sec=12.0,
+            raycast_pruned=44,
+            boundary_pruned=17,
+        )
+
+    content = trace_path.read_text(encoding="utf-8")
+    assert "Evaluated Branches:" in content and "9001" in content
+    assert "Abundance-pruned:" in content and "321" in content
+    assert "Ray-cast rejections:" in content and "44" in content
+    assert "Boundary-pruned:" in content and "17" in content
