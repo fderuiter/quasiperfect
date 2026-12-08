@@ -296,7 +296,8 @@ make
 | [Lake](https://github.com/leanprover/lake) | Bundled with Lean | Lean build system |
 | [Mathlib4](https://leanprover-community.github.io/install/project.html) | Latest (fetched via `lakefile.lean`) | Mathematical library |
 | [Rust](https://www.rust-lang.org/tools/install) | 1.70+ (2021 edition) | Engine compilation |
-| Python | 3.8+ | Dashboard script |
+| [Z3](https://github.com/Z3Prover/z3) | Development headers (`libz3-dev` / pkgs.z3.dev) | Native Z3 bindings (rust-engine/z3-sys) for non-Nix builds and Python subprocess tests |
+| Python | 3.8+ | Dashboard script and verification tooling |
 | LaTeX | TeX Live / MacTeX | Paper compilation (optional) |
 
 Install the Rust toolchain:
@@ -315,6 +316,7 @@ To ensure maximum reproducibility and zero manual setup (resolving all system de
    ```bash
    nix develop
    ```
+   Entering `nix develop` inside a Git repository or worktree automatically installs the local pre-commit hook from `.pre-commit-config.yaml` (if not already installed).
 
 ---
 
@@ -416,24 +418,62 @@ A successful build confirms all proofs are type-checked by the Lean kernel.
 **Rust unit tests:**
 
 ```bash
-cd ualbf-project/rust-engine
-cargo test
+cd ualbf-project
+cargo test --workspace --release
+```
+
+**Pre-Commit Hooks (Fast Local Guardrails):**
+
+Local pre-commit hooks (`.pre-commit-config.yaml`) use local system hooks so they run against your active environment (or `nix develop` shell) without remote hook fetches. Entering `nix develop` installs the Git hook automatically; outside Nix, install and run hooks with:
+
+```bash
+pre-commit install --install-hooks
+pre-commit run --all-files
 ```
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including building `verification-lib`, running all offline certificate verification tests in `tests/test_verify_cert.py`, pytest unit tests with coverage gating, black, flake8, mypy, and document verification) locally:
+To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests in `tests/test_verify_cert.py` with coverage gating) locally:
 ```bash
 cd ualbf-project
 make check-python
 ```
 
-*Note: Running `make check-python` executes tests that compile the Rust engine as subprocesses without requiring native Z3 C development headers.*
+*Note: Running `make check-python` executes unit tests that compile rust-engine/z3-sys as subprocesses and require native Z3 development headers (`libz3-dev` or pkgs.z3.dev), matching `pyproject.toml`.*
 
-To run only the core Rust formatting, Clippy, and Lean formatting checks locally:
+To run the core Rust and Lean quality checks locally (Rust `cargo fmt --check`, Clippy with warnings denied, cargo llvm-cov with an 80% function coverage threshold, `ualbf-project/scripts/check_lean_fmt.sh`, and `ualbf-project/scripts/check-code-quality.sh`):
 ```bash
 cd ualbf-project
 make check-core
+```
+
+To verify paper unit tests and LaTeX macro synchronization:
+```bash
+cd ualbf-project
+make check-paper
+```
+
+To regenerate specifications, run the auditor, and confirm workspace cleanliness:
+```bash
+cd ualbf-project
+make verify-sync
+```
+
+To run check-core, `make check-python`, and check-paper together:
+```bash
+cd ualbf-project
+make check
+```
+
+**Nix Flake Checks (CI Gating Parity):**
+
+```bash
+NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
+nix build .#checks.${NIX_ARCH}.formatting
+nix build .#checks.${NIX_ARCH}.warnings
+nix build .#checks.${NIX_ARCH}.rust-literals
+nix build .#checks.${NIX_ARCH}.latex-paper
+nix build .#checks.${NIX_ARCH}.verus-proofs
 ```
 
 The test suite covers:
@@ -533,7 +573,12 @@ For each prime power p²ᵉ, σ(p²ᵉ) is computed and fully factored. If any p
 
 ## Contributing
 
-Contributions to UALBF are welcome. Please ensure that all Lean 4 proofs compile cleanly (`lake build`), all Rust code passes tests (`cargo test`), and Python scripts pass validation (`make check-python`).
+Contributions to UALBF are welcome. Enter `nix develop` (which activates the `.pre-commit-config.yaml` Git hooks automatically) and see [AGENTS.md](AGENTS.md) for the full CI-parity checklist. Before opening a pull request, ensure:
+
+- Fast pre-commit hooks pass (run pre-commit across all files via `.pre-commit-config.yaml`)
+- Lean 4 proofs compile cleanly (`lake build`) and Rust workspace release tests pass (`cargo test`)
+- Makefile quality gates pass (check-core, `make check-python`, check-paper, and `make verify-sync`)
+- Nix flake checks pass (formatting, warnings, rust-literals, latex-paper, and verus-proofs)
 
 ---
 
