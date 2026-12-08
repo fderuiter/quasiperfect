@@ -3,7 +3,6 @@ import json
 import os
 import re
 import sys
-from typing import Optional, Tuple
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
@@ -42,7 +41,7 @@ def check_deprecated_bypass() -> None:
     env_util.check_deprecated_env_vars()
 
 
-def load_bounds(bounds_path: Optional[str] = None) -> dict:
+def load_bounds(bounds_path: str | None = None) -> dict:
     if bounds_path is None:
         bounds_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -68,7 +67,7 @@ def load_bounds(bounds_path: Optional[str] = None) -> dict:
     return bounds
 
 
-def check_manifest(manifest_path: Optional[str] = None) -> Tuple[dict, str]:
+def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
     if not getattr(cert_util, "_has_verification_lib", False):
         print(
             "Error: Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
@@ -150,10 +149,10 @@ def check_manifest(manifest_path: Optional[str] = None) -> Tuple[dict, str]:
 
 
 def write_telemetry_tex(
-    cert_path: Optional[str] = None,
-    manifest_path: Optional[str] = None,
-    bounds_path: Optional[str] = None,
-    output_dir: Optional[str] = None,
+    cert_path: str | None = None,
+    manifest_path: str | None = None,
+    bounds_path: str | None = None,
+    output_dir: str | None = None,
 ) -> None:
     if bounds_path is None:
         bounds_path = os.path.join(
@@ -484,9 +483,9 @@ def strip_latex_comment(line: str) -> str:
 
 
 def check_manuscript_compliance(
-    base_dir: Optional[str] = None,
-    telemetry_tex_path: Optional[str] = None,
-    bounds_path: Optional[str] = None,
+    base_dir: str | None = None,
+    telemetry_tex_path: str | None = None,
+    bounds_path: str | None = None,
     raise_on_error: bool = True,
 ) -> bool:
     if base_dir is None:
@@ -604,10 +603,10 @@ def check_manuscript_compliance(
 
 
 def main(
-    cert_path: Optional[str] = None,
-    manifest_path: Optional[str] = None,
-    bounds_path: Optional[str] = None,
-    output_dir: Optional[str] = None,
+    cert_path: str | None = None,
+    manifest_path: str | None = None,
+    bounds_path: str | None = None,
+    output_dir: str | None = None,
 ) -> None:
     check_deprecated_bypass()
     write_telemetry_tex(

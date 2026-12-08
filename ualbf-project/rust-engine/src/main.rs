@@ -33,7 +33,6 @@ mod sieve;
 pub mod state;
 mod types;
 mod universal_bounds;
-pub mod unverified;
 
 #[cfg(feature = "lattice")]
 pub mod lattice;
