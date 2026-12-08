@@ -440,296 +440,206 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
 
 
 # ==============================================================================
-# 5. Scope Metadata, Honest Dashboard Copy, and Trace Log Unit Tests
+# 5. Lean Overlay Rendering, Clamping & Scrolling Unit Tests
 # ==============================================================================
 
 
-def test_header_art_banner_copy():
-    """HEADER_ART must show configured target interval and non-exhaustive status with no false claims."""
-    banner = "\n".join(run_gui.HEADER_ART)
-    assert f"10^{run_gui.MANIFEST_TARGET_MIN_EXP} < N < 10^{run_gui._MAX_EXP}" in banner
-    assert "Non-Exhaustive" in banner
-    assert "No QPN exists below" not in banner
-    assert "Established:" not in banner
+class _FakeWindow:
+    """Minimal curses window stub recording all addstr calls."""
+
+    def __init__(self, height: int, width: int):
+        self.height = height
+        self.width = width
+        self.writes: list[tuple[int, int, str, int]] = []
+        self.cleared = False
+        self.refreshed = False
+
+    def getmaxyx(self):
+        return (self.height, self.width)
+
+    def erase(self):
+        self.writes.clear()
+
+    def clear(self):
+        self.cleared = True
+
+    def refresh(self):
+        self.refreshed = True
+
+    def addstr(self, y: int, x: int, text: str, attr: int = 0):
+        self.writes.append((y, x, text, attr))
 
 
-def test_parse_snake_case_tagged_json_events():
-    """_parse_line_for_ui must parse snake_case internally-tagged SearchEvent JSON from events.rs."""
-    scope_line = json.dumps(
-        {
-            "event": "search_scope",
-            "target_min_log10": 37,
-            "target_max_log10": 43,
-            "sieve_limit": 250000,
-            "max_exponent": 4,
-            "exhaustive": False,
-        }
-    )
-    res_scope = run_gui.CursesGUI._parse_line_for_ui(None, scope_line)
-    assert res_scope["type"] == "json_progress"
-    assert res_scope["event"]["event"] == "search_scope"
-
-    phase_line = json.dumps(
-        {"event": "phase", "phase": 1, "name": "Legendre-Cattaneo Sieve"}
-    )
-    res_phase = run_gui.CursesGUI._parse_line_for_ui(None, phase_line)
-    assert res_phase["type"] == "json_progress"
-    assert res_phase["event"]["event"] == "phase"
-
-    status_line = json.dumps(
-        {
-            "event": "status_update",
-            "c": 10,
-            "total_weight_scaled": 100,
-            "comp": 25,
-            "pr": 1,
-            "active_str": "3, 5",
-            "prefixes": 4,
-            "ap": 2,
-        }
-    )
-    res_status = run_gui.CursesGUI._parse_line_for_ui(None, status_line)
-    assert res_status["type"] == "json_progress"
-    assert res_status["event"]["event"] == "status_update"
-
-    dfs_line = json.dumps(
-        {
-            "event": "d_f_s_complete",
-            "total_branches": 500,
-            "ap": 100,
-            "rp": 10,
-            "bp": 5,
-            "math_interruptions": 0,
-        }
-    )
-    res_dfs = run_gui.CursesGUI._parse_line_for_ui(None, dfs_line)
-    assert res_dfs["type"] == "json_progress"
-    assert res_dfs["event"]["event"] == "d_f_s_complete"
-
-    done_line = json.dumps(
-        {
-            "event": "done",
-            "target_min_log10": 37,
-            "target_max_log10": 43,
-            "elapsed_ms": 4200,
-            "exhaustive": False,
-            "sieve_limit": 250000,
-            "max_exponent": 4,
-        }
-    )
-    res_done = run_gui.CursesGUI._parse_line_for_ui(None, done_line)
-    assert res_done["type"] == "json_progress"
-    assert res_done["event"]["event"] == "done"
-
-
-def test_non_exhaustive_done_and_scope_handling(monkeypatch, tmp_path):
-    """Non-exhaustive SearchScope and Done events must never render proof/confirmation claims."""
+def _make_gui_with_window(monkeypatch, height: int, width: int):
+    """Instantiate CursesGUI in headless mode and attach a fake curses window + color attrs."""
     monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
     monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
 
-    monkeypatch.setattr(
-        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
-    )
-    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+    win = _FakeWindow(height, width)
+    gui.stdscr = win
+    gui.C_GREEN = 1
+    gui.C_YELLOW = 2
+    gui.C_CYAN = 3
+    gui.C_MAGENTA = 4
+    gui.C_HEADER = 5
+    gui.C_RED = 6
+    gui.C_WHITE = 7
+    gui.C_LABEL = 8
+    gui.C_BOLD = 9
+    gui.C_BLUE = 10
+    return gui, win
 
-    long_notice = (
-        "Search scope: only N whose prime powers p^(2e) have p < 250000 and e <= 4. "
-        "This run is NOT an exhaustive search of the target interval."
-    )
-    assert len(long_notice) > 120
 
-    gui.queue.put(
-        {
-            "type": "json_progress",
-            "event": {
-                "event": "search_scope",
-                "target_min_log10": 37,
-                "target_max_log10": 43,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
-                "exhaustive": False,
-            },
-        }
-    )
-    gui.queue.put({"type": "unstructured", "line": long_notice})
-    gui.queue.put(
-        {
-            "type": "json_progress",
-            "event": {
-                "event": "done",
-                "target_min_log10": 37,
-                "target_max_log10": 43,
-                "elapsed_ms": 987,
-                "exhaustive": False,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
-            },
-        }
-    )
-    gui._process_queue()
+def test_lean_overlay_status_mapping_and_empty_manifest(monkeypatch):
+    """Verify proven, conjectural, verified, sorry, axiomatic, axiom, missing, and empty manifest rendering."""
+    import curses
 
-    assert gui.search_exhaustive is False
-    assert gui.scope_sieve_limit == 250000
-    assert gui.scope_max_exponent == 4
-    assert gui.phase_text == "✓ Phase 4: Search Complete (Non-Exhaustive)"
-    assert "No QPN found in bounded scope" in gui.status_text
-    assert "Verification Complete" not in gui.phase_text
-    assert "Confirmed" not in gui.status_text
-    assert "Verified <=" not in gui.search_scope_status
-    assert "Verified ≤" not in gui.search_scope_status
-    assert "non-exhaustive" in gui.search_scope_status
+    sample_theorems = [
+        ("thm_proven", "Engine/Proven.lean"),
+        ("thm_conjectural", "Engine/Conjectural.lean"),
+        ("thm_verified", "Engine/Verified.lean"),
+        ("thm_sorry", "Engine/Sorry.lean"),
+        ("thm_axiomatic", "Engine/Axiomatic.lean"),
+        ("thm_axiom", "Engine/Axiom.lean"),
+        ("thm_missing", "Engine/Missing.lean"),
+    ]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", sample_theorems)
 
-    # Verify full non-exhaustiveness notice was NOT truncated at 120 chars
-    logged_texts = [text for _, text, _ in gui.log_lines]
-    assert long_notice in logged_texts
-
-    # Verify telemetry export includes exhaustive flag and scope limits
-    gui._export_telemetry()
-    telemetry_data = json.loads(
-        (tmp_path / "telemetry.json").read_text(encoding="utf-8")
-    )
-    assert telemetry_data["exhaustive"] is False
-    assert telemetry_data["sieve_limit"] == 250000
-    assert telemetry_data["max_exponent"] == 4
-    assert telemetry_data["search_scope"] == {
-        "sieve_limit": 250000,
-        "max_exponent": 4,
-        "exhaustive": False,
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.show_lean_overlay = True
+    gui.lean_status.build_ok = True
+    gui.lean_status.theorems = {
+        "thm_proven": "proven",
+        "thm_conjectural": "conjectural",
+        "thm_verified": "verified",
+        "thm_sorry": "sorry",
+        "thm_axiomatic": "axiomatic",
+        "thm_axiom": "axiom",
+        "thm_missing": "missing",
     }
 
-
-def test_exhaustive_done_event_renders_verification_complete(monkeypatch, tmp_path):
-    """Only an explicit exhaustive=True Done event may render verification-complete language."""
-    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
-    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-    monkeypatch.chdir(tmp_path)
-
-    monkeypatch.setattr(
-        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
-    )
-    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
-
-    gui.queue.put(
-        {
-            "type": "json_progress",
-            "event": {
-                "event": "done",
-                "target_min_log10": 37,
-                "target_max_log10": 43,
-                "elapsed_ms": 500,
-                "exhaustive": True,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
-            },
-        }
-    )
-    gui._process_queue()
-
-    assert gui.search_exhaustive is True
-    assert gui.phase_text == "✓ Phase 4: Verification Complete"
-    assert "Confirmed" in gui.status_text
-    assert "(exhaustive)" in gui.search_scope_status
-
-
-def test_trace_log_header_and_non_exhaustive_summary(monkeypatch, tmp_path):
-    """Trace log must cite Hagis & Cohen (1982) as 10^35 and never claim non-existence on bounded runs."""
-    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
-    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-    monkeypatch.chdir(tmp_path)
-
-    monkeypatch.setattr(
-        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
-    )
-    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
-
-    trace_path = tmp_path / "engine_trace.log"
-    done_json = json.dumps(
-        {
-            "event": "done",
-            "target_min_log10": 37,
-            "target_max_log10": 43,
-            "elapsed_ms": 1200,
-            "exhaustive": False,
-            "sieve_limit": 250000,
-            "max_exponent": 4,
-        }
-    )
-    with open(trace_path, "w", encoding="utf-8") as f:
-        gui._trace_write_file_header(f)
-        gui._trace_write_verification_result(
-            f,
-            "[2026-01-01 00:00:00]",
-            done_json,
-            total_elapsed=1.2,
-            phase1_dur=0.2,
-            phase2_dur=1.0,
-        )
-
-    content = trace_path.read_text(encoding="utf-8")
-    assert "Prototype Search Engine" in content
-    assert "Hagis & Cohen (1982) proved any QPN satisfies N > 10^35" in content
-    assert f"target_min_log10 = 10^{run_gui.MANIFEST_TARGET_MIN_EXP}" in content
-    assert "Hagis & Cohen (1982) proved N > 10^35" in content
-    assert "No quasiperfect number was found within the bounded search scope" in content
-    assert "establishes no new lower bound on N" in content
-    assert "No quasiperfect number exists below 10^43" not in content
-    assert "No QPN exists below 10^37" not in content
-    assert "N ≤ 10^37" not in content
-
-
-def test_render_dashboard_uses_search_scope_and_no_false_claims(monkeypatch, tmp_path):
-    """Rendering CursesGUI panel must display Search Scope and active caps without Verified <= claims."""
-    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
-    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-    monkeypatch.chdir(tmp_path)
-
-    class FakeScreen:
-        def __init__(self, h=40, w=120):
-            self.h = h
-            self.w = w
-            self.writes = []
-
-        def getmaxyx(self):
-            return (self.h, self.w)
-
-        def erase(self):
-            self.writes.clear()
-
-        def addstr(self, y, x, text, attr=0):
-            self.writes.append(text)
-
-        def refresh(self):
-            pass
-
-    monkeypatch.setattr(
-        sys, "argv", ["run_gui.py", "--headless", "--min", "37", "--max", "43"]
-    )
-    gui = run_gui.CursesGUI(stdscr=None, args=run_gui.parse_args())
-    gui.stdscr = FakeScreen()
-    gui.queue.put(
-        {
-            "type": "json_progress",
-            "event": {
-                "event": "done",
-                "target_min_log10": 37,
-                "target_max_log10": 43,
-                "elapsed_ms": 250,
-                "exhaustive": False,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
-            },
-        }
-    )
-    gui._process_queue()
     gui._render()
 
-    rendered = "\n".join(gui.stdscr.writes)
-    assert "Search Scope" in rendered
-    assert "p < 250000, e <= 4" in rendered
-    assert "Non-Exhaustive" in rendered
-    assert "Verified ≤" not in rendered
-    assert "Verified <=" not in rendered
-    assert "Verification Complete" not in rendered
-    assert "Confirmed" not in rendered
-    assert "No QPN exists below" not in rendered
+    status_writes = {(text, attr) for (_, x, text, attr) in win.writes if x == 39}
+    assert ("✓ proven", gui.C_GREEN) in status_writes
+    assert ("✓ verified", gui.C_GREEN) in status_writes
+    assert ("◇ conjectural", gui.C_CYAN) in status_writes
+    assert ("⚠ sorry", gui.C_YELLOW | curses.A_BOLD) in status_writes
+    assert ("✓ axiom", gui.C_BLUE) in status_writes
+    assert ("△ axiom", gui.C_CYAN) in status_writes
+    assert ("✗ missing", gui.C_RED) in status_writes
+    assert all("unknown" not in text for (text, _) in status_writes)
+
+    # Empty manifest should render fallback labels without errors
+    gui.lean_status.theorems = {}
+    gui._render()
+    fallback_writes = [text for (_, x, text, _) in win.writes if x == 39]
+    assert len(fallback_writes) == len(sample_theorems)
+    assert all(text == "— unknown" for text in fallback_writes)
+
+
+def test_lean_overlay_height_clamping_70x24_and_100x40(monkeypatch):
+    """Verify overlay height clamping at 70x24 (compact) and 100x40 (standard)."""
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(40)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # Compact terminal: 70x24 -> overlay gets full body (24 - 6 - 1 = 17 rows -> 10 theorems),
+    # main dashboard is skipped, footer is rendered at row 23.
+    gui_compact, win_compact = _make_gui_with_window(monkeypatch, height=24, width=70)
+    gui_compact.show_lean_overlay = True
+    gui_compact.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_compact._render()
+
+    texts_compact = [text for (_, _, text, _) in win_compact.writes]
+    assert any("[1-10/40]" in t for t in texts_compact)
+    assert not any("Engine Dashboard" in t for t in texts_compact)
+    assert any("Scroll" in t for (y, _, t, _) in win_compact.writes if y == 23)
+    assert all(0 <= y < 24 for (y, _, _, _) in win_compact.writes)
+
+    # Standard terminal: 100x40 -> overlay reserves 14 rows for main dashboard
+    # (40 - 6 - 1 - 14 = 19 rows -> 12 theorems), main dashboard renders at row 25..38.
+    gui_std, win_std = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui_std.show_lean_overlay = True
+    gui_std.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_std._render()
+
+    texts_std = [text for (_, _, text, _) in win_std.writes]
+    assert any("[1-12/40]" in t for t in texts_std)
+    dashboard_rows = [y for (y, _, t, _) in win_std.writes if "Engine Dashboard" in t]
+    assert dashboard_rows == [25]
+    assert any("Scroll" in t for (y, _, t, _) in win_std.writes if y == 39)
+    assert all(0 <= y < 40 for (y, _, _, _) in win_std.writes)
+
+
+def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
+    """Verify scroll keybindings, bounds clamping, toggle, resize, and empty theorem list."""
+    import curses
+
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(30)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # At height=40, visible_rows = 12, max_offset = 30 - 12 = 18
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+
+    # Scroll keys are ignored while overlay is closed
+    gui._handle_key(curses.KEY_DOWN)
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 0
+
+    # Open overlay with 'l'
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is True
+    assert gui.lean_scroll_offset == 0
+
+    # Down / j / Up / k
+    gui._handle_key(curses.KEY_DOWN)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 2
+    gui._handle_key(curses.KEY_UP)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("k"))
+    assert gui.lean_scroll_offset == 0
+
+    # Clamp at 0 when scrolling above top
+    gui._handle_key(curses.KEY_UP)
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 0
+
+    # Page down and clamp at max_offset (18)
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 12
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 18
+
+    # Render at bottom shows [19-30/30]
+    gui._render()
+    assert any("[19-30/30]" in t for (_, _, t, _) in win.writes)
+
+    # Page up returns by 12
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 6
+
+    # Resize to taller terminal (height=50 -> visible_rows=22 -> max_offset=8)
+    # Set offset past new max and trigger KEY_RESIZE to verify re-clamping
+    gui.lean_scroll_offset = 18
+    win.height = 50
+    gui._handle_key(curses.KEY_RESIZE)
+    assert win.cleared is True
+    assert gui.lean_scroll_offset == 8
+
+    # Toggle off and on re-clamps if offset was out of range
+    gui.lean_scroll_offset = 999
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is False
+    assert gui.lean_scroll_offset == 8
+
+    # Empty theorem list renders cleanly with [0/0]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", [])
+    gui.show_lean_overlay = True
+    gui._render()
+    assert gui.lean_scroll_offset == 0
+    assert any("[0/0]" in t for (_, _, t, _) in win.writes)

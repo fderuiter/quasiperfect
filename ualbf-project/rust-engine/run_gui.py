@@ -416,6 +416,7 @@ class CursesGUI:
         self.lean_status = LeanProofStatus(self.lean_project)
         self.lean_initialized = False
         self.show_lean_overlay = False
+        self.lean_scroll_offset = 0
 
         # Active primes
         self.active_primes_str = "—"
@@ -1672,6 +1673,67 @@ class CursesGUI:
         except Exception:
             pass
 
+    def _lean_overlay_layout(self, y, h):
+        """Return (max_panel_h, visible_rows) for the Lean overlay at row y and height h."""
+        available_h = max(0, h - y - 1)
+        if h >= 30:
+            max_panel_h = max(0, available_h - 14)
+        else:
+            max_panel_h = available_h
+        visible_rows = max(0, max_panel_h - 7)
+        return max_panel_h, visible_rows
+
+    def _clamp_lean_scroll(self, visible_rows=None):
+        """Clamp lean_scroll_offset to valid bounds for the current viewport."""
+        if visible_rows is None:
+            if self.stdscr is not None:
+                h, _ = self.stdscr.getmaxyx()
+                _, visible_rows = self._lean_overlay_layout(len(HEADER_ART) + 1, h)
+            else:
+                visible_rows = 0
+        max_offset = max(0, len(LEAN_THEOREMS) - visible_rows)
+        self.lean_scroll_offset = max(0, min(self.lean_scroll_offset, max_offset))
+        return self.lean_scroll_offset
+
+    def _handle_key(self, c):
+        """Process a single keypress from curses."""
+        if c == ord("q") or c == ord("Q"):
+            self.running = False
+        elif c == ord("r") or c == ord("R"):
+            if self.awaiting_rerun:
+                self.bound_min = self.bound_max
+                self.bound_max += self.args.raise_step
+                self._log(
+                    f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
+                    "phase",
+                )
+                self.awaiting_rerun = False
+        elif c == ord("l") or c == ord("L"):
+            self.show_lean_overlay = not self.show_lean_overlay
+            self._clamp_lean_scroll()
+        elif c == curses.KEY_RESIZE:
+            if self.stdscr is not None:
+                self.stdscr.clear()
+            self._clamp_lean_scroll()
+        elif self.show_lean_overlay:
+            visible_rows = 0
+            if self.stdscr is not None:
+                h, _ = self.stdscr.getmaxyx()
+                _, visible_rows = self._lean_overlay_layout(len(HEADER_ART) + 1, h)
+            page_step = max(1, visible_rows)
+            if c in (curses.KEY_UP, ord("k")):
+                self.lean_scroll_offset -= 1
+                self._clamp_lean_scroll(visible_rows)
+            elif c in (curses.KEY_DOWN, ord("j")):
+                self.lean_scroll_offset += 1
+                self._clamp_lean_scroll(visible_rows)
+            elif c == curses.KEY_PPAGE:
+                self.lean_scroll_offset -= page_step
+                self._clamp_lean_scroll(visible_rows)
+            elif c == curses.KEY_NPAGE:
+                self.lean_scroll_offset += page_step
+                self._clamp_lean_scroll(visible_rows)
+
     def _draw_loop(self):
         if getattr(self, "is_headless", False):
             while self.running:
@@ -1685,21 +1747,7 @@ class CursesGUI:
             self._render()
             try:
                 c = self.stdscr.getch()
-                if c == ord("q") or c == ord("Q"):
-                    self.running = False
-                elif c == ord("r") or c == ord("R"):
-                    if self.awaiting_rerun:
-                        self.bound_min = self.bound_max
-                        self.bound_max += self.args.raise_step
-                        self._log(
-                            f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
-                            "phase",
-                        )
-                        self.awaiting_rerun = False
-                elif c == ord("l") or c == ord("L"):
-                    self.show_lean_overlay = not self.show_lean_overlay
-                elif c == curses.KEY_RESIZE:
-                    self.stdscr.clear()
+                self._handle_key(c)
             except curses.error:
                 pass
 
@@ -1728,7 +1776,7 @@ class CursesGUI:
 
         # ── Lean Overlay ───────────────────────────────────────────────
         if self.show_lean_overlay:
-            y = self._render_lean_overlay(y, w)
+            y = self._render_lean_overlay(y, w, h)
         else:
             # Show compact Lean status in header area
             lean_sym = (
@@ -1756,6 +1804,11 @@ class CursesGUI:
                 lean_col,
             )
             y += 1
+
+        if self.show_lean_overlay and h < 30:
+            self._render_footer(h, w)
+            self.stdscr.refresh()
+            return
 
         # ── Main Dashboard Box ─────────────────────────────────────────
         panel_x = 1
@@ -1887,9 +1940,10 @@ class CursesGUI:
         )
 
         # ── Progress Bar ───────────────────────────────────────────────
+        footer_y = h - 1
         y_bar = y + panel_h
         bar_w = panel_w - 12
-        if bar_w > 10:
+        if y_bar < footer_y and bar_w > 10:
             if self.is_indeterminate:
                 pos = int((self.progress_pct / 100.0) * max(1, bar_w - 6))
                 bar = "─" * pos + "▓▓▓▓" + "─" * max(0, bar_w - 4 - pos)
@@ -1906,7 +1960,7 @@ class CursesGUI:
 
         # ── Sparkline ──────────────────────────────────────────────────
         y_bar += 1
-        if self.throughput_hist and bar_w > 10:
+        if y_bar < footer_y and self.throughput_hist and bar_w > 10:
             spark_chars = " ▁▂▃▄▅▆▇█"
             hist = self.throughput_hist[-(panel_w - 20) :]
             if hist:
@@ -1928,17 +1982,20 @@ class CursesGUI:
             y_bar += 1
 
         # ── Bound History (if any previous runs) ──────────────────────
-        if self.bound_history:
+        if y_bar < footer_y and self.bound_history:
             y_bar += 1
-            safe_addstr(
-                self.stdscr,
-                y_bar,
-                panel_x + 2,
-                "─── Bound History ───",
-                self.C_MAGENTA | curses.A_BOLD,
-            )
-            y_bar += 1
+            if y_bar < footer_y:
+                safe_addstr(
+                    self.stdscr,
+                    y_bar,
+                    panel_x + 2,
+                    "─── Bound History ───",
+                    self.C_MAGENTA | curses.A_BOLD,
+                )
+                y_bar += 1
             for bmin, bmax, result, elapsed in self.bound_history[-3:]:
+                if y_bar >= footer_y:
+                    break
                 elapsed_str = time_utils.format_hhmmss(elapsed)
                 entry = f"  10^{bmin}..10^{bmax}: {result} ({elapsed_str})"
                 color = self.C_GREEN if "✓" in result else self.C_RED
@@ -1952,31 +2009,36 @@ class CursesGUI:
         log_x = 1
         log_w = w - 2
         log_h = h - log_y - 1
-        if log_h < 3:
-            log_h = 3
+        if log_h >= 3:
+            self._draw_box(log_y, log_x, log_w, log_h, "Event Stream", self.C_MAGENTA)
 
-        self._draw_box(log_y, log_x, log_w, log_h, "Event Stream", self.C_MAGENTA)
-
-        max_visible = log_h - 2
-        visible = self.log_lines[-max_visible:] if max_visible > 0 else []
-        for i, (ts, text, level) in enumerate(visible):
-            color = self.C_WHITE
-            if level == "error":
-                color = self.C_RED | curses.A_BOLD
-            elif level == "success":
-                color = self.C_GREEN
-            elif level == "phase":
-                color = self.C_CYAN | curses.A_BOLD
-            elif level == "qp":
-                color = self.C_GREEN | curses.A_BOLD
-            entry = f"[{ts}] {text}"
-            safe_addstr(
-                self.stdscr, log_y + 1 + i, log_x + 1, entry[: log_w - 3], color
-            )
+            max_visible = log_h - 2
+            visible = self.log_lines[-max_visible:] if max_visible > 0 else []
+            for i, (ts, text, level) in enumerate(visible):
+                color = self.C_WHITE
+                if level == "error":
+                    color = self.C_RED | curses.A_BOLD
+                elif level == "success":
+                    color = self.C_GREEN
+                elif level == "phase":
+                    color = self.C_CYAN | curses.A_BOLD
+                elif level == "qp":
+                    color = self.C_GREEN | curses.A_BOLD
+                entry = f"[{ts}] {text}"
+                safe_addstr(
+                    self.stdscr, log_y + 1 + i, log_x + 1, entry[: log_w - 3], color
+                )
 
         # ── Footer ─────────────────────────────────────────────────────
+        self._render_footer(h, w)
+        self.stdscr.refresh()
+
+    def _render_footer(self, h, w):
+        """Render the bottom keybinding and timestamp footer bar."""
         footer_y = h - 1
-        if self.awaiting_rerun:
+        if self.show_lean_overlay:
+            footer = " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
+        elif self.awaiting_rerun:
             footer = (
                 " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
             )
@@ -1990,19 +2052,32 @@ class CursesGUI:
             self.stdscr, footer_y, max(0, w - len(ts_str) - 1), ts_str, self.C_HEADER
         )
 
-        self.stdscr.refresh()
-
-    def _render_lean_overlay(self, y, w):
+    def _render_lean_overlay(self, y, w, h):
         """Render the Lean proof status overlay panel."""
         panel_x = 1
         panel_w = w - 2
-        panel_h = len(LEAN_THEOREMS) + 7
+        _, visible_rows = self._lean_overlay_layout(y, h)
+        self._clamp_lean_scroll(visible_rows)
+
+        total_theorems = len(LEAN_THEOREMS)
+        visible_theorems = LEAN_THEOREMS[
+            self.lean_scroll_offset : self.lean_scroll_offset + visible_rows
+        ]
+        panel_h = len(visible_theorems) + 7
+
+        if total_theorems > 0 and visible_theorems:
+            start_idx = self.lean_scroll_offset + 1
+            end_idx = self.lean_scroll_offset + len(visible_theorems)
+            range_str = f"{start_idx}-{end_idx}/{total_theorems}"
+        else:
+            range_str = f"0/{total_theorems}"
+
         self._draw_box(
             y,
             panel_x,
             panel_w,
             panel_h,
-            "Lean 4 Proof Status (press 'l' to close)",
+            f"Lean 4 Proof Status [{range_str}] (press 'l' to close)",
             self.C_MAGENTA,
         )
 
@@ -2022,10 +2097,14 @@ class CursesGUI:
         )
         row += 1
 
-        for thm_name, filename in LEAN_THEOREMS:
+        for thm_name, filename in visible_theorems:
             status = self.lean_status.theorems.get(thm_name, "—")
-            if status == "verified":
+            if status == "proven":
+                sym, col = "✓ proven", self.C_GREEN
+            elif status == "verified":
                 sym, col = "✓ verified", self.C_GREEN
+            elif status == "conjectural":
+                sym, col = "◇ conjectural", self.C_CYAN
             elif status == "sorry":
                 sym, col = "⚠ sorry", self.C_YELLOW | curses.A_BOLD
             elif status == "axiomatic":
@@ -2042,16 +2121,16 @@ class CursesGUI:
 
             # Display truncated hash instead of filename if available
             thm_hash = getattr(self.lean_status, "hashes", {}).get(thm_name, "")
-            if thm_hash:
+            max_meta_w = max(0, panel_w - 54)
+            if max_meta_w > 0:
+                meta_text = f"[{thm_hash[:8]}] {filename}" if thm_hash else filename
                 safe_addstr(
                     self.stdscr,
                     row,
                     panel_x + 52,
-                    f"[{thm_hash[:8]}] {filename}",
+                    meta_text[:max_meta_w],
                     self.C_WHITE,
                 )
-            else:
-                safe_addstr(self.stdscr, row, panel_x + 52, filename, self.C_WHITE)
             row += 1
 
         row += 1
