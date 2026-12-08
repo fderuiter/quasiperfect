@@ -71,14 +71,23 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     """Verify exported bundle fields, theorem counts, bounds, U512, Nix checks, and provenance."""
     bundle = export_site_data.build_site_data_bundle(MONOREPO_ROOT)
 
-    # Theorems: 93 total (91 proven, 2 conjectural), conjectural excluded from verified_count
+    # Theorems: match authoritative proof_manifest.json counts; conjectural excluded from verified_count
+    proof_manifest = json.loads(
+        (PROJECT_ROOT / "proof_manifest.json").read_text(encoding="utf-8")
+    )
+    manifest_theorems = proof_manifest["theorems"]
+    expected_conjectural = sum(
+        1 for t in manifest_theorems if t.get("status") == "conjectural"
+    )
+    expected_proven = len(manifest_theorems) - expected_conjectural
+
     summary = bundle["theorems"]["summary"]
-    assert summary["total_count"] == 93
-    assert summary["proven_count"] == 91
-    assert summary["verified_count"] == 91
-    assert summary["conjectural_count"] == 2
-    assert len(bundle["theorems"]["proven"]) == 91
-    assert len(bundle["theorems"]["conjectural"]) == 2
+    assert summary["total_count"] == len(manifest_theorems)
+    assert summary["proven_count"] == expected_proven
+    assert summary["verified_count"] == expected_proven
+    assert summary["conjectural_count"] == expected_conjectural == 2
+    assert len(bundle["theorems"]["proven"]) == expected_proven
+    assert len(bundle["theorems"]["conjectural"]) == expected_conjectural
 
     conjectural_by_name = {t["name"]: t for t in bundle["theorems"]["conjectural"]}
     assert set(conjectural_by_name.keys()) == {
