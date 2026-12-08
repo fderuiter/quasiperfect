@@ -11,18 +11,20 @@ permissions:
   contents: read
 
 jobs:
-  classify-pr:
-    name: Classify PR
+  classify:
+    name: Classify PR Eligibility
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      core_touched: ${{ steps.check.outputs.core_touched }}
+      eligible: ${{ steps.check.outputs.eligible }}
     steps:
-      - name: Checkout repository
+      - name: Checkout base branch
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
 
       - name: Fetch PR files
         id: files
@@ -45,16 +47,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Fetch and checkout ualbf-project/scripts/ and docs_manifest.json from the
-          # trusted target branch (base ref) so untrusted PRs cannot alter allowlist rules.
-          echo "Fetching target branch ${{ github.event.pull_request.base.ref }} to checkout trusted policy and manifest..."
-          git fetch origin "${{ github.event.pull_request.base.ref }}" --depth=1
-          rm -rf ualbf-project/scripts
-          git checkout FETCH_HEAD -- ualbf-project/scripts/ docs_manifest.json
-
           # Fail closed by default: only allow auto-merge when both the allowlist policy
-          # and docs validation succeed without blocking.
-          CORE_TOUCHED=1
+          # and docs classification succeed without blocking. Both scripts and
+          # docs_manifest.json come directly from the trusted base-branch checkout.
+          ELIGIBLE=false
 
           if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
             echo "PR file list is empty. Blocking auto-merge."
@@ -67,28 +63,28 @@ jobs:
 
             if [ "$POLICY_RC" -eq 0 ] && grep -q "^AUTO_MERGE_ALLOWED=1$" policy_eval.log; then
               set +e
-              python3 ualbf-project/scripts/validate_docs.py pr_files.txt > doc_validation.log 2>&1
+              python3 ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt > doc_validation.log 2>&1
               DOCS_RC=$?
               set -e
               cat doc_validation.log
 
               if [ "$DOCS_RC" -eq 0 ] && ! grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
-                CORE_TOUCHED=0
+                ELIGIBLE=true
               else
-                echo "Documentation validation blocked auto-merge (exit code: $DOCS_RC)."
+                echo "Documentation classification blocked auto-merge (exit code: $DOCS_RC)."
               fi
             else
               echo "Allowlist policy blocked auto-merge (exit code: $POLICY_RC)."
             fi
           fi
 
-          echo "core_touched=$CORE_TOUCHED" >> "$GITHUB_OUTPUT"
+          echo "eligible=$ELIGIBLE" >> "$GITHUB_OUTPUT"
 
-  approve-and-merge:
-    name: Approve and Auto-Merge
+  auto-approve-merge:
+    name: Auto Approve and Merge
     runs-on: ubuntu-latest
-    needs: classify-pr
-    if: needs.classify-pr.outputs.core_touched == '0'
+    needs: classify
+    if: needs.classify.outputs.eligible == 'true'
     permissions:
       contents: write
       pull-requests: write
@@ -97,6 +93,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh pr review ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --approve -b "Automated approval for non-core changes." || echo "Could not approve PR (may already be approved or lack permissions)."
-          gh pr merge ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --auto --squash || \
+          gh pr review "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --approve -b "Automated approval for non-core changes." || echo "Could not approve PR (may already be approved or lack permissions)."
+          gh pr merge "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --auto --squash || \
           echo "Could not merge PR automatically. It may require manual merge or checks are failing."

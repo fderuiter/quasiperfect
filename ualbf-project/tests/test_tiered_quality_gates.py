@@ -209,7 +209,8 @@ def test_auto_merge_workflow_uses_paginated_fetch_and_trusted_policy():
 
     assert "gh api --paginate" in content
     assert "gh pr view" not in content
-    assert "git checkout FETCH_HEAD -- ualbf-project/scripts/ docs_manifest.json" in content
+    assert "ref: ${{ github.event.pull_request.base.ref }}" in content
+    assert "git fetch" not in content
     assert "ualbf-project/scripts/auto_merge_policy.py" in content
-    assert "ualbf-project/scripts/validate_docs.py" in content
+    assert "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
     assert "is_core_file()" not in content
