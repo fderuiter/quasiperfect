@@ -93,9 +93,4 @@ theorem contains_inserted_item
     exact _h_or.resolve_left (by rw [h_state]; decide)
   · simp
 
--- | FFI Wrapper to expose the verified index logic to Rust
-@[export ualbf_bloom_get_index]
-def ualbf_bloom_get_index_impl (hash1 hash2 num_bits : UInt64) (i : UInt32) : UInt64 :=
-  get_hash_index hash1 hash2 num_bits (i.toNat)
-
 end UALBF.Engine.BloomFilter

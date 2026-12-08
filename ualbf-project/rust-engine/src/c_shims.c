@@ -22,10 +22,6 @@ extern void* rs_lean_get_external_data(void* obj) {
     return lean_get_external_data((lean_object*)obj);
 }
 
-extern void rs_lean_inc(void* obj) {
-    lean_inc((lean_object*)obj);
-}
-
 extern void rs_lean_dec(void* obj) {
     lean_dec((lean_object*)obj);
 }

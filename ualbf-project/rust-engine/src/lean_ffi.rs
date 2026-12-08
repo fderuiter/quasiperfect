@@ -68,15 +68,11 @@ extern "C" {
     ) -> *mut lean_object;
 
     pub fn rs_lean_get_external_data(obj: *mut lean_object) -> *mut c_void;
-    #[allow(dead_code)] // Lean C runtime FFI symbol.
-    pub fn rs_lean_inc(obj: *mut lean_object);
     pub fn rs_lean_dec(obj: *mut lean_object);
     pub fn rs_lean_is_scalar(obj: *mut lean_object) -> bool;
     pub fn rs_lean_ctor_get(obj: *mut lean_object, idx: u32) -> *mut lean_object;
     pub fn initialize_ualbf_UALBF(builtin: u8) -> *mut lean_object;
     pub fn lean_string_cstr(str: *mut lean_object) -> *const std::ffi::c_char;
-    #[allow(dead_code)] // Lean C runtime FFI symbol.
-    pub fn lean_mk_string(s: *const std::ffi::c_char) -> *mut lean_object;
 
     pub fn rs_lean_io_result_mk_ok(a: *mut lean_object) -> *mut lean_object;
     pub fn rs_lean_box_uint32(v: u32) -> *mut lean_object;
@@ -127,6 +123,7 @@ impl LeanObjectWrapper {
         Self(obj)
     }
 
+    #[allow(dead_code)] // Used by #[lean_ffi_export] macro expansion (currently test-only).
     pub fn as_ptr(&self) -> *mut lean_object {
         self.0
     }
@@ -147,11 +144,6 @@ impl Drop for LeanObjectWrapper {
             }
         }
     }
-}
-
-#[allow(dead_code)] // FFI conversion trait paired with ToLean and TryFromLean.
-pub trait FromLean {
-    fn from_lean(obj: *mut lean_object) -> Self;
 }
 
 pub trait ToLean {
@@ -192,16 +184,9 @@ impl TryFromLean for Uint {
         if obj.is_null() {
             return Err(FfiError::NullPointer);
         }
-        let w = get_u512(obj).ok_or(FfiError::InvalidLayout)?;
+        let w = get_u512_ptr(obj).ok_or(FfiError::InvalidLayout)?;
         let bytes = words_to_bytes::<8, 64>(w);
         Uint::from_le_slice(&bytes).ok_or(FfiError::InvalidLayout)
-    }
-}
-impl FromLean for Uint {
-    fn from_lean(obj: *mut lean_object) -> Self {
-        let w = get_u512(obj).copied().unwrap_or(ZERO_U512);
-        let bytes = words_to_bytes::<8, 64>(&w);
-        Uint::from_le_slice(&bytes).unwrap_or_default()
     }
 }
 
@@ -251,10 +236,6 @@ pub fn get_u512_ptr(obj: *mut lean_object) -> Option<&'static crate::lean_ffi::U
         return None;
     }
     unsafe { ptr.as_ref() }
-}
-
-pub fn get_u512(obj: *mut lean_object) -> Option<&'static crate::lean_ffi::U512Data> {
-    get_u512_ptr(obj)
 }
 
 #[inline(always)]
@@ -574,86 +555,107 @@ pub fn check_crt_1155(z_val: &Uint, x_l_val: &Uint) -> bool {
     }
 }
 
-pub fn get_baseline_min_prime_factors() -> usize {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_baseline_min_prime_factors;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_baseline_min_prime_factors") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
+macro_rules! define_verified_getter {
+    ($fn_name:ident, $static_name:ident, bit: $bit:literal, usize) => {
+        pub fn $fn_name() -> usize {
+            initialize_lean_runtime();
+            unsafe {
+                let val = $static_name;
+                if let Err(e) = check_verified_bit(val as u64, $bit, stringify!($fn_name)) {
+                    handle_verified_bit_err(e);
+                }
+                let unmasked = val & !(1 << $bit);
+                match check_platform_limit(unmasked as u64) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        handle_verified_bit_err(e);
+                        usize::MAX
+                    }
+                }
             }
         }
-    }
-}
-
-pub fn get_prasad_sunitha_bound() -> usize {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_prasad_sunitha_bound;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_prasad_sunitha_bound") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
+    };
+    ($fn_name:ident, $static_name:ident, bit: $bit:literal, usize, pure_fallback: $fallback:expr) => {
+        pub fn $fn_name() -> usize {
+            initialize_lean_runtime();
+            if crate::policy::get_proof_mode() == "pure" {
+                return $fallback;
+            }
+            unsafe {
+                let val = $static_name;
+                if let Err(e) = check_verified_bit(val as u64, $bit, stringify!($fn_name)) {
+                    handle_verified_bit_err(e);
+                }
+                let unmasked = val & !(1 << $bit);
+                match check_platform_limit(unmasked as u64) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        handle_verified_bit_err(e);
+                        usize::MAX
+                    }
+                }
             }
         }
-    }
-}
-
-pub fn get_div_5_coprime_3_bound() -> usize {
-    initialize_lean_runtime();
-    if crate::policy::get_proof_mode() == "pure" {
-        return get_baseline_min_prime_factors();
-    }
-    unsafe {
-        let val = ualbf_div_5_coprime_3_bound;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_div_5_coprime_3_bound") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
+    };
+    ($fn_name:ident, $static_name:ident, bit: $bit:literal, bool) => {
+        pub fn $fn_name() -> bool {
+            initialize_lean_runtime();
+            unsafe {
+                let val = $static_name;
+                if let Err(e) = check_verified_bit(val as u64, $bit, stringify!($fn_name)) {
+                    handle_verified_bit_err(e);
+                }
+                let unmasked = val & !(1 << $bit);
+                unmasked != 0
             }
         }
-    }
+    };
+    ($fn_name:ident, $static_name:ident, bit: $bit:literal, $ret_ty:ty) => {
+        pub fn $fn_name() -> $ret_ty {
+            initialize_lean_runtime();
+            unsafe {
+                let val = $static_name;
+                if let Err(e) = check_verified_bit(val as u64, $bit, stringify!($fn_name)) {
+                    handle_verified_bit_err(e);
+                }
+                let unmasked = val & !(1 << $bit);
+                unmasked as $ret_ty
+            }
+        }
+    };
 }
 
-pub fn get_target_abundance_num() -> u64 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_target_abundance_num;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_target_abundance_num") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        unmasked as u64
-    }
-}
-
-pub fn get_target_abundance_den() -> u64 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_target_abundance_den;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_target_abundance_den") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        unmasked as u64
-    }
-}
+define_verified_getter!(
+    get_baseline_min_prime_factors,
+    ualbf_baseline_min_prime_factors,
+    bit: 63,
+    usize
+);
+define_verified_getter!(
+    get_prasad_sunitha_bound,
+    ualbf_prasad_sunitha_bound,
+    bit: 63,
+    usize
+);
+define_verified_getter!(
+    get_div_5_coprime_3_bound,
+    ualbf_div_5_coprime_3_bound,
+    bit: 63,
+    usize,
+    pure_fallback: get_baseline_min_prime_factors()
+);
+define_verified_getter!(
+    get_target_abundance_num,
+    ualbf_target_abundance_num,
+    bit: 63,
+    u64
+);
+define_verified_getter!(
+    get_target_abundance_den,
+    ualbf_target_abundance_den,
+    bit: 63,
+    u64
+);
 
 pub fn compute_sigma(p: u64, pow: u32) -> Uint {
     compute_sigma_checked(p, pow).unwrap_or_else(|| {
@@ -673,7 +675,7 @@ pub fn compute_sigma_checked(p: u64, pow: u32) -> Option<Uint> {
         let opt_obj = ualbf_compute_sigma(p, pow as u64);
         if !is_none(opt_obj) {
             let obj = get_some(opt_obj);
-            let w = get_u512(obj).copied().unwrap_or(ZERO_U512);
+            let w = get_u512_ptr(obj).copied().unwrap_or(ZERO_U512);
             rs_lean_dec(opt_obj);
             let b = words_to_bytes::<8, 64>(&w);
             Some(Uint::from_le_slice(&b).unwrap())
@@ -844,7 +846,7 @@ pub fn run_cyclotomic_differential_fuzzing() {
                     let opt_obj = ualbf_cyclotomic_eval_pub(d, p_obj.into_raw());
                     if !is_none(opt_obj) {
                         let obj = get_some(opt_obj);
-                        let w = get_u512(obj).copied().unwrap_or(ZERO_U512);
+                        let w = get_u512_ptr(obj).copied().unwrap_or(ZERO_U512);
                         rs_lean_dec(opt_obj);
                         let b = words_to_bytes::<8, 64>(&w);
                         Some(Uint::from_le_slice(&b).unwrap())
@@ -949,6 +951,13 @@ pub fn cyclotomic_eval(n: u32, p: Uint) -> Option<Uint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ualbf_macros::lean_ffi_export;
+
+    #[lean_ffi_export]
+    pub fn rust_dummy_macro_test(a: Uint, b: Uint) -> Uint {
+        a + b
+    }
+
     fn setup() {
         initialize_lean_runtime();
         initialize_lean_worker_thread();
@@ -1393,126 +1402,50 @@ mod tests {
     }
 }
 
-use ualbf_macros::lean_ffi_export;
-#[lean_ffi_export]
-pub fn rust_dummy_macro_test(a: Uint, b: Uint) -> Uint {
-    a + b
-}
-
-pub fn get_pollard_rho_iteration_limit() -> u32 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_pollard_rho_iteration_limit;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_pollard_rho_iteration_limit") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked as u32
-    }
-}
-
-pub fn get_target_min_log10() -> u32 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_target_min_log10;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_target_min_log10") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked as u32
-    }
-}
-pub fn get_target_max_log10() -> u32 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_target_max_log10;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_target_max_log10") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked as u32
-    }
-}
-pub fn get_sieve_limit() -> usize {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_sieve_limit;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_sieve_limit") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
-            }
-        }
-    }
-}
-pub fn get_max_exponent() -> u32 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_max_exponent;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_max_exponent") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked as u32
-    }
-}
-pub fn get_prefix_stop_threshold() -> u64 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_prefix_stop_threshold;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_prefix_stop_threshold") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 63);
-        unmasked as u64
-    }
-}
-pub fn get_raycast_chunk_size() -> usize {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_raycast_chunk_size;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_raycast_chunk_size") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
-            }
-        }
-    }
-}
-
-pub fn get_conjectural_active() -> bool {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_conjectural_active;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_conjectural_active") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked != 0
-    }
-}
-
-pub fn get_conjectural_max_log10_ceiling() -> u32 {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_conjectural_max_log10_ceiling;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_conjectural_max_log10_ceiling") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        unmasked as u32
-    }
-}
+define_verified_getter!(
+    get_pollard_rho_iteration_limit,
+    ualbf_pollard_rho_iteration_limit,
+    bit: 31,
+    u32
+);
+define_verified_getter!(
+    get_target_min_log10,
+    ualbf_target_min_log10,
+    bit: 31,
+    u32
+);
+define_verified_getter!(
+    get_target_max_log10,
+    ualbf_target_max_log10,
+    bit: 31,
+    u32
+);
+define_verified_getter!(get_sieve_limit, ualbf_sieve_limit, bit: 63, usize);
+define_verified_getter!(get_max_exponent, ualbf_max_exponent, bit: 31, u32);
+define_verified_getter!(
+    get_prefix_stop_threshold,
+    ualbf_prefix_stop_threshold,
+    bit: 63,
+    u64
+);
+define_verified_getter!(
+    get_raycast_chunk_size,
+    ualbf_raycast_chunk_size,
+    bit: 31,
+    usize
+);
+define_verified_getter!(
+    get_conjectural_active,
+    ualbf_conjectural_active,
+    bit: 31,
+    bool
+);
+define_verified_getter!(
+    get_conjectural_max_log10_ceiling,
+    ualbf_conjectural_max_log10_ceiling,
+    bit: 31,
+    u32
+);
 
 pub fn is_conjectural_active() -> bool {
     if crate::policy::get_proof_mode() == "pure" {

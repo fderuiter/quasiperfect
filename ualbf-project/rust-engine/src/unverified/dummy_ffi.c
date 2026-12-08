@@ -61,12 +61,6 @@ bool rs_lean_is_scalar(void* obj) {
     return ((uintptr_t)obj & 1) == 1;
 }
 
-void rs_lean_inc(void* obj) {
-    if (!obj || ((uintptr_t)obj & 1) == 1) return;
-    dummy_header* header = (dummy_header*)obj;
-    header->rc++;
-}
-
 void rs_lean_dec(void* obj) {
     if (!obj || ((uintptr_t)obj & 1) == 1) return;
     dummy_header* header = (dummy_header*)obj;
@@ -216,54 +210,6 @@ void* ualbf_cyclotomic_eval_pub(uint32_t d, void* p) {
     return make_some(u512_obj);
 }
 
-void* ualbf_mod_inverse(void* a_obj, uint8_t a_neg, void* m_obj) {
-    if (!a_obj || !m_obj) return NULL;
-    uint64_t* a_data = (uint64_t*)rs_lean_get_external_data(a_obj);
-    uint64_t* m_data = (uint64_t*)rs_lean_get_external_data(m_obj);
-    if (!a_data || !m_data) return NULL;
-
-    bool a_fits = true, m_fits = true;
-    for (int i = 1; i < 8; i++) {
-        if (a_data[i] != 0) a_fits = false;
-        if (m_data[i] != 0) m_fits = false;
-    }
-
-    if (a_fits && m_fits && m_data[0] > 1) {
-        int64_t m_val = (int64_t)m_data[0];
-        int64_t a_val = (int64_t)a_data[0];
-        if (a_neg) a_val = -a_val;
-        a_val = ((a_val % m_val) + m_val) % m_val;
-        if (a_val == 0) return NULL;
-
-        int64_t t = 0, new_t = 1;
-        int64_t r = m_val, new_r = a_val;
-        while (new_r != 0) {
-            int64_t q = r / new_r;
-            int64_t tmp_t = t - q * new_t;
-            t = new_t;
-            new_t = tmp_t;
-            int64_t tmp_r = r - q * new_r;
-            r = new_r;
-            new_r = tmp_r;
-        }
-        if (r > 1) return NULL;
-        if (t < 0) t += m_val;
-
-        uint64_t* u512_data = (uint64_t*)malloc(64);
-        if (!u512_data) return NULL;
-        memset(u512_data, 0, 64);
-        u512_data[0] = (uint64_t)t;
-        void* u512_obj = rs_lean_alloc_external(NULL, u512_data);
-        if (!u512_obj) {
-            free(u512_data);
-            return NULL;
-        }
-        return make_some(u512_obj);
-    }
-
-    return NULL;
-}
-
 uint8_t ualbf_mod_inverse_ok_limbs(
     uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
     uint8_t a_neg,
@@ -356,7 +302,6 @@ uint64_t ualbf_target_abundance_num = (1ULL << 63) | 2;
 uint64_t ualbf_target_abundance_den = (1ULL << 63) | 1;
 
 uint32_t ualbf_pollard_rho_iteration_limit = (1U << 31) | POLLARD_RHO_ITERATION_LIMIT;
-uint32_t ualbf_pollard_rho_batch_size = (1U << 31) | POLLARD_RHO_BATCH_SIZE;
 
 void ualbf_dfs_loop(uint64_t ctx) { (void)ctx; }
 uint32_t ualbf_evaluate_baseline_min_ffi(uint8_t contains_3, uint8_t contains_5, uint8_t skipped_3, uint8_t skipped_5) {
@@ -375,11 +320,5 @@ uint32_t ualbf_raycast_chunk_size = (1U << 31) | RAYCAST_CHUNK_SIZE;
 uint32_t ualbf_conjectural_active = (1U << 31) | CONJECTURAL_ACTIVE;
 uint32_t ualbf_conjectural_max_log10_ceiling = (1U << 31) | CONJECTURAL_MAX_LOG10_CEILING;
 
-uint64_t ualbf_bloom_get_index(uint64_t hash1, uint64_t hash2, uint64_t num_bits, uint32_t i) {
-    uint64_t current = hash1 + (uint64_t)i * hash2 + (uint64_t)i * (uint64_t)i;
-    return num_bits == 0 ? 0 : current % num_bits;
-}
-
 const char* lean_string_cstr(void* str) { (void)str; return "dummy_hash"; }
-void* lean_mk_string(const char* s) { (void)s; return (void*)1; }
 void* ualbf_logic_hash = (void*)1;
