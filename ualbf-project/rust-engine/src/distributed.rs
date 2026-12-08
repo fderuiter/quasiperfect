@@ -354,6 +354,11 @@ pub enum Message {
         lattice_witnesses: Vec<serde_json::Value>,
         compositeness_witnesses: Vec<CompositenessWitness>,
     },
+    SidecarBatch {
+        work_unit_id: usize,
+        attempt_id: u64,
+        candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
+    },
     Event(crate::events::SearchEvent),
     Heartbeat,
     ReleaseWork {
@@ -787,6 +792,8 @@ pub struct CommittedUnitArtifact {
     pub trace_path: Option<String>,
     #[serde(default)]
     pub witnesses_path: Option<String>,
+    #[serde(default)]
+    pub sidecar_path: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -1264,6 +1271,7 @@ pub struct ControllerRunOutput {
     pub is_complete: bool,
     pub interrupted_by_signal: bool,
     pub committed_trace_paths: Vec<(usize, String)>,
+    pub committed_sidecar_paths: Vec<(usize, String)>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub lattice_witnesses: Vec<serde_json::Value>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
@@ -1293,9 +1301,18 @@ pub fn committed_witnesses_path(staging_dir: &Path, work_unit_id: usize) -> Path
     staging_dir.join(format!("committed_unit_{}_witnesses.json", work_unit_id))
 }
 
+pub use crate::distributed_sidecar::{
+    committed_sidecar_path, merge_committed_sidecars, write_sidecar_records_atomic,
+};
+
+type StagedSidecarMap =
+    HashMap<(usize, u64), Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>>;
+type PromotedUnitPaths = (Option<String>, Option<String>, Option<String>);
+
 fn discard_staged_attempt(
     staging_dir: &Path,
     staged_witnesses: &Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>,
+    staged_sidecars: &Mutex<StagedSidecarMap>,
     work_unit_id: usize,
     attempt_id: u64,
 ) {
@@ -1304,6 +1321,9 @@ fn discard_staged_attempt(
         let _ = std::fs::remove_file(&trace_file);
     }
     if let Ok(mut map) = staged_witnesses.lock() {
+        map.remove(&(work_unit_id, attempt_id));
+    }
+    if let Ok(mut map) = staged_sidecars.lock() {
         map.remove(&(work_unit_id, attempt_id));
     }
 }
@@ -1732,6 +1752,7 @@ fn aggregate_controller_output(
     let mut boundary_pruned = 0usize;
     let mut ranges = Vec::with_capacity(committed_list.len());
     let mut committed_trace_paths = Vec::new();
+    let mut committed_sidecar_paths = Vec::new();
     let mut all_lattice_witnesses = Vec::new();
     let mut all_compositeness_witnesses = Vec::new();
 
@@ -1743,6 +1764,9 @@ fn aggregate_controller_output(
         ranges.push(art.range.clone());
         if let Some(ref tp) = art.trace_path {
             committed_trace_paths.push((art.work_unit_id, tp.clone()));
+        }
+        if let Some(ref sp) = art.sidecar_path {
+            committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
         }
         if let Some(ref wp) = art.witnesses_path {
             if let Ok(bytes) = std::fs::read(wp) {
@@ -1779,6 +1803,7 @@ fn aggregate_controller_output(
         is_complete,
         interrupted_by_signal,
         committed_trace_paths,
+        committed_sidecar_paths,
         lattice_witnesses: all_lattice_witnesses,
         compositeness_witnesses: all_compositeness_witnesses,
         interruption_diagnostics,
@@ -1861,6 +1886,7 @@ fn run_controller_with_config_impl(
     let worker_id_counter = Arc::new(AtomicUsize::new(1));
     let staged_witnesses: Arc<Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>> =
         Arc::new(Mutex::new(HashMap::new()));
+    let staged_sidecars: Arc<Mutex<StagedSidecarMap>> = Arc::new(Mutex::new(HashMap::new()));
     let interruption_diagnostics: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let unit_interruption_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>> =
         Arc::new(Mutex::new(HashMap::new()));
@@ -1885,6 +1911,7 @@ fn run_controller_with_config_impl(
             is_complete: false,
             interrupted_by_signal: false,
             committed_trace_paths: Vec::new(),
+            committed_sidecar_paths: Vec::new(),
             lattice_witnesses: Vec::new(),
             compositeness_witnesses: Vec::new(),
             interruption_diagnostics: Vec::new(),
@@ -2077,6 +2104,7 @@ fn run_controller_with_config_impl(
     let worker_heartbeats_monitor = Arc::clone(&worker_heartbeats);
     let work_queue_monitor = Arc::clone(&work_queue);
     let staged_witnesses_monitor = Arc::clone(&staged_witnesses);
+    let staged_sidecars_monitor = Arc::clone(&staged_sidecars);
     let diagnostics_monitor = Arc::clone(&interruption_diagnostics);
     let staging_dir_monitor = staging_dir.clone();
     let checkpoint_notifier_monitor = checkpoint_notifier.clone();
@@ -2129,6 +2157,7 @@ fn run_controller_with_config_impl(
                         discard_staged_attempt(
                             &staging_dir_monitor,
                             &staged_witnesses_monitor,
+                            &staged_sidecars_monitor,
                             state.work_unit_id,
                             state.attempt_id,
                         );
@@ -2199,6 +2228,7 @@ fn run_controller_with_config_impl(
                 let unit_id_map = Arc::clone(&unit_id_map);
                 let attempt_id_counter = Arc::clone(&attempt_id_counter);
                 let staged_witnesses = Arc::clone(&staged_witnesses);
+                let staged_sidecars = Arc::clone(&staged_sidecars);
                 let interruption_diagnostics = Arc::clone(&interruption_diagnostics);
                 let unit_interruption_counts = Arc::clone(&unit_interruption_counts);
                 let is_failed_worker = Arc::clone(&is_failed);
@@ -2359,6 +2389,7 @@ fn run_controller_with_config_impl(
                                     discard_staged_attempt(
                                         &staging_dir_clone,
                                         &staged_witnesses,
+                                        &staged_sidecars,
                                         old.work_unit_id,
                                         old.attempt_id,
                                     );
@@ -2422,6 +2453,7 @@ fn run_controller_with_config_impl(
                                     discard_staged_attempt(
                                         &staging_dir_clone,
                                         &staged_witnesses,
+                                        &staged_sidecars,
                                         state.work_unit_id,
                                         state.attempt_id,
                                     );
@@ -2514,6 +2546,40 @@ fn run_controller_with_config_impl(
                                         .extend(compositeness_witnesses);
                                 }
                             }
+                            Message::SidecarBatch {
+                                work_unit_id,
+                                attempt_id,
+                                candidates,
+                            } => {
+                                let matches_active = {
+                                    let workers =
+                                        active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                                    if let Some(state) = workers.get(&worker_id) {
+                                        state.work_unit_id == work_unit_id
+                                            && state.attempt_id == attempt_id
+                                    } else {
+                                        false
+                                    }
+                                };
+                                if matches_active {
+                                    {
+                                        let mut heartbeats = worker_heartbeats
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        if let Some(ts) = heartbeats.get_mut(&worker_id) {
+                                            *ts = Instant::now();
+                                        }
+                                    }
+                                    if !candidates.is_empty() {
+                                        let mut map = staged_sidecars
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        map.entry((work_unit_id, attempt_id))
+                                            .or_default()
+                                            .extend(candidates);
+                                    }
+                                }
+                            }
                             Message::Event(event) => {
                                 if let Ok(event_json) = serde_json::to_string(&event) {
                                     println!("{}", event_json);
@@ -2546,9 +2612,11 @@ fn run_controller_with_config_impl(
                                                 .unwrap_or_else(|e| e.into_inner())
                                                 .contains(&range);
 
-                                            // Promote staged trace & witnesses outside all state locks.
-                                            let (trace_path, witnesses_path) = if !already_completed
-                                            {
+                                            // Promote staged trace, witnesses, and sidecar records outside all state locks.
+                                            let promotion_result: Result<
+                                                PromotedUnitPaths,
+                                                std::io::Error,
+                                            > = if !already_completed {
                                                 let staged_trace = staged_trace_path(
                                                     &staging_dir_clone,
                                                     work_unit_id,
@@ -2603,10 +2671,83 @@ fn run_controller_with_config_impl(
                                                     None
                                                 };
 
-                                                (tp, wp)
+                                                let staged_s = staged_sidecars
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .remove(&(work_unit_id, attempt_id));
+                                                let sp = if let Some(recs) = staged_s {
+                                                    if !recs.is_empty() {
+                                                        std::fs::create_dir_all(&staging_dir_clone)
+                                                            .and_then(|_| {
+                                                                let dst = committed_sidecar_path(
+                                                                    &staging_dir_clone,
+                                                                    work_unit_id,
+                                                                );
+                                                                write_sidecar_records_atomic(
+                                                                    &dst, &recs,
+                                                                )
+                                                                .map(|_| {
+                                                                    Some(
+                                                                        dst.to_string_lossy()
+                                                                            .to_string(),
+                                                                    )
+                                                                })
+                                                            })
+                                                    } else {
+                                                        Ok(None)
+                                                    }
+                                                } else {
+                                                    Ok(None)
+                                                };
+
+                                                sp.map(|sidecar_path| (tp, wp, sidecar_path))
                                             } else {
-                                                (None, None)
+                                                Ok((None, None, None))
                                             };
+
+                                            let (trace_path, witnesses_path, sidecar_path) =
+                                                match promotion_result {
+                                                    Ok(paths) => paths,
+                                                    Err(e) => {
+                                                        eprintln!(
+                                                            "ERROR: Failed to commit sidecar artifact for unit {} attempt {}: {}. Re-queueing unit.",
+                                                            work_unit_id, attempt_id, e
+                                                        );
+                                                        {
+                                                            let mut queue = work_queue
+                                                                .lock()
+                                                                .unwrap_or_else(|e| e.into_inner());
+                                                            let mut workers = active_workers
+                                                                .lock()
+                                                                .unwrap_or_else(|e| e.into_inner());
+                                                            if workers
+                                                                .get(&worker_id)
+                                                                .map(|s| {
+                                                                    s.active_task == range
+                                                                        && s.attempt_id
+                                                                            == attempt_id
+                                                                })
+                                                                .unwrap_or(false)
+                                                            {
+                                                                workers.remove(&worker_id);
+                                                                queue.push(range.clone());
+                                                            }
+                                                        }
+                                                        worker_heartbeats
+                                                            .lock()
+                                                            .unwrap_or_else(|e| e.into_inner())
+                                                            .remove(&worker_id);
+                                                        discard_staged_attempt(
+                                                            &staging_dir_clone,
+                                                            &staged_witnesses,
+                                                            &staged_sidecars,
+                                                            work_unit_id,
+                                                            attempt_id,
+                                                        );
+                                                        checkpoint_notifier.mark_dirty();
+                                                        continue;
+                                                    }
+                                                };
 
                                             let commit_result = {
                                                 let mut workers = active_workers
@@ -2648,6 +2789,7 @@ fn run_controller_with_config_impl(
                                                                 },
                                                                 trace_path,
                                                                 witnesses_path,
+                                                                sidecar_path,
                                                             },
                                                         );
                                                     }
@@ -2671,6 +2813,7 @@ fn run_controller_with_config_impl(
                                                     discard_staged_attempt(
                                                         &staging_dir_clone,
                                                         &staged_witnesses,
+                                                        &staged_sidecars,
                                                         work_unit_id,
                                                         attempt_id,
                                                     );
@@ -2746,6 +2889,7 @@ fn run_controller_with_config_impl(
                                             discard_staged_attempt(
                                                 &staging_dir_clone,
                                                 &staged_witnesses,
+                                                &staged_sidecars,
                                                 active_state.work_unit_id,
                                                 active_state.attempt_id,
                                             );
@@ -2840,6 +2984,7 @@ fn run_controller_with_config_impl(
                                             discard_staged_attempt(
                                                 &staging_dir_clone,
                                                 &staged_witnesses,
+                                                &staged_sidecars,
                                                 active_state.work_unit_id,
                                                 active_state.attempt_id,
                                             );
@@ -2918,6 +3063,7 @@ fn run_controller_with_config_impl(
                         discard_staged_attempt(
                             &staging_dir_clone,
                             &staged_witnesses,
+                            &staged_sidecars,
                             state.work_unit_id,
                             state.attempt_id,
                         );
@@ -2963,6 +3109,7 @@ fn run_controller_with_config_impl(
             discard_staged_attempt(
                 &staging_dir,
                 &staged_witnesses,
+                &staged_sidecars,
                 state.work_unit_id,
                 state.attempt_id,
             );
@@ -3088,6 +3235,50 @@ fn stream_witnesses_in_batches(
                 attempt_id,
                 lattice_witnesses: cur_lattice,
                 compositeness_witnesses: cur_comp,
+            },
+        )?;
+    }
+
+    Ok(())
+}
+
+fn stream_sidecar_candidates_in_batches(
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    work_unit_id: usize,
+    attempt_id: u64,
+    candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
+) -> std::io::Result<()> {
+    if candidates.is_empty() {
+        return Ok(());
+    }
+
+    let mut cur_batch = Vec::new();
+    let mut cur_bytes = 0usize;
+
+    for rec in candidates {
+        let sz = serde_json::to_vec(&rec).map(|v| v.len()).unwrap_or(128);
+        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
+            send_message(
+                stream_mutex,
+                &Message::SidecarBatch {
+                    work_unit_id,
+                    attempt_id,
+                    candidates: std::mem::take(&mut cur_batch),
+                },
+            )?;
+            cur_bytes = 0;
+        }
+        cur_batch.push(rec);
+        cur_bytes += sz;
+    }
+
+    if !cur_batch.is_empty() {
+        send_message(
+            stream_mutex,
+            &Message::SidecarBatch {
+                work_unit_id,
+                attempt_id,
+                candidates: cur_batch,
             },
         )?;
     }
@@ -3708,6 +3899,8 @@ pub fn run_worker_with_policy(
                     Some(range_bound.end_bound.as_slice())
                 };
 
+                let sidecar_guard =
+                    crate::sidecar_resolver::ScopedUnresolvedCandidateGuard::begin();
                 let trace_sink = trace_tx
                     .as_ref()
                     .cloned()
@@ -3743,6 +3936,7 @@ pub fn run_worker_with_policy(
                     partition,
                     Some(shutdown_flag),
                 );
+                let unit_sidecar_candidates = sidecar_guard.take();
                 drop(trace_sink);
                 drop(trace_tx);
                 if let Some(trace_thread) = trace_thread {
@@ -3822,6 +4016,69 @@ pub fn run_worker_with_policy(
                             &policy,
                             &mut consecutive_failures,
                             "Failed to send witness batch to controller",
+                            e,
+                            shutdown_flag,
+                        ) {
+                            ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
+                                reader = new_reader;
+                                stream_mutex = new_stream_mutex;
+                                continue;
+                            }
+                            ConnectOutcome::ControllerDraining => {
+                                return Ok(WorkerRunOutput {
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                    interrupted_by_signal: false,
+                                });
+                            }
+                            ConnectOutcome::Interrupted => {
+                                return Ok(WorkerRunOutput {
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                    interrupted_by_signal: true,
+                                });
+                            }
+                            ConnectOutcome::Failed(error) => {
+                                return Err(WorkerFailure {
+                                    error,
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                });
+                            }
+                        }
+                    }
+                    if let Err(e) = stream_sidecar_candidates_in_batches(
+                        &stream_mutex,
+                        work_unit_id,
+                        attempt_id,
+                        unit_sidecar_candidates,
+                    ) {
+                        let _ = reader.shutdown(std::net::Shutdown::Both);
+                        match reconnect_after_transport_error(
+                            addr,
+                            cluster_token,
+                            handshake_config,
+                            &policy,
+                            &mut consecutive_failures,
+                            "Failed to send sidecar batch to controller",
                             e,
                             shutdown_flag,
                         ) {
@@ -4003,6 +4260,10 @@ mod tests {
                 std::env::temp_dir().join(format!("ualbf_distributed_{}_{}_{}", prefix, pid, id));
             fs::create_dir_all(&path).expect("failed to create temporary test directory");
             Self { path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
         }
 
         fn path_str(&self, name: &str) -> String {
@@ -5400,6 +5661,7 @@ mod tests {
                 },
                 trace_path: Some(u0_trace_path.to_string_lossy().to_string()),
                 witnesses_path: Some(u0_witness_path.to_string_lossy().to_string()),
+                sidecar_path: None,
             }],
             next_attempt_id: 5,
             handshake_config: None,
@@ -6670,6 +6932,483 @@ mod tests {
     }
 
     #[test]
+    fn test_legacy_checkpoint_without_sidecar_path_deserializes_cleanly() {
+        let tmp_dir = TempTestDir::new("legacy_ckpt");
+        let ckpt_path = tmp_dir.path().join("legacy_checkpoint.json");
+
+        // Build a real CheckpointSchema JSON and explicitly strip `sidecar_path` from
+        // `committed_units[0]` to simulate a legacy checkpoint file written before this field existed.
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![],
+            completed: vec![u0.clone()],
+            retries: vec![],
+            committed_units: vec![CommittedUnitArtifact {
+                work_unit_id: 0,
+                range: u0,
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 42,
+                    abundance_pruned: 5,
+                    raycast_pruned: 2,
+                    boundary_pruned: 1,
+                },
+                trace_path: Some("/tmp/old_trace.jsonl".to_string()),
+                witnesses_path: None,
+                sidecar_path: None,
+            }],
+            next_attempt_id: 2,
+            handshake_config: None,
+        };
+        let mut legacy_json = serde_json::to_value(&schema).unwrap();
+        legacy_json["committed_units"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("sidecar_path");
+        assert!(legacy_json["committed_units"][0]
+            .get("sidecar_path")
+            .is_none());
+        fs::write(&ckpt_path, serde_json::to_string(&legacy_json).unwrap()).unwrap();
+
+        let loaded = load_checkpoint_state(&ckpt_path.to_string_lossy(), vec![]);
+        assert!(loaded.loaded_from_disk);
+        assert!(!loaded.was_corrupt);
+        assert_eq!(loaded.committed_units.len(), 1);
+        let art = loaded.committed_units.values().next().unwrap();
+        assert_eq!(art.work_unit_id, 0);
+        assert_eq!(art.sidecar_path, None);
+        assert_eq!(art.telemetry.total_branches, 42);
+    }
+
+    #[test]
+    fn test_distributed_matching_unresolved_candidate_emits_candidate_and_hashes_sidecar() {
+        use crate::biguint_verify::sigma_square_from_sorted_factors_biguint;
+        use crate::sidecar_resolver::{
+            run_sidecar_post_pass, SidecarResolutionBudget, UnresolvedCandidateRecord,
+        };
+        use num_bigint::BigUint;
+        use num_traits::One;
+
+        let tmp_dir = TempTestDir::new("dist_match");
+        let ckpt_path = tmp_dir.path().join("dist_match_ckpt.json");
+        let sidecar_path = tmp_dir.path().join("dist_match_sidecar.log");
+
+        // Seed a Phase 1 overflow entry in the controller's sidecar log.
+        let overflow_line = serde_json::to_string(&crate::events::SearchEvent::Overflow {
+            p: "1000003".to_string(),
+            pow: 120,
+        })
+        .unwrap();
+        fs::write(&sidecar_path, format!("{}\n", overflow_line)).unwrap();
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![5],
+            end_bound: vec![7],
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "sidecar-match-token";
+
+        let ctrl_addr = addr.clone();
+        let ctrl_ckpt = ckpt_path.to_string_lossy().to_string();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = vec![u0.clone(), u1.clone()];
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ctrl_ckpt,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &ctrl_addr, ctrl_units, &ckpt_cfg, &ctrl_cfg, token, &shutdown,
+            )
+        });
+
+        thread::sleep(std::time::Duration::from_millis(40));
+
+        // Construct a matching >256-bit unresolved candidate.
+        let p1 = BigUint::from(100_003u64);
+        let p2 = (BigUint::one() << 127usize) - BigUint::one();
+        let z = &p1 * &p2 * &p2;
+        let exact_s_r =
+            sigma_square_from_sorted_factors_biguint(&[p1.clone(), p2.clone(), p2.clone()]);
+        let matching_rec = UnresolvedCandidateRecord {
+            n_l: "9".to_string(),
+            z: z.to_string(),
+            required_s_r: exact_s_r.to_string(),
+            reason: "partial_factorization".to_string(),
+        };
+
+        // First worker sends a SidecarBatch then disconnects without DFSComplete:
+        // its uncommitted records must be discarded and never pollute sidecar_hash.
+        {
+            let (mut reader, stream_mutex) = connect_and_handshake(&addr, token, &cfg);
+            send_message(&stream_mutex, &Message::RequestWork).unwrap();
+            let assignment = match recv_message::<_, Message>(&mut reader).unwrap() {
+                Message::WorkUnit(Some(a)) => a,
+                other => panic!("Expected WorkUnit, got {:?}", other),
+            };
+            send_message(
+                &stream_mutex,
+                &Message::SidecarBatch {
+                    work_unit_id: assignment.work_unit_id,
+                    attempt_id: assignment.attempt_id,
+                    candidates: vec![UnresolvedCandidateRecord {
+                        n_l: "777".to_string(),
+                        z: "15".to_string(),
+                        required_s_r: "1".to_string(),
+                        reason: "abandoned_worker_must_be_discarded".to_string(),
+                    }],
+                },
+            )
+            .unwrap();
+            // Drop connection without sending DFSComplete.
+        }
+
+        thread::sleep(std::time::Duration::from_millis(40));
+
+        // Healthy worker completes both units, injecting the matching candidate on unit 0.
+        let (mut reader, stream_mutex) = connect_and_handshake(&addr, token, &cfg);
+        loop {
+            send_message(&stream_mutex, &Message::RequestWork).unwrap();
+            match recv_message::<_, Message>(&mut reader) {
+                Ok(Message::WorkUnit(Some(assignment))) => {
+                    if assignment.work_unit_id == 0 {
+                        stream_sidecar_candidates_in_batches(
+                            &stream_mutex,
+                            assignment.work_unit_id,
+                            assignment.attempt_id,
+                            vec![matching_rec.clone()],
+                        )
+                        .unwrap();
+                    }
+                    send_message(
+                        &stream_mutex,
+                        &Message::Event(crate::events::SearchEvent::DFSComplete {
+                            total_branches: 10,
+                            ap: 1,
+                            rp: 1,
+                            bp: 0,
+                            math_interruptions: 0,
+                            range: assignment.range,
+                        }),
+                    )
+                    .unwrap();
+                }
+                Ok(Message::WorkUnit(None)) | Err(_) => break,
+                other => panic!("Unexpected message: {:?}", other),
+            }
+        }
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.is_complete);
+        assert_eq!(ctrl_out.committed_sidecar_paths.len(), 1);
+
+        merge_committed_sidecars(
+            &ctrl_out.committed_sidecar_paths,
+            &sidecar_path.to_string_lossy(),
+        )
+        .unwrap();
+        let merged_content = fs::read_to_string(&sidecar_path).unwrap();
+        assert!(merged_content.contains("1000003"));
+        assert!(merged_content.contains(&z.to_string()));
+        assert!(!merged_content.contains("abandoned_worker_must_be_discarded"));
+
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let summary = run_sidecar_post_pass(
+            &sidecar_path.to_string_lossy(),
+            SidecarResolutionBudget::default(),
+            Some(&tx),
+        )
+        .unwrap();
+        assert_eq!(summary.total_candidates, 1);
+        assert_eq!(summary.matches_found, 1);
+        assert_eq!(summary.unresolved_count, 0);
+        let emitted = rx
+            .try_recv()
+            .expect("Controller post-pass must emit SearchEvent::Candidate");
+        assert!(matches!(
+            emitted,
+            crate::events::SearchEvent::Candidate { .. }
+        ));
+
+        let sidecar_bytes = fs::read(&sidecar_path).unwrap();
+        let expected_hash = hex::encode(Sha256::digest(&sidecar_bytes));
+        assert_eq!(
+            crate::compute_sidecar_hash(&sidecar_path.to_string_lossy()),
+            expected_hash
+        );
+    }
+
+    #[test]
+    fn test_distributed_unresolvable_candidate_blocks_certificate_signing() {
+        use crate::sidecar_resolver::{SidecarResolutionBudget, UnresolvedCandidateRecord};
+        use num_bigint::BigUint;
+        use num_traits::One;
+
+        let tmp_dir = TempTestDir::new("dist_unresolvable");
+        let ckpt_path = tmp_dir.path().join("dist_unresolvable_ckpt.json");
+        let sidecar_path = tmp_dir.path().join("dist_unresolvable_sidecar.log");
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "sidecar-unresolvable-token";
+
+        let ctrl_addr = addr.clone();
+        let ctrl_ckpt = ckpt_path.to_string_lossy().to_string();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = vec![u0];
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ctrl_ckpt,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &ctrl_addr, ctrl_units, &ckpt_cfg, &ctrl_cfg, token, &shutdown,
+            )
+        });
+
+        thread::sleep(std::time::Duration::from_millis(40));
+
+        // 196-bit hard semiprime that cannot factor under a tiny rho budget.
+        let p1 = (BigUint::one() << 89usize) - BigUint::one();
+        let p2 = (BigUint::one() << 107usize) - BigUint::one();
+        let hard_z = (&p1 * &p2).to_string();
+
+        let (mut reader, stream_mutex) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&stream_mutex, &Message::RequestWork).unwrap();
+        let assignment = match recv_message::<_, Message>(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        stream_sidecar_candidates_in_batches(
+            &stream_mutex,
+            assignment.work_unit_id,
+            assignment.attempt_id,
+            vec![UnresolvedCandidateRecord {
+                n_l: "9".to_string(),
+                z: hard_z,
+                required_s_r: "123456789".to_string(),
+                reason: "rho_exhausted".to_string(),
+            }],
+        )
+        .unwrap();
+        send_message(
+            &stream_mutex,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 15,
+                ap: 2,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: assignment.range,
+            }),
+        )
+        .unwrap();
+
+        let mut ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.is_complete);
+        assert_eq!(ctrl_out.telemetry.math_interruptions, 0);
+
+        merge_committed_sidecars(
+            &ctrl_out.committed_sidecar_paths,
+            &sidecar_path.to_string_lossy(),
+        )
+        .unwrap();
+
+        let tiny_budget = SidecarResolutionBudget {
+            trial_division_limit: 100,
+            pollard_rho_max_iterations: 5,
+            pollard_rho_restarts: 1,
+            pocklington_max_bases: 5,
+        };
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let (summary_opt, sidecar_hash) = crate::resolve_merged_sidecar_and_hash(
+            &sidecar_path.to_string_lossy(),
+            tiny_budget,
+            None,
+            &mut ctrl_out.telemetry,
+        );
+        let summary = summary_opt.expect("post-pass must return summary");
+        assert_eq!(summary.unresolved_count, 1);
+        assert_eq!(ctrl_out.telemetry.math_interruptions, 1);
+        assert!(!sidecar_hash.is_empty());
+        assert!(
+            crate::validate_certificate_readiness(
+                ctrl_out.telemetry.math_interruptions,
+                ctrl_out.telemetry.math_interruptions > 0,
+            )
+            .is_err(),
+            "Controller must refuse to sign formal_certificate.json when unresolved candidates remain"
+        );
+    }
+
+    #[test]
+    fn test_sidecar_batch_chunking_stays_below_max_frame_size_and_controller_recovers_missing_sidecar(
+    ) {
+        use crate::sidecar_resolver::UnresolvedCandidateRecord;
+
+        // 1. Verify stream_sidecar_candidates_in_batches splits >1 MiB into multiple frames
+        //    each strictly below MAX_FRAME_SIZE.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let receiver = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut frames = 0usize;
+            let mut total_recs = 0usize;
+            while let Ok(msg) = recv_message::<_, Message>(&mut stream) {
+                if let Message::SidecarBatch { candidates, .. } = msg {
+                    let wire = serde_json::to_vec(&candidates).unwrap();
+                    assert!(wire.len() < MAX_FRAME_SIZE);
+                    frames += 1;
+                    total_recs += candidates.len();
+                }
+            }
+            (frames, total_recs)
+        });
+
+        let client = TcpStream::connect(addr).unwrap();
+        let stream_mutex = Arc::new(Mutex::new(client));
+        let big_pad = "9".repeat(200_000);
+        let recs: Vec<UnresolvedCandidateRecord> = (0..8)
+            .map(|i| UnresolvedCandidateRecord {
+                n_l: format!("{}", i),
+                z: big_pad.clone(),
+                required_s_r: "1".to_string(),
+                reason: "oversized_test".to_string(),
+            })
+            .collect();
+        stream_sidecar_candidates_in_batches(&stream_mutex, 0, 1, recs).unwrap();
+        drop(stream_mutex);
+
+        let (frames, total_recs) = receiver.join().unwrap();
+        assert!(
+            frames >= 2,
+            "Expected chunked SidecarBatch frames, got {}",
+            frames
+        );
+        assert_eq!(total_recs, 8);
+
+        // 2. Verify controller checkpoint resume re-queues a committed unit whose sidecar file is missing.
+        let tmp_dir = TempTestDir::new("ctrl_missing_sidecar");
+        let ckpt_path = tmp_dir.path().join("ctrl_missing_sidecar_ckpt.json");
+        let missing_path = tmp_dir.path().join("deleted_unit_0_sidecar.jsonl");
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![],
+            completed: vec![u0.clone()],
+            retries: vec![],
+            committed_units: vec![CommittedUnitArtifact {
+                work_unit_id: 0,
+                range: u0.clone(),
+                telemetry: CommittedUnitTelemetry::default(),
+                trace_path: None,
+                witnesses_path: None,
+                sidecar_path: Some(missing_path.to_string_lossy().to_string()),
+            }],
+            next_attempt_id: 3,
+            handshake_config: None,
+        };
+        fs::write(&ckpt_path, serde_json::to_string(&schema).unwrap()).unwrap();
+
+        let ctrl_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ctrl_addr = ctrl_listener.local_addr().unwrap().to_string();
+        drop(ctrl_listener);
+
+        let cfg = test_handshake_config();
+        let token = "ctrl-recover-token";
+        let ctrl_addr_clone = ctrl_addr.clone();
+        let ctrl_ckpt = ckpt_path.to_string_lossy().to_string();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = vec![u0.clone()];
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ctrl_ckpt,
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &ctrl_addr_clone,
+                ctrl_units,
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
+        });
+
+        thread::sleep(std::time::Duration::from_millis(40));
+
+        let (mut reader, w_stream) = connect_and_handshake(&ctrl_addr, token, &cfg);
+        send_message(&w_stream, &Message::RequestWork).unwrap();
+        let assignment = match recv_message::<_, Message>(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected re-queued WorkUnit(Some), got {:?}", other),
+        };
+        assert_eq!(assignment.range, u0);
+        stream_sidecar_candidates_in_batches(
+            &w_stream,
+            assignment.work_unit_id,
+            assignment.attempt_id,
+            vec![UnresolvedCandidateRecord {
+                n_l: "9".to_string(),
+                z: "15".to_string(),
+                required_s_r: "1".to_string(),
+                reason: "recomputed_after_missing_sidecar".to_string(),
+            }],
+        )
+        .unwrap();
+        send_message(
+            &w_stream,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: assignment.range,
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.is_complete);
+        assert_eq!(ctrl_out.committed_sidecar_paths.len(), 1);
+        assert!(Path::new(&ctrl_out.committed_sidecar_paths[0].1).exists());
+    }
+
+    #[test]
     fn test_controller_drain_allows_active_worker_to_finish_and_idle_worker_exits_cleanly() {
         let tmp = TempTestDir::new("ctrl_drain_complete");
         let checkpoint = tmp.path_str("test_ctrl_drain_complete.json");
@@ -7521,6 +8260,7 @@ mod tests {
                     },
                     trace_path: None,
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
                 CommittedUnitArtifact {
                     work_unit_id: 1,
@@ -7533,6 +8273,7 @@ mod tests {
                     },
                     trace_path: None,
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
             ],
             next_attempt_id: 3,
@@ -8094,17 +8835,8 @@ mod tests {
         let status_addr = status_probe.local_addr().unwrap().to_string();
         drop(status_probe);
 
-        let dir = std::env::temp_dir().join(format!(
-            "ualbf_ctrl_status_test_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        let ckpt_path = dir.join("ctrl_status_test.json");
-        let ckpt_str = ckpt_path.to_str().unwrap().to_string();
+        let tmp_dir = TempTestDir::new("ctrl_status");
+        let ckpt_str = tmp_dir.path_str("ctrl_status_test.json");
 
         let unit = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -8228,20 +8960,12 @@ mod tests {
             TcpStream::connect(&status_addr).is_err(),
             "Expected HTTP status listener to close cleanly on controller shutdown"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn test_inspect_checkpoint_controller_standalone_and_errors() {
-        let dir = std::env::temp_dir().join(format!(
-            "ualbf_inspect_ckpt_test_{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let tmp_dir = TempTestDir::new("inspect_ckpt");
+        let dir = tmp_dir.path();
 
         // 1. Controller checkpoint with active, pending, completed, retries, and committed telemetry
         let ctrl_ckpt = dir.join("controller_ckpt.json");
@@ -8276,6 +9000,7 @@ mod tests {
                 },
                 trace_path: None,
                 witnesses_path: None,
+                sidecar_path: None,
             }],
             next_attempt_id: 5,
             handshake_config: Some(HandshakeConfig::default_from_policy()),
@@ -8321,6 +9046,7 @@ mod tests {
                     },
                     trace_path: None,
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
                 CommittedUnitArtifact {
                     work_unit_id: 1,
@@ -8333,6 +9059,7 @@ mod tests {
                     },
                     trace_path: None,
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
             ],
             next_attempt_id: 3,
@@ -8355,6 +9082,5 @@ mod tests {
         let corrupt = dir.join("corrupt.json");
         std::fs::write(&corrupt, "{ not valid json").unwrap();
         assert!(inspect_checkpoint(corrupt.to_str().unwrap()).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

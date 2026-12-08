@@ -172,6 +172,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/events.rs`
 - `src/trace.rs`
 - `src/distributed.rs`
+- `src/distributed_sidecar.rs`
 - `src/lean_export.rs`
 - `src/biguint_verify.rs`
 - `src/biguint_verify_tests.rs`

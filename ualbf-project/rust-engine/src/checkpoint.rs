@@ -17,7 +17,7 @@ pub struct PreparedCheckpoint {
     pub staging_dir: PathBuf,
 }
 
-/// Removes orphaned `staged_unit_*.jsonl` files left behind by an interrupted or crashed run.
+/// Removes orphaned `staged_unit_*.jsonl` and `.tmp` files left behind by an interrupted or crashed run.
 pub fn cleanup_stale_staged_traces(staging_dir: &Path) {
     let Ok(entries) = std::fs::read_dir(staging_dir) else {
         return;
@@ -25,7 +25,9 @@ pub fn cleanup_stale_staged_traces(staging_dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if name_str.starts_with("staged_unit_") && name_str.ends_with(".jsonl") {
+        if (name_str.starts_with("staged_unit_") && name_str.ends_with(".jsonl"))
+            || name_str.ends_with(".tmp")
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -49,6 +51,39 @@ pub fn requeue_missing_committed_traces(
     if missing_ranges.is_empty() {
         return 0;
     }
+    let missing_set: HashSet<RangeWorkUnit> = missing_ranges.iter().cloned().collect();
+    completed.retain(|r| !missing_set.contains(r));
+    for r in &missing_ranges {
+        committed_units.remove(r);
+        initial_queue.push(r.clone());
+    }
+    missing_ranges.len()
+}
+
+/// Re-queues any committed work unit whose recorded committed sidecar file is missing on disk,
+/// preventing a resumed run from dropping unresolved candidates before certification.
+pub fn requeue_missing_committed_sidecars(
+    initial_queue: &mut Vec<RangeWorkUnit>,
+    completed: &mut Vec<RangeWorkUnit>,
+    committed_units: &mut HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+) -> usize {
+    let mut missing_ranges = Vec::new();
+    for (range, art) in committed_units.iter() {
+        if let Some(ref sp) = art.sidecar_path {
+            if !Path::new(sp).exists() {
+                missing_ranges.push(range.clone());
+            }
+        }
+    }
+    if missing_ranges.is_empty() {
+        return 0;
+    }
+    missing_ranges.sort_by(|a, b| {
+        a.partition
+            .cmp(&b.partition)
+            .then_with(|| a.start_bound.cmp(&b.start_bound))
+            .then_with(|| a.end_bound.cmp(&b.end_bound))
+    });
     let missing_set: HashSet<RangeWorkUnit> = missing_ranges.iter().cloned().collect();
     completed.retain(|r| !missing_set.contains(r));
     for r in &missing_ranges {
@@ -132,6 +167,7 @@ pub fn prepare_checkpoint_state(
     if verify_committed_traces {
         requeue_missing_committed_traces(&mut initial_queue, &mut completed, &mut committed_units);
     }
+    requeue_missing_committed_sidecars(&mut initial_queue, &mut completed, &mut committed_units);
 
     Ok(PreparedCheckpoint {
         initial_queue,
@@ -307,6 +343,7 @@ mod tests {
                     telemetry: CommittedUnitTelemetry::default(),
                     trace_path: Some(present_committed.to_string_lossy().to_string()),
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
                 CommittedUnitArtifact {
                     work_unit_id: 1,
@@ -314,6 +351,7 @@ mod tests {
                     telemetry: CommittedUnitTelemetry::default(),
                     trace_path: Some(missing_committed.to_string_lossy().to_string()),
                     witnesses_path: None,
+                    sidecar_path: None,
                 },
             ],
             next_attempt_id: 5,

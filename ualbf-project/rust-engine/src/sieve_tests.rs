@@ -451,3 +451,292 @@ fn test_dynamic_exponent_and_sieve_limit_no_truncation() {
         "Dynamic sieve must enumerate primes beyond small fixed tables"
     );
 }
+
+fn component_key(
+    c: &PrimePower,
+) -> (
+    std::cmp::Reverse<u128>,
+    u64,
+    u32,
+    Uint,
+    Uint,
+    Vec<Uint>,
+    Vec<Uint>,
+) {
+    (
+        std::cmp::Reverse(c.abundance_fp),
+        c.p,
+        c.two_e,
+        c.val,
+        c.sigma,
+        c.sigma_factors.clone(),
+        c.needs_rho.clone(),
+    )
+}
+
+fn assert_sieve_results_equivalent(label: &str, expected: &SieveResult, actual: &SieveResult) {
+    assert_eq!(
+        actual.pruned, expected.pruned,
+        "{}: pruned count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.trial_only, expected.trial_only,
+        "{}: trial_only count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.ecm_fallback, expected.ecm_fallback,
+        "{}: ecm_fallback count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.sigma_cache, expected.sigma_cache,
+        "{}: sigma_cache mismatch",
+        label
+    );
+    assert_eq!(
+        actual.components.len(),
+        expected.components.len(),
+        "{}: component count mismatch",
+        label
+    );
+    // Verify descending abundance_fp sort order
+    for win in actual.components.windows(2) {
+        assert!(
+            win[0].abundance_fp >= win[1].abundance_fp,
+            "{}: components not sorted by Reverse(abundance_fp)",
+            label
+        );
+    }
+    let mut expected_keys: Vec<_> = expected.components.iter().map(component_key).collect();
+    let mut actual_keys: Vec<_> = actual.components.iter().map(component_key).collect();
+    expected_keys.sort();
+    actual_keys.sort();
+    assert_eq!(actual_keys, expected_keys, "{}: components mismatch", label);
+}
+
+#[test]
+fn test_dual_partition_equivalence_with_single_pass() {
+    crate::lean_ffi::initialize_lean_runtime();
+
+    let cases: &[(usize, u32, Uint, &str)] = &[
+        (200, 4, Uint::from_u128(u128::MAX), "limit=200,max_e=4"),
+        (200, 0, Uint::from_u128(100_000_000), "limit=200,max_e=0"),
+    ];
+
+    for &(limit, max_e, target_bound, name) in cases {
+        let baseline_div3 = phase1_global_annihilation_sieve_with_trace(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            None,
+            None,
+        );
+        let baseline_cop3 = phase1_global_annihilation_sieve_with_trace(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+            None,
+            None,
+        );
+
+        let (dual_div3, dual_cop3) =
+            phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, None, None);
+
+        assert_sieve_results_equivalent(
+            &format!("{} (DivisibleBy3)", name),
+            &baseline_div3,
+            &dual_div3,
+        );
+        assert_sieve_results_equivalent(
+            &format!("{} (CoprimeTo3)", name),
+            &baseline_cop3,
+            &dual_cop3,
+        );
+    }
+}
+
+#[test]
+fn test_dual_partition_trace_equivalence() {
+    use std::collections::BTreeMap;
+
+    crate::lean_ffi::initialize_lean_runtime();
+    // limit=40, max_e=7 exercises (p=31, 2e=14), which fails BOTH check_mod_3 and check_mod_5
+    let limit = 40;
+    let max_e = 7;
+    let target_bound = Uint::from_u128(u128::MAX);
+
+    let (base_tx, base_rx) = crossbeam_channel::unbounded();
+    let _base_div3 = phase1_global_annihilation_sieve_with_trace(
+        limit,
+        max_e,
+        target_bound,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        Some(&base_tx),
+        None,
+    );
+    let _base_cop3 = phase1_global_annihilation_sieve_with_trace(
+        limit,
+        max_e,
+        target_bound,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+        Some(&base_tx),
+        None,
+    );
+    drop(base_tx);
+    let base_events: Vec<TraceEvent> = base_rx.iter().collect();
+
+    let (dual_tx, dual_rx) = crossbeam_channel::unbounded();
+    let (_dual_div3, _dual_cop3) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, Some(&dual_tx), None);
+    drop(dual_tx);
+    let dual_events: Vec<TraceEvent> = dual_rx.iter().collect();
+
+    type TraceKey = (
+        Option<crate::obstruction::Mod3Partition>,
+        Vec<u64>,
+        &'static str,
+        &'static str,
+    );
+    let to_multiset = |events: &[TraceEvent]| {
+        let mut counts: BTreeMap<TraceKey, usize> = BTreeMap::new();
+        for ev in events {
+            let rule = match ev.reason {
+                PruneReason::StaticComponentObstruction { rule } => rule,
+                _ => panic!("Unexpected non-static Phase 1 trace reason"),
+            };
+            let key = (
+                ev.partition,
+                ev.factors.to_vec(),
+                rule,
+                ev.verification_status,
+            );
+            *counts.entry(key).or_insert(0) += 1;
+        }
+        counts
+    };
+
+    let base_multiset = to_multiset(&base_events);
+    let dual_multiset = to_multiset(&dual_events);
+    assert_eq!(
+        dual_multiset, base_multiset,
+        "Dual-partition TraceEvent multiset must match two-pass baseline"
+    );
+
+    // Explicitly verify precedence for (p=31, 2e=14), which fails both mod3 and mod5:
+    // DivisibleBy3 must emit mod3, CoprimeTo3 must emit mod5.
+    let div3_p31_14 = (
+        Some(crate::obstruction::Mod3Partition::DivisibleBy3),
+        vec![31u64, 14u64],
+        "mod3",
+        "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
+    );
+    let cop3_p31_14 = (
+        Some(crate::obstruction::Mod3Partition::CoprimeTo3),
+        vec![31u64, 14u64],
+        "mod5",
+        "lean: UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi",
+    );
+    assert_eq!(
+        dual_multiset.get(&div3_p31_14),
+        Some(&1),
+        "DivisibleBy3 must emit mod3 trace event for (31, 14)"
+    );
+    assert_eq!(
+        dual_multiset.get(&cop3_p31_14),
+        Some(&1),
+        "CoprimeTo3 must emit mod5 trace event for (31, 14)"
+    );
+}
+
+#[test]
+fn test_dual_partition_no_duplicate_trial_sieve_or_factorization() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let limit = 200;
+    let max_e = 4;
+    let target_bound = Uint::from_u128(u128::MAX);
+    let metrics = Phase1WorkMetrics::default();
+
+    let (div3, cop3) =
+        phase1_dual_partition_sieve_inner(limit, max_e, target_bound, None, None, Some(&metrics));
+
+    assert_eq!(
+        metrics.trial_sieve_builds.load(Ordering::Relaxed),
+        1,
+        "TrialSieve must be constructed exactly once across both partitions"
+    );
+
+    let factored = metrics.factored_candidates.lock().unwrap();
+    assert!(!factored.is_empty());
+    for (&(p, two_e), &calls) in factored.iter() {
+        assert_eq!(
+            calls, 1,
+            "Candidate ({}, {}) was factored {} times; expected exactly once",
+            p, two_e, calls
+        );
+    }
+
+    // Verify overlapping p >= 5 candidates exist in both partitions and were factored once
+    let div3_set: std::collections::HashSet<(u64, u32)> =
+        div3.components.iter().map(|c| (c.p, c.two_e)).collect();
+    let cop3_set: std::collections::HashSet<(u64, u32)> =
+        cop3.components.iter().map(|c| (c.p, c.two_e)).collect();
+    let overlap: Vec<(u64, u32)> = div3_set
+        .intersection(&cop3_set)
+        .copied()
+        .filter(|&(p, _)| p >= 5)
+        .collect();
+    assert!(
+        !overlap.is_empty(),
+        "Expected overlapping p >= 5 candidates across both partitions"
+    );
+    for key in overlap {
+        assert_eq!(
+            factored.get(&key),
+            Some(&1),
+            "Overlapping candidate {:?} must be factored exactly once",
+            key
+        );
+    }
+
+    // Verify p=7, 2e=2 fails mod3 (DivisibleBy3) but is factored once for CoprimeTo3
+    assert!(!div3_set.contains(&(7, 2)));
+    assert!(cop3_set.contains(&(7, 2)));
+    assert_eq!(factored.get(&(7, 2)), Some(&1));
+
+    // Verify p=3 is routed only to DivisibleBy3
+    assert!(div3.components.iter().any(|c| c.p == 3));
+    assert!(cop3.components.iter().all(|c| c.p != 3));
+}
+
+#[test]
+fn test_dual_partition_sieve_emits_search_events() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let target_bound = Uint::from_u32(10).pow(12);
+    let (_div3, _cop3) =
+        phase1_dual_partition_sieve_with_trace(500, 2, target_bound, None, Some(&tx));
+    drop(tx);
+    let events: Vec<crate::events::SearchEvent> = rx.iter().collect();
+    assert!(
+        matches!(
+            events.first(),
+            Some(crate::events::SearchEvent::Phase { phase: 1, .. })
+        ),
+        "First dual-partition Phase 1 event must be SearchEvent::Phase(1)"
+    );
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            crate::events::SearchEvent::SieveProgress {
+                current_count,
+                total_primes,
+                ..
+            } if *current_count > 0 && *total_primes > 0
+        )),
+        "Dual-partition Phase 1 must emit at least one SearchEvent::SieveProgress event"
+    );
+}
