@@ -106,9 +106,10 @@ pub fn dispatch_cdg_forced_check(
     )
 }
 
-/// Centralized Touchard mod-24 residue reachability check dispatch wrapper.
-/// Routes reachability evaluations through proof-mode checks.
-/// Returns `true` if the branch is mod-24 unreachable and should be pruned; `false` otherwise.
+/// Centralized Touchard mod-24 global obstruction check dispatch wrapper.
+/// Prunes ONLY when `sigma(N_L)` shares a forbidden divisor with 24 (specifically an even factor)
+/// that no odd suffix `N_R` (with odd `sigma(N_R)`) can ever undo to reach `3` or `19 (mod 24)`.
+/// Returns `true` if the branch is globally obstructed mod 24 and should be pruned; `false` otherwise.
 pub fn dispatch_touchard_reachability_check(
     sigma_mod24: u32,
     active_mask: &[u64],
@@ -120,54 +121,26 @@ pub fn dispatch_touchard_reachability_check(
         active_mask,
         start_idx,
         components,
-        true, // UALBF.Engine.TouchardBridge.reachability_soundness is machine-checked verified
+        true, // UALBF.Engine.TouchardBridge.reachability_soundness proves sigma(N) % 24 in {3, 19}
     )
 }
 
-/// Internal helper for Touchard reachability dispatch supporting explicit verification flag testing.
+/// Internal helper for global Touchard mod-24 obstruction dispatch supporting explicit verification flag testing.
+///
+/// For any odd square suffix `N_R`, `sigma(N_R)` is odd. Over all odd residues `m in Z/24Z`,
+/// there exists `m` with `(r * m) % 24 in {3, 19}` if and only if `r % 2 != 0`
+/// (since `gcd(3, 24) = 3` and `gcd(19, 24) = 1`, neither target is even, while every odd residue
+/// `r` has `gcd(r, 24) in {1, 3}` which divides `3`). Thus pruning is universe-sound iff `r` is even.
 pub fn dispatch_touchard_reachability_check_internal(
     sigma_mod24: u32,
-    active_mask: &[u64],
-    start_idx: usize,
-    components: &[crate::types::PrimePower],
+    _active_mask: &[u64],
+    _start_idx: usize,
+    _components: &[crate::types::PrimePower],
     is_verified: bool,
 ) -> bool {
-    let mut reachable: u32 = 1 << (sigma_mod24 % 24);
-    let mut block_idx = start_idx / 64;
-    if block_idx < active_mask.len() {
-        let mut block = active_mask[block_idx] & (!0u64 << (start_idx % 64));
-        'outer: loop {
-            while block != 0 {
-                let tz = block.trailing_zeros();
-                let j = block_idx * 64 + tz as usize;
-                if j < components.len() {
-                    let comp = &components[j];
-                    let m = (comp.sigma % crate::types::Uint::from_u64(24)).as_u64() as usize;
-                    if m != 1 {
-                        let mut next_reachable = reachable;
-                        for r in 0..24 {
-                            if (reachable & (1 << r)) != 0 {
-                                next_reachable |= 1 << ((r * m) % 24);
-                            }
-                        }
-                        reachable = next_reachable;
-                        if (reachable & ((1 << 3) | (1 << 19))) == ((1 << 3) | (1 << 19)) {
-                            break 'outer;
-                        }
-                    }
-                }
-                block &= block - 1;
-            }
-            block_idx += 1;
-            if block_idx >= active_mask.len() {
-                break;
-            }
-            block = active_mask[block_idx];
-        }
-    }
-
-    let is_unreachable = (reachable & ((1 << 3) | (1 << 19))) == 0;
-    if !is_unreachable {
+    let r = sigma_mod24 % 24;
+    let is_globally_obstructed = r.is_multiple_of(2);
+    if !is_globally_obstructed {
         return false;
     }
 
@@ -394,6 +367,32 @@ mod tests {
                 result_unverified,
                 "Axiomatic mode allows pruning even if unverified"
             );
+        }
+    }
+
+    #[test]
+    fn test_touchard_universe_sound_global_mod24() {
+        // Even with an empty truncated component list, every odd sigma_mod24 residue
+        // can still be multiplied by an omitted odd prime power q^(2e) to reach 3 or 19 mod 24,
+        // so it must NEVER be pruned. Every even residue is permanently obstructed and MUST prune.
+        let active_mask = vec![0u64];
+        let empty_components: Vec<crate::types::PrimePower> = vec![];
+        for r in 0u32..24 {
+            let pruned =
+                dispatch_touchard_reachability_check(r, &active_mask, 0, &empty_components);
+            if r % 2 == 0 {
+                assert!(
+                    pruned,
+                    "Even residue {} mod 24 must be pruned (permanently obstructed)",
+                    r
+                );
+            } else {
+                assert!(
+                    !pruned,
+                    "Odd residue {} mod 24 must NOT be pruned over empty/truncated components",
+                    r
+                );
+            }
         }
     }
 }

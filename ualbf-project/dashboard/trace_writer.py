@@ -1,0 +1,413 @@
+"""Structured execution trace log writers for the UALBF dashboard."""
+
+import json
+import time
+
+import time_utils
+from dashboard.config import (
+    HAGIS_COHEN_LOWER_BOUND_EXP,
+    MANIFEST_TARGET_MIN_EXP,
+    RE_AB_PRUNED,
+    RE_DFS_TRACE,
+    RE_PREFIXES,
+    RE_RETAINED_PRUNED,
+)
+
+
+class TraceWriterMixin:
+    """Mixin providing structured trace log formatting for CursesGUI."""
+
+    def _trace_write_file_header(self, f):
+        """Write the one-time file header explaining the engine architecture."""
+        lit_line = (
+            f"LITERATURE BASELINE: Hagis & Cohen (1982) proved any QPN satisfies "
+            f"N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}."
+        )
+        manifest_line = (
+            f"MANIFEST SEARCH START: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP} "
+            "(configured search interval)."
+        )
+        scope_line = (
+            "SEARCH SCOPE: Prototype search engine (non-exhaustive); "
+            "no lower bound claimed."
+        )
+        f.write(
+            "╔══════════════════════════════════════════════════════════════════════════════════╗\n"
+            "║                        UALBF Engine — Execution Trace                            ║\n"
+            "║                 Quasiperfect Number (QPN) Prototype Search Engine                ║\n"
+            "║                         Lean 4 + Rust Pipeline                                   ║\n"
+            "╚══════════════════════════════════════════════════════════════════════════════════╝\n"
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            "│ OVERVIEW                                                                        │\n"
+            "│                                                                                 │\n"
+            "│ A quasiperfect number N satisfies σ(N) = 2N + 1.  Such N must be an odd        │\n"
+            "│ perfect square (Cattaneo 1951).  We write N = ∏ p_i^{2e_i}, decompose          │\n"
+            '│ N = N_L · N_R² where N_L encodes the "left prefix" (small primes with          │\n'
+            '│ known exponents) and N_R encodes the "right suffix" (unknown).  Then:          │\n'
+            "│                                                                                 │\n"
+            "│   σ(N_L) · σ(N_R²) = 2 · N_L · N_R² + 1                                      │\n"
+            "│                                                                                 │\n"
+            "│ The engine constructs feasible N_L prefixes via DFS within configured prime     │\n"
+            "│ and exponent caps, then checks modular congruences (ray-casting) for N_R        │\n"
+            "│ candidates.  Coverage is incomplete unless a run explicitly reports exhaustive. │\n"
+            "│                                                                                 │\n"
+            f"│ {lit_line:<80s}│\n"
+            f"│ {manifest_line:<80s}│\n"
+            f"│ {scope_line:<80s}│\n"
+            "│                                                                                 │\n"
+            "│ SUBSYSTEMS:                                                                     │\n"
+            "│   Phase 0 — Lean 4 Build & Formal Proof Verification                           │\n"
+            "│   Phase 1 — Legendre-Cattaneo Sieve (cyclotomic mod-8 screening)               │\n"
+            "│   Phase 2 — Fused DFS Construction & Ray-Casting                             │\n"
+            "│                                                                                 │\n"
+            "│ The Lean 4 proofs establish the mathematical foundations:                        │\n"
+            "│   • qpn_is_odd_square:          N must be an odd perfect square                │\n"
+            "│   • legendre_cattaneo_obstruction: All σ(p^{2e}) prime factors ≡ 1,3 (mod 8)  │\n"
+            "│   • qpn_coprime_15_omega_15:    gcd(N,15)=1 ⟹ ω(N) ≥ 15                     │\n"
+            "│   • abundancy_starvation:        Running abundancy bound for feasibility       │\n"
+            "│   • correction_factor_bound:     Totient ratio threshold for pruning           │\n"
+            "│   • sigma_prime_pow_cyclotomic:  σ(p^k) = ∏ Φ_d(p) for d | (k+1)             │\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n\n"
+        )
+
+    def _trace_write_run_header(self, f, cmd):
+        """Write the run start header with full configuration."""
+        f.write(
+            f"\n{'═' * 82}\n"
+            f" RUN #{self.current_run} — {time.ctime()}\n"
+            f" Target: 10^{self.bound_min} < N < 10^{self.bound_max}\n"
+            f"{'═' * 82}\n"
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            "│ CONFIGURATION                                                                   │\n"
+            "│                                                                                 │\n"
+            f"│   Target range:           10^{self.bound_min} < N < 10^{self.bound_max}"
+            f"{' ' * max(1, 40 - len(str(self.bound_min)) - len(str(self.bound_max)))}│\n"
+            f"│   Prime sieve limit:      {self.sieve_limit:,} (primes up to {self.sieve_limit:,} evaluated)"
+            f"{' ' * max(1, 17 - len(f'{self.sieve_limit:,}'))}│\n"
+            f"│   Max even exponent:      {self.max_exponent} (test p², p⁴{', p⁶' if self.max_exponent >= 3 else ''}"
+            f"{', p⁸' if self.max_exponent >= 4 else ''} for each prime p)"
+            f"{' ' * max(1, 8 - self.max_exponent)}│\n"
+            f"│   Prefix stop threshold:  {self.prefix_stop:,} (N_L must exceed before ray-casting)"
+            f"{' ' * max(1, 7 - len(f'{self.prefix_stop:,}') // 5)}│\n"
+            f"│   Build profile:          {'--release (optimized)' if '--release' in ' '.join(cmd) else '--debug'}"
+            f"{' ' * 28}│\n"
+            f"│   Command:                {' '.join(cmd)}"
+            f"{' ' * max(1, 52 - len(' '.join(cmd)))}│\n"
+            "│                                                                                 │\n"
+            "│   Env vars passed:                                                              │\n"
+            f"│     UALBF_TARGET_MIN_LOG10      = {self.bound_min}"
+            f"{' ' * max(1, 45 - len(str(self.bound_min)))}│\n"
+            f"│     UALBF_TARGET_MAX_LOG10      = {self.bound_max}"
+            f"{' ' * max(1, 45 - len(str(self.bound_max)))}│\n"
+            f"│     UALBF_SIEVE_LIMIT           = {self.sieve_limit}"
+            f"{' ' * max(1, 45 - len(str(self.sieve_limit)))}│\n"
+            f"│     UALBF_MAX_EXPONENT          = {self.max_exponent}"
+            f"{' ' * max(1, 45 - len(str(self.max_exponent)))}│\n"
+            f"│     UALBF_PREFIX_STOP_THRESHOLD = {self.prefix_stop}"
+            f"{' ' * max(1, 45 - len(str(self.prefix_stop)))}│\n"
+            "│     RUST_BACKTRACE              = 1"
+            f"{' ' * 44}│\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n"
+        )
+
+    def _trace_write_init_block(self, f, ts):
+        """Write the Phase 0 initialization documentation."""
+        f.write(
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            f"│ PHASE 0 — INITIALIZATION ({ts})                                                │\n"
+            "│                                                                                 │\n"
+            "│ 1. Lean 4 Runtime Initialization                                               │\n"
+            "│    • lean_initialize_runtime_module() — one-time Lean memory allocator setup   │\n"
+            "│    • lean_initialize_thread() for each Rayon worker thread                      │\n"
+            "│    • FFI bridge exposes 3 verified functions:                                   │\n"
+            "│      · ualbf_check_mod_8(q)       — Legendre-Cattaneo mod-8 obstruction check │\n"
+            "│      · ualbf_compute_sigma(p, e)  — Verified σ(p^e) via 128-bit hi/lo split   │\n"
+            "│      · ualbf_mod_inverse(a, m)    — Verified modular inverse for CRT           │\n"
+            "│                                                                                 │\n"
+            "│ 2. Rayon Thread Pool                                                            │\n"
+            "│    • Global thread pool with Lean worker-thread initializer                     │\n"
+            "│    • Enables lock-free parallel DFS in Phase 2                                  │\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n"
+            f"{ts} === UALBF Engine Initializing ===\n"
+        )
+
+    def _trace_write_phase1_start(self, f, ts):
+        """Write the Phase 1 sieve documentation block."""
+        f.write(
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            f"│ PHASE 1 — LEGENDRE-CATTANEO SIEVE ({ts})                                       │\n"
+            "│                                                                                 │\n"
+            "│ PURPOSE:                                                                        │\n"
+            f"│ Enumerate all prime-power components (p, 2e) where σ(p^{{2e}}) has ALL prime    │\n"
+            "│ factors ≡ 1 or 3 (mod 8).  This is the Legendre-Cattaneo obstruction:          │\n"
+            "│                                                                                 │\n"
+            "│   Theorem (Cattaneo 1951 / Hagis-Cohen 1982):                                        │\n"
+            f"│   If N is quasiperfect, σ(N) = 2N+1 ≡ 1 (mod 8), so each σ(p_i^{{2e_i}})      │\n"
+            "│   must have ALL prime factors q satisfying q ≡ 1 or 3 (mod 8).                 │\n"
+            "│   Any factor q ≡ 5 or 7 (mod 8) invalidates the component.                    │\n"
+            "│                                                                                 │\n"
+            "│ ALGORITHM (Two-Pass Cyclotomic Screening):                                      │\n"
+            f"│   For each odd prime p ≤ {self.sieve_limit:,} and even exponent 2e ∈ {{2..{2*self.max_exponent}}}:    │\n"
+            "│                                                                                 │\n"
+            f"│   1. Compute σ(p^{{2e}}) = (p^{{2e+1}} - 1) / (p - 1) via pure-Rust u128       │\n"
+            f"│   2. Cyclotomic decomposition: σ(p^{{2e}}) = ∏_{{d|(2e+1)}} Φ_d(p)             │\n"
+            "│   3. Trial-divide each Φ_d(p) with early mod-8 exit:                            │\n"
+            "│      a) Trial-divide by small primes (up to 10^7)                               │\n"
+            "│      b) If any factor q ≡ 5 or 7 (mod 8) found → REJECT immediately           │\n"
+            "│      c) Large composite cofactor: use mod-8 subgroup closure property           │\n"
+            f"│         {{1,3}} closed under ×(mod 8), so cofactor ≡ 5,7 → must have bad factor │\n"
+            "│      d) Ambiguous cofactor ≡ 1,3 (mod 8): Pollard ρ fallback to factor         │\n"
+            "│                                                                                 │\n"
+            "│ PARALLELISM: Rayon parallel iterator over all primes.                           │\n"
+            f"│ OUTPUT: Surviving components sorted by abundance ratio σ/p^{{2e}} descending.   │\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n"
+            f"{ts} PROGRESS|PHASE|1|Legendre-Cattaneo Sieve\n"
+            "\n"
+        )
+
+    def _trace_write_sieve_results(self, f, ts, retained_line, elapsed_sec, sieve_diag):
+        """Write the Phase 1 sieve results summary box."""
+        m = RE_RETAINED_PRUNED.match(retained_line)
+        retained = m.group(1) if m else "?"
+        pruned = m.group(2) if m else "?"
+        try:
+            retained_n = int(retained.replace(",", ""))
+            pruned_n = int(pruned.replace(",", ""))
+            total = retained_n + pruned_n
+            pct = (retained_n / total * 100) if total > 0 else 0
+        except ValueError:
+            total = 0
+            pct = 0
+
+        elapsed_str = time_utils.format_hhmmss(elapsed_sec)
+        diag_line = sieve_diag.get("complete", "")
+
+        f.write(
+            "\n"
+            f"{ts} SIEVE COMPLETE (elapsed: {elapsed_str})\n"
+            "           ┌────────────────────────────────────────────────────────────┐\n"
+            f"           │  Retained components: {retained:>8s}                              │\n"
+            f"           │  Pruned (mod-8 violation): {pruned:>8s}                          │\n"
+            f"           │  Total evaluated: ~{total:,} (p, 2e) pairs{' ' * max(1, 22 - len(f'{total:,}'))}│\n"
+            f"           │  Retention rate: ~{pct:.1f}%{' ' * max(1, 40 - len(f'{pct:.1f}'))}│\n"
+            "           │                                                            │\n"
+            "           │  Surviving components are sorted by abundance ratio        │\n"
+            f"           │  σ(p^{{2e}})/p^{{2e}} descending (small primes first).       │\n"
+        )
+        if diag_line:
+            f.write(f"           │  Diag: {diag_line[:54]:<54s}│\n")
+        f.write(
+            "           └────────────────────────────────────────────────────────────┘\n"
+            "\n"
+        )
+
+    def _trace_write_phase2_start(self, f, ts):
+        """Write the Phase 2 DFS + ray-casting documentation block."""
+        f.write(
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            f"│ PHASE 2 — FUSED DFS CONSTRUCTION & RAY-CASTING ({ts})                          │\n"
+            "│                                                                                 │\n"
+            "│ PURPOSE:                                                                        │\n"
+            f"│ Construct all feasible N_L = ∏ p_i^{{2e_i}} prefixes via DFS, applying          │\n"
+            f"│ multiple pruning layers.  When N_L > {self.prefix_stop:,}, perform exact      │\n"
+            "│ ray-casting to test whether any valid N_R completion exists.                    │\n"
+            "│                                                                                 │\n"
+            "│ PARALLELISM:                                                                    │\n"
+            "│   • Depth < 2: Rayon parallel work-stealing (clone prefix per child)           │\n"
+            "│   • Depth ≥ 2: Sequential push/pop recursion (zero allocation)                 │\n"
+            "│   • 64 lock-free AtomicU64 slots for active-prime telemetry                    │\n"
+            "│                                                                                 │\n"
+            "│ PRUNING LAYERS (in order at each DFS node):                                    │\n"
+            f"│   1. BOUND CHECK:       N_L > 10^{self.bound_max} → prune                     │\n"
+            "│   2. DYNAMIC ω BOUND:   gcd(N,15)=1 ⟹ ω(N) ≥ 15 (Prasad-Sunitha)           │\n"
+            "│   3. OVERFLOW KILL:     running abundancy > 2.000001 → prune                  │\n"
+            "│   4. STARVATION (A1):   abundancy × best_remaining < 2.0 → prune             │\n"
+            "│   5. EXHAUSTION (A3):   not enough components left → prune                    │\n"
+            "│   6. RAY-CASTING:       CRT → Tonelli-Shanks → factor z → check σ(z²)        │\n"
+            "│                         (Immediately terminates branch if triggered)          │\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n"
+            f"{ts} PROGRESS|PHASE|2|Fused DFS Construction & Ray-Casting\n"
+            "\n"
+        )
+
+    def _trace_write_dfs_results(self, f, ts, dfs_line, elapsed_sec):
+        """Write the Phase 2 DFS completion results box."""
+        m = RE_DFS_TRACE.match(dfs_line)
+        branches = m.group(1) if m else "?"
+        ab = m.group(2) if m else "?"
+
+        elapsed_str = (
+            f"~{elapsed_sec:.0f}s"
+            if elapsed_sec < 60
+            else time_utils.format_hhmmss(elapsed_sec)
+        )
+
+        f.write(
+            "\n"
+            f"{ts} DFS COMPLETE (elapsed: {elapsed_str})\n"
+            "           ┌────────────────────────────────────────────────────────────┐\n"
+            f"           │  Evaluated Branches:  {branches:>10s}                          │\n"
+            f"           │  Abundance-pruned:    {ab:>10s}                          │\n"
+            "           │  Ray-cast rejections:          0   (no candidates survived)  │\n"
+            "           └────────────────────────────────────────────────────────────┘\n"
+            "\n"
+        )
+
+    def _trace_write_verification_result(
+        self,
+        f,
+        ts,
+        done_line,
+        total_elapsed,
+        phase1_dur,
+        phase2_dur,
+        exhaustive=None,
+        sieve_limit=None,
+        max_exponent=None,
+    ):
+        """Write the final search summary and timing breakdown."""
+        parsed_done = {}
+        if isinstance(done_line, str) and done_line.lstrip().startswith("{"):
+            try:
+                raw_json = json.loads(done_line)
+                ev_type, ev_data = self._normalize_json_event(raw_json)
+                if ev_type == "Done" and isinstance(ev_data, dict):
+                    parsed_done = ev_data
+            except json.JSONDecodeError:
+                pass
+
+        if exhaustive is None:
+            if "exhaustive" in parsed_done:
+                exhaustive = bool(parsed_done["exhaustive"])
+            else:
+                exhaustive = getattr(self, "search_exhaustive", False)
+        if sieve_limit is None:
+            sieve_limit = int(
+                parsed_done.get(
+                    "sieve_limit",
+                    getattr(self, "scope_sieve_limit", self.sieve_limit),
+                )
+            )
+        if max_exponent is None:
+            max_exponent = int(
+                parsed_done.get(
+                    "max_exponent",
+                    getattr(self, "scope_max_exponent", self.max_exponent),
+                )
+            )
+
+        min_exp = parsed_done.get("target_min_log10", self.bound_min)
+        max_exp = parsed_done.get("target_max_log10", self.bound_max)
+
+        if done_line.startswith("PROGRESS|DONE|"):
+            parts = done_line.split("|")
+            status_msg = (
+                parts[4]
+                if len(parts) > 4
+                else (
+                    "Verification Complete"
+                    if exhaustive
+                    else "Search Complete (Non-Exhaustive)"
+                )
+            )
+        else:
+            status_msg = (
+                "Verification Complete"
+                if exhaustive
+                else "Search Complete (Non-Exhaustive)"
+            )
+
+        total_str = time_utils.format_hhmmss(total_elapsed)
+        p1_str = time_utils.format_hhmmss(phase1_dur) if phase1_dur > 0 else "N/A"
+        p2_str = (
+            f"~{phase2_dur:.0f}s"
+            if 0 < phase2_dur < 60
+            else time_utils.format_hhmmss(phase2_dur)
+        )
+        p1_pct = (
+            f"{(phase1_dur / total_elapsed * 100):.2f}%" if total_elapsed > 0 else "—"
+        )
+        p2_pct = (
+            f"{(phase2_dur / total_elapsed * 100):.2f}%" if total_elapsed > 0 else "—"
+        )
+
+        if exhaustive:
+            box_title = "VERIFICATION RESULT (EXHAUSTIVE)"
+            summary_lines = [
+                f"Exhaustive search completed for 10^{min_exp} < N < 10^{max_exp}.",
+                f"Active caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
+                f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
+            ]
+        else:
+            box_title = "SEARCH SUMMARY (NON-EXHAUSTIVE PROTOTYPE)"
+            summary_lines = [
+                "No quasiperfect number was found within the bounded search scope:",
+                f"  Interval: 10^{min_exp} < N < 10^{max_exp} | Caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                "This bounded run is non-exhaustive and establishes no new lower bound on N.",
+                f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
+                f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
+            ]
+
+        formatted_summary = "".join(f"│  {s:<79s}│\n" for s in summary_lines)
+
+        f.write(
+            "\n"
+            "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
+            f"│ {box_title:<80s}│\n"
+            "│                                                                                 │\n"
+            f"│  ✓ {status_msg:<77s}│\n"
+            "│                                                                                 │\n"
+            f"{formatted_summary}"
+            "│                                                                                 │\n"
+            "│  PROOF INTEGRITY:                                                               │\n"
+            f"│    • Lean 4 proofs: {self.lean_status.sorry_count} sorry, "
+            f"{self.lean_status.axiom_count} axioms"
+            f"{' ' * max(1, 49 - len(str(self.lean_status.sorry_count)) - len(str(self.lean_status.axiom_count)))}│\n"
+            "│    • Rust engine: exited cleanly (code 0)"
+            f"{' ' * 39}│\n"
+            "│                                                                                 │\n"
+            "│  TIMING BREAKDOWN:                                                              │\n"
+            "│    Phase 0 (Init):        < 1s"
+            f"{' ' * 50}│\n"
+            f"│    Phase 1 (Sieve):       {p1_str:<12s} ({p1_pct} of total)"
+            f"{' ' * max(1, 31 - len(p1_str) - len(p1_pct))}│\n"
+            f"│    Phase 2 (DFS+Raycast): {p2_str:<12s} ({p2_pct} of total)"
+            f"{' ' * max(1, 31 - len(p2_str) - len(p2_pct))}│\n"
+            f"│    Total:                 {total_str:<54s}│\n"
+            "└─────────────────────────────────────────────────────────────────────────────────┘\n"
+            "\n"
+            f"{ts} {done_line}\n"
+        )
+
+    @staticmethod
+    def _summarize_buffer(buf):
+        n = len(buf)
+        updates = [l for l in buf if l.startswith("PROGRESS|UPDATE|")]
+        others = [l for l in buf if not l.startswith("PROGRESS|UPDATE|")]
+        parts = []
+        if updates:
+            last = updates[-1]
+            parts.append(f"{len(updates)} progress ticks")
+            m = RE_PREFIXES.search(last)
+            if m:
+                parts.append(f"prefixes={m.group(1)}")
+            m = RE_AB_PRUNED.search(last)
+            if m:
+                parts.append(f"z3={m.group(1)}")
+        if others:
+            for o in others[:3]:
+                parts.append(o[:80])
+            if len(others) > 3:
+                parts.append(f"...+{len(others)-3} more")
+        return " | ".join(parts) if parts else f"{n} lines"

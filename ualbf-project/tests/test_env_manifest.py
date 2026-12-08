@@ -67,7 +67,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             # Test default values
             self.assertEqual(env_util.get_env_var("UALBF_MAX_CERT_SIZE_MB"), 10.0)
-            self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 250000)
+            self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 0)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MIN_LOG10"), 37)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MAX_LOG10"), 43)
             self.assertIsNone(env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"))

@@ -534,7 +534,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
 | `UALBF_IN_STAGING_WORKSPACE` | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
 | `UALBF_MAX_CERT_SIZE_MB` | `10.0` | Active | Maximum allowed formal certificate file size in megabytes |
-| `UALBF_MAX_EXPONENT` | `4` | Active | Maximum prime-power exponent considered in Phase 1 search space |
+| `UALBF_MAX_EXPONENT` | `0` | Active | Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound) |
 | `UALBF_MIN_RIGOR` | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
 | `UALBF_MODE` | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
 | `UALBF_PREFIX_STOP_THRESHOLD` | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
@@ -542,7 +542,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_PROOF_MODE` | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
 | `UALBF_SAMPLING_RATE` | `null` | Active | Optional sampling rate for probabilistic trace event recording |
 | `UALBF_SIDECAR_PATH` | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
-| `UALBF_SIEVE_LIMIT` | `250000` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve |
+| `UALBF_SIEVE_LIMIT` | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |
 | `UALBF_SIGNING_KEY_PATH` | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
 | `UALBF_SKIP_CERT` | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
 | `UALBF_TARGET_MAX_LOG10` | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |

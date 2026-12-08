@@ -453,10 +453,14 @@ def test_run_engine_structured_exit_codes_and_backtrace_env(monkeypatch, tmp_pat
 
     class DummyProc:
         def __init__(self, returncode):
+            self.pid = 12345
             self.stdout = DummyStdout()
             self.returncode = returncode
 
-        def wait(self):
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
             return self.returncode
 
         def terminate(self):

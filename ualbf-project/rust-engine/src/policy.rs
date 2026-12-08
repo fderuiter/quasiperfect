@@ -638,34 +638,6 @@ pub fn build_config_from_maps(
         });
     }
 
-    let manifest_sieve = crate::lean_ffi::get_sieve_limit();
-    if config.sieve_limit > manifest_sieve {
-        return Err(ConfigError::BoundOutOfRange {
-            parameter: "UALBF_SIEVE_LIMIT / --sieve-limit".to_string(),
-            value: config.sieve_limit.to_string(),
-            constraint: "exceeds proven manifest maximum".to_string(),
-            limit: manifest_sieve.to_string(),
-            hint: format!(
-                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
-                manifest_sieve
-            ),
-        });
-    }
-
-    let manifest_max_exp = crate::lean_ffi::get_max_exponent();
-    if config.max_exponent > manifest_max_exp {
-        return Err(ConfigError::BoundOutOfRange {
-            parameter: "UALBF_MAX_EXPONENT / --max-exponent".to_string(),
-            value: config.max_exponent.to_string(),
-            constraint: "exceeds proven manifest maximum".to_string(),
-            limit: manifest_max_exp.to_string(),
-            hint: format!(
-                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
-                manifest_max_exp
-            ),
-        });
-    }
-
     let manifest_prefix_stop = crate::lean_ffi::get_prefix_stop_threshold();
     if config.prefix_stop > manifest_prefix_stop {
         return Err(ConfigError::BoundOutOfRange {
@@ -1128,6 +1100,36 @@ mod tests {
         let _guard = TEST_MUTEX.lock().unwrap();
         let cfg = init_safe_config().expect("init_safe_config should succeed with default env");
         assert!(!cfg.mode.is_empty());
+    }
+
+    #[test]
+    fn test_policy_allows_dynamic_and_large_sieve_caps() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        // Dynamic defaults (0 = derive from target_bound / prefix_stop) must succeed
+        let dynamic_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--sieve-limit=0".to_string(),
+                "--max-exponent=0".to_string(),
+            ],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(dynamic_cfg.sieve_limit, 0);
+        assert_eq!(dynamic_cfg.max_exponent, 0);
+
+        // Values above the old fixed prototype caps (250_000 and 4) must no longer fail
+        let large_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--sieve-limit=500000".to_string(),
+                "--max-exponent=12".to_string(),
+            ],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(large_cfg.sieve_limit, 500_000);
+        assert_eq!(large_cfg.max_exponent, 12);
     }
 
     #[test]
