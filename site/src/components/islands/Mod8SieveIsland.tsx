@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { computeSigmaPrimePower, factorizeExact } from '../../lib/bigintMath';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
@@ -35,12 +35,7 @@ const STEPS = [
   },
 ] as const;
 
-export default function Mod8SieveIsland({
-  primes,
-  theoremName,
-  theoremChecksum,
-  theoremUrl,
-}: Mod8SieveProps) {
+export default function Mod8SieveIsland({ primes, theoremName, theoremChecksum, theoremUrl }: Mod8SieveProps) {
   const selectablePrimes = useMemo(() => primes.slice(0, 16), [primes]);
   const [selectedPrime, setSelectedPrime] = useState<number>(selectablePrimes[0] ?? 3);
   const [selectedExp, setSelectedExp] = useState<number>(2);
@@ -133,10 +128,10 @@ export default function Mod8SieveIsland({
         <span class="pill pill-proven">✓ PROVEN · Lean 4</span>
       </div>
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
-        Select an odd prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent{' '}
-        <code>2e</code>. Exact client-side <code>BigInt</code> arithmetic computes <code>sigma(p^(2e))</code>,
-        factorizes it, and tests whether any odd prime factor <code>q</code> satisfies{' '}
-        <code>q ≡ 5 or 7 (mod 8)</code> (<code>ualbf-project/rust-engine/src/sieve.rs</code>).
+        Select an odd prime <code>p</code> from <code>bounds_manifest.json</code> and even exponent <code>2e</code>.
+        Exact client-side <code>BigInt</code> arithmetic computes <code>sigma(p^(2e))</code>, factorizes it, and tests
+        whether any odd prime factor <code>q</code> satisfies <code>q ≡ 5 or 7 (mod 8)</code> (
+        <code>ualbf-project/rust-engine/src/sieve.rs</code>).
       </p>
 
       <div class="island-controls">
@@ -210,12 +205,8 @@ export default function Mod8SieveIsland({
         onToggleReducedMotion={() => setReducedMotion((m) => !m)}
       />
 
-      <div class="svg-stage svg-aspect-mod8">
-        <svg
-          viewBox="0 0 780 236"
-          role="group"
-          aria-labelledby="mod8-svg-title mod8-svg-desc"
-        >
+      <div class="svg-stage svg-aspect-mod8" tabIndex={0}>
+        <svg viewBox="0 0 780 236" role="group" aria-labelledby="mod8-svg-title mod8-svg-desc">
           <title id="mod8-svg-title">
             Phase 1 Legendre-Cattaneo Modulo-8 Sieve for {selectedPrime}^{selectedExp}
           </title>
@@ -225,20 +216,32 @@ export default function Mod8SieveIsland({
             {analysis.pruned ? 'PRUNED (obstruction hit)' : 'ADMISSIBLE (passes Phase 1)'}.
           </desc>
           <defs>
-            <marker id="arrow-mod8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <marker
+              id="arrow-mod8"
+              viewBox="0 0 10 10"
+              refX="9"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
               <path d="M 0 0 L 10 5 L 0 10 z" fill="#334155" />
             </marker>
           </defs>
 
           {/* Stage 1: Input prime power */}
           <g
-            ref={(el) => { stageRefs.current[0] = el; }}
+            ref={(el) => {
+              stageRefs.current[0] = el;
+            }}
             class={`svg-node ${stepIndex === 0 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 0 ? 0 : -1}
-            aria-label={`Step 1: Prime power ${selectedPrime}^${selectedExp}`}
             aria-pressed={stepIndex === 0}
-            onClick={() => { setStepIndex(0); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(0);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 0)}
           >
             <rect
@@ -254,7 +257,15 @@ export default function Mod8SieveIsland({
             <text x="90" y="92" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">
               STEP 1 · INPUT
             </text>
-            <text x="90" y="122" text-anchor="middle" font-size="20" font-family="monospace" font-weight="700" fill="#0f172a">
+            <text
+              x="90"
+              y="122"
+              text-anchor="middle"
+              font-size="20"
+              font-family="monospace"
+              font-weight="700"
+              fill="#0f172a"
+            >
               {selectedPrime}^{selectedExp}
             </text>
             <text x="90" y="144" text-anchor="middle" font-size="11" fill="#334155">
@@ -274,13 +285,17 @@ export default function Mod8SieveIsland({
 
           {/* Stage 2: Sigma evaluation */}
           <g
-            ref={(el) => { stageRefs.current[1] = el; }}
+            ref={(el) => {
+              stageRefs.current[1] = el;
+            }}
             class={`svg-node ${stepIndex === 1 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 1 ? 0 : -1}
-            aria-label={`Step 2: Exact BigInt sigma(${selectedPrime}^${selectedExp}) = ${sigmaStr}`}
             aria-pressed={stepIndex === 1}
-            onClick={() => { setStepIndex(1); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(1);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 1)}
             opacity={stepIndex >= 1 ? 1 : 0.55}
           >
@@ -300,7 +315,15 @@ export default function Mod8SieveIsland({
             <text x="310" y="102" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0f172a">
               sigma({selectedPrime}^{selectedExp})
             </text>
-            <text x="310" y="126" text-anchor="middle" font-size="13" font-family="monospace" font-weight="700" fill="#0f172a">
+            <text
+              x="310"
+              y="126"
+              text-anchor="middle"
+              font-size="13"
+              font-family="monospace"
+              font-weight="700"
+              fill="#0f172a"
+            >
               {sigmaDisplay}
             </text>
             <text x="310" y="150" text-anchor="middle" font-size="11.5" fill="#334155">
@@ -320,13 +343,17 @@ export default function Mod8SieveIsland({
 
           {/* Stage 3: Residue classes mod 8 */}
           <g
-            ref={(el) => { stageRefs.current[2] = el; }}
+            ref={(el) => {
+              stageRefs.current[2] = el;
+            }}
             class={`svg-node ${stepIndex === 2 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 2 ? 0 : -1}
-            aria-label={`Step 3: Residue classes modulo 8. Obstructing factors: ${analysis.obstructing.length}`}
             aria-pressed={stepIndex === 2}
-            onClick={() => { setStepIndex(2); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(2);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 2)}
             opacity={stepIndex >= 2 ? 1 : 0.55}
           >
@@ -391,13 +418,17 @@ export default function Mod8SieveIsland({
 
           {/* Stage 4: Verdict box */}
           <g
-            ref={(el) => { stageRefs.current[3] = el; }}
+            ref={(el) => {
+              stageRefs.current[3] = el;
+            }}
             class={`svg-node ${stepIndex === 3 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 3 ? 0 : -1}
-            aria-label={`Step 4: Verdict ${analysis.pruned ? 'PRUNED' : 'ADMISSIBLE'}`}
             aria-pressed={stepIndex === 3}
-            onClick={() => { setStepIndex(3); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(3);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 3)}
             opacity={stepIndex >= 3 ? 1 : 0.55}
           >
@@ -431,13 +462,7 @@ export default function Mod8SieveIsland({
             >
               {analysis.pruned ? '✕ PRUNED' : '✓ ADMISSIBLE'}
             </text>
-            <text
-              x="704"
-              y="140"
-              text-anchor="middle"
-              font-size="11"
-              fill={analysis.pruned ? '#7f1d1d' : '#14532d'}
-            >
+            <text x="704" y="140" text-anchor="middle" font-size="11" fill={analysis.pruned ? '#7f1d1d' : '#14532d'}>
               {analysis.pruned ? 'Mod-8 obstruction' : 'Passes Phase 1'}
             </text>
           </g>
@@ -445,7 +470,15 @@ export default function Mod8SieveIsland({
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.5rem',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
           <strong>
             sigma({selectedPrime}^{selectedExp}) = {sigmaStr}
           </strong>
@@ -462,9 +495,7 @@ export default function Mod8SieveIsland({
 
         <p style={{ margin: '0 0 0.5rem', fontSize: '0.9rem' }}>
           Exact prime factorization:{' '}
-          <code>
-            {analysis.factors.map((f) => (f.exp > 1 ? `${f.prime}^${f.exp}` : `${f.prime}`)).join(' × ')}
-          </code>
+          <code>{analysis.factors.map((f) => (f.exp > 1 ? `${f.prime}^${f.exp}` : `${f.prime}`)).join(' × ')}</code>
         </p>
 
         <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
@@ -477,7 +508,7 @@ export default function Mod8SieveIsland({
       </div>
 
       {/* Synchronized tabular inspection view */}
-      <div class="table-wrap synced-table-wrap">
+      <div class="table-wrap synced-table-wrap" tabIndex={0}>
         <table aria-label={`Prime factors of sigma(${selectedPrime}^${selectedExp}) modulo 8`}>
           <thead>
             <tr>
@@ -490,9 +521,15 @@ export default function Mod8SieveIsland({
           <tbody>
             {analysis.factors.map((f) => (
               <tr key={f.prime.toString()} class={!f.validMod8 ? 'row-highlight-danger' : undefined}>
-                <td><code>{f.prime.toString()}</code></td>
-                <td><code>{f.exp}</code></td>
-                <td><code>{f.mod8} (mod 8)</code></td>
+                <td>
+                  <code>{f.prime.toString()}</code>
+                </td>
+                <td>
+                  <code>{f.exp}</code>
+                </td>
+                <td>
+                  <code>{f.mod8} (mod 8)</code>
+                </td>
                 <td>
                   <span class={f.validMod8 ? 'pill pill-proven' : 'pill pill-pruned'}>
                     {f.validMod8 ? '✓ ALLOWED (1 or 3 mod 8)' : '✕ OBSTRUCTION (5 or 7 mod 8)'}
