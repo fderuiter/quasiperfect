@@ -24,6 +24,18 @@ from dashboard.config import (
     VERIFIED_BASELINE,
     VERIFIED_BASELINE_EXP,
 )
+from dashboard.input_handler import InputMixin
+from dashboard.layout import (
+    DashboardLayout,
+    FooterLayout,
+    LeanOverlayLayout,
+    LogPanelLayout,
+    MainPanelLayout,
+    compute_dashboard_layout,
+    compute_footer_layout,
+    compute_footer_text,
+    compute_lean_overlay_bounds,
+)
 from dashboard.lean_status import LeanProofStatus
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
@@ -47,14 +59,20 @@ from dashboard.trace_writer import TraceWriterMixin
 
 __all__ = [
     "ActionOutcome",
+    "DashboardLayout",
+    "FooterLayout",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
     "HEADER_ART",
+    "InputMixin",
     "LEAN_THEOREMS",
     "LOG_THROTTLE_SEC",
+    "LeanOverlayLayout",
     "LeanProofStatus",
+    "LogPanelLayout",
     "MANIFEST_TARGET_MIN_EXP",
     "MAX_BOUND_HISTORY",
     "MAX_LOG_LINES",
+    "MainPanelLayout",
     "PHASE_ICONS",
     "PersistenceMixin",
     "PipelineAction",
@@ -79,6 +97,10 @@ __all__ = [
     "_ENGINE_NAME",
     "__version__",
     "_load_engine_metadata",
+    "compute_dashboard_layout",
+    "compute_footer_layout",
+    "compute_footer_text",
+    "compute_lean_overlay_bounds",
     "get_dashboard_telemetry_interval",
     "parse_args",
     "safe_addstr",

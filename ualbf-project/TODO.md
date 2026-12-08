@@ -21,6 +21,6 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## Direction
 
-The plan is a Lean-checked certificate: an untrusted search emits a proof tree, and a small verified checker validates it. See the epic #569 and its milestones #570–#574.
+The Lean-checked proof-tree certificate workflow is live: `make proof-tree` builds the Rust engine and the standalone Lean 4 validator (`Validator.lean` backed by `UALBF/Certificate/`), emits a bounded proof-tree certificate via `--emit-proof-tree`, and verifies it via `verify_cert.py --proof-tree`—removing the Rust engine and C-FFI bridge from the Trusted Computing Base. Scaling proof-tree certificate generation to larger bounds continues to be tracked in epic #569.
 
 The April 2026 remediation checklist that used to live in this file is complete. It remains in the git history.
