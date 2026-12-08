@@ -11,7 +11,7 @@ import hash_util
 import tempfile
 
 import cert_util
-import env_util
+import cli_util
 import lean_util
 from matrix_utils import (
     exact_det,
@@ -20,9 +20,9 @@ from matrix_utils import (
     compute_target_penalty,
 )
 
-# Pinned trusted signer public key (hex-encoded Ed25519 public key)
-# This must be set to the legitimate signer's public key to prevent forgery
-TRUSTED_PUBLIC_KEY = env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+# Pinned trusted signer public key (resolved at verification time via env_util,
+# kept as a module attribute for backwards-compatible test patching)
+TRUSTED_PUBLIC_KEY: str | None = None
 
 
 def canonicalize_trace(trace_path):
@@ -910,7 +910,7 @@ def verify_certificate(
         )
         print("!" * 80 + "\n")
 
-    allow_missing = allow_missing_sources or env_util.get_env_var(
+    allow_missing = allow_missing_sources or cli_util.get_env_var(
         "UALBF_ALLOW_MISSING_SOURCES", False
     )
     if allow_missing:
@@ -937,7 +937,7 @@ def verify_certificate(
         sys.exit(1)
 
     # Verify the certificate's public key matches the pinned trusted key
-    trusted_public_key = env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+    trusted_public_key = cli_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
     if not trusted_public_key or not trusted_public_key.strip():
         print(
             "ERROR: No trusted public key is pinned (UALBF_TRUSTED_PUBLIC_KEY not set).",
@@ -1233,10 +1233,10 @@ def verify_telemetry_paths(certs_list: list) -> None:
         all_path_ranges.extend(path_ranges)
 
     # Pass to the Rust-backed validation core
-    if not cert_util._has_verification_lib:
-        print(
-            "ERROR: Native verification_lib not found. Cannot verify path continuity."
-        )
+    try:
+        cert_util.require_verification_lib()
+    except ImportError as e:
+        print(f"ERROR: {e}")
         sys.exit(1)
 
     try:
@@ -1327,10 +1327,14 @@ def verify_meta_certificate(
     if isinstance(meta_cert, str):
         try:
             cert_util.validate_file_size(meta_cert)
-            with open(meta_cert, "r", encoding="utf-8") as f:
-                meta_cert_data = json.load(f)
+            meta_cert_data = cli_util.load_json_file(
+                meta_cert, description="meta-certificate", require_object=True
+            )
         except cert_util.CertificateError as e:
-            print(f"ERROR: {e}")
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        except cli_util.CLIInputError as e:
+            print(str(e), file=sys.stderr)
             sys.exit(1)
     elif isinstance(meta_cert, dict):
         meta_cert_data = meta_cert
@@ -1400,10 +1404,14 @@ def verify_meta_certificate(
             elif isinstance(nc, str):
                 try:
                     cert_util.validate_file_size(nc)
-                    with open(nc, "r", encoding="utf-8") as f:
-                        nc_data = json.load(f)
+                    nc_data = cli_util.load_json_file(
+                        nc, description="node certificate", require_object=True
+                    )
                 except cert_util.CertificateError as e:
-                    print(f"ERROR: {e}")
+                    print(f"ERROR: {e}", file=sys.stderr)
+                    sys.exit(1)
+                except cli_util.CLIInputError as e:
+                    print(str(e), file=sys.stderr)
                     sys.exit(1)
                 if isinstance(nc_data, dict) and "node_certificates" in nc_data:
                     res = verify_meta_certificate(
@@ -1495,7 +1503,7 @@ def discover_candidate_certificates(search_dir="."):
     return sorted(list(candidates))
 
 
-if __name__ == "__main__":
+def main() -> None:
     import argparse
 
     parser = argparse.ArgumentParser(
@@ -1562,9 +1570,9 @@ if __name__ == "__main__":
 
     min_rigor = args.min_rigor
     if min_rigor is None:
-        min_rigor = env_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
+        min_rigor = cli_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
 
-    allow_missing_sources = args.allow_missing_sources or env_util.get_env_var(
+    allow_missing_sources = args.allow_missing_sources or cli_util.get_env_var(
         "UALBF_ALLOW_MISSING_SOURCES", False
     )
 
@@ -1609,7 +1617,26 @@ if __name__ == "__main__":
     if len(certs) == 1 and not os.path.isdir(certs[0]):
         try:
             content_json = cert_util.BoundedJSONLoader().load_file(certs[0])
-            if "node_certificates" in content_json:
+        except cert_util.CertificateError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Failed to load certificate '{certs[0]}': {e}"
+            ) from e
+        except FileNotFoundError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Certificate file not found: '{certs[0]}'."
+            ) from e
+        except json.JSONDecodeError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Malformed JSON in certificate '{certs[0]}' "
+                f"(line {e.lineno}, column {e.colno}): {e.msg}"
+            ) from e
+        except (OSError, UnicodeDecodeError) as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Failed to read certificate '{certs[0]}': {e}"
+            ) from e
+
+        if isinstance(content_json, dict) and "node_certificates" in content_json:
+            try:
                 verified_leaves = verify_meta_certificate(
                     content_json,
                     args.manifest,
@@ -1623,23 +1650,30 @@ if __name__ == "__main__":
                     allow_conditional_traces=args.allow_conditional_traces,
                 )
                 sys.exit(0)
-        except cert_util.CertificateError as e:
-            print(f"ERROR: {e}")
-            sys.exit(1)
-        except SystemExit:
-            raise
-        except Exception:
-            pass
+            except cert_util.CertificateError as e:
+                print(f"ERROR: {e}", file=sys.stderr)
+                sys.exit(1)
 
     # Normal individual cert verification or aggregation
     cert_files = []
     for c in certs:
         if os.path.isdir(c):
-            cert_files.extend(
-                [os.path.join(c, f) for f in os.listdir(c) if f.endswith(".json")]
-            )
+            dir_certs = [
+                os.path.join(c, f) for f in sorted(os.listdir(c)) if f.endswith(".json")
+            ]
+            if not dir_certs:
+                raise cli_util.CLIInputError(
+                    f"ERROR: No .json certificate files found in directory '{c}'.",
+                    hint="Provide a directory containing one or more *.json certificate files or pass a certificate file path directly.",
+                )
+            cert_files.extend(dir_certs)
         else:
             cert_files.append(c)
+
+    if not cert_files:
+        raise cli_util.CLIInputError(
+            "ERROR: No .json certificate files found to verify."
+        )
 
     if len(cert_files) == 1:
         cert = verify_certificate(
@@ -1785,3 +1819,7 @@ if __name__ == "__main__":
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
         verify_proof_tree_file(proof_tree_path, validator_bin=args.validator_bin)
+
+
+if __name__ == "__main__":
+    cli_util.run_cli(main)
