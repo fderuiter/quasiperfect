@@ -27,6 +27,7 @@ Keybindings:
     p / P         — Pause / resume active engine subprocess (SIGSTOP / SIGCONT)
     r / R         — Retry same bounds after failure, or raise bounds & re-run after completion
     s / S / n / N — Skip & raise bounds after failure
+    e / E         — Export diagnostic snapshot to logs/dashboard_snapshot_<timestamp>.json
     l / L         — Toggle Lean proof status overlay
     ↑/↓/j/k/PgUp/PgDn/End — Scroll Event Stream logs (or Lean overlay when open)
 """
@@ -78,6 +79,7 @@ from dashboard.lifecycle import (
     ProcessGroupRunner,
     RunState,
 )
+from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
     HEADER_ART,
@@ -130,9 +132,11 @@ __all__ = [
     "LOG_THROTTLE_SEC",
     "LeanProofStatus",
     "MANIFEST_TARGET_MIN_EXP",
+    "MAX_BOUND_HISTORY",
     "MAX_LOG_LINES",
     "MAX_THROUGHPUT_HIST",
     "PHASE_ICONS",
+    "PersistenceMixin",
     "PipelineAction",
     "ProcessGroupRunner",
     "REFRESH_HZ",
@@ -162,7 +166,9 @@ __all__ = [
 ]
 
 
-class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
+class CursesGUI(
+    PersistenceMixin, TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin
+):
     def __init__(self, stdscr, args):
         self.stdscr = stdscr
         self.args = args
@@ -209,6 +215,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
         ] = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
+        self.script_dir = _SCRIPT_DIR
 
         # ── Bounds ──────────────────────────────────────────────────────
         self.bound_min = args.min
@@ -224,7 +231,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
         self.allow_ephemeral_signing_key = getattr(
             args, "allow_ephemeral_signing_key", False
         )
-        self.bound_history = []  # list of (min, max, result_str, elapsed)
+        self.bound_history = (
+            self._load_bound_history()
+        )  # list of (min, max, result_str, elapsed)
         self.current_run = 0
 
         # ── Engine State ────────────────────────────────────────────────
@@ -256,6 +265,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
 
         # Pruning stats
         self.abundance_pruned = 0
+        self.raycast_pruned = 0
+        self.boundary_pruned = 0
         self.overflow_count = 0
 
         # Lifecycle, state machine & process-group control
@@ -276,7 +287,6 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
         self._signals_installed = False
 
         # Lean
-        self.script_dir = os.path.dirname(os.path.abspath(__file__))
         self.lean_project = os.path.normpath(
             os.path.join(self.script_dir, "..", "lean4-proofs")
         )
