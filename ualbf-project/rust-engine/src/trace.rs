@@ -162,6 +162,137 @@ pub fn send_trace_event(
     }
 }
 
+pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, serde_json::Error> {
+    let mut ser_event = SerializableTraceEvent {
+        work_unit_id: event.work_unit_id,
+        step_index: event.step_index,
+        factors: &event.factors,
+        n_l: event.n_l.to_string(),
+        s_l: event.s_l.to_string(),
+        reason: "",
+        verification_status: event.verification_status,
+        max_allowed: None,
+        static_best_remaining: None,
+        lhs: None,
+        rhs: None,
+        num: None,
+        den: None,
+        euler_num: None,
+        euler_den: None,
+        dynamic_best_achievable_fp: None,
+        tail_padded: None,
+        dynamic_min_factors: None,
+        curr_factors: None,
+        remaining_components: None,
+        m: None,
+        shortest_sq_norm: None,
+        target_log: None,
+        epsilon: None,
+        forced_num: None,
+        forced_den: None,
+        topology_manifest: None,
+        reachable_paths: None,
+    };
+
+    match &event.reason {
+        PruneReason::CdgForcedCascade {
+            forced_num,
+            forced_den,
+            lhs,
+            rhs,
+            topology_manifest,
+            reachable_paths,
+        } => {
+            ser_event.reason = "cdg_forced_cascade";
+            ser_event.forced_num = Some(forced_num.to_string());
+            ser_event.forced_den = Some(forced_den.to_string());
+            ser_event.lhs = Some(lhs.to_string());
+            ser_event.rhs = Some(rhs.to_string());
+            ser_event.topology_manifest = topology_manifest.as_ref();
+            ser_event.reachable_paths = reachable_paths.as_deref();
+        }
+        PruneReason::TargetBound => {
+            ser_event.reason = "target_bound";
+        }
+        PruneReason::UnconditionalStarvation {
+            max_allowed,
+            static_best_remaining,
+            lhs,
+            rhs,
+        } => {
+            ser_event.reason = "unconditional_starvation";
+            ser_event.max_allowed = Some(*max_allowed);
+            ser_event.static_best_remaining = Some(static_best_remaining.to_string());
+            ser_event.lhs = Some(lhs.to_string());
+            ser_event.rhs = Some(rhs.to_string());
+        }
+        PruneReason::OverflowKill { s_l_mul, n_l_mul } => {
+            ser_event.reason = "overflow_kill";
+            ser_event.lhs = Some(s_l_mul.to_string());
+            ser_event.rhs = Some(n_l_mul.to_string());
+        }
+        PruneReason::EulerCeiling {
+            num,
+            den,
+            euler_num,
+            euler_den,
+        } => {
+            ser_event.reason = "euler_ceiling";
+            ser_event.num = Some(num.to_string());
+            ser_event.den = Some(den.to_string());
+            ser_event.euler_num = Some(euler_num.to_string());
+            ser_event.euler_den = Some(euler_den.to_string());
+        }
+        PruneReason::DynamicStarvation {
+            dynamic_best_achievable_fp,
+            lhs,
+            rhs,
+            tail_padded,
+        } => {
+            ser_event.reason = "dynamic_starvation";
+            ser_event.dynamic_best_achievable_fp = Some(dynamic_best_achievable_fp.to_string());
+            ser_event.lhs = Some(lhs.to_string());
+            ser_event.rhs = Some(rhs.to_string());
+            ser_event.tail_padded = Some(*tail_padded);
+        }
+        PruneReason::MinFactors {
+            dynamic_min_factors,
+            curr_factors,
+            remaining_components,
+        } => {
+            ser_event.reason = "min_factors";
+            ser_event.dynamic_min_factors = Some(*dynamic_min_factors);
+            ser_event.curr_factors = Some(*curr_factors);
+            ser_event.remaining_components = Some(*remaining_components);
+        }
+        PruneReason::Raycast => {
+            ser_event.reason = "raycast";
+        }
+        PruneReason::Touchard { sigma_mod24 } => {
+            ser_event.reason = "touchard";
+            ser_event.lhs = Some(sigma_mod24.to_string());
+        }
+        PruneReason::Lll {
+            m,
+            shortest_sq_norm,
+            target_log,
+            epsilon,
+        } => {
+            ser_event.reason = "lattice_lll";
+            ser_event.m = Some(*m);
+            ser_event.shortest_sq_norm = Some(shortest_sq_norm.clone());
+            ser_event.target_log = Some(*target_log);
+            ser_event.epsilon = Some(*epsilon);
+        }
+        PruneReason::StaticComponentObstruction { rule } => {
+            ser_event.reason = "static_component_obstruction";
+            ser_event.static_best_remaining = Some(rule.to_string());
+        }
+    }
+
+    serde_json::to_string(&ser_event)
+}
+
 pub struct TraceWriter {
     pub sender: Sender<TraceEvent>,
     pub handle: JoinHandle<()>,
@@ -181,135 +312,8 @@ impl TraceWriter {
             let mut writer = BufWriter::with_capacity(1024 * 1024 * 8, file); // 8MB buffer
 
             for event in receiver {
-                let mut ser_event = SerializableTraceEvent {
-                    work_unit_id: event.work_unit_id,
-                    step_index: event.step_index,
-                    factors: &event.factors,
-                    n_l: event.n_l.to_string(),
-                    s_l: event.s_l.to_string(),
-                    reason: "",
-                    verification_status: event.verification_status,
-                    max_allowed: None,
-                    static_best_remaining: None,
-                    lhs: None,
-                    rhs: None,
-                    num: None,
-                    den: None,
-                    euler_num: None,
-                    euler_den: None,
-                    dynamic_best_achievable_fp: None,
-                    tail_padded: None,
-                    dynamic_min_factors: None,
-                    curr_factors: None,
-                    remaining_components: None,
-                    m: None,
-                    shortest_sq_norm: None,
-                    target_log: None,
-                    epsilon: None,
-                    forced_num: None,
-                    forced_den: None,
-                    topology_manifest: None,
-                    reachable_paths: None,
-                };
-
-                match &event.reason {
-                    PruneReason::CdgForcedCascade {
-                        forced_num,
-                        forced_den,
-                        lhs,
-                        rhs,
-                        topology_manifest,
-                        reachable_paths,
-                    } => {
-                        ser_event.reason = "cdg_forced_cascade";
-                        ser_event.forced_num = Some(forced_num.to_string());
-                        ser_event.forced_den = Some(forced_den.to_string());
-                        ser_event.lhs = Some(lhs.to_string());
-                        ser_event.rhs = Some(rhs.to_string());
-                        ser_event.topology_manifest = topology_manifest.as_ref();
-                        ser_event.reachable_paths = reachable_paths.as_deref();
-                    }
-                    PruneReason::TargetBound => {
-                        ser_event.reason = "target_bound";
-                    }
-                    PruneReason::UnconditionalStarvation {
-                        max_allowed,
-                        static_best_remaining,
-                        lhs,
-                        rhs,
-                    } => {
-                        ser_event.reason = "unconditional_starvation";
-                        ser_event.max_allowed = Some(*max_allowed);
-                        ser_event.static_best_remaining = Some(static_best_remaining.to_string());
-                        ser_event.lhs = Some(lhs.to_string());
-                        ser_event.rhs = Some(rhs.to_string());
-                    }
-                    PruneReason::OverflowKill { s_l_mul, n_l_mul } => {
-                        ser_event.reason = "overflow_kill";
-                        ser_event.lhs = Some(s_l_mul.to_string());
-                        ser_event.rhs = Some(n_l_mul.to_string());
-                    }
-                    PruneReason::EulerCeiling {
-                        num,
-                        den,
-                        euler_num,
-                        euler_den,
-                    } => {
-                        ser_event.reason = "euler_ceiling";
-                        ser_event.num = Some(num.to_string());
-                        ser_event.den = Some(den.to_string());
-                        ser_event.euler_num = Some(euler_num.to_string());
-                        ser_event.euler_den = Some(euler_den.to_string());
-                    }
-                    PruneReason::DynamicStarvation {
-                        dynamic_best_achievable_fp,
-                        lhs,
-                        rhs,
-                        tail_padded,
-                    } => {
-                        ser_event.reason = "dynamic_starvation";
-                        ser_event.dynamic_best_achievable_fp =
-                            Some(dynamic_best_achievable_fp.to_string());
-                        ser_event.lhs = Some(lhs.to_string());
-                        ser_event.rhs = Some(rhs.to_string());
-                        ser_event.tail_padded = Some(*tail_padded);
-                    }
-                    PruneReason::MinFactors {
-                        dynamic_min_factors,
-                        curr_factors,
-                        remaining_components,
-                    } => {
-                        ser_event.reason = "min_factors";
-                        ser_event.dynamic_min_factors = Some(*dynamic_min_factors);
-                        ser_event.curr_factors = Some(*curr_factors);
-                        ser_event.remaining_components = Some(*remaining_components);
-                    }
-                    PruneReason::Raycast => {
-                        ser_event.reason = "raycast";
-                    }
-                    PruneReason::Touchard { sigma_mod24 } => {
-                        ser_event.reason = "touchard";
-                        ser_event.lhs = Some(sigma_mod24.to_string());
-                    }
-                    PruneReason::Lll {
-                        m,
-                        shortest_sq_norm,
-                        target_log,
-                        epsilon,
-                    } => {
-                        ser_event.reason = "lattice_lll";
-                        ser_event.m = Some(*m);
-                        ser_event.shortest_sq_norm = Some(shortest_sq_norm.clone());
-                        ser_event.target_log = Some(*target_log);
-                        ser_event.epsilon = Some(*epsilon);
-                    }
-                    PruneReason::StaticComponentObstruction { rule } => {
-                        ser_event.reason = "static_component_obstruction";
-                        ser_event.static_best_remaining = Some(rule.to_string());
-                    }
-                }
-
-                serde_json::to_writer(&mut writer, &ser_event).unwrap();
+                let line = serialize_trace_event_to_json_line(&event).unwrap();
+                writer.write_all(line.as_bytes()).unwrap();
                 writer.write_all(b"\n").unwrap();
             }
             writer.flush().unwrap();
