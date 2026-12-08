@@ -1,0 +1,129 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ProofGraphIsland from '../components/islands/ProofGraphIsland';
+import { buildLeanProofGraph } from '../lib/leanGraph';
+import {
+  loadProofManifest,
+  theoremSlug,
+  theoremSourceUrl,
+} from '../lib/manifests';
+
+const proofManifest = loadProofManifest();
+const graphNodes = buildLeanProofGraph();
+const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
+const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
+---
+
+<BaseLayout
+  title="Lean 4 Proofs"
+  description="Interactive Lean 4 module dependency graph and complete manifest-backed theorem registry from ualbf-project/proof_manifest.json."
+  currentPath="/proofs/"
+>
+  <section class="hero" aria-labelledby="proofs-heading">
+    <p class="eyebrow">Lean 4 Formal Verification Registry</p>
+    <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
+    <p class="lead">
+      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem below is
+      pinned by its file path and SHA-256 checksum. Verified logic hash:{' '}
+      <span class="hash">{proofManifest.verified_logic_hash}</span>.
+    </p>
+    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+      <span class="pill pill-proven">{provenCount} proven theorems</span>
+      <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
+      <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
+      <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
+    </div>
+  </section>
+
+  <ProofGraphIsland client:visible nodes={graphNodes} />
+
+  <section aria-labelledby="theorem-table-heading">
+    <h2 id="theorem-table-heading">Complete Theorem Manifest ({proofManifest.theorems.length} Entries)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Theorem Name</th>
+            <th scope="col">Lean Source File</th>
+            <th scope="col">Status</th>
+            <th scope="col">SHA-256 Checksum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            proofManifest.theorems.map((thm) => (
+              <tr id={theoremSlug(thm.name)}>
+                <td>
+                  <code>{thm.name}</code>
+                  {thm.hypothesis_dependency && (
+                    <div style={{ fontSize: '0.82rem', color: 'var(--purple-text)', marginTop: '0.2rem' }}>
+                      Hypothesis: <code>{thm.hypothesis_dependency}</code>
+                    </div>
+                  )}
+                </td>
+                <td>
+                  <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer">
+                    <code>{thm.file}</code>
+                  </a>
+                </td>
+                <td>
+                  <span class={thm.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
+                    {thm.status}
+                  </span>
+                </td>
+                <td>
+                  <span class="hash" title={thm.checksum}>{thm.checksum.slice(0, 16)}…</span>
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="ffi-bindings-heading">
+    <h2 id="ffi-bindings-heading">Cross-Language Lean ↔ Rust FFI Bindings</h2>
+    <p>
+      The entries below trace individual verified arithmetic and modular-obstruction routines compiled from Lean 4
+      into C-FFI symbols called by the Rust prototype engine. As documented in the scope notice, these bridge
+      theorems verify individual routines only—not global search completeness.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Binding Section</th>
+            <th scope="col">Lean Symbols</th>
+            <th scope="col">Rust Functions</th>
+            <th scope="col">Files</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            proofManifest.cross_language_bindings.map((binding) => (
+              <tr>
+                <td><strong>{binding.section}</strong></td>
+                <td>
+                  {binding.lean_symbols.map((sym) => (
+                    <div><code>{sym}</code></div>
+                  ))}
+                </td>
+                <td>
+                  {binding.rust_functions.map((fn) => (
+                    <div><code>{fn}</code></div>
+                  ))}
+                </td>
+                <td>
+                  {[...binding.lean_files, ...binding.rust_files].map((f) => (
+                    <div><span class="hash">{f}</span></div>
+                  ))}
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

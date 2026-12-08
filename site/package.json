@@ -1,0 +1,23 @@
+{
+  "name": "ualbf-quasiperfect-site",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static Astro Islands research site for the UALBF quasiperfect number project",
+  "scripts": {
+    "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
+    "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
+    "check": "node scripts/check-site.mjs"
+  },
+  "dependencies": {
+    "@astrojs/preact": "^4.1.0",
+    "astro": "^5.7.10",
+    "katex": "^0.16.22",
+    "preact": "^10.26.5"
+  },
+  "devDependencies": {
+    "@types/katex": "^0.16.7",
+    "typescript": "^5.8.3"
+  }
+}

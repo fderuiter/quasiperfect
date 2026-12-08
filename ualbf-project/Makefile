@@ -23,11 +23,14 @@ SKIP_VERIFICATION_LIB ?= 0
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
 #   make check-paper — Verifies paper unit tests and LaTeX macro synchronization
 #   make verify-sync — Verify generated specifications alignment and workspace cleanliness
+#   make site-build — Build the Astro Islands static research site in ../site
+#   make site-dev   — Run the Astro local development server for ../site
+#   make site-check — Build and validate the static site (links, manifests, zero-JS, accessibility)
 #
 # IMPORTANT: Lean must be built BEFORE Rust, as the Rust engine
 # links against the Lean C-IR static library produced by `lake build`.
 
-.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper help
+.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper site-build site-dev site-check help
 
 all: verification-lib lean rust ## Build Lean proofs, then Rust engine
 
@@ -82,6 +85,21 @@ endif
 
 check-paper: verification-lib ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
+
+site-build: ## Build the Astro Islands static research site in ../site
+	@set -eu; \
+	cd ../site; \
+	if [ ! -d node_modules ]; then npm ci; fi; \
+	npm run build
+
+site-dev: ## Run the Astro local development server for ../site
+	@set -eu; \
+	cd ../site; \
+	if [ ! -d node_modules ]; then npm ci; fi; \
+	npm run dev
+
+site-check: site-build ## Validate static site links, manifests, KaTeX, and accessibility
+	cd ../site && npm run check
 
 VERIFY_SYNC_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),,verification-lib)
 verify-sync: $(VERIFY_SYNC_DEPS) ## Verify generated specifications alignment and workspace cleanliness

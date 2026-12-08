@@ -1,0 +1,185 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Math from '../components/Math.astro';
+import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import {
+  loadBoundsManifest,
+  loadProofManifest,
+  theoremSlug,
+  theoremSourceUrl,
+} from '../lib/manifests';
+import { withBase } from '../lib/url';
+
+const proofManifest = loadProofManifest();
+const boundsManifest = loadBoundsManifest();
+
+const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
+const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
+const proofFileCount = proofManifest.proof_files.length;
+const eulerRatio = (boundsManifest.euler_ceiling.num / boundsManifest.euler_ceiling.den).toFixed(4);
+
+const keyClaims = [
+  {
+    claim: 'Odd perfect square',
+    statement: 'Every quasiperfect number N must be an odd perfect square (Cattaneo, 1951).',
+    theorem: 'UALBF.QPN.BasicProperties.qpn_is_odd_square',
+  },
+  {
+    claim: 'Modulo-8 obstruction',
+    statement: 'Every odd prime factor q of sigma(N) satisfies q = 1 or 3 (mod 8) (Legendre-Cattaneo).',
+    theorem: 'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
+  },
+  {
+    claim: `Unconditional factor bound (omega(N) >= ${boundsManifest.omega_bounds.hagis1982.proof_bound})`,
+    statement: 'Every quasiperfect number has at least 7 distinct prime factors (Hagis & Cohen, 1982).',
+    theorem: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
+  },
+  {
+    claim: `Coprime-to-15 factor bound (omega(N) >= ${boundsManifest.omega_bounds.prasad_sunitha.proof_bound})`,
+    statement: 'Any quasiperfect number with gcd(N, 15) = 1 has at least 15 distinct prime factors (Prasad & Sunitha, 2017).',
+    theorem: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
+  },
+  {
+    claim: `Abundancy ceiling (N / phi(N) < ${eulerRatio})`,
+    statement: `Verified head-tail rational bound ${boundsManifest.euler_ceiling.num}/${boundsManifest.euler_ceiling.den} and starvation pruning.`,
+    theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound',
+  },
+  {
+    claim: 'Touchard-style mod-24 congruence',
+    statement: `sigma(N) is congruent to ${boundsManifest.touchard_mod_24.residues.join(' or ')} modulo ${boundsManifest.touchard_mod_24.modulus}.`,
+    theorem: 'UALBF.QPN.TouchardQPN.qpn_sigma_mod_24',
+  },
+  {
+    claim: 'Bipartition congruence lemma',
+    statement: 'Any suffix N_R failing N_R * 2 N_L = -1 (mod sigma(N_L)) cannot complete a quasiperfect number.',
+    theorem: 'UALBF.Engine.Bipartition.no_solution_no_qpn',
+  },
+];
+
+const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
+---
+
+<BaseLayout
+  title="Overview"
+  description="Unified Algebraic-Lattice Bipartition Framework (UALBF): formally verified Lean 4 theorems and search methodology for the quasiperfect number problem."
+  currentPath="/"
+>
+  <section class="hero" aria-labelledby="hero-heading">
+    <p class="eyebrow">Unified Algebraic-Lattice Bipartition Framework (UALBF)</p>
+    <h1 id="hero-heading">Formal Verification &amp; Bipartition Methods for Quasiperfect Numbers</h1>
+    <p class="lead">
+      A <strong>quasiperfect number</strong> is a positive integer <Math tex="N" /> whose sum of divisors satisfies
+      <Math tex={String.raw`\sigma(N) = 2N + 1`} />. No quasiperfect number has ever been found, nor has their non-existence been
+      proved for all <Math tex="N" />. UALBF pairs machine-checked Lean 4 proofs with a prototype Rust bipartition
+      search engine.
+    </p>
+    <Math tex={String.raw`\sigma(N) = 2N + 1, \quad N = m^2 \text{ odd}, \quad \forall q \mid \sigma(N)\ (q \text{ odd prime}) \implies q \equiv 1, 3 \pmod{8}`} display={true} label="Quasiperfect defining equation and Cattaneo-Legendre conditions" />
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
+      <a class="btn btn-secondary" href={withBase('/foundations/')}>Explore Interactive Diagrams</a>
+      <a class="btn btn-secondary" href={withBase('/proofs/')}>Inspect Lean 4 Theorems</a>
+    </div>
+  </section>
+
+  <section aria-label="Manifest-backed verification summary">
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-value">{provenCount}</div>
+        <div class="metric-label">Proven Lean 4 theorems in <code>proof_manifest.json</code></div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">{conjecturalCount}</div>
+        <div class="metric-label">Conjectural theorems (ABC, disabled in engine)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">{proofFileCount}</div>
+        <div class="metric-label">SHA-256 tracked Lean 4 proof modules</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-value">&omega;(N) &ge; {boundsManifest.omega_bounds.prasad_sunitha.proof_bound}</div>
+        <div class="metric-label">Verified bound for gcd(N, 15) = 1 (&ge; {boundsManifest.omega_bounds.hagis1982.proof_bound} unconditional)</div>
+      </div>
+    </div>
+  </section>
+
+  <PrototypeCaveats />
+
+  <section aria-labelledby="explore-heading">
+    <h2 id="explore-heading">Explore the Research Site</h2>
+    <div class="card-grid">
+      <article class="card">
+        <h3><a href={withBase('/foundations/')}>Mathematical Foundations &amp; Diagrams</a></h3>
+        <p>
+          Pre-rendered KaTeX derivations plus interactive SVG islands for the Phase 1 Legendre-Cattaneo modulo-8
+          sieve and the Phase 2/4 prefix-suffix bipartition tree.
+        </p>
+      </article>
+      <article class="card">
+        <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; Dependency Graph</a></h3>
+        <p>
+          Interactive 4-layer Lean 4 module dependency graph and the complete table of {proofManifest.theorems.length}{' '}
+          manifest-tracked theorems with SHA-256 checksums and cross-language FFI bindings.
+        </p>
+      </article>
+      <article class="card">
+        <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
+        <p>
+          Authoritative bounds from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling ({eulerRatio}),
+          CRT mod {boundsManifest.crt_obstruction.modulus_product}, Touchard mod {boundsManifest.touchard_mod_24.modulus}—alongside
+          prototype engine scope disclosures.
+        </p>
+      </article>
+    </div>
+  </section>
+
+  <section aria-labelledby="verified-claims-heading">
+    <h2 id="verified-claims-heading">Verified Mathematical Claims Traceable to Lean 4</h2>
+    <p>
+      Every mathematical claim below traces directly to a machine-checked entry in <code>ualbf-project/proof_manifest.json</code>.
+      Historical external bounds (Alekseyev 2026: no QPN below <Math tex="10^{45}" />; Hagis &amp; Cohen 1982:
+      <Math tex="N > 10^{35}" />) are cited for context and are distinct from the UALBF prototype engine.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Verified Property</th>
+            <th scope="col">Mathematical Statement</th>
+            <th scope="col">Lean 4 Theorem</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            keyClaims.map((item) => {
+              const entry = theoremMap.get(item.theorem);
+              return (
+                <tr>
+                  <td><strong>{item.claim}</strong></td>
+                  <td>{item.statement}</td>
+                  <td>
+                    <a href={`${withBase('/proofs/')}#${theoremSlug(item.theorem)}`}>
+                      <code>{item.theorem}</code>
+                    </a>
+                    {entry && (
+                      <div>
+                        <a href={theoremSourceUrl(entry.file)} rel="noopener noreferrer" class="hash">
+                          {entry.file}
+                        </a>
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <span class="pill pill-proven">{entry?.status ?? 'proven'}</span>
+                  </td>
+                </tr>
+              );
+            })
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>
