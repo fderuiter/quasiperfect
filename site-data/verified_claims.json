@@ -246,7 +246,7 @@
           "pure",
           "axiomatic"
         ],
-        "default": "axiomatic",
+        "default": "pure",
         "description": "Proof enforcement mode for prime-factor lower bounds (pure or axiomatic).",
         "status": "active",
         "type": "string"
@@ -402,10 +402,10 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "110d5e77768dfbf6b523d8b5704912b32e7619b2bd5976dea86e1d21c466e5fc",
+      "env_manifest.json": "850d845e265474c2f1abd23bc778c0cacca87a49b8307d8134fd0f6ed895da17",
       "flake.nix": "68e6aac4d0caf5421ac1280dfe69e0d9e62b20989a0f9b9b7628ca3198adcb47",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
-      "ualbf-project/proof_manifest.json": "c7b0e05cfd5831ece47ab4d88ef9d6ab371dd220f1ce08aa455ba08ea022aa22",
+      "ualbf-project/proof_manifest.json": "bfe8dacec7ed126a1f22fb3384b8326c05d56f7f6adf4ba1d57745d793075a80",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -889,43 +889,49 @@
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.abundancy_starvation",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
+        "file": "UALBF/QPN/AbundancyBound.lean",
+        "name": "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+        "status": "proven"
+      },
+      {
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.is_starved_bound",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.qpn_abundancy_target",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.qpn_totient_bound",
         "status": "proven"
       },
       {
-        "checksum": "69f3e525dac9218d5b2d3dc4f26395183bf7bec6b4a2f5c3c94c49f45e99a7d4",
+        "checksum": "c3e59ab55bb71c1a77cc6bd3cf29f2ffdac8f7136effbb3cce9f45cc43a0bb21",
         "file": "UALBF/QPN/AbundancyBound.lean",
         "name": "UALBF.QPN.AbundancyBound.verify_starvation_pruning",
         "status": "proven"
@@ -999,9 +1005,9 @@
     ],
     "summary": {
       "conjectural_count": 2,
-      "proven_count": 91,
-      "total_count": 93,
-      "verified_count": 91
+      "proven_count": 92,
+      "total_count": 94,
+      "verified_count": 92
     }
   }
 }

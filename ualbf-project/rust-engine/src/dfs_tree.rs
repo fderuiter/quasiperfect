@@ -486,6 +486,20 @@ pub fn get_min_prime_factors_proof_bound() -> usize {
     })
 }
 
+pub fn is_axiomatic_proof_mode() -> bool {
+    #[cfg(test)]
+    {
+        std::env::var("UALBF_PROOF_MODE")
+            .map(|v| v.eq_ignore_ascii_case("axiomatic"))
+            .unwrap_or(false)
+    }
+    #[cfg(not(test))]
+    {
+        static IS_AXIOMATIC_PROOF_MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *IS_AXIOMATIC_PROOF_MODE.get_or_init(|| crate::policy::get_proof_mode() == "axiomatic")
+    }
+}
+
 pub fn get_min_prime_factors() -> usize {
     crate::lean_ffi::initialize_lean_runtime();
     #[cfg(test)]
@@ -1039,7 +1053,8 @@ pub fn check_and_evaluate_node(
                         lhs,
                         rhs,
                     },
-                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (suffix bound assumed)",
+                    verification_status:
+                        "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
                 });
             }
             return false;
@@ -1142,59 +1157,62 @@ pub fn check_and_evaluate_node(
     // prime is excluded from N rather than forced into it. The prune overestimated the
     // achievable abundancy and could discard valid branches.
 
-    // Dynamically calculate the maximum achievable abundancy from active suffix primes.
-    let (dynamic_best_achievable_fp, tail_padded) = if !curr.factors.is_empty() {
-        compute_dynamic_best_achievable_fp(
-            &curr.active_mask,
-            curr.last_idx,
-            components,
-            backbone,
-            max_allowed,
-        )
-    } else {
-        (static_best_remaining, false)
-    };
+    // Dynamic Starvation Kill based on modular divisibility chains.
+    // Gated to `axiomatic` proof mode because the dynamic modular-chain suffix bound is not
+    // yet formalized in Lean 4; `pure` mode relies on the formally proven static bound above.
+    if is_axiomatic_proof_mode() {
+        let (dynamic_best_achievable_fp, tail_padded) = if !curr.factors.is_empty() {
+            compute_dynamic_best_achievable_fp(
+                &curr.active_mask,
+                curr.last_idx,
+                components,
+                backbone,
+                max_allowed,
+            )
+        } else {
+            (static_best_remaining, false)
+        };
 
-    // Dynamic Starvation Kill based on modular divisibility chains
-    let target_num = get_target_abundance_num();
-    let target_den = get_target_abundance_den();
+        let target_num = get_target_abundance_num();
+        let target_den = get_target_abundance_den();
 
-    let pruned = crate::pruning_dispatch::dispatch_starvation_check(
-        curr.s_l,
-        curr.n_l,
-        dynamic_best_achievable_fp,
-        target_num,
-        target_den,
-    );
+        let pruned = crate::pruning_dispatch::dispatch_starvation_check(
+            curr.s_l,
+            curr.n_l,
+            dynamic_best_achievable_fp,
+            target_num,
+            target_den,
+        );
 
-    if pruned {
-        abundance_pruned.fetch_add(1, Ordering::Relaxed);
-        if let Some(tx) = trace_tx {
-            let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
-            let target_num_u = Uint::from_u64(target_num);
-            let target_den_u = Uint::from_u64(target_den);
-            let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
-            let rhs_dyn = (curr.n_l * target_num_u) << 64;
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::DynamicStarvation {
-                    dynamic_best_achievable_fp,
-                    lhs: lhs_dyn,
-                    rhs: rhs_dyn,
-                    tail_padded,
-                },
-                verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
-            });
+        if pruned {
+            abundance_pruned.fetch_add(1, Ordering::Relaxed);
+            if let Some(tx) = trace_tx {
+                let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
+                let target_num_u = Uint::from_u64(target_num);
+                let target_den_u = Uint::from_u64(target_den);
+                let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
+                let rhs_dyn = (curr.n_l * target_num_u) << 64;
+                let mut f_vec = smallvec::SmallVec::new();
+                f_vec.extend_from_slice(&curr.factors);
+                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
+                tx.emit_trace_event(crate::trace::TraceEvent {
+                    work_unit_id,
+                    step_index,
+                    partition: Some(partition),
+                    factors: f_vec,
+                    n_l: curr.n_l,
+                    s_l: curr.s_l,
+                    reason: crate::trace::PruneReason::DynamicStarvation {
+                        dynamic_best_achievable_fp,
+                        lhs: lhs_dyn,
+                        rhs: rhs_dyn,
+                        tail_padded,
+                    },
+                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
+                });
+            }
+            return false;
         }
-        return false;
     }
 
     let factor_3_present = curr.factors.contains(&3);

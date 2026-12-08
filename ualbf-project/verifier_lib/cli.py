@@ -197,6 +197,7 @@ def _try_handle_single_meta_cert(
             verified_leaves,
             args.trace,
             allow_conditional_traces=args.allow_conditional_traces,
+            manifest_path=args.manifest,
         )
         proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
         if proof_tree_path:

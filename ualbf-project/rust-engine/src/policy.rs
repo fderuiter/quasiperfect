@@ -261,7 +261,7 @@ where
     } else if let Some(m) = vars_map.get("UALBF_PROOF_MODE") {
         m.clone()
     } else {
-        "axiomatic".to_string()
+        "pure".to_string()
     };
 
     match raw_mode.to_lowercase().as_str() {
@@ -604,10 +604,10 @@ pub fn build_config_from_maps(
         if parse_strict_bool(v, "--pure-proofs", "(CLI-only)")? {
             "pure".to_string()
         } else {
-            get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "axiomatic".to_string())
+            get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "pure".to_string())
         }
     } else {
-        get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "axiomatic".to_string())
+        get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "pure".to_string())
     };
     let proof_mode = match proof_mode_raw.to_lowercase().as_str() {
         "pure" => "pure".to_string(),
@@ -1056,7 +1056,7 @@ mod tests {
 
         let cfg = parse_config_from(vec!["engine".to_string()], Vec::<(String, String)>::new())
             .expect("default proof mode should parse");
-        assert_eq!(cfg.proof_mode, "axiomatic");
+        assert_eq!(cfg.proof_mode, "pure");
 
         assert_eq!(
             get_proof_mode_from(
@@ -1244,7 +1244,7 @@ mod tests {
         ];
         let vars = vec![];
         let cfg = parse_config_from(args, vars).expect("harness flags should be ignored");
-        assert_eq!(cfg.proof_mode, "axiomatic");
+        assert_eq!(cfg.proof_mode, "pure");
     }
 
     #[test]
