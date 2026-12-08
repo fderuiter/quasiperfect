@@ -482,3 +482,231 @@ class TestStageProgressHeadersAndCliBoundary:
         assert expected_fragment in captured.err
         assert "Hint:" in captured.err
         assert "Traceback" not in captured.err
+
+
+class TestAuditorJsonModeAndTypedExitCodes:
+    def test_json_mode_check_success_emits_clean_stdout_and_keeps_stages_on_stderr(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        # Generate baseline manifest first
+        auditor.main([])
+        capsys.readouterr()
+
+        # Run --check --json
+        auditor.main(["--check", "--json"])
+        captured = capsys.readouterr()
+        assert "Proof manifest check passed" not in captured.out
+        assert "[auditor] Stage:" not in captured.out
+        assert "[auditor] Stage:" in captured.err
+
+        payload = json.loads(captured.out)
+        assert payload["status"] == "ok"
+        assert payload["tool"] == "auditor"
+        assert payload["check_mode"] is True
+        assert payload["exit_code"] == 0
+        assert payload["theorem_count"] == (
+            len(auditor.CORE_THEOREMS) + len(auditor.CONJECTURAL_THEOREMS)
+        )
+        assert isinstance(payload["verified_logic_hash"], str)
+        assert isinstance(payload["verified_extension_hash"], str)
+        assert payload["failure_categories"] == {}
+
+    def test_json_mode_manifest_drift_exits_3(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        stale_content = (
+            json.dumps({"theorems": [], "verified_logic_hash": "stale"}, indent=2)
+            + "\n"
+        )
+        _setup_fake_workspace(
+            tmp_path, with_cargo_toml=False, host_manifest_content=stale_content
+        )
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--check", "--json"])
+
+        assert exc_info.value.code == 3
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["check_mode"] is True
+        assert payload["exit_code"] == 3
+        assert "manifest_drift" in payload["failure_categories"]
+
+    def test_json_mode_cross_language_binding_failure_exits_3(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+        (tmp_path / "semantic_verification_report.md").write_text(
+            "## 1. Broken Binding\n"
+            "- **Lean Theorem:** `nonexistent_lean_sym_999`\n"
+            "- **Rust Implementation:** `nonexistent_rust_fn_999`\n",
+            encoding="utf-8",
+        )
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json"])
+
+        assert exc_info.value.code == 3
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["exit_code"] == 3
+        assert "cross_language_bindings" in payload["failure_categories"]
+
+    def test_json_mode_unapproved_axiom_exits_3(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+        sorry_stdout = "\n".join(
+            f"'{thm}' depends on axioms: [propext, sorryAx]"
+            for thm in auditor.CORE_THEOREMS
+        )
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(returncode=0, stdout=sorry_stdout, stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json"])
+
+        assert exc_info.value.code == 3
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["exit_code"] == 3
+        assert "unapproved_axiom_or_sorry" in payload["failure_categories"]
+
+    def test_json_mode_policy_failure_exits_2(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: False)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json"])
+
+        assert exc_info.value.code == 2
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["exit_code"] == 2
+        assert "documentation" in payload["failure_categories"]
+
+    @pytest.mark.parametrize(
+        "exc_to_raise,expected_exit,expected_category",
+        [
+            (
+                subprocess.CalledProcessError(
+                    returncode=101,
+                    cmd=["cargo", "build"],
+                    stderr="build failed",
+                ),
+                1,
+                "toolchain_error",
+            ),
+            (
+                ValueError("Invalid UALBF_THREADS='abc'"),
+                2,
+                "config_error",
+            ),
+        ],
+    )
+    def test_json_mode_early_failure_sets_null_fields_and_typed_exit(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys,
+        exc_to_raise: Exception,
+        expected_exit: int,
+        expected_category: str,
+    ) -> None:
+        def raise_exc(*args, **kwargs):
+            raise exc_to_raise
+
+        monkeypatch.setattr(auditor, "generate_manifest", raise_exc)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--check", "--json"])
+
+        assert exc_info.value.code == expected_exit
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["check_mode"] is True
+        assert payload["exit_code"] == expected_exit
+        assert payload["theorem_count"] is None
+        assert payload["verified_logic_hash"] is None
+        assert payload["verified_extension_hash"] is None
+        assert expected_category in payload["failure_categories"]

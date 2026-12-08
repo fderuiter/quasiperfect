@@ -2,8 +2,9 @@ use crate::dfs_tree::DfsTelemetry;
 use crate::distributed::{
     assign_canonical_work_unit_ids, cleanup_staging_dir, committed_trace_path,
     committed_witnesses_path, generate_work_units, load_checkpoint_state, staged_trace_path,
-    staging_dir_for_checkpoint, write_checkpoint_atomic, CheckpointSchema, CommittedUnitArtifact,
-    CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit, StagedAttemptWitnesses,
+    staging_dir_for_checkpoint, write_checkpoint_atomic, CheckpointNotifier, CheckpointSchema,
+    CommittedUnitArtifact, CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit,
+    StagedAttemptWitnesses,
 };
 use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnessGuard};
 use crate::math_utils::SigmaCache;
@@ -51,43 +52,77 @@ struct StandaloneState {
     active: HashMap<usize, RangeWorkUnit>,
     completed: HashSet<RangeWorkUnit>,
     committed_units: HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    pending_witnesses: Vec<(PathBuf, StagedAttemptWitnesses)>,
     next_attempt_id: u64,
     unrecovered_math_interruptions: usize,
     dirty: bool,
-    last_flush: Instant,
+}
+
+struct RawStandaloneSnapshot {
+    active: Vec<RangeWorkUnit>,
+    pending: Vec<RangeWorkUnit>,
+    completed: Vec<RangeWorkUnit>,
+    committed_units: Vec<CommittedUnitArtifact>,
+    next_attempt_id: u64,
+    pending_witnesses: Vec<(PathBuf, StagedAttemptWitnesses)>,
 }
 
 impl StandaloneState {
-    fn snapshot_schema(&self, handshake_config: &HandshakeConfig) -> CheckpointSchema {
-        let mut active: Vec<RangeWorkUnit> = self.active.values().cloned().collect();
-        active.sort_by(|a, b| {
+    /// Clones raw collections and drains pending witnesses under a brief lock.
+    /// Sorting and disk I/O happen off-lock on the background persistence thread.
+    fn take_raw_snapshot(&mut self) -> RawStandaloneSnapshot {
+        self.dirty = false;
+        RawStandaloneSnapshot {
+            active: self.active.values().cloned().collect(),
+            pending: self.pending.clone(),
+            completed: self.completed.iter().cloned().collect(),
+            committed_units: self.committed_units.values().cloned().collect(),
+            next_attempt_id: self.next_attempt_id,
+            pending_witnesses: std::mem::take(&mut self.pending_witnesses),
+        }
+    }
+}
+
+impl RawStandaloneSnapshot {
+    fn into_checkpoint_schema(mut self, handshake_config: &HandshakeConfig) -> CheckpointSchema {
+        self.active.sort_by(|a, b| {
             a.partition
                 .cmp(&b.partition)
                 .then_with(|| a.start_bound.cmp(&b.start_bound))
                 .then_with(|| a.end_bound.cmp(&b.end_bound))
         });
-        let pending = self.pending.clone();
-        let mut completed: Vec<RangeWorkUnit> = self.completed.iter().cloned().collect();
-        completed.sort_by(|a, b| {
+        self.completed.sort_by(|a, b| {
             a.partition
                 .cmp(&b.partition)
                 .then_with(|| a.start_bound.cmp(&b.start_bound))
                 .then_with(|| a.end_bound.cmp(&b.end_bound))
         });
-        let mut committed_vec: Vec<CommittedUnitArtifact> =
-            self.committed_units.values().cloned().collect();
-        committed_vec.sort_by_key(|a| a.work_unit_id);
+        self.committed_units.sort_by_key(|a| a.work_unit_id);
 
         CheckpointSchema {
-            active,
-            pending,
-            completed,
+            active: self.active,
+            pending: self.pending,
+            completed: self.completed,
             retries: Vec::new(),
-            committed_units: committed_vec,
+            committed_units: self.committed_units,
             next_attempt_id: self.next_attempt_id,
             handshake_config: Some(handshake_config.clone()),
         }
     }
+}
+
+#[cfg(test)]
+type CheckpointWriteHook = Arc<dyn Fn(&CheckpointSchema) -> std::io::Result<()> + Send + Sync>;
+
+#[cfg(test)]
+type WitnessWriteHook =
+    Arc<dyn Fn(&Path, &StagedAttemptWitnesses) -> std::io::Result<()> + Send + Sync>;
+
+#[cfg(test)]
+#[derive(Default)]
+struct StandalonePersistHooks {
+    on_checkpoint_write: Option<CheckpointWriteHook>,
+    on_witness_write: Option<WitnessWriteHook>,
 }
 
 fn cleanup_stale_staged_traces(staging_dir: &Path) {
@@ -256,9 +291,15 @@ pub fn run_standalone_with_checkpoint(
             let completed_weight_scaled = AtomicUsize::new(0);
             let math_interruptions = AtomicUsize::new(0);
 
-            let trace_writer =
-                staged_trace.map(|p| crate::trace::TraceWriter::new(&p.to_string_lossy()));
-            let trace_tx = trace_writer.as_ref().map(|tw| tw.sender.clone());
+            let trace_sink = staged_trace.map(|p| {
+                crate::trace::TraceSink::open_direct(p).unwrap_or_else(|e| {
+                    panic!(
+                        "Failed to create staged trace file '{}': {}",
+                        p.display(),
+                        e
+                    )
+                })
+            });
 
             let comp_guard = ScopedCompositenessWitnessGuard::begin();
             #[cfg(feature = "lattice")]
@@ -300,15 +341,14 @@ pub fn run_standalone_with_checkpoint(
                 max_idx_5,
                 lazy_cache,
                 backbone,
-                trace_tx.as_ref(),
+                trace_sink.as_ref(),
                 work_unit_id,
                 range_bound.partition,
                 Some(flag),
             );
 
-            drop(trace_tx);
-            if let Some(tw) = trace_writer {
-                let _ = tw.finish();
+            if let Some(sink) = trace_sink {
+                let _ = sink.finish();
             }
 
             let compositeness_witnesses = comp_guard.take();
@@ -342,6 +382,30 @@ pub fn run_standalone_with_executor<F>(
     handshake_config: &HandshakeConfig,
     shutdown_flag: &AtomicBool,
     executor: F,
+) -> Result<StandaloneRunOutput, String>
+where
+    F: Fn(usize, u64, &RangeWorkUnit, Option<&Path>, &AtomicBool) -> UnitExecutionOutcome
+        + Sync
+        + Send,
+{
+    run_standalone_with_executor_impl(
+        default_units,
+        checkpoint_cfg,
+        handshake_config,
+        shutdown_flag,
+        executor,
+        #[cfg(test)]
+        StandalonePersistHooks::default(),
+    )
+}
+
+fn run_standalone_with_executor_impl<F>(
+    default_units: Vec<RangeWorkUnit>,
+    checkpoint_cfg: &StandaloneCheckpointConfig,
+    handshake_config: &HandshakeConfig,
+    shutdown_flag: &AtomicBool,
+    executor: F,
+    #[cfg(test)] hooks: StandalonePersistHooks,
 ) -> Result<StandaloneRunOutput, String>
 where
     F: Fn(usize, u64, &RangeWorkUnit, Option<&Path>, &AtomicBool) -> UnitExecutionOutcome
@@ -423,32 +487,137 @@ where
         })?;
     }
 
-    let state = Mutex::new(StandaloneState {
+    let state = Arc::new(Mutex::new(StandaloneState {
         pending: initial_queue,
         active: HashMap::new(),
         completed: completed_set,
         committed_units,
+        pending_witnesses: Vec::new(),
         next_attempt_id,
         unrecovered_math_interruptions: 0,
         dirty: false,
-        last_flush: Instant::now(),
-    });
+    }));
 
     let flush_interval = Duration::from_secs(checkpoint_cfg.checkpoint_interval_sec);
-    let flush_lock: Mutex<()> = Mutex::new(());
-    let flush_error: Mutex<Option<String>> = Mutex::new(None);
+    let checkpoint_notifier = CheckpointNotifier::new(false);
+    let persist_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let persist_abort = Arc::new(AtomicBool::new(false));
+
+    let writer_handle = {
+        let notifier = checkpoint_notifier.clone();
+        let state_writer = Arc::clone(&state);
+        let persist_error_writer = Arc::clone(&persist_error);
+        let persist_abort_writer = Arc::clone(&persist_abort);
+        let checkpoint_path_writer = checkpoint_path.to_string();
+        let handshake_config_writer = handshake_config.clone();
+        #[cfg(test)]
+        let hooks_writer = hooks;
+
+        std::thread::spawn(move || {
+            let mut written_version: u64 = 0;
+            let mut last_flush = Instant::now();
+            while let Some(target_version) =
+                notifier.wait_for_flush(written_version, flush_interval, last_flush)
+            {
+                if persist_abort_writer.load(Ordering::Acquire) {
+                    break;
+                }
+
+                // Clone raw state collections and drain pending witnesses under a brief lock.
+                // Sorting, JSON serialization, and disk I/O all execute off-lock.
+                let raw_snapshot = {
+                    let mut st = state_writer.lock().unwrap_or_else(|e| e.into_inner());
+                    st.take_raw_snapshot()
+                };
+
+                // Persist and sync every pending witness file before writing any checkpoint
+                // that references those units' `witnesses_path`.
+                let mut witness_err = None;
+                for (dst, payload) in &raw_snapshot.pending_witnesses {
+                    #[cfg(test)]
+                    if let Some(ref hook) = hooks_writer.on_witness_write {
+                        if let Err(e) = hook(dst, payload) {
+                            witness_err = Some(format!(
+                                "Failed to commit witnesses to '{}': {}",
+                                dst.display(),
+                                e
+                            ));
+                            break;
+                        }
+                    }
+                    if let Err(e) = write_witnesses_atomic(dst, payload) {
+                        witness_err = Some(format!(
+                            "Failed to commit witnesses to '{}': {}",
+                            dst.display(),
+                            e
+                        ));
+                        break;
+                    }
+                }
+                if let Some(err_msg) = witness_err {
+                    let mut err_slot = persist_error_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if err_slot.is_none() {
+                        *err_slot = Some(err_msg);
+                    }
+                    persist_abort_writer.store(true, Ordering::Release);
+                    break;
+                }
+
+                let schema = raw_snapshot.into_checkpoint_schema(&handshake_config_writer);
+
+                #[cfg(test)]
+                if let Some(ref hook) = hooks_writer.on_checkpoint_write {
+                    if let Err(e) = hook(&schema) {
+                        let mut err_slot = persist_error_writer
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner());
+                        if err_slot.is_none() {
+                            *err_slot = Some(format!(
+                                "Failed to write atomic checkpoint '{}': {}",
+                                checkpoint_path_writer, e
+                            ));
+                        }
+                        persist_abort_writer.store(true, Ordering::Release);
+                        break;
+                    }
+                }
+
+                if let Err(e) = write_checkpoint_atomic(&checkpoint_path_writer, &schema) {
+                    let mut err_slot = persist_error_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if err_slot.is_none() {
+                        *err_slot = Some(format!(
+                            "Failed to write atomic checkpoint '{}': {}",
+                            checkpoint_path_writer, e
+                        ));
+                    }
+                    persist_abort_writer.store(true, Ordering::Release);
+                    break;
+                }
+
+                last_flush = Instant::now();
+                written_version = target_version;
+            }
+        })
+    };
+
     let num_workers = rayon::current_num_threads().max(1);
 
     rayon::scope(|s| {
         for _ in 0..num_workers {
             s.spawn(|_| loop {
-                if shutdown_flag.load(Ordering::Acquire) {
+                if shutdown_flag.load(Ordering::Acquire) || persist_abort.load(Ordering::Acquire) {
                     break;
                 }
 
                 let popped = {
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-                    if shutdown_flag.load(Ordering::Acquire) {
+                    if shutdown_flag.load(Ordering::Acquire)
+                        || persist_abort.load(Ordering::Acquire)
+                    {
                         None
                     } else if let Some(unit) = st.pending.pop() {
                         let work_unit_id = *unit_id_map.get(&unit).unwrap_or(&0);
@@ -478,38 +647,45 @@ where
                 );
 
                 let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
-                if interrupted_by_signal || outcome.math_interruptions > 0 {
+                let aborted_by_persist = persist_abort.load(Ordering::Acquire);
+                if interrupted_by_signal || aborted_by_persist || outcome.math_interruptions > 0 {
                     if let Some(ref tp) = staged_trace {
                         if tp.exists() {
                             let _ = std::fs::remove_file(tp);
                         }
                     }
-                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-                    st.active.remove(&work_unit_id);
-                    st.pending.push(unit);
-                    if !interrupted_by_signal {
-                        st.unrecovered_math_interruptions += outcome.math_interruptions;
+                    {
+                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                        st.active.remove(&work_unit_id);
+                        st.pending.push(unit);
+                        if !interrupted_by_signal && !aborted_by_persist {
+                            st.unrecovered_math_interruptions += outcome.math_interruptions;
+                        }
+                        st.dirty = true;
                     }
-                    st.dirty = true;
-                    if interrupted_by_signal {
+                    if !aborted_by_persist {
+                        checkpoint_notifier.mark_dirty();
+                    }
+                    if interrupted_by_signal || aborted_by_persist {
                         break;
                     }
                     continue;
                 }
 
-                // Unit completed cleanly: stage/promote trace and witnesses before committing.
+                // Unit completed cleanly: promote staged trace before marking committed.
                 let committed_trace = if let Some(ref staged_p) = staged_trace {
                     if staged_p.exists() {
                         let dst = committed_trace_path(&staging_dir, work_unit_id);
                         if let Err(e) = std::fs::rename(staged_p, &dst) {
                             let mut err_slot =
-                                flush_error.lock().unwrap_or_else(|e| e.into_inner());
+                                persist_error.lock().unwrap_or_else(|e| e.into_inner());
                             if err_slot.is_none() {
                                 *err_slot = Some(format!(
                                     "Failed to commit trace for work unit {}: {}",
                                     work_unit_id, e
                                 ));
                             }
+                            persist_abort.store(true, Ordering::Release);
                             let _ = std::fs::remove_file(staged_p);
                             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                             st.active.remove(&work_unit_id);
@@ -525,38 +701,33 @@ where
                     None
                 };
 
-                let committed_witnesses = if !outcome.lattice_witnesses.is_empty()
+                // Offload atomic witness persistence to the background persistence thread.
+                let pending_witness = if !outcome.lattice_witnesses.is_empty()
                     || !outcome.compositeness_witnesses.is_empty()
                 {
                     let dst = committed_witnesses_path(&staging_dir, work_unit_id);
+                    let dst_str = dst.to_string_lossy().to_string();
                     let payload = StagedAttemptWitnesses {
                         lattice_witnesses: outcome.lattice_witnesses,
                         compositeness_witnesses: outcome.compositeness_witnesses,
                     };
-                    if let Err(e) = write_witnesses_atomic(&dst, &payload) {
-                        let mut err_slot = flush_error.lock().unwrap_or_else(|e| e.into_inner());
-                        if err_slot.is_none() {
-                            *err_slot = Some(format!(
-                                "Failed to commit witnesses for work unit {}: {}",
-                                work_unit_id, e
-                            ));
-                        }
-                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-                        st.active.remove(&work_unit_id);
-                        st.pending.push(unit);
-                        st.dirty = true;
-                        break;
-                    }
-                    Some(dst.to_string_lossy().to_string())
+                    Some((dst, dst_str, payload))
                 } else {
                     None
                 };
 
-                let should_flush = {
+                {
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     st.active.remove(&work_unit_id);
                     let is_new = st.completed.insert(unit.clone());
                     if is_new {
+                        let witnesses_path = if let Some((dst, dst_str, payload)) = pending_witness
+                        {
+                            st.pending_witnesses.push((dst, payload));
+                            Some(dst_str)
+                        } else {
+                            None
+                        };
                         st.committed_units.insert(
                             unit.clone(),
                             CommittedUnitArtifact {
@@ -564,54 +735,54 @@ where
                                 range: unit,
                                 telemetry: outcome.telemetry,
                                 trace_path: committed_trace,
-                                witnesses_path: committed_witnesses,
+                                witnesses_path,
                             },
                         );
                     }
                     st.dirty = true;
-                    checkpoint_cfg.checkpoint_interval_sec == 0
-                        || st.last_flush.elapsed() >= flush_interval
-                };
-
-                if should_flush {
-                    let _flush_guard = flush_lock.lock().unwrap_or_else(|e| e.into_inner());
-                    let schema_opt = {
-                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
-                        if st.dirty
-                            && (checkpoint_cfg.checkpoint_interval_sec == 0
-                                || st.last_flush.elapsed() >= flush_interval)
-                        {
-                            st.last_flush = Instant::now();
-                            st.dirty = false;
-                            Some(st.snapshot_schema(handshake_config))
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(schema) = schema_opt {
-                        if let Err(e) = write_checkpoint_atomic(checkpoint_path, &schema) {
-                            let mut err_slot =
-                                flush_error.lock().unwrap_or_else(|e| e.into_inner());
-                            if err_slot.is_none() {
-                                *err_slot = Some(format!(
-                                    "Failed to write atomic checkpoint '{}': {}",
-                                    checkpoint_path, e
-                                ));
-                            }
-                            break;
-                        }
-                    }
                 }
+
+                checkpoint_notifier.mark_dirty();
             });
         }
     });
 
-    if let Some(err) = flush_error.into_inner().unwrap_or_else(|e| e.into_inner()) {
+    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
+
+    // Ensure final checkpoint and any pending witnesses are durably flushed before returning
+    // whenever interrupted, incomplete, or dirty (unless a persistence error already aborted).
+    if !persist_abort.load(Ordering::Acquire) {
+        let needs_final_flush = {
+            let st = state.lock().unwrap_or_else(|e| e.into_inner());
+            let completed_work_units = st.completed.len();
+            let is_complete = total_units > 0
+                && completed_work_units >= total_units
+                && st.pending.is_empty()
+                && st.active.is_empty()
+                && st.unrecovered_math_interruptions == 0
+                && !interrupted_by_signal;
+            !is_complete || st.dirty || !st.pending_witnesses.is_empty()
+        };
+        if needs_final_flush {
+            checkpoint_notifier.mark_dirty();
+        }
+    }
+
+    checkpoint_notifier.shutdown();
+    let _ = writer_handle.join();
+
+    if let Some(err) = persist_error
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
         return Err(err);
     }
 
-    let st = state.into_inner().unwrap_or_else(|e| e.into_inner());
-    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
+    let st = Arc::try_unwrap(state)
+        .unwrap_or_else(|_| panic!("background checkpoint writer has exited"))
+        .into_inner()
+        .unwrap_or_else(|e| e.into_inner());
     let completed_work_units = st.completed.len();
     let is_complete = total_units > 0
         && completed_work_units >= total_units
@@ -619,17 +790,6 @@ where
         && st.active.is_empty()
         && st.unrecovered_math_interruptions == 0
         && !interrupted_by_signal;
-
-    // Always flush checkpoint atomically when interrupted, incomplete, or dirty.
-    if !is_complete || st.dirty {
-        let final_schema = st.snapshot_schema(handshake_config);
-        write_checkpoint_atomic(checkpoint_path, &final_schema).map_err(|e| {
-            format!(
-                "Failed to flush final checkpoint '{}': {}",
-                checkpoint_path, e
-            )
-        })?;
-    }
 
     // Aggregate telemetry, ranges, trace paths, and witnesses deterministically by work_unit_id.
     let mut committed_list: Vec<CommittedUnitArtifact> =
@@ -1135,6 +1295,334 @@ mod tests {
             crate::distributed::verify_both_partitions_complete(&out.completed_ranges).is_ok(),
             "Expected both Mod3Partition covers to be complete, got {:?}",
             out.completed_ranges
+        );
+    }
+
+    #[test]
+    fn test_standalone_checkpoint_coalescing_nonblocking_with_slow_disk() {
+        let tmp = TempTestDir::new("slow_disk_coalesce");
+        let ckpt = tmp.path().join("coalesce_ckpt.json");
+        let units = sample_units(16);
+        let handshake = sample_handshake();
+
+        let (write_started_tx, write_started_rx) = crossbeam_channel::bounded::<()>(1);
+        let (allow_finish_tx, allow_finish_rx) = crossbeam_channel::bounded::<()>(1);
+        let write_count = Arc::new(AtomicUsize::new(0));
+        let write_count_hook = Arc::clone(&write_count);
+
+        let hooks = StandalonePersistHooks {
+            on_checkpoint_write: Some(Arc::new(move |_schema| {
+                let n = write_count_hook.fetch_add(1, Ordering::SeqCst);
+                if n == 0 {
+                    let _ = write_started_tx.send(());
+                    let _ = allow_finish_rx.recv_timeout(Duration::from_secs(5));
+                }
+                Ok(())
+            })),
+            on_witness_write: None,
+        };
+
+        let completed_in_executor = Arc::new(AtomicUsize::new(0));
+        let completed_in_executor_worker = Arc::clone(&completed_in_executor);
+        let ckpt_str = ckpt.to_string_lossy().to_string();
+        let units_clone = units.clone();
+        let handshake_clone = handshake.clone();
+
+        let runner = std::thread::spawn(move || {
+            let flag = AtomicBool::new(false);
+            let cfg = StandaloneCheckpointConfig {
+                checkpoint_path: ckpt_str,
+                checkpoint_interval_sec: 0,
+                no_resume: true,
+                trace_enabled: false,
+            };
+            run_standalone_with_executor_impl(
+                units_clone,
+                &cfg,
+                &handshake_clone,
+                &flag,
+                move |_unit_id, _attempt_id, _range, _staged_trace, _flag| {
+                    completed_in_executor_worker.fetch_add(1, Ordering::SeqCst);
+                    UnitExecutionOutcome {
+                        telemetry: CommittedUnitTelemetry {
+                            total_branches: 10,
+                            abundance_pruned: 1,
+                            raycast_pruned: 0,
+                            boundary_pruned: 0,
+                        },
+                        math_interruptions: 0,
+                        lattice_witnesses: vec![],
+                        compositeness_witnesses: vec![],
+                    }
+                },
+                hooks,
+            )
+        });
+
+        // Wait until the background persistence thread is blocked on its first checkpoint write.
+        write_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Background checkpoint writer should start writing");
+
+        // While the first checkpoint write is blocked (simulating slow file.sync_all()),
+        // Rayon workers must complete all remaining work units without stalling.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while completed_in_executor.load(Ordering::SeqCst) < units.len()
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            completed_in_executor.load(Ordering::SeqCst),
+            units.len(),
+            "Rayon workers must complete all units without blocking on checkpoint sync_all()"
+        );
+
+        // Release the blocked background writer and verify clean completion & coalescing.
+        allow_finish_tx.send(()).unwrap();
+        let out = runner.join().unwrap().unwrap();
+        assert!(out.is_complete);
+        assert_eq!(out.completed_work_units, units.len());
+        let total_writes = write_count.load(Ordering::SeqCst);
+        assert!(
+            total_writes >= 1 && total_writes < units.len(),
+            "Expected rapid completions to coalesce into fewer than {} checkpoint writes, got {}",
+            units.len(),
+            total_writes
+        );
+
+        let saved_schema: CheckpointSchema =
+            serde_json::from_str(&std::fs::read_to_string(&ckpt).unwrap()).unwrap();
+        assert_eq!(saved_schema.completed.len(), units.len());
+    }
+
+    #[test]
+    fn test_standalone_witness_durability_ordering() {
+        let tmp = TempTestDir::new("witness_durability");
+        let ckpt = tmp.path().join("witness_ckpt.json");
+        let units = sample_units(12);
+        let handshake = sample_handshake();
+
+        let checked_snapshots = Arc::new(AtomicUsize::new(0));
+        let checked_snapshots_hook = Arc::clone(&checked_snapshots);
+
+        let hooks = StandalonePersistHooks {
+            on_checkpoint_write: Some(Arc::new(move |schema| {
+                for art in &schema.committed_units {
+                    let wp = art
+                        .witnesses_path
+                        .as_deref()
+                        .expect("Committed unit must record witnesses_path");
+                    let bytes = std::fs::read(wp).unwrap_or_else(|e| {
+                        panic!(
+                            "Witness file '{}' must exist on disk before checkpoint references unit {}: {}",
+                            wp, art.work_unit_id, e
+                        )
+                    });
+                    let parsed: StagedAttemptWitnesses = serde_json::from_slice(&bytes)
+                        .expect("Witness file must be valid parseable JSON");
+                    assert_eq!(parsed.compositeness_witnesses.len(), 1);
+                    assert_eq!(
+                        parsed.compositeness_witnesses[0].candidate,
+                        (art.work_unit_id as u64) * 100 + 9
+                    );
+                    assert_eq!(parsed.lattice_witnesses.len(), 1);
+                    if let Some(ref tp) = art.trace_path {
+                        assert!(
+                            Path::new(tp).exists(),
+                            "Committed trace '{}' must exist before checkpoint write",
+                            tp
+                        );
+                    }
+                }
+                checked_snapshots_hook.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })),
+            on_witness_write: None,
+        };
+
+        let flag = AtomicBool::new(false);
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: true,
+        };
+
+        let out = run_standalone_with_executor_impl(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag,
+            |unit_id, _attempt_id, _range, staged_trace, _flag| {
+                if let Some(p) = staged_trace {
+                    std::fs::write(p, format!("{{\"work_unit_id\":{}}}\n", unit_id)).unwrap();
+                }
+                UnitExecutionOutcome {
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 5,
+                        abundance_pruned: 1,
+                        raycast_pruned: 0,
+                        boundary_pruned: 0,
+                    },
+                    math_interruptions: 0,
+                    lattice_witnesses: vec![serde_json::json!({"unit": unit_id})],
+                    compositeness_witnesses: vec![CompositenessWitness {
+                        candidate: (unit_id as u64) * 100 + 9,
+                        witness_type: "factor".to_string(),
+                        witness: 3,
+                    }],
+                }
+            },
+            hooks,
+        )
+        .unwrap();
+
+        assert!(out.is_complete);
+        assert!(checked_snapshots.load(Ordering::SeqCst) >= 1);
+        assert_eq!(out.compositeness_witnesses.len(), units.len());
+        assert_eq!(out.lattice_witnesses.len(), units.len());
+
+        let saved_schema: CheckpointSchema =
+            serde_json::from_str(&std::fs::read_to_string(&ckpt).unwrap()).unwrap();
+        assert_eq!(saved_schema.committed_units.len(), units.len());
+        for art in &saved_schema.committed_units {
+            let wp = art.witnesses_path.as_deref().unwrap();
+            let parsed: StagedAttemptWitnesses =
+                serde_json::from_slice(&std::fs::read(wp).unwrap()).unwrap();
+            assert_eq!(parsed.compositeness_witnesses.len(), 1);
+        }
+    }
+
+    #[test]
+    fn test_standalone_background_checkpoint_error_aborts_and_returns_err() {
+        let tmp = TempTestDir::new("bg_ckpt_err");
+        let ckpt = tmp.path().join("err_ckpt.json");
+        let units = sample_units(32);
+        let handshake = sample_handshake();
+
+        let hooks = StandalonePersistHooks {
+            on_checkpoint_write: Some(Arc::new(|_schema| {
+                Err(std::io::Error::other("injected checkpoint disk full"))
+            })),
+            on_witness_write: None,
+        };
+
+        let executed = Arc::new(AtomicUsize::new(0));
+        let executed_worker = Arc::clone(&executed);
+        let flag = AtomicBool::new(false);
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+
+        let res = run_standalone_with_executor_impl(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag,
+            move |_unit_id, _attempt_id, _range, _staged_trace, _flag| {
+                let n = executed_worker.fetch_add(1, Ordering::SeqCst);
+                if n > 0 {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                UnitExecutionOutcome {
+                    telemetry: CommittedUnitTelemetry::default(),
+                    math_interruptions: 0,
+                    lattice_witnesses: vec![],
+                    compositeness_witnesses: vec![],
+                }
+            },
+            hooks,
+        );
+
+        let err = res
+            .err()
+            .expect("Background checkpoint write error must propagate as Err");
+        assert!(
+            err.contains("injected checkpoint disk full"),
+            "Unexpected error message: {}",
+            err
+        );
+        assert!(
+            executed.load(Ordering::SeqCst) < units.len(),
+            "Workers should stop after background checkpoint error instead of running all {} units",
+            units.len()
+        );
+    }
+
+    #[test]
+    fn test_standalone_background_witness_error_aborts_and_returns_err() {
+        let tmp = TempTestDir::new("bg_witness_err");
+        let ckpt = tmp.path().join("err_witness_ckpt.json");
+        let units = sample_units(32);
+        let handshake = sample_handshake();
+
+        let checkpoint_writes = Arc::new(AtomicUsize::new(0));
+        let checkpoint_writes_hook = Arc::clone(&checkpoint_writes);
+
+        let hooks = StandalonePersistHooks {
+            on_checkpoint_write: Some(Arc::new(move |_schema| {
+                checkpoint_writes_hook.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            })),
+            on_witness_write: Some(Arc::new(|_path, _payload| {
+                Err(std::io::Error::other("injected witness io failure"))
+            })),
+        };
+
+        let executed = Arc::new(AtomicUsize::new(0));
+        let executed_worker = Arc::clone(&executed);
+        let flag = AtomicBool::new(false);
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+
+        let res = run_standalone_with_executor_impl(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag,
+            move |unit_id, _attempt_id, _range, _staged_trace, _flag| {
+                let n = executed_worker.fetch_add(1, Ordering::SeqCst);
+                if n > 0 {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                UnitExecutionOutcome {
+                    telemetry: CommittedUnitTelemetry::default(),
+                    math_interruptions: 0,
+                    lattice_witnesses: vec![],
+                    compositeness_witnesses: vec![CompositenessWitness {
+                        candidate: (unit_id as u64) * 10 + 9,
+                        witness_type: "factor".to_string(),
+                        witness: 3,
+                    }],
+                }
+            },
+            hooks,
+        );
+
+        let err = res
+            .err()
+            .expect("Background witness write error must propagate as Err");
+        assert!(
+            err.contains("injected witness io failure"),
+            "Unexpected error message: {}",
+            err
+        );
+        assert_eq!(
+            checkpoint_writes.load(Ordering::SeqCst),
+            0,
+            "Checkpoint must never be written when witness persistence fails"
+        );
+        assert!(
+            !ckpt.exists(),
+            "Checkpoint file must not be created when witness persistence fails"
         );
     }
 }
