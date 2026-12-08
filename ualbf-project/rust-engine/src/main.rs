@@ -377,7 +377,7 @@ fn main() {
         Ok(key) => key,
         Err(e) => {
             eprintln!("ERROR: {}", e);
-            std::process::exit(1);
+            std::process::exit(EXIT_CONFIG_ERROR);
         }
     };
     #[cfg(not(feature = "signing"))]
@@ -494,7 +494,19 @@ fn main() {
     if let Some(num_threads) = config.threads {
         pool_builder = pool_builder.num_threads(num_threads);
     }
-    pool_builder.build_global().unwrap();
+    if let Err(e) = pool_builder.build_global() {
+        eprintln!(
+            "ERROR: Failed to initialize Rayon worker thread pool{}: {}.\n\
+             Hint: Reduce --threads / UALBF_THREADS or omit it to use available host cores.",
+            config
+                .threads
+                .map(|n| format!(" with --threads={}", n))
+                .unwrap_or_default(),
+            e
+        );
+        sieve::finalize_sidecar_logger();
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
 
     // ── Read configurable parameters via Policy Registry ──
     let target_min_log10 = config.target_min_log10;

@@ -41,6 +41,16 @@ pub enum ConfigError {
         limit: String,
         hint: String,
     },
+    ConflictingOptions {
+        option_a: String,
+        option_b: String,
+        hint: String,
+    },
+    IncompatibleModeOption {
+        mode: String,
+        option: String,
+        hint: String,
+    },
 }
 
 impl fmt::Display for ConfigError {
@@ -110,6 +120,22 @@ impl fmt::Display for ConfigError {
                 "ERROR: Configured value for {} ({}) {} ({}).\n\
                  Hint: {}",
                 parameter, value, constraint, limit, hint
+            ),
+            ConfigError::ConflictingOptions {
+                option_a,
+                option_b,
+                hint,
+            } => write!(
+                f,
+                "ERROR: Conflicting configuration options: '{}' cannot be used together with '{}'.\n\
+                 Hint: {}",
+                option_a, option_b, hint
+            ),
+            ConfigError::IncompatibleModeOption { mode, option, hint } => write!(
+                f,
+                "ERROR: Configuration option '{}' is not applicable in '--mode {}'.\n\
+                 Hint: {}",
+                option, mode, hint
             ),
         }
     }
@@ -196,12 +222,16 @@ where
     let vars_map: HashMap<String, String> = vars.into_iter().collect();
 
     let mut cli_mode: Option<String> = None;
+    let mut saw_proof_mode = false;
+    let mut saw_pure_proofs = false;
     let mut i = 0;
     while i < args_vec.len() {
         let arg = &args_vec[i];
         if arg.starts_with("--proof-mode=") {
+            saw_proof_mode = true;
             cli_mode = Some(arg.trim_start_matches("--proof-mode=").to_string());
         } else if arg == "--proof-mode" {
+            saw_proof_mode = true;
             if i + 1 < args_vec.len() {
                 cli_mode = Some(args_vec[i + 1].clone());
                 i += 1;
@@ -211,9 +241,19 @@ where
                 });
             }
         } else if arg == "--pure-proofs" {
+            saw_pure_proofs = true;
             cli_mode = Some("pure".to_string());
         }
         i += 1;
+    }
+
+    if saw_proof_mode && saw_pure_proofs {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--proof-mode".to_string(),
+            option_b: "--pure-proofs".to_string(),
+            hint: "Use either '--proof-mode=<pure|axiomatic>' or '--pure-proofs', not both."
+                .to_string(),
+        });
     }
 
     let raw_mode = if let Some(m) = cli_mode {
@@ -283,6 +323,39 @@ fn parse_typed<T: std::str::FromStr>(
     })
 }
 
+fn parse_strict_bool(val: &str, flag: &str, env_var: &str) -> Result<bool, ConfigError> {
+    let trimmed = val.trim();
+    if trimmed == "1" || trimmed.eq_ignore_ascii_case("true") {
+        Ok(true)
+    } else if trimmed == "0" || trimmed.eq_ignore_ascii_case("false") {
+        Ok(false)
+    } else {
+        Err(ConfigError::InvalidValue {
+            flag: flag.to_string(),
+            env_var: env_var.to_string(),
+            value: val.to_string(),
+            expected: "boolean ('0', '1', 'true', or 'false')".to_string(),
+        })
+    }
+}
+
+fn explicit_option_source<'a>(
+    cli_map: &HashMap<String, String>,
+    vars_map: &HashMap<String, String>,
+    cli_key: &'a str,
+    env_key: Option<&'a str>,
+) -> Option<&'a str> {
+    if cli_map.contains_key(cli_key) {
+        return Some(cli_key);
+    }
+    if let Some(env_name) = env_key {
+        if vars_map.get(env_name).is_some_and(|v| !v.trim().is_empty()) {
+            return Some(env_name);
+        }
+    }
+    None
+}
+
 pub fn parse_config_from<IArgs, IVars>(
     args: IArgs,
     vars: IVars,
@@ -326,7 +399,10 @@ where
                 let val = &arg[eq_pos + 1..];
                 (key.to_string(), val.to_string())
             } else if ENGINE_VALUE_FLAGS.contains(&arg.as_str()) {
-                if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
+                if i + 1 < args_vec.len()
+                    && (!args_vec[i + 1].starts_with('-')
+                        || (arg == "--sampling-rate" && args_vec[i + 1].parse::<f64>().is_ok()))
+                {
                     let key = arg.to_string();
                     let val = args_vec[i + 1].to_string();
                     i += 1;
@@ -346,13 +422,16 @@ where
                     (arg.to_string(), String::new())
                 }
             } else if arg == "--pure-proofs" {
-                ("--proof-mode".to_string(), "pure".to_string())
+                ("--pure-proofs".to_string(), "true".to_string())
             } else {
                 (arg.to_string(), "true".to_string())
             };
 
             match key.as_str() {
-                k if ENGINE_VALUE_FLAGS.contains(&k) || ENGINE_BOOL_FLAGS.contains(&k) => {
+                k if ENGINE_VALUE_FLAGS.contains(&k)
+                    || ENGINE_BOOL_FLAGS.contains(&k)
+                    || k == "--pure-proofs" =>
+                {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -512,8 +591,24 @@ pub fn build_config_from_maps(
         None => crate::manifest_constants::TRIAL_DIVISION_LIMIT,
     };
 
-    let proof_mode_raw =
-        get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "axiomatic".to_string());
+    if cli_map.contains_key("--proof-mode") && cli_map.contains_key("--pure-proofs") {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--proof-mode".to_string(),
+            option_b: "--pure-proofs".to_string(),
+            hint: "Use either '--proof-mode=<pure|axiomatic>' or '--pure-proofs', not both."
+                .to_string(),
+        });
+    }
+
+    let proof_mode_raw = if let Some(v) = cli_map.get("--pure-proofs") {
+        if parse_strict_bool(v, "--pure-proofs", "(CLI-only)")? {
+            "pure".to_string()
+        } else {
+            get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "axiomatic".to_string())
+        }
+    } else {
+        get_opt("--proof-mode", "UALBF_PROOF_MODE").unwrap_or_else(|| "axiomatic".to_string())
+    };
     let proof_mode = match proof_mode_raw.to_lowercase().as_str() {
         "pure" => "pure".to_string(),
         "axiomatic" => "axiomatic".to_string(),
@@ -555,24 +650,20 @@ pub fn build_config_from_maps(
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
 
-    let allow_ephemeral_signing_key = cli_map
-        .get("--allow-ephemeral-signing-key")
-        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-        .unwrap_or(false);
+    let allow_ephemeral_signing_key = match cli_map.get("--allow-ephemeral-signing-key") {
+        Some(v) => parse_strict_bool(v, "--allow-ephemeral-signing-key", "(CLI-only)")?,
+        None => false,
+    };
 
-    let skip_cert = get_opt("--skip-cert", "UALBF_SKIP_CERT")
-        .map(|v| {
-            let trimmed = v.trim();
-            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
-        })
-        .unwrap_or(false);
+    let skip_cert = match get_opt("--skip-cert", "UALBF_SKIP_CERT") {
+        Some(v) => parse_strict_bool(&v, "--skip-cert", "UALBF_SKIP_CERT")?,
+        None => false,
+    };
 
-    let enable_trace = get_opt("--enable-trace", "UALBF_ENABLE_TRACE")
-        .map(|v| {
-            let trimmed = v.trim();
-            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
-        })
-        .unwrap_or(false);
+    let enable_trace = match get_opt("--enable-trace", "UALBF_ENABLE_TRACE") {
+        Some(v) => parse_strict_bool(&v, "--enable-trace", "UALBF_ENABLE_TRACE")?,
+        None => false,
+    };
 
     let checkpoint_path = get_opt("--checkpoint-path", "UALBF_CHECKPOINT_PATH")
         .map(|v| v.trim().to_string())
@@ -590,12 +681,10 @@ pub fn build_config_from_maps(
             None => 30,
         };
 
-    let no_resume = get_opt("--no-resume", "UALBF_NO_RESUME")
-        .map(|v| {
-            let trimmed = v.trim();
-            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
-        })
-        .unwrap_or(false);
+    let no_resume = match get_opt("--no-resume", "UALBF_NO_RESUME") {
+        Some(v) => parse_strict_bool(&v, "--no-resume", "UALBF_NO_RESUME")?,
+        None => false,
+    };
 
     let threads = match get_opt("--threads", "UALBF_THREADS") {
         Some(v) => {
@@ -699,6 +788,183 @@ pub fn build_config_from_maps(
             limit: "100000000".to_string(),
             hint: "Use a value <= 100000000.".to_string(),
         });
+    }
+
+    if let Some(rate) = config.sampling_rate {
+        if !rate.is_finite() || !(0.0..=1.0).contains(&rate) {
+            return Err(ConfigError::BoundOutOfRange {
+                parameter: "UALBF_SAMPLING_RATE / --sampling-rate".to_string(),
+                value: rate.to_string(),
+                constraint: "must be a finite value within".to_string(),
+                limit: "[0.0, 1.0]".to_string(),
+                hint:
+                    "Specify a finite probability between 0.0 and 1.0 (e.g., --sampling-rate 0.25)."
+                        .to_string(),
+            });
+        }
+    }
+
+    if config.heartbeat_interval_sec == 0 {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_HEARTBEAT_INTERVAL_SEC / --heartbeat-interval-sec".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint: "Specify a positive integer >= 1 second (e.g., --heartbeat-interval-sec 5)."
+                .to_string(),
+        });
+    }
+
+    if config.heartbeat_timeout_sec == 0 {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_HEARTBEAT_TIMEOUT_SEC / --heartbeat-timeout-sec".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint:
+                "Specify a positive integer >= 1 second and greater than --heartbeat-interval-sec."
+                    .to_string(),
+        });
+    }
+
+    if config.heartbeat_timeout_sec <= config.heartbeat_interval_sec {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_HEARTBEAT_TIMEOUT_SEC / --heartbeat-timeout-sec".to_string(),
+            value: config.heartbeat_timeout_sec.to_string(),
+            constraint: "must be strictly greater than heartbeat_interval_sec".to_string(),
+            limit: config.heartbeat_interval_sec.to_string(),
+            hint: format!(
+                "Set --heartbeat-timeout-sec > {} (or reduce --heartbeat-interval-sec).",
+                config.heartbeat_interval_sec
+            ),
+        });
+    }
+
+    // Cross-source exclusivity and conflict checks
+    if cli_map.contains_key("--verify-sidecar") && cli_map.len() > 1 {
+        let mut other_flags: Vec<&String> = cli_map
+            .keys()
+            .filter(|k| k.as_str() != "--verify-sidecar")
+            .collect();
+        other_flags.sort();
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--verify-sidecar".to_string(),
+            option_b: other_flags[0].clone(),
+            hint: "--verify-sidecar runs offline verification and cannot be combined with other CLI flags."
+                .to_string(),
+        });
+    }
+
+    if config.signing_key_path.is_some() && config.allow_ephemeral_signing_key {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--signing-key-path / UALBF_SIGNING_KEY_PATH".to_string(),
+            option_b: "--allow-ephemeral-signing-key".to_string(),
+            hint:
+                "Choose either a persistent signing key path or an ephemeral signing key, not both."
+                    .to_string(),
+        });
+    }
+
+    if config.signing_key_path.is_some() && config.skip_cert {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--signing-key-path / UALBF_SIGNING_KEY_PATH".to_string(),
+            option_b: "--skip-cert / UALBF_SKIP_CERT".to_string(),
+            hint: "Unset --signing-key-path / UALBF_SIGNING_KEY_PATH when skipping certificates, or disable --skip-cert."
+                .to_string(),
+        });
+    }
+
+    if config.allow_ephemeral_signing_key && config.skip_cert {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--allow-ephemeral-signing-key".to_string(),
+            option_b: "--skip-cert / UALBF_SKIP_CERT".to_string(),
+            hint: "Remove --allow-ephemeral-signing-key when skipping certificates, or disable --skip-cert."
+                .to_string(),
+        });
+    }
+
+    // Mode-compatibility validation for explicitly set options
+    if config.verify_sidecar.is_none() {
+        match config.mode.as_str() {
+            "standalone" => {
+                for (cli_key, env_key) in [
+                    ("--controller-addr", Some("UALBF_CONTROLLER_ADDR")),
+                    ("--cluster-token", Some("UALBF_CLUSTER_TOKEN")),
+                    (
+                        "--heartbeat-timeout-sec",
+                        Some("UALBF_HEARTBEAT_TIMEOUT_SEC"),
+                    ),
+                    (
+                        "--heartbeat-interval-sec",
+                        Some("UALBF_HEARTBEAT_INTERVAL_SEC"),
+                    ),
+                ] {
+                    if let Some(source) =
+                        explicit_option_source(cli_map, vars_map, cli_key, env_key)
+                    {
+                        return Err(ConfigError::IncompatibleModeOption {
+                            mode: "standalone".to_string(),
+                            option: source.to_string(),
+                            hint: format!(
+                                "Remove '{}' for standalone runs, or switch to '--mode controller' / '--mode worker'.",
+                                source
+                            ),
+                        });
+                    }
+                }
+            }
+            "worker" => {
+                for (cli_key, env_key) in [
+                    ("--checkpoint-path", Some("UALBF_CHECKPOINT_PATH")),
+                    (
+                        "--checkpoint-interval-sec",
+                        Some("UALBF_CHECKPOINT_INTERVAL_SEC"),
+                    ),
+                    ("--no-resume", Some("UALBF_NO_RESUME")),
+                    ("--signing-key-path", Some("UALBF_SIGNING_KEY_PATH")),
+                    ("--allow-ephemeral-signing-key", None),
+                    ("--skip-cert", Some("UALBF_SKIP_CERT")),
+                    ("--sampling-rate", Some("UALBF_SAMPLING_RATE")),
+                    ("--deterministic-seed", Some("UALBF_DETERMINISTIC_SEED")),
+                ] {
+                    if let Some(source) =
+                        explicit_option_source(cli_map, vars_map, cli_key, env_key)
+                    {
+                        return Err(ConfigError::IncompatibleModeOption {
+                            mode: "worker".to_string(),
+                            option: source.to_string(),
+                            hint: format!(
+                                "Remove '{}' in worker mode (checkpoints, certificates, and sampling are managed by controller/standalone).",
+                                source
+                            ),
+                        });
+                    }
+                }
+            }
+            "controller" => {
+                for (cli_key, env_key) in [
+                    (
+                        "--checkpoint-interval-sec",
+                        Some("UALBF_CHECKPOINT_INTERVAL_SEC"),
+                    ),
+                    ("--no-resume", Some("UALBF_NO_RESUME")),
+                ] {
+                    if let Some(source) =
+                        explicit_option_source(cli_map, vars_map, cli_key, env_key)
+                    {
+                        return Err(ConfigError::IncompatibleModeOption {
+                            mode: "controller".to_string(),
+                            option: source.to_string(),
+                            hint: format!(
+                                "Remove '{}' in controller mode (this option applies only to '--mode standalone').",
+                                source
+                            ),
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     Ok(config)
@@ -1068,7 +1334,6 @@ mod tests {
                 "engine".to_string(),
                 "--signing-key-path".to_string(),
                 "/tmp/cli_key.bin".to_string(),
-                "--allow-ephemeral-signing-key".to_string(),
             ],
             vec![(
                 "UALBF_SIGNING_KEY_PATH".to_string(),
@@ -1080,7 +1345,18 @@ mod tests {
             cli_overrides_env.signing_key_path.as_deref(),
             Some("/tmp/cli_key.bin")
         );
-        assert!(cli_overrides_env.allow_ephemeral_signing_key);
+        assert!(!cli_overrides_env.allow_ephemeral_signing_key);
+
+        let ephemeral_only = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--allow-ephemeral-signing-key".to_string(),
+            ],
+            vec![],
+        )
+        .unwrap();
+        assert_eq!(ephemeral_only.signing_key_path, None);
+        assert!(ephemeral_only.allow_ephemeral_signing_key);
 
         let empty_env_ignored = parse_config_from(
             vec!["engine".to_string()],
@@ -1525,5 +1801,379 @@ mod tests {
             "Expected --threads without value to return MissingValue, got {:?}",
             cli_missing
         );
+    }
+
+    #[test]
+    fn test_sampling_rate_bounds_validation() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        for valid in ["0.0", "0.25", "1.0"] {
+            let cfg = parse_config_from(
+                vec![
+                    "engine".to_string(),
+                    "--sampling-rate".to_string(),
+                    valid.to_string(),
+                ],
+                vec![],
+            )
+            .unwrap_or_else(|e| panic!("Expected sampling-rate {} to succeed, got {:?}", valid, e));
+            assert_eq!(cfg.sampling_rate, Some(valid.parse::<f64>().unwrap()));
+        }
+
+        for invalid in ["-0.1", "1.5", "NaN", "inf", "-inf"] {
+            let res = parse_config_from(
+                vec![
+                    "engine".to_string(),
+                    "--sampling-rate".to_string(),
+                    invalid.to_string(),
+                ],
+                vec![],
+            );
+            assert!(
+                matches!(res, Err(ConfigError::BoundOutOfRange { .. })),
+                "Expected --sampling-rate {} to return BoundOutOfRange, got {:?}",
+                invalid,
+                res
+            );
+        }
+    }
+
+    #[test]
+    fn test_heartbeat_bounds_and_relational_validation() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let valid = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--heartbeat-interval-sec".to_string(),
+                "5".to_string(),
+                "--heartbeat-timeout-sec".to_string(),
+                "15".to_string(),
+            ],
+            vec![],
+        )
+        .expect("valid heartbeat settings in worker mode should succeed");
+        assert_eq!(valid.heartbeat_interval_sec, 5);
+        assert_eq!(valid.heartbeat_timeout_sec, 15);
+
+        let zero_interval = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--heartbeat-interval-sec".to_string(),
+                "0".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(zero_interval, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected --heartbeat-interval-sec 0 to return BoundOutOfRange, got {:?}",
+            zero_interval
+        );
+
+        let zero_timeout = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--heartbeat-timeout-sec".to_string(),
+                "0".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(zero_timeout, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected --heartbeat-timeout-sec 0 to return BoundOutOfRange, got {:?}",
+            zero_timeout
+        );
+
+        let equal_timeout_interval = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--heartbeat-timeout-sec".to_string(),
+                "5".to_string(),
+                "--heartbeat-interval-sec".to_string(),
+                "5".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(
+                equal_timeout_interval,
+                Err(ConfigError::BoundOutOfRange { .. })
+            ),
+            "Expected timeout == interval to return BoundOutOfRange, got {:?}",
+            equal_timeout_interval
+        );
+
+        let timeout_lt_interval = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--heartbeat-timeout-sec".to_string(),
+                "4".to_string(),
+                "--heartbeat-interval-sec".to_string(),
+                "6".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(
+                timeout_lt_interval,
+                Err(ConfigError::BoundOutOfRange { .. })
+            ),
+            "Expected timeout < interval to return BoundOutOfRange, got {:?}",
+            timeout_lt_interval
+        );
+    }
+
+    #[test]
+    fn test_strict_boolean_parsing_rejects_typos() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        for (env_var, bad_val) in [
+            ("UALBF_SKIP_CERT", "yes"),
+            ("UALBF_ENABLE_TRACE", "ture"),
+            ("UALBF_NO_RESUME", "on"),
+            ("UALBF_SKIP_CERT", "2"),
+            ("UALBF_ENABLE_TRACE", ""),
+            ("UALBF_NO_RESUME", "off"),
+        ] {
+            let res = parse_config_from(
+                vec!["engine".to_string()],
+                vec![(env_var.to_string(), bad_val.to_string())],
+            );
+            assert!(
+                matches!(res, Err(ConfigError::InvalidValue { .. })),
+                "Expected {}={} to return InvalidValue, got {:?}",
+                env_var,
+                bad_val,
+                res
+            );
+            let msg = res.unwrap_err().to_string();
+            assert!(msg.contains("'0', '1', 'true', or 'false'"), "msg: {}", msg);
+        }
+
+        // Case-insensitive valid booleans still succeed
+        let cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![
+                ("UALBF_SKIP_CERT".to_string(), "TRUE".to_string()),
+                ("UALBF_ENABLE_TRACE".to_string(), "False".to_string()),
+                ("UALBF_NO_RESUME".to_string(), "0".to_string()),
+            ],
+        )
+        .expect("case-insensitive 0/1/true/false should succeed");
+        assert!(cfg.skip_cert);
+        assert!(!cfg.enable_trace);
+        assert!(!cfg.no_resume);
+    }
+
+    #[test]
+    fn test_cross_source_conflicts_rejected() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        // --proof-mode + --pure-proofs on CLI
+        let proof_conflict = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--proof-mode".to_string(),
+                "axiomatic".to_string(),
+                "--pure-proofs".to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(
+            proof_conflict,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+
+        // --signing-key-path + --skip-cert on CLI
+        let key_skip_cli = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--signing-key-path".to_string(),
+                "key.pem".to_string(),
+                "--skip-cert".to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(
+            key_skip_cli,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+
+        // UALBF_SIGNING_KEY_PATH + --allow-ephemeral-signing-key (cross-source)
+        let key_env_ephemeral_cli = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--allow-ephemeral-signing-key".to_string(),
+            ],
+            vec![("UALBF_SIGNING_KEY_PATH".to_string(), "key.pem".to_string())],
+        );
+        assert!(matches!(
+            key_env_ephemeral_cli,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+
+        // --signing-key-path + UALBF_SKIP_CERT=1 (cross-source)
+        let key_cli_skip_env = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--signing-key-path".to_string(),
+                "key.pem".to_string(),
+            ],
+            vec![("UALBF_SKIP_CERT".to_string(), "1".to_string())],
+        );
+        assert!(matches!(
+            key_cli_skip_env,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+
+        // --allow-ephemeral-signing-key + UALBF_SKIP_CERT=true (cross-source)
+        let ephemeral_cli_skip_env = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--allow-ephemeral-signing-key".to_string(),
+            ],
+            vec![("UALBF_SKIP_CERT".to_string(), "true".to_string())],
+        );
+        assert!(matches!(
+            ephemeral_cli_skip_env,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+
+        // --verify-sidecar + --threads
+        let verify_conflict = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--verify-sidecar".to_string(),
+                "sidecar.jsonl".to_string(),
+                "--threads".to_string(),
+                "4".to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(
+            verify_conflict,
+            Err(ConfigError::ConflictingOptions { .. })
+        ));
+    }
+
+    #[test]
+    fn test_mode_compatibility_validation() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        // Worker-incompatible flags
+        for args in [
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--checkpoint-path=ckpt.json".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--checkpoint-interval-sec=10".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--no-resume".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--signing-key-path=key.pem".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--skip-cert".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=worker".to_string(),
+                "--sampling-rate=0.5".to_string(),
+            ],
+        ] {
+            let res = parse_config_from(args.clone(), vec![]);
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "worker"),
+                "Expected {:?} to fail with IncompatibleModeOption(worker), got {:?}",
+                args,
+                res
+            );
+        }
+
+        // Standalone-incompatible distributed flags
+        for args in [
+            vec![
+                "engine".to_string(),
+                "--mode=standalone".to_string(),
+                "--heartbeat-interval-sec=5".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=standalone".to_string(),
+                "--heartbeat-timeout-sec=15".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=standalone".to_string(),
+                "--controller-addr=127.0.0.1:8080".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=standalone".to_string(),
+                "--cluster-token=secret".to_string(),
+            ],
+        ] {
+            let res = parse_config_from(args.clone(), vec![]);
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "standalone"),
+                "Expected {:?} to fail with IncompatibleModeOption(standalone), got {:?}",
+                args,
+                res
+            );
+        }
+
+        // Controller-incompatible standalone-only checkpoint flags
+        for args in [
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--no-resume".to_string(),
+            ],
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--checkpoint-interval-sec=10".to_string(),
+            ],
+        ] {
+            let res = parse_config_from(args.clone(), vec![]);
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "controller"),
+                "Expected {:?} to fail with IncompatibleModeOption(controller), got {:?}",
+                args,
+                res
+            );
+        }
+
+        // New error display variants include ERROR: and Hint:
+        for err in [
+            ConfigError::ConflictingOptions {
+                option_a: "--a".to_string(),
+                option_b: "--b".to_string(),
+                hint: "Pick one.".to_string(),
+            },
+            ConfigError::IncompatibleModeOption {
+                mode: "worker".to_string(),
+                option: "--checkpoint-path".to_string(),
+                hint: "Remove it.".to_string(),
+            },
+        ] {
+            let rendered = err.to_string();
+            assert!(rendered.contains("ERROR:"));
+            assert!(rendered.contains("Hint:"));
+        }
     }
 }

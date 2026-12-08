@@ -81,7 +81,7 @@ pub struct EngineCli {
     pub cluster_token: Option<String>,
 
     /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
-    #[arg(long = "sampling-rate")]
+    #[arg(long = "sampling-rate", allow_hyphen_values = true)]
     pub sampling_rate: Option<f64>,
 
     /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
@@ -97,7 +97,7 @@ pub struct EngineCli {
     pub proof_mode: Option<ProofModeArg>,
 
     /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
-    #[arg(long = "pure-proofs")]
+    #[arg(long = "pure-proofs", conflicts_with = "proof_mode")]
     pub pure_proofs: bool,
 
     /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
@@ -113,19 +113,30 @@ pub struct EngineCli {
     pub heartbeat_interval_sec: Option<u64>,
 
     /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
-    #[arg(long = "verify-sidecar")]
+    #[arg(long = "verify-sidecar", exclusive = true)]
     pub verify_sidecar: Option<String>,
 
     /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
-    #[arg(long = "signing-key-path")]
+    #[arg(
+        long = "signing-key-path",
+        conflicts_with_all = ["allow_ephemeral_signing_key", "skip_cert"]
+    )]
     pub signing_key_path: Option<String>,
 
     /// Allow generating an ephemeral Ed25519 signing key for local testing
-    #[arg(long = "allow-ephemeral-signing-key")]
+    #[arg(
+        long = "allow-ephemeral-signing-key",
+        conflicts_with_all = ["signing_key_path", "skip_cert"]
+    )]
     pub allow_ephemeral_signing_key: bool,
 
     /// Opt out of Ed25519 certificate generation for unsigned development runs (env: UALBF_SKIP_CERT)
-    #[arg(long = "skip-cert", num_args = 0..=1, default_missing_value = "true")]
+    #[arg(
+        long = "skip-cert",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        conflicts_with_all = ["signing_key_path", "allow_ephemeral_signing_key"]
+    )]
     pub skip_cert: Option<bool>,
 
     /// Enable DFS trace emission (env: UALBF_ENABLE_TRACE)
@@ -305,12 +316,8 @@ mod tests {
             "60",
             "--heartbeat-interval-sec",
             "15",
-            "--verify-sidecar",
-            "verify.jsonl",
             "--signing-key-path",
             "key.pem",
-            "--allow-ephemeral-signing-key",
-            "--skip-cert",
             "--enable-trace",
             "false",
             "--threads",
@@ -375,18 +382,9 @@ mod tests {
             Some("15")
         );
         assert_eq!(
-            map.get("--verify-sidecar").map(String::as_str),
-            Some("verify.jsonl")
-        );
-        assert_eq!(
             map.get("--signing-key-path").map(String::as_str),
             Some("key.pem")
         );
-        assert_eq!(
-            map.get("--allow-ephemeral-signing-key").map(String::as_str),
-            Some("true")
-        );
-        assert_eq!(map.get("--skip-cert").map(String::as_str), Some("true"));
         assert_eq!(map.get("--enable-trace").map(String::as_str), Some("false"));
         assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
         assert_eq!(
@@ -398,6 +396,37 @@ mod tests {
             Some("45")
         );
         assert_eq!(map.get("--no-resume").map(String::as_str), Some("true"));
+
+        // Verify exclusive and mutually exclusive flags individually
+        let verify_cli =
+            EngineCli::try_parse_from(["ualbf_engine", "--verify-sidecar", "verify.jsonl"])
+                .expect("--verify-sidecar alone should parse");
+        let verify_map = verify_cli.into_cli_map();
+        assert_eq!(
+            verify_map.get("--verify-sidecar").map(String::as_str),
+            Some("verify.jsonl")
+        );
+
+        let ephemeral_cli =
+            EngineCli::try_parse_from(["ualbf_engine", "--allow-ephemeral-signing-key"])
+                .expect("--allow-ephemeral-signing-key alone should parse");
+        assert_eq!(
+            ephemeral_cli
+                .into_cli_map()
+                .get("--allow-ephemeral-signing-key")
+                .map(String::as_str),
+            Some("true")
+        );
+
+        let skip_cert_cli = EngineCli::try_parse_from(["ualbf_engine", "--skip-cert"])
+            .expect("--skip-cert alone should parse");
+        assert_eq!(
+            skip_cert_cli
+                .into_cli_map()
+                .get("--skip-cert")
+                .map(String::as_str),
+            Some("true")
+        );
     }
 
     #[test]
@@ -406,5 +435,70 @@ mod tests {
             .expect("pure-proofs shorthand should parse");
         let map = cli.into_cli_map();
         assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
+    }
+
+    #[test]
+    fn test_engine_cli_conflict_and_exclusivity_rules() {
+        let proof_conflict = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--proof-mode",
+            "axiomatic",
+            "--pure-proofs",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            proof_conflict.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let key_vs_skip = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--signing-key-path",
+            "key.pem",
+            "--skip-cert",
+        ])
+        .unwrap_err();
+        assert_eq!(key_vs_skip.kind(), clap::error::ErrorKind::ArgumentConflict);
+
+        let key_vs_ephemeral = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--signing-key-path",
+            "key.pem",
+            "--allow-ephemeral-signing-key",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            key_vs_ephemeral.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let ephemeral_vs_skip = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--allow-ephemeral-signing-key",
+            "--skip-cert",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            ephemeral_vs_skip.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let verify_sidecar_exclusive = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--verify-sidecar",
+            "sidecar.jsonl",
+            "--threads",
+            "4",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            verify_sidecar_exclusive.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        // Negative sampling rate is accepted by clap so policy.rs can return BoundOutOfRange
+        let neg_rate = EngineCli::try_parse_from(["ualbf_engine", "--sampling-rate", "-0.1"])
+            .expect("negative sampling rate should parse for policy range validation");
+        assert_eq!(neg_rate.sampling_rate, Some(-0.1));
     }
 }
