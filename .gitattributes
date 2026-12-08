@@ -32,6 +32,3 @@ ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
 site-data/verified_claims.json linguist-generated=true
 site/package-lock.json linguist-generated=true
 flake.lock linguist-generated=true
-ualbf-project/Cargo.lock linguist-generated=true
-ualbf-project/ENV_REFERENCE.md linguist-generated=true
-
