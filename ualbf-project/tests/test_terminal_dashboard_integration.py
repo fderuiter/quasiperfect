@@ -883,3 +883,215 @@ def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
     gui._render()
     assert gui.lean_scroll_offset == 0
     assert any("[0/0]" in t for (_, _, t, _) in win.writes)
+
+
+# ==============================================================================
+# 6. Event Stream Scrollback, Failure Retry & Pause/Resume Unit Tests
+# ==============================================================================
+
+
+def test_event_stream_log_scroll_keys_auto_follow_and_eviction(monkeypatch):
+    """Verify Event Stream scroll keys, auto_follow toggling, title range, resize, and eviction."""
+    import curses
+
+    # At height=40, width=100 (no throughput_hist or bound_history):
+    # y_bar=22, log_y=23, log_h=16, visible_rows=14.
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    assert gui.auto_follow is True
+    assert gui.log_scroll_offset == 0
+    assert gui._log_panel_visible_rows() == 14
+
+    for i in range(30):
+        gui._log(f"event-{i:02d}", "info")
+
+    # Initial render auto-follows to the tail (lines 17..30) with plain title
+    gui._render()
+    assert gui.auto_follow is True
+    assert gui.log_scroll_offset == 16
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any(" Event Stream " in t for t in texts)
+    assert any("event-29" in t for t in texts)
+    assert not any("event-00" in t for t in texts)
+
+    # Scroll up with KEY_UP and k -> disables auto_follow and shows line range
+    gui._handle_key(curses.KEY_UP)
+    assert gui.auto_follow is False
+    assert gui.log_scroll_offset == 15
+    gui._handle_key(ord("k"))
+    assert gui.log_scroll_offset == 14
+
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("Event Stream [15-28/30]" in t for t in texts)
+    assert any("event-14" in t for t in texts)
+    assert not any("event-29" in t for t in texts)
+
+    # Page up reaches top and clamps at 0
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.log_scroll_offset == 0
+    gui._handle_key(curses.KEY_UP)
+    assert gui.log_scroll_offset == 0
+
+    # Down / j / PgDn move forward; reaching bottom re-enables auto_follow
+    gui._handle_key(curses.KEY_DOWN)
+    assert gui.log_scroll_offset == 1
+    assert gui.auto_follow is False
+    gui._handle_key(ord("j"))
+    assert gui.log_scroll_offset == 2
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.log_scroll_offset == 16
+    assert gui.auto_follow is True
+
+    # Scroll up then jump to bottom with KEY_END
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.auto_follow is False
+    gui._handle_key(curses.KEY_END)
+    assert gui.auto_follow is True
+    assert gui.log_scroll_offset == 16
+
+    # Resize to taller window clamps scroll offset while scrolled back
+    gui._handle_key(curses.KEY_UP)
+    assert gui.auto_follow is False
+    assert gui.log_scroll_offset == 15
+    win.height = 50  # visible_rows becomes 24 -> max_offset = 6
+    gui._handle_key(curses.KEY_RESIZE)
+    assert win.cleared is True
+    assert gui.log_scroll_offset == 6
+
+    # Eviction at MAX_LOG_LINES decrements log_scroll_offset when auto_follow is False
+    gui.log_lines = [
+        ("00:00:00", f"line-{i}", "info") for i in range(run_gui.MAX_LOG_LINES)
+    ]
+    gui.auto_follow = False
+    gui.log_scroll_offset = 10
+    gui._log("overflow-line", "info")
+    assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
+    assert gui.log_scroll_offset == 9
+
+
+def test_failure_retry_vs_raise_bounds_and_footer_prompt(monkeypatch):
+    """Verify r retries same bounds after failure, s/n raise bounds, and failure footer renders."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    assert gui.last_run_success is None
+
+    # Simulate failed engine run
+    gui.last_run_success = False
+    gui.run_state = run_gui.RunState.FAILED_ENGINE
+    gui._render()
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any(
+        "Engine failed" in t and "r=Retry same bounds" in t for t in footer_writes
+    )
+
+    # 'r' enqueues RETRY (same bounds)
+    gui._handle_key(ord("r"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RETRY
+
+    # 'n' and 's' enqueue RAISE_AND_RERUN
+    gui._handle_key(ord("n"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RAISE_AND_RERUN
+    gui._handle_key(ord("s"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RAISE_AND_RERUN
+
+    # On COMPLETED, 'r' raises bounds and 'n' is ignored
+    gui.last_run_success = True
+    gui.run_state = run_gui.RunState.COMPLETED
+    gui._handle_key(ord("n"))
+    assert gui.action_queue.empty()
+    gui._handle_key(ord("r"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RAISE_AND_RERUN
+
+
+def test_pause_resume_signaling_badges_and_quit_while_paused(monkeypatch):
+    """Verify p toggles SIGSTOP/SIGCONT, renders [PAUSED] badges, handles missing SIGSTOP/exited proc, and resumes before terminate on quit."""
+    import signal
+    import subprocess
+    import time
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.run_state = run_gui.RunState.RUNNING_ENGINE
+
+    # Spawn a real sleeping child process in its own process group
+    proc = gui.process_runner.start(
+        [sys.executable, "-c", "import time; time.sleep(60)"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert proc is not None
+
+    sent_signals: list[tuple[int, int]] = []
+    orig_killpg = run_gui.os.killpg
+
+    def spy_killpg(pgid, sig):
+        sent_signals.append((pgid, sig))
+        return orig_killpg(pgid, sig)
+
+    monkeypatch.setattr("dashboard.lifecycle.os.killpg", spy_killpg)
+
+    try:
+        # Press 'p' to pause -> sends SIGSTOP and renders [PAUSED] in title & footer
+        gui._handle_key(ord("p"))
+        assert gui.paused is True
+        assert gui.process_runner.paused is True
+        assert any(sig == signal.SIGSTOP for _, sig in sent_signals)
+
+        gui._render()
+        texts = [t for (_, _, t, _) in win.writes]
+        assert any("Engine Dashboard" in t and "[PAUSED]" in t for t in texts)
+        footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+        assert any("[PAUSED]" in t and "p=Resume" in t for t in footer_writes)
+
+        # Press 'P' to resume -> sends SIGCONT and clears [PAUSED]
+        gui._handle_key(ord("P"))
+        assert gui.paused is False
+        assert gui.process_runner.paused is False
+        assert any(sig == signal.SIGCONT for _, sig in sent_signals)
+
+        gui._render()
+        texts = [t for (_, _, t, _) in win.writes]
+        assert not any("[PAUSED]" in t for t in texts)
+
+        # Pause again, then quit -> must send SIGCONT before SIGTERM so shutdown does not hang
+        sent_signals.clear()
+        gui._handle_key(ord("p"))
+        assert gui.paused is True
+
+        t0 = time.monotonic()
+        gui._handle_key(ord("q"))
+        gui.shutdown(grace_seconds=2.0)
+        elapsed = time.monotonic() - t0
+
+        assert elapsed < 2.0
+        assert gui.paused is False
+        assert gui.process_runner.active_process is None
+        sigs_after_pause = [sig for _, sig in sent_signals]
+        assert signal.SIGCONT in sigs_after_pause
+        assert signal.SIGTERM in sigs_after_pause
+        assert sigs_after_pause.index(signal.SIGCONT) < sigs_after_pause.index(
+            signal.SIGTERM
+        )
+    finally:
+        if proc.poll() is None:
+            try:
+                orig_killpg(proc.pid, signal.SIGCONT)
+                orig_killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=2.0)
+
+
+def test_pause_resume_handles_missing_sigstop_and_process_lookup_error(monkeypatch):
+    """Verify pause/resume degrades gracefully when SIGSTOP is unavailable or process already exited."""
+    import signal
+
+    gui, _ = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.run_state = run_gui.RunState.RUNNING_ENGINE
+
+    # No active process -> toggle_pause is a no-op
+    assert gui.toggle_pause() is False
+    assert gui.paused is False
+
+    # Missing SIGSTOP attribute -> no-op
+    monkeypatch.delattr(signal, "SIGSTOP", raising=False)
+    assert gui.toggle_pause() is False
+    assert gui.process_runner.pause_active() is False
