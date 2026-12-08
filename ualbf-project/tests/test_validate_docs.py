@@ -804,7 +804,6 @@ def test_classify_only_allows_generated_tex_and_requires_pr_file(tmp_path):
 def test_auto_merge_workflow_split_and_core_file_rules():
     """Verify auto-merge.yml splits read-only classify and checkout-free write-only merge jobs."""
     import re
-    import subprocess
 
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "auto-merge.yml"
@@ -826,13 +825,18 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     classify_block = content[classify_idx:merge_idx]
     merge_block = content[merge_idx:]
 
-    # classify job: read-only permissions, checks out base.ref, runs --classify-only
+    # classify job: read-only permissions, checks out base.ref, paginated fetch,
+    # fail-closed allowlist policy, and --classify-only docs check
     assert "contents: read" in classify_block
     assert "pull-requests: read" in classify_block
     assert "write" not in classify_block
     assert "ref: ${{ github.event.pull_request.base.ref }}" in classify_block
+    assert "gh api --paginate" in classify_block
+    assert "gh pr view" not in classify_block
+    assert "auto_merge_policy.py pr_files.txt" in classify_block
     assert "validate_docs.py --classify-only pr_files.txt" in classify_block
     assert "git fetch" not in classify_block
+    assert "is_core_file()" not in classify_block
 
     # auto-approve-merge job: depends on classify, gated on eligible == 'true', write permissions, no checkout
     assert "needs: classify" in merge_block
@@ -844,49 +848,6 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     assert "--approve" in merge_block
     assert "gh pr merge" in merge_block
     assert "--auto --squash" in merge_block
-
-    # Extract and execute the actual bash is_core_file function from auto-merge.yml
-    fn_match = re.search(
-        r"(is_core_file\(\) \{.*?\n\s*\})", classify_block, flags=re.DOTALL
-    )
-    assert fn_match is not None
-    fn_body = fn_match.group(1)
-
-    core_paths = [
-        "ualbf-project/auditor.py",
-        "ualbf-project/env_util.py",
-        "ualbf-project/hash_util.py",
-        "ualbf-project/matrix_utils.py",
-        "ualbf-project/cert_util.py",
-        "ualbf-project/time_utils.py",
-        "ualbf-project/verify_cert.py",
-        "ualbf-project/verify_metadata.py",
-        "ualbf-project/any_new_top_level.py",
-        "docs_manifest.json",
-        ".github/workflows/auto-merge.yml",
-        "ualbf-project/scripts/validate_docs.py",
-    ]
-    non_core_paths = [
-        "ualbf-project/TODO.md",
-        "ualbf-project/tests/test_validate_docs.py",
-        "ualbf-project/prototypes/example.py",
-    ]
-
-    for path in core_paths:
-        res = subprocess.run(
-            ["bash", "-c", f'{fn_body}\nis_core_file "{path}"'],
-            capture_output=True,
-            text=True,
-        )
-        assert res.returncode == 0, f"Expected is_core_file to block {path}"
-
-    for path in non_core_paths:
-        res = subprocess.run(
-            ["bash", "-c", f'{fn_body}\nis_core_file "{path}"'],
-            capture_output=True,
-            text=True,
-        )
-        assert res.returncode == 1, f"Expected is_core_file to allow {path}"
 
 
 if __name__ == "__main__":

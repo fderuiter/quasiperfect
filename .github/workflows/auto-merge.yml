@@ -31,105 +31,54 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh pr view "${{ github.event.pull_request.number }}" --repo "${{ github.repository }}" --json files --jq '.files[].path' > pr_files.txt; then
-            echo "Successfully fetched PR files via GitHub CLI."
-          else
-            echo "Failed to fetch PR files via GitHub CLI. Blocking auto-merge (fail-closed)." >&2
-            rm -f pr_files.txt
-            echo "fetch_ok=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+          gh api --paginate \
+            "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > pr_files.txt
+          if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
+            echo "ERROR: PR file list is empty; failing closed and blocking auto-merge." >&2
+            exit 1
           fi
-          if [ ! -s pr_files.txt ]; then
-            echo "Fetched PR file list is empty. Blocking auto-merge (fail-closed)." >&2
-            echo "fetch_ok=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "fetch_ok=true" >> "$GITHUB_OUTPUT"
-          echo "Files modified in PR:"
+          echo "Files modified in PR ($(wc -l < pr_files.txt)):"
           cat pr_files.txt
 
-      - name: Check for core directory or cryptographic audit logic modifications
+      - name: Evaluate fail-closed allowlist policy and docs validation
         id: check
         run: |
-          if [[ "${{ steps.files.outputs.fetch_ok }}" != "true" ]] || [[ ! -s pr_files.txt ]]; then
-            echo "PR file list unavailable or empty. Blocking auto-merge (fail-closed)."
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          set -euo pipefail
+
+          # Fail closed by default: only allow auto-merge when both the allowlist policy
+          # and docs classification succeed without blocking. Both scripts and
+          # docs_manifest.json come directly from the trusted base-branch checkout.
+          ELIGIBLE=false
+
+          if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
+            echo "PR file list is empty. Blocking auto-merge."
+          else
+            set +e
+            python3 ualbf-project/scripts/auto_merge_policy.py pr_files.txt > policy_eval.log 2>&1
+            POLICY_RC=$?
+            set -e
+            cat policy_eval.log
+
+            if [ "$POLICY_RC" -eq 0 ] && grep -q "^AUTO_MERGE_ALLOWED=1$" policy_eval.log; then
+              set +e
+              python3 ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt > doc_validation.log 2>&1
+              DOCS_RC=$?
+              set -e
+              cat doc_validation.log
+
+              if [ "$DOCS_RC" -eq 0 ] && ! grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
+                ELIGIBLE=true
+              else
+                echo "Documentation classification blocked auto-merge (exit code: $DOCS_RC)."
+              fi
+            else
+              echo "Allowlist policy blocked auto-merge (exit code: $POLICY_RC)."
+            fi
           fi
 
-          is_core_file() {
-            local f="$1"
-            # Block if it touches core directories or scripts
-            if [[ "$f" == *"rust-engine/"* ]] || \
-               [[ "$f" == *"lean4-proofs/"* ]] || \
-               [[ "$f" == *"verification-lib/"* ]] || \
-               [[ "$f" == *"scripts/"* ]]; then
-               return 0
-            fi
-            # Block if it is a critical manifest/config file
-            if [[ "$f" == *"bounds_manifest.json"* ]] || \
-               [[ "$f" == *"metadata_manifest.json"* ]] || \
-               [[ "$f" == *"schema_manifest.json"* ]] || \
-               [[ "$f" == *"proof_manifest.json"* ]] || \
-               [[ "$f" == *"docs_manifest.json"* ]] || \
-               [[ "$f" == *"Cargo.toml"* ]] || \
-               [[ "$f" == *"Cargo.lock"* ]] || \
-               [[ "$f" == *"flake.nix"* ]] || \
-               [[ "$f" == *"flake.lock"* ]] || \
-               [[ "$f" == *"Makefile"* ]]; then
-               return 0
-            fi
-            # Block if it is any top-level Python file under ualbf-project/
-            # (including auditor.py, cert_util.py, env_util.py, hash_util.py,
-            # matrix_utils.py, time_utils.py, verify_cert.py, verify_metadata.py)
-            if [[ "$f" =~ ^ualbf-project/[^/]+\.py$ ]]; then
-               return 0
-            fi
-            # Block if it is a .github workflow or action
-            if [[ "$f" == *".github/"* ]]; then
-               return 0
-            fi
-            return 1
-          }
-
-          CORE_TOUCHED=0
-          FILE_COUNT=0
-          while IFS= read -r file || [[ -n "$file" ]]; do
-            [[ -z "$file" ]] && continue
-            FILE_COUNT=$((FILE_COUNT + 1))
-            if is_core_file "$file"; then
-               echo "Core file modified: $file"
-               CORE_TOUCHED=1
-            fi
-          done < pr_files.txt
-
-          if [[ "$FILE_COUNT" -eq 0 ]]; then
-            echo "No modified files found in PR. Blocking auto-merge (fail-closed)."
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ "$CORE_TOUCHED" -eq 1 ]]; then
-            echo "Core file(s) modified. Skipping doc classification and blocking auto-merge."
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          # Classify PR documentation files against trusted base-branch docs_manifest.json
-          if ! python3 ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt > doc_validation.log 2>&1; then
-            cat doc_validation.log
-            echo "Documentation classification failed. Blocking auto-merge."
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat doc_validation.log
-          if grep -q "AUTHORITATIVE_TOUCHED=1" doc_validation.log; then
-             echo "Authoritative document modified. Blocking auto-merge."
-             echo "eligible=false" >> "$GITHUB_OUTPUT"
-             exit 0
-          fi
-
-          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "eligible=$ELIGIBLE" >> "$GITHUB_OUTPUT"
 
   auto-approve-merge:
     name: Auto Approve and Merge
