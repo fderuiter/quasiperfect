@@ -218,7 +218,7 @@ def test_pure_specification_matches_proof_manifest():
     manifest_path = base_dir / "proof_manifest.json"
     assert manifest_path.exists(), f"Manifest file missing: {manifest_path}"
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     theorems = manifest.get("theorems", [])
@@ -234,6 +234,6 @@ def test_pure_specification_matches_proof_manifest():
         computed_hash = pure_lean_sha256_emulated(file_bytes)
         expected_hash = thm["checksum"]
 
-        assert (
-            computed_hash == expected_hash
-        ), f"Mismatch for theorem {thm['name']} in file {thm['file']}: computed {computed_hash}, expected {expected_hash}"
+        assert computed_hash == expected_hash, (
+            f"Mismatch for theorem {thm['name']} in file {thm['file']}: computed {computed_hash}, expected {expected_hash}"
+        )

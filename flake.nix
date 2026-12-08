@@ -473,6 +473,7 @@ with open("pubkey.txt", "w") as f:
             pkgs.m4
             pkgs.cargo-llvm-cov
             pkgs.pre-commit
+            pkgs.ruff
             pkgs.shellcheck
             pkgs.actionlint
             pkgs.yamllint
@@ -484,8 +485,6 @@ with open("pubkey.txt", "w") as f:
             pkgs.biome
             pkgs.typescript
             (pkgs.python3.withPackages (ps: with ps; [
-              black
-              flake8
               mypy
               pytest
               pytest-cov
@@ -524,6 +523,10 @@ with open("pubkey.txt", "w") as f:
               PRE_COMMIT_HOOK="$(git rev-parse --git-path hooks/pre-commit 2>/dev/null || echo .git/hooks/pre-commit)"
               if [ ! -f "$PRE_COMMIT_HOOK" ]; then
                 pre-commit install --install-hooks >&2 || true
+              fi
+              PRE_PUSH_HOOK="$(git rev-parse --git-path hooks/pre-push 2>/dev/null || echo .git/hooks/pre-push)"
+              if [ ! -f "$PRE_PUSH_HOOK" ]; then
+                pre-commit install --hook-type pre-push --install-hooks >&2 || true
               fi
             fi
           '';

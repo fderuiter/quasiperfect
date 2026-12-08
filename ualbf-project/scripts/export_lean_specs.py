@@ -1,24 +1,61 @@
 #!/usr/bin/env python3
-import subprocess
-import os
-import sys
+import argparse
 import json
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SPEC_FILES = [
+    "rust-engine/src/schema_generated.rs",
+    "lean4-proofs/schema_generated.h",
+    "lean4-proofs/include/verification_lib.h",
+    "lean4-proofs/UALBF/Engine/SearchState.lean",
+    "rust-engine/src/lean_export.rs",
+    "lean4-proofs/UALBF/FFI_generated.lean",
+    "rust-engine/src/ffi_generated.rs",
+    "rust-engine/src/manifest_constants.rs",
+    "rust-engine/src/manifest_constants.h",
+    "lean4-proofs/UALBF/ManifestConstants.lean",
+    "../README.md",
+    "TODO.md",
+    "TCB.md",
+    "ENV_REFERENCE.md",
+]
 
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
 
+import contextlib
+
 import hash_util
 import manifest_util
 
 
+def _format_rust_file(rust_path, repo_root, strict=True):
+    cargo_toml = os.path.join(repo_root, "Cargo.toml")
+    if os.path.exists(cargo_toml):
+        cmd = ["cargo", "fmt", "--", rust_path]
+    else:
+        rustfmt_toml = os.path.join(repo_root, "rustfmt.toml")
+        cmd = ["rustfmt", "--edition", "2021"]
+        if os.path.isfile(rustfmt_toml):
+            cmd.extend(["--config-path", rustfmt_toml])
+        cmd.append(rust_path)
+    try:
+        subprocess.run(cmd, check=True, cwd=repo_root)
+    except Exception:
+        if strict:
+            raise
+
+
 def normalize_mtime_if_lean_spec(filepath):
     if "lean4-proofs" in filepath.split(os.sep):
-        try:
+        with contextlib.suppress(Exception):
             os.utime(filepath, (1577836800, 1577836800))
-        except Exception:
-            pass
 
 
 def map_rust_type_to_c_info(rust_type):
@@ -116,10 +153,9 @@ def generate_rust_types(schema, repo_root, schema_hash):
 
             # 1. Rust Struct (e.g. Prefix)
             f.write("#[derive(Clone, Debug)]\n")
-            if struct_name == "SearchState":
-                rust_name = "Prefix"  # In Rust, it's called Prefix
-            else:
-                rust_name = struct_name
+            rust_name = (
+                "Prefix" if struct_name == "SearchState" else struct_name
+            )  # In Rust, it's called Prefix
 
             f.write(f"pub struct {rust_name} {{\n")
             for field in fields:
@@ -247,7 +283,7 @@ def generate_rust_types(schema, repo_root, schema_hash):
                 )
                 f.write("};\n\n")
 
-    subprocess.run(["cargo", "fmt", "--", rust_path], check=True, cwd=repo_root)
+    _format_rust_file(rust_path, repo_root, strict=True)
 
 
 def generate_c_schema_header(schema, repo_root, schema_hash):
@@ -525,7 +561,7 @@ verus! {{
 }}
 """)
 
-    subprocess.run(["cargo", "fmt", "--", export_path], check=True, cwd=repo_root)
+    _format_rust_file(export_path, repo_root, strict=True)
 
 
 def map_type(t):
@@ -615,7 +651,7 @@ macro_rules
     while len(L) > 1:
         next_L = []
         for i in range(0, len(L), 2):
-            next_L.append(f"({L[i]} + ({L[i+1]} <<< {current_width}))")
+            next_L.append(f"({L[i]} + ({L[i + 1]} <<< {current_width}))")
         L = next_L
         current_width *= 2
     from_u512_fast_expr = L[0]
@@ -727,7 +763,7 @@ def generate_ffi(repo_root, schema, schema_hash):
     for ffi_path in ffi_paths:
         if not os.path.exists(ffi_path):
             continue
-        with open(ffi_path, "r", encoding="utf-8") as f:
+        with open(ffi_path, encoding="utf-8") as f:
             content = f.read()
         exports.extend(parse_lean_exports(content))
         externs.extend(parse_lean_externs(content))
@@ -766,7 +802,7 @@ def generate_ffi(repo_root, schema, schema_hash):
     if len(params) != 2:
         valid_sig = False
     else:
-        for p_name, p_type in params:
+        for _p_name, p_type in params:
             if p_type != "@& U512":
                 valid_sig = False
 
@@ -832,7 +868,7 @@ pub extern "C" fn rust_u512_mk({mk_args}) -> *mut crate::lean_ffi::lean_object {
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(out))
 
-    subprocess.run(["cargo", "fmt", "--", out_path], check=True, cwd=repo_root)
+    _format_rust_file(out_path, repo_root, strict=True)
     print(f"FFI bindings generated to {out_path}")
 
 
@@ -845,7 +881,7 @@ def generate_c_headers(repo_root):
         print(f"Warning: {lib_rs_path} not found.")
         return
 
-    with open(lib_rs_path, "r", encoding="utf-8") as f:
+    with open(lib_rs_path, encoding="utf-8") as f:
         content = f.read()
 
     pattern = re.compile(
@@ -933,13 +969,107 @@ def generate_c_headers(repo_root):
     print(f"C header generated to {header_path}")
 
 
-def main():
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def _resolve_project_root(repo_root_arg=None):
+    if repo_root_arg is None:
+        return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    abs_root = os.path.abspath(repo_root_arg)
+    nested = os.path.join(abs_root, "ualbf-project")
+    if os.path.isdir(nested) and not os.path.exists(
+        os.path.join(abs_root, "bounds_manifest.json")
+    ):
+        return nested
+    return abs_root
 
+
+def _resolve_spec_path(rel_path, monorepo_root, ualbf_project_dir):
+    if rel_path.startswith("../"):
+        return os.path.normpath(
+            os.path.join(monorepo_root, rel_path.removeprefix("../"))
+        )
+    return os.path.join(ualbf_project_dir, rel_path)
+
+
+def _copy_writable_file(src, dst):
+    if os.path.isfile(src):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+
+
+def _stage_inputs_for_check(source_ualbf_dir, staging_root):
+    source_monorepo_dir = (
+        os.path.dirname(source_ualbf_dir)
+        if os.path.basename(source_ualbf_dir) == "ualbf-project"
+        else source_ualbf_dir
+    )
+    staging_ualbf_dir = os.path.join(staging_root, "ualbf-project")
+    for subdir in (
+        os.path.join("rust-engine", "src"),
+        os.path.join("lean4-proofs", "UALBF", "Engine"),
+        os.path.join("lean4-proofs", "include"),
+        os.path.join("verification-lib", "src"),
+    ):
+        os.makedirs(os.path.join(staging_ualbf_dir, subdir), exist_ok=True)
+
+    # Copy project-level inputs
+    project_inputs = [
+        "schema_manifest.json",
+        "bounds_manifest.json",
+        "rustfmt.toml",
+        os.path.join("lean4-proofs", "UALBF", "FFI.lean"),
+        os.path.join("verification-lib", "src", "lib.rs"),
+        os.path.join("lean4-proofs", "lean-toolchain"),
+        "TODO.md",
+        "TCB.md",
+        "README.md",
+        "docs_manifest.json",
+        "env_manifest.json",
+        "env_manifest.schema.json",
+    ]
+    for rel in project_inputs:
+        _copy_writable_file(
+            os.path.join(source_ualbf_dir, rel),
+            os.path.join(staging_ualbf_dir, rel),
+        )
+
+    # Copy monorepo-level inputs
+    monorepo_inputs = [
+        "README.md",
+        "TCB.md",
+        "docs_manifest.json",
+        "env_manifest.json",
+        "env_manifest.schema.json",
+    ]
+    for rel in monorepo_inputs:
+        _copy_writable_file(
+            os.path.join(source_monorepo_dir, rel),
+            os.path.join(staging_root, rel),
+        )
+
+    # Copy any doc files registered in docs_manifest.json so sync_toolchain_docs can render them
+    docs_manifest_path = os.path.join(staging_root, "docs_manifest.json")
+    if os.path.isfile(docs_manifest_path):
+        try:
+            with open(docs_manifest_path, encoding="utf-8") as f:
+                docs_manifest = json.load(f)
+            if isinstance(docs_manifest, dict):
+                for doc_rel, classification in docs_manifest.items():
+                    if doc_rel == "prefix_rules" or not isinstance(classification, str):
+                        continue
+                    src_doc = os.path.join(source_monorepo_dir, doc_rel)
+                    dst_doc = os.path.join(staging_root, doc_rel)
+                    if os.path.isfile(src_doc) and not os.path.exists(dst_doc):
+                        _copy_writable_file(src_doc, dst_doc)
+        except Exception:
+            pass
+
+    return source_monorepo_dir, staging_ualbf_dir
+
+
+def _run_export(repo_root):
     # 1. Load schema manifest
     schema_path = os.path.join(repo_root, "schema_manifest.json")
     if os.path.exists(schema_path):
-        with open(schema_path, "r", encoding="utf-8") as f:
+        with open(schema_path, encoding="utf-8") as f:
             schema_content = f.read()
             schema = json.loads(schema_content)
             schema_hash = hash_util.hash_file(schema_path)
@@ -956,8 +1086,7 @@ def main():
     # 2. Load bounds manifest
     bounds_path = os.path.join(repo_root, "bounds_manifest.json")
     if os.path.exists(bounds_path):
-
-        with open(bounds_path, "r", encoding="utf-8") as f:
+        with open(bounds_path, encoding="utf-8") as f:
             bounds_content = f.read()
             bounds = json.loads(bounds_content)
             bounds_hash = hash_util.hash_file(bounds_path)
@@ -974,14 +1103,7 @@ def main():
         with open(rust_constants_path, "w") as f:
             f.write(rust_code)
 
-        try:
-            subprocess.run(
-                ["cargo", "fmt", "--", rust_constants_path],
-                check=True,
-                cwd=repo_root,
-            )
-        except Exception:
-            pass
+        _format_rust_file(rust_constants_path, repo_root, strict=False)
 
         c_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 #define PRIME_SPLIT_THRESHOLD {cfg.prime_split_threshold}
@@ -1009,15 +1131,15 @@ def main():
 #define CONJECTURAL_MAX_LOG10_CEILING {cfg.conjectural_max_log10}
 #define TOUCHARD_MOD_24_MODULUS {cfg.touchard_mod}
 #define TOUCHARD_MOD_24_RESIDUES_LEN {len(cfg.touchard_residues)}
-#define TOUCHARD_MOD_24_RESIDUES {{ {', '.join(map(str, cfg.touchard_residues))} }}
+#define TOUCHARD_MOD_24_RESIDUES {{ {", ".join(map(str, cfg.touchard_residues))} }}
 #define CRT_MODULUS_PRODUCT {cfg.crt_modulus_product}
 #define CRT_MODULI_LEN {len(cfg.crt_moduli)}
-#define CRT_MODULI {{ {', '.join(map(str, cfg.crt_moduli))} }}
+#define CRT_MODULI {{ {", ".join(map(str, cfg.crt_moduli))} }}
 #define LATTICE_PRECISION_TOLERANCE {cfg.lattice_precision_tolerance}
 #define LATTICE_TARGET_PENALTY_BASE {cfg.lattice_target_penalty_base}
 #define STATIC_SUFFIX_BOUNDS_LEN {len(cfg.static_suffix_bounds)}
-#define STATIC_SUFFIX_BOUNDS_W0 {{ {', '.join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
-#define STATIC_SUFFIX_BOUNDS_W1 {{ {', '.join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_W0 {{ {", ".join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_W1 {{ {", ".join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
 """
         with open(
             os.path.join(repo_root, "rust-engine", "src", "manifest_constants.h"), "w"
@@ -1050,21 +1172,21 @@ def OVERFLOW_THRESHOLD_DEN : Nat := {cfg.overflow_den}
 def RAYCAST_GPU_THRESHOLD : Nat := {cfg.raycast_gpu_threshold}
 def RAYCAST_CHUNK_SIZE : Nat := {cfg.raycast_chunk_size}
 
-def CONJECTURAL_ACTIVE : Bool := {'true' if cfg.conjectural_active else 'false'}
+def CONJECTURAL_ACTIVE : Bool := {"true" if cfg.conjectural_active else "false"}
 def CONJECTURE_NAME : String := "{cfg.conjecture_name}"
 def CONJECTURAL_MAX_LOG10_CEILING : Nat := {cfg.conjectural_max_log10}
 
 def TOUCHARD_MOD_24_MODULUS : Nat := {cfg.touchard_mod}
-def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{', '.join(map(str, cfg.touchard_residues))}]
+def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{", ".join(map(str, cfg.touchard_residues))}]
 
 def CRT_MODULUS_PRODUCT : Nat := {cfg.crt_modulus_product}
-def CRT_MODULI : Array Nat := #[{', '.join(map(str, cfg.crt_moduli))}]
+def CRT_MODULI : Array Nat := #[{", ".join(map(str, cfg.crt_moduli))}]
 
 def LATTICE_PRECISION_TOLERANCE : Float := {cfg.lattice_precision_tolerance}
 def LATTICE_TARGET_PENALTY_BASE : Float := {cfg.lattice_target_penalty_base}
 
-def PRIME_FACTOR_LIST : Array Nat := #[{', '.join(map(str, cfg.prime_factor_list))}]
-def STATIC_SUFFIX_BOUNDS : Array Nat := #[{', '.join(map(str, cfg.static_suffix_bounds))}]
+def PRIME_FACTOR_LIST : Array Nat := #[{", ".join(map(str, cfg.prime_factor_list))}]
+def STATIC_SUFFIX_BOUNDS : Array Nat := #[{", ".join(map(str, cfg.static_suffix_bounds))}]
 
 def LOGIC_HASH : String := "{bounds_hash}"
 
@@ -1084,6 +1206,77 @@ end UALBF.Manifest
     sync_toolchain_docs(repo_root)
     sync_env_docs(repo_root)
     generate_c_headers(repo_root)
+
+
+def check_specs(source_ualbf_dir):
+    with tempfile.TemporaryDirectory(prefix="ualbf_spec_check_") as staging_root:
+        source_monorepo_dir, staging_ualbf_dir = _stage_inputs_for_check(
+            source_ualbf_dir, staging_root
+        )
+        _run_export(staging_ualbf_dir)
+
+        mismatched = []
+        for rel_path in SPEC_FILES:
+            src_path = _resolve_spec_path(
+                rel_path, source_monorepo_dir, source_ualbf_dir
+            )
+            stg_path = _resolve_spec_path(rel_path, staging_root, staging_ualbf_dir)
+
+            src_content = None
+            if os.path.exists(src_path):
+                with open(src_path, encoding="utf-8") as f:
+                    src_content = f.read()
+
+            stg_content = None
+            if os.path.exists(stg_path):
+                with open(stg_path, encoding="utf-8") as f:
+                    stg_content = f.read()
+
+            if src_content != stg_content:
+                mismatched.append(rel_path)
+
+        if mismatched:
+            print(
+                "Error: Specification synchronization check failed!\n"
+                "The following generated specification files are out of sync with bounds_manifest.json / schema_manifest.json:",
+                file=sys.stderr,
+            )
+            for m in mismatched:
+                print(f"  - ualbf-project/{m}", file=sys.stderr)
+            print(
+                "\nRemedy: Run 'make verify-sync' or 'python3 scripts/export_lean_specs.py' to update generated specification artifacts.",
+                file=sys.stderr,
+            )
+            return False
+
+    return True
+
+
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description="Export generated Rust, C, Lean, and documentation specifications from manifests."
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=None,
+        help="Path to the ualbf-project directory (or monorepo root). Defaults to this script's parent project directory.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Render generated specifications into a temporary staging directory and exit non-zero on mismatch without modifying tracked files.",
+    )
+    return parser
+
+
+def main(argv=None):
+    args = build_arg_parser().parse_args(argv)
+    target_root = _resolve_project_root(args.repo_root)
+    if args.check:
+        if not check_specs(target_root):
+            sys.exit(1)
+        return
+    _run_export(target_root)
 
 
 def sync_env_docs(repo_root):
@@ -1107,7 +1300,7 @@ def sync_env_docs(repo_root):
 
     existing_content = None
     if os.path.exists(target_path):
-        with open(target_path, "r", encoding="utf-8") as f:
+        with open(target_path, encoding="utf-8") as f:
             existing_content = f.read()
 
     if existing_content != rendered:
@@ -1132,7 +1325,7 @@ def sync_toolchain_docs(repo_root):
         if not os.path.exists(target_path):
             continue
 
-        with open(target_path, "r", encoding="utf-8") as f:
+        with open(target_path, encoding="utf-8") as f:
             content = f.read()
 
         new_content = manifest_util.TOOLCHAIN_VERSION_PATTERN.sub(

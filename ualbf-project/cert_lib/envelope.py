@@ -4,6 +4,7 @@ import os
 
 import env_util
 import hash_util
+
 from cert_lib.json_loader import CertificateValidationError
 
 _SUM_FIELDS = (
@@ -86,7 +87,9 @@ def _validate_envelope_signatures(
             f"does not match verified leaf certificate count ({len(verified_leaf_certs)})."
         )
 
-    for idx, (sig, leaf) in enumerate(zip(aggregated_sigs, verified_leaf_certs)):
+    for idx, (sig, leaf) in enumerate(
+        zip(aggregated_sigs, verified_leaf_certs, strict=True)
+    ):
         if not isinstance(sig, str):
             raise CertificateValidationError(
                 f"Aggregated signature at index {idx} must be a string."

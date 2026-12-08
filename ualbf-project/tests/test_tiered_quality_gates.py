@@ -2,9 +2,8 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
-
 import auto_merge_policy
+import pytest
 
 
 def _repo_root() -> Path:
@@ -67,9 +66,9 @@ def test_core_and_omitted_critical_files_are_blocked():
     ]
     for path in blocked_paths:
         decision = auto_merge_policy.evaluate_pr_files_from_manifest([path])
-        assert (
-            decision.allowed is False
-        ), f"Expected path to be blocked by allowlist: {path}"
+        assert decision.allowed is False, (
+            f"Expected path to be blocked by allowlist: {path}"
+        )
         assert path in decision.blocked_files
 
 
@@ -274,9 +273,9 @@ def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
     ]
     for test_path, expected_allowed in cases:
         policy_decision = auto_merge_policy.evaluate_pr_files_from_manifest([test_path])
-        assert (
-            policy_decision.allowed is expected_allowed
-        ), f"Policy mismatch for {test_path}: {policy_decision}"
+        assert policy_decision.allowed is expected_allowed, (
+            f"Policy mismatch for {test_path}: {policy_decision}"
+        )
 
         pr_file = tmp_path / "pr_files.txt"
         pr_file.write_text(f"{test_path}\n", encoding="utf-8")
@@ -289,6 +288,6 @@ def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
         validate_allows_auto_merge = (
             res.returncode == 0 and "AUTHORITATIVE_TOUCHED=1" not in res.stdout
         )
-        assert (
-            validate_allows_auto_merge is expected_allowed
-        ), f"validate_docs --classify-only disagreed on {test_path}: rc={res.returncode}, out={res.stdout!r}, err={res.stderr!r}"
+        assert validate_allows_auto_merge is expected_allowed, (
+            f"validate_docs --classify-only disagreed on {test_path}: rc={res.returncode}, out={res.stdout!r}, err={res.stderr!r}"
+        )

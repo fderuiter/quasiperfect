@@ -13,6 +13,7 @@ namespace UALBF.QPN.HagisCohen
 open UALBF
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
+open UALBF.QPN.Valuation
 open UALBF.Engine.SieveSoundness
 
 /-! ### Part 1: Soundness of Kernel Primality and Compositeness Checks -/
