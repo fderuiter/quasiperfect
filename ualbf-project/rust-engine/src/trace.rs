@@ -2,8 +2,10 @@ use crate::types::Uint;
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -500,17 +502,127 @@ pub struct ProofTreeCertificate {
     pub tree: CertTreeNode,
 }
 
-/// Deterministically writes a `ProofTreeCertificate` as canonical JSON to `file_path`.
+static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+struct ProofTreeTempFileGuard {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Drop for ProofTreeTempFileGuard {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn resolve_proof_tree_output_target(file_path: &str) -> std::io::Result<(&Path, &Path, String)> {
+    if file_path.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "output path must not be empty",
+        ));
+    }
+    if file_path.ends_with('/') || file_path.ends_with(std::path::MAIN_SEPARATOR) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("output path '{}' refers to a directory", file_path),
+        ));
+    }
+    let path = Path::new(file_path);
+    let filename = path
+        .file_name()
+        .and_then(|f| f.to_str())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("output path '{}' does not specify a file name", file_path),
+            )
+        })?
+        .to_string();
+    if path.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("output path '{}' is a directory", file_path),
+        ));
+    }
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    if !parent.exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("parent directory '{}' does not exist", parent.display()),
+        ));
+    }
+    if !parent.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("parent path '{}' is not a directory", parent.display()),
+        ));
+    }
+    Ok((path, parent, filename))
+}
+
+fn next_sibling_temp_path(parent: &Path, filename: &str, tag: &str) -> PathBuf {
+    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+    parent.join(format!(
+        ".{}.{}.{}.{}",
+        filename,
+        tag,
+        std::process::id(),
+        seq
+    ))
+}
+
+/// Validates that `file_path` is a writable target file location before expensive
+/// proof-tree generation begins: checks that `file_path` is not a directory, its
+/// parent directory exists, and creating/removing a sibling temporary file succeeds.
+pub fn preflight_proof_tree_output_path(file_path: &str) -> std::io::Result<()> {
+    let (_path, parent, filename) = resolve_proof_tree_output_target(file_path)?;
+    let probe_path = next_sibling_temp_path(parent, &filename, "probe");
+    let _guard = ProofTreeTempFileGuard {
+        path: probe_path.clone(),
+        committed: false,
+    };
+    let probe_file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe_path)?;
+    drop(probe_file);
+    Ok(())
+}
+
+/// Deterministically writes a `ProofTreeCertificate` as canonical JSON to `file_path`
+/// using atomic sibling temp-file staging, `sync_all`, and `std::fs::rename`.
 pub fn write_proof_tree_certificate(
     file_path: &str,
     cert: &ProofTreeCertificate,
 ) -> std::io::Result<()> {
+    let (path, parent, filename) = resolve_proof_tree_output_target(file_path)?;
     let json = serde_json::to_string_pretty(cert)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    let mut file = File::create(file_path)?;
-    file.write_all(json.as_bytes())?;
-    file.write_all(b"\n")?;
-    file.sync_all()?;
+
+    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
+    let mut guard = ProofTreeTempFileGuard {
+        path: temp_path.clone(),
+        committed: false,
+    };
+
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(json.as_bytes())?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+    }
+
+    std::fs::rename(&temp_path, path)?;
+    guard.committed = true;
     Ok(())
 }
 
@@ -642,6 +754,114 @@ mod tests {
         let decoded: ProofTreeCertificate = serde_json::from_str(&raw).unwrap();
         assert_eq!(cert, decoded);
         let _ = std::fs::remove_file(path_str);
+    }
+
+    #[test]
+    fn test_preflight_proof_tree_output_path_checks_parent_dir_and_staging() {
+        let unique = format!(
+            "ualbf_preflight_test_{}_{}",
+            std::process::id(),
+            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = std::env::temp_dir().join(&unique);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Valid target in existing writable directory succeeds and leaves no probe files.
+        let ok_target = dir.join("tree.json");
+        preflight_proof_tree_output_path(ok_target.to_str().unwrap()).unwrap();
+        let remaining: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert!(
+            remaining.is_empty(),
+            "Preflight probe must not leave temp files"
+        );
+
+        // Directory target is rejected.
+        assert!(preflight_proof_tree_output_path(dir.to_str().unwrap()).is_err());
+
+        // Non-existent parent directory is rejected.
+        let missing_parent = dir.join("nonexistent_subdir").join("tree.json");
+        assert!(preflight_proof_tree_output_path(missing_parent.to_str().unwrap()).is_err());
+
+        // Empty path is rejected.
+        assert!(preflight_proof_tree_output_path("").is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_write_proof_tree_certificate_atomic_replace_and_preserves_existing_on_staging_failure()
+    {
+        let unique = format!(
+            "ualbf_atomic_cert_test_{}_{}",
+            std::process::id(),
+            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = std::env::temp_dir().join(&unique);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("proof_tree.json");
+        let target_str = target.to_str().unwrap();
+
+        let initial_cert = ProofTreeCertificate {
+            bound: "100".to_string(),
+            tree: CertTreeNode::Leaf {
+                reason: CertLeafReason::TargetBound,
+            },
+        };
+        write_proof_tree_certificate(target_str, &initial_cert).unwrap();
+
+        // Atomic replacement updates the target cleanly and leaves no sibling temp files.
+        let updated_cert = ProofTreeCertificate {
+            bound: "250".to_string(),
+            tree: CertTreeNode::Leaf {
+                reason: CertLeafReason::TouchardMod24,
+            },
+        };
+        write_proof_tree_certificate(target_str, &updated_cert).unwrap();
+        let entries: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(entries, vec!["proof_tree.json".to_string()]);
+        let decoded: ProofTreeCertificate =
+            serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
+        assert_eq!(decoded, updated_cert);
+
+        // When staging fails in an unwritable directory, the existing target file is preserved.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let original_bytes = std::fs::read(&target).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+            let failed_cert = ProofTreeCertificate {
+                bound: "999".to_string(),
+                tree: CertTreeNode::Leaf {
+                    reason: CertLeafReason::DirectCheck,
+                },
+            };
+            let write_res = write_proof_tree_certificate(target_str, &failed_cert);
+            let preflight_res = preflight_proof_tree_output_path(target_str);
+
+            // Restore permissions before asserting so cleanup always succeeds.
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+            assert!(
+                write_res.is_err(),
+                "Expected staging failure in read-only directory"
+            );
+            assert!(
+                preflight_res.is_err(),
+                "Expected preflight failure in read-only directory"
+            );
+            assert_eq!(
+                std::fs::read(&target).unwrap(),
+                original_bytes,
+                "Existing certificate file must be preserved when staging fails"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
