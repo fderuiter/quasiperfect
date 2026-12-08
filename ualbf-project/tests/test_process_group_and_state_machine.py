@@ -788,7 +788,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
     assert outcome == run_gui.ActionOutcome.STAY_IDLE
     assert not gui.stop_event.is_set()
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
 
     gui._process_queue()
     assert any(
@@ -800,7 +800,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     gui.log_lines.clear()
     outcome = gui.apply_action(run_gui.PipelineAction.RETRY)
     assert outcome == run_gui.ActionOutcome.RERUN
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
     gui._process_queue()
     assert any("Retrying bounds" in text for _, text, _ in gui.log_lines)
 
@@ -812,7 +812,7 @@ def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
     outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
     assert outcome == run_gui.ActionOutcome.RERUN
     assert (gui.bound_min, gui.bound_max) == (37, 39)
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
     gui._process_queue()
     assert any("Raising bounds" in text for _, text, _ in gui.log_lines)
 
