@@ -175,6 +175,5 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/biguint_verify_tests.rs`
 - `src/sidecar_resolver.rs`
 - `src/sidecar_resolver_tests.rs`
-- `src/worker_receipt.rs`
 - `src/math/mod.rs`
 

@@ -3264,3 +3264,397 @@ fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
     assert!(!__rust_dfs_try_push(ptr, 0));
     assert!(!__rust_dfs_check_evaluate(ptr, 7));
 }
+
+#[test]
+fn bench_check_and_evaluate_node_throughput() {
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Build a fixed 240-component table with 80 unique odd primes (> 64 unique primes),
+    // 3 exponents (2, 4, 6) per prime. Because two_e=2 precedes two_e=4 for each prime,
+    // abundance_fp is not globally descending, avoiding cfg(test) differential-check overhead
+    // so the release measurement reflects production hot-path throughput.
+    let mut primes = Vec::with_capacity(80);
+    let mut cand = 3u64;
+    while primes.len() < 80 {
+        if primal::is_prime(cand) {
+            primes.push(cand);
+        }
+        cand += 2;
+    }
+    let mut comps = Vec::with_capacity(primes.len() * 3);
+    for &p in &primes {
+        for two_e in [2u32, 4u32, 6u32] {
+            comps.push(make_test_prime_power(p, two_e));
+        }
+    }
+    assert_eq!(comps.len(), 240);
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u128(u128::MAX);
+    let target_min = Uint::from_u32(10).pow(35);
+    let target_bound = Uint::from_u32(10).pow(43);
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let active_primes = make_active_primes();
+    let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+    let full_mask = {
+        let mut m = vec![0u64; comps.len().div_ceil(64)];
+        for i in 0..comps.len() {
+            m[i / 64] |= 1u64 << (i % 64);
+        }
+        m
+    };
+
+    // Prefix with 3^2 * 5^2 = 225, sigma = 13 * 31 = 403 (survives overflow kill and hits
+    // dynamic suffix collection + Euler ceiling + MinFactors check on every call).
+    let base_prefix = Prefix {
+        n_l: Uint::from_u64(225),
+        s_l: Uint::from_u64(403),
+        last_idx: 6,
+        factors: vec![3, 5],
+        sigma_factors: vec![Uint::from_u64(13), Uint::from_u64(31)],
+        sigma_factors_u64: vec![13, 31],
+        active_mask: full_mask.into(),
+        sigma_mod24: 403 % 24,
+    };
+
+    let iterations: usize = if cfg!(debug_assertions) { 200 } else { 20_000 };
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let step_counter = AtomicU64::new(0);
+
+    let mut curr = base_prefix.clone();
+    // Warm up once
+    let _ = check_and_evaluate_node(
+        &mut curr,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &count,
+        &pruned_count,
+        &abundance_pruned,
+        &completed_weight_scaled,
+        &math_interruptions,
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        None,
+        0,
+        &step_counter,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    let start = std::time::Instant::now();
+    let mut explored = 0usize;
+    for _ in 0..iterations {
+        if check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            None,
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            None,
+            0,
+            &step_counter,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        ) {
+            explored += 1;
+        }
+    }
+    let elapsed = start.elapsed();
+    let nodes_per_sec = (iterations as f64) / elapsed.as_secs_f64().max(1e-9);
+    println!(
+        "BENCH|check_and_evaluate_node|components={}|unique_primes={}|iterations={}|explored={}|elapsed_ms={:.3}|nodes_per_sec={:.1}",
+        comps.len(),
+        primes.len(),
+        iterations,
+        explored,
+        elapsed.as_secs_f64() * 1000.0,
+        nodes_per_sec,
+    );
+    assert_eq!(explored, iterations);
+}
+
+#[test]
+fn test_suffix_scratch_matches_collector_across_edge_cases() {
+    // Build 80 unique odd primes (> 32 SmallVec spill threshold) with multiple exponents,
+    // intentionally interleaved/unsorted by abundance_fp.
+    let mut primes = Vec::with_capacity(80);
+    let mut cand = 3u64;
+    while primes.len() < 80 {
+        if primal::is_prime(cand) {
+            primes.push(cand);
+        }
+        cand += 2;
+    }
+    let mut comps = Vec::with_capacity(primes.len() * 3);
+    for &p in primes.iter().rev() {
+        comps.push(make_test_prime_power(p, 2));
+    }
+    for &p in &primes {
+        comps.push(make_test_prime_power(p, 6));
+    }
+    for &p in primes.iter().step_by(2) {
+        comps.push(make_test_prime_power(p, 4));
+    }
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    assert_eq!(backbone.num_unique_primes, 80);
+
+    // Padded mask with trailing 1-bits beyond comps.len() to verify bounds guard.
+    let mask = vec![u64::MAX; comps.len().div_ceil(64) + 1];
+
+    let reference_eval = |start_idx: usize, max_allowed: usize| -> (u128, bool) {
+        if max_allowed == 0 {
+            return (1u128 << 64, false);
+        }
+        let mut collector = SuffixPrimeCollector::new();
+        collector.collect_from_mask(&mask, start_idx, &comps);
+        let best_abundances = collector.get_abundances_sorted_descending();
+        let num_available = best_abundances.len();
+        let top_k = max_allowed.min(num_available);
+        compute_best_15_from_top_abundances(
+            &best_abundances[..top_k],
+            num_available,
+            max_allowed,
+            backbone.tail_multiplier_fp,
+        )
+    };
+
+    // 1. max_allowed == 0 short-circuit
+    let res_zero = compute_dynamic_best_achievable_fp(&mask, 0, &comps, &backbone, 0);
+    assert_eq!(res_zero, (1u128 << 64, false));
+    assert_eq!(res_zero, reference_eval(0, 0));
+
+    // 2. > 32 unique primes with max_allowed < num_available (triggers select_nth_unstable_by)
+    for &(start_idx, max_allowed) in &[(0, 15), (0, 32), (0, 64), (40, 10), (120, 25)] {
+        let got =
+            compute_dynamic_best_achievable_fp(&mask, start_idx, &comps, &backbone, max_allowed);
+        let expected = reference_eval(start_idx, max_allowed);
+        assert_eq!(
+            got, expected,
+            "mismatch for start_idx={}, max_allowed={}",
+            start_idx, max_allowed
+        );
+        assert!(
+            !got.1,
+            "expected tail_padded == false for start_idx={}, max_allowed={}",
+            start_idx, max_allowed
+        );
+    }
+
+    // 3. tail_padded == true (max_allowed > available unique primes)
+    let res_padded = compute_dynamic_best_achievable_fp(&mask, 0, &comps, &backbone, 95);
+    assert_eq!(res_padded, reference_eval(0, 95));
+    assert!(
+        res_padded.1,
+        "expected tail_padded == true when max_allowed > 80"
+    );
+
+    // 4. Generation wraparound from u32::MAX -> 0 -> 1 must not collide with stale entries
+    let mut scratch = SuffixScratch::new();
+    scratch.generation = u32::MAX - 1;
+    let before_wrap = scratch.compute_best_achievable_fp(&mask, 0, &comps, &backbone, 12);
+    assert_eq!(scratch.generation, u32::MAX);
+    // Next call wraps u32::MAX -> 0 -> resets seen_gen and sets generation = 1
+    let after_wrap = scratch.compute_best_achievable_fp(&mask, 100, &comps, &backbone, 12);
+    assert_eq!(scratch.generation, 1);
+    assert_eq!(before_wrap, reference_eval(0, 12));
+    assert_eq!(after_wrap, reference_eval(100, 12));
+
+    // 5. Fallback path when backbone.component_prime_id.len() != components.len()
+    let small_comps = &comps[..50];
+    let fallback_res = compute_dynamic_best_achievable_fp(&mask, 0, small_comps, &backbone, 10);
+    let mut fallback_col = SuffixPrimeCollector::new();
+    fallback_col.collect_from_mask(&mask, 0, small_comps);
+    let fb_ab = fallback_col.get_abundances_sorted_descending();
+    let fb_expected = compute_best_15_from_top_abundances(
+        &fb_ab[..10.min(fb_ab.len())],
+        fb_ab.len(),
+        10,
+        backbone.tail_multiplier_fp,
+    );
+    assert_eq!(fallback_res, fb_expected);
+}
+
+#[test]
+fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation() {
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Build a sorted descending table of odd prime squares for primes 3..=47.
+    let mut comps = Vec::new();
+    let mut cand = 3u64;
+    while cand <= 47 {
+        if primal::is_prime(cand) {
+            comps.push(make_test_prime_power(cand, 2));
+        }
+        cand += 2;
+    }
+    comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u128(u128::MAX);
+    let target_min = Uint::from_u32(10).pow(35);
+    // Tight target_bound so max_allowed_universe is small (1 or 2) for n_l = 1000,
+    // ensuring DynamicStarvation triggers when active_mask is empty (tail_padded = true).
+    let target_bound = Uint::from_u64(10_000_000);
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    // Huge static suffix bound so UnconditionalStarvation does not fire before EulerCeiling / DynamicStarvation.
+    let suffix_abundance: Vec<u128> = vec![4u128 << 64; 129];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let active_primes = make_active_primes();
+    let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+    // Prefix with factors [3, 5, 7, 11]:
+    // - Euler product = (3/2)*(5/4)*(7/6)*(11/10) = 2.40625 >= euler_ceiling,
+    //   so EulerCeiling diagnostic fires when trace_tx is Some.
+    // - s_l / n_l = 1500 / 1000 = 1.5 < 2.0, so OverflowKill does NOT fire.
+    // - active_mask is empty, so DynamicStarvation fires with tail_padded = true.
+    let make_prefix_case = || Prefix {
+        n_l: Uint::from_u64(1000),
+        s_l: Uint::from_u64(1500),
+        last_idx: 4,
+        factors: vec![3, 5, 7, 11],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
+        sigma_mod24: 19,
+    };
+
+    let none_count = AtomicUsize::new(0);
+    let none_pruned = AtomicUsize::new(0);
+    let none_ab = AtomicUsize::new(0);
+    let none_steps = AtomicU64::new(0);
+    let mut curr_none = make_prefix_case();
+    let explore_none = check_and_evaluate_node(
+        &mut curr_none,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &none_count,
+        &none_pruned,
+        &none_ab,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        None,
+        0,
+        &none_steps,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    let tmp_dir = TempTestDir::new("trace_equiv_euler_dyn");
+    let trace_path = tmp_dir.path().join("trace.jsonl");
+    let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
+    let tx = tw.sender.clone();
+
+    let some_count = AtomicUsize::new(0);
+    let some_pruned = AtomicUsize::new(0);
+    let some_ab = AtomicUsize::new(0);
+    let some_steps = AtomicU64::new(0);
+    let mut curr_some = make_prefix_case();
+    let explore_some = check_and_evaluate_node(
+        &mut curr_some,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &some_count,
+        &some_pruned,
+        &some_ab,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        Some(&tx),
+        0,
+        &some_steps,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    drop(tx);
+    let _ = tw.finish();
+
+    // Identical pruning decision and telemetry counters
+    assert!(!explore_none);
+    assert_eq!(explore_none, explore_some);
+    assert_eq!(
+        none_count.load(Ordering::Relaxed),
+        some_count.load(Ordering::Relaxed)
+    );
+    assert_eq!(
+        none_pruned.load(Ordering::Relaxed),
+        some_pruned.load(Ordering::Relaxed)
+    );
+    assert_eq!(none_ab.load(Ordering::Relaxed), 1);
+    assert_eq!(some_ab.load(Ordering::Relaxed), 1);
+    assert_eq!(none_steps.load(Ordering::Relaxed), 0);
+    assert_eq!(some_steps.load(Ordering::Relaxed), 2);
+
+    // Verify JSONL trace contains EulerCeiling followed by DynamicStarvation with tail_padded=true
+    let content = std::fs::read_to_string(&trace_path).expect("read trace.jsonl");
+    let lines: Vec<serde_json::Value> = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid JSON trace line"))
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(
+        lines[0].get("reason").and_then(|v| v.as_str()),
+        Some("euler_ceiling")
+    );
+    assert_eq!(
+        lines[1].get("reason").and_then(|v| v.as_str()),
+        Some("dynamic_starvation")
+    );
+    assert_eq!(
+        lines[1].get("tail_padded").and_then(|v| v.as_bool()),
+        Some(true)
+    );
+}

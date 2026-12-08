@@ -20,6 +20,8 @@ from dashboard.lifecycle import (
 )
 
 LOG_THROTTLE_SEC = 5.0  # minimum interval between log file writes
+OUTPUT_FLUSH_INTERVAL_SEC = 0.25  # max interval between output file flushes
+OUTPUT_FLUSH_BATCH_LINES = 256  # max lines buffered before flushing output files
 
 
 class PipelineMixin:
@@ -470,6 +472,27 @@ class PipelineMixin:
         run_output_file = None
         process: Optional[subprocess.Popen[Any]] = None
 
+        exec_results_dirty = False
+        run_output_dirty = False
+        csv_dirty = False
+        dirty_output_lines = 0
+        last_output_flush = time.time()
+
+        def _flush_output_files(now_ts: Optional[float] = None) -> None:
+            nonlocal exec_results_dirty, run_output_dirty, csv_dirty
+            nonlocal dirty_output_lines, last_output_flush
+            if exec_results_dirty and exec_results_file is not None:
+                exec_results_file.flush()
+                exec_results_dirty = False
+            if run_output_dirty and run_output_file is not None:
+                run_output_file.flush()
+                run_output_dirty = False
+            if csv_dirty and csv_file is not None:
+                csv_file.flush()
+                csv_dirty = False
+            dirty_output_lines = 0
+            last_output_flush = time.time() if now_ts is None else now_ts
+
         try:
             if self.stop_event.is_set():
                 return False
@@ -496,6 +519,7 @@ class PipelineMixin:
                 csv_file.write(
                     "timestamp,event_type,attribute1,attribute2,attribute3,factors\n"
                 )
+                csv_dirty = True
 
             env = os.environ.copy()
             if self.args.debug:
@@ -538,18 +562,27 @@ class PipelineMixin:
                         break  # EOF Wait for wait()
                     if exec_results_file:
                         exec_results_file.write(raw_line)
-                        exec_results_file.flush()
+                        exec_results_dirty = True
                     if run_output_file:
                         run_output_file.write(raw_line)
-                        run_output_file.flush()
+                        run_output_dirty = True
+                    dirty_output_lines += 1
                     line = raw_line.strip()
                     if not line:
+                        now = time.time()
+                        if (
+                            dirty_output_lines >= OUTPUT_FLUSH_BATCH_LINES
+                            or (now - last_output_flush) >= OUTPUT_FLUSH_INTERVAL_SEC
+                        ):
+                            _flush_output_files(now)
                         continue
                     parsed = self._parse_line_for_ui(line)  # type: ignore[attr-defined]
                     if parsed is not None:
                         self.queue.put(parsed)
                 else:
                     now = time.time()
+                    if exec_results_dirty or run_output_dirty or csv_dirty:
+                        _flush_output_files(now)
                     if log_buffer and now - last_log_time >= LOG_THROTTLE_SEC:
                         ts_short = time_utils.get_current_timestamp("[%H:%M:%S]")
                         summary = self._summarize_buffer(log_buffer)  # type: ignore[attr-defined]
@@ -572,13 +605,25 @@ class PipelineMixin:
                             csv_file.write(
                                 f'{ts_full},{event_type},{parts[2]},{parts[3]},{parts[4]},"{parts[5]}"\n'
                             )
+                            csv_dirty = True
                         elif event_type == "PREFIX" and len(parts) >= 4:
                             # DATA|PREFIX|length|factors
                             csv_file.write(
                                 f'{ts_full},{event_type},{parts[2]},,,"{parts[3]}"\n'
                             )
-                    csv_file.flush()
+                            csv_dirty = True
+                    if (
+                        dirty_output_lines >= OUTPUT_FLUSH_BATCH_LINES
+                        or (now - last_output_flush) >= OUTPUT_FLUSH_INTERVAL_SEC
+                    ):
+                        _flush_output_files(now)
                     continue
+
+                if (
+                    dirty_output_lines >= OUTPUT_FLUSH_BATCH_LINES
+                    or (now - last_output_flush) >= OUTPUT_FLUSH_INTERVAL_SEC
+                ):
+                    _flush_output_files(now)
 
                 # ── Structured trace routing ───────────────────────────
                 json_event = (
@@ -774,6 +819,8 @@ class PipelineMixin:
                             log_file.flush()
                         last_log_time = now
 
+            _flush_output_files()
+
             if self.stop_event.is_set():
                 self.process_runner.terminate_active()
             else:
@@ -865,16 +912,22 @@ class PipelineMixin:
                     pass
             if csv_file:
                 try:
+                    if csv_dirty:
+                        csv_file.flush()
                     csv_file.close()
                 except Exception:
                     pass
             if exec_results_file:
                 try:
+                    if exec_results_dirty:
+                        exec_results_file.flush()
                     exec_results_file.close()
                 except Exception:
                     pass
             if run_output_file:
                 try:
+                    if run_output_dirty:
+                        run_output_file.flush()
                     run_output_file.close()
                 except Exception:
                     pass

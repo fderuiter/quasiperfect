@@ -14,7 +14,11 @@
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
 ualbf-project/proof_manifest.json linguist-generated=true
+ualbf-project/ENV_REFERENCE.md linguist-generated=true
 ualbf-project/paper/telemetry.tex linguist-generated=true
+ualbf-project/paper/verification_manifest.tex linguist-generated=true
+ualbf-project/Cargo.lock linguist-generated=true
+ualbf-project/lean4-proofs/lake-manifest.json linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/Engine/SearchState.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/FFI_generated.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/ManifestConstants.lean linguist-generated=true

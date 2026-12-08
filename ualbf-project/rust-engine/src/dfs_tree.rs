@@ -99,10 +99,13 @@ impl SuffixPrimeCollector {
         let mut block_idx = start_idx / 64;
         if block_idx < mask.len() {
             let mut block = mask[block_idx] & (!0 << (start_idx % 64));
-            loop {
+            'blocks: loop {
                 while block != 0 {
                     let tz = block.trailing_zeros();
                     let j = block_idx * 64 + tz as usize;
+                    if j >= components.len() {
+                        break 'blocks;
+                    }
                     let comp = &components[j];
 
                     if let Some(existing) = self
@@ -140,6 +143,287 @@ impl SuffixPrimeCollector {
         }
         abundances.sort_unstable_by(|a, b| b.cmp(a)); // descending order
         abundances
+    }
+}
+
+/// Thread-local generation-stamped scratch buffer for O(M) suffix prime collection
+/// keyed by `SearchBackbone::component_prime_id` with zero per-node heap allocations.
+struct SuffixScratch {
+    generation: u32,
+    seen_gen: Vec<u32>,
+    best_two_e: Vec<u32>,
+    best_abundance_fp: Vec<u128>,
+    touched_ids: Vec<u32>,
+    abundances: Vec<u128>,
+}
+
+impl SuffixScratch {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            seen_gen: Vec::new(),
+            best_two_e: Vec::new(),
+            best_abundance_fp: Vec::new(),
+            touched_ids: Vec::new(),
+            abundances: Vec::new(),
+        }
+    }
+
+    #[inline]
+    fn ensure_capacity(&mut self, num_unique_primes: usize) {
+        if self.seen_gen.len() < num_unique_primes {
+            self.seen_gen.resize(num_unique_primes, 0);
+            self.best_two_e.resize(num_unique_primes, 0);
+            self.best_abundance_fp.resize(num_unique_primes, 0);
+        }
+    }
+
+    #[inline]
+    fn next_generation(&mut self) -> u32 {
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            self.seen_gen.fill(0);
+            self.generation = 1;
+        }
+        self.generation
+    }
+
+    fn collect_from_mask(
+        &mut self,
+        mask: &[u64],
+        start_idx: usize,
+        components: &[PrimePower],
+        component_prime_id: &[u32],
+        num_unique_primes: usize,
+    ) {
+        self.ensure_capacity(num_unique_primes);
+        let gen = self.next_generation();
+        self.touched_ids.clear();
+        self.abundances.clear();
+
+        let mut block_idx = start_idx / 64;
+        if block_idx < mask.len() {
+            let mut block = mask[block_idx] & (!0u64 << (start_idx % 64));
+            'blocks: loop {
+                while block != 0 {
+                    let tz = block.trailing_zeros();
+                    let j = block_idx * 64 + tz as usize;
+                    if j >= components.len() {
+                        break 'blocks;
+                    }
+                    let comp = &components[j];
+                    let pid = component_prime_id[j] as usize;
+                    if self.seen_gen[pid] != gen {
+                        self.seen_gen[pid] = gen;
+                        self.best_two_e[pid] = comp.two_e;
+                        self.best_abundance_fp[pid] = comp.abundance_fp;
+                        self.touched_ids.push(pid as u32);
+                    } else if comp.two_e > self.best_two_e[pid] {
+                        self.best_two_e[pid] = comp.two_e;
+                        self.best_abundance_fp[pid] = comp.abundance_fp;
+                    }
+                    block &= block - 1;
+                }
+                block_idx += 1;
+                if block_idx >= mask.len() {
+                    break;
+                }
+                block = mask[block_idx];
+            }
+        }
+
+        for &pid in &self.touched_ids {
+            self.abundances.push(self.best_abundance_fp[pid as usize]);
+        }
+    }
+
+    fn compute_best_achievable_fp(
+        &mut self,
+        mask: &[u64],
+        start_idx: usize,
+        components: &[PrimePower],
+        backbone: &crate::backbone::SearchBackbone,
+        max_allowed: usize,
+    ) -> (u128, bool) {
+        if max_allowed == 0 {
+            return (1u128 << 64, false);
+        }
+
+        self.collect_from_mask(
+            mask,
+            start_idx,
+            components,
+            &backbone.component_prime_id,
+            backbone.num_unique_primes,
+        );
+
+        let num_available = self.abundances.len();
+        let top_k = max_allowed.min(num_available);
+        if max_allowed < num_available {
+            self.abundances
+                .select_nth_unstable_by(max_allowed, |a, b| b.cmp(a));
+        }
+        self.abundances[..top_k].sort_unstable_by(|a, b| b.cmp(a));
+
+        #[cfg(any(debug_assertions, test))]
+        verify_differential_legacy_abundances(
+            &self.abundances[..top_k],
+            num_available,
+            mask,
+            start_idx,
+            components,
+        );
+
+        compute_best_15_from_top_abundances(
+            &self.abundances[..top_k],
+            num_available,
+            max_allowed,
+            backbone.tail_multiplier_fp,
+        )
+    }
+}
+
+thread_local! {
+    static SUFFIX_SCRATCH: std::cell::RefCell<SuffixScratch> =
+        std::cell::RefCell::new(SuffixScratch::new());
+}
+
+#[cfg(any(debug_assertions, test))]
+fn verify_differential_legacy_abundances(
+    top_abundances: &[u128],
+    num_available: usize,
+    mask: &[u64],
+    start_idx: usize,
+    components: &[PrimePower],
+) {
+    let is_sorted_descending = components
+        .windows(2)
+        .all(|w| w[0].abundance_fp >= w[1].abundance_fp);
+    if !is_sorted_descending {
+        return;
+    }
+    let mut legacy_abundances = smallvec::SmallVec::<[u128; 32]>::new();
+    let mut current_p = 0;
+    let mut current_best = 1u128 << 64;
+
+    let mut block_idx = start_idx / 64;
+    if block_idx < mask.len() {
+        let mut block = mask[block_idx] & (!0u64 << (start_idx % 64));
+        'blocks: loop {
+            while block != 0 {
+                let tz = block.trailing_zeros();
+                let j = block_idx * 64 + tz as usize;
+                if j >= components.len() {
+                    break 'blocks;
+                }
+                let comp = &components[j];
+
+                if comp.p != current_p {
+                    if current_p != 0 && current_best > (1u128 << 64) {
+                        legacy_abundances.push(current_best);
+                    }
+                    current_p = comp.p;
+                    current_best = 1u128 << 64;
+                }
+                if comp.abundance_fp > current_best {
+                    current_best = comp.abundance_fp;
+                }
+                block &= block - 1;
+            }
+            block_idx += 1;
+            if block_idx >= mask.len() {
+                break;
+            }
+            block = mask[block_idx];
+        }
+    }
+    if current_p != 0 && current_best > (1u128 << 64) {
+        legacy_abundances.push(current_best);
+    }
+
+    assert_eq!(
+        num_available,
+        legacy_abundances.len(),
+        "Differential validation failed: indexed scratch unique prime count does not match contiguous-grouping!"
+    );
+    assert_eq!(
+        top_abundances,
+        &legacy_abundances[..top_abundances.len()],
+        "Differential validation failed: indexed scratch top abundances do not match contiguous-grouping!"
+    );
+}
+
+#[inline]
+fn compute_best_15_from_top_abundances(
+    top_abundances: &[u128],
+    num_available: usize,
+    max_allowed: usize,
+    tail_multiplier_fp: Uint,
+) -> (u128, bool) {
+    let tail_padded = num_available < max_allowed;
+    let offset = (Uint::one() << 64) - Uint::one();
+    let mut best_15: Uint = Uint::one() << 64;
+    for &ab in top_abundances {
+        let ab_u256 = Uint::from_u128(ab);
+        let prod = best_15.checked_mul(ab_u256).unwrap_or(Uint::MAX);
+        best_15 = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
+    }
+
+    if tail_padded {
+        let missing_slots = max_allowed - num_available;
+        for _ in 0..missing_slots {
+            let prod = best_15.checked_mul(tail_multiplier_fp).unwrap_or(Uint::MAX);
+            best_15 = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
+        }
+    }
+
+    (best_15.as_u128(), tail_padded)
+}
+
+fn compute_dynamic_best_achievable_fp(
+    mask: &[u64],
+    start_idx: usize,
+    components: &[PrimePower],
+    backbone: &crate::backbone::SearchBackbone,
+    max_allowed: usize,
+) -> (u128, bool) {
+    if max_allowed == 0 {
+        return (1u128 << 64, false);
+    }
+
+    if backbone.component_prime_id.len() == components.len() {
+        SUFFIX_SCRATCH.with(|scratch| {
+            scratch.borrow_mut().compute_best_achievable_fp(
+                mask,
+                start_idx,
+                components,
+                backbone,
+                max_allowed,
+            )
+        })
+    } else {
+        // Fallback for synthetic tests where backbone was built for a different slice length.
+        let mut collector = SuffixPrimeCollector::new();
+        collector.collect_from_mask(mask, start_idx, components);
+        let best_abundances = collector.get_abundances_sorted_descending();
+        let num_available = best_abundances.len();
+        let top_k = max_allowed.min(num_available);
+
+        #[cfg(any(debug_assertions, test))]
+        verify_differential_legacy_abundances(
+            &best_abundances[..top_k],
+            num_available,
+            mask,
+            start_idx,
+            components,
+        );
+
+        compute_best_15_from_top_abundances(
+            &best_abundances[..top_k],
+            num_available,
+            max_allowed,
+            backbone.tail_multiplier_fp,
+        )
     }
 }
 
@@ -741,14 +1025,13 @@ pub fn check_and_evaluate_node(
         );
 
         if pruned {
-            let static_best_u256 = Uint::from_u128(bound);
-            let target_num_u = Uint::from_u64(get_target_abundance_num());
-            let target_den_u = Uint::from_u64(get_target_abundance_den());
-            let lhs = curr.s_l * static_best_u256 * target_den_u;
-            let rhs = (curr.n_l * target_num_u) << 64;
-
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
             if let Some(tx) = trace_tx {
+                let static_best_u256 = Uint::from_u128(bound);
+                let target_num_u = Uint::from_u64(target_num);
+                let target_den_u = Uint::from_u64(target_den);
+                let lhs = curr.s_l * static_best_u256 * target_den_u;
+                let rhs = (curr.n_l * target_num_u) << 64;
                 let mut f_vec = smallvec::SmallVec::new();
                 f_vec.extend_from_slice(&curr.factors);
                 let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
@@ -778,164 +1061,6 @@ pub fn check_and_evaluate_node(
         u128::MAX
     };
     let max_allowed = max_allowed_universe;
-
-    // Dynamically calculate the minimum factors and maximum achievable abundancy
-    // based on the modular divisibility chain (Legendre-Cattaneo / Prasad-Sunitha chains).
-    let (_dynamic_min_factors, dynamic_best_achievable_fp, tail_padded) = if !curr
-        .factors
-        .is_empty()
-    {
-        let _factor_mask = 0u64;
-        for &f in &curr.factors {
-            if f < 64 {}
-        }
-
-        // Set-based collector to isolate the maximal exponent power of each unique prime
-        let mut collector = SuffixPrimeCollector::new();
-        collector.collect_from_mask(&curr.active_mask, curr.last_idx, components);
-
-        // Sorting unique prime abundances in descending order when calculating the dynamic starvation bound
-        let best_abundances = collector.get_abundances_sorted_descending();
-
-        // Support differential validation under valid sorted conditions
-        #[cfg(any(debug_assertions, test))]
-        {
-            let is_sorted_descending = components
-                .windows(2)
-                .all(|w| w[0].abundance_fp >= w[1].abundance_fp);
-            if is_sorted_descending {
-                let mut legacy_abundances = smallvec::SmallVec::<[u128; 32]>::new();
-                let mut current_p = 0;
-                let mut current_best = 1u128 << 64;
-
-                let mask = &curr.active_mask;
-                let start_idx = curr.last_idx;
-                let mut block_idx = start_idx / 64;
-                if block_idx < mask.len() {
-                    let mut block = mask[block_idx] & (!0 << (start_idx % 64));
-                    loop {
-                        while block != 0 {
-                            let tz = block.trailing_zeros();
-                            let j = block_idx * 64 + tz as usize;
-                            let comp = &components[j];
-
-                            if comp.p != current_p {
-                                if current_p != 0 && current_best > (1u128 << 64) {
-                                    legacy_abundances.push(current_best);
-                                }
-                                current_p = comp.p;
-                                current_best = 1u128 << 64;
-                            }
-                            if comp.abundance_fp > current_best {
-                                current_best = comp.abundance_fp;
-                            }
-                            block &= block - 1;
-                        }
-                        block_idx += 1;
-                        if block_idx >= mask.len() {
-                            break;
-                        }
-                        block = mask[block_idx];
-                    }
-                }
-                if current_p != 0 && current_best > (1u128 << 64) {
-                    legacy_abundances.push(current_best);
-                }
-
-                assert_eq!(
-                    best_abundances, legacy_abundances,
-                    "Differential validation failed: set-tracker does not match contiguous-grouping!"
-                );
-            }
-        }
-
-        let num_available = best_abundances.len();
-        let tail_padded = num_available < max_allowed;
-
-        // Every omitted odd prime q > max_prime_in_sieve satisfies q >= max_prime_in_sieve + 2,
-        // so sigma(q^(2e))/q^(2e) < q/(q-1) = 1 + 1/(q-1) <= 1 + 1/max(max_prime_in_sieve, 2).
-        let p_sieve = Uint::from_u64(backbone.max_prime_in_sieve.max(2));
-        let one_fp = Uint::one() << 64;
-        let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
-        let tail_multiplier_fp = one_fp + tail_frac;
-        let target_num = get_target_abundance_num();
-        let target_den = get_target_abundance_den();
-
-        let mut max_factors_needed = 0;
-        // Evaluate if we can reach 2.0. We start with running abundancy = (s_l << 64)/n_l.
-        let mut accum_lhs = curr
-            .s_l
-            .checked_mul(Uint::from_u64(target_den))
-            .unwrap_or(Uint::MAX);
-        let accum_rhs = curr
-            .n_l
-            .checked_mul(Uint::from_u64(target_num))
-            .unwrap_or(Uint::MAX);
-
-        for &ab in &best_abundances {
-            let ab_u256 = Uint::from_u128(ab);
-            let prod = accum_lhs.checked_mul(ab_u256).unwrap_or(Uint::MAX);
-            let offset = (Uint::one() << 64) - Uint::one();
-            accum_lhs = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
-            max_factors_needed += 1;
-            if accum_lhs >= accum_rhs {
-                break;
-            }
-        }
-
-        if tail_padded && accum_lhs < accum_rhs {
-            let missing_slots = max_allowed - num_available;
-            for _ in 0..missing_slots {
-                let prod = accum_lhs
-                    .checked_mul(tail_multiplier_fp)
-                    .unwrap_or(Uint::MAX);
-                let offset = (Uint::one() << 64) - Uint::one();
-                accum_lhs = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
-                max_factors_needed += 1;
-                if accum_lhs >= accum_rhs {
-                    break;
-                }
-            }
-        }
-
-        let mut best_15: Uint = Uint::one() << 64; // Product of multipliers
-        for &ab in best_abundances.iter().take(max_allowed) {
-            let ab_u256 = Uint::from_u128(ab);
-            let prod = best_15.checked_mul(ab_u256).unwrap_or(Uint::MAX);
-            let offset = (Uint::one() << 64) - Uint::one();
-            best_15 = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
-        }
-
-        if tail_padded {
-            let missing_slots = max_allowed - num_available;
-            for _ in 0..missing_slots {
-                let prod = best_15.checked_mul(tail_multiplier_fp).unwrap_or(Uint::MAX);
-                let offset = (Uint::one() << 64) - Uint::one();
-                best_15 = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
-            }
-        }
-
-        // Final LHS = (s_l * best_15) >> 64
-        let best_15_u128 = best_15.as_u128();
-
-        (
-            curr.factors.len() + max_factors_needed,
-            best_15_u128,
-            tail_padded,
-        )
-    } else {
-        (get_min_prime_factors(), static_best_remaining, false)
-    };
-
-    let factor_3_present = curr.factors.contains(&3);
-    let factor_5_present = curr.factors.contains(&5);
-    let factor_3_starved = partition == crate::obstruction::Mod3Partition::CoprimeTo3
-        || (!factor_3_present && (curr.last_idx > max_idx_3));
-    let factor_5_starved = !factor_5_present && (curr.last_idx > max_idx_5);
-    let can_still_commit_3 = partition == crate::obstruction::Mod3Partition::DivisibleBy3
-        && !factor_3_present
-        && curr.last_idx <= max_idx_3;
-    let can_still_commit_5 = !factor_5_present && curr.last_idx <= max_idx_5;
 
     // Exact QPN Prefix Check: if N_L > 0 and sigma(N_L) == 2 * N_L + 1,
     // emit a Candidate event regardless of target_min and skip proper extensions (N_R > 1),
@@ -994,16 +1119,16 @@ pub fn check_and_evaluate_node(
         return false;
     }
 
-    // Euler Ceiling diagnostic telemetry from the logic layer.
-    let (euler_num, euler_den) = crate::lean_ffi::get_euler_ceiling();
-    let mut num = Uint::one();
-    let mut den = Uint::one();
-    for &p in &curr.factors {
-        num *= Uint::from_u64(p);
-        den *= Uint::from_u64(p - 1);
-    }
-    if !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den) {
-        if let Some(tx) = trace_tx {
+    // Euler Ceiling diagnostic telemetry from the logic layer (trace-only, non-pruning).
+    if let Some(tx) = trace_tx {
+        let (euler_num, euler_den) = crate::lean_ffi::get_euler_ceiling();
+        let mut num = Uint::one();
+        let mut den = Uint::one();
+        for &p in &curr.factors {
+            num *= Uint::from_u64(p);
+            den *= Uint::from_u64(p - 1);
+        }
+        if !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den) {
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
@@ -1036,6 +1161,19 @@ pub fn check_and_evaluate_node(
     // prime is excluded from N rather than forced into it. The prune overestimated the
     // achievable abundancy and could discard valid branches.
 
+    // Dynamically calculate the maximum achievable abundancy from active suffix primes.
+    let (dynamic_best_achievable_fp, tail_padded) = if !curr.factors.is_empty() {
+        compute_dynamic_best_achievable_fp(
+            &curr.active_mask,
+            curr.last_idx,
+            components,
+            backbone,
+            max_allowed,
+        )
+    } else {
+        (static_best_remaining, false)
+    };
+
     // Dynamic Starvation Kill based on modular divisibility chains
     let target_num = get_target_abundance_num();
     let target_den = get_target_abundance_den();
@@ -1049,14 +1187,13 @@ pub fn check_and_evaluate_node(
     );
 
     if pruned {
-        let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
-        let target_num_u = Uint::from_u64(get_target_abundance_num());
-        let target_den_u = Uint::from_u64(get_target_abundance_den());
-        let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
-        let rhs_dyn = (curr.n_l * target_num_u) << 64;
-
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         if let Some(tx) = trace_tx {
+            let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
+            let target_num_u = Uint::from_u64(target_num);
+            let target_den_u = Uint::from_u64(target_den);
+            let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
+            let rhs_dyn = (curr.n_l * target_num_u) << 64;
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
             let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
@@ -1082,6 +1219,16 @@ pub fn check_and_evaluate_node(
         return false;
     }
 
+    let factor_3_present = curr.factors.contains(&3);
+    let factor_5_present = curr.factors.contains(&5);
+    let factor_3_starved = partition == crate::obstruction::Mod3Partition::CoprimeTo3
+        || (!factor_3_present && (curr.last_idx > max_idx_3));
+    let factor_5_starved = !factor_5_present && (curr.last_idx > max_idx_5);
+    let can_still_commit_3 = partition == crate::obstruction::Mod3Partition::DivisibleBy3
+        && !factor_3_present
+        && curr.last_idx <= max_idx_3;
+    let can_still_commit_5 = !factor_5_present && curr.last_idx <= max_idx_5;
+
     let prasad_sunitha_bound = get_prasad_sunitha_bound();
     let baseline_proof_bound = get_min_prime_factors_proof_bound();
     let baseline_min_val = get_min_prime_factors();
@@ -1089,16 +1236,9 @@ pub fn check_and_evaluate_node(
     // Universe-sound upper bound on remaining distinct odd prime factors fitting within target_bound.
     let remaining_components = max_allowed_universe;
 
-    let mut hypothetical = curr.factors.to_vec();
-    if can_still_commit_3 {
-        hypothetical.push(3);
-    }
-    if can_still_commit_5 {
-        hypothetical.push(5);
-    }
-    let pad = remaining_components.saturating_sub(hypothetical.len() - curr.factors.len());
-    // arbitrary non-3/5 prime to simulate maximum possible length
-    hypothetical.resize(hypothetical.len() + pad, 7);
+    let hypothetical_len = curr.factors.len()
+        + (usize::from(can_still_commit_3) + usize::from(can_still_commit_5))
+            .max(remaining_components);
     let (baseline_min, is_coprime_15, is_coprime_3) = if factor_3_starved && factor_5_starved {
         (prasad_sunitha_bound, true, true)
     } else if factor_3_starved {
@@ -1107,14 +1247,14 @@ pub fn check_and_evaluate_node(
         (baseline_min_val, false, false)
     };
 
-    let ps_satisfied = hypothetical.len() >= baseline_min;
+    let ps_satisfied = hypothetical_len >= baseline_min;
 
     if !ps_satisfied {
         let verification_status = if is_coprime_15 {
             "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
         } else if is_coprime_3 {
             "lean: UALBF.Engine.coprime_3_component_bound_qpn"
-        } else if hypothetical.len() < baseline_proof_bound {
+        } else if hypothetical_len < baseline_proof_bound {
             "lean: UALBF.Engine.baseline_component_bound_qpn"
         } else {
             "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
