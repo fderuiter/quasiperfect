@@ -2,7 +2,6 @@ name: Unified Publication & Verification Build
 
 permissions:
   contents: read
-  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -97,10 +96,6 @@ jobs:
     name: Build and Verify
     runs-on: ubuntu-latest
     needs: [core-gating, verify-verus]
-    permissions:
-      contents: read
-      actions: write
-      pull-requests: write
     env:
       SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
       GIT_SSL_CAINFO: "/etc/ssl/certs/ca-certificates.crt"
@@ -138,21 +133,26 @@ jobs:
             exit 1
           }
 
-      - name: Post Failure Log to PR
+      - name: Write Failure Log to Job Summary
         if: failure()
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ -f make_check.log ] && [ -n "${{ github.event.pull_request.number }}" ]; then
-            echo "Posting make check failure log to PR..."
-            # Escape backticks and format the log safely
-            echo "### CI Failure Log" > comment_body.txt
-            echo '```' >> comment_body.txt
-            cat make_check.log >> comment_body.txt
-            echo '```' >> comment_body.txt
-            gh pr comment ${{ github.event.pull_request.number }} --body-file comment_body.txt || echo "Failed to post PR failure log comment"
+          if [ -f make_check.log ]; then
+            {
+              echo "### CI Failure Log"
+              echo '````'
+              cat make_check.log
+              echo '````'
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Upload Failure Log Artifact
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-and-build-failure-log
+          path: make_check.log
+          if-no-files-found: ignore
 
       - name: Verify Workspace Cleanliness
         run: nix develop --command bash -c "cd ualbf-project && make verify-sync"

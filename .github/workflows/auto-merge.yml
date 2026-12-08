@@ -8,14 +8,18 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
-  auto-approve-merge:
-    name: Auto Approve and Merge
+  classify-pr:
+    name: Classify PR
     runs-on: ubuntu-latest
     if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      core_touched: ${{ steps.check.outputs.core_touched }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -100,8 +104,16 @@ jobs:
 
           echo "core_touched=$CORE_TOUCHED" >> $GITHUB_OUTPUT
 
+  approve-and-merge:
+    name: Approve and Auto-Merge
+    runs-on: ubuntu-latest
+    needs: classify-pr
+    if: needs.classify-pr.outputs.core_touched == '0'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
       - name: Approve and Auto-Merge
-        if: steps.check.outputs.core_touched == '0'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
