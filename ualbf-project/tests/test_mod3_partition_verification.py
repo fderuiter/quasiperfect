@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import sys
 
 import pytest
 

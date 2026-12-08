@@ -11,7 +11,6 @@ Covers:
   - End-to-end check on the actual repository passes with exit code 0
 """
 
-import sys
 from pathlib import Path
 
 import pytest

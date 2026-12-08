@@ -11,8 +11,6 @@ Covers:
   - Custom timestamp formatting strings
 """
 
-import os
-import sys
 import time
 
 from time_utils import (
