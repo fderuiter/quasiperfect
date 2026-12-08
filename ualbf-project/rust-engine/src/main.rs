@@ -4,7 +4,7 @@ pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 use crate::types::UintExt;
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 pub mod obstruction;
 pub mod sidecar_resolver;
 #[cfg(feature = "signing")]
@@ -26,6 +26,7 @@ pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
 
+mod cli;
 mod distributed;
 mod math_utils;
 mod policy;
@@ -34,6 +35,7 @@ mod raycast;
 #[allow(dead_code, unused_imports, clippy::clone_on_copy)]
 mod schema_generated;
 mod sieve;
+mod standalone;
 mod startup;
 pub mod state;
 mod types;
@@ -44,6 +46,7 @@ mod worker_receipt;
 
 #[cfg(feature = "lattice")]
 pub mod lattice;
+use crate::cli::EngineCli;
 #[cfg(not(feature = "signing"))]
 use crate::startup::StartupError;
 use crate::startup::{
@@ -228,235 +231,6 @@ fn spawn_stdout_reporter() -> (
         }
     });
     (tx, handle)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum EngineModeArg {
-    Standalone,
-    Controller,
-    Worker,
-}
-
-impl EngineModeArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Standalone => "standalone",
-            Self::Controller => "controller",
-            Self::Worker => "worker",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum ProofModeArg {
-    Axiomatic,
-    Pure,
-}
-
-impl ProofModeArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Axiomatic => "axiomatic",
-            Self::Pure => "pure",
-        }
-    }
-}
-
-#[derive(Parser, Debug)]
-#[command(
-    name = "ualbf_engine",
-    version,
-    about = "UALBF quasiperfect number search and formal certification engine"
-)]
-struct EngineCli {
-    /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
-    #[arg(long = "target-min-log10")]
-    target_min_log10: Option<u32>,
-
-    /// Upper bound log10 exponent for N (env: UALBF_TARGET_MAX_LOG10)
-    #[arg(long = "target-max-log10")]
-    target_max_log10: Option<u32>,
-
-    /// Number of primes evaluated in Phase 1 sieve (env: UALBF_SIEVE_LIMIT)
-    #[arg(long = "sieve-limit")]
-    sieve_limit: Option<usize>,
-
-    /// Maximum prime-power exponent considered (env: UALBF_MAX_EXPONENT)
-    #[arg(long = "max-exponent")]
-    max_exponent: Option<u32>,
-
-    /// Prefix stop threshold for Phase 2 DFS (env: UALBF_PREFIX_STOP_THRESHOLD)
-    #[arg(long = "prefix-stop")]
-    prefix_stop: Option<u64>,
-
-    /// Path to proof_manifest.json (env: UALBF_PROOF_MANIFEST)
-    #[arg(long = "proof-manifest")]
-    proof_manifest: Option<String>,
-
-    /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
-    #[arg(long = "mode", value_enum, ignore_case = true)]
-    mode: Option<EngineModeArg>,
-
-    /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
-    #[arg(long = "controller-addr")]
-    controller_addr: Option<String>,
-
-    /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
-    #[arg(long = "cluster-token")]
-    cluster_token: Option<String>,
-
-    /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
-    #[arg(long = "sampling-rate")]
-    sampling_rate: Option<f64>,
-
-    /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
-    #[arg(long = "deterministic-seed")]
-    deterministic_seed: Option<u64>,
-
-    /// Trial division prime cutoff (env: UALBF_TRIAL_DIVISION_LIMIT)
-    #[arg(long = "trial-division-limit")]
-    trial_division_limit: Option<usize>,
-
-    /// Proof mode: axiomatic or pure (env: UALBF_PROOF_MODE)
-    #[arg(long = "proof-mode", value_enum, ignore_case = true)]
-    proof_mode: Option<ProofModeArg>,
-
-    /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
-    #[arg(long = "pure-proofs")]
-    pure_proofs: bool,
-
-    /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
-    #[arg(long = "sidecar-path")]
-    sidecar_path: Option<String>,
-
-    /// Worker heartbeat timeout in seconds (env: UALBF_HEARTBEAT_TIMEOUT_SEC)
-    #[arg(long = "heartbeat-timeout-sec")]
-    heartbeat_timeout_sec: Option<u64>,
-
-    /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
-    #[arg(long = "heartbeat-interval-sec")]
-    heartbeat_interval_sec: Option<u64>,
-
-    /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
-    #[arg(long = "verify-sidecar")]
-    verify_sidecar: Option<String>,
-
-    /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
-    #[arg(long = "signing-key-path")]
-    signing_key_path: Option<String>,
-
-    /// Allow generating an ephemeral Ed25519 signing key for local testing
-    #[arg(long = "allow-ephemeral-signing-key")]
-    allow_ephemeral_signing_key: bool,
-
-    /// Opt out of Ed25519 certificate generation for unsigned development runs (env: UALBF_SKIP_CERT)
-    #[arg(long = "skip-cert", num_args = 0..=1, default_missing_value = "true")]
-    skip_cert: Option<bool>,
-
-    /// Enable DFS trace emission (env: UALBF_ENABLE_TRACE)
-    #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
-    enable_trace: Option<bool>,
-
-    /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
-    #[arg(long = "threads")]
-    threads: Option<usize>,
-
-    /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
-    #[arg(long = "allow-unverified-gpu")]
-    allow_unverified_gpu: bool,
-
-    /// Emit a bounded proof-tree certificate for N <= BOUND to OUT_PATH and exit
-    #[arg(
-        long = "emit-proof-tree",
-        num_args = 2,
-        value_names = ["BOUND", "OUT_PATH"],
-        exclusive = true
-    )]
-    emit_proof_tree: Option<Vec<String>>,
-}
-
-impl EngineCli {
-    fn into_cli_map(self) -> std::collections::HashMap<String, String> {
-        if self.allow_unverified_gpu {
-            eprintln!(
-                "WARNING: Runtime flag '--allow-unverified-gpu' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU."
-            );
-        }
-
-        let mut map = std::collections::HashMap::new();
-        if let Some(v) = self.target_min_log10 {
-            map.insert("--target-min-log10".to_string(), v.to_string());
-        }
-        if let Some(v) = self.target_max_log10 {
-            map.insert("--target-max-log10".to_string(), v.to_string());
-        }
-        if let Some(v) = self.sieve_limit {
-            map.insert("--sieve-limit".to_string(), v.to_string());
-        }
-        if let Some(v) = self.max_exponent {
-            map.insert("--max-exponent".to_string(), v.to_string());
-        }
-        if let Some(v) = self.prefix_stop {
-            map.insert("--prefix-stop".to_string(), v.to_string());
-        }
-        if let Some(v) = self.proof_manifest {
-            map.insert("--proof-manifest".to_string(), v);
-        }
-        if let Some(v) = self.mode {
-            map.insert("--mode".to_string(), v.as_str().to_string());
-        }
-        if let Some(v) = self.controller_addr {
-            map.insert("--controller-addr".to_string(), v);
-        }
-        if let Some(v) = self.cluster_token {
-            map.insert("--cluster-token".to_string(), v);
-        }
-        if let Some(v) = self.sampling_rate {
-            map.insert("--sampling-rate".to_string(), v.to_string());
-        }
-        if let Some(v) = self.deterministic_seed {
-            map.insert("--deterministic-seed".to_string(), v.to_string());
-        }
-        if let Some(v) = self.trial_division_limit {
-            map.insert("--trial-division-limit".to_string(), v.to_string());
-        }
-        if self.pure_proofs {
-            map.insert("--proof-mode".to_string(), "pure".to_string());
-        } else if let Some(v) = self.proof_mode {
-            map.insert("--proof-mode".to_string(), v.as_str().to_string());
-        }
-        if let Some(v) = self.sidecar_path {
-            map.insert("--sidecar-path".to_string(), v);
-        }
-        if let Some(v) = self.heartbeat_timeout_sec {
-            map.insert("--heartbeat-timeout-sec".to_string(), v.to_string());
-        }
-        if let Some(v) = self.heartbeat_interval_sec {
-            map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
-        }
-        if let Some(v) = self.verify_sidecar {
-            map.insert("--verify-sidecar".to_string(), v);
-        }
-        if let Some(v) = self.signing_key_path {
-            map.insert("--signing-key-path".to_string(), v);
-        }
-        if self.allow_ephemeral_signing_key {
-            map.insert(
-                "--allow-ephemeral-signing-key".to_string(),
-                "true".to_string(),
-            );
-        }
-        if let Some(v) = self.skip_cert {
-            map.insert("--skip-cert".to_string(), v.to_string());
-        }
-        if let Some(v) = self.enable_trace {
-            map.insert("--enable-trace".to_string(), v.to_string());
-        }
-        if let Some(v) = self.threads {
-            map.insert("--threads".to_string(), v.to_string());
-        }
-        map
-    }
 }
 
 fn main() {
@@ -792,7 +566,7 @@ fn main() {
     crate::math_utils::clear_compositeness_witnesses();
 
     let phase2_start = std::time::Instant::now();
-    let mut explored_ranges_out = Vec::new();
+    let explored_ranges_out;
     let mut telemetry_data;
     let mut controller_is_complete = true;
 
@@ -841,7 +615,7 @@ fn main() {
         match distributed::run_controller_with_config(
             &addr,
             work_units,
-            "checkpoint.json",
+            &config.checkpoint_path,
             &handshake_cfg,
             &config.cluster_token,
         ) {
@@ -962,74 +736,112 @@ fn main() {
             }
         }
     } else {
-        let div3_trace_path = "trace_div3.jsonl";
-        let coprime3_trace_path = "trace_coprime3.jsonl";
-
-        let div3_tel = dfs_tree::phase2_and_4_fused(
-            &div3_components,
-            &threshold,
-            &target_min,
-            &target_bound,
-            &illegal_z_valuations,
-            &suffix_abundance,
-            &div3_sigma_cache,
-            stdout_reporter.as_ref().map(|(tx, _)| tx),
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-            div3_trace_path,
-        );
-        let coprime3_tel = dfs_tree::phase2_and_4_fused(
-            &coprime3_components,
-            &threshold,
-            &target_min,
-            &target_bound,
-            &illegal_z_valuations,
-            &suffix_abundance,
-            &coprime3_sigma_cache,
-            stdout_reporter.as_ref().map(|(tx, _)| tx),
-            crate::obstruction::Mod3Partition::CoprimeTo3,
-            coprime3_trace_path,
-        );
-
-        let mut merge_paths: Vec<(usize, String)> = Vec::new();
-        for (idx, p) in [phase1_trace_path, div3_trace_path, coprime3_trace_path]
-            .iter()
-            .enumerate()
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
         {
-            if std::path::Path::new(p).exists() {
-                merge_paths.push((idx, (*p).to_string()));
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let trace_enabled = cfg!(feature = "signing") || config.enable_trace;
+        let standalone_ckpt_cfg = standalone::StandaloneCheckpointConfig {
+            checkpoint_path: config.checkpoint_path.clone(),
+            checkpoint_interval_sec: config.checkpoint_interval_sec,
+            no_resume: config.no_resume,
+            trace_enabled,
+        };
+
+        match standalone::run_standalone_with_checkpoint(
+            &div3_components,
+            &div3_sigma_cache,
+            &coprime3_components,
+            &coprime3_sigma_cache,
+            &threshold,
+            &target_min,
+            &target_bound,
+            &illegal_z_valuations,
+            &suffix_abundance,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
+            &standalone_ckpt_cfg,
+            &handshake_cfg,
+            &shutdown_flag,
+        ) {
+            Ok(standalone_out) => {
+                if standalone_out.interrupted_by_signal || !standalone_out.is_complete {
+                    if let Some((tx, handle)) = stdout_reporter.take() {
+                        drop(tx);
+                        let _ = handle.join();
+                    }
+                    sieve::finalize_sidecar_logger();
+                    let _ = fs::remove_file(phase1_trace_path);
+                    if standalone_out.interrupted_by_signal {
+                        eprintln!(
+                            "Standalone search interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Re-run with the same parameters to resume.",
+                            standalone_out.completed_work_units,
+                            standalone_out.total_work_units,
+                            config.checkpoint_path
+                        );
+                        std::process::exit(130);
+                    } else {
+                        eprintln!(
+                            "FATAL: Standalone search ended incomplete ({}/{} work units completed, {} math interruption(s)). Checkpoint preserved at '{}'; refusing to sign partial certificate.",
+                            standalone_out.completed_work_units,
+                            standalone_out.total_work_units,
+                            standalone_out.telemetry.math_interruptions,
+                            config.checkpoint_path
+                        );
+                        std::process::exit(1);
+                    }
+                }
+
+                if trace_enabled {
+                    let mut all_trace_paths = standalone_out.committed_trace_paths.clone();
+                    if std::path::Path::new(phase1_trace_path).exists() {
+                        all_trace_paths.push((usize::MAX, phase1_trace_path.to_string()));
+                    }
+                    if let Err(e) =
+                        distributed::merge_committed_traces(&all_trace_paths, "trace.jsonl")
+                    {
+                        eprintln!(
+                            "FATAL: Failed to merge committed standalone traces into trace.jsonl: {}",
+                            e
+                        );
+                        std::process::exit(1);
+                    }
+                }
+                let _ = fs::remove_file(phase1_trace_path);
+
+                distributed::cleanup_staging_dir(&standalone_out.staging_dir);
+                if std::path::Path::new(&config.checkpoint_path).exists() {
+                    let _ = fs::remove_file(&config.checkpoint_path);
+                }
+
+                telemetry_data = standalone_out.telemetry;
+                explored_ranges_out = standalone_out.completed_ranges;
+                #[cfg(feature = "signing")]
+                {
+                    distributed_lattice_witnesses = Some(standalone_out.lattice_witnesses);
+                    distributed_compositeness_witnesses =
+                        Some(standalone_out.compositeness_witnesses);
+                }
+            }
+            Err(e) => {
+                if let Some((tx, handle)) = stdout_reporter.take() {
+                    drop(tx);
+                    let _ = handle.join();
+                }
+                sieve::finalize_sidecar_logger();
+                let _ = fs::remove_file(phase1_trace_path);
+                eprintln!("FATAL: Standalone checkpointed search failed: {}", e);
+                std::process::exit(1);
             }
         }
-        if let Err(e) = distributed::merge_committed_traces(&merge_paths, "trace.jsonl") {
-            eprintln!(
-                "FATAL: Failed to merge and canonicalize partition traces into trace.jsonl: {}",
-                e
-            );
-            std::process::exit(1);
-        }
-        let _ = fs::remove_file(phase1_trace_path);
-        let _ = fs::remove_file(div3_trace_path);
-        let _ = fs::remove_file(coprime3_trace_path);
-
-        telemetry_data = dfs_tree::DfsTelemetry {
-            total_branches: div3_tel.total_branches + coprime3_tel.total_branches,
-            abundance_pruned: div3_tel.abundance_pruned + coprime3_tel.abundance_pruned,
-            raycast_pruned: div3_tel.raycast_pruned + coprime3_tel.raycast_pruned,
-            search_space_density: (div3_tel.search_space_density
-                + coprime3_tel.search_space_density)
-                / 2.0,
-            math_interruptions: div3_tel.math_interruptions + coprime3_tel.math_interruptions,
-            boundary_pruned: div3_tel.boundary_pruned + coprime3_tel.boundary_pruned,
-        };
-        explored_ranges_out.push(crate::distributed::RangeWorkUnit {
-            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
-            start_bound: vec![],
-            end_bound: vec![],
-        });
-        explored_ranges_out.push(crate::distributed::RangeWorkUnit {
-            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
-            start_bound: vec![],
-            end_bound: vec![],
-        });
     }
     if let Some((tx, handle)) = stdout_reporter.take() {
         drop(tx);

@@ -282,10 +282,12 @@ pub struct DfsTelemetry {
     pub boundary_pruned: usize,
 }
 
+#[allow(dead_code)]
 fn should_enable_trace(enable_trace_flag: bool) -> bool {
     cfg!(feature = "signing") || enable_trace_flag
 }
 
+#[allow(dead_code)]
 pub fn phase2_and_4_fused(
     components: &[PrimePower],
     stop_threshold: &Uint,
@@ -314,7 +316,7 @@ pub fn phase2_and_4_fused(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn phase2_and_4_fused_with_trace(
     components: &[PrimePower],
     stop_threshold: &Uint,
@@ -503,6 +505,7 @@ fn phase2_and_4_fused_with_trace(
 
 /// Claims the first available slot in the active-primes array.
 /// Returns the slot index.
+#[allow(dead_code)]
 fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
     for (idx, slot) in slots.iter().enumerate() {
         if slot
@@ -519,6 +522,7 @@ fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
 }
 
 /// Releases a slot in the active-primes array.
+#[allow(dead_code)]
 fn release_active_slot(slots: &[AtomicU64], idx: usize, prime: u64) {
     let _ = slots[idx].compare_exchange(prime, 0, Ordering::Relaxed, Ordering::Relaxed);
 }
@@ -1252,6 +1256,7 @@ pub fn check_and_evaluate_node(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn explore_prefix(
     start_bound: Option<&[u64]>,
     end_bound: Option<&[u64]>,
@@ -1281,6 +1286,69 @@ pub fn explore_prefix(
     work_unit_id: usize,
     partition: crate::obstruction::Mod3Partition,
 ) {
+    explore_prefix_with_shutdown(
+        start_bound,
+        end_bound,
+        curr,
+        components,
+        stop_threshold,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        suffix_abundance,
+        count,
+        pruned_count,
+        abundance_pruned,
+        boundary_pruned,
+        completed_weight_scaled,
+        math_interruptions,
+        total_weight_scaled,
+        active_primes,
+        depth,
+        sigma_cache,
+        reporter,
+        max_idx_3,
+        max_idx_5,
+        lazy_cache,
+        backbone,
+        trace_tx,
+        work_unit_id,
+        partition,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn explore_prefix_with_shutdown(
+    start_bound: Option<&[u64]>,
+    end_bound: Option<&[u64]>,
+    curr: &mut Prefix,
+    components: &[PrimePower],
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    suffix_abundance: &[u128],
+    count: &AtomicUsize,
+    pruned_count: &AtomicUsize,
+    abundance_pruned: &AtomicUsize,
+    boundary_pruned: &AtomicUsize,
+    completed_weight_scaled: &AtomicUsize,
+    math_interruptions: &AtomicUsize,
+    total_weight_scaled: usize,
+    active_primes: &Arc<[AtomicU64]>,
+    depth: usize,
+    sigma_cache: &SigmaCache,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    lazy_cache: &crate::backbone::LazyFactorCache,
+    backbone: &crate::backbone::SearchBackbone,
+    trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    work_unit_id: usize,
+    partition: crate::obstruction::Mod3Partition,
+    shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
+) {
     explore_prefix_sequential(
         curr,
         components,
@@ -1309,9 +1377,11 @@ pub fn explore_prefix(
         end_bound,
         work_unit_id,
         partition,
+        shutdown_flag,
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn explore_prefix_sequential(
     curr: &mut Prefix,
     components: &[PrimePower],
@@ -1340,6 +1410,7 @@ fn explore_prefix_sequential(
     end_bound: Option<&[u64]>,
     work_unit_id: usize,
     partition: crate::obstruction::Mod3Partition,
+    shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
 ) {
     let mut ctx = DfsContext {
         curr,
@@ -1371,6 +1442,7 @@ fn explore_prefix_sequential(
         end_bound,
         work_unit_id,
         step_counter: AtomicU64::new(0),
+        shutdown_flag,
         partition,
     };
 
@@ -1510,6 +1582,7 @@ pub struct DfsContext<'a> {
     pub end_bound: Option<&'a [u64]>,
     pub work_unit_id: usize,
     pub step_counter: std::sync::atomic::AtomicU64,
+    pub shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
     pub partition: crate::obstruction::Mod3Partition,
 }
 
@@ -1617,7 +1690,14 @@ pub fn __rust_dfs_get_components_len(ctx: u64) -> u32 {
     let Some(ctx_ref) = DfsContextRef::from_handle(ctx) else {
         return 0;
     };
-    ctx_ref.get_ref().components.len() as u32
+    let dfs_ctx = ctx_ref.get_ref();
+    if dfs_ctx
+        .shutdown_flag
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return 0;
+    }
+    dfs_ctx.components.len() as u32
 }
 
 pub fn __rust_dfs_get_curr_last_idx(ctx: u64) -> u32 {
@@ -1637,6 +1717,12 @@ pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
             None => return false,
         }
     };
+    if dfs_ctx
+        .shutdown_flag
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return false;
+    }
     let i = i as usize;
     if i >= dfs_ctx.components.len() {
         return false;
@@ -1834,6 +1920,12 @@ pub fn __rust_dfs_check_evaluate(ctx: u64, _baseline_min: u32) -> bool {
             None => return false,
         }
     };
+    if dfs_ctx
+        .shutdown_flag
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return false;
+    }
 
     check_and_evaluate_node(
         dfs_ctx.curr,
@@ -2323,6 +2415,7 @@ mod tests {
                 trace_tx: None,
                 work_unit_id: 0,
                 step_counter: std::sync::atomic::AtomicU64::new(0),
+                shutdown_flag: None,
                 partition: $part,
             };
 
@@ -3171,6 +3264,7 @@ mod tests {
             trace_tx: None,
             work_unit_id: 0,
             step_counter: std::sync::atomic::AtomicU64::new(0),
+            shutdown_flag: None,
         };
 
         let ptr = &mut dfs_ctx as *mut DfsContext as u64;
@@ -5226,5 +5320,78 @@ mod tests {
             expected_trace,
             "trace.jsonl existence must match trace activation state"
         );
+    }
+
+    #[test]
+    fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
+        let comps = build_small_standalone_components();
+        let mut curr = Prefix {
+            n_l: Uint::from_u64(1),
+            s_l: Uint::from_u64(1),
+            last_idx: 0,
+            factors: vec![],
+            sigma_factors_u64: vec![],
+            sigma_factors: vec![],
+            active_mask: vec![u64::MAX; 4].into(),
+            sigma_mod24: 1,
+        };
+        let count = AtomicUsize::new(0);
+        let pruned_count = AtomicUsize::new(0);
+        let abundance_pruned = AtomicUsize::new(0);
+        let boundary_pruned = AtomicUsize::new(0);
+        let completed_weight_scaled = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let active_primes = make_active_primes();
+        let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+        let stop_threshold = Uint::from_u64(1_000_000);
+        let target_min = Uint::from_u64(1);
+        let target_bound = Uint::from_u32(10).pow(43);
+        let lazy_cache = make_lazy_cache(comps.len());
+        let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+        let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let shutdown_flag = std::sync::atomic::AtomicBool::new(false);
+
+        let mut ctx = DfsContext {
+            start_bound: None,
+            end_bound: None,
+            curr: &mut curr,
+            components: &comps,
+            stop_threshold: &stop_threshold,
+            target_min: &target_min,
+            target_bound: &target_bound,
+            illegal_valuations: &illegal_valuations,
+            suffix_abundance: &suffix_abundance,
+            count: &count,
+            pruned_count: &pruned_count,
+            abundance_pruned: &abundance_pruned,
+            boundary_pruned: &boundary_pruned,
+            completed_weight_scaled: &completed_weight_scaled,
+            math_interruptions: &math_interruptions,
+            total_weight_scaled: 1000,
+            active_primes: &active_primes,
+            sigma_cache: &sigma_cache,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 0,
+            lazy_cache: &lazy_cache,
+            backbone: &backbone,
+            saved_states: vec![],
+            dyn_min_factors: 7,
+            should_explore_memo: false,
+            trace_tx: None,
+            work_unit_id: 0,
+            step_counter: std::sync::atomic::AtomicU64::new(0),
+            shutdown_flag: Some(&shutdown_flag),
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+        };
+
+        let ptr = &mut ctx as *mut DfsContext as u64;
+        assert_eq!(__rust_dfs_get_components_len(ptr), comps.len() as u32);
+
+        shutdown_flag.store(true, Ordering::SeqCst);
+        assert_eq!(__rust_dfs_get_components_len(ptr), 0);
+        assert!(!__rust_dfs_try_push(ptr, 0));
+        assert!(!__rust_dfs_check_evaluate(ptr, 7));
     }
 }

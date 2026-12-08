@@ -146,8 +146,44 @@ pub struct EngineConfig {
     pub allow_ephemeral_signing_key: bool,
     pub skip_cert: bool,
     pub enable_trace: bool,
+    pub checkpoint_path: String,
+    pub checkpoint_interval_sec: u64,
+    pub no_resume: bool,
     pub threads: Option<usize>,
 }
+
+/// Sorted registry of CLI flags that require a following value argument.
+const ENGINE_VALUE_FLAGS: &[&str] = &[
+    "--checkpoint-interval-sec",
+    "--checkpoint-path",
+    "--cluster-token",
+    "--controller-addr",
+    "--deterministic-seed",
+    "--heartbeat-interval-sec",
+    "--heartbeat-timeout-sec",
+    "--max-exponent",
+    "--mode",
+    "--prefix-stop",
+    "--proof-manifest",
+    "--proof-mode",
+    "--sampling-rate",
+    "--sidecar-path",
+    "--sieve-limit",
+    "--signing-key-path",
+    "--target-max-log10",
+    "--target-min-log10",
+    "--threads",
+    "--trial-division-limit",
+    "--verify-sidecar",
+];
+
+/// Sorted registry of boolean/optional-value CLI flags accepted by the engine.
+const ENGINE_BOOL_FLAGS: &[&str] = &[
+    "--allow-ephemeral-signing-key",
+    "--enable-trace",
+    "--no-resume",
+    "--skip-cert",
+];
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
 
@@ -270,28 +306,6 @@ where
 
     let mut cli_map: HashMap<String, String> = HashMap::new();
 
-    let engine_value_flags = [
-        "--target-min-log10",
-        "--target-max-log10",
-        "--sieve-limit",
-        "--max-exponent",
-        "--prefix-stop",
-        "--proof-manifest",
-        "--mode",
-        "--controller-addr",
-        "--cluster-token",
-        "--sampling-rate",
-        "--deterministic-seed",
-        "--trial-division-limit",
-        "--proof-mode",
-        "--sidecar-path",
-        "--heartbeat-timeout-sec",
-        "--heartbeat-interval-sec",
-        "--verify-sidecar",
-        "--signing-key-path",
-        "--threads",
-    ];
-
     let harness_value_flags = [
         "--test-threads",
         "--format",
@@ -311,7 +325,7 @@ where
                 let key = &arg[..eq_pos];
                 let val = &arg[eq_pos + 1..];
                 (key.to_string(), val.to_string())
-            } else if engine_value_flags.contains(&arg.as_str()) {
+            } else if ENGINE_VALUE_FLAGS.contains(&arg.as_str()) {
                 if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
                     let key = arg.to_string();
                     let val = args_vec[i + 1].to_string();
@@ -338,28 +352,7 @@ where
             };
 
             match key.as_str() {
-                "--target-min-log10"
-                | "--target-max-log10"
-                | "--sieve-limit"
-                | "--max-exponent"
-                | "--prefix-stop"
-                | "--proof-manifest"
-                | "--mode"
-                | "--controller-addr"
-                | "--cluster-token"
-                | "--sampling-rate"
-                | "--deterministic-seed"
-                | "--trial-division-limit"
-                | "--proof-mode"
-                | "--sidecar-path"
-                | "--heartbeat-timeout-sec"
-                | "--heartbeat-interval-sec"
-                | "--verify-sidecar"
-                | "--signing-key-path"
-                | "--threads"
-                | "--allow-ephemeral-signing-key"
-                | "--skip-cert"
-                | "--enable-trace" => {
+                k if ENGINE_VALUE_FLAGS.contains(&k) || ENGINE_BOOL_FLAGS.contains(&k) => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -581,6 +574,29 @@ pub fn build_config_from_maps(
         })
         .unwrap_or(false);
 
+    let checkpoint_path = get_opt("--checkpoint-path", "UALBF_CHECKPOINT_PATH")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "checkpoint.json".to_string());
+
+    let checkpoint_interval_sec =
+        match get_opt("--checkpoint-interval-sec", "UALBF_CHECKPOINT_INTERVAL_SEC") {
+            Some(v) => parse_typed::<u64>(
+                &v,
+                "--checkpoint-interval-sec",
+                "UALBF_CHECKPOINT_INTERVAL_SEC",
+                "u64",
+            )?,
+            None => 30,
+        };
+
+    let no_resume = get_opt("--no-resume", "UALBF_NO_RESUME")
+        .map(|v| {
+            let trimmed = v.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+
     let threads = match get_opt("--threads", "UALBF_THREADS") {
         Some(v) => {
             let parsed = parse_typed::<usize>(&v, "--threads", "UALBF_THREADS", "usize")?;
@@ -597,7 +613,6 @@ pub fn build_config_from_maps(
         }
         None => None,
     };
-
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -621,6 +636,9 @@ pub fn build_config_from_maps(
         allow_ephemeral_signing_key,
         skip_cert,
         enable_trace,
+        checkpoint_path,
+        checkpoint_interval_sec,
+        no_resume,
         threads,
     };
 
@@ -1329,6 +1347,81 @@ mod tests {
         )
         .unwrap();
         assert!(cli_overrides_env_true.enable_trace);
+    }
+
+    #[test]
+    fn test_standalone_checkpoint_flags_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
+        assert_eq!(default_cfg.checkpoint_path, "checkpoint.json");
+        assert_eq!(default_cfg.checkpoint_interval_sec, 30);
+        assert!(!default_cfg.no_resume);
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![
+                (
+                    "UALBF_CHECKPOINT_PATH".to_string(),
+                    "/tmp/env_ckpt.json".to_string(),
+                ),
+                (
+                    "UALBF_CHECKPOINT_INTERVAL_SEC".to_string(),
+                    "12".to_string(),
+                ),
+                ("UALBF_NO_RESUME".to_string(), "1".to_string()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(env_cfg.checkpoint_path, "/tmp/env_ckpt.json");
+        assert_eq!(env_cfg.checkpoint_interval_sec, 12);
+        assert!(env_cfg.no_resume);
+
+        let cli_override_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--checkpoint-path".to_string(),
+                "/tmp/cli_ckpt.json".to_string(),
+                "--checkpoint-interval-sec=5".to_string(),
+                "--no-resume=false".to_string(),
+            ],
+            vec![
+                (
+                    "UALBF_CHECKPOINT_PATH".to_string(),
+                    "/tmp/env_ckpt.json".to_string(),
+                ),
+                (
+                    "UALBF_CHECKPOINT_INTERVAL_SEC".to_string(),
+                    "99".to_string(),
+                ),
+                ("UALBF_NO_RESUME".to_string(), "true".to_string()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(cli_override_cfg.checkpoint_path, "/tmp/cli_ckpt.json");
+        assert_eq!(cli_override_cfg.checkpoint_interval_sec, 5);
+        assert!(!cli_override_cfg.no_resume);
+
+        let cli_flag_no_resume = parse_config_from(
+            vec!["engine".to_string(), "--no-resume".to_string()],
+            vec![],
+        )
+        .unwrap();
+        assert!(cli_flag_no_resume.no_resume);
+
+        let invalid_interval = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--checkpoint-interval-sec".to_string(),
+                "not_a_number".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(invalid_interval, Err(ConfigError::InvalidValue { .. })),
+            "Expected invalid --checkpoint-interval-sec to return InvalidValue, got {:?}",
+            invalid_interval
+        );
     }
 
     #[test]

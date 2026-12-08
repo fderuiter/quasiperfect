@@ -210,6 +210,23 @@ def parse_args(argv=None):
         help="Run without curses GUI, outputting logs to stdout",
     )
     p.add_argument(
+        "--checkpoint-path",
+        type=str,
+        default="checkpoint.json",
+        help="Path to standalone checkpoint file (default: checkpoint.json)",
+    )
+    p.add_argument(
+        "--checkpoint-interval-sec",
+        type=int,
+        default=30,
+        help="Periodic checkpoint flush interval in seconds (default: 30)",
+    )
+    p.add_argument(
+        "--no-resume",
+        action="store_true",
+        help="Disable automatic resume from an existing checkpoint and start fresh",
+    )
+    p.add_argument(
         "--threads",
         type=int,
         default=None,
@@ -295,6 +312,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.sieve_limit = args.sieve_limit
         self.max_exponent = args.max_exponent
         self.prefix_stop = args.prefix_stop
+        self.checkpoint_path = getattr(args, "checkpoint_path", "checkpoint.json")
+        self.checkpoint_interval_sec = getattr(args, "checkpoint_interval_sec", 30)
+        self.no_resume = getattr(args, "no_resume", False)
         self.threads = getattr(args, "threads", None)
         self.bound_history = []  # list of (min, max, result_str, elapsed)
         self.current_run = 0
@@ -726,6 +746,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             env["UALBF_SIEVE_LIMIT"] = str(self.sieve_limit)
             env["UALBF_MAX_EXPONENT"] = str(self.max_exponent)
             env["UALBF_PREFIX_STOP_THRESHOLD"] = str(self.prefix_stop)
+            env["UALBF_CHECKPOINT_PATH"] = str(self.checkpoint_path)
+            env["UALBF_CHECKPOINT_INTERVAL_SEC"] = str(self.checkpoint_interval_sec)
+            env["UALBF_NO_RESUME"] = "1" if self.no_resume else "0"
             if self.threads is not None:
                 env["UALBF_THREADS"] = str(self.threads)
 

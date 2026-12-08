@@ -745,11 +745,11 @@ pub struct CommittedUnitArtifact {
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
-struct StagedAttemptWitnesses {
+pub struct StagedAttemptWitnesses {
     #[serde(default)]
-    lattice_witnesses: Vec<serde_json::Value>,
+    pub lattice_witnesses: Vec<serde_json::Value>,
     #[serde(default)]
-    compositeness_witnesses: Vec<CompositenessWitness>,
+    pub compositeness_witnesses: Vec<CompositenessWitness>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -764,6 +764,8 @@ pub struct CheckpointSchema {
     pub committed_units: Vec<CommittedUnitArtifact>,
     #[serde(default)]
     pub next_attempt_id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handshake_config: Option<HandshakeConfig>,
 }
 
 pub struct ControllerRunOutput {
@@ -783,18 +785,18 @@ pub fn staging_dir_for_checkpoint(checkpoint_path: &str) -> PathBuf {
     PathBuf::from(format!("{}.staging", checkpoint_path))
 }
 
-fn staged_trace_path(staging_dir: &Path, work_unit_id: usize, attempt_id: u64) -> PathBuf {
+pub fn staged_trace_path(staging_dir: &Path, work_unit_id: usize, attempt_id: u64) -> PathBuf {
     staging_dir.join(format!(
         "staged_unit_{}_attempt_{}.jsonl",
         work_unit_id, attempt_id
     ))
 }
 
-fn committed_trace_path(staging_dir: &Path, work_unit_id: usize) -> PathBuf {
+pub fn committed_trace_path(staging_dir: &Path, work_unit_id: usize) -> PathBuf {
     staging_dir.join(format!("committed_unit_{}.jsonl", work_unit_id))
 }
 
-fn committed_witnesses_path(staging_dir: &Path, work_unit_id: usize) -> PathBuf {
+pub fn committed_witnesses_path(staging_dir: &Path, work_unit_id: usize) -> PathBuf {
     staging_dir.join(format!("committed_unit_{}_witnesses.json", work_unit_id))
 }
 
@@ -867,16 +869,18 @@ pub fn merge_committed_traces(
     Ok(())
 }
 
-struct LoadedCheckpoint {
-    initial_queue: Vec<RangeWorkUnit>,
-    completed: Vec<RangeWorkUnit>,
-    retries: HashMap<RangeWorkUnit, usize>,
-    committed_units: HashMap<RangeWorkUnit, CommittedUnitArtifact>,
-    next_attempt_id: u64,
-    loaded_from_disk: bool,
+pub struct LoadedCheckpoint {
+    pub initial_queue: Vec<RangeWorkUnit>,
+    pub completed: Vec<RangeWorkUnit>,
+    pub retries: HashMap<RangeWorkUnit, usize>,
+    pub committed_units: HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    pub next_attempt_id: u64,
+    pub loaded_from_disk: bool,
+    pub handshake_config: Option<HandshakeConfig>,
+    pub was_corrupt: bool,
 }
 
-fn load_checkpoint_state(
+pub fn load_checkpoint_state(
     checkpoint_path: &str,
     default_units: Vec<RangeWorkUnit>,
 ) -> LoadedCheckpoint {
@@ -902,6 +906,8 @@ fn load_checkpoint_state(
                 committed_units,
                 next_attempt_id: schema.next_attempt_id.max(1),
                 loaded_from_disk: true,
+                handshake_config: schema.handshake_config,
+                was_corrupt: false,
             }
         } else if let Ok(legacy_units) = serde_json::from_str::<Vec<RangeWorkUnit>>(&content) {
             // Fallback parsing: convert flat legacy format into unassigned tasks
@@ -912,6 +918,8 @@ fn load_checkpoint_state(
                 committed_units: HashMap::new(),
                 next_attempt_id: 1,
                 loaded_from_disk: true,
+                handshake_config: None,
+                was_corrupt: false,
             }
         } else {
             // Reject corrupt or invalid JSON files by ignoring/falling back to generated units
@@ -926,6 +934,8 @@ fn load_checkpoint_state(
                 committed_units: HashMap::new(),
                 next_attempt_id: 1,
                 loaded_from_disk: false,
+                handshake_config: None,
+                was_corrupt: true,
             }
         }
     } else {
@@ -936,6 +946,8 @@ fn load_checkpoint_state(
             committed_units: HashMap::new(),
             next_attempt_id: 1,
             loaded_from_disk: false,
+            handshake_config: None,
+            was_corrupt: false,
         }
     }
 }
@@ -966,6 +978,7 @@ fn build_checkpoint_schema(
     retry_counts: &HashMap<RangeWorkUnit, usize>,
     committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
     next_attempt_id: u64,
+    handshake_config: Option<HandshakeConfig>,
 ) -> CheckpointSchema {
     let active: Vec<RangeWorkUnit> = active_workers
         .values()
@@ -984,10 +997,26 @@ fn build_checkpoint_schema(
         retries,
         committed_units: committed_vec,
         next_attempt_id,
+        handshake_config,
     }
 }
 
-fn write_checkpoint_schema(
+pub fn write_checkpoint_atomic(
+    checkpoint_path: &str,
+    schema: &CheckpointSchema,
+) -> std::io::Result<()> {
+    let json = serde_json::to_string(schema)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let temp_path = format!("{}.tmp", checkpoint_path);
+    let mut file = std::fs::File::create(&temp_path)?;
+    file.write_all(json.as_bytes())?;
+    file.sync_all()?; // Ensure durability before renaming
+    drop(file);
+    std::fs::rename(&temp_path, checkpoint_path)?;
+    Ok(())
+}
+
+pub fn write_checkpoint_schema(
     checkpoint_path: &str,
     schema: &CheckpointSchema,
     #[cfg(test)] on_write_hook: Option<&(dyn Fn() + Send + Sync)>,
@@ -1025,6 +1054,7 @@ fn save_checkpoint(
         retry_counts,
         committed_units,
         next_attempt_id,
+        None,
     );
     write_checkpoint_schema(checkpoint_path, &schema, None);
 }
@@ -1173,6 +1203,7 @@ fn run_controller_with_config_impl(
         let committed_units_writer = Arc::clone(&committed_units);
         let attempt_id_writer = Arc::clone(&attempt_id_counter);
         let checkpoint_path_writer = checkpoint_path.to_string();
+        let handshake_config_writer = handshake_config.clone();
         #[cfg(test)]
         let on_write_hook = on_checkpoint_write;
 
@@ -1215,6 +1246,7 @@ fn run_controller_with_config_impl(
                         &retries,
                         &committed,
                         next_attempt_id,
+                        Some(handshake_config_writer.clone()),
                     )
                 };
 
@@ -2829,6 +2861,7 @@ mod tests {
             retries: vec![],
             committed_units: vec![],
             next_attempt_id: 1,
+            handshake_config: None,
         };
 
         let json = serde_json::to_string(&schema).unwrap();
@@ -4146,6 +4179,7 @@ mod tests {
                 witnesses_path: Some(u0_witness_path.to_string_lossy().to_string()),
             }],
             next_attempt_id: 5,
+            handshake_config: None,
         };
         fs::write(checkpoint, serde_json::to_string(&schema).unwrap()).unwrap();
 

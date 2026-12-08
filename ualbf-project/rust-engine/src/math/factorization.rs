@@ -15,6 +15,38 @@ pub struct CompositenessWitness {
 
 static COMPOSITENESS_WITNESSES: Mutex<Vec<CompositenessWitness>> = Mutex::new(Vec::new());
 
+thread_local! {
+    static SCOPED_COMPOSITENESS_WITNESSES: std::cell::RefCell<Option<Vec<CompositenessWitness>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub struct ScopedCompositenessWitnessGuard;
+
+impl ScopedCompositenessWitnessGuard {
+    pub fn begin() -> Self {
+        SCOPED_COMPOSITENESS_WITNESSES.with(|slot| {
+            *slot.borrow_mut() = Some(Vec::new());
+        });
+        Self
+    }
+
+    pub fn take(self) -> Vec<CompositenessWitness> {
+        let taken = SCOPED_COMPOSITENESS_WITNESSES
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_default();
+        std::mem::forget(self);
+        taken
+    }
+}
+
+impl Drop for ScopedCompositenessWitnessGuard {
+    fn drop(&mut self) {
+        SCOPED_COMPOSITENESS_WITNESSES.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    }
+}
+
 pub fn clear_compositeness_witnesses() {
     if let Ok(mut lock) = COMPOSITENESS_WITNESSES.lock() {
         lock.clear();
@@ -30,8 +62,18 @@ pub fn get_compositeness_witnesses() -> Vec<CompositenessWitness> {
 }
 
 pub fn add_compositeness_witness(witness: CompositenessWitness) {
-    if let Ok(mut lock) = COMPOSITENESS_WITNESSES.lock() {
-        lock.push(witness);
+    let captured_locally = SCOPED_COMPOSITENESS_WITNESSES.with(|slot| {
+        if let Some(ref mut local_vec) = *slot.borrow_mut() {
+            local_vec.push(witness.clone());
+            true
+        } else {
+            false
+        }
+    });
+    if !captured_locally {
+        if let Ok(mut lock) = COMPOSITENESS_WITNESSES.lock() {
+            lock.push(witness);
+        }
     }
 }
 

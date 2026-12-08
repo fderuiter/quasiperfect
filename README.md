@@ -526,6 +526,8 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_ALLOW_LOGIC_MISMATCH` | `null` | Active | Allows execution to proceed despite logic or manifest hash mismatch during certificate verification |
 | `UALBF_ALLOW_MISSING_SOURCES` | `null` | Active | Allows certificate verification without requiring local Lean 4 proof source files |
 | `UALBF_CERT_PATH` | `null` | Active | Custom path to the formal certificate JSON file for ingest and verification |
+| `UALBF_CHECKPOINT_INTERVAL_SEC` | `30` | Active | Periodic checkpoint flush interval in seconds during standalone execution |
+| `UALBF_CHECKPOINT_PATH` | `"checkpoint.json"` | Active | Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume |
 | `UALBF_CLUSTER_TOKEN` | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
 | `UALBF_CONTROLLER_ADDR` | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
 | `UALBF_DETERMINISTIC_SEED` | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
@@ -537,6 +539,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_MAX_EXPONENT` | `0` | Active | Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound) |
 | `UALBF_MIN_RIGOR` | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
 | `UALBF_MODE` | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
+| `UALBF_NO_RESUME` | `false` | Active | Disables automatic resume from an existing standalone checkpoint file and starts a fresh search |
 | `UALBF_PREFIX_STOP_THRESHOLD` | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
 | `UALBF_PROOF_MANIFEST` | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
 | `UALBF_PROOF_MODE` | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
