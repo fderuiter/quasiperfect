@@ -32,6 +32,7 @@ Keybindings:
 """
 
 import curses
+import re
 import signal
 import subprocess
 import threading
@@ -85,13 +86,46 @@ from dashboard.trace_writer import TraceWriterMixin
 
 import json
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_engine_metadata() -> tuple[str, str]:
+    """Read engine package name and version from Cargo.toml using stdlib only."""
+    cargo_toml = os.path.join(_SCRIPT_DIR, "Cargo.toml")
+    try:
+        with open(cargo_toml, "rb") as f:
+            raw = f.read()
+        try:
+            import tomllib
+
+            pkg = tomllib.loads(raw.decode("utf-8")).get("package", {})
+            name = str(pkg.get("name", "ualbf_engine"))
+            version = str(pkg.get("version", "0.1.0"))
+            return name, version
+        except ImportError:
+            text = raw.decode("utf-8")
+            m_pkg = re.search(r"(?ms)^\[package\]\s*(.*?)(?:^\[|\Z)", text)
+            section = m_pkg.group(1) if m_pkg else text
+            m_name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', section)
+            m_ver = re.search(r'(?m)^version\s*=\s*"([^"]+)"', section)
+            return (
+                m_name.group(1) if m_name else "ualbf_engine",
+                m_ver.group(1) if m_ver else "0.1.0",
+            )
+    except Exception:
+        return "ualbf_engine", "0.1.0"
+
+
+_ENGINE_NAME, __version__ = _load_engine_metadata()
+
 
 def get_dashboard_telemetry_interval():
+    profile_path = os.path.join(_SCRIPT_DIR, "profile.json")
     try:
-        with open("profile.json", "r", encoding="utf-8") as f:
+        with open(profile_path, "r", encoding="utf-8") as f:
             p = json.load(f)
             return p.get("dashboard_telemetry_interval_ms", 250)
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError):
         return 250
 
 
@@ -160,6 +194,11 @@ HEADER_ART = [
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description="UALBF Engine Dashboard — Lean4 + Rust")
+    p.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__} ({_ENGINE_NAME})",
+    )
     p.add_argument(
         "--min",
         type=int,
@@ -311,9 +350,10 @@ def validate_preflight(
     effective_key_path = signing_key_path or env_key_path
     allow_ephemeral = bool(getattr(args, "allow_ephemeral_signing_key", False))
 
-    if signing_key_path and not os.path.isfile(signing_key_path):
+    key_source = "--signing-key-path" if signing_key_path else "UALBF_SIGNING_KEY_PATH"
+    if effective_key_path and not os.path.isfile(effective_key_path):
         errors.append(
-            f"--signing-key-path '{signing_key_path}' does not exist or is not a file."
+            f"{key_source} '{effective_key_path}' does not exist or is not a file."
         )
 
     skip_cert_env = env_map.get("UALBF_SKIP_CERT", "").strip().lower() in (
@@ -465,6 +505,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             else RunState.RUNNING_LEAN
         )
         self.last_run_success: Optional[bool] = None
+        self.last_engine_exit_code: Optional[int] = None
         self.paused = False
         self._prev_sigint_handler: Any = None
         self._prev_sigterm_handler: Any = None
@@ -665,127 +706,152 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
     #  Full pipeline: Lean build → Lean scan → Rust engine
     # ═══════════════════════════════════════════════════════════════════
 
+    def get_headless_exit_code(self) -> int:
+        """Compute the process exit code for --headless runs."""
+        if self.last_run_success is True:
+            return 0
+        code = self.last_engine_exit_code
+        if code is not None and code != 0:
+            return code if code > 0 else 128 + abs(code)
+        return 1
+
     def _run_pipeline(self):
         """Orchestrate the full Lean+Rust pipeline."""
-        while not self.stop_event.is_set():
-            if self._drain_pending_actions():
-                self.request_shutdown()
-                break
+        try:
+            while not self.stop_event.is_set():
+                if self._drain_pending_actions():
+                    self.request_shutdown()
+                    break
 
-            self.current_run += 1
-            run_start = time.time()
+                self.current_run += 1
+                self.last_engine_exit_code = None
+                run_start = time.time()
 
-            # Phase 0a: Lean Build
-            if not self.args.skip_lean_build:
-                self.run_state = RunState.RUNNING_LEAN
-                self.queue.put(
-                    {
-                        "type": "json_progress",
-                        "event": {
-                            "event": "phase",
-                            "phase": 0,
-                            "name": "Lean 4 Build & Verification",
-                        },
-                    }
-                )
-                self.lean_status.run_lake_build(self.lean_project, self.queue)
-            else:
-                self.lean_status.build_ok = True
-                self.queue.put({"type": "lean_build", "sub": "SKIPPED"})
-
-            if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
-                elapsed = time.time() - run_start
-                self.bound_history.append(
-                    (self.bound_min, self.bound_max, "⏹ Aborted", elapsed)
-                )
-                break
-
-            # Phase 0b: Scan Lean proofs
-            self.lean_status.scan()
-            self.queue.put(
-                {
-                    "type": "lean_scan",
-                    "sorry": self.lean_status.sorry_count,
-                    "axiom": self.lean_status.axiom_count,
-                }
-            )
-
-            # Phase 1-4: Rust engine
-            if self.lean_status.build_ok is not False:
-                self.run_state = RunState.RUNNING_ENGINE
-                run_success = self._run_engine(not self.args.debug)
-                failure_state = RunState.FAILED_ENGINE
-            else:
-                self.queue.put(
-                    {
-                        "type": "error",
-                        "msg": "Lean build failed — cannot launch Rust engine",
-                    }
-                )
-                run_success = False
-                failure_state = RunState.FAILED_LEAN
-
-            elapsed = time.time() - run_start
-            if run_success:
-                result = "✓ Complete"
-                self.verified_floor = f"10^{self.bound_max} (this session)"
-                scope_kind = (
-                    "exhaustive" if self.search_exhaustive else "non-exhaustive"
-                )
-                self.search_scope_status = (
-                    f"10^{self.bound_min}..10^{self.bound_max} ({scope_kind})"
-                )
-            elif self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
-                result = "⏹ Aborted"
-            else:
-                result = "✗ Failed"
-            self.bound_history.append((self.bound_min, self.bound_max, result, elapsed))
-
-            if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
-                break
-
-            self.last_run_success = run_success
-            self.run_state = RunState.COMPLETED if run_success else failure_state
-
-            # Auto-raise or wait for explicit user action
-            if self.args.auto_raise and run_success:
-                if self.bound_max >= _MAX_EXP:
-                    self._log(
-                        f"■ Auto-raise stopped: upper bound reached manifest ceiling 10^{_MAX_EXP}.",
-                        "phase",
+                # Phase 0a: Lean Build
+                if not self.args.skip_lean_build:
+                    self.run_state = RunState.RUNNING_LEAN
+                    self.queue.put(
+                        {
+                            "type": "json_progress",
+                            "event": {
+                                "event": "phase",
+                                "phase": 0,
+                                "name": "Lean 4 Build & Verification",
+                            },
+                        }
                     )
+                    self.lean_status.run_lake_build(self.lean_project, self.queue)
                 else:
-                    self.bound_min = self.bound_max
-                    self.bound_max = min(
-                        self.bound_max + self.args.raise_step, _MAX_EXP
-                    )
-                    self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
-                    self._log(
-                        f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
-                        "phase",
-                    )
-                    self._reset_engine_stats()
-                    continue
+                    self.lean_status.build_ok = True
+                    self.queue.put({"type": "lean_build", "sub": "SKIPPED"})
 
+                if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
+                    elapsed = time.time() - run_start
+                    self.bound_history.append(
+                        (self.bound_min, self.bound_max, "⏹ Aborted", elapsed)
+                    )
+                    break
+
+                # Phase 0b: Scan Lean proofs
+                self.lean_status.scan()
+                self.queue.put(
+                    {
+                        "type": "lean_scan",
+                        "sorry": self.lean_status.sorry_count,
+                        "axiom": self.lean_status.axiom_count,
+                        "scan_ok": getattr(self.lean_status, "scan_ok", None),
+                        "scan_error": getattr(self.lean_status, "scan_error", None),
+                    }
+                )
+
+                # Phase 1-4: Rust engine
+                if self.lean_status.build_ok is not False:
+                    self.run_state = RunState.RUNNING_ENGINE
+                    run_success = self._run_engine(not self.args.debug)
+                    failure_state = RunState.FAILED_ENGINE
+                else:
+                    self.last_engine_exit_code = None
+                    self.queue.put(
+                        {
+                            "type": "error",
+                            "msg": "Lean build failed — cannot launch Rust engine",
+                        }
+                    )
+                    run_success = False
+                    failure_state = RunState.FAILED_LEAN
+
+                elapsed = time.time() - run_start
+                if run_success:
+                    result = "✓ Complete"
+                    self.verified_floor = f"10^{self.bound_max} (this session)"
+                    scope_kind = (
+                        "exhaustive" if self.search_exhaustive else "non-exhaustive"
+                    )
+                    self.search_scope_status = (
+                        f"10^{self.bound_min}..10^{self.bound_max} ({scope_kind})"
+                    )
+                elif (
+                    self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN
+                ):
+                    result = "⏹ Aborted"
+                else:
+                    result = "✗ Failed"
+                self.bound_history.append(
+                    (self.bound_min, self.bound_max, result, elapsed)
+                )
+
+                if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
+                    break
+
+                self.last_run_success = run_success
+                self.run_state = RunState.COMPLETED if run_success else failure_state
+
+                # Auto-raise or wait for explicit user action
+                if self.args.auto_raise and run_success:
+                    if self.bound_max >= _MAX_EXP:
+                        self._log(
+                            f"■ Auto-raise stopped: upper bound reached manifest ceiling 10^{_MAX_EXP}.",
+                            "phase",
+                        )
+                    else:
+                        self.bound_min = self.bound_max
+                        self.bound_max = min(
+                            self.bound_max + self.args.raise_step, _MAX_EXP
+                        )
+                        self.target_bound = (
+                            f"10^{self.bound_min} < N < 10^{self.bound_max}"
+                        )
+                        self._log(
+                            f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
+                            "phase",
+                        )
+                        self._reset_engine_stats()
+                        continue
+
+                if getattr(self, "is_headless", False):
+                    self.stop_event.set()
+                    break
+
+                if self._drain_pending_actions():
+                    self.request_shutdown()
+                    break
+
+                should_continue = False
+                while not self.stop_event.is_set():
+                    try:
+                        action = self.action_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+                    should_continue = self.apply_action(action)
+                    break
+
+                if not should_continue or self.stop_event.is_set():
+                    break
+        except Exception as e:
+            self.last_run_success = False
+            self.queue.put({"type": "error", "msg": f"Pipeline error: {e}"})
             if getattr(self, "is_headless", False):
                 self.stop_event.set()
-                break
-
-            if self._drain_pending_actions():
-                self.request_shutdown()
-                break
-
-            should_continue = False
-            while not self.stop_event.is_set():
-                try:
-                    action = self.action_queue.get(timeout=0.1)
-                except queue.Empty:
-                    continue
-                should_continue = self.apply_action(action)
-                break
-
-            if not should_continue or self.stop_event.is_set():
-                break
 
     @staticmethod
     def _format_scope_notice(sieve_limit, max_exponent, exhaustive):
@@ -1187,6 +1253,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             if self.stop_event.is_set():
                 return False
 
+            self.last_engine_exit_code = process.returncode
+
             if process.returncode == 0:
                 self.queue.put({"type": "success_exit"})
                 log_file.write(
@@ -1243,6 +1311,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 return False
 
         except Exception as e:
+            self.last_engine_exit_code = 1
             self.queue.put({"type": "error", "msg": str(e)})
             return False
 
@@ -1530,23 +1599,30 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             y = self._render_lean_overlay(y, w, h)
         else:
             # Show compact Lean status in header area
+            scan_failed = getattr(self.lean_status, "scan_ok", None) is False
             lean_sym = (
-                "✓"
-                if self.lean_status.build_ok
-                else ("✗" if self.lean_status.build_ok is False else "…")
+                "✗"
+                if (self.lean_status.build_ok is False or scan_failed)
+                else ("✓" if self.lean_status.build_ok else "…")
             )
             lean_col = (
-                self.C_GREEN
-                if self.lean_status.build_ok
-                else (
-                    self.C_RED if self.lean_status.build_ok is False else self.C_YELLOW
+                self.C_RED
+                if (self.lean_status.build_ok is False or scan_failed)
+                else (self.C_GREEN if self.lean_status.build_ok else self.C_YELLOW)
+            )
+            if scan_failed:
+                scan_err = (
+                    getattr(self.lean_status, "scan_error", None)
+                    or "manifest load failed"
                 )
-            )
-            sorry_str = (
-                f"  sorry:{self.lean_status.sorry_count} axiom:{self.lean_status.axiom_count}"
-                if self.lean_status.theorems
-                else ""
-            )
+                sorry_str = f"  manifest error: {scan_err}"
+            elif self.lean_status.theorems:
+                sorry_str = (
+                    f"  sorry:{self.lean_status.sorry_count} "
+                    f"axiom:{self.lean_status.axiom_count}"
+                )
+            else:
+                sorry_str = ""
             safe_addstr(
                 self.stdscr,
                 y,
@@ -1883,6 +1959,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 sym, col = "△ axiom", self.C_CYAN
             elif status == "missing":
                 sym, col = "✗ missing", self.C_RED
+            elif getattr(self.lean_status, "scan_ok", None) is False:
+                sym, col = "✗ load error", self.C_RED
             else:
                 sym, col = "— unknown", self.C_WHITE
             label = f"{thm_name:<35s}"
@@ -1908,14 +1986,25 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             self.stdscr, row, panel_x, "├" + "─" * (panel_w - 2) + "┤", self.C_MAGENTA
         )
         row += 1
-        self._label_value(
-            row,
-            panel_x + 2,
-            "Verified Logic Hash",
-            getattr(self.lean_status, "verified_logic_hash", "—"),
-            self.C_CYAN,
-            panel_w,
-        )
+        if getattr(self.lean_status, "scan_ok", None) is False:
+            self._label_value(
+                row,
+                panel_x + 2,
+                "Manifest Error",
+                getattr(self.lean_status, "scan_error", None)
+                or "Failed to load proof_manifest.json",
+                self.C_RED | curses.A_BOLD,
+                panel_w,
+            )
+        else:
+            self._label_value(
+                row,
+                panel_x + 2,
+                "Verified Logic Hash",
+                getattr(self.lean_status, "verified_logic_hash", "—"),
+                self.C_CYAN,
+                panel_w,
+            )
 
         return y + panel_h
 
@@ -1955,7 +2044,10 @@ def main() -> None:
             print(f"ERROR: {err}", file=sys.stderr)
         sys.exit(2)
     if getattr(args, "headless", False):
-        CursesGUI(None, args)
+        gui = CursesGUI(None, args)
+        exit_code = gui.get_headless_exit_code()
+        if exit_code != 0:
+            sys.exit(exit_code)
     else:
         curses.wrapper(lambda stdscr: CursesGUI(stdscr, args))
 

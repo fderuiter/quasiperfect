@@ -240,7 +240,41 @@ def test_run_gui_preflight_bounds_and_signing_validation(monkeypatch, tmp_path, 
         ["--signing-key-path", str(tmp_path / "missing.hex")]
     )
     missing_errors = run_gui.validate_preflight(missing_key, env={})
-    assert any("does not exist" in e for e in missing_errors)
+    assert any(
+        "--signing-key-path" in e and "does not exist" in e for e in missing_errors
+    )
+
+    # Missing file configured via UALBF_SIGNING_KEY_PATH fails preflight naming the env var
+    env_missing_path = str(tmp_path / "missing_env_key.hex")
+    env_missing_errors = run_gui.validate_preflight(
+        default_args, env={"UALBF_SIGNING_KEY_PATH": env_missing_path}
+    )
+    assert any(
+        "UALBF_SIGNING_KEY_PATH" in e and "does not exist" in e
+        for e in env_missing_errors
+    )
+
+    # Valid file configured via UALBF_SIGNING_KEY_PATH passes preflight
+    assert (
+        run_gui.validate_preflight(
+            default_args, env={"UALBF_SIGNING_KEY_PATH": str(key_file)}
+        )
+        == []
+    )
+
+    # main() exits with code 2 before CursesGUI / lake build when UALBF_SIGNING_KEY_PATH is missing
+    called_gui_env = []
+    monkeypatch.setattr(
+        run_gui, "CursesGUI", lambda *a, **kw: called_gui_env.append(True)
+    )
+    monkeypatch.setenv("UALBF_SIGNING_KEY_PATH", env_missing_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    with pytest.raises(SystemExit) as env_exc:
+        run_gui.main()
+    assert env_exc.value.code == 2
+    assert called_gui_env == []
+    assert "UALBF_SIGNING_KEY_PATH" in capsys.readouterr().err
+    monkeypatch.delenv("UALBF_SIGNING_KEY_PATH", raising=False)
 
     # main() exits before CursesGUI / lake build when preflight fails
     called_gui = []
@@ -253,6 +287,27 @@ def test_run_gui_preflight_bounds_and_signing_validation(monkeypatch, tmp_path, 
     assert exc.value.code == 2
     assert called_gui == []
     assert "bounds_manifest.json" in capsys.readouterr().err
+
+
+def test_run_gui_version_flag_matches_cargo_toml(tmp_path):
+    """run_gui.py --version prints engine version metadata from Cargo.toml and exits 0."""
+    script_path = os.path.join(PROJECT_DIR, "rust-engine", "run_gui.py")
+    cargo_toml_path = os.path.join(PROJECT_DIR, "rust-engine", "Cargo.toml")
+    cargo_text = open(cargo_toml_path, "r", encoding="utf-8").read()
+    assert 'name = "ualbf_engine"' in cargo_text
+    assert 'version = "0.1.0"' in cargo_text
+
+    proc = subprocess.run(
+        [sys.executable, script_path, "--version"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"run_gui.py --version failed: {proc.stderr}"
+    assert "0.1.0" in proc.stdout
+    assert "ualbf_engine" in proc.stdout
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_run_gui_auto_raise_stops_at_manifest_ceiling(monkeypatch, tmp_path):
