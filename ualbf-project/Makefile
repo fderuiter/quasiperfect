@@ -2,6 +2,8 @@ export PYTHONUNBUFFERED=1
 
 PROOF_TREE_BOUND ?= 1000
 PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
+REF_PROOF_TREE_BOUND ?= 1000000
+REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 
 # Opt-in skip flags for CI Stage 2 jobs when a check or build already succeeded
 # in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
@@ -19,6 +21,7 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make lean     — Build only Lean (fetches Mathlib cache on first build; set SKIP_LEAN_CACHE=1 to skip)
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
+#   make reference-proof-tree — Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
 #   make check    — Runs check-core, check-python, and check-paper targets
@@ -59,6 +62,13 @@ proof-tree: all ## Emit a bounded proof-tree certificate and verify it with the 
 	mkdir -p "$$(dirname "$(PROOF_TREE_OUT)")"; \
 	"$$engine" --emit-proof-tree "$(PROOF_TREE_BOUND)" "$(PROOF_TREE_OUT)"; \
 	python3 verify_cert.py --proof-tree "$(PROOF_TREE_OUT)"
+
+.PHONY: reference-proof-tree
+reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
+	@set -eu; \
+	mkdir -p "$$(dirname "$(REF_PROOF_TREE_OUT)")"; \
+	python3 reference_search.py --bound "$(REF_PROOF_TREE_BOUND)" --output "$(REF_PROOF_TREE_OUT)"; \
+	python3 verify_cert.py --proof-tree "$(REF_PROOF_TREE_OUT)"
 
 .PHONY: help
 help: ## Display available targets and descriptions
