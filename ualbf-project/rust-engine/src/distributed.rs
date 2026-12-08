@@ -802,6 +802,445 @@ pub struct CheckpointSchema {
     pub handshake_config: Option<HandshakeConfig>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ActiveWorkerStatus {
+    pub worker_id: usize,
+    pub work_unit_id: usize,
+    pub attempt_id: u64,
+    pub heartbeat_age_sec: f64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ControllerStatusSnapshot {
+    pub total_units: usize,
+    pub completed: usize,
+    pub pending: usize,
+    pub active_workers: usize,
+    pub retries: usize,
+    pub elapsed_sec: f64,
+    pub units_per_sec: f64,
+    pub eta_sec: Option<f64>,
+    pub workers: Vec<ActiveWorkerStatus>,
+}
+
+impl ControllerStatusSnapshot {
+    pub fn to_search_event(&self) -> crate::events::SearchEvent {
+        crate::events::SearchEvent::ControllerStatus {
+            total_units: self.total_units,
+            completed: self.completed,
+            pending: self.pending,
+            active_workers: self.active_workers,
+            retries: self.retries,
+            elapsed_sec: self.elapsed_sec,
+            units_per_sec: self.units_per_sec,
+            eta_sec: self.eta_sec,
+        }
+    }
+}
+
+struct ControllerStatusState {
+    work_queue: Arc<Mutex<Vec<RangeWorkUnit>>>,
+    active_workers: Arc<Mutex<HashMap<usize, ActiveWorkerState>>>,
+    completed_set: Arc<Mutex<HashSet<RangeWorkUnit>>>,
+    retry_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>>,
+    worker_heartbeats: Arc<Mutex<HashMap<usize, Instant>>>,
+    total_units: usize,
+    initial_completed: usize,
+    started_at: Instant,
+}
+
+impl ControllerStatusState {
+    /// Captures a consistent controller status snapshot using the exact lock acquisition order
+    /// (`work_queue`, `active_workers`, `completed_set`, `retry_counts`, `worker_heartbeats`)
+    /// and releases all locks before computing rates/ETA or performing any formatting/I/O.
+    fn snapshot(&self) -> ControllerStatusSnapshot {
+        let (pending, completed, retries, raw_workers) = {
+            let queue = self.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+            let workers = self
+                .active_workers
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let completed_guard = self.completed_set.lock().unwrap_or_else(|e| e.into_inner());
+            let retry_guard = self.retry_counts.lock().unwrap_or_else(|e| e.into_inner());
+            let heartbeats = self
+                .worker_heartbeats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+
+            let pending = queue.len();
+            let completed = completed_guard.len();
+            let retries: usize = retry_guard.values().sum();
+            let raw_workers: Vec<(usize, usize, u64, Instant)> = workers
+                .iter()
+                .map(|(&worker_id, state)| {
+                    let last_hb = heartbeats
+                        .get(&worker_id)
+                        .copied()
+                        .unwrap_or(state.last_heartbeat);
+                    (worker_id, state.work_unit_id, state.attempt_id, last_hb)
+                })
+                .collect();
+            (pending, completed, retries, raw_workers)
+        };
+
+        let now = Instant::now();
+        let elapsed_sec = now.saturating_duration_since(self.started_at).as_secs_f64();
+        let completed_in_session = completed.saturating_sub(self.initial_completed);
+        let remaining = self.total_units.saturating_sub(completed);
+        let units_per_sec = if completed_in_session > 0 && elapsed_sec > 0.0 {
+            completed_in_session as f64 / elapsed_sec
+        } else {
+            0.0
+        };
+        let eta_sec = if remaining == 0 {
+            Some(0.0)
+        } else if units_per_sec > 0.0 {
+            Some(remaining as f64 / units_per_sec)
+        } else {
+            None
+        };
+
+        let mut workers: Vec<ActiveWorkerStatus> = raw_workers
+            .into_iter()
+            .map(
+                |(worker_id, work_unit_id, attempt_id, last_hb)| ActiveWorkerStatus {
+                    worker_id,
+                    work_unit_id,
+                    attempt_id,
+                    heartbeat_age_sec: now.saturating_duration_since(last_hb).as_secs_f64(),
+                },
+            )
+            .collect();
+        workers.sort_by_key(|w| w.worker_id);
+
+        ControllerStatusSnapshot {
+            total_units: self.total_units,
+            completed,
+            pending,
+            active_workers: workers.len(),
+            retries,
+            elapsed_sec,
+            units_per_sec,
+            eta_sec,
+            workers,
+        }
+    }
+}
+
+const STATUS_HTTP_IO_TIMEOUT: Duration = Duration::from_secs(2);
+const STATUS_HTTP_MAX_HEADER_BYTES: usize = 4096;
+
+fn write_status_http_response(
+    stream: &mut TcpStream,
+    status_line: &str,
+    content_type: &str,
+    extra_headers: &str,
+    body: &[u8],
+) {
+    let header = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n",
+        status_line,
+        content_type,
+        body.len(),
+        extra_headers
+    );
+    let _ = stream.write_all(header.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn find_http_header_end(buf: &[u8]) -> Option<usize> {
+    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+        return Some(pos + 4);
+    }
+    if let Some(pos) = buf.windows(2).position(|w| w == b"\n\n") {
+        return Some(pos + 2);
+    }
+    None
+}
+
+fn extract_bearer_token(headers: &str) -> Option<&str> {
+    for line in headers.lines().skip(1) {
+        if let Some((name, value)) = line.split_once(':') {
+            if name.trim().eq_ignore_ascii_case("authorization") {
+                let trimmed = value.trim();
+                if let Some((scheme, token)) = trimmed.split_once(' ') {
+                    if scheme.eq_ignore_ascii_case("bearer") {
+                        return Some(token.trim());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn handle_status_http_connection(
+    mut stream: TcpStream,
+    status_state: &ControllerStatusState,
+    cluster_token: &str,
+) {
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
+
+    let mut buf = Vec::with_capacity(512);
+    let mut chunk = [0u8; 512];
+    let header_end = loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break find_http_header_end(&buf),
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(end) = find_http_header_end(&buf) {
+                    break Some(end);
+                }
+                if buf.len() > STATUS_HTTP_MAX_HEADER_BYTES {
+                    write_status_http_response(
+                        &mut stream,
+                        "431 Request Header Fields Too Large",
+                        "application/json",
+                        "",
+                        b"{\"error\":\"headers_too_large\"}\n",
+                    );
+                    return;
+                }
+            }
+            Err(_) => return,
+        }
+    };
+
+    if buf.is_empty() {
+        return;
+    }
+
+    let header_slice = match header_end {
+        Some(end) if end <= STATUS_HTTP_MAX_HEADER_BYTES => &buf[..end],
+        Some(_) => {
+            write_status_http_response(
+                &mut stream,
+                "431 Request Header Fields Too Large",
+                "application/json",
+                "",
+                b"{\"error\":\"headers_too_large\"}\n",
+            );
+            return;
+        }
+        None => &buf[..],
+    };
+
+    let Ok(header_text) = std::str::from_utf8(header_slice) else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"invalid_utf8\"}\n",
+        );
+        return;
+    };
+
+    let Some(request_line) = header_text.lines().next() else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"empty_request\"}\n",
+        );
+        return;
+    };
+
+    let mut parts = request_line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        write_status_http_response(
+            &mut stream,
+            "400 Bad Request",
+            "application/json",
+            "",
+            b"{\"error\":\"malformed_request_line\"}\n",
+        );
+        return;
+    };
+
+    if method != "GET" {
+        write_status_http_response(
+            &mut stream,
+            "405 Method Not Allowed",
+            "application/json",
+            "Allow: GET\r\n",
+            b"{\"error\":\"method_not_allowed\"}\n",
+        );
+        return;
+    }
+
+    let path = target.split('?').next().unwrap_or(target);
+    match path {
+        "/healthz" => {
+            write_status_http_response(&mut stream, "200 OK", "text/plain", "", b"ok\n");
+        }
+        "/status" => {
+            if !cluster_token.is_empty() {
+                let authorized = extract_bearer_token(header_text)
+                    .map(|tok| constant_time_eq(tok.as_bytes(), cluster_token.as_bytes()))
+                    .unwrap_or(false);
+                if !authorized {
+                    write_status_http_response(
+                        &mut stream,
+                        "401 Unauthorized",
+                        "application/json",
+                        "WWW-Authenticate: Bearer\r\n",
+                        b"{\"error\":\"unauthorized\"}\n",
+                    );
+                    return;
+                }
+            }
+            let snapshot = status_state.snapshot();
+            match serde_json::to_vec(&snapshot) {
+                Ok(body) => {
+                    write_status_http_response(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        "",
+                        &body,
+                    );
+                }
+                Err(_) => {
+                    write_status_http_response(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        "application/json",
+                        "",
+                        b"{\"error\":\"serialization_failed\"}\n",
+                    );
+                }
+            }
+        }
+        _ => {
+            write_status_http_response(
+                &mut stream,
+                "404 Not Found",
+                "application/json",
+                "",
+                b"{\"error\":\"not_found\"}\n",
+            );
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct CheckpointInspectionSummary {
+    pub checkpoint_path: String,
+    pub total_units: usize,
+    pub completed_units: usize,
+    pub active_units: usize,
+    pub pending_units: usize,
+    pub committed_units: usize,
+    pub retried_units: usize,
+    pub total_retries: usize,
+    pub next_attempt_id: u64,
+    pub committed_telemetry: CommittedUnitTelemetry,
+    pub handshake_config: Option<HandshakeConfig>,
+    pub active_ranges: Vec<RangeWorkUnit>,
+}
+
+pub fn inspect_checkpoint(path: &str) -> Result<CheckpointInspectionSummary, String> {
+    let content = std::fs::read_to_string(path)
+        .map_err(|e| format!("Failed to read checkpoint '{}': {}", path, e))?;
+    let schema: CheckpointSchema = serde_json::from_str(&content)
+        .map_err(|e| format!("Failed to parse CheckpointSchema from '{}': {}", path, e))?;
+
+    let mut committed_telemetry = CommittedUnitTelemetry::default();
+    for unit in &schema.committed_units {
+        committed_telemetry.total_branches = committed_telemetry
+            .total_branches
+            .saturating_add(unit.telemetry.total_branches);
+        committed_telemetry.abundance_pruned = committed_telemetry
+            .abundance_pruned
+            .saturating_add(unit.telemetry.abundance_pruned);
+        committed_telemetry.raycast_pruned = committed_telemetry
+            .raycast_pruned
+            .saturating_add(unit.telemetry.raycast_pruned);
+        committed_telemetry.boundary_pruned = committed_telemetry
+            .boundary_pruned
+            .saturating_add(unit.telemetry.boundary_pruned);
+    }
+
+    let completed_units = schema.completed.len();
+    let active_units = schema.active.len();
+    let pending_units = schema.pending.len();
+    let total_units = completed_units + active_units + pending_units;
+    let retried_units = schema.retries.len();
+    let total_retries: usize = schema.retries.iter().map(|(_, count)| *count).sum();
+
+    Ok(CheckpointInspectionSummary {
+        checkpoint_path: path.to_string(),
+        total_units,
+        completed_units,
+        active_units,
+        pending_units,
+        committed_units: schema.committed_units.len(),
+        retried_units,
+        total_retries,
+        next_attempt_id: schema.next_attempt_id,
+        committed_telemetry,
+        handshake_config: schema.handshake_config,
+        active_ranges: schema.active,
+    })
+}
+
+pub fn format_checkpoint_inspection(summary: &CheckpointInspectionSummary) -> String {
+    let mut out = String::new();
+    out.push_str("=== Checkpoint Inspection ===\n");
+    out.push_str(&format!("Path: {}\n", summary.checkpoint_path));
+    out.push_str(&format!(
+        "Work Units: total={}, completed={}, active={}, pending={}, committed={}\n",
+        summary.total_units,
+        summary.completed_units,
+        summary.active_units,
+        summary.pending_units,
+        summary.committed_units
+    ));
+    out.push_str(&format!(
+        "Retries: total_retries={}, retried_units={}, next_attempt_id={}\n",
+        summary.total_retries, summary.retried_units, summary.next_attempt_id
+    ));
+    out.push_str(&format!(
+        "Committed Telemetry: total_branches={}, abundance_pruned={}, raycast_pruned={}, boundary_pruned={}\n",
+        summary.committed_telemetry.total_branches,
+        summary.committed_telemetry.abundance_pruned,
+        summary.committed_telemetry.raycast_pruned,
+        summary.committed_telemetry.boundary_pruned
+    ));
+    if let Some(cfg) = &summary.handshake_config {
+        out.push_str(&format!(
+            "Search Config: target=10^{}..10^{}, sieve_limit={}, max_exponent={}, prefix_stop={}, proof_mode={}\n",
+            cfg.target_min_log10,
+            cfg.target_max_log10,
+            cfg.sieve_limit,
+            cfg.max_exponent,
+            cfg.prefix_stop,
+            cfg.proof_mode
+        ));
+    }
+    if !summary.active_ranges.is_empty() {
+        out.push_str("Active Work Unit Bounds:\n");
+        for (idx, range) in summary.active_ranges.iter().enumerate() {
+            out.push_str(&format!(
+                "  [{}] partition={:?} start={:?} end={:?}\n",
+                idx, range.partition, range.start_bound, range.end_bound
+            ));
+        }
+    }
+    out
+}
+
+pub fn run_inspect_checkpoint(path: &str) -> Result<(), String> {
+    let summary = inspect_checkpoint(path)?;
+    print!("{}", format_checkpoint_inspection(&summary));
+    Ok(())
+}
+
 pub struct ControllerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
     pub completed_ranges: Vec<RangeWorkUnit>,
@@ -1122,6 +1561,7 @@ pub fn run_controller_with_checkpoint(
     Ok((out.telemetry, out.completed_ranges, out.is_complete))
 }
 
+#[allow(dead_code)]
 pub fn run_controller_with_config(
     addr: &str,
     units: Vec<RangeWorkUnit>,
@@ -1129,16 +1569,43 @@ pub fn run_controller_with_config(
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
 ) -> Result<ControllerRunOutput, ControllerError> {
+    run_controller_with_status_config(
+        addr,
+        units,
+        checkpoint_path,
+        handshake_config,
+        cluster_token,
+        None,
+        30,
+    )
+}
+
+pub fn run_controller_with_status_config(
+    addr: &str,
+    units: Vec<RangeWorkUnit>,
+    checkpoint_path: &str,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    status_addr: Option<&str>,
+    status_interval_sec: u64,
+) -> Result<ControllerRunOutput, ControllerError> {
     run_controller_with_config_impl(
         addr,
         units,
         checkpoint_path,
         handshake_config,
         cluster_token,
+        status_addr,
+        status_interval_sec,
+        #[cfg(test)]
+        None,
         #[cfg(test)]
         None,
     )
 }
+
+#[cfg(test)]
+type StatusEmitHook = Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync>;
 
 #[allow(clippy::too_many_arguments)]
 fn run_controller_with_config_impl(
@@ -1147,7 +1614,10 @@ fn run_controller_with_config_impl(
     checkpoint_path: &str,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    status_addr: Option<&str>,
+    status_interval_sec: u64,
     #[cfg(test)] on_checkpoint_write: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)] on_status_emit: Option<StatusEmitHook>,
 ) -> Result<ControllerRunOutput, ControllerError> {
     let loaded = load_checkpoint_state(checkpoint_path, units);
 
@@ -1167,11 +1637,12 @@ fn run_controller_with_config_impl(
     let work_queue = Arc::new(Mutex::new(loaded.initial_queue));
     let attempt_id_counter = Arc::new(AtomicU64::new(loaded.next_attempt_id.max(1)));
 
-    let total_units = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len()
-        + completed_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len();
+    let initial_completed = completed_set
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len();
+    let total_units =
+        work_queue.lock().unwrap_or_else(|e| e.into_inner()).len() + initial_completed;
 
     let listener = match TcpListener::bind(addr) {
         Ok(l) => l,
@@ -1298,6 +1769,89 @@ fn run_controller_with_config_impl(
     let is_finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let expected_config = Arc::new(handshake_config.clone());
     let shared_token = Arc::new(cluster_token.to_string());
+
+    let status_state = Arc::new(ControllerStatusState {
+        work_queue: Arc::clone(&work_queue),
+        active_workers: Arc::clone(&active_workers),
+        completed_set: Arc::clone(&completed_set),
+        retry_counts: Arc::clone(&retry_counts),
+        worker_heartbeats: Arc::clone(&worker_heartbeats),
+        total_units,
+        initial_completed,
+        started_at: Instant::now(),
+    });
+
+    // Optional read-only HTTP/1.1 status server thread
+    let status_http_handle = if let Some(s_addr) = status_addr {
+        let status_listener = match TcpListener::bind(s_addr) {
+            Ok(l) => l,
+            Err(e) => {
+                eprintln!(
+                    "Failed to bind controller status HTTP server to {}: {}",
+                    s_addr, e
+                );
+                checkpoint_notifier.shutdown();
+                let _ = checkpoint_writer_handle.join();
+                return Err(ControllerError::BindError {
+                    addr: s_addr.to_string(),
+                    source: e,
+                });
+            }
+        };
+        let _ = status_listener.set_nonblocking(true);
+        println!("Controller HTTP status server listening on {}", s_addr);
+
+        let status_state_http = Arc::clone(&status_state);
+        let is_finished_http = Arc::clone(&is_finished);
+        let token_http = Arc::clone(&shared_token);
+
+        Some(thread::spawn(move || {
+            while !is_finished_http.load(Ordering::Relaxed) {
+                match status_listener.accept() {
+                    Ok((stream, _)) => {
+                        handle_status_http_connection(stream, &status_state_http, &token_http);
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        }))
+    } else {
+        None
+    };
+
+    // Periodic ControllerStatus JSON summary emitter
+    let status_log_handle = {
+        let status_state_log = Arc::clone(&status_state);
+        let is_finished_log = Arc::clone(&is_finished);
+        let interval = Duration::from_secs(status_interval_sec.max(1));
+        #[cfg(test)]
+        let on_emit_hook = on_status_emit;
+
+        thread::spawn(move || {
+            let mut last_emit = Instant::now();
+            while !is_finished_log.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(50));
+                if is_finished_log.load(Ordering::Relaxed) {
+                    break;
+                }
+                if last_emit.elapsed() >= interval {
+                    let snapshot = status_state_log.snapshot();
+                    let event = snapshot.to_search_event();
+                    if let Ok(json) = serde_json::to_string(&event) {
+                        println!("{}", json);
+                    }
+                    #[cfg(test)]
+                    if let Some(ref hook) = on_emit_hook {
+                        hook(&event);
+                    }
+                    last_emit = Instant::now();
+                }
+            }
+        })
+    };
 
     // Heartbeat timeout monitor (scans worker_heartbeats without touching work_queue/snapshot locks)
     let active_workers_monitor = Arc::clone(&active_workers);
@@ -2072,8 +2626,12 @@ fn run_controller_with_config_impl(
         }
     }
 
-    // Signal shutdown to monitor and flush final checkpoint state durably before returning.
+    // Signal shutdown to monitor, status threads, and flush final checkpoint state durably before returning.
     is_finished.store(true, Ordering::SeqCst);
+    let _ = status_log_handle.join();
+    if let Some(handle) = status_http_handle {
+        let _ = handle.join();
+    }
     checkpoint_notifier.shutdown();
     let _ = checkpoint_writer_handle.join();
 
@@ -4611,7 +5169,10 @@ mod tests {
                 checkpoint,
                 &ctrl_cfg,
                 token,
+                None,
+                30,
                 Some(hook),
+                None,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -4834,7 +5395,10 @@ mod tests {
                 checkpoint,
                 &ctrl_cfg,
                 token,
+                None,
+                30,
                 Some(hook),
+                None,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -5460,5 +6024,414 @@ mod tests {
         } else {
             assert!(!should_worker_enable_trace(false));
         }
+    }
+
+    fn send_http_request(addr: &str, request: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(addr).expect("connect to status HTTP server");
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let status_code = response
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1))
+            .and_then(|code| code.parse::<u16>().ok())
+            .expect("valid HTTP status line");
+        let body = response
+            .split_once("\r\n\r\n")
+            .map(|(_, b)| b.to_string())
+            .unwrap_or_default();
+        (status_code, body)
+    }
+
+    #[test]
+    fn test_controller_status_snapshot_and_http_endpoints() {
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![7],
+        };
+        let u2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![7],
+            end_bound: vec![11],
+        };
+
+        let work_queue = Arc::new(Mutex::new(vec![u2.clone()]));
+        let mut active_map = HashMap::new();
+        active_map.insert(
+            7,
+            ActiveWorkerState {
+                work_unit_id: 1,
+                attempt_id: 4,
+                active_task: u1.clone(),
+                last_heartbeat: Instant::now() - Duration::from_secs(2),
+            },
+        );
+        let active_workers = Arc::new(Mutex::new(active_map));
+        let mut completed_map = HashSet::new();
+        completed_map.insert(u0.clone());
+        let completed_set = Arc::new(Mutex::new(completed_map));
+        let mut retry_map = HashMap::new();
+        retry_map.insert(u1.clone(), 2);
+        let retry_counts = Arc::new(Mutex::new(retry_map));
+        let mut hb_map = HashMap::new();
+        hb_map.insert(7, Instant::now() - Duration::from_secs(2));
+        let worker_heartbeats = Arc::new(Mutex::new(hb_map));
+
+        let state = Arc::new(ControllerStatusState {
+            work_queue,
+            active_workers,
+            completed_set,
+            retry_counts,
+            worker_heartbeats,
+            total_units: 3,
+            initial_completed: 0,
+            started_at: Instant::now() - Duration::from_secs(4),
+        });
+
+        let snap = state.snapshot();
+        assert_eq!(snap.total_units, 3);
+        assert_eq!(snap.completed, 1);
+        assert_eq!(snap.pending, 1);
+        assert_eq!(snap.active_workers, 1);
+        assert_eq!(snap.retries, 2);
+        assert!(snap.elapsed_sec >= 3.5);
+        assert!(snap.units_per_sec > 0.0);
+        assert!(snap.eta_sec.unwrap() > 0.0);
+        assert_eq!(snap.workers.len(), 1);
+        assert_eq!(snap.workers[0].worker_id, 7);
+        assert_eq!(snap.workers[0].work_unit_id, 1);
+        assert_eq!(snap.workers[0].attempt_id, 4);
+        assert!(snap.workers[0].heartbeat_age_sec >= 1.5);
+
+        // Bind an ephemeral HTTP listener and exercise all status routes & auth
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let state_srv = Arc::clone(&state);
+        let srv_handle = thread::spawn(move || {
+            for _ in 0..6 {
+                let (stream, _) = listener.accept().unwrap();
+                handle_status_http_connection(stream, &state_srv, "secret-token");
+            }
+        });
+
+        // 1. /healthz returns 200 without auth
+        let (code, body) =
+            send_http_request(&addr, "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 200);
+        assert_eq!(body.trim(), "ok");
+
+        // 2. /status without token returns 401
+        let (code, _) = send_http_request(&addr, "GET /status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 401);
+
+        // 3. /status with wrong token returns 401
+        let (code, _) = send_http_request(
+            &addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer wrong\r\n\r\n",
+        );
+        assert_eq!(code, 401);
+
+        // 4. /status with valid bearer token returns 200 and valid ControllerStatusSnapshot JSON
+        let (code, body) = send_http_request(
+            &addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer secret-token\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        let parsed: ControllerStatusSnapshot =
+            serde_json::from_str(&body).expect("valid ControllerStatusSnapshot JSON");
+        assert_eq!(parsed.total_units, 3);
+        assert_eq!(parsed.completed, 1);
+        assert_eq!(parsed.pending, 1);
+        assert_eq!(parsed.active_workers, 1);
+        assert_eq!(parsed.retries, 2);
+        assert!(!body.contains("secret-token"));
+
+        // 5. POST /status returns 405 Method Not Allowed
+        let (code, _) =
+            send_http_request(&addr, "POST /status HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 405);
+
+        // 6. GET /unknown returns 404 Not Found
+        let (code, _) =
+            send_http_request(&addr, "GET /unknown HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        assert_eq!(code, 404);
+
+        srv_handle.join().unwrap();
+    }
+
+    #[test]
+    fn test_controller_live_periodic_status_and_http_shutdown() {
+        let ctrl_probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ctrl_addr = ctrl_probe.local_addr().unwrap().to_string();
+        drop(ctrl_probe);
+
+        let status_probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let status_addr = status_probe.local_addr().unwrap().to_string();
+        drop(status_probe);
+
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_ctrl_status_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ckpt_path = dir.join("ctrl_status_test.json");
+        let ckpt_str = ckpt_path.to_str().unwrap().to_string();
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let cfg = HandshakeConfig::default_from_policy();
+        let token = "live-status-token";
+
+        let emitted_events: Arc<Mutex<Vec<crate::events::SearchEvent>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let emitted_hook_ref = Arc::clone(&emitted_events);
+        let status_hook: Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync> =
+            Arc::new(move |ev| {
+                emitted_hook_ref.lock().unwrap().push(ev.clone());
+            });
+
+        let ctrl_addr_clone = ctrl_addr.clone();
+        let status_addr_clone = status_addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_unit = unit.clone();
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_config_impl(
+                &ctrl_addr_clone,
+                vec![ctrl_unit],
+                &ckpt_str,
+                &ctrl_cfg,
+                token,
+                Some(&status_addr_clone),
+                1,
+                None,
+                Some(status_hook),
+            )
+        });
+        thread::sleep(Duration::from_millis(80));
+
+        // Check /healthz and /status while controller is running
+        let (code, body) = send_http_request(
+            &status_addr,
+            "GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        assert_eq!(body.trim(), "ok");
+
+        // Connect a worker and request the single unit so active_workers == 1
+        let (mut r1, m1) = connect_and_handshake(&ctrl_addr, token, &cfg);
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let assignment = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+
+        // Wait slightly over 1s so at least one periodic ControllerStatus event fires
+        thread::sleep(Duration::from_millis(1150));
+
+        let (code, body) = send_http_request(
+            &status_addr,
+            "GET /status HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer live-status-token\r\n\r\n",
+        );
+        assert_eq!(code, 200);
+        let live_snap: ControllerStatusSnapshot = serde_json::from_str(&body).unwrap();
+        assert_eq!(live_snap.total_units, 1);
+        assert_eq!(live_snap.completed, 0);
+        assert_eq!(live_snap.pending, 0);
+        assert_eq!(live_snap.active_workers, 1);
+        assert_eq!(live_snap.workers.len(), 1);
+        assert_eq!(live_snap.workers[0].work_unit_id, assignment.work_unit_id);
+        assert_eq!(live_snap.workers[0].attempt_id, assignment.attempt_id);
+
+        // Complete the work unit so controller shuts down cleanly
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 2,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: unit.clone(),
+            }),
+        )
+        .unwrap();
+
+        let ctrl_out = ctrl_handle
+            .join()
+            .unwrap()
+            .expect("controller should finish cleanly");
+        assert!(ctrl_out.is_complete);
+
+        // Verify periodic ControllerStatus event was emitted
+        let events = emitted_events.lock().unwrap();
+        assert!(
+            !events.is_empty(),
+            "Expected at least one periodic ControllerStatus event"
+        );
+        match &events[0] {
+            crate::events::SearchEvent::ControllerStatus {
+                total_units,
+                active_workers,
+                elapsed_sec,
+                ..
+            } => {
+                assert_eq!(*total_units, 1);
+                assert_eq!(*active_workers, 1);
+                assert!(*elapsed_sec >= 0.9);
+            }
+            other => panic!("Expected ControllerStatus event, got {:?}", other),
+        }
+
+        // Verify HTTP status listener shut down cleanly (port can no longer be connected to)
+        assert!(
+            TcpStream::connect(&status_addr).is_err(),
+            "Expected HTTP status listener to close cleanly on controller shutdown"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_inspect_checkpoint_controller_standalone_and_errors() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_inspect_ckpt_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. Controller checkpoint with active, pending, completed, retries, and committed telemetry
+        let ctrl_ckpt = dir.join("controller_ckpt.json");
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![7],
+        };
+        let u2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![7],
+            end_bound: vec![11],
+        };
+        let ctrl_schema = CheckpointSchema {
+            active: vec![u1.clone()],
+            pending: vec![u2.clone()],
+            completed: vec![u0.clone()],
+            retries: vec![(u1.clone(), 2)],
+            committed_units: vec![CommittedUnitArtifact {
+                work_unit_id: 0,
+                range: u0.clone(),
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 1234,
+                    abundance_pruned: 100,
+                    raycast_pruned: 50,
+                    boundary_pruned: 12,
+                },
+                trace_path: None,
+                witnesses_path: None,
+            }],
+            next_attempt_id: 5,
+            handshake_config: Some(HandshakeConfig::default_from_policy()),
+        };
+        write_checkpoint_atomic(ctrl_ckpt.to_str().unwrap(), &ctrl_schema).unwrap();
+
+        let summary = inspect_checkpoint(ctrl_ckpt.to_str().unwrap()).unwrap();
+        assert_eq!(summary.total_units, 3);
+        assert_eq!(summary.completed_units, 1);
+        assert_eq!(summary.active_units, 1);
+        assert_eq!(summary.pending_units, 1);
+        assert_eq!(summary.committed_units, 1);
+        assert_eq!(summary.retried_units, 1);
+        assert_eq!(summary.total_retries, 2);
+        assert_eq!(summary.next_attempt_id, 5);
+        assert_eq!(summary.committed_telemetry.total_branches, 1234);
+        assert_eq!(summary.committed_telemetry.abundance_pruned, 100);
+        assert_eq!(summary.committed_telemetry.raycast_pruned, 50);
+        assert_eq!(summary.committed_telemetry.boundary_pruned, 12);
+
+        let formatted = format_checkpoint_inspection(&summary);
+        assert!(formatted.contains("total=3, completed=1, active=1, pending=1, committed=1"));
+        assert!(formatted.contains("total_retries=2"));
+        assert!(formatted.contains("total_branches=1234"));
+        assert!(formatted.contains("Active Work Unit Bounds:"));
+
+        // 2. Standalone checkpoint (empty retries, active=[] when cleanly paused)
+        let standalone_ckpt = dir.join("standalone_ckpt.json");
+        let standalone_schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![u2.clone()],
+            completed: vec![u0.clone(), u1.clone()],
+            retries: vec![],
+            committed_units: vec![
+                CommittedUnitArtifact {
+                    work_unit_id: 0,
+                    range: u0,
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 500,
+                        abundance_pruned: 20,
+                        raycast_pruned: 10,
+                        boundary_pruned: 1,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 1,
+                    range: u1,
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 700,
+                        abundance_pruned: 30,
+                        raycast_pruned: 15,
+                        boundary_pruned: 2,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+            ],
+            next_attempt_id: 3,
+            handshake_config: None,
+        };
+        write_checkpoint_atomic(standalone_ckpt.to_str().unwrap(), &standalone_schema).unwrap();
+        let standalone_summary = inspect_checkpoint(standalone_ckpt.to_str().unwrap()).unwrap();
+        assert_eq!(standalone_summary.total_units, 3);
+        assert_eq!(standalone_summary.completed_units, 2);
+        assert_eq!(standalone_summary.active_units, 0);
+        assert_eq!(standalone_summary.pending_units, 1);
+        assert_eq!(standalone_summary.committed_telemetry.total_branches, 1200);
+        assert!(run_inspect_checkpoint(standalone_ckpt.to_str().unwrap()).is_ok());
+
+        // 3. Missing file error
+        let missing = dir.join("does_not_exist.json");
+        assert!(inspect_checkpoint(missing.to_str().unwrap()).is_err());
+
+        // 4. Corrupt JSON error
+        let corrupt = dir.join("corrupt.json");
+        std::fs::write(&corrupt, "{ not valid json").unwrap();
+        assert!(inspect_checkpoint(corrupt.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
