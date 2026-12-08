@@ -1,14 +1,19 @@
+import argparse
 import collections
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
+import time
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 import cert_util
+import cli_util
 import env_util
 
 
@@ -38,7 +43,40 @@ def make_macro_name(s: str) -> str:
 
 
 def check_deprecated_bypass() -> None:
-    env_util.check_deprecated_env_vars()
+    try:
+        env_util.check_deprecated_env_vars()
+    except (ValueError, OSError, json.JSONDecodeError) as exc:
+        raise cli_util.CLIInputError(
+            f"Error: Failed to check deprecated environment variables: {exc}",
+            hint="Verify env_manifest.json and environment variable settings.",
+        ) from exc
+
+
+def _atomic_write_text(target_path: str, content: str) -> None:
+    """Write text atomically to target_path via a same-directory temporary file."""
+    abs_target = os.path.abspath(target_path)
+    target_dir = os.path.dirname(abs_target) or "."
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=target_dir,
+            prefix=f".{os.path.basename(abs_target)}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = tmp_file.name
+            tmp_file.write(content)
+            tmp_file.flush()
+        os.replace(tmp_path, abs_target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except FileNotFoundError:
+                pass
 
 
 def load_bounds(bounds_path: str | None = None) -> dict:
@@ -48,20 +86,38 @@ def load_bounds(bounds_path: str | None = None) -> dict:
             "bounds_manifest.json",
         )
     if not os.path.exists(bounds_path):
-        print(f"Error: bounds_manifest.json not found at {bounds_path}.")
+        print(
+            f"Error: bounds_manifest.json not found at {bounds_path}.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     try:
         bounds = cert_util.BoundedJSONLoader().load_file(bounds_path)
-    except cert_util.CertificateError as e:
-        print(f"Error: {e}")
+    except (
+        cert_util.CertificateError,
+        ValueError,
+        json.JSONDecodeError,
+        OSError,
+    ) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if not isinstance(bounds, dict):
+        print(
+            f"Error: bounds_manifest.json at {bounds_path} must be a JSON object.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # Enforce required keys
     required_keys = ["omega_bounds", "euler_ceiling", "search_bounds"]
     for k in required_keys:
         if k not in bounds:
-            print(f"Error: bounds_manifest.json missing required key '{k}'.")
+            print(
+                f"Error: bounds_manifest.json missing required key '{k}'.",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
     return bounds
@@ -71,37 +127,68 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
     try:
         cert_util.require_verification_lib()
     except ImportError as e:
-        print(f"Error: {e}")
+        print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
 
     if manifest_path is None:
-        manifest_path = env_util.get_env_var("UALBF_PROOF_MANIFEST")
+        try:
+            manifest_path = cli_util.get_env_var("UALBF_PROOF_MANIFEST")
+        except cli_util.CLIInputError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(1)
     if not manifest_path or not os.path.exists(manifest_path):
         manifest_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "proof_manifest.json",
         )
     if not os.path.exists(manifest_path):
-        print(f"Error: Proof manifest '{manifest_path}' not found.")
+        print(f"Error: Proof manifest '{manifest_path}' not found.", file=sys.stderr)
         sys.exit(1)
 
     try:
         manifest_data_macros = cert_util.BoundedJSONLoader().load_file(manifest_path)
-    except cert_util.CertificateError as e:
-        print(f"Error: {e}")
+    except (
+        cert_util.CertificateError,
+        ValueError,
+        json.JSONDecodeError,
+        OSError,
+    ) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if not isinstance(manifest_data_macros, dict):
+        print(
+            f"Error: Proof manifest '{manifest_path}' must be a JSON object.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # Enforce top-level manifest status gate
     if manifest_data_macros.get("status") in ["unverified", "error", "failed"]:
         print(
-            f"Error: Proof manifest status is '{manifest_data_macros.get('status')}'. Build halted."
+            f"Error: Proof manifest status is '{manifest_data_macros.get('status')}'. Build halted.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    theorems = manifest_data_macros.get("theorems", [])
+    if not isinstance(theorems, list):
+        print(
+            f"Error: Proof manifest '{manifest_path}' field 'theorems' must be a list.",
+            file=sys.stderr,
         )
         sys.exit(1)
 
     allowed_axioms = cert_util.ALLOWED_AXIOMS
     # Enforce theorem status gate
     unproven_theorems = []
-    for thm in manifest_data_macros.get("theorems", []):
+    for idx, thm in enumerate(theorems):
+        if not isinstance(thm, dict):
+            print(
+                f"Error: Proof manifest theorem entry #{idx} must be a JSON object.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         thm_name = thm.get("name", "unknown")
         status = str(thm.get("status", "")).strip().lower()
         if status == "conjectural":
@@ -117,12 +204,21 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
 
     if unproven_theorems:
         for thm_name, status in unproven_theorems:
-            print(f"Error: Theorem '{thm_name}' is unproven (status: '{status}').")
+            print(
+                f"Error: Theorem '{thm_name}' is unproven (status: '{status}').",
+                file=sys.stderr,
+            )
         sys.exit(1)
 
     macro_to_sources = collections.defaultdict(list)
 
-    for thm in manifest_data_macros.get("theorems", []):
+    for idx, thm in enumerate(theorems):
+        if "name" not in thm or not isinstance(thm["name"], str):
+            print(
+                f"Error: Proof manifest theorem entry #{idx} is missing required string key 'name'.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         thm_name = thm["name"]
         macro = make_macro_name(thm_name)
         macro_to_sources[macro].append(thm_name)
@@ -137,7 +233,8 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
     if collisions:
         for macro, sources in collisions.items():
             print(
-                f"Error: Duplicate LaTeX macro name '\\{macro}' generated from sources: {', '.join(sources)}"
+                f"Error: Duplicate LaTeX macro name '\\{macro}' generated from sources: {', '.join(sources)}",
+                file=sys.stderr,
             )
         sys.exit(1)
 
@@ -159,7 +256,11 @@ def write_telemetry_tex(
     manifest_data_macros, manifest_path = check_manifest(manifest_path)
 
     if cert_path is None:
-        cert_path = env_util.get_env_var("UALBF_CERT_PATH")
+        try:
+            cert_path = cli_util.get_env_var("UALBF_CERT_PATH")
+        except cli_util.CLIInputError as e:
+            print(str(e), file=sys.stderr)
+            sys.exit(1)
 
     if not cert_path:
         local_cert = (
@@ -178,13 +279,14 @@ def write_telemetry_tex(
             cert_path = engine_cert
         else:
             print(
-                "Error: UALBF_CERT_PATH environment variable is required or formal_certificate.json not found."
+                "Error: UALBF_CERT_PATH environment variable is required or formal_certificate.json not found.\n"
+                "Hint: Pass --cert <path> or set UALBF_CERT_PATH to a valid formal certificate JSON file.",
+                file=sys.stderr,
             )
             sys.exit(1)
 
-    has_cert = os.path.exists(cert_path)
-    if not has_cert:
-        print(f"Error: {cert_path} not found.")
+    if not os.path.exists(cert_path):
+        print(f"Error: {cert_path} not found.", file=sys.stderr)
         sys.exit(1)
 
     telemetry_tex_path = (
@@ -211,146 +313,165 @@ def write_telemetry_tex(
         except Exception:
             pass
 
-    with open(telemetry_tex_path, "w", encoding="utf-8") as f:
-        if has_cert:
-            try:
-                cert_util.validate_file_size(cert_path)
-                os.environ["UALBF_PROOF_MANIFEST"] = os.path.abspath(manifest_path)
-                trusted_key = env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
-                if not trusted_key:
-                    with open(cert_path, "r", encoding="utf-8") as cert_f:
-                        raw_cert = json.load(cert_f)
-                        trusted_key = raw_cert.get("public_key")
-                cert = cert_util.load_and_validate_cert(
-                    cert_path, trusted_public_key=trusted_key
-                )
-            except (cert_util.CertificateError, ImportError) as e:
-                print(f"Error: {e}")
-                sys.exit(1)
-
-            tel = cert["telemetry"]
-
-            try:
-                import subprocess
-
-                active_commit = subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"],
-                    cwd=project_root,
-                    text=True,
-                    stderr=subprocess.DEVNULL,
-                ).strip()
-                cert_commit = cert.get("commit_hash", "")
-                if cert_commit and cert_commit != "unknown" and active_commit:
-                    if cert_commit != active_commit:
-                        print(
-                            f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'."
-                        )
-                        sys.exit(1)
-            except Exception:
-                pass
-
-            cert_ts = cert.get("timestamp") or tel.get("timestamp")
-            if cert_ts is not None:
-                import time
-
-                if cert_ts > time.time() + 300:
-                    print("Error: Certificate timestamp is in the future.")
-                    sys.exit(1)
-
-            # Requirement 4: Explicit validation errors for missing required fields
-            required_tel_keys = [
-                "phase1_execution_time_ms",
-                "phase2_execution_time_ms",
-                "total_branches_searched",
-                "abundance_pruned",
-                "raycast_pruned",
-                "target_min_log10",
-                "target_max_log10",
-            ]
-            for k in required_tel_keys:
-                if k not in tel:
-                    print(f"Error: Required telemetry field '{k}' is missing.")
-                    sys.exit(1)
-
-            time_ms = tel["phase2_execution_time_ms"]
-            branches = tel["total_branches_searched"]
-
-            # Requirement 1: Default to zero instead of branches
-            pruned = tel.get("abundance_pruned", 0)
-            raycast = tel.get("raycast_pruned", 0)
-            total_pruned = pruned + raycast
-            if total_pruned > 0:
-                abundance_pct = (pruned / total_pruned) * 100.0
-                raycast_pct = (raycast / total_pruned) * 100.0
-            else:
-                abundance_pct = 100.0
-                raycast_pct = 0.0
-
-            nodes_per_sec = branches / (time_ms / 1000.0) if time_ms > 0 else 0
-
-            p1_time = tel.get("phase1_execution_time_ms", 0)
-            total_time = tel.get("total_execution_time_ms", p1_time + time_ms)
-            p1_pruned = tel.get("phase1_pruned", 0)
-
-            max_log = tel["target_max_log10"]
-            min_log = tel["target_min_log10"]
-            f.write(
-                f"\\newcommand{{\\TelemetryPhaseTwoTime}}{{{time_ms / 1000:.2f}}}\n"
+    # Phase 1: Validate certificate, telemetry fields, and chain of trust before touching disk.
+    try:
+        cert_util.validate_file_size(cert_path)
+        os.environ["UALBF_PROOF_MANIFEST"] = os.path.abspath(manifest_path)
+        trusted_key = cli_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+        if not trusted_key:
+            raw_cert = cli_util.load_json_file(
+                cert_path, description="certificate", require_object=True
             )
-            f.write(f"\\newcommand{{\\TelemetryPhaseTwoBranches}}{{{branches:,}}}\n")
-            f.write(f"\\newcommand{{\\TelemetryPruned}}{{{total_pruned:,}}}\n")
-            f.write(f"\\newcommand{{\\TelemetryMaxLog}}{{{max_log}}}\n")
-            f.write(f"\\newcommand{{\\TelemetryMinLog}}{{{min_log}}}\n")
-            f.write(
-                f"\\newcommand{{\\TelemetryCertHash}}{{{cert['manifest_hash'][:12]}}}\n"
-            )
+            trusted_key = raw_cert.get("public_key")
+        cert = cert_util.load_and_validate_cert(
+            cert_path, trusted_public_key=trusted_key
+        )
+    except cli_util.CLIInputError as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(1)
+    except (
+        cert_util.CertificateError,
+        ImportError,
+        ValueError,
+        KeyError,
+        json.JSONDecodeError,
+        OSError,
+    ) as e:
+        print(
+            f"Error: {e}\n"
+            "Hint: Verify the certificate JSON, Ed25519 signature, and UALBF_TRUSTED_PUBLIC_KEY.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
-            f.write(f"\\newcommand{{\\TelemetryPhaseOnePruned}}{{{p1_pruned:,}}}\n")
-            f.write(
-                f"\\newcommand{{\\TelemetryTotalTime}}{{{cert_util.format_duration(total_time / 1000.0, style='full')}}}\n"
-            )
-            f.write(
-                f"\\newcommand{{\\TelemetryPhaseOneTime}}{{{cert_util.format_duration(p1_time / 1000.0, style='full')}}}\n"
-            )
-            f.write(
-                f"\\newcommand{{\\TelemetryNodesPerSec}}{{{int(nodes_per_sec):,}}}\n"
-            )
-            f.write(f"\\newcommand{{\\TelemetryAbundancePct}}{{{abundance_pct:.1f}}}\n")
-            f.write(f"\\newcommand{{\\TelemetryRaycastPct}}{{{raycast_pct:.1f}}}\n")
+    if not isinstance(cert, dict) or not isinstance(cert.get("telemetry"), dict):
+        print(
+            "Error: Certificate is missing a valid 'telemetry' JSON object.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
-            # New requirements
-            f.write(
-                f"\\newcommand{{\\TelemetryEngineVersion}}{{{cert.get('engine_version', 'unknown')}}}\n"
+    if "manifest_hash" not in cert or not isinstance(cert["manifest_hash"], str):
+        print(
+            "Error: Certificate is missing required string field 'manifest_hash'.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    tel = cert["telemetry"]
+
+    try:
+        active_commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=project_root,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except (subprocess.SubprocessError, OSError):
+        active_commit = ""
+
+    cert_commit = cert.get("commit_hash", "")
+    if cert_commit and cert_commit != "unknown" and active_commit:
+        if cert_commit != active_commit:
+            print(
+                f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'.\n"
+                "Hint: Regenerate the certificate from the current commit before ingesting telemetry.",
+                file=sys.stderr,
             )
-            commit_hash_val = (
-                existing_commit_hash
-                if existing_commit_hash
-                else cert.get("commit_hash", "unknown")
+            sys.exit(1)
+
+    cert_ts = cert.get("timestamp")
+    if cert_ts is None:
+        cert_ts = tel.get("timestamp")
+    if cert_ts is not None:
+        if not isinstance(cert_ts, (int, float)) or isinstance(cert_ts, bool):
+            print(
+                f"Error: Certificate timestamp must be numeric, got {type(cert_ts).__name__}.",
+                file=sys.stderr,
             )
-            f.write(f"\\newcommand{{\\TelemetryCommitHash}}{{{commit_hash_val}}}\n")
+            sys.exit(1)
+        if cert_ts > time.time() + 300:
+            print(
+                "Error: Certificate timestamp is in the future.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
-            bounds_exceeded = tel.get("bounds_exceeded", False)
-            if bounds_exceeded:
-                print(
-                    "Error: Search space boundaries were exceeded during telemetry capture."
-                )
-                sys.exit(1)
+    # Requirement 4: Explicit validation errors for missing required fields
+    required_tel_keys = [
+        "phase1_execution_time_ms",
+        "phase2_execution_time_ms",
+        "total_branches_searched",
+        "abundance_pruned",
+        "raycast_pruned",
+        "target_min_log10",
+        "target_max_log10",
+    ]
+    for k in required_tel_keys:
+        if k not in tel:
+            print(
+                f"Error: Required telemetry field '{k}' is missing.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
-            math_interruptions = tel.get("math_interruptions", 0)
-            if math_interruptions > 0:
-                print(
-                    f"Error: Telemetry reported {math_interruptions} math interruptions. Search is incomplete."
-                )
-                sys.exit(1)
-            f.write("\\newcommand{\\TelemetryBoundsEnforced}{True}\n")
+    bounds_exceeded = tel.get("bounds_exceeded", False)
+    if bounds_exceeded:
+        print(
+            "Error: Search space boundaries were exceeded during telemetry capture.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
-        if has_cert:
-            # Enforce recursive chain of trust
-            try:
-                cert_util.verify_manifest_chain(cert, manifest_path, bounds_path)
-            except cert_util.CertificateError as e:
-                print(f"Error: {e}")
-                sys.exit(1)
+    math_interruptions = tel.get("math_interruptions", 0)
+    if math_interruptions > 0:
+        print(
+            f"Error: Telemetry reported {math_interruptions} math interruptions. Search is incomplete.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Enforce recursive chain of trust before rendering or touching disk
+    try:
+        cert_util.verify_manifest_chain(cert, manifest_path, bounds_path)
+    except (cert_util.CertificateError, ValueError, KeyError, OSError) as e:
+        print(
+            f"Error: {e}\n"
+            "Hint: Re-run the engine or auditor so certificate, proof_manifest.json, and bounds_manifest.json hashes match.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Phase 2: Render complete telemetry.tex and verification_manifest.tex in memory.
+    try:
+        time_ms = tel["phase2_execution_time_ms"]
+        branches = tel["total_branches_searched"]
+
+        # Requirement 1: Default to zero instead of branches
+        pruned = tel.get("abundance_pruned", 0)
+        raycast = tel.get("raycast_pruned", 0)
+        total_pruned = pruned + raycast
+        if total_pruned > 0:
+            abundance_pct = (pruned / total_pruned) * 100.0
+            raycast_pct = (raycast / total_pruned) * 100.0
+        else:
+            abundance_pct = 100.0
+            raycast_pct = 0.0
+
+        nodes_per_sec = branches / (time_ms / 1000.0) if time_ms > 0 else 0
+
+        p1_time = tel.get("phase1_execution_time_ms", 0)
+        total_time = tel.get("total_execution_time_ms", p1_time + time_ms)
+        p1_pruned = tel.get("phase1_pruned", 0)
+
+        max_log = tel["target_max_log10"]
+        min_log = tel["target_min_log10"]
+
+        commit_hash_val = (
+            existing_commit_hash
+            if existing_commit_hash
+            else cert.get("commit_hash", "unknown")
+        )
 
         ps_bound = (
             bounds["omega_bounds"]["prasad_sunitha"]["proof_bound"]
@@ -361,77 +482,105 @@ def write_telemetry_tex(
             + bounds["omega_bounds"]["hagis1982"]["engine_justified_gap"]
         )
 
-        f.write(
-            f"\\newcommand{{\\TelemetryHagisBaselineMinPrimeFactors}}{{{hagis1982}}}\n"
-        )
-        f.write(f"\\newcommand{{\\TelemetryPrasadSunithaBound}}{{{ps_bound}}}\n")
+        telemetry_lines = [
+            f"\\newcommand{{\\TelemetryPhaseTwoTime}}{{{time_ms / 1000:.2f}}}\n",
+            f"\\newcommand{{\\TelemetryPhaseTwoBranches}}{{{branches:,}}}\n",
+            f"\\newcommand{{\\TelemetryPruned}}{{{total_pruned:,}}}\n",
+            f"\\newcommand{{\\TelemetryMaxLog}}{{{max_log}}}\n",
+            f"\\newcommand{{\\TelemetryMinLog}}{{{min_log}}}\n",
+            f"\\newcommand{{\\TelemetryCertHash}}{{{cert['manifest_hash'][:12]}}}\n",
+            f"\\newcommand{{\\TelemetryPhaseOnePruned}}{{{p1_pruned:,}}}\n",
+            f"\\newcommand{{\\TelemetryTotalTime}}{{{cert_util.format_duration(total_time / 1000.0, style='full')}}}\n",
+            f"\\newcommand{{\\TelemetryPhaseOneTime}}{{{cert_util.format_duration(p1_time / 1000.0, style='full')}}}\n",
+            f"\\newcommand{{\\TelemetryNodesPerSec}}{{{int(nodes_per_sec):,}}}\n",
+            f"\\newcommand{{\\TelemetryAbundancePct}}{{{abundance_pct:.1f}}}\n",
+            f"\\newcommand{{\\TelemetryRaycastPct}}{{{raycast_pct:.1f}}}\n",
+            f"\\newcommand{{\\TelemetryEngineVersion}}{{{cert.get('engine_version', 'unknown')}}}\n",
+            f"\\newcommand{{\\TelemetryCommitHash}}{{{commit_hash_val}}}\n",
+            "\\newcommand{\\TelemetryBoundsEnforced}{True}\n",
+            f"\\newcommand{{\\TelemetryHagisBaselineMinPrimeFactors}}{{{hagis1982}}}\n",
+            f"\\newcommand{{\\TelemetryPrasadSunithaBound}}{{{ps_bound}}}\n",
+        ]
 
-        # Generate verification macros
-        if os.path.exists(manifest_path):
-            manifest_data_macros = cert_util.BoundedJSONLoader().load_file(
-                manifest_path
+        all_thms = manifest_data_macros.get("theorems", [])
+        for thm in all_thms:
+            name = thm["name"]
+            status = thm["status"]
+            checksum = thm["checksum"]
+            macro_name = make_macro_name(name)
+            telemetry_lines.append(f"\\newcommand{{\\{macro_name}}}{{{checksum}}}\n")
+            telemetry_lines.append(
+                f"\\newcommand{{\\{macro_name}Status}}{{{status}}}\n"
             )
 
-            # Write LaTeX macros
-            for thm in manifest_data_macros.get("theorems", []):
-                name = thm["name"]
-                status = thm["status"]
-                macro_name = make_macro_name(name)
-                f.write(f"\\newcommand{{\\{macro_name}}}{{{thm['checksum']}}}\n")
-                f.write(f"\\newcommand{{\\{macro_name}Status}}{{{status}}}\n")
+        verif_lines = [
+            "\\begin{table}[h]\n",
+            "\\centering\n",
+            "\\begin{tabular}{|l|l|}\n",
+            "\\hline\n",
+            "\\textbf{Component} & \\textbf{Cryptographic Certificate (SHA-256)} \\\\\n",
+            "\\hline\n",
+        ]
+        proven_thms = [t for t in all_thms if t.get("status") in ("proven", "verified")]
+        conjectural_thms = [t for t in all_thms if t.get("status") == "conjectural"]
+        other_thms = [
+            t
+            for t in all_thms
+            if t.get("status") not in ("proven", "verified", "conjectural")
+        ]
 
-            # Write Verification Table
-            with open(verif_tex_path, "w", encoding="utf-8") as vm:
-                vm.write("\\begin{table}[h]\n")
-                vm.write("\\centering\n")
-                vm.write("\\begin{tabular}{|l|l|}\n")
-                vm.write("\\hline\n")
-                vm.write(
-                    "\\textbf{Component} & \\textbf{Cryptographic Certificate (SHA-256)} \\\\\n"
+        if proven_thms or other_thms:
+            verif_lines.append("\\multicolumn{2}{|c|}{\\textbf{Lean Theorems}} \\\\\n")
+            verif_lines.append("\\hline\n")
+            for thm in proven_thms + other_thms:
+                name_escaped = thm["name"].replace("_", "\\_")
+                macro_name = make_macro_name(thm["name"])
+                verif_lines.append(
+                    f"\\texttt{{{name_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
                 )
-                vm.write("\\hline\n")
-                all_thms = manifest_data_macros.get("theorems", [])
-                proven_thms = [
-                    t for t in all_thms if t.get("status") in ("proven", "verified")
-                ]
-                conjectural_thms = [
-                    t for t in all_thms if t.get("status") == "conjectural"
-                ]
-                other_thms = [
-                    t
-                    for t in all_thms
-                    if t.get("status") not in ("proven", "verified", "conjectural")
-                ]
+            verif_lines.append("\\hline\n")
 
-                if proven_thms or other_thms:
-                    vm.write("\\multicolumn{2}{|c|}{\\textbf{Lean Theorems}} \\\\\n")
-                    vm.write("\\hline\n")
-                    for thm in proven_thms + other_thms:
-                        name_escaped = thm["name"].replace("_", "\\_")
-                        macro_name = make_macro_name(thm["name"])
-                        vm.write(
-                            f"\\texttt{{{name_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
-                        )
-                    vm.write("\\hline\n")
-
-                if conjectural_thms:
-                    vm.write(
-                        "\\multicolumn{2}{|c|}{\\textbf{Conjectural Lean Theorems}} \\\\\n"
-                    )
-                    vm.write("\\hline\n")
-                    for thm in conjectural_thms:
-                        name_escaped = thm["name"].replace("_", "\\_")
-                        macro_name = make_macro_name(thm["name"])
-                        vm.write(
-                            f"\\texttt{{{name_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
-                        )
-                    vm.write("\\hline\n")
-                vm.write("\\end{tabular}\n")
-                vm.write(
-                    "\\caption{Cryptographic manifest of formally verified components.}\n"
+        if conjectural_thms:
+            verif_lines.append(
+                "\\multicolumn{2}{|c|}{\\textbf{Conjectural Lean Theorems}} \\\\\n"
+            )
+            verif_lines.append("\\hline\n")
+            for thm in conjectural_thms:
+                name_escaped = thm["name"].replace("_", "\\_")
+                macro_name = make_macro_name(thm["name"])
+                verif_lines.append(
+                    f"\\texttt{{{name_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
                 )
-                vm.write("\\label{tab:verification_manifest}\n")
-                vm.write("\\end{table}\n")
+            verif_lines.append("\\hline\n")
+
+        verif_lines.extend(
+            [
+                "\\end{tabular}\n",
+                "\\caption{Cryptographic manifest of formally verified components.}\n",
+                "\\label{tab:verification_manifest}\n",
+                "\\end{table}\n",
+            ]
+        )
+
+        telemetry_content = "".join(telemetry_lines)
+        verif_content = "".join(verif_lines)
+    except (KeyError, TypeError, ValueError) as e:
+        print(
+            f"Error: Failed to render LaTeX telemetry from manifest/certificate data: {e}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    # Phase 3: Atomically commit both rendered files to disk.
+    try:
+        _atomic_write_text(telemetry_tex_path, telemetry_content)
+        _atomic_write_text(verif_tex_path, verif_content)
+    except OSError as e:
+        print(
+            f"Error: Failed to write LaTeX telemetry outputs: {e}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
 
 def strip_latex_comment(line: str) -> str:
@@ -533,7 +682,8 @@ def check_manuscript_compliance(
                         code_line,
                     ):
                         print(
-                            f"Error in {rel_file_path}:{line_no}: Manual definition of verification macros is strictly excluded. Found: {m.group(0)}"
+                            f"Error in {rel_file_path}:{line_no}: Manual definition of verification macros is strictly excluded. Found: {m.group(0)}",
+                            file=sys.stderr,
                         )
                         has_errors = True
 
@@ -542,7 +692,8 @@ def check_manuscript_compliance(
                         exp_val = m.group(1)
                         if exp_val in target_exponent_bounds:
                             print(
-                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '10^{exp_val}' detected. Use '\\TelemetryMaxLog' or '\\TelemetryMinLog' macro instead."
+                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '10^{exp_val}' detected. Use '\\TelemetryMaxLog' or '\\TelemetryMinLog' macro instead.",
+                                file=sys.stderr,
                             )
                             has_errors = True
 
@@ -556,7 +707,8 @@ def check_manuscript_compliance(
                                 code_line,
                             ):
                                 print(
-                                    f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead."
+                                    f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead.",
+                                    file=sys.stderr,
                                 )
                                 has_errors = True
 
@@ -567,21 +719,88 @@ def check_manuscript_compliance(
     return True
 
 
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for ingest_cert.py."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Validate a formal certificate and proof manifest, atomically render "
+            "telemetry.tex and verification_manifest.tex, and verify manuscript compliance."
+        )
+    )
+    parser.add_argument(
+        "--cert",
+        default=None,
+        help="Path to formal certificate JSON file (overrides UALBF_CERT_PATH and default lookup).",
+    )
+    parser.add_argument(
+        "--manifest",
+        default=None,
+        help="Path to proof_manifest.json (overrides UALBF_PROOF_MANIFEST and default lookup).",
+    )
+    parser.add_argument(
+        "--bounds",
+        default=None,
+        help="Path to bounds_manifest.json (overrides default lookup).",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default=None,
+        help="Directory where telemetry.tex and verification_manifest.tex are written.",
+    )
+    return parser.parse_args(argv)
+
+
+def _run_ingest(
+    cert_path: str | None = None,
+    manifest_path: str | None = None,
+    bounds_path: str | None = None,
+    output_dir: str | None = None,
+) -> None:
+    try:
+        check_deprecated_bypass()
+        write_telemetry_tex(
+            cert_path=cert_path,
+            manifest_path=manifest_path,
+            bounds_path=bounds_path,
+            output_dir=output_dir,
+        )
+        check_manuscript_compliance(base_dir=output_dir)
+    except (
+        cert_util.CertificateError,
+        ImportError,
+        ValueError,
+        KeyError,
+        json.JSONDecodeError,
+        OSError,
+    ) as exc:
+        raise cli_util.CLIInputError(f"Error: {exc}") from exc
+
+
 def main(
     cert_path: str | None = None,
     manifest_path: str | None = None,
     bounds_path: str | None = None,
     output_dir: str | None = None,
 ) -> None:
-    check_deprecated_bypass()
-    write_telemetry_tex(
-        cert_path=cert_path,
-        manifest_path=manifest_path,
-        bounds_path=bounds_path,
-        output_dir=output_dir,
+    cli_util.run_cli(
+        lambda: _run_ingest(
+            cert_path=cert_path,
+            manifest_path=manifest_path,
+            bounds_path=bounds_path,
+            output_dir=output_dir,
+        )
     )
-    check_manuscript_compliance(base_dir=output_dir)
+
+
+def _cli_main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    _run_ingest(
+        cert_path=args.cert,
+        manifest_path=args.manifest,
+        bounds_path=args.bounds,
+        output_dir=args.output_dir,
+    )
 
 
 if __name__ == "__main__":
-    main()
+    cli_util.run_cli(lambda: _cli_main(sys.argv[1:]))

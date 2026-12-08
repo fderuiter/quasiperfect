@@ -7,6 +7,7 @@ Verifies:
      match proof_manifest.json.
 """
 
+import argparse
 import json
 import os
 import re
@@ -26,6 +27,7 @@ if paper_dir not in sys.path:
     sys.path.insert(0, paper_dir)
 
 import cert_util
+import cli_util
 import ingest_cert
 import validate_paper
 
@@ -111,49 +113,86 @@ def verify_paper_macro_sync(
         paper_directory = paper_dir
 
     if not os.path.exists(manifest_path):
-        print(f"Error: proof_manifest.json not found at {manifest_path}")
+        print(
+            f"Error: proof_manifest.json not found at {manifest_path}",
+            file=sys.stderr,
+        )
         return False
     if not os.path.exists(bounds_path):
-        print(f"Error: bounds_manifest.json not found at {bounds_path}")
+        print(
+            f"Error: bounds_manifest.json not found at {bounds_path}",
+            file=sys.stderr,
+        )
         return False
 
     telemetry_path = os.path.join(paper_directory, "telemetry.tex")
     verification_path = os.path.join(paper_directory, "verification_manifest.tex")
 
     if not os.path.exists(telemetry_path):
-        print(f"Error: telemetry.tex not found at {telemetry_path}")
+        print(
+            f"Error: telemetry.tex not found at {telemetry_path}\n"
+            "Hint: Re-run with 'python3 scripts/verify_paper_sync.py --update' to generate paper macros.",
+            file=sys.stderr,
+        )
         return False
     # verification_manifest.tex is a gitignored build output (the paper build
     # regenerates it), so a fresh checkout has none; it is compared only when present.
     verification_on_disk = os.path.exists(verification_path)
 
-    # Generate expected macros in a temporary directory to verify on-disk files without mutating workspace
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        generate_paper_macros(manifest_path, bounds_path, tmp_dir)
-        with open(os.path.join(tmp_dir, "telemetry.tex"), "r", encoding="utf-8") as f:
-            expected_telemetry = f.read()
-        with open(
-            os.path.join(tmp_dir, "verification_manifest.tex"),
-            "r",
-            encoding="utf-8",
-        ) as f:
-            expected_verification = f.read()
-
-    # Read on-disk TeX macro files
-    with open(telemetry_path, "r", encoding="utf-8") as f:
-        on_disk_telemetry = f.read()
-
-    if verification_on_disk:
-        with open(verification_path, "r", encoding="utf-8") as f:
-            on_disk_verification = f.read()
-    else:
-        print(
-            f"Note: {verification_path} not present; checking the generated table instead."
+    # Validate manifests and generate expected macros in a temporary directory
+    # to verify on-disk files without mutating workspace
+    try:
+        manifest_data = cli_util.load_json_file(
+            manifest_path, description="proof manifest", require_object=True
         )
-        on_disk_verification = expected_verification
+        cli_util.load_json_file(
+            bounds_path, description="bounds manifest", require_object=True
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            generate_paper_macros(manifest_path, bounds_path, tmp_dir)
+            with open(
+                os.path.join(tmp_dir, "telemetry.tex"), "r", encoding="utf-8"
+            ) as f:
+                expected_telemetry = f.read()
+            with open(
+                os.path.join(tmp_dir, "verification_manifest.tex"),
+                "r",
+                encoding="utf-8",
+            ) as f:
+                expected_verification = f.read()
 
-    disk_macros = parse_tex_macros(on_disk_telemetry)
-    manifest_data = cert_util.BoundedJSONLoader().load_file(manifest_path)
+        # Read on-disk TeX macro files
+        with open(telemetry_path, "r", encoding="utf-8") as f:
+            on_disk_telemetry = f.read()
+
+        if verification_on_disk:
+            with open(verification_path, "r", encoding="utf-8") as f:
+                on_disk_verification = f.read()
+        else:
+            print(
+                f"Note: {verification_path} not present; checking the generated table instead."
+            )
+            on_disk_verification = expected_verification
+
+        disk_macros = parse_tex_macros(on_disk_telemetry)
+    except cli_util.CLIInputError as e:
+        print(str(e), file=sys.stderr)
+        return False
+    except SystemExit as e:
+        if e.code != 0:
+            return False
+        raise
+    except (
+        cert_util.CertificateError,
+        ImportError,
+        ValueError,
+        KeyError,
+        json.JSONDecodeError,
+        OSError,
+    ) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return False
+
     mismatches = []
 
     if _strip_volatile_macros(on_disk_telemetry) != _strip_volatile_macros(
@@ -168,10 +207,31 @@ def verify_paper_macro_sync(
         )
 
     # Verify theorems
-    for thm in manifest_data.get("theorems", []):
-        name = thm["name"]
-        checksum = thm["checksum"]
-        status = thm["status"]
+    theorems = manifest_data.get("theorems", [])
+    if not isinstance(theorems, list):
+        print(
+            f"Error: Proof manifest '{manifest_path}' field 'theorems' must be a list.",
+            file=sys.stderr,
+        )
+        return False
+
+    for thm in theorems:
+        if not isinstance(thm, dict):
+            print(
+                f"Error: Proof manifest '{manifest_path}' contains a non-object theorem entry.",
+                file=sys.stderr,
+            )
+            return False
+        try:
+            name = thm["name"]
+            checksum = thm["checksum"]
+            status = thm["status"]
+        except KeyError as e:
+            print(
+                f"Error: Proof manifest theorem entry missing required key {e}.",
+                file=sys.stderr,
+            )
+            return False
         macro_name = ingest_cert.make_macro_name(name)
         status_macro_name = f"{macro_name}Status"
         table_entry = f"\\texttt{{\\{macro_name}}}"
@@ -205,9 +265,16 @@ def verify_paper_macro_sync(
             )
 
     if mismatches:
-        print("Error: LaTeX paper macros are out of sync with proof_manifest.json!")
+        print(
+            "Error: LaTeX paper macros are out of sync with proof_manifest.json!",
+            file=sys.stderr,
+        )
         for error_msg in mismatches:
-            print(f"  - {error_msg}")
+            print(f"  - {error_msg}", file=sys.stderr)
+        print(
+            "Hint: Re-run with 'python3 scripts/verify_paper_sync.py --update' to regenerate paper macros.",
+            file=sys.stderr,
+        )
         return False
 
     print("LaTeX paper macros are synchronized with proof_manifest.json.")
@@ -234,41 +301,76 @@ def verify_manuscript_prose_compliance(
     )
 
 
-def main() -> None:
-    """Main CLI entrypoint."""
-    if "--update" in sys.argv:
-        manifest_path = os.path.join(project_root, "proof_manifest.json")
-        bounds_path = os.path.join(project_root, "bounds_manifest.json")
-        print("Generating paper TeX macros on disk...")
-        generate_paper_macros(manifest_path, bounds_path, paper_dir)
-        print("Paper TeX macros generated successfully.")
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for verify_paper_sync.py."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Verify paper LaTeX macro synchronization against proof_manifest.json, "
+            "run paper unit tests, and validate manuscript prose and source references."
+        )
+    )
+    parser.add_argument(
+        "--update",
+        action="store_true",
+        default=False,
+        help="Regenerate paper/telemetry.tex and paper/verification_manifest.tex from manifests before verifying.",
+    )
+    return parser.parse_args(argv)
 
-    tests_ok = run_paper_unit_tests()
-    if not tests_ok:
-        print("\n[FAIL] Paper unit tests failed!")
-        sys.exit(1)
 
-    sync_ok = verify_paper_macro_sync()
-    if not sync_ok:
-        print("\n[FAIL] Paper LaTeX macro synchronization failed!")
-        sys.exit(1)
+def _run_verify(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        if args.update:
+            manifest_path = os.path.join(project_root, "proof_manifest.json")
+            bounds_path = os.path.join(project_root, "bounds_manifest.json")
+            print("Generating paper TeX macros on disk...")
+            generate_paper_macros(manifest_path, bounds_path, paper_dir)
+            print("Paper TeX macros generated successfully.")
 
-    prose_ok = verify_manuscript_prose_compliance()
-    if not prose_ok:
-        print("\n[FAIL] Manuscript prose compliance checks failed!")
-        sys.exit(1)
+        tests_ok = run_paper_unit_tests()
+        if not tests_ok:
+            print("\n[FAIL] Paper unit tests failed!", file=sys.stderr)
+            return 1
 
-    repo_root = os.path.abspath(os.path.join(project_root, ".."))
-    if not os.path.exists(os.path.join(repo_root, "docs_manifest.json")):
-        repo_root = project_root
+        sync_ok = verify_paper_macro_sync()
+        if not sync_ok:
+            print("\n[FAIL] Paper LaTeX macro synchronization failed!", file=sys.stderr)
+            return 1
 
-    paper_ok = validate_paper.validate_paper_sources(paper_dir, repo_root)
-    if not paper_ok:
-        print("\n[FAIL] Paper source validation failed!")
-        sys.exit(1)
+        prose_ok = verify_manuscript_prose_compliance()
+        if not prose_ok:
+            print(
+                "\n[FAIL] Manuscript prose compliance checks failed!",
+                file=sys.stderr,
+            )
+            return 1
+
+        repo_root = os.path.abspath(os.path.join(project_root, ".."))
+        if not os.path.exists(os.path.join(repo_root, "docs_manifest.json")):
+            repo_root = project_root
+
+        paper_ok = validate_paper.validate_paper_sources(paper_dir, repo_root)
+        if not paper_ok:
+            print("\n[FAIL] Paper source validation failed!", file=sys.stderr)
+            return 1
+    except (
+        cert_util.CertificateError,
+        ImportError,
+        ValueError,
+        KeyError,
+        json.JSONDecodeError,
+        OSError,
+    ) as exc:
+        raise cli_util.CLIInputError(f"Error: {exc}") from exc
 
     print("\n[PASS] All paper sync and compliance checks passed successfully.")
-    sys.exit(0)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Main CLI entrypoint."""
+    cli_util.run_cli(lambda: _run_verify(argv))
 
 
 if __name__ == "__main__":
