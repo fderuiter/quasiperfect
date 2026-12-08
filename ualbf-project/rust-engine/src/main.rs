@@ -698,6 +698,9 @@ fn main() {
     };
 
     let mut worker_error: Option<distributed::WorkerError> = None;
+    let mut committed_sidecar_paths: Vec<(usize, String)> = Vec::new();
+    let mut staging_dir_to_cleanup: Option<std::path::PathBuf> = None;
+    let mut standalone_ckpt_to_cleanup: Option<String> = None;
 
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
@@ -759,8 +762,9 @@ fn main() {
                         ctrl_out.interruption_diagnostics.len()
                     );
                 }
+                committed_sidecar_paths = ctrl_out.committed_sidecar_paths;
                 if is_complete {
-                    distributed::cleanup_staging_dir(&ctrl_out.staging_dir);
+                    staging_dir_to_cleanup = Some(ctrl_out.staging_dir);
                 }
                 ranges.sort_by(|a, b| {
                     a.partition
@@ -925,10 +929,9 @@ fn main() {
                 }
                 let _ = fs::remove_file(phase1_trace_path);
 
-                distributed::cleanup_staging_dir(&standalone_out.staging_dir);
-                if std::path::Path::new(&config.checkpoint_path).exists() {
-                    let _ = fs::remove_file(&config.checkpoint_path);
-                }
+                committed_sidecar_paths = standalone_out.committed_sidecar_paths;
+                staging_dir_to_cleanup = Some(standalone_out.staging_dir);
+                standalone_ckpt_to_cleanup = Some(config.checkpoint_path.clone());
 
                 telemetry_data = standalone_out.telemetry;
                 explored_ranges_out = standalone_out.completed_ranges;
@@ -957,37 +960,55 @@ fn main() {
     }
     let phase2_elapsed = phase2_start.elapsed();
 
-    // Finalize sidecar logger so all log writes finish before sidecar post-pass and hashing
+    // Finalize sidecar logger so all Phase 1 overflow writes finish before merging,
+    // post-pass resolution, and sidecar SHA-256 hashing.
     sieve::finalize_sidecar_logger();
 
-    // Execute deterministic sidecar resolution post-pass and compute sidecar SHA-256 digest
-    if mode != "controller" {
-        let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
-        match sidecar_resolver::run_sidecar_post_pass(&config.sidecar_path, budget, None) {
-            Ok(summary) => {
-                if summary.total_candidates > 0 {
-                    println!(
-                        "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
-                        summary.total_candidates,
-                        summary.resolved_non_matches,
-                        summary.matches_found,
-                        summary.unresolved_count
-                    );
-                }
-                telemetry_data.math_interruptions = telemetry_data
-                    .math_interruptions
-                    .saturating_add(summary.unresolved_count);
-            }
-            Err(e) => {
-                eprintln!("ERROR: Sidecar post-pass failed: {}", e);
-                telemetry_data.math_interruptions =
-                    telemetry_data.math_interruptions.saturating_add(1);
+    // Merge committed per-unit sidecar artifacts with Phase 1 overflows, execute the
+    // deterministic sidecar resolution post-pass, and compute the canonical sidecar SHA-256
+    // digest on the controller and standalone runner. Distributed workers skip this pass
+    // because the controller owns canonical sidecar resolution and certificate gating.
+    let sidecar_hash = if mode != "worker" {
+        if let Err(e) =
+            distributed::merge_committed_sidecars(&committed_sidecar_paths, &config.sidecar_path)
+        {
+            eprintln!(
+                "FATAL: Failed to merge committed sidecar artifacts into '{}': {}",
+                config.sidecar_path, e
+            );
+            std::process::exit(1);
+        }
+        if let Some(ref staging_dir) = staging_dir_to_cleanup {
+            distributed::cleanup_staging_dir(staging_dir);
+        }
+        if let Some(ref ckpt_path) = standalone_ckpt_to_cleanup {
+            if std::path::Path::new(ckpt_path).exists() {
+                let _ = fs::remove_file(ckpt_path);
             }
         }
-    }
 
-    // Compute sidecar log SHA-256 digest from the configured sidecar path
-    let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
+        let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
+        let (summary_opt, hash) = resolve_merged_sidecar_and_hash(
+            &config.sidecar_path,
+            budget,
+            None,
+            &mut telemetry_data,
+        );
+        if let Some(summary) = summary_opt {
+            if summary.total_candidates > 0 {
+                println!(
+                    "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                    summary.total_candidates,
+                    summary.resolved_non_matches,
+                    summary.matches_found,
+                    summary.unresolved_count
+                );
+            }
+        }
+        hash
+    } else {
+        String::new()
+    };
 
     // ── Generate and Hash Trace (deferred until certificate generation) ──
     #[cfg(not(feature = "signing"))]
@@ -1420,6 +1441,30 @@ fn compute_sidecar_hash(sidecar_path: &str) -> String {
         hasher.update(b"");
     }
     hex::encode(hasher.finalize())
+}
+
+fn resolve_merged_sidecar_and_hash(
+    sidecar_path: &str,
+    budget: sidecar_resolver::SidecarResolutionBudget,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    telemetry_data: &mut dfs_tree::DfsTelemetry,
+) -> (Option<sidecar_resolver::SidecarResolutionSummary>, String) {
+    let summary_opt = match sidecar_resolver::run_sidecar_post_pass(sidecar_path, budget, reporter)
+    {
+        Ok(summary) => {
+            telemetry_data.math_interruptions = telemetry_data
+                .math_interruptions
+                .saturating_add(summary.unresolved_count);
+            Some(summary)
+        }
+        Err(e) => {
+            eprintln!("ERROR: Sidecar post-pass failed: {}", e);
+            telemetry_data.math_interruptions = telemetry_data.math_interruptions.saturating_add(1);
+            None
+        }
+    };
+    let sidecar_hash = compute_sidecar_hash(sidecar_path);
+    (summary_opt, sidecar_hash)
 }
 
 #[cfg(test)]

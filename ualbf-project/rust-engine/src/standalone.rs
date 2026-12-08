@@ -1,14 +1,15 @@
 use crate::dfs_tree::DfsTelemetry;
 use crate::distributed::{
-    assign_canonical_work_unit_ids, cleanup_staging_dir, committed_trace_path,
-    committed_witnesses_path, generate_work_units, load_checkpoint_state, staged_trace_path,
-    staging_dir_for_checkpoint, write_checkpoint_atomic, CheckpointNotifier, CheckpointSchema,
-    CommittedUnitArtifact, CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit,
-    StagedAttemptWitnesses,
+    assign_canonical_work_unit_ids, cleanup_staging_dir, committed_sidecar_path,
+    committed_trace_path, committed_witnesses_path, generate_work_units, load_checkpoint_state,
+    staged_trace_path, staging_dir_for_checkpoint, write_checkpoint_atomic,
+    write_sidecar_records_atomic, CheckpointNotifier, CheckpointSchema, CommittedUnitArtifact,
+    CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit, StagedAttemptWitnesses,
 };
 use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnessGuard};
 use crate::math_utils::SigmaCache;
 use crate::schema_generated::Prefix;
+use crate::sidecar_resolver::{ScopedUnresolvedCandidateGuard, UnresolvedCandidateRecord};
 use crate::types::{Int, PrimePower, Uint, UintExt};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -31,6 +32,7 @@ pub struct StandaloneRunOutput {
     pub is_complete: bool,
     pub interrupted_by_signal: bool,
     pub committed_trace_paths: Vec<(usize, String)>,
+    pub committed_sidecar_paths: Vec<(usize, String)>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub lattice_witnesses: Vec<serde_json::Value>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
@@ -45,6 +47,7 @@ pub struct UnitExecutionOutcome {
     pub math_interruptions: usize,
     pub lattice_witnesses: Vec<serde_json::Value>,
     pub compositeness_witnesses: Vec<CompositenessWitness>,
+    pub unresolved_candidates: Vec<UnresolvedCandidateRecord>,
 }
 
 struct StandaloneState {
@@ -132,7 +135,9 @@ fn cleanup_stale_staged_traces(staging_dir: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name_str = name.to_string_lossy();
-        if name_str.starts_with("staged_unit_") && name_str.ends_with(".jsonl") {
+        if (name_str.starts_with("staged_unit_") && name_str.ends_with(".jsonl"))
+            || name_str.ends_with(".tmp")
+        {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -302,6 +307,7 @@ pub fn run_standalone_with_checkpoint(
             });
 
             let comp_guard = ScopedCompositenessWitnessGuard::begin();
+            let sidecar_guard = ScopedUnresolvedCandidateGuard::begin();
             #[cfg(feature = "lattice")]
             let lattice_guard = crate::lattice::ScopedLatticeWitnessGuard::begin();
 
@@ -352,6 +358,7 @@ pub fn run_standalone_with_checkpoint(
             }
 
             let compositeness_witnesses = comp_guard.take();
+            let unresolved_candidates = sidecar_guard.take();
             #[cfg(feature = "lattice")]
             let lattice_witnesses: Vec<serde_json::Value> = lattice_guard
                 .take()
@@ -371,6 +378,7 @@ pub fn run_standalone_with_checkpoint(
                 math_interruptions: math_interruptions.load(Ordering::Relaxed),
                 lattice_witnesses,
                 compositeness_witnesses,
+                unresolved_candidates,
             }
         },
     )
@@ -449,23 +457,37 @@ where
             (default_units, Vec::new(), HashMap::new(), 1u64)
         };
 
-    // If a committed unit claims a staged trace file that is missing on disk, re-queue it
-    // so the resumed run never produces a truncated trace.jsonl.
-    if checkpoint_cfg.trace_enabled {
-        let mut missing_ranges = Vec::new();
+    // If a committed unit claims a staged trace file (when tracing is enabled) or a staged
+    // sidecar file that is missing on disk, re-queue it so the resumed run never produces a
+    // truncated trace.jsonl or drops unresolved candidates before certification.
+    {
+        let mut missing_set: HashSet<RangeWorkUnit> = HashSet::new();
         for (range, art) in &committed_units {
-            if let Some(ref tp) = art.trace_path {
-                if !Path::new(tp).exists() {
-                    missing_ranges.push(range.clone());
+            if checkpoint_cfg.trace_enabled {
+                if let Some(ref tp) = art.trace_path {
+                    if !Path::new(tp).exists() {
+                        missing_set.insert(range.clone());
+                    }
+                }
+            }
+            if let Some(ref sp) = art.sidecar_path {
+                if !Path::new(sp).exists() {
+                    missing_set.insert(range.clone());
                 }
             }
         }
-        if !missing_ranges.is_empty() {
-            let missing_set: HashSet<RangeWorkUnit> = missing_ranges.iter().cloned().collect();
+        if !missing_set.is_empty() {
             completed_vec.retain(|r| !missing_set.contains(r));
-            for r in &missing_ranges {
-                committed_units.remove(r);
-                initial_queue.push(r.clone());
+            let mut missing_ranges: Vec<RangeWorkUnit> = missing_set.into_iter().collect();
+            missing_ranges.sort_by(|a, b| {
+                a.partition
+                    .cmp(&b.partition)
+                    .then_with(|| a.start_bound.cmp(&b.start_bound))
+                    .then_with(|| a.end_bound.cmp(&b.end_bound))
+            });
+            for r in missing_ranges {
+                committed_units.remove(&r);
+                initial_queue.push(r);
             }
         }
     }
@@ -701,6 +723,31 @@ where
                     None
                 };
 
+                // Unit completed cleanly: atomically promote sidecar records before marking committed.
+                let committed_sidecar = if !outcome.unresolved_candidates.is_empty() {
+                    let dst = committed_sidecar_path(&staging_dir, work_unit_id);
+                    if let Err(e) =
+                        write_sidecar_records_atomic(&dst, &outcome.unresolved_candidates)
+                    {
+                        let mut err_slot = persist_error.lock().unwrap_or_else(|e| e.into_inner());
+                        if err_slot.is_none() {
+                            *err_slot = Some(format!(
+                                "Failed to commit sidecar artifact for work unit {}: {}",
+                                work_unit_id, e
+                            ));
+                        }
+                        persist_abort.store(true, Ordering::Release);
+                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                        st.active.remove(&work_unit_id);
+                        st.pending.push(unit);
+                        st.dirty = true;
+                        break;
+                    }
+                    Some(dst.to_string_lossy().to_string())
+                } else {
+                    None
+                };
+
                 // Offload atomic witness persistence to the background persistence thread.
                 let pending_witness = if !outcome.lattice_witnesses.is_empty()
                     || !outcome.compositeness_witnesses.is_empty()
@@ -736,6 +783,7 @@ where
                                 telemetry: outcome.telemetry,
                                 trace_path: committed_trace,
                                 witnesses_path,
+                                sidecar_path: committed_sidecar,
                             },
                         );
                     }
@@ -802,6 +850,7 @@ where
     let mut boundary_pruned = 0usize;
     let mut completed_ranges = Vec::with_capacity(committed_list.len());
     let mut committed_trace_paths = Vec::new();
+    let mut committed_sidecar_paths = Vec::new();
     let mut all_lattice_witnesses = Vec::new();
     let mut all_compositeness_witnesses = Vec::new();
 
@@ -813,6 +862,9 @@ where
         completed_ranges.push(art.range.clone());
         if let Some(ref tp) = art.trace_path {
             committed_trace_paths.push((art.work_unit_id, tp.clone()));
+        }
+        if let Some(ref sp) = art.sidecar_path {
+            committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
         }
         if let Some(ref wp) = art.witnesses_path {
             if let Ok(bytes) = std::fs::read(wp) {
@@ -844,6 +896,7 @@ where
         is_complete,
         interrupted_by_signal,
         committed_trace_paths,
+        committed_sidecar_paths,
         lattice_witnesses: all_lattice_witnesses,
         compositeness_witnesses: all_compositeness_witnesses,
         staging_dir,
@@ -955,6 +1008,7 @@ mod tests {
                     witness_type: "factor".to_string(),
                     witness: 3,
                 }],
+                unresolved_candidates: vec![],
             }
         };
 
@@ -1190,6 +1244,7 @@ mod tests {
                     math_interruptions: 0,
                     lattice_witnesses: vec![],
                     compositeness_witnesses: vec![],
+                    unresolved_candidates: vec![],
                 }
             })
             .unwrap();
@@ -1353,6 +1408,7 @@ mod tests {
                         math_interruptions: 0,
                         lattice_witnesses: vec![],
                         compositeness_witnesses: vec![],
+                        unresolved_candidates: vec![],
                     }
                 },
                 hooks,
@@ -1472,6 +1528,7 @@ mod tests {
                         witness_type: "factor".to_string(),
                         witness: 3,
                     }],
+                    unresolved_candidates: vec![],
                 }
             },
             hooks,
@@ -1533,6 +1590,7 @@ mod tests {
                     math_interruptions: 0,
                     lattice_witnesses: vec![],
                     compositeness_witnesses: vec![],
+                    unresolved_candidates: vec![],
                 }
             },
             hooks,
@@ -1602,6 +1660,7 @@ mod tests {
                         witness_type: "factor".to_string(),
                         witness: 3,
                     }],
+                    unresolved_candidates: vec![],
                 }
             },
             hooks,
@@ -1624,5 +1683,291 @@ mod tests {
             !ckpt.exists(),
             "Checkpoint file must not be created when witness persistence fails"
         );
+    }
+
+    #[test]
+    fn test_standalone_resume_with_unresolved_candidate_matches_uninterrupted_byte_for_byte() {
+        use crate::distributed::merge_committed_sidecars;
+        use crate::sidecar_resolver::{run_sidecar_post_pass, SidecarResolutionBudget};
+        use num_bigint::BigUint;
+        use num_traits::One;
+
+        let tmp = TempTestDir::new("sidecar_resume_parity");
+        let ckpt_full = tmp.path().join("full_ckpt.json");
+        let sidecar_full = tmp.path().join("full_sidecar.log");
+        let ckpt_resumed = tmp.path().join("resumed_ckpt.json");
+        let sidecar_resumed = tmp.path().join("resumed_sidecar.log");
+
+        let units = sample_units(8);
+        let handshake = sample_handshake();
+
+        // Phase 1 overflow entry written before Phase 2 starts (recreated on resume).
+        let phase1_overflow = serde_json::to_string(&crate::events::SearchEvent::Overflow {
+            p: "1000003".to_string(),
+            pow: 100,
+        })
+        .unwrap();
+
+        // Hard semiprime that stays unresolved under tiny budget so math_interruptions > 0.
+        let p1 = (BigUint::one() << 89usize) - BigUint::one();
+        let p2 = (BigUint::one() << 107usize) - BigUint::one();
+        let hard_z = (&p1 * &p2).to_string();
+
+        let make_outcome = |unit_id: usize| {
+            let mut candidates = Vec::new();
+            if unit_id == 7 {
+                // Popped first so it is committed before SIGINT in the interrupted run.
+                candidates.push(UnresolvedCandidateRecord {
+                    n_l: "9".to_string(),
+                    z: hard_z.clone(),
+                    required_s_r: "123456789".to_string(),
+                    reason: "rho_exhausted".to_string(),
+                });
+            } else {
+                candidates.push(UnresolvedCandidateRecord {
+                    n_l: format!("{}", 9 + 2 * unit_id),
+                    z: "15".to_string(),
+                    required_s_r: "999999".to_string(),
+                    reason: format!("partial_factorization_u{}", unit_id),
+                });
+            }
+            UnitExecutionOutcome {
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 50 + unit_id,
+                    abundance_pruned: 5,
+                    raycast_pruned: 3,
+                    boundary_pruned: 1,
+                },
+                math_interruptions: 0,
+                lattice_witnesses: vec![],
+                compositeness_witnesses: vec![],
+                unresolved_candidates: candidates,
+            }
+        };
+
+        let tiny_budget = SidecarResolutionBudget {
+            trial_division_limit: 100,
+            pollard_rho_max_iterations: 5,
+            pollard_rho_restarts: 1,
+            pocklington_max_bases: 5,
+        };
+
+        // 1. Uninterrupted run
+        std::fs::write(&sidecar_full, format!("{}\n", phase1_overflow)).unwrap();
+        let flag_full = AtomicBool::new(false);
+        let cfg_full = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt_full.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+        let out_full = run_standalone_with_executor(
+            units.clone(),
+            &cfg_full,
+            &handshake,
+            &flag_full,
+            |unit_id, _, _, _, _| make_outcome(unit_id),
+        )
+        .unwrap();
+        assert!(out_full.is_complete);
+        merge_committed_sidecars(
+            &out_full.committed_sidecar_paths,
+            &sidecar_full.to_string_lossy(),
+        )
+        .unwrap();
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let summary_full =
+            run_sidecar_post_pass(&sidecar_full.to_string_lossy(), tiny_budget, None).unwrap();
+        let interruptions_full = out_full
+            .telemetry
+            .math_interruptions
+            .saturating_add(summary_full.unresolved_count);
+        let hash_full = sha256_file(&sidecar_full);
+
+        // 2. Interrupted run: commit at least 2 units (with unresolved candidates) then SIGINT.
+        // Also verify that an interrupted unit's candidate never pollutes the merged sidecar.
+        let flag_part = AtomicBool::new(false);
+        let cfg_resumed = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt_resumed.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: false,
+            trace_enabled: false,
+        };
+        let seen_units = AtomicUsize::new(0);
+        let out_part = run_standalone_with_executor(
+            units.clone(),
+            &cfg_resumed,
+            &handshake,
+            &flag_part,
+            |unit_id, _, _, _, flag| {
+                let prev = seen_units.fetch_add(1, Ordering::SeqCst);
+                if prev >= 2 {
+                    flag.store(true, Ordering::SeqCst);
+                    return UnitExecutionOutcome {
+                        telemetry: CommittedUnitTelemetry::default(),
+                        math_interruptions: 0,
+                        lattice_witnesses: vec![],
+                        compositeness_witnesses: vec![],
+                        unresolved_candidates: vec![UnresolvedCandidateRecord {
+                            n_l: "999".to_string(),
+                            z: "9999".to_string(),
+                            required_s_r: "1".to_string(),
+                            reason: "interrupted_attempt_must_not_persist".to_string(),
+                        }],
+                    };
+                }
+                make_outcome(unit_id)
+            },
+        )
+        .unwrap();
+        assert!(!out_part.is_complete);
+        assert!(out_part.interrupted_by_signal);
+        assert!(out_part.completed_work_units >= 1 && out_part.completed_work_units < units.len());
+        assert!(ckpt_resumed.exists());
+
+        // 3. Resume: simulate sieve::init_sidecar_logger truncating sidecar_resumed.log and
+        // rewriting only Phase 1 overflow entries on startup.
+        std::fs::write(&sidecar_resumed, format!("{}\n", phase1_overflow)).unwrap();
+        let flag_resume = AtomicBool::new(false);
+        let out_resumed = run_standalone_with_executor(
+            units,
+            &cfg_resumed,
+            &handshake,
+            &flag_resume,
+            |unit_id, _, _, _, _| make_outcome(unit_id),
+        )
+        .unwrap();
+        assert!(out_resumed.is_complete);
+        merge_committed_sidecars(
+            &out_resumed.committed_sidecar_paths,
+            &sidecar_resumed.to_string_lossy(),
+        )
+        .unwrap();
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let summary_resumed =
+            run_sidecar_post_pass(&sidecar_resumed.to_string_lossy(), tiny_budget, None).unwrap();
+        let interruptions_resumed = out_resumed
+            .telemetry
+            .math_interruptions
+            .saturating_add(summary_resumed.unresolved_count);
+        let hash_resumed = sha256_file(&sidecar_resumed);
+
+        assert_eq!(hash_full, hash_resumed);
+        assert_eq!(interruptions_full, interruptions_resumed);
+        assert_eq!(interruptions_resumed, 1);
+        assert!(crate::validate_certificate_readiness(
+            interruptions_resumed,
+            interruptions_resumed > 0
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn test_standalone_recovery_requeues_unit_with_deleted_staged_sidecar() {
+        use crate::distributed::merge_committed_sidecars;
+
+        let tmp = TempTestDir::new("missing_sidecar_recovery");
+        let ckpt = tmp.path().join("recovery_ckpt.json");
+        let merged_sidecar = tmp.path().join("merged_sidecar.log");
+        let units = sample_units(4);
+        let handshake = sample_handshake();
+
+        let make_outcome = |unit_id: usize| UnitExecutionOutcome {
+            telemetry: CommittedUnitTelemetry {
+                total_branches: 20 + unit_id,
+                abundance_pruned: 2,
+                raycast_pruned: 1,
+                boundary_pruned: 0,
+            },
+            math_interruptions: 0,
+            lattice_witnesses: vec![],
+            compositeness_witnesses: vec![],
+            unresolved_candidates: vec![UnresolvedCandidateRecord {
+                n_l: format!("{}", 9 + 2 * unit_id),
+                z: format!("{}", 1001 + unit_id),
+                required_s_r: "777".to_string(),
+                reason: format!("unit_{}_candidate", unit_id),
+            }],
+        };
+
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: false,
+            trace_enabled: false,
+        };
+
+        // Run 1: commit some units, then interrupt so checkpoint & staged sidecars are saved.
+        let flag1 = AtomicBool::new(false);
+        let seen = AtomicUsize::new(0);
+        let out1 = run_standalone_with_executor(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag1,
+            |unit_id, _, _, _, flag| {
+                if seen.fetch_add(1, Ordering::SeqCst) >= 2 {
+                    flag.store(true, Ordering::SeqCst);
+                }
+                make_outcome(unit_id)
+            },
+        )
+        .unwrap();
+        assert!(!out1.is_complete);
+        assert!(out1.completed_work_units >= 1);
+
+        // Delete one committed unit's staged sidecar file before resume.
+        let saved: CheckpointSchema =
+            serde_json::from_str(&std::fs::read_to_string(&ckpt).unwrap()).unwrap();
+        let target_art = saved
+            .committed_units
+            .iter()
+            .find(|a| a.sidecar_path.is_some())
+            .expect("At least one committed unit must have a staged sidecar file");
+        let deleted_unit_id = target_art.work_unit_id;
+        let deleted_sidecar_path = target_art.sidecar_path.as_ref().unwrap();
+        assert!(Path::new(deleted_sidecar_path).exists());
+        std::fs::remove_file(deleted_sidecar_path).unwrap();
+        assert!(!Path::new(deleted_sidecar_path).exists());
+
+        // Run 2: resume and verify the unit with the missing sidecar file is re-executed.
+        let re_executed_ids: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+        let flag2 = AtomicBool::new(false);
+        let out2 = run_standalone_with_executor(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag2,
+            |unit_id, _, _, _, _| {
+                re_executed_ids.lock().unwrap().push(unit_id);
+                make_outcome(unit_id)
+            },
+        )
+        .unwrap();
+        assert!(out2.is_complete);
+        assert!(
+            re_executed_ids
+                .into_inner()
+                .unwrap()
+                .contains(&deleted_unit_id),
+            "Unit {} with deleted staged sidecar must be re-queued and recomputed on resume",
+            deleted_unit_id
+        );
+        assert_eq!(out2.committed_sidecar_paths.len(), units.len());
+        assert!(Path::new(deleted_sidecar_path).exists());
+
+        merge_committed_sidecars(
+            &out2.committed_sidecar_paths,
+            &merged_sidecar.to_string_lossy(),
+        )
+        .unwrap();
+        let merged_content = std::fs::read_to_string(&merged_sidecar).unwrap();
+        for unit_id in 0..units.len() {
+            assert!(
+                merged_content.contains(&format!("unit_{}_candidate", unit_id)),
+                "Merged sidecar missing recomputed unit {}",
+                unit_id
+            );
+        }
     }
 }

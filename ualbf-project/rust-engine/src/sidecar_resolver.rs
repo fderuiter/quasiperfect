@@ -73,16 +73,63 @@ pub enum BigUintFactorization {
 
 static PENDING_UNRESOLVED: Mutex<Vec<UnresolvedCandidateRecord>> = Mutex::new(Vec::new());
 
+thread_local! {
+    static SCOPED_UNRESOLVED_CANDIDATES: std::cell::RefCell<Option<Vec<UnresolvedCandidateRecord>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Thread-local guard that isolates unresolved ray-casting candidates per work unit
+/// under Rayon without polluting process-global state or the local sidecar log.
+pub struct ScopedUnresolvedCandidateGuard;
+
+impl ScopedUnresolvedCandidateGuard {
+    pub fn begin() -> Self {
+        SCOPED_UNRESOLVED_CANDIDATES.with(|slot| {
+            *slot.borrow_mut() = Some(Vec::new());
+        });
+        Self
+    }
+
+    pub fn take(self) -> Vec<UnresolvedCandidateRecord> {
+        let taken = SCOPED_UNRESOLVED_CANDIDATES
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_default();
+        std::mem::forget(self);
+        taken
+    }
+}
+
+impl Drop for ScopedUnresolvedCandidateGuard {
+    fn drop(&mut self) {
+        SCOPED_UNRESOLVED_CANDIDATES.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    }
+}
+
 /// Enqueue an unresolved candidate in memory and log it to the hashed sidecar file.
+/// When a `ScopedUnresolvedCandidateGuard` is active on the current thread, the record
+/// is captured exclusively into the unit-local buffer so uncommitted or interrupted
+/// attempts never pollute the canonical sidecar log.
 pub fn record_unresolved_candidate(record: UnresolvedCandidateRecord) {
-    crate::sieve::log_unresolved_candidate(
-        &record.n_l,
-        &record.z,
-        &record.required_s_r,
-        &record.reason,
-    );
-    if let Ok(mut queue) = PENDING_UNRESOLVED.lock() {
-        queue.push(record);
+    let captured_locally = SCOPED_UNRESOLVED_CANDIDATES.with(|slot| {
+        if let Some(ref mut local_vec) = *slot.borrow_mut() {
+            local_vec.push(record.clone());
+            true
+        } else {
+            false
+        }
+    });
+    if !captured_locally {
+        crate::sieve::log_unresolved_candidate(
+            &record.n_l,
+            &record.z,
+            &record.required_s_r,
+            &record.reason,
+        );
+        if let Ok(mut queue) = PENDING_UNRESOLVED.lock() {
+            queue.push(record);
+        }
     }
 }
 
