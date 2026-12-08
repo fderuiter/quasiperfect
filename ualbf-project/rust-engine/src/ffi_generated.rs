@@ -20,6 +20,25 @@ extern "C" {
     pub fn ualbf_check_touchard(p: u64, two_e: u32) -> u8;
     pub fn ualbf_check_mod_9(p: u64, two_e: u32) -> u8;
     pub fn ualbf_compute_sigma(p: u64, pow: u64) -> *mut crate::lean_ffi::lean_object;
+    pub fn ualbf_mod_inverse_opt(
+        a0: u64,
+        a1: u64,
+        a2: u64,
+        a3: u64,
+        a4: u64,
+        a5: u64,
+        a6: u64,
+        a7: u64,
+        a_neg: u8,
+        m0: u64,
+        m1: u64,
+        m2: u64,
+        m3: u64,
+        m4: u64,
+        m5: u64,
+        m6: u64,
+        m7: u64,
+    ) -> *mut crate::lean_ffi::lean_object;
     pub fn ualbf_mod_inverse_ok_limbs(
         a0: u64,
         a1: u64,

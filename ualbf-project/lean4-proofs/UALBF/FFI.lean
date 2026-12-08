@@ -389,6 +389,20 @@ def ualbf_mod_inverse_impl (a_obj : @& U512) (a_neg : UInt8) (m_obj : @& U512) :
   | none   => none
 
 /-
+  Single-call limb-wise wrapper so the Rust engine can call the modular inverse
+  without allocating Lean `U512` input objects and without recomputing `extGcdAux`
+  per output limb. Delegates directly to `ualbf_mod_inverse_impl`.
+-/
+@[export ualbf_mod_inverse_opt]
+def ualbf_mod_inverse_opt_impl (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) : Option U512 :=
+  ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7)
+
+theorem ualbf_mod_inverse_opt_eq (a0 a1 a2 a3 a4 a5 a6 a7 : UInt64) (a_neg : UInt8) (m0 m1 m2 m3 m4 m5 m6 m7 : UInt64) :
+    ualbf_mod_inverse_opt_impl a0 a1 a2 a3 a4 a5 a6 a7 a_neg m0 m1 m2 m3 m4 m5 m6 m7 =
+      ualbf_mod_inverse_impl (U512.mk a0 a1 a2 a3 a4 a5 a6 a7) a_neg (U512.mk m0 m1 m2 m3 m4 m5 m6 m7) := by
+  rw [ualbf_mod_inverse_opt_impl]
+
+/-
   Limb-wise wrappers so the Rust engine can call the modular inverse without
   allocating Lean `U512` objects. They delegate to `ualbf_mod_inverse_impl`
   rather than re-inlining it, which keeps C code generation tractable.
