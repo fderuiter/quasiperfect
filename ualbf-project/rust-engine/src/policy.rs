@@ -30,6 +30,7 @@ pub struct EngineConfig {
     pub signing_key_path: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub allow_ephemeral_signing_key: bool,
+    pub enable_trace: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -194,7 +195,8 @@ where
                 | "--heartbeat-interval-sec"
                 | "--verify-sidecar"
                 | "--signing-key-path"
-                | "--allow-ephemeral-signing-key" => {
+                | "--allow-ephemeral-signing-key"
+                | "--enable-trace" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -380,6 +382,13 @@ where
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
+    let enable_trace = get_opt("--enable-trace", "UALBF_ENABLE_TRACE")
+        .map(|v| {
+            let trimmed = v.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -401,6 +410,7 @@ where
         verify_sidecar,
         signing_key_path,
         allow_ephemeral_signing_key,
+        enable_trace,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -761,5 +771,61 @@ mod tests {
             )],
         );
         assert_eq!(cfg.sidecar_path, "/tmp/custom_sidecar.log");
+    }
+
+    #[test]
+    fn test_enable_trace_flag_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        assert!(!default_cfg.enable_trace);
+
+        let cli_flag_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace".to_string()],
+            vec![],
+        );
+        assert!(cli_flag_cfg.enable_trace);
+
+        let cli_eq_true_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=true".to_string()],
+            vec![],
+        );
+        assert!(cli_eq_true_cfg.enable_trace);
+
+        let cli_eq_one_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=1".to_string()],
+            vec![],
+        );
+        assert!(cli_eq_one_cfg.enable_trace);
+
+        let env_one_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "1".to_string())],
+        );
+        assert!(env_one_cfg.enable_trace);
+
+        let env_true_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "true".to_string())],
+        );
+        assert!(env_true_cfg.enable_trace);
+
+        let env_zero_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
+        );
+        assert!(!env_zero_cfg.enable_trace);
+
+        let cli_overrides_env_false = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=false".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "1".to_string())],
+        );
+        assert!(!cli_overrides_env_false.enable_trace);
+
+        let cli_overrides_env_true = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
+        );
+        assert!(cli_overrides_env_true.enable_trace);
     }
 }
