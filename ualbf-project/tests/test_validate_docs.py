@@ -17,7 +17,6 @@ import json
 import os
 import sys
 import tempfile
-import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -33,7 +32,17 @@ scripts_dir = os.path.join(project_root, "scripts")
 if scripts_dir not in sys.path:
     sys.path.insert(0, scripts_dir)
 
-import scripts.validate_docs as validate_docs  # noqa: E402
+import validate_docs  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _isolate_validate_tuning_guide(monkeypatch):
+    """Ensure mock validate_tuning_guide is used instead of a cached scripts module."""
+    monkeypatch.setitem(
+        sys.modules,
+        "validate_tuning_guide",
+        mock.MagicMock(validate_tuning_guide=lambda _path: True),
+    )
 
 
 def _setup_mock_repo(
@@ -230,7 +239,9 @@ def test_pr_argument_authoritative_c_header(tmp_path, monkeypatch):
     header1.parent.mkdir(parents=True, exist_ok=True)
     header1.write_text("// schema generated header\n", encoding="utf-8")
 
-    header2 = repo_root / "ualbf-project" / "lean4-proofs" / "include" / "verification_lib.h"
+    header2 = (
+        repo_root / "ualbf-project" / "lean4-proofs" / "include" / "verification_lib.h"
+    )
     header2.parent.mkdir(parents=True, exist_ok=True)
     header2.write_text("// verification lib header\n", encoding="utf-8")
 

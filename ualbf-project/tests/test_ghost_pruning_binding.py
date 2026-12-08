@@ -3,7 +3,6 @@ import os
 import sys
 import tempfile
 import subprocess
-import hashlib
 import shutil
 from pathlib import Path
 from unittest import mock

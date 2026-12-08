@@ -4,7 +4,6 @@ Tests for fully synchronized dynamic proof-mode guardrails and conjectural FFI b
 
 import os
 import re
-import pytest
 
 _ABS_FILE = os.path.abspath(__file__)
 _DIR_NAME = os.path.dirname(_ABS_FILE)

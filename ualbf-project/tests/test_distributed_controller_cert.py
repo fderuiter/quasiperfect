@@ -9,7 +9,7 @@ import verify_cert
 
 def get_free_port():
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    s.bind(('127.0.0.1', 0))
+    s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
     return port
@@ -32,10 +32,14 @@ def test_distributed_controller_cert_signing(tmp_path):
             env=env,
         )
     except subprocess.CalledProcessError:
-        pytest.skip("Cargo build failed (Lean toolchain is absent); skipping test_distributed_controller_cert_signing")
+        pytest.skip(
+            "Cargo build failed (Lean toolchain is absent); skipping test_distributed_controller_cert_signing"
+        )
     engine_bin = os.path.join(repo_root, "target", "release", "ualbf_engine")
     if not os.path.exists(engine_bin):
-        engine_bin = os.path.join(repo_root, "rust-engine", "target", "release", "ualbf_engine")
+        engine_bin = os.path.join(
+            repo_root, "rust-engine", "target", "release", "ualbf_engine"
+        )
 
     port = get_free_port()
     addr = f"127.0.0.1:{port}"
@@ -49,10 +53,14 @@ def test_distributed_controller_cert_signing(tmp_path):
             os.remove(p)
 
     common_args = [
-        "--proof-manifest", "proof_manifest.json",
-        "--sieve-limit", "200",
-        "--target-min-log10", "37",
-        "--target-max-log10", "43",
+        "--proof-manifest",
+        "proof_manifest.json",
+        "--sieve-limit",
+        "200",
+        "--target-min-log10",
+        "37",
+        "--target-max-log10",
+        "43",
     ]
 
     controller_proc = subprocess.Popen(
@@ -60,7 +68,7 @@ def test_distributed_controller_cert_signing(tmp_path):
         cwd=repo_root,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
     )
 
     time.sleep(0.3)
@@ -70,7 +78,7 @@ def test_distributed_controller_cert_signing(tmp_path):
         cwd=repo_root,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
     )
 
     out_worker, err_worker = worker_proc.communicate(timeout=180)
@@ -80,12 +88,20 @@ def test_distributed_controller_cert_signing(tmp_path):
     assert worker_proc.returncode == 0, f"Worker failed: {err_worker}"
 
     assert os.path.exists(cert_path), "certificate.json was not created by controller"
-    assert os.path.exists(formal_cert_path), "formal_certificate.json was not created by controller"
+    assert os.path.exists(
+        formal_cert_path
+    ), "formal_certificate.json was not created by controller"
 
     # Verify worker task receipt was produced
     worker_receipt_path = os.path.join(repo_root, "worker_receipt.json")
-    receipt_files = [f for f in os.listdir(repo_root) if f.startswith("worker_receipt") and f.endswith(".json")]
-    assert os.path.exists(worker_receipt_path) or len(receipt_files) > 0, "Worker task receipt was not created"
+    receipt_files = [
+        f
+        for f in os.listdir(repo_root)
+        if f.startswith("worker_receipt") and f.endswith(".json")
+    ]
+    assert (
+        os.path.exists(worker_receipt_path) or len(receipt_files) > 0
+    ), "Worker task receipt was not created"
 
     if os.path.exists(worker_receipt_path):
         with open(worker_receipt_path, "r", encoding="utf-8") as f:
@@ -130,8 +146,8 @@ def test_worker_receipt_validation():
         "phase2_execution_time_ms": 250,
         "explored_ranges": [
             {"start_bound": [], "end_bound": [10]},
-            {"start_bound": [10], "end_bound": []}
-        ]
+            {"start_bound": [10], "end_bound": []},
+        ],
     }
     assert sample_receipt["mode"] == "worker"
     assert sample_receipt["status"] == "completed"
@@ -139,7 +155,9 @@ def test_worker_receipt_validation():
     assert len(sample_receipt["explored_ranges"]) == 2
 
 
-def test_distributed_controller_socket_bind_failure_aborts_without_certificate(tmp_path):
+def test_distributed_controller_socket_bind_failure_aborts_without_certificate(
+    tmp_path,
+):
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     env = dict(os.environ)
     if "LEAN_SYSROOT" not in env:
@@ -155,11 +173,13 @@ def test_distributed_controller_socket_bind_failure_aborts_without_certificate(t
         pytest.skip("Cargo build failed (Lean toolchain is absent); skipping test")
     engine_bin = os.path.join(repo_root, "target", "release", "ualbf_engine")
     if not os.path.exists(engine_bin):
-        engine_bin = os.path.join(repo_root, "rust-engine", "target", "release", "ualbf_engine")
+        engine_bin = os.path.join(
+            repo_root, "rust-engine", "target", "release", "ualbf_engine"
+        )
 
     # Occupy a port with a socket
     dummy_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    dummy_socket.bind(('127.0.0.1', 0))
+    dummy_socket.bind(("127.0.0.1", 0))
     occupied_port = dummy_socket.getsockname()[1]
     addr = f"127.0.0.1:{occupied_port}"
 
@@ -171,10 +191,14 @@ def test_distributed_controller_socket_bind_failure_aborts_without_certificate(t
             os.remove(p)
 
     common_args = [
-        "--proof-manifest", "proof_manifest.json",
-        "--sieve-limit", "200",
-        "--target-min-log10", "37",
-        "--target-max-log10", "43",
+        "--proof-manifest",
+        "proof_manifest.json",
+        "--sieve-limit",
+        "200",
+        "--target-min-log10",
+        "37",
+        "--target-max-log10",
+        "43",
     ]
 
     controller_proc = subprocess.run(
@@ -182,14 +206,21 @@ def test_distributed_controller_socket_bind_failure_aborts_without_certificate(t
         cwd=repo_root,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
     )
 
     dummy_socket.close()
 
-    assert controller_proc.returncode != 0, "Controller process should have failed due to port collision"
-    assert "Failed to bind controller" in controller_proc.stderr or "Controller initialization or execution failed" in controller_proc.stderr
-    assert not os.path.exists(cert_path), "certificate.json must not be created on socket bind failure"
-    assert not os.path.exists(formal_cert_path), "formal_certificate.json must not be created on socket bind failure"
-
-
+    assert (
+        controller_proc.returncode != 0
+    ), "Controller process should have failed due to port collision"
+    assert (
+        "Failed to bind controller" in controller_proc.stderr
+        or "Controller initialization or execution failed" in controller_proc.stderr
+    )
+    assert not os.path.exists(
+        cert_path
+    ), "certificate.json must not be created on socket bind failure"
+    assert not os.path.exists(
+        formal_cert_path
+    ), "formal_certificate.json must not be created on socket bind failure"

@@ -29,7 +29,6 @@ from cert_util import (
     CertificateValidationError,
     clean_source_py,
     count_non_literal_braces_py,
-    compute_verus_hashes,
 )
 
 try:
@@ -60,7 +59,7 @@ def make_valid_manifest_and_cert(
     target_max_log10: int = 37,
 ) -> tuple[dict, str, str, str]:
     """Construct a mock proof_manifest.json file and a matching signed certificate dict."""
-    manifest = {"theorems": [], "proof_files": []}
+    manifest: dict[str, list[object]] = {"theorems": [], "proof_files": []}
     manifest_content = json.dumps(manifest)
     manifest_hash = hashlib.sha256(manifest_content.encode("utf-8")).hexdigest()
 
@@ -592,9 +591,15 @@ class TestFallbackParsingRoutines:
     def test_missing_verification_lib_raises_importerror(self, monkeypatch, tmp_path):
         monkeypatch.setattr(cert_util, "_has_verification_lib", False)
         monkeypatch.setattr(cert_util, "hash_tcb", cert_util._missing_verification_lib)
-        monkeypatch.setattr(cert_util, "hash_extension_tcb", cert_util._missing_verification_lib)
-        monkeypatch.setattr(cert_util, "check_path_continuity", cert_util._missing_verification_lib)
-        monkeypatch.setattr(cert_util, "compute_verus_hashes", cert_util._missing_verification_lib)
+        monkeypatch.setattr(
+            cert_util, "hash_extension_tcb", cert_util._missing_verification_lib
+        )
+        monkeypatch.setattr(
+            cert_util, "check_path_continuity", cert_util._missing_verification_lib
+        )
+        monkeypatch.setattr(
+            cert_util, "compute_verus_hashes", cert_util._missing_verification_lib
+        )
 
         with pytest.raises(ImportError, match="Native verification_lib not found"):
             cert_util.hash_tcb("/dummy")
@@ -606,7 +611,7 @@ class TestFallbackParsingRoutines:
             cert_util.compute_verus_hashes("pub fn foo() {}")
         with pytest.raises(ImportError, match="Native verification_lib not found"):
             cert_util.get_verus_proof_hashes(tmp_path)
-        
+
         manifest_file = tmp_path / "manifest.json"
         manifest_file.write_text("{}", encoding="utf-8")
         with pytest.raises(ImportError, match="Native verification_lib not found"):

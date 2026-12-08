@@ -82,7 +82,9 @@ def test_hash_file_bounded_exceeds_limit_raises(tmp_path):
     f = tmp_path / "large_bounded.bin"
     f.write_bytes(b"x" * 2000)
 
-    with pytest.raises(CertificateValidationError, match="exceeds maximum allowed limit"):
+    with pytest.raises(
+        CertificateValidationError, match="exceeds maximum allowed limit"
+    ):
         hash_util.hash_file_bounded(f, max_bytes=1000)
 
 
@@ -92,7 +94,9 @@ def test_hash_file_bounded_env_override(tmp_path, monkeypatch):
 
     monkeypatch.setenv("UALBF_MAX_CERT_SIZE_MB", "1.0")  # 1MB limit
 
-    with pytest.raises(CertificateValidationError, match="exceeds maximum allowed limit"):
+    with pytest.raises(
+        CertificateValidationError, match="exceeds maximum allowed limit"
+    ):
         hash_util.hash_file_bounded(f)
 
 
@@ -100,4 +104,3 @@ def test_hash_file_bounded_non_existent(tmp_path):
     non_existent = tmp_path / "does_not_exist_bounded.bin"
     with pytest.raises(FileNotFoundError):
         hash_util.hash_file_bounded(non_existent)
-

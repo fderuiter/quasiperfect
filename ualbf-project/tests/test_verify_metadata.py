@@ -155,15 +155,11 @@ def test_find_leaf_parameters():
         "nested": {
             "justification": "This should be ignored",
             "is_axiomatic": True,
-            "citation": {
-                "author": "Someone"
-            },
+            "citation": {"author": "Someone"},
             "valid_leaf": 3.14,
-            "nested_again": {
-                "inner_list": [1, 2, 3]
-            }
+            "nested_again": {"inner_list": [1, 2, 3]},
         },
-        "description": "Ignore this"
+        "description": "Ignore this",
     }
     extracted = find_leaf_parameters(mock_data)
     assert "top_param" in extracted
@@ -187,6 +183,7 @@ def test_get_parameter_candidates():
 
 def test_is_parameter_documented():
     import textwrap
+
     doc_content = textwrap.dedent("""
         # Document
         We can document standard configurations here.
@@ -207,9 +204,9 @@ def test_is_parameter_documented():
 
 
 def test_superscripts_mapping():
-    assert SUPERSCRIPTS['⁰'] == '0'
-    assert SUPERSCRIPTS['⁴'] == '4'
-    assert SUPERSCRIPTS['³'] == '3'
+    assert SUPERSCRIPTS["⁰"] == "0"
+    assert SUPERSCRIPTS["⁴"] == "4"
+    assert SUPERSCRIPTS["³"] == "3"
 
 
 def test_is_backtick_valid():
@@ -223,24 +220,49 @@ def test_is_backtick_valid():
     assert is_backtick_valid("rayon", repo_paths, code_constructs, valid_params) is True
 
     # Real file references
-    assert is_backtick_valid("sieve.rs", repo_paths, code_constructs, valid_params) is True
-    assert is_backtick_valid("ManifestConstants.lean", repo_paths, code_constructs, valid_params) is True
+    assert (
+        is_backtick_valid("sieve.rs", repo_paths, code_constructs, valid_params) is True
+    )
+    assert (
+        is_backtick_valid(
+            "ManifestConstants.lean", repo_paths, code_constructs, valid_params
+        )
+        is True
+    )
 
     # Active code constructs
-    assert is_backtick_valid("my_theorem", repo_paths, code_constructs, valid_params) is True
+    assert (
+        is_backtick_valid("my_theorem", repo_paths, code_constructs, valid_params)
+        is True
+    )
     assert is_backtick_valid("my_fn", repo_paths, code_constructs, valid_params) is True
 
     # Active parameters
-    assert is_backtick_valid("target_max_log10", repo_paths, code_constructs, valid_params) is True
+    assert (
+        is_backtick_valid("target_max_log10", repo_paths, code_constructs, valid_params)
+        is True
+    )
 
     # Trailing slashes or attributes/keywords
-    assert is_backtick_valid("UALBF/Pure/", {"UALBF/Pure"}, code_constructs, valid_params) is True
-    assert is_backtick_valid("@[export]", repo_paths, code_constructs, valid_params) is True
-    assert is_backtick_valid("#[cfg(test)]", repo_paths, code_constructs, valid_params) is True
+    assert (
+        is_backtick_valid("UALBF/Pure/", {"UALBF/Pure"}, code_constructs, valid_params)
+        is True
+    )
+    assert (
+        is_backtick_valid("@[export]", repo_paths, code_constructs, valid_params)
+        is True
+    )
+    assert (
+        is_backtick_valid("#[cfg(test)]", repo_paths, code_constructs, valid_params)
+        is True
+    )
     assert is_backtick_valid("def", repo_paths, code_constructs, valid_params) is True
 
     # Broken/invalid reference
-    assert is_backtick_valid("broken_ref", repo_paths, code_constructs, valid_params) is False
+    assert (
+        is_backtick_valid("broken_ref", repo_paths, code_constructs, valid_params)
+        is False
+    )
 
 
 def test_extract_backticks_with_lines(tmp_path):
@@ -263,6 +285,7 @@ def test_extract_backticks_with_lines(tmp_path):
 
 def test_extract_fqns_nested_namespaces():
     from verify_metadata import extract_fqns_from_lean_content
+
     lean_code = """
     namespace Outer
     namespace Inner
@@ -283,6 +306,7 @@ def test_extract_fqns_nested_namespaces():
 
 def test_extract_fqns_scope_stack_and_extended_keywords():
     from verify_metadata import extract_fqns_from_lean_content
+
     lean_code = """
     namespace MyNS
     section MySection
@@ -328,14 +352,17 @@ def test_auditor_rejects_fake_qualified_module(tmp_path):
     This is `FakeModule::forced_inclusion` which MUST be rejected!
     """)
 
-    with patch("auditor.CORE_THEOREMS", []), \
-         patch("auditor.os.walk", return_value=[]), \
-         patch("auditor.check_lean_environment", return_value=True):
+    with patch("auditor.CORE_THEOREMS", []), patch(
+        "auditor.os.walk", return_value=[]
+    ), patch("auditor.check_lean_environment", return_value=True):
 
-        with patch("auditor.CORE_THEOREMS", ["UALBF.Engine.CyclotomicGraph.forced_inclusion"]):
+        with patch(
+            "auditor.CORE_THEOREMS", ["UALBF.Engine.CyclotomicGraph.forced_inclusion"]
+        ):
             docs_manifest_content = json.dumps({"README.md": "authoritative"})
 
             original_open = open
+
             def custom_open(file, *args, **kwargs):
                 if "docs_manifest.json" in str(file):
                     return mock_open(read_data=docs_manifest_content)()
@@ -343,18 +370,29 @@ def test_auditor_rejects_fake_qualified_module(tmp_path):
                     return original_open(doc_path, *args, **kwargs)
                 return original_open(file, *args, **kwargs)
 
-            with patch("builtins.open", custom_open), \
-                 patch("auditor.os.path.exists", return_value=True):
+            with patch("builtins.open", custom_open), patch(
+                "auditor.os.path.exists", return_value=True
+            ):
                 with patch("sys.stderr") as mock_stderr:
                     result = check_documentation({"verus_hashes": {}})
 
                     assert result is False
 
-                    error_calls = [call[0][0] for call in mock_stderr.write.call_args_list if call[0]]
+                    error_calls = [
+                        call[0][0]
+                        for call in mock_stderr.write.call_args_list
+                        if call[0]
+                    ]
                     full_error_output = "".join(error_calls)
 
-                    assert "Invalid code symbol: 'FakeModule::forced_inclusion'" in full_error_output
-                    assert "Invalid code symbol: 'forced_inclusion'" not in full_error_output
+                    assert (
+                        "Invalid code symbol: 'FakeModule::forced_inclusion'"
+                        in full_error_output
+                    )
+                    assert (
+                        "Invalid code symbol: 'forced_inclusion'"
+                        not in full_error_output
+                    )
 
 
 def test_find_construct_strict_and_fallback():
@@ -374,7 +412,7 @@ def test_check_documentation_fqn_rules(tmp_path):
     import json
     from unittest.mock import patch, mock_open
     from auditor import check_documentation
-    
+
     doc_path = tmp_path / "README.md"
     doc_path.write_text("""
     This is `MyNamespace.my_theorem` which is valid.
@@ -382,36 +420,57 @@ def test_check_documentation_fqn_rules(tmp_path):
     This is `WrongNamespace.my_theorem` which is invalid and must be flagged!
     This is `MyNamespace.deleted_theorem` which is invalid and must be flagged!
     """)
-    
-    with patch("auditor.CORE_THEOREMS", []), \
-         patch("auditor.os.walk", return_value=[]), \
-         patch("auditor.check_lean_environment", return_value=True):
-         
-         with patch("auditor.CORE_THEOREMS", ["MyNamespace.my_theorem", "Outer.unrelated_theorem"]):
-             docs_manifest_content = json.dumps({"README.md": "authoritative"})
-             
-             original_open = open
-             def custom_open(file, *args, **kwargs):
-                 if "docs_manifest.json" in str(file):
-                     return mock_open(read_data=docs_manifest_content)()
-                 if "README.md" in str(file):
-                     return original_open(doc_path, *args, **kwargs)
-                 return original_open(file, *args, **kwargs)
-                 
-             with patch("builtins.open", custom_open), \
-                  patch("auditor.os.path.exists", return_value=True):
-                 with patch("sys.stderr") as mock_stderr:
-                     result = check_documentation({"verus_hashes": {}})
-                     
-                     assert result is False
-                     
-                     error_calls = [call[0][0] for call in mock_stderr.write.call_args_list if call[0]]
-                     full_error_output = "".join(error_calls)
-                     
-                     assert "Invalid code symbol: 'WrongNamespace.my_theorem'" in full_error_output
-                     assert "Invalid code symbol: 'MyNamespace.deleted_theorem'" in full_error_output
-                     assert "Invalid code symbol: 'MyNamespace.my_theorem'" not in full_error_output
-                     assert "Invalid code symbol: 'unrelated_theorem'" not in full_error_output
+
+    with patch("auditor.CORE_THEOREMS", []), patch(
+        "auditor.os.walk", return_value=[]
+    ), patch("auditor.check_lean_environment", return_value=True):
+
+        with patch(
+            "auditor.CORE_THEOREMS",
+            ["MyNamespace.my_theorem", "Outer.unrelated_theorem"],
+        ):
+            docs_manifest_content = json.dumps({"README.md": "authoritative"})
+
+            original_open = open
+
+            def custom_open(file, *args, **kwargs):
+                if "docs_manifest.json" in str(file):
+                    return mock_open(read_data=docs_manifest_content)()
+                if "README.md" in str(file):
+                    return original_open(doc_path, *args, **kwargs)
+                return original_open(file, *args, **kwargs)
+
+            with patch("builtins.open", custom_open), patch(
+                "auditor.os.path.exists", return_value=True
+            ):
+                with patch("sys.stderr") as mock_stderr:
+                    result = check_documentation({"verus_hashes": {}})
+
+                    assert result is False
+
+                    error_calls = [
+                        call[0][0]
+                        for call in mock_stderr.write.call_args_list
+                        if call[0]
+                    ]
+                    full_error_output = "".join(error_calls)
+
+                    assert (
+                        "Invalid code symbol: 'WrongNamespace.my_theorem'"
+                        in full_error_output
+                    )
+                    assert (
+                        "Invalid code symbol: 'MyNamespace.deleted_theorem'"
+                        in full_error_output
+                    )
+                    assert (
+                        "Invalid code symbol: 'MyNamespace.my_theorem'"
+                        not in full_error_output
+                    )
+                    assert (
+                        "Invalid code symbol: 'unrelated_theorem'"
+                        not in full_error_output
+                    )
 
 
 def test_extract_axioms_from_lean_source(tmp_path):
@@ -454,24 +513,14 @@ def test_validate_axiomatic_bounds_manifest_detection(tmp_path):
 
     # Case 1: is_axiomatic is false -> must return 1 error
     bounds_false = {
-        "omega_bounds": {
-            "div_5_coprime_3": {
-                "proof_bound": 11,
-                "is_axiomatic": False
-            }
-        }
+        "omega_bounds": {"div_5_coprime_3": {"proof_bound": 11, "is_axiomatic": False}}
     }
     errors_false = validate_axiomatic_bounds_manifest(str(project_dir), bounds_false)
     assert errors_false == 1
 
     # Case 2: is_axiomatic is true -> must return 0 errors
     bounds_true = {
-        "omega_bounds": {
-            "div_5_coprime_3": {
-                "proof_bound": 11,
-                "is_axiomatic": True
-            }
-        }
+        "omega_bounds": {"div_5_coprime_3": {"proof_bound": 11, "is_axiomatic": True}}
     }
     errors_true = validate_axiomatic_bounds_manifest(str(project_dir), bounds_true)
     assert errors_true == 0
@@ -479,9 +528,3 @@ def test_validate_axiomatic_bounds_manifest_detection(tmp_path):
 
 def test_verify_metadata_main():
     verify_metadata_main()
-
-
-
-
-
-

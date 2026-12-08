@@ -1,9 +1,12 @@
-import json
 import subprocess
 import sys
 from pathlib import Path
 
-from scripts.validate_tuning_guide import validate_tuning_guide, extract_tuning_parameter_headers
+scripts_dir = Path(__file__).resolve().parent.parent / "scripts"
+if str(scripts_dir) not in sys.path:
+    sys.path.insert(0, str(scripts_dir))
+
+from validate_tuning_guide import validate_tuning_guide  # noqa: E402
 
 
 def test_validate_tuning_guide_success():
@@ -34,7 +37,10 @@ def test_validate_tuning_guide_duplicate_header_fails(tmp_path):
 
     # Read clean TUNING.md and inject a duplicate header
     clean_tuning = (orig_project / "TUNING.md").read_text(encoding="utf-8")
-    duplicate_tuning = clean_tuning + "\n- **active_prime_slots**\n  - **Description**: Duplicate entry.\n"
+    duplicate_tuning = (
+        clean_tuning
+        + "\n- **active_prime_slots**\n  - **Description**: Duplicate entry.\n"
+    )
     (project_dir / "TUNING.md").write_text(duplicate_tuning, encoding="utf-8")
 
     assert validate_tuning_guide(project_dir) is False
@@ -60,7 +66,10 @@ def test_validate_tuning_guide_nonexistent_manifest_key_fails(tmp_path):
     )
 
     clean_tuning = (orig_project / "TUNING.md").read_text(encoding="utf-8")
-    invalid_tuning = clean_tuning + "\n- **nonexistent_param_key**\n  - **Description**: Invalid key.\n"
+    invalid_tuning = (
+        clean_tuning
+        + "\n- **nonexistent_param_key**\n  - **Description**: Invalid key.\n"
+    )
     (project_dir / "TUNING.md").write_text(invalid_tuning, encoding="utf-8")
 
     assert validate_tuning_guide(project_dir) is False

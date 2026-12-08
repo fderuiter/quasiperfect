@@ -2,9 +2,7 @@ import os
 import sys
 import subprocess
 import shutil
-import tempfile
 import json
-import pytest
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).parent.parent
@@ -97,7 +95,10 @@ def test_reuse_existing_verified_local_assets(tmp_path):
     assert "Valid local assets found" in res.stdout
     assert (js_dir / "index.js").read_text() == existing_content
     assert (js_dir / "lake.trace").exists()
-    assert "a84b3e2475d5c5ab979567b1ad8aea21b764bcf8" in (js_dir / "lake.trace").read_text()
+    assert (
+        "a84b3e2475d5c5ab979567b1ad8aea21b764bcf8"
+        in (js_dir / "lake.trace").read_text()
+    )
 
 
 def test_online_download_fallback_when_unverified_or_404(tmp_path):
@@ -124,7 +125,9 @@ def test_online_download_fallback_when_unverified_or_404(tmp_path):
     )
 
     assert res.returncode == 0
-    assert "offline fallback" in res.stdout.lower() or "mock bundle" in res.stdout.lower()
+    assert (
+        "offline fallback" in res.stdout.lower() or "mock bundle" in res.stdout.lower()
+    )
     js_dir = tmp_path / ".lake" / "packages" / "proofwidgets" / ".lake" / "build" / "js"
     assert (js_dir / "index.js").exists()
     assert (js_dir / "lake.trace").exists()
@@ -294,7 +297,9 @@ def test_manifest_path_with_quotes_and_injection(tmp_path):
     }
     manifest_file.write_text(json.dumps(manifest_data))
 
-    js_dir = special_dir / ".lake" / "packages" / "proofwidgets" / ".lake" / "build" / "js"
+    js_dir = (
+        special_dir / ".lake" / "packages" / "proofwidgets" / ".lake" / "build" / "js"
+    )
     js_dir.mkdir(parents=True)
     (js_dir / "index.js").write_text("// pre-existing asset\n")
 
@@ -352,7 +357,9 @@ def test_compute_sha256_python_fallback_with_special_chars(tmp_path):
             func_lines.append(line)
 
     func_body = "\n".join(func_lines)
-    bash_script = "compute_sha256() {\n" + func_body + "\n}\ncompute_sha256 \"$TARGET_FILE\""
+    bash_script = (
+        "compute_sha256() {\n" + func_body + '\n}\ncompute_sha256 "$TARGET_FILE"'
+    )
 
     res = subprocess.run(
         ["bash", "-c", bash_script],
@@ -361,7 +368,9 @@ def test_compute_sha256_python_fallback_with_special_chars(tmp_path):
         text=True,
     )
 
-    assert res.returncode == 0, f"res failed with stderr: {res.stderr!r}, stdout: {res.stdout!r}"
+    assert (
+        res.returncode == 0
+    ), f"res failed with stderr: {res.stderr!r}, stdout: {res.stdout!r}"
     assert res.stdout.strip() == expected_hash
 
 
@@ -429,7 +438,9 @@ def test_nix_build_top_allows_net_when_proofwidgets_allow_net_is_1(tmp_path):
 
     assert res.returncode == 0
     assert "Offline mode active" not in res.stdout
-    assert "offline fallback" in res.stdout.lower() or "mock bundle" in res.stdout.lower()
+    assert (
+        "offline fallback" in res.stdout.lower() or "mock bundle" in res.stdout.lower()
+    )
     js_dir = tmp_path / ".lake" / "packages" / "proofwidgets" / ".lake" / "build" / "js"
     assert (js_dir / "index.js").exists()
 

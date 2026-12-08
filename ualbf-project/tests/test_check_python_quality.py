@@ -1,10 +1,6 @@
-import importlib.util
-import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
-
-import pytest
 
 # Add ualbf-project/scripts to sys.path so we can import check_python_quality directly
 project_root = Path(__file__).resolve().parent.parent
@@ -74,7 +70,9 @@ def test_run_mandatory_script_failure(capsys):
     mock_completed_proc = MagicMock(returncode=2)
     with patch("subprocess.run", return_value=mock_completed_proc):
         result = check_python_quality.run_mandatory_script(
-            [sys.executable, "scripts/check_literals.py"], "Check Literals", project_root
+            [sys.executable, "scripts/check_literals.py"],
+            "Check Literals",
+            project_root,
         )
         assert result is False
         captured = capsys.readouterr()
@@ -83,16 +81,16 @@ def test_run_mandatory_script_failure(capsys):
 
 def test_main_execution():
     # Mocking individual check runners to verify main coordination logic
-    with patch("check_python_quality.run_mandatory_script", return_value=True), \
-         patch("check_python_quality.run_optional_linter", return_value=True), \
-         patch("check_python_quality.run_unit_tests", return_value=True):
+    with patch("check_python_quality.run_mandatory_script", return_value=True), patch(
+        "check_python_quality.run_optional_linter", return_value=True
+    ), patch("check_python_quality.run_unit_tests", return_value=True):
         exit_code = check_python_quality.main()
         assert exit_code == 0
 
 
 def test_main_execution_failure():
-    with patch("check_python_quality.run_mandatory_script", return_value=False), \
-         patch("check_python_quality.run_optional_linter", return_value=True), \
-         patch("check_python_quality.run_unit_tests", return_value=True):
+    with patch("check_python_quality.run_mandatory_script", return_value=False), patch(
+        "check_python_quality.run_optional_linter", return_value=True
+    ), patch("check_python_quality.run_unit_tests", return_value=True):
         exit_code = check_python_quality.main()
         assert exit_code == 1
