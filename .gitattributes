@@ -6,6 +6,8 @@
 *.py diff=python
 *.md diff=markdown
 *.tex diff=tex
+*.bib diff=bibtex
+*.sh diff=bash
 *.c diff=cpp
 *.h diff=cpp
 

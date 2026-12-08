@@ -69,6 +69,20 @@ make verify-sync
 make check
 ```
 
+Local invocations should always omit skip flags so every target remains standalone and enforces all guardrails by default. In CI Stage 2 jobs (after Stage 1 `core-gating` or an earlier step in the same job has already passed the corresponding check), `.github/workflows/ci.yml` passes opt-in skip flags to avoid redundant work:
+
+```bash
+# CI Stage 2 only (do not use for standalone local verification):
+# - SKIP_LEAN_FMT=1 skips ./scripts/check_lean_fmt.sh (already checked by checks.formatting)
+# - SKIP_LITERALS_CHECK=1 passes --skip-literals to scripts/check_python_quality.py
+#   (already checked by checks.rust-literals)
+# - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in verify-sync
+#   when make verification-lib already ran in the same job
+make check-core SKIP_LEAN_FMT=1
+make check-python SKIP_LITERALS_CHECK=1
+make verify-sync SKIP_VERIFICATION_LIB=1
+```
+
 ### GitHub Actions SHA Pin Verification (`ci.yml: verify-python`)
 
 Run from the repository root to verify all external action references in `.github/workflows/` and `.github/actions/` are pinned to 40-character commit SHAs:
@@ -106,6 +120,17 @@ nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
 ```
+
+In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
+
+For local paper build parity with `checks.${NIX_ARCH}.latex-paper` (producing `ualbf-project/paper/main.pdf`):
+
+```bash
+cd ualbf-project/paper
+make all
+```
+
+`make all` runs strict three-pass `pdflatex -shell-escape -interaction=nonstopmode -halt-on-error` and BibTeX without error suppression (`|| true`), followed by `ualbf-project/scripts/parse_latex_log.py` on main.log and the generated BibTeX log (main.blg). Any fatal LaTeX error on any pass, any BibTeX error or warning, any unresolved reference or citation, or a missing BibTeX log fails the build immediately with a non-zero exit code.
 
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
 

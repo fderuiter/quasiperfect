@@ -6,6 +6,7 @@ code file reference verification, line stripping, and CLI execution.
 """
 
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -245,6 +246,46 @@ class TestValidatePaperUnit(unittest.TestCase):
 
         with patch.object(sys, "argv", ["validate_paper.py", "/p_dir", "/r_root"]):
             with patch("validate_paper.validate_paper_sources", return_value=False):
+                with self.assertRaises(SystemExit) as cm:
+                    validate_paper.main()
+                self.assertEqual(cm.exception.code, 1)
+
+    def test_cli_help_exits_zero_with_no_side_effects(self):
+        script_path = os.path.join(scripts_dir, "validate_paper.py")
+        for flag in ("--help", "-h"):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                proc = subprocess.run(
+                    [sys.executable, script_path, flag],
+                    cwd=tmp_dir,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertIn("usage:", proc.stdout.lower())
+                self.assertIn("paper_dir", proc.stdout)
+                self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_cli_unknown_flag_exits_two(self):
+        script_path = os.path.join(scripts_dir, "validate_paper.py")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            proc = subprocess.run(
+                [sys.executable, script_path, "--bogus"],
+                cwd=tmp_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("unrecognized arguments", proc.stderr.lower())
+            self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_cli_unexpected_value_error_exits_one_without_traceback(self):
+        with patch.object(sys, "argv", ["validate_paper.py"]):
+            with patch(
+                "validate_paper.validate_paper_sources",
+                side_effect=ValueError("corrupt paper manifest"),
+            ):
                 with self.assertRaises(SystemExit) as cm:
                     validate_paper.main()
                 self.assertEqual(cm.exception.code, 1)

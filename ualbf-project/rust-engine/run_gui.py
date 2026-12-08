@@ -72,6 +72,7 @@ from dashboard.config import (
 from dashboard.lean_status import LeanProofStatus
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
+    ActionOutcome,
     PipelineAction,
     ProcessGroupRunner,
     RunState,
@@ -503,6 +504,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self._draw_loop()
         if self._pipeline_thread.is_alive():
             self._pipeline_thread.join(timeout=SHUTDOWN_GRACE_SEC + 2.0)
+        self._process_queue()
 
     # ═══════════════════════════════════════════════════════════════════
     #  RunState properties & shutdown coordination
@@ -543,6 +545,15 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             RunState.FAILED_LEAN,
             RunState.FAILED_ENGINE,
         )
+
+    @property
+    def can_raise_bounds(self) -> bool:
+        """Return True if the upper bound can still be raised below the manifest ceiling."""
+        return self.bound_max < _MAX_EXP
+
+    def _enqueue_log(self, text: str, level: str = "info") -> None:
+        """Enqueue a log message from worker threads for main-thread rendering."""
+        self.queue.put({"type": "log", "text": text, "level": level})
 
     def request_shutdown(self, reason: str = "") -> None:
         """Signal the dashboard and pipeline worker to shut down cleanly."""
@@ -632,34 +643,34 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 saw_quit = True
         return saw_quit
 
-    def apply_action(self, action: PipelineAction) -> bool:
-        """Apply a post-run user action. Return True to start the next run, False to exit."""
+    def apply_action(self, action: PipelineAction) -> ActionOutcome:
+        """Apply a post-run user action and return a tri-state ActionOutcome."""
         if action == PipelineAction.QUIT:
             self.request_shutdown()
-            return False
+            return ActionOutcome.EXIT
         if action == PipelineAction.RETRY:
-            self._log(
+            self._enqueue_log(
                 f"↻ Retrying bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                 "phase",
             )
             self._reset_engine_stats()
-            return True
+            return ActionOutcome.RERUN
         if action == PipelineAction.RAISE_AND_RERUN:
-            if self.bound_max >= _MAX_EXP:
-                self._log(
+            if not self.can_raise_bounds:
+                self._enqueue_log(
                     f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
                     "phase",
                 )
-                return False
+                return ActionOutcome.STAY_IDLE
             self.bound_min = self.bound_max
             self.bound_max = min(self.bound_max + self.args.raise_step, _MAX_EXP)
-            self._log(
+            self._enqueue_log(
                 f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                 "phase",
             )
             self._reset_engine_stats()
-            return True
-        return False
+            return ActionOutcome.RERUN
+        return ActionOutcome.STAY_IDLE
 
     # ═══════════════════════════════════════════════════════════════════
     #  Full pipeline: Lean build → Lean scan → Rust engine
@@ -749,8 +760,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
 
             # Auto-raise or wait for explicit user action
             if self.args.auto_raise and run_success:
-                if self.bound_max >= _MAX_EXP:
-                    self._log(
+                if not self.can_raise_bounds:
+                    self._enqueue_log(
                         f"■ Auto-raise stopped: upper bound reached manifest ceiling 10^{_MAX_EXP}.",
                         "phase",
                     )
@@ -760,7 +771,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                         self.bound_max + self.args.raise_step, _MAX_EXP
                     )
                     self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
-                    self._log(
+                    self._enqueue_log(
                         f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                         "phase",
                     )
@@ -775,16 +786,18 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 self.request_shutdown()
                 break
 
-            should_continue = False
+            outcome = ActionOutcome.EXIT
             while not self.stop_event.is_set():
                 try:
                     action = self.action_queue.get(timeout=0.1)
                 except queue.Empty:
                     continue
-                should_continue = self.apply_action(action)
+                outcome = self.apply_action(action)
+                if outcome == ActionOutcome.STAY_IDLE:
+                    continue
                 break
 
-            if not should_continue or self.stop_event.is_set():
+            if outcome != ActionOutcome.RERUN or self.stop_event.is_set():
                 break
 
     @staticmethod
@@ -1368,12 +1381,24 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         elif key in (ord("r"), ord("R")):
             state = self.run_state
             if state == RunState.COMPLETED:
-                self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+                if self.can_raise_bounds:
+                    self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+                else:
+                    self._log(
+                        f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
+                        "phase",
+                    )
             elif state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
                 self.action_queue.put(PipelineAction.RETRY)
         elif key in (ord("s"), ord("S"), ord("n"), ord("N")):
             if self.run_state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
-                self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+                if self.can_raise_bounds:
+                    self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+                else:
+                    self._log(
+                        f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
+                        "phase",
+                    )
         elif key in (ord("l"), ord("L")):
             self.show_lean_overlay = not self.show_lean_overlay
             self._clamp_lean_scroll()
@@ -1456,11 +1481,17 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         if self.show_lean_overlay:
             return " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
         if state == RunState.COMPLETED:
-            return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
+            if self.can_raise_bounds:
+                return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
+            return f" Search complete (10^{_MAX_EXP} ceiling reached).  q=Quit "
         if state == RunState.FAILED_LEAN:
-            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+            if self.can_raise_bounds:
+                return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+            return " Lean build failed. r=Retry same bounds  q=Quit "
         if state == RunState.FAILED_ENGINE:
-            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+            if self.can_raise_bounds:
+                return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+            return " Engine failed. r=Retry same bounds  q=Quit "
         if state == RunState.RUNNING_LEAN:
             return " Running Lean 4 build...  q=Quit  l=Lean "
         if self.paused:

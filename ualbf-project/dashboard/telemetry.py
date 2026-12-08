@@ -151,6 +151,8 @@ class TelemetryMixin:
                     self.run_state = RunState.FAILED_ENGINE
             elif t == "error":
                 self._log(f"✗ {msg.get('msg', '')}", "error")
+            elif t == "log":
+                self._log(msg.get("text", ""), msg.get("level", "info"))
             elif t == "lean_build":
                 sub = msg.get("sub")
                 if sub == "START":

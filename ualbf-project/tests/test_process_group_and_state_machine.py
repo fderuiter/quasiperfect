@@ -760,3 +760,312 @@ def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
     assert saved["flushed"] is True
     assert saved["interval"] == "7"
     assert saved["no_resume"] == "1"
+
+
+# ==============================================================================
+# 5. Tri-State ActionOutcome & Manifest Ceiling Controls
+# ==============================================================================
+
+
+def test_apply_action_tri_state_outcomes_and_queued_logs(monkeypatch, tmp_path):
+    """apply_action returns RERUN/STAY_IDLE/EXIT and routes worker logs through self.queue."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+
+    gui = run_gui.CursesGUI(
+        stdscr=None,
+        args=_make_args(
+            min=run_gui.VERIFIED_BASELINE_EXP,
+            max=run_gui._MAX_EXP,
+            headless=True,
+        ),
+    )
+    assert gui.can_raise_bounds is False
+    gui.log_lines.clear()
+
+    # RAISE_AND_RERUN at ceiling returns STAY_IDLE without stopping or mutating log_lines directly
+    outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
+    assert outcome == run_gui.ActionOutcome.STAY_IDLE
+    assert not gui.stop_event.is_set()
+    assert gui.log_lines == []
+
+    gui._process_queue()
+    assert any(
+        f"10^{run_gui._MAX_EXP}" in text and "Cannot raise bounds" in text
+        for _, text, _ in gui.log_lines
+    )
+
+    # RETRY returns RERUN and enqueues log via queue
+    gui.log_lines.clear()
+    outcome = gui.apply_action(run_gui.PipelineAction.RETRY)
+    assert outcome == run_gui.ActionOutcome.RERUN
+    assert gui.log_lines == []
+    gui._process_queue()
+    assert any("Retrying bounds" in text for _, text, _ in gui.log_lines)
+
+    # Below ceiling, RAISE_AND_RERUN raises bounds and returns RERUN
+    gui.bound_min = 35
+    gui.bound_max = 37
+    assert gui.can_raise_bounds is True
+    gui.log_lines.clear()
+    outcome = gui.apply_action(run_gui.PipelineAction.RAISE_AND_RERUN)
+    assert outcome == run_gui.ActionOutcome.RERUN
+    assert (gui.bound_min, gui.bound_max) == (37, 39)
+    assert gui.log_lines == []
+    gui._process_queue()
+    assert any("Raising bounds" in text for _, text, _ in gui.log_lines)
+
+    # QUIT returns EXIT and triggers shutdown
+    outcome = gui.apply_action(run_gui.PipelineAction.QUIT)
+    assert outcome == run_gui.ActionOutcome.EXIT
+    assert gui.stop_event.is_set()
+
+
+def test_ceiling_footer_and_blocked_raise_keys(monkeypatch, tmp_path):
+    """At bound_max == _MAX_EXP, footers omit raise prompts and raise keys log a ceiling notice."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+
+    gui = run_gui.CursesGUI(
+        stdscr=None,
+        args=_make_args(
+            min=run_gui.VERIFIED_BASELINE_EXP,
+            max=run_gui._MAX_EXP,
+            headless=True,
+        ),
+    )
+    assert gui.can_raise_bounds is False
+
+    # COMPLETED at ceiling
+    gui.run_state = run_gui.RunState.COMPLETED
+    completed_footer = gui.get_footer_text()
+    assert f"10^{run_gui._MAX_EXP}" in completed_footer
+    assert "q=Quit" in completed_footer
+    assert "raise bounds" not in completed_footer.lower()
+    assert "'r'" not in completed_footer
+
+    gui.log_lines.clear()
+    gui.handle_key(ord("r"))
+    assert gui.action_queue.empty()
+    assert any("Cannot raise bounds" in text for _, text, _ in gui.log_lines)
+
+    # FAILED_LEAN at ceiling
+    gui.run_state = run_gui.RunState.FAILED_LEAN
+    lean_footer = gui.get_footer_text()
+    assert "Lean build failed" in lean_footer
+    assert "r=Retry same bounds" in lean_footer
+    assert "q=Quit" in lean_footer
+    assert "s=Skip & raise bounds" not in lean_footer
+
+    gui.log_lines.clear()
+    gui.handle_key(ord("s"))
+    gui.handle_key(ord("n"))
+    assert gui.action_queue.empty()
+    assert len(gui.log_lines) == 2
+    assert all("Cannot raise bounds" in text for _, text, _ in gui.log_lines)
+
+    gui.handle_key(ord("r"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RETRY
+
+    # FAILED_ENGINE at ceiling
+    gui.run_state = run_gui.RunState.FAILED_ENGINE
+    eng_footer = gui.get_footer_text()
+    assert "Engine failed" in eng_footer
+    assert "r=Retry same bounds" in eng_footer
+    assert "q=Quit" in eng_footer
+    assert "s=Skip & raise bounds" not in eng_footer
+
+    gui.log_lines.clear()
+    gui.handle_key(ord("s"))
+    gui.handle_key(ord("N"))
+    assert gui.action_queue.empty()
+    assert len(gui.log_lines) == 2
+    gui.handle_key(ord("r"))
+    assert gui.action_queue.get_nowait() == run_gui.PipelineAction.RETRY
+
+
+def test_interactive_ceiling_blocked_raise_then_retry_keeps_worker_alive(
+    monkeypatch, tmp_path
+):
+    """
+    Live interactive test at bound_max == _MAX_EXP:
+      1. Engine fails -> press 's' (blocked) and inject RAISE_AND_RERUN (worker STAY_IDLE)
+         -> worker stays alive -> press 'r' -> retries same bounds
+      2. Retry succeeds -> COMPLETED at ceiling -> press 'r' (blocked) -> press 'q' -> clean exit
+    """
+    monkeypatch.chdir(tmp_path)
+    _patch_curses_for_fake_stdscr(monkeypatch)
+
+    seen_engine_bounds: list[tuple[int, int]] = []
+    gui_holder: list[run_gui.CursesGUI] = []
+    stage = [0]
+
+    def mock_scan(self):
+        self.sorry_count = 0
+        self.axiom_count = 0
+        self.theorems = {}
+
+    def mock_run_engine(self, _release):
+        seen_engine_bounds.append((self.bound_min, self.bound_max))
+        if len(seen_engine_bounds) == 1:
+            self.queue.put({"type": "crash_exit", "code": "101"})
+            return False
+        self.queue.put({"type": "success_exit"})
+        return True
+
+    def key_provider():
+        if not gui_holder:
+            return -1
+        gui = gui_holder[0]
+        if (
+            stage[0] == 0
+            and gui.run_state == run_gui.RunState.FAILED_ENGINE
+            and len(seen_engine_bounds) == 1
+        ):
+            assert "s=Skip & raise bounds" not in gui.get_footer_text()
+            assert "r=Retry same bounds" in gui.get_footer_text()
+            stage[0] = 1
+            return ord("s")
+        if stage[0] == 1:
+            # Also exercise worker-side RAISE_AND_RERUN -> STAY_IDLE directly
+            gui.action_queue.put(run_gui.PipelineAction.RAISE_AND_RERUN)
+            stage[0] = 2
+            return -1
+        if stage[0] == 2 and gui.action_queue.empty():
+            assert gui._pipeline_thread.is_alive()
+            stage[0] = 3
+            return ord("r")
+        if (
+            stage[0] == 3
+            and gui.run_state == run_gui.RunState.COMPLETED
+            and len(seen_engine_bounds) == 2
+        ):
+            assert f"10^{run_gui._MAX_EXP}" in gui.get_footer_text()
+            assert gui._pipeline_thread.is_alive()
+            stage[0] = 4
+            return ord("r")
+        if stage[0] == 4:
+            assert gui._pipeline_thread.is_alive()
+            stage[0] = 5
+            return ord("q")
+        return -1
+
+    monkeypatch.setattr(run_gui.LeanProofStatus, "scan", mock_scan)
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_engine", mock_run_engine)
+
+    orig_init = run_gui.CursesGUI.__init__
+
+    def capture_init(self, stdscr, args):
+        gui_holder.append(self)
+        orig_init(self, stdscr, args)
+
+    monkeypatch.setattr(run_gui.CursesGUI, "__init__", capture_init)
+
+    stdscr = FakeStdscr(key_provider)
+    gui = run_gui.CursesGUI(
+        stdscr=stdscr,
+        args=_make_args(
+            min=run_gui.VERIFIED_BASELINE_EXP,
+            max=run_gui._MAX_EXP,
+            skip_lean_build=True,
+        ),
+    )
+
+    assert not gui._pipeline_thread.is_alive()
+    assert seen_engine_bounds == [
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
+    ]
+    assert [(b[0], b[1], b[2]) for b in gui.bound_history] == [
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP, "✗ Failed"),
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP, "✓ Complete"),
+    ]
+    assert any("Cannot raise bounds" in text for _, text, _ in gui.log_lines)
+    assert any("Retrying bounds" in text for _, text, _ in gui.log_lines)
+
+
+def test_interactive_ceiling_lean_failure_blocked_skip_then_retry(
+    monkeypatch, tmp_path
+):
+    """At bound_max == _MAX_EXP, pressing 's' after FAILED_LEAN followed by 'r' retries same bounds."""
+    monkeypatch.chdir(tmp_path)
+    _patch_curses_for_fake_stdscr(monkeypatch)
+
+    seen_lean_bounds: list[tuple[int, int]] = []
+    seen_engine_bounds: list[tuple[int, int]] = []
+    gui_holder: list[run_gui.CursesGUI] = []
+    stage = [0]
+
+    def mock_run_lake_build(self, _lean_project_dir, q):
+        gui = gui_holder[0]
+        seen_lean_bounds.append((gui.bound_min, gui.bound_max))
+        if len(seen_lean_bounds) == 1:
+            self.build_ok = False
+            q.put({"type": "lean_build", "sub": "FAIL", "reason": "1"})
+        else:
+            self.build_ok = True
+            q.put({"type": "lean_build", "sub": "OK"})
+
+    def mock_scan(self):
+        self.sorry_count = 0
+        self.axiom_count = 0
+        self.theorems = {}
+
+    def mock_run_engine(self, _release):
+        seen_engine_bounds.append((self.bound_min, self.bound_max))
+        self.queue.put({"type": "success_exit"})
+        return True
+
+    def key_provider():
+        if not gui_holder:
+            return -1
+        gui = gui_holder[0]
+        if stage[0] == 0 and gui.run_state == run_gui.RunState.FAILED_LEAN:
+            assert "s=Skip & raise bounds" not in gui.get_footer_text()
+            stage[0] = 1
+            return ord("s")
+        if stage[0] == 1 and gui.run_state == run_gui.RunState.FAILED_LEAN:
+            assert gui._pipeline_thread.is_alive()
+            stage[0] = 2
+            return ord("r")
+        if (
+            stage[0] == 2
+            and gui.run_state == run_gui.RunState.COMPLETED
+            and len(seen_engine_bounds) == 1
+        ):
+            stage[0] = 3
+            return ord("q")
+        return -1
+
+    monkeypatch.setattr(run_gui.LeanProofStatus, "run_lake_build", mock_run_lake_build)
+    monkeypatch.setattr(run_gui.LeanProofStatus, "scan", mock_scan)
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_engine", mock_run_engine)
+
+    orig_init = run_gui.CursesGUI.__init__
+
+    def capture_init(self, stdscr, args):
+        gui_holder.append(self)
+        orig_init(self, stdscr, args)
+
+    monkeypatch.setattr(run_gui.CursesGUI, "__init__", capture_init)
+
+    stdscr = FakeStdscr(key_provider)
+    gui = run_gui.CursesGUI(
+        stdscr=stdscr,
+        args=_make_args(
+            min=run_gui.VERIFIED_BASELINE_EXP,
+            max=run_gui._MAX_EXP,
+            skip_lean_build=False,
+        ),
+    )
+
+    assert not gui._pipeline_thread.is_alive()
+    assert seen_lean_bounds == [
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
+    ]
+    assert seen_engine_bounds == [
+        (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
+    ]
