@@ -57,6 +57,8 @@ check: check-core check-python check-paper ## Runs check-core, check-python, and
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
 	cargo clippy --workspace -- -D warnings
+	cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings
+	cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings
 	cargo llvm-cov --workspace --fail-under-functions 80 --summary-only --cobertura --output-path coverage.xml --ignore-filename-regex "(generated|verification_cli|distributed|main\.rs)"
 	./scripts/check_lean_fmt.sh
 	./scripts/check-code-quality.sh
