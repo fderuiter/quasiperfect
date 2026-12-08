@@ -437,3 +437,67 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
     assert gui.bound_history[0][1] == 37
     assert gui.bound_history[1][0] == 37
     assert gui.bound_history[1][1] == 39
+
+
+def test_run_engine_structured_exit_codes_and_backtrace_env(monkeypatch, tmp_path):
+    """Verify _run_engine distinguishes exit codes 0/2/3/crash and gates RUST_BACKTRACE on --debug."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+
+    captured_envs = []
+
+    class DummyStdout:
+        def readline(self):
+            return ""
+
+    class DummyProc:
+        def __init__(self, returncode):
+            self.stdout = DummyStdout()
+            self.returncode = returncode
+
+        def wait(self):
+            return self.returncode
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(run_gui.select, "select", lambda r, w, x, t: (r, [], []))
+
+    def run_case(argv, returncode):
+        monkeypatch.setattr(sys, "argv", argv)
+        args = run_gui.parse_args()
+        gui = run_gui.CursesGUI(stdscr=None, args=args)
+        gui.script_dir = str(tmp_path)
+
+        def fake_popen(cmd, **kwargs):
+            captured_envs.append(kwargs["env"].copy())
+            return DummyProc(returncode)
+
+        monkeypatch.setattr(run_gui.subprocess, "Popen", fake_popen)
+        ok = gui._run_engine(not args.debug)
+        gui._process_queue()
+        return ok, gui
+
+    # Default run (no --debug): RUST_BACKTRACE unset, exit code 2 -> config_error_exit
+    monkeypatch.setenv("RUST_BACKTRACE", "1")
+    ok, gui = run_case(["run_gui.py", "--headless"], 2)
+    assert ok is False
+    assert "RUST_BACKTRACE" not in captured_envs[-1]
+    assert gui.status_text == "CONFIG ERROR (exit code 2)"
+
+    # Exit code 3 -> manifest_error_exit
+    ok, gui = run_case(["run_gui.py", "--headless"], 3)
+    assert ok is False
+    assert gui.status_text == "MANIFEST ERROR (exit code 3)"
+
+    # Exit code 101 with --debug -> RUST_BACKTRACE=1 and crash_exit
+    ok, gui = run_case(["run_gui.py", "--headless", "--debug"], 101)
+    assert ok is False
+    assert captured_envs[-1].get("RUST_BACKTRACE") == "1"
+    assert gui.status_text == "CRASHED (exit code 101)"
+
+    # Exit code 0 -> success_exit
+    ok, gui = run_case(["run_gui.py", "--headless"], 0)
+    assert ok is True
+    assert gui.finished is True

@@ -1,7 +1,94 @@
 use crate::profile::{load_profile, PerformanceProfile};
 use std::collections::HashMap;
 use std::env;
+use std::fmt;
 use std::sync::OnceLock;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    UnrecognizedFlag {
+        flag: String,
+    },
+    InvalidValue {
+        flag: String,
+        env_var: String,
+        value: String,
+        expected: String,
+    },
+    InvalidMode {
+        value: String,
+    },
+    InvalidProofMode {
+        value: String,
+    },
+    EmptySearchRange {
+        min: u32,
+        max: u32,
+    },
+    BoundOutOfRange {
+        parameter: String,
+        value: String,
+        constraint: String,
+        limit: String,
+        hint: String,
+    },
+}
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConfigError::UnrecognizedFlag { flag } => write!(
+                f,
+                "ERROR: Unrecognized command-line flag '{}'.\n\
+                 Hint: Check the flag spelling or remove '{}' before re-running.",
+                flag, flag
+            ),
+            ConfigError::InvalidValue {
+                flag,
+                env_var,
+                value,
+                expected,
+            } => write!(
+                f,
+                "ERROR: Invalid value '{}' for {} / {} (expected {}).\n\
+                 Hint: Pass a valid {} value via {} or {}.",
+                value, env_var, flag, expected, expected, flag, env_var
+            ),
+            ConfigError::InvalidMode { value } => write!(
+                f,
+                "ERROR: Invalid engine mode '{}'. Allowed values are 'standalone', 'controller', or 'worker'.\n\
+                 Hint: Pass --mode=standalone, --mode=controller, or --mode=worker (or set UALBF_MODE).",
+                value
+            ),
+            ConfigError::InvalidProofMode { value } => write!(
+                f,
+                "ERROR: Invalid proof mode '{}'. Allowed values are 'pure' or 'axiomatic'.\n\
+                 Hint: Pass --proof-mode=pure, --proof-mode=axiomatic, or --pure-proofs (or set UALBF_PROOF_MODE).",
+                value
+            ),
+            ConfigError::EmptySearchRange { min, max } => write!(
+                f,
+                "ERROR: The runtime search range is empty: target_max_log10 ({}) is less than target_min_log10 ({}).\n\
+                 Hint: Set --target-min-log10 <= --target-max-log10 (or matching UALBF_TARGET_MIN_LOG10 / UALBF_TARGET_MAX_LOG10).",
+                max, min
+            ),
+            ConfigError::BoundOutOfRange {
+                parameter,
+                value,
+                constraint,
+                limit,
+                hint,
+            } => write!(
+                f,
+                "ERROR: Configured value for {} ({}) {} ({}).\n\
+                 Hint: {}",
+                parameter, value, constraint, limit, hint
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ConfigError {}
 
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
@@ -34,11 +121,12 @@ pub struct EngineConfig {
     pub signing_key_path: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub allow_ephemeral_signing_key: bool,
+    pub skip_cert: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
 
-pub fn get_proof_mode_from<IArgs, IVars>(args: IArgs, vars: IVars) -> String
+pub fn get_proof_mode_from<IArgs, IVars>(args: IArgs, vars: IVars) -> Result<String, ConfigError>
 where
     IArgs: IntoIterator<Item = String>,
     IVars: IntoIterator<Item = (String, String)>,
@@ -52,9 +140,15 @@ where
         let arg = &args_vec[i];
         if arg.starts_with("--proof-mode=") {
             cli_mode = Some(arg.trim_start_matches("--proof-mode=").to_string());
-        } else if arg == "--proof-mode" && i + 1 < args_vec.len() {
-            cli_mode = Some(args_vec[i + 1].clone());
-            i += 1;
+        } else if arg == "--proof-mode" {
+            if i + 1 < args_vec.len() {
+                cli_mode = Some(args_vec[i + 1].clone());
+                i += 1;
+            } else {
+                return Err(ConfigError::InvalidProofMode {
+                    value: String::new(),
+                });
+            }
         } else if arg == "--pure-proofs" {
             cli_mode = Some("pure".to_string());
         }
@@ -70,28 +164,51 @@ where
     };
 
     match raw_mode.to_lowercase().as_str() {
-        "pure" => "pure".to_string(),
-        "axiomatic" => "axiomatic".to_string(),
-        _ => panic!(
-            "FATAL: Invalid proof mode '{}'. Allowed values are 'pure' or 'axiomatic'.",
-            raw_mode
-        ),
+        "pure" => Ok("pure".to_string()),
+        "axiomatic" => Ok("axiomatic".to_string()),
+        _ => Err(ConfigError::InvalidProofMode { value: raw_mode }),
     }
 }
 
 pub fn get_proof_mode() -> String {
-    get_proof_mode_from(env::args(), env::vars())
+    get_proof_mode_from(env::args(), env::vars()).unwrap_or_else(|e| panic!("{}", e))
+}
+
+pub fn init_safe_config() -> Result<&'static EngineConfig, ConfigError> {
+    if let Some(cfg) = CONFIG.get() {
+        return Ok(cfg);
+    }
+    let parsed = parse_config()?;
+    let _ = CONFIG.set(parsed);
+    Ok(CONFIG.get().expect("CONFIG must be initialized"))
 }
 
 pub fn get_safe_config() -> &'static EngineConfig {
-    CONFIG.get_or_init(parse_config)
+    CONFIG.get_or_init(|| parse_config().unwrap_or_else(|e| panic!("{}", e)))
 }
 
-pub fn parse_config() -> EngineConfig {
+pub fn parse_config() -> Result<EngineConfig, ConfigError> {
     parse_config_from(env::args(), env::vars())
 }
 
-pub fn parse_config_from<IArgs, IVars>(args: IArgs, vars: IVars) -> EngineConfig
+fn parse_typed<T: std::str::FromStr>(
+    val: &str,
+    flag: &str,
+    env_var: &str,
+    expected: &str,
+) -> Result<T, ConfigError> {
+    val.parse::<T>().map_err(|_| ConfigError::InvalidValue {
+        flag: flag.to_string(),
+        env_var: env_var.to_string(),
+        value: val.to_string(),
+        expected: expected.to_string(),
+    })
+}
+
+pub fn parse_config_from<IArgs, IVars>(
+    args: IArgs,
+    vars: IVars,
+) -> Result<EngineConfig, ConfigError>
 where
     IArgs: IntoIterator<Item = String>,
     IVars: IntoIterator<Item = (String, String)>,
@@ -193,7 +310,8 @@ where
                 | "--heartbeat-interval-sec"
                 | "--verify-sidecar"
                 | "--signing-key-path"
-                | "--allow-ephemeral-signing-key" => {
+                | "--allow-ephemeral-signing-key"
+                | "--skip-cert" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -238,10 +356,7 @@ where
                     // Ignore compiler and unstable test harness flags
                 }
                 _ => {
-                    panic!(
-                        "FATAL: Unrecognized command-line flag '{}'. Initialization aborted.",
-                        arg
-                    );
+                    return Err(ConfigError::UnrecognizedFlag { flag: arg.clone() });
                 }
             }
         }
@@ -257,37 +372,27 @@ where
     };
 
     let target_min_log10 = match get_opt("--target-min-log10", "UALBF_TARGET_MIN_LOG10") {
-        Some(v) => v
-            .parse::<u32>()
-            .expect("FATAL: UALBF_TARGET_MIN_LOG10 / --target-min-log10 must be a valid u32"),
+        Some(v) => parse_typed::<u32>(&v, "--target-min-log10", "UALBF_TARGET_MIN_LOG10", "u32")?,
         None => crate::lean_ffi::get_target_min_log10(),
     };
 
     let target_max_log10 = match get_opt("--target-max-log10", "UALBF_TARGET_MAX_LOG10") {
-        Some(v) => v
-            .parse::<u32>()
-            .expect("FATAL: UALBF_TARGET_MAX_LOG10 / --target-max-log10 must be a valid u32"),
+        Some(v) => parse_typed::<u32>(&v, "--target-max-log10", "UALBF_TARGET_MAX_LOG10", "u32")?,
         None => crate::lean_ffi::get_target_max_log10(),
     };
 
     let sieve_limit = match get_opt("--sieve-limit", "UALBF_SIEVE_LIMIT") {
-        Some(v) => v
-            .parse::<usize>()
-            .expect("FATAL: UALBF_SIEVE_LIMIT / --sieve-limit must be a valid usize"),
+        Some(v) => parse_typed::<usize>(&v, "--sieve-limit", "UALBF_SIEVE_LIMIT", "usize")?,
         None => crate::lean_ffi::get_sieve_limit(),
     };
 
     let max_exponent = match get_opt("--max-exponent", "UALBF_MAX_EXPONENT") {
-        Some(v) => v
-            .parse::<u32>()
-            .expect("FATAL: UALBF_MAX_EXPONENT / --max-exponent must be a valid u32"),
+        Some(v) => parse_typed::<u32>(&v, "--max-exponent", "UALBF_MAX_EXPONENT", "u32")?,
         None => crate::lean_ffi::get_max_exponent(),
     };
 
     let prefix_stop = match get_opt("--prefix-stop", "UALBF_PREFIX_STOP_THRESHOLD") {
-        Some(v) => v
-            .parse::<u64>()
-            .expect("FATAL: UALBF_PREFIX_STOP_THRESHOLD / --prefix-stop must be a valid u64"),
+        Some(v) => parse_typed::<u64>(&v, "--prefix-stop", "UALBF_PREFIX_STOP_THRESHOLD", "u64")?,
         None => crate::lean_ffi::get_prefix_stop_threshold(),
     };
 
@@ -295,7 +400,7 @@ where
         .unwrap_or_else(|| "../proof_manifest.json".to_string());
 
     let enable_diagnostics = get_opt("--enable-diagnostics", "UALBF_ENABLE_DIAGNOSTICS")
-        .map(|v| v == "1" || v.to_lowercase() == "true")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
     let mode_raw = get_opt("--mode", "UALBF_MODE").unwrap_or_else(|| "standalone".to_string());
@@ -303,10 +408,7 @@ where
         "standalone" => "standalone".to_string(),
         "controller" => "controller".to_string(),
         "worker" => "worker".to_string(),
-        _ => panic!(
-            "FATAL: Invalid engine mode '{}'. Allowed values are 'standalone', 'controller', or 'worker'.",
-            mode_raw
-        ),
+        _ => return Err(ConfigError::InvalidMode { value: mode_raw }),
     };
 
     let controller_addr = get_opt("--controller-addr", "UALBF_CONTROLLER_ADDR")
@@ -315,29 +417,40 @@ where
     let cluster_token = get_opt("--cluster-token", "UALBF_CLUSTER_TOKEN").unwrap_or_default();
 
     let fp_rate = match get_opt("--fp-rate", "UALBF_FP_RATE") {
-        Some(v) => v
-            .parse::<f64>()
-            .expect("FATAL: UALBF_FP_RATE / --fp-rate must be a valid f64"),
+        Some(v) => parse_typed::<f64>(&v, "--fp-rate", "UALBF_FP_RATE", "f64")?,
         None => 0.01,
     };
 
     let perf_profile = load_profile();
 
-    let sampling_rate = get_opt("--sampling-rate", "UALBF_SAMPLING_RATE").map(|v| {
-        v.parse::<f64>()
-            .expect("FATAL: UALBF_SAMPLING_RATE / --sampling-rate must be a valid f64")
-    });
+    let sampling_rate = match get_opt("--sampling-rate", "UALBF_SAMPLING_RATE") {
+        Some(v) => Some(parse_typed::<f64>(
+            &v,
+            "--sampling-rate",
+            "UALBF_SAMPLING_RATE",
+            "f64",
+        )?),
+        None => None,
+    };
 
-    let deterministic_seed = get_opt("--deterministic-seed", "UALBF_DETERMINISTIC_SEED").map(|v| {
-        v.parse::<u64>()
-            .expect("FATAL: UALBF_DETERMINISTIC_SEED / --deterministic-seed must be a valid u64")
-    });
+    let deterministic_seed = match get_opt("--deterministic-seed", "UALBF_DETERMINISTIC_SEED") {
+        Some(v) => Some(parse_typed::<u64>(
+            &v,
+            "--deterministic-seed",
+            "UALBF_DETERMINISTIC_SEED",
+            "u64",
+        )?),
+        None => None,
+    };
 
     let trial_division_limit = match get_opt("--trial-division-limit", "UALBF_TRIAL_DIVISION_LIMIT")
     {
-        Some(v) => v.parse::<usize>().expect(
-            "FATAL: UALBF_TRIAL_DIVISION_LIMIT / --trial-division-limit must be a valid usize",
-        ),
+        Some(v) => parse_typed::<usize>(
+            &v,
+            "--trial-division-limit",
+            "UALBF_TRIAL_DIVISION_LIMIT",
+            "usize",
+        )?,
         None => crate::manifest_constants::TRIAL_DIVISION_LIMIT,
     };
 
@@ -346,10 +459,11 @@ where
     let proof_mode = match proof_mode_raw.to_lowercase().as_str() {
         "pure" => "pure".to_string(),
         "axiomatic" => "axiomatic".to_string(),
-        _ => panic!(
-            "FATAL: Invalid proof mode '{}'. Allowed values are 'pure' or 'axiomatic'.",
-            proof_mode_raw
-        ),
+        _ => {
+            return Err(ConfigError::InvalidProofMode {
+                value: proof_mode_raw,
+            });
+        }
     };
 
     let sidecar_path = get_opt("--sidecar-path", "UALBF_SIDECAR_PATH")
@@ -357,21 +471,25 @@ where
 
     let heartbeat_timeout_sec =
         match get_opt("--heartbeat-timeout-sec", "UALBF_HEARTBEAT_TIMEOUT_SEC") {
-            Some(v) => v.parse::<u64>().expect(
-                "FATAL: UALBF_HEARTBEAT_TIMEOUT_SEC / --heartbeat-timeout-sec must be a valid u64",
-            ),
+            Some(v) => parse_typed::<u64>(
+                &v,
+                "--heartbeat-timeout-sec",
+                "UALBF_HEARTBEAT_TIMEOUT_SEC",
+                "u64",
+            )?,
             None => 15,
         };
 
-    let heartbeat_interval_sec = match get_opt(
-        "--heartbeat-interval-sec",
-        "UALBF_HEARTBEAT_INTERVAL_SEC",
-    ) {
-        Some(v) => v.parse::<u64>().expect(
-            "FATAL: UALBF_HEARTBEAT_INTERVAL_SEC / --heartbeat-interval-sec must be a valid u64",
-        ),
-        None => 5,
-    };
+    let heartbeat_interval_sec =
+        match get_opt("--heartbeat-interval-sec", "UALBF_HEARTBEAT_INTERVAL_SEC") {
+            Some(v) => parse_typed::<u64>(
+                &v,
+                "--heartbeat-interval-sec",
+                "UALBF_HEARTBEAT_INTERVAL_SEC",
+                "u64",
+            )?,
+            None => 5,
+        };
 
     let verify_sidecar = get_opt("--verify-sidecar", "UALBF_VERIFY_SIDECAR");
 
@@ -381,6 +499,10 @@ where
 
     let allow_ephemeral_signing_key = cli_map
         .get("--allow-ephemeral-signing-key")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+
+    let skip_cert = get_opt("--skip-cert", "UALBF_SKIP_CERT")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
@@ -407,37 +529,97 @@ where
         verify_sidecar,
         signing_key_path,
         allow_ephemeral_signing_key,
+        skip_cert,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
-        panic!("FATAL: The runtime search range is empty. target_max_log10 ({}) is less than target_min_log10 ({}).", config.target_max_log10, config.target_min_log10);
+        return Err(ConfigError::EmptySearchRange {
+            min: config.target_min_log10,
+            max: config.target_max_log10,
+        });
     }
 
-    if config.target_min_log10 < crate::lean_ffi::get_target_min_log10() {
-        panic!("FATAL: Runtime value for UALBF_TARGET_MIN_LOG10 ({}) expands below proven manifest minimum ({}). The requested bound requires a formal proof in the manifest first.", config.target_min_log10, crate::lean_ffi::get_target_min_log10());
+    let manifest_min = crate::lean_ffi::get_target_min_log10();
+    if config.target_min_log10 < manifest_min {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_TARGET_MIN_LOG10 / --target-min-log10".to_string(),
+            value: config.target_min_log10.to_string(),
+            constraint: "expands below proven manifest minimum".to_string(),
+            limit: manifest_min.to_string(),
+            hint: format!(
+                "Use a value >= {} or update bounds_manifest.json with a formal proof first.",
+                manifest_min
+            ),
+        });
     }
 
-    if config.target_max_log10 > crate::lean_ffi::get_target_max_log10() {
-        panic!("FATAL: Runtime value for UALBF_TARGET_MAX_LOG10 ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.target_max_log10, crate::lean_ffi::get_target_max_log10());
+    let manifest_max = crate::lean_ffi::get_target_max_log10();
+    if config.target_max_log10 > manifest_max {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_TARGET_MAX_LOG10 / --target-max-log10".to_string(),
+            value: config.target_max_log10.to_string(),
+            constraint: "exceeds proven manifest maximum".to_string(),
+            limit: manifest_max.to_string(),
+            hint: format!(
+                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
+                manifest_max
+            ),
+        });
     }
 
-    if config.sieve_limit > crate::lean_ffi::get_sieve_limit() {
-        panic!("FATAL: Runtime value for UALBF_SIEVE_LIMIT ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.sieve_limit, crate::lean_ffi::get_sieve_limit());
+    let manifest_sieve = crate::lean_ffi::get_sieve_limit();
+    if config.sieve_limit > manifest_sieve {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_SIEVE_LIMIT / --sieve-limit".to_string(),
+            value: config.sieve_limit.to_string(),
+            constraint: "exceeds proven manifest maximum".to_string(),
+            limit: manifest_sieve.to_string(),
+            hint: format!(
+                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
+                manifest_sieve
+            ),
+        });
     }
 
-    if config.max_exponent > crate::lean_ffi::get_max_exponent() {
-        panic!("FATAL: Runtime value for UALBF_MAX_EXPONENT ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.max_exponent, crate::lean_ffi::get_max_exponent());
+    let manifest_max_exp = crate::lean_ffi::get_max_exponent();
+    if config.max_exponent > manifest_max_exp {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_MAX_EXPONENT / --max-exponent".to_string(),
+            value: config.max_exponent.to_string(),
+            constraint: "exceeds proven manifest maximum".to_string(),
+            limit: manifest_max_exp.to_string(),
+            hint: format!(
+                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
+                manifest_max_exp
+            ),
+        });
     }
 
-    if config.prefix_stop > crate::lean_ffi::get_prefix_stop_threshold() {
-        panic!("FATAL: Runtime value for UALBF_PREFIX_STOP_THRESHOLD ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.prefix_stop, crate::lean_ffi::get_prefix_stop_threshold());
+    let manifest_prefix_stop = crate::lean_ffi::get_prefix_stop_threshold();
+    if config.prefix_stop > manifest_prefix_stop {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_PREFIX_STOP_THRESHOLD / --prefix-stop".to_string(),
+            value: config.prefix_stop.to_string(),
+            constraint: "exceeds proven manifest maximum".to_string(),
+            limit: manifest_prefix_stop.to_string(),
+            hint: format!(
+                "Use a value <= {} or update bounds_manifest.json with a formal proof first.",
+                manifest_prefix_stop
+            ),
+        });
     }
 
     if config.trial_division_limit > 100_000_000 {
-        panic!("FATAL: Configured value for UALBF_TRIAL_DIVISION_LIMIT ({}) exceeds the maximum safe limit allowed (100000000).", config.trial_division_limit);
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_TRIAL_DIVISION_LIMIT / --trial-division-limit".to_string(),
+            value: config.trial_division_limit.to_string(),
+            constraint: "exceeds the maximum safe limit allowed".to_string(),
+            limit: "100000000".to_string(),
+            hint: "Use a value <= 100000000.".to_string(),
+        });
     }
 
-    config
+    Ok(config)
 }
 
 #[cfg(test)]
@@ -452,13 +634,12 @@ mod tests {
     fn test_policy_clamping_max() {
         let _guard = TEST_MUTEX.lock().unwrap();
         env::set_var("UALBF_TARGET_MAX_LOG10", "100");
-        let result = std::panic::catch_unwind(|| {
-            parse_config();
-        });
+        let result = parse_config();
         env::remove_var("UALBF_TARGET_MAX_LOG10");
         assert!(
-            result.is_err(),
-            "Expected panic when TARGET_MAX_LOG10 exceeds limits"
+            matches!(result, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected BoundOutOfRange error when TARGET_MAX_LOG10 exceeds limits, got {:?}",
+            result
         );
     }
 
@@ -466,25 +647,23 @@ mod tests {
     fn test_policy_clamping_min() {
         let _guard = TEST_MUTEX.lock().unwrap();
         env::set_var("UALBF_TARGET_MIN_LOG10", "1");
-        let result = std::panic::catch_unwind(|| {
-            parse_config();
-        });
+        let result = parse_config();
         env::remove_var("UALBF_TARGET_MIN_LOG10");
         assert!(
-            result.is_err(),
-            "Expected panic when TARGET_MIN_LOG10 expands below limits"
+            matches!(result, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected BoundOutOfRange error when TARGET_MIN_LOG10 expands below limits, got {:?}",
+            result
         );
 
         env::set_var("UALBF_TARGET_MIN_LOG10", "38");
         env::set_var("UALBF_TARGET_MAX_LOG10", "40");
-        let result = std::panic::catch_unwind(|| {
-            parse_config();
-        });
+        let result = parse_config();
         env::remove_var("UALBF_TARGET_MIN_LOG10");
         env::remove_var("UALBF_TARGET_MAX_LOG10");
         assert!(
             result.is_ok(),
-            "Expected success when safely narrowing search space"
+            "Expected success when safely narrowing search space, got {:?}",
+            result
         );
     }
 
@@ -492,7 +671,7 @@ mod tests {
     fn test_policy_trial_division_limit_propagation() {
         let _guard = TEST_MUTEX.lock().unwrap();
         env::set_var("UALBF_TRIAL_DIVISION_LIMIT", "50000000");
-        let config = parse_config();
+        let config = parse_config().expect("valid trial division limit should succeed");
         env::remove_var("UALBF_TRIAL_DIVISION_LIMIT");
         assert_eq!(config.trial_division_limit, 50_000_000);
     }
@@ -501,35 +680,68 @@ mod tests {
     fn test_policy_trial_division_limit_safe_bounds() {
         let _guard = TEST_MUTEX.lock().unwrap();
         env::set_var("UALBF_TRIAL_DIVISION_LIMIT", "100000001");
-        let result = std::panic::catch_unwind(|| {
-            parse_config();
-        });
+        let result = parse_config();
         env::remove_var("UALBF_TRIAL_DIVISION_LIMIT");
         assert!(
-            result.is_err(),
-            "Expected panic when TRIAL_DIVISION_LIMIT exceeds limits"
+            matches!(result, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected BoundOutOfRange error when TRIAL_DIVISION_LIMIT exceeds limits, got {:?}",
+            result
         );
     }
 
     #[test]
     fn test_get_proof_mode() {
         let _guard = TEST_MUTEX.lock().unwrap();
-        env::set_var("UALBF_PROOF_MODE", "pure");
         let cfg = parse_config_from(
             vec!["engine".to_string()],
             vec![("UALBF_PROOF_MODE".to_string(), "pure".to_string())],
-        );
+        )
+        .expect("pure proof mode should parse");
         assert_eq!(cfg.proof_mode, "pure");
 
         let cfg = parse_config_from(
             vec!["engine".to_string()],
             vec![("UALBF_PROOF_MODE".to_string(), "axiomatic".to_string())],
-        );
+        )
+        .expect("axiomatic proof mode should parse");
         assert_eq!(cfg.proof_mode, "axiomatic");
 
-        let cfg = parse_config_from(vec!["engine".to_string()], Vec::<(String, String)>::new());
+        let cfg = parse_config_from(vec!["engine".to_string()], Vec::<(String, String)>::new())
+            .expect("default proof mode should parse");
         assert_eq!(cfg.proof_mode, "axiomatic");
-        env::remove_var("UALBF_PROOF_MODE");
+
+        assert_eq!(
+            get_proof_mode_from(
+                vec!["engine".to_string(), "--proof-mode=pure".to_string()],
+                vec![]
+            ),
+            Ok("pure".to_string())
+        );
+        assert_eq!(
+            get_proof_mode_from(
+                vec![
+                    "engine".to_string(),
+                    "--proof-mode".to_string(),
+                    "axiomatic".to_string()
+                ],
+                vec![]
+            ),
+            Ok("axiomatic".to_string())
+        );
+        assert!(matches!(
+            get_proof_mode_from(
+                vec!["engine".to_string(), "--proof-mode=bogus".to_string()],
+                vec![]
+            ),
+            Err(ConfigError::InvalidProofMode { .. })
+        ));
+        assert!(matches!(
+            get_proof_mode_from(
+                vec!["engine".to_string(), "--proof-mode".to_string()],
+                vec![]
+            ),
+            Err(ConfigError::InvalidProofMode { .. })
+        ));
     }
 
     #[test]
@@ -544,36 +756,120 @@ mod tests {
             ("UALBF_TARGET_MIN_LOG10".to_string(), "35".to_string()),
             ("UALBF_PROOF_MODE".to_string(), "axiomatic".to_string()),
         ];
-        let cfg = parse_config_from(args, vars);
+        let cfg = parse_config_from(args, vars).expect("CLI overrides should parse");
         assert_eq!(cfg.target_min_log10, 38);
         assert_eq!(cfg.proof_mode, "pure");
     }
 
     #[test]
-    fn test_invalid_proof_mode_panics() {
+    fn test_invalid_proof_mode_returns_error() {
         let _guard = TEST_MUTEX.lock().unwrap();
         let args = vec!["engine".to_string(), "--proof-mode=puer".to_string()];
         let vars = vec![];
-        let res = std::panic::catch_unwind(|| parse_config_from(args, vars));
-        assert!(res.is_err(), "Expected panic on invalid proof mode string");
+        let res = parse_config_from(args, vars);
+        assert_eq!(
+            res.unwrap_err(),
+            ConfigError::InvalidProofMode {
+                value: "puer".to_string()
+            }
+        );
     }
 
     #[test]
-    fn test_invalid_engine_mode_panics() {
+    fn test_invalid_engine_mode_returns_error() {
         let _guard = TEST_MUTEX.lock().unwrap();
         let args = vec!["engine".to_string(), "--mode=invalid_mode".to_string()];
         let vars = vec![];
-        let res = std::panic::catch_unwind(|| parse_config_from(args, vars));
-        assert!(res.is_err(), "Expected panic on invalid engine mode string");
+        let res = parse_config_from(args, vars);
+        assert_eq!(
+            res.unwrap_err(),
+            ConfigError::InvalidMode {
+                value: "invalid_mode".to_string()
+            }
+        );
     }
 
     #[test]
-    fn test_unrecognized_cli_flag_panics() {
+    fn test_unrecognized_cli_flag_returns_error() {
         let _guard = TEST_MUTEX.lock().unwrap();
         let args = vec!["engine".to_string(), "--prof-mode=pure".to_string()];
         let vars = vec![];
-        let res = std::panic::catch_unwind(|| parse_config_from(args, vars));
-        assert!(res.is_err(), "Expected panic on unrecognized CLI flag");
+        let res = parse_config_from(args, vars);
+        assert_eq!(
+            res.unwrap_err(),
+            ConfigError::UnrecognizedFlag {
+                flag: "--prof-mode=pure".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn test_invalid_numeric_values_and_empty_range_return_errors() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        let bad_min = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--target-min-log10=notanumber".to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(bad_min, Err(ConfigError::InvalidValue { .. })));
+        assert!(bad_min.unwrap_err().to_string().contains("notanumber"));
+
+        let empty_range = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--target-min-log10=40".to_string(),
+                "--target-max-log10=38".to_string(),
+            ],
+            vec![],
+        );
+        assert_eq!(
+            empty_range.unwrap_err(),
+            ConfigError::EmptySearchRange { min: 40, max: 38 }
+        );
+    }
+
+    #[test]
+    fn test_config_error_display_messages() {
+        let errors = vec![
+            ConfigError::UnrecognizedFlag {
+                flag: "--bogus".to_string(),
+            },
+            ConfigError::InvalidValue {
+                flag: "--sieve-limit".to_string(),
+                env_var: "UALBF_SIEVE_LIMIT".to_string(),
+                value: "abc".to_string(),
+                expected: "usize".to_string(),
+            },
+            ConfigError::InvalidMode {
+                value: "bad".to_string(),
+            },
+            ConfigError::InvalidProofMode {
+                value: "bad".to_string(),
+            },
+            ConfigError::EmptySearchRange { min: 40, max: 38 },
+            ConfigError::BoundOutOfRange {
+                parameter: "UALBF_MAX_EXPONENT / --max-exponent".to_string(),
+                value: "99".to_string(),
+                constraint: "exceeds proven manifest maximum".to_string(),
+                limit: "4".to_string(),
+                hint: "Use a value <= 4.".to_string(),
+            },
+        ];
+        for err in errors {
+            let rendered = err.to_string();
+            assert!(
+                rendered.contains("ERROR:"),
+                "Missing ERROR prefix: {}",
+                rendered
+            );
+            assert!(
+                rendered.contains("Hint:"),
+                "Missing Hint guidance: {}",
+                rendered
+            );
+        }
     }
 
     #[test]
@@ -581,7 +877,7 @@ mod tests {
         let _guard = TEST_MUTEX.lock().unwrap();
         let args = vec!["engine".to_string(), "--pure-proofs".to_string()];
         let vars = vec![("UALBF_PROOF_MODE".to_string(), "axiomatic".to_string())];
-        let cfg = parse_config_from(args, vars);
+        let cfg = parse_config_from(args, vars).expect("--pure-proofs should parse");
         assert_eq!(cfg.proof_mode, "pure");
     }
 
@@ -599,39 +895,27 @@ mod tests {
             "--verbose".to_string(),
         ];
         let vars = vec![];
-        let cfg = parse_config_from(args, vars);
+        let cfg = parse_config_from(args, vars).expect("harness flags should be ignored");
         assert_eq!(cfg.proof_mode, "axiomatic");
     }
 
     #[test]
     fn test_allow_unverified_gpu_flag() {
         let _guard = TEST_MUTEX.lock().unwrap();
-        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
 
-        let flag_res = std::panic::catch_unwind(|| {
-            parse_config_from(
-                vec!["engine".to_string(), "--allow-unverified-gpu".to_string()],
-                vec![],
-            )
-        });
-        assert!(
-            flag_res.is_ok(),
-            "Legacy --allow-unverified-gpu flag should warn without panicking"
-        );
-        let flag_cfg = flag_res.unwrap();
+        let flag_cfg = parse_config_from(
+            vec!["engine".to_string(), "--allow-unverified-gpu".to_string()],
+            vec![],
+        )
+        .expect("Legacy --allow-unverified-gpu flag should warn without failing");
         assert_eq!(flag_cfg.proof_mode, default_cfg.proof_mode);
 
-        let env_res = std::panic::catch_unwind(|| {
-            parse_config_from(
-                vec!["engine".to_string()],
-                vec![("UALBF_ALLOW_UNVERIFIED_GPU".to_string(), "1".to_string())],
-            )
-        });
-        assert!(
-            env_res.is_ok(),
-            "Legacy UALBF_ALLOW_UNVERIFIED_GPU env var should warn without panicking"
-        );
-        let env_cfg = env_res.unwrap();
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ALLOW_UNVERIFIED_GPU".to_string(), "1".to_string())],
+        )
+        .expect("Legacy UALBF_ALLOW_UNVERIFIED_GPU env var should warn without failing");
         assert_eq!(env_cfg.proof_mode, default_cfg.proof_mode);
     }
 
@@ -642,7 +926,8 @@ mod tests {
         let ctrl_default = parse_config_from(
             vec!["engine".to_string(), "--mode=controller".to_string()],
             vec![],
-        );
+        )
+        .unwrap();
         assert_eq!(ctrl_default.controller_addr, "127.0.0.1:8080");
         assert_eq!(ctrl_default.cluster_token, "");
 
@@ -654,7 +939,8 @@ mod tests {
                 "--cluster-token=secret-token-123".to_string(),
             ],
             vec![],
-        );
+        )
+        .unwrap();
         assert_eq!(ctrl_explicit_flag.controller_addr, "0.0.0.0:9090");
         assert_eq!(ctrl_explicit_flag.cluster_token, "secret-token-123");
 
@@ -667,7 +953,8 @@ mod tests {
                 ),
                 ("UALBF_CLUSTER_TOKEN".to_string(), "env-secret".to_string()),
             ],
-        );
+        )
+        .unwrap();
         assert_eq!(ctrl_explicit_env.controller_addr, "0.0.0.0:9091");
         assert_eq!(ctrl_explicit_env.cluster_token, "env-secret");
     }
@@ -676,7 +963,7 @@ mod tests {
     fn test_signing_key_path_and_ephemeral_flag_parsing() {
         let _guard = TEST_MUTEX.lock().unwrap();
 
-        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
         assert_eq!(default_cfg.signing_key_path, None);
         assert!(!default_cfg.allow_ephemeral_signing_key);
 
@@ -686,7 +973,8 @@ mod tests {
                 "UALBF_SIGNING_KEY_PATH".to_string(),
                 "/tmp/env_key.hex".to_string(),
             )],
-        );
+        )
+        .unwrap();
         assert_eq!(
             env_cfg.signing_key_path.as_deref(),
             Some("/tmp/env_key.hex")
@@ -704,7 +992,8 @@ mod tests {
                 "UALBF_SIGNING_KEY_PATH".to_string(),
                 "/tmp/env_key.hex".to_string(),
             )],
-        );
+        )
+        .unwrap();
         assert_eq!(
             cli_overrides_env.signing_key_path.as_deref(),
             Some("/tmp/cli_key.bin")
@@ -714,7 +1003,51 @@ mod tests {
         let empty_env_ignored = parse_config_from(
             vec!["engine".to_string()],
             vec![("UALBF_SIGNING_KEY_PATH".to_string(), "   ".to_string())],
-        );
+        )
+        .unwrap();
         assert_eq!(empty_env_ignored.signing_key_path, None);
+    }
+
+    #[test]
+    fn test_skip_cert_flag_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
+        assert!(!default_cfg.skip_cert);
+
+        let cli_cfg = parse_config_from(
+            vec!["engine".to_string(), "--skip-cert".to_string()],
+            vec![],
+        )
+        .unwrap();
+        assert!(cli_cfg.skip_cert);
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_SKIP_CERT".to_string(), "1".to_string())],
+        )
+        .unwrap();
+        assert!(env_cfg.skip_cert);
+
+        let env_true_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_SKIP_CERT".to_string(), "true".to_string())],
+        )
+        .unwrap();
+        assert!(env_true_cfg.skip_cert);
+
+        let cli_override_false = parse_config_from(
+            vec!["engine".to_string(), "--skip-cert=false".to_string()],
+            vec![("UALBF_SKIP_CERT".to_string(), "1".to_string())],
+        )
+        .unwrap();
+        assert!(!cli_override_false.skip_cert);
+    }
+
+    #[test]
+    fn test_init_safe_config_succeeds() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        let cfg = init_safe_config().expect("init_safe_config should succeed with default env");
+        assert!(!cfg.mode.is_empty());
     }
 }
