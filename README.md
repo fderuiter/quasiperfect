@@ -460,6 +460,7 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | 'p' / 'P' | Pause / resume active engine subprocess (SIGSTOP / SIGCONT) |
 | 'r' / 'R' | Retry same bounds after failure, or raise bounds & re-run after completion |
 | 's' / 'S' / 'n' / 'N' | Skip & raise bounds after failure |
+| 'e' / 'E' | Export diagnostic snapshot to logs directory |
 | 'l' / 'L' | Toggle Lean proof status overlay |
 | '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
 

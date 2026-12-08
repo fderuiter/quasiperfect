@@ -74,6 +74,11 @@ def build_arg_parser():
         ),
     )
     parser.add_argument(
+        "--repo-root",
+        default=None,
+        help="Optional workspace root directory (defaults to current directory or script directory).",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -94,16 +99,24 @@ def _format_cli_command(cmd) -> str:
 def _run_audit_cli(argv=None, parsed_args=None) -> int:
     args = parsed_args if parsed_args is not None else parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    if not (
+    effective_repo_root = args.repo_root
+    if effective_repo_root is None and not (
         os.path.exists("proof_manifest.json")
         or os.path.exists("bounds_manifest.json")
         or os.path.exists("lean4-proofs")
     ):
         if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
-            os.chdir(script_dir)
+            effective_repo_root = script_dir
     cli_exc: cli_util.CLIInputError | None = None
     try:
-        generate_manifest(check=args.check, json_mode=args.json)
+        if effective_repo_root is not None:
+            generate_manifest(
+                check=args.check,
+                json_mode=args.json,
+                repo_root=effective_repo_root,
+            )
+        else:
+            generate_manifest(check=args.check, json_mode=args.json)
     except cli_util.CLIInputError as exc:
         cli_exc = exc
     except subprocess.CalledProcessError as exc:
