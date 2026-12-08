@@ -504,22 +504,27 @@ fn main() {
     };
     let phase1_tx = phase1_trace_writer.as_ref().map(|w| &w.sender);
 
-    let div3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
-        effective_sieve_limit,
-        max_exponent,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        phase1_tx,
-        stdout_reporter.as_ref().map(|(tx, _)| tx),
-    );
-    let coprime3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
-        effective_sieve_limit,
-        max_exponent,
-        target_bound,
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-        phase1_tx,
-        stdout_reporter.as_ref().map(|(tx, _)| tx),
-    );
+    let (div3_sieve_result, coprime3_sieve_result) = {
+        let _phase1_witness_guard =
+            crate::math_utils::CompositenessWitnessRecordingGuard::disable();
+        let div3 = sieve::phase1_global_annihilation_sieve_with_trace(
+            effective_sieve_limit,
+            max_exponent,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            phase1_tx,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
+        );
+        let coprime3 = sieve::phase1_global_annihilation_sieve_with_trace(
+            effective_sieve_limit,
+            max_exponent,
+            target_bound,
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+            phase1_tx,
+            stdout_reporter.as_ref().map(|(tx, _)| tx),
+        );
+        (div3, coprime3)
+    };
     if let Some(w) = phase1_trace_writer {
         let _ = w.finish();
     }

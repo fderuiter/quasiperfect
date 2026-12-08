@@ -5,11 +5,14 @@ use std::collections::HashMap;
 /// Computes the product of `a` and `b` modulo `m` without overflowing `u128`.
 pub fn mul_mod_u128(a: u128, b: u128, m: u128) -> u128 {
     assert!(m > 0, "m must be greater than 0");
-    if m == 1 {
+    if m == 1 || a == 0 || b == 0 {
         return 0;
     }
-    let a_mod = a % m;
-    let b_mod = b % m;
+    let a_mod = if a >= m { a % m } else { a };
+    let b_mod = if b >= m { b % m } else { b };
+    if a_mod == 0 || b_mod == 0 {
+        return 0;
+    }
     if let Some(prod) = a_mod.checked_mul(b_mod) {
         return prod % m;
     }
@@ -40,40 +43,64 @@ pub fn pow_mod_u128(mut base: u128, mut exp: u128, m: u128) -> u128 {
 
 pub fn mul_mod_u512(mut a: Uint, mut b: Uint, m: Uint) -> Uint {
     assert!(m > Uint::zero(), "m must be greater than 0");
-    a %= m;
-    b %= m;
+    if m == Uint::one() || a == Uint::zero() || b == Uint::zero() {
+        return Uint::zero();
+    }
+
+    // Fast path 1: Modulus fits within native u128
+    if let Some(m_128) = m.try_as_u128() {
+        let a_128 = a.try_as_u128().unwrap_or_else(|| (a % m).as_u128());
+        let b_128 = b.try_as_u128().unwrap_or_else(|| (b % m).as_u128());
+        return Uint::from_u128(mul_mod_u128(a_128, b_128, m_128));
+    }
+
+    // Fast path 2: Modulus fits within 256-bit U256
+    let u256_max_as_512 =
+        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
+    if m <= u256_max_as_512 {
+        if a > u256_max_as_512 {
+            a %= m;
+        }
+        if b > u256_max_as_512 {
+            b %= m;
+        }
+        let mut a_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(a);
+        let mut b_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(b);
+        let m_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(m);
+        if a_256 >= m_256 {
+            a_256 %= m_256;
+        }
+        if b_256 >= m_256 {
+            b_256 %= m_256;
+        }
+        if a_256 == bnum::types::U256::MIN || b_256 == bnum::types::U256::MIN {
+            return Uint::zero();
+        }
+        if let Some(prod_256) = a_256.checked_mul(b_256) {
+            let res_256 = prod_256 % m_256;
+            return <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(res_256);
+        }
+        // Product exceeds 256 bits, but fits within Uint (U512) since a_256, b_256 < m_256 <= U256::MAX
+        let a_512 = <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(a_256);
+        let b_512 = <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(b_256);
+        return (a_512 * b_512) % m;
+    }
+
+    // Fallback: Modulus exceeds 256 bits
+    if a >= m {
+        a %= m;
+    }
+    if b >= m {
+        b %= m;
+    }
+    if a == Uint::zero() || b == Uint::zero() {
+        return Uint::zero();
+    }
     if let Some(prod) = a.checked_mul(b) {
         return prod % m;
     }
 
-    // Fast path 1: Operands fit within native u128
-    if let Some(m_128) = m.try_as_u128() {
-        let a_128 = a.as_u128();
-        let b_128 = b.as_u128();
-        return Uint::from_u128(mul_mod_u128(a_128, b_128, m_128));
-    }
-
-    // Fast path 2: Operands fit within 256-bit U256
-    let u256_max_as_512 =
-        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
-    if m <= u256_max_as_512 {
-        let a_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(a);
-        let b_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(b);
-        let m_256 = <bnum::types::U256 as bnum::cast::CastFrom<Uint>>::cast_from(m);
-        if let Some(prod_256) = a_256.checked_mul(b_256) {
-            let res_256 = prod_256 % m_256;
-            return <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(res_256);
-        } else {
-            // Product exceeds 256 bits, but fits within Uint (U512)
-            let a_512 = <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(a_256);
-            let b_512 = <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(b_256);
-            let m_512 = <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(m_256);
-            let res_512 = (a_512 * b_512) % m_512;
-            return res_512;
-        }
-    }
-
-    // Fallback: Modulus exceeds 256 bits
+    // Fallback: Product exceeds 512 bits
     let a_1024 = <bnum::types::U1024 as bnum::cast::CastFrom<Uint>>::cast_from(a);
     let b_1024 = <bnum::types::U1024 as bnum::cast::CastFrom<Uint>>::cast_from(b);
     let m_1024 = <bnum::types::U1024 as bnum::cast::CastFrom<Uint>>::cast_from(m);

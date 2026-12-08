@@ -3651,6 +3651,10 @@ mod tests {
                                     crate::manifest_constants::DIV_5_COPRIME_3_BOUND as usize,
                                     "Expected the div-5/coprime-3 manifest bound when factor 3 is starved"
                                 );
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 1: Pruned by TargetBound")
@@ -3721,6 +3725,10 @@ mod tests {
                                 ..
                             } => {
                                 assert_eq!(dynamic_min_factors, 15, "Expected Prasad-Sunitha bound of 15 when both factor 3 and 5 are starved");
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 2: Pruned by TargetBound")
@@ -3792,6 +3800,10 @@ mod tests {
                             } => {
                                 let expected_baseline = get_min_prime_factors();
                                 assert_eq!(dynamic_min_factors, expected_baseline, "Expected baseline bound of {} when neither factor 3 nor 5 is starved", expected_baseline);
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.baseline_component_bound_qpn"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 3: Pruned by TargetBound")
@@ -4232,14 +4244,14 @@ mod tests {
         // --- PURE MODE ---
         std::env::set_var("UALBF_PROOF_MODE", "pure");
 
-        // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], max_allowed_universe=1) -> pruned with lean 3-factor theorem
+        // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], max_allowed_universe=1) -> pruned with lean 7-factor theorem
         let mut curr_3_two = make_prefix(100, 195, 9);
         curr_3_two.factors = vec![3];
         curr_3_two.active_mask = vec![0x3FF; 1].into();
         let (explore, ev) = eval_with_trace(curr_3_two, 0, 0, tb_1_rem);
         assert!(
             !explore,
-            "Pure mode must prune 3-divisible branch with < 3 possible factors"
+            "Pure mode must prune 3-divisible branch with < 7 possible factors"
         );
         let ev = ev.expect("Expected MinFactors trace event");
         assert_eq!(
@@ -4250,20 +4262,35 @@ mod tests {
             crate::trace::PruneReason::MinFactors {
                 dynamic_min_factors,
                 ..
-            } => assert_eq!(dynamic_min_factors, 3),
+            } => assert_eq!(dynamic_min_factors, 7),
             other => panic!("Expected MinFactors, got {:?}", other),
         }
 
-        // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], max_allowed_universe=4) -> NOT pruned
+        // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], max_allowed_universe=4) -> pruned with lean 7-factor theorem
         let mut curr_3_five = make_prefix(100, 195, 6);
         curr_3_five.factors = vec![3];
         curr_3_five.active_mask = vec![0x3FF; 1].into();
         let (explore, ev) = eval_with_trace(curr_3_five, 0, 0, tb_4_rem);
         assert!(
-            explore,
-            "Pure mode must NOT prune 3-divisible branch with 5 >= 3 possible factors"
+            !explore,
+            "Pure mode must prune 3-divisible branch with 5 < 7 possible factors"
         );
-        assert!(ev.is_none());
+        let ev = ev.expect("Expected MinFactors trace event for 5 factors in pure mode");
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
+        );
+        assert!(
+            !ev.is_critical(),
+            "Proven 7-factor MinFactors trace event must not be marked critical"
+        );
+        match ev.reason {
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors,
+                ..
+            } => assert_eq!(dynamic_min_factors, 7),
+            other => panic!("Expected MinFactors, got {:?}", other),
+        }
 
         // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 7-factor theorem
         let mut curr_c3 = make_prefix(100, 195, 4);
@@ -4304,7 +4331,7 @@ mod tests {
         // --- AXIOMATIC MODE ---
         std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
 
-        // 5. Axiomatic mode, 3-divisible with 5 possible factors (3..6 gap) -> pruned with unproven status & critical
+        // 5. Axiomatic mode, 3-divisible with 5 possible factors -> pruned with lean 7-factor theorem (no gap)
         let mut curr_ax_gap = make_prefix(100, 195, 6);
         curr_ax_gap.factors = vec![3];
         curr_ax_gap.active_mask = vec![0x3FF; 1].into();
@@ -4313,11 +4340,11 @@ mod tests {
         let ev = ev.expect("Expected MinFactors trace event in axiomatic mode");
         assert_eq!(
             ev.verification_status,
-            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
         );
         assert!(
-            ev.is_critical(),
-            "Unproven MinFactors trace event must be marked critical"
+            !ev.is_critical(),
+            "Proven 7-factor MinFactors trace event must not be marked critical"
         );
         match ev.reason {
             crate::trace::PruneReason::MinFactors {

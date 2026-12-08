@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "5c8c9bf0f04299b98c90470091083f1fe5676e67490c9e83c34582e9f4067449";
+    "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14";
 
 use vstd::prelude::*;
 
@@ -30,8 +30,8 @@ verus! {
     pub open spec fn lean_conjectural_max_log10_ceiling() -> nat { 30 }
     pub open spec fn lean_crt_modulus_product() -> nat { 1155 }
 
-    pub open spec fn lean_hagis1982_min_prime_factors() -> nat { 3 }
-    pub open spec fn lean_hagis1982_offset() -> nat { 4 }
+    pub open spec fn lean_hagis1982_min_prime_factors() -> nat { 7 }
+    pub open spec fn lean_hagis1982_offset() -> nat { 0 }
     pub open spec fn lean_prasad_sunitha_offset() -> nat { 0 }
     pub open spec fn lean_div_5_coprime_3_offset() -> nat { 0 }
     pub open spec fn lean_miller_rabin_20_base_sufficiency() -> bool { false }

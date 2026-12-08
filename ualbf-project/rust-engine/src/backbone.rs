@@ -60,11 +60,6 @@ pub struct SearchBackbone {
     pub tail_min_n_product: Vec<Uint>,
     pub max_prime_in_sieve: u64,
     pub num_components: usize,
-    pub disjunctive_clauses: Vec<Vec<Vec<usize>>>,
-    pub forced_candidates: Vec<Vec<usize>>,
-    pub adjacency: Vec<Vec<usize>>,
-    pub scc_map: Vec<usize>,
-    pub scc_components: Vec<Vec<usize>>,
 }
 
 impl SearchBackbone {
@@ -207,19 +202,12 @@ impl SearchBackbone {
             }
         }
 
-        let cdg = crate::cdg::Cdg::new(components);
-
         Self {
             compatibility_matrix,
             min_n_product,
             tail_min_n_product,
             max_prime_in_sieve: max_p_in_sieve,
             num_components: n,
-            disjunctive_clauses: cdg.disjunctive_clauses,
-            forced_candidates: cdg.forced_candidates,
-            adjacency: cdg.adjacency,
-            scc_map: cdg.scc_map,
-            scc_components: cdg.scc_components,
         }
     }
 
@@ -596,5 +584,80 @@ mod tests {
         // so DFS still visits it and records math_interruptions.
         assert_ne!(backbone.compatibility_matrix[0][0] & (1 << 2), 0);
         assert_ne!(backbone.compatibility_matrix[2][0] & (1 << 0), 0);
+    }
+
+    #[test]
+    fn test_backbone_multi_hundred_components_matrix_and_min_products() {
+        let mut components = Vec::with_capacity(300);
+        let mut q = 3u64;
+        while components.len() < 300 {
+            if primal::is_prime(q) {
+                components.push(make_test_prime_power(q, 2));
+                if components.len() < 300 {
+                    components.push(make_test_prime_power(q, 4));
+                }
+            }
+            q += 2;
+        }
+
+        // Inject a cross-word sigma factor conflict: component 0 (p=3) has sigma factor equal to
+        // component 200's prime, so (0, 200) and (200, 0) must be marked incompatible.
+        let conflict_prime = components[200].p;
+        components[0]
+            .sigma_factors
+            .push(Uint::from_u64(conflict_prime));
+
+        let lazy_cache: LazyFactorCache = Arc::new(
+            (0..components.len())
+                .map(|_| {
+                    let lock = OnceLock::new();
+                    let _ = lock.set(Ok(vec![]));
+                    lock
+                })
+                .collect(),
+        );
+
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        assert_eq!(backbone.num_components, 300);
+        assert_eq!(backbone.compatibility_matrix.len(), 300);
+        assert_eq!(backbone.min_n_product.len(), 300);
+
+        let expected_words = 300usize.div_ceil(64);
+        for (i, row) in backbone.compatibility_matrix.iter().enumerate() {
+            assert_eq!(row.len(), expected_words);
+            // Self-compatibility bit must always be 0.
+            assert_eq!(row[i / 64] & (1u64 << (i % 64)), 0);
+        }
+
+        // Same prime (index 0: 3^2, index 1: 3^4) must be incompatible.
+        assert_eq!(backbone.compatibility_matrix[0][0] & (1u64 << 1), 0);
+        assert_eq!(backbone.compatibility_matrix[1][0] & (1u64 << 0), 0);
+
+        // Distinct primes without sigma conflict (index 0: 3^2, index 2: 5^2; and index 2, index 260)
+        // must be compatible across both same-word and cross-word positions.
+        assert_ne!(backbone.compatibility_matrix[0][0] & (1u64 << 2), 0);
+        assert_ne!(
+            backbone.compatibility_matrix[2][260 / 64] & (1u64 << (260 % 64)),
+            0
+        );
+
+        // Cross-word sigma conflict between index 0 and index 200 must be incompatible both ways.
+        assert_eq!(
+            backbone.compatibility_matrix[0][200 / 64] & (1u64 << (200 % 64)),
+            0
+        );
+        assert_eq!(backbone.compatibility_matrix[200][0] & 1u64, 0);
+
+        // Verify min_n_product prefix products at index 0: 3^2, 3^2*5^2, 3^2*5^2*7^2.
+        assert_eq!(backbone.min_n_product[0][0], Uint::from_u64(9));
+        assert_eq!(backbone.min_n_product[0][1], Uint::from_u64(9 * 25));
+        assert_eq!(backbone.min_n_product[0][2], Uint::from_u64(9 * 25 * 49));
+        // Index 298 is p_max^2 (< next tail prime square q^2), while index 299 is p_max^4 (> q^2).
+        assert_eq!(backbone.min_n_product[298][0], components[298].val);
+        assert_eq!(
+            backbone.min_n_product[299][0],
+            backbone.tail_min_n_product[0]
+        );
     }
 }

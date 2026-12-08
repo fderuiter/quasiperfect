@@ -1454,8 +1454,8 @@ mod tests {
         let ps_bound_pure = get_prasad_sunitha_bound();
         std::env::remove_var("UALBF_PROOF_MODE");
 
-        assert_eq!(baseline_pure, 3);
-        assert_eq!(baseline_proof_pure, 3);
+        assert_eq!(baseline_pure, 7);
+        assert_eq!(baseline_proof_pure, 7);
         assert_eq!(div_5_bound_pure, 7);
         assert_eq!(ps_bound_pure, 15);
 
