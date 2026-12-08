@@ -254,3 +254,156 @@ impl EngineCli {
         map
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_mode_and_proof_mode_as_str() {
+        assert_eq!(EngineModeArg::Standalone.as_str(), "standalone");
+        assert_eq!(EngineModeArg::Controller.as_str(), "controller");
+        assert_eq!(EngineModeArg::Worker.as_str(), "worker");
+        assert_eq!(ProofModeArg::Axiomatic.as_str(), "axiomatic");
+        assert_eq!(ProofModeArg::Pure.as_str(), "pure");
+    }
+
+    #[test]
+    fn test_engine_cli_parse_and_into_cli_map_all_flags() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--target-min-log10",
+            "10",
+            "--target-max-log10",
+            "12",
+            "--sieve-limit",
+            "200",
+            "--max-exponent",
+            "6",
+            "--prefix-stop",
+            "1000000",
+            "--proof-manifest",
+            "proof_manifest.json",
+            "--mode",
+            "controller",
+            "--controller-addr",
+            "127.0.0.1:8080",
+            "--cluster-token",
+            "tok",
+            "--sampling-rate",
+            "0.25",
+            "--deterministic-seed",
+            "42",
+            "--trial-division-limit",
+            "500",
+            "--proof-mode",
+            "axiomatic",
+            "--sidecar-path",
+            "sidecar.jsonl",
+            "--heartbeat-timeout-sec",
+            "60",
+            "--heartbeat-interval-sec",
+            "15",
+            "--verify-sidecar",
+            "verify.jsonl",
+            "--signing-key-path",
+            "key.pem",
+            "--allow-ephemeral-signing-key",
+            "--skip-cert",
+            "--enable-trace",
+            "false",
+            "--threads",
+            "4",
+            "--checkpoint-path",
+            "ckpt.json",
+            "--checkpoint-interval-sec",
+            "45",
+            "--no-resume",
+            "--allow-unverified-gpu",
+        ])
+        .expect("CLI flags should parse");
+
+        let map = cli.into_cli_map();
+        assert_eq!(
+            map.get("--target-min-log10").map(String::as_str),
+            Some("10")
+        );
+        assert_eq!(
+            map.get("--target-max-log10").map(String::as_str),
+            Some("12")
+        );
+        assert_eq!(map.get("--sieve-limit").map(String::as_str), Some("200"));
+        assert_eq!(map.get("--max-exponent").map(String::as_str), Some("6"));
+        assert_eq!(
+            map.get("--prefix-stop").map(String::as_str),
+            Some("1000000")
+        );
+        assert_eq!(
+            map.get("--proof-manifest").map(String::as_str),
+            Some("proof_manifest.json")
+        );
+        assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));
+        assert_eq!(
+            map.get("--controller-addr").map(String::as_str),
+            Some("127.0.0.1:8080")
+        );
+        assert_eq!(map.get("--cluster-token").map(String::as_str), Some("tok"));
+        assert_eq!(map.get("--sampling-rate").map(String::as_str), Some("0.25"));
+        assert_eq!(
+            map.get("--deterministic-seed").map(String::as_str),
+            Some("42")
+        );
+        assert_eq!(
+            map.get("--trial-division-limit").map(String::as_str),
+            Some("500")
+        );
+        assert_eq!(
+            map.get("--proof-mode").map(String::as_str),
+            Some("axiomatic")
+        );
+        assert_eq!(
+            map.get("--sidecar-path").map(String::as_str),
+            Some("sidecar.jsonl")
+        );
+        assert_eq!(
+            map.get("--heartbeat-timeout-sec").map(String::as_str),
+            Some("60")
+        );
+        assert_eq!(
+            map.get("--heartbeat-interval-sec").map(String::as_str),
+            Some("15")
+        );
+        assert_eq!(
+            map.get("--verify-sidecar").map(String::as_str),
+            Some("verify.jsonl")
+        );
+        assert_eq!(
+            map.get("--signing-key-path").map(String::as_str),
+            Some("key.pem")
+        );
+        assert_eq!(
+            map.get("--allow-ephemeral-signing-key").map(String::as_str),
+            Some("true")
+        );
+        assert_eq!(map.get("--skip-cert").map(String::as_str), Some("true"));
+        assert_eq!(map.get("--enable-trace").map(String::as_str), Some("false"));
+        assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
+        assert_eq!(
+            map.get("--checkpoint-path").map(String::as_str),
+            Some("ckpt.json")
+        );
+        assert_eq!(
+            map.get("--checkpoint-interval-sec").map(String::as_str),
+            Some("45")
+        );
+        assert_eq!(map.get("--no-resume").map(String::as_str), Some("true"));
+    }
+
+    #[test]
+    fn test_engine_cli_pure_proofs_shorthand_overrides_proof_mode() {
+        let cli = EngineCli::try_parse_from(["ualbf_engine", "--pure-proofs"])
+            .expect("pure-proofs shorthand should parse");
+        let map = cli.into_cli_map();
+        assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
+    }
+}
