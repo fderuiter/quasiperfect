@@ -160,6 +160,7 @@ pub enum ControllerError {
         addr: String,
         source: std::io::Error,
     },
+    CheckpointValidationError(String),
     #[allow(dead_code)] // Reserved controller state error variant.
     InvalidState(ControllerExecutionState),
     #[allow(dead_code)] // Reserved controller execution error variant.
@@ -175,6 +176,9 @@ impl std::fmt::Display for ControllerError {
                     "Failed to bind controller socket to {}: {}",
                     addr, source
                 )
+            }
+            ControllerError::CheckpointValidationError(msg) => {
+                write!(f, "{}", msg)
             }
             ControllerError::InvalidState(state) => {
                 write!(f, "Controller in invalid state for operation: {:?}", state)
@@ -240,6 +244,7 @@ impl std::error::Error for WorkerError {
 pub struct WorkerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
     pub explored_ranges: Vec<RangeWorkUnit>,
+    pub interrupted_by_signal: bool,
 }
 
 impl std::fmt::Debug for WorkerRunOutput {
@@ -248,6 +253,7 @@ impl std::fmt::Debug for WorkerRunOutput {
             .field("total_branches", &self.telemetry.total_branches)
             .field("math_interruptions", &self.telemetry.math_interruptions)
             .field("explored_ranges", &self.explored_ranges)
+            .field("interrupted_by_signal", &self.interrupted_by_signal)
             .finish()
     }
 }
@@ -672,7 +678,7 @@ fn expand_work_units(
     }
 }
 
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -802,10 +808,17 @@ pub struct CheckpointSchema {
     pub handshake_config: Option<HandshakeConfig>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ControllerCheckpointConfig {
+    pub checkpoint_path: String,
+    pub no_resume: bool,
+}
+
 pub struct ControllerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
     pub completed_ranges: Vec<RangeWorkUnit>,
     pub is_complete: bool,
+    pub interrupted_by_signal: bool,
     pub committed_trace_paths: Vec<(usize, String)>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub lattice_witnesses: Vec<serde_json::Value>,
@@ -813,6 +826,8 @@ pub struct ControllerRunOutput {
     pub compositeness_witnesses: Vec<CompositenessWitness>,
     pub interruption_diagnostics: Vec<String>,
     pub staging_dir: PathBuf,
+    pub total_work_units: usize,
+    pub completed_work_units: usize,
 }
 
 pub fn staging_dir_for_checkpoint(checkpoint_path: &str) -> PathBuf {
@@ -1109,15 +1124,21 @@ pub fn run_controller_with_checkpoint(
 ) -> Result<(crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>, bool), ControllerError> {
     let cfg = crate::policy::get_safe_config();
     let handshake_cfg = HandshakeConfig::default_from_policy();
+    let checkpoint_cfg = ControllerCheckpointConfig {
+        checkpoint_path: checkpoint_path.to_string(),
+        no_resume: false,
+    };
+    let shutdown_flag = AtomicBool::new(false);
     let out = run_controller_with_config(
         addr,
         units,
-        checkpoint_path,
+        &checkpoint_cfg,
         &handshake_cfg,
         &cfg.cluster_token,
+        &shutdown_flag,
     )?;
     if out.is_complete {
-        cleanup_staging_dir(&out.staging_dir);
+        crate::checkpoint::cleanup_completed_checkpoint(checkpoint_path, &out.staging_dir);
     }
     Ok((out.telemetry, out.completed_ranges, out.is_complete))
 }
@@ -1125,53 +1146,143 @@ pub fn run_controller_with_checkpoint(
 pub fn run_controller_with_config(
     addr: &str,
     units: Vec<RangeWorkUnit>,
-    checkpoint_path: &str,
+    checkpoint_cfg: &ControllerCheckpointConfig,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
 ) -> Result<ControllerRunOutput, ControllerError> {
     run_controller_with_config_impl(
         addr,
         units,
-        checkpoint_path,
+        checkpoint_cfg,
         handshake_config,
         cluster_token,
+        shutdown_flag,
         #[cfg(test)]
         None,
     )
 }
 
 #[allow(clippy::too_many_arguments)]
+fn aggregate_controller_output(
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    completed_set: &HashSet<RangeWorkUnit>,
+    is_complete: bool,
+    interrupted_by_signal: bool,
+    unrecovered_math_interruptions: usize,
+    interruption_diagnostics: Vec<String>,
+    staging_dir: PathBuf,
+    total_work_units: usize,
+) -> ControllerRunOutput {
+    let completed_count = completed_set.len();
+    let mut committed_list: Vec<CommittedUnitArtifact> =
+        committed_units.values().cloned().collect();
+    committed_list.sort_by_key(|a| a.work_unit_id);
+
+    let mut total_branches = 0usize;
+    let mut abundance_pruned = 0usize;
+    let mut raycast_pruned = 0usize;
+    let mut boundary_pruned = 0usize;
+    let mut ranges = Vec::with_capacity(committed_list.len());
+    let mut committed_trace_paths = Vec::new();
+    let mut all_lattice_witnesses = Vec::new();
+    let mut all_compositeness_witnesses = Vec::new();
+
+    for art in &committed_list {
+        total_branches += art.telemetry.total_branches;
+        abundance_pruned += art.telemetry.abundance_pruned;
+        raycast_pruned += art.telemetry.raycast_pruned;
+        boundary_pruned += art.telemetry.boundary_pruned;
+        ranges.push(art.range.clone());
+        if let Some(ref tp) = art.trace_path {
+            committed_trace_paths.push((art.work_unit_id, tp.clone()));
+        }
+        if let Some(ref wp) = art.witnesses_path {
+            if let Ok(bytes) = std::fs::read(wp) {
+                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
+                    all_lattice_witnesses.extend(w.lattice_witnesses);
+                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
+                }
+            }
+        }
+    }
+
+    // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
+    if ranges.len() < completed_count {
+        let existing: HashSet<RangeWorkUnit> = ranges.iter().cloned().collect();
+        for r in completed_set.iter() {
+            if !existing.contains(r) {
+                ranges.push(r.clone());
+            }
+        }
+    }
+
+    let tel = crate::dfs_tree::DfsTelemetry {
+        total_branches,
+        abundance_pruned,
+        raycast_pruned,
+        search_space_density: 0.0,
+        math_interruptions: unrecovered_math_interruptions,
+        boundary_pruned,
+    };
+
+    ControllerRunOutput {
+        telemetry: tel,
+        completed_ranges: ranges,
+        is_complete,
+        interrupted_by_signal,
+        committed_trace_paths,
+        lattice_witnesses: all_lattice_witnesses,
+        compositeness_witnesses: all_compositeness_witnesses,
+        interruption_diagnostics,
+        staging_dir,
+        total_work_units,
+        completed_work_units: completed_count,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_controller_with_config_impl(
     addr: &str,
     units: Vec<RangeWorkUnit>,
-    checkpoint_path: &str,
+    checkpoint_cfg: &ControllerCheckpointConfig,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
     #[cfg(test)] on_checkpoint_write: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<ControllerRunOutput, ControllerError> {
-    let loaded = load_checkpoint_state(checkpoint_path, units);
+    let checkpoint_path = &checkpoint_cfg.checkpoint_path;
+    let prepared = crate::checkpoint::prepare_checkpoint_state(
+        checkpoint_path,
+        checkpoint_cfg.no_resume,
+        true,
+        units,
+        handshake_config,
+    )
+    .map_err(ControllerError::CheckpointValidationError)?;
 
-    let staging_dir = staging_dir_for_checkpoint(checkpoint_path);
+    let staging_dir = prepared.staging_dir;
 
     // Build deterministic canonical work_unit_id mapping across all known units
-    let mut all_known_units = loaded.initial_queue.clone();
-    all_known_units.extend(loaded.completed.iter().cloned());
+    let mut all_known_units = prepared.initial_queue.clone();
+    all_known_units.extend(prepared.completed.iter().cloned());
     let unit_id_map = Arc::new(assign_canonical_work_unit_ids(&all_known_units));
 
-    let retry_counts = Arc::new(Mutex::new(loaded.retries));
-    let is_failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let retry_counts = Arc::new(Mutex::new(prepared.retries));
+    let is_failed = Arc::new(AtomicBool::new(false));
     let completed_set = Arc::new(Mutex::new(HashSet::<RangeWorkUnit>::from_iter(
-        loaded.completed,
+        prepared.completed,
     )));
-    let committed_units = Arc::new(Mutex::new(loaded.committed_units));
-    let work_queue = Arc::new(Mutex::new(loaded.initial_queue));
-    let attempt_id_counter = Arc::new(AtomicU64::new(loaded.next_attempt_id.max(1)));
+    let committed_units = Arc::new(Mutex::new(prepared.committed_units));
+    let work_queue = Arc::new(Mutex::new(prepared.initial_queue));
+    let attempt_id_counter = Arc::new(AtomicU64::new(prepared.next_attempt_id.max(1)));
 
-    let total_units = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len()
-        + completed_set
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len();
+    let pending_count = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let completed_count = completed_set
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .len();
+    let total_units = pending_count + completed_count;
 
     let listener = match TcpListener::bind(addr) {
         Ok(l) => l,
@@ -1199,8 +1310,8 @@ fn run_controller_with_config_impl(
 
     println!("Controller listening on {}", addr);
     println!(
-        "Partitioned search space into {} discrete pending work units.",
-        total_units
+        "Partitioned search space into {} total work units ({} pending, {} already completed).",
+        total_units, pending_count, completed_count
     );
 
     if total_units == 0 {
@@ -1215,19 +1326,41 @@ fn run_controller_with_config_impl(
             },
             completed_ranges: Vec::new(),
             is_complete: false,
+            interrupted_by_signal: false,
             committed_trace_paths: Vec::new(),
             lattice_witnesses: Vec::new(),
             compositeness_witnesses: Vec::new(),
             interruption_diagnostics: Vec::new(),
             staging_dir,
+            total_work_units: 0,
+            completed_work_units: 0,
         });
+    }
+
+    if pending_count == 0 && completed_count == total_units {
+        println!(
+            "All {} work units are already completed in checkpoint '{}'; finishing immediately without waiting for workers.",
+            total_units, checkpoint_path
+        );
+        let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
+        let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
+        return Ok(aggregate_controller_output(
+            &committed_map,
+            &completed_guard,
+            true,
+            false,
+            0,
+            Vec::new(),
+            staging_dir,
+            total_units,
+        ));
     }
 
     let _ = std::fs::create_dir_all(&staging_dir);
 
     // Dedicated coalescing background checkpoint writer thread.
     // If loaded from disk, mark dirty version 1 so the normalized schema is persisted asynchronously.
-    let checkpoint_notifier = CheckpointNotifier::new(loaded.loaded_from_disk);
+    let checkpoint_notifier = CheckpointNotifier::new(prepared.loaded_from_disk);
     let checkpoint_writer_handle = {
         let writer_state = Arc::clone(&checkpoint_notifier.state);
         let work_queue_writer = Arc::clone(&work_queue);
@@ -1375,7 +1508,7 @@ fn run_controller_with_config_impl(
 
     listener.set_nonblocking(true).ok();
 
-    while !is_finished.load(Ordering::Relaxed) {
+    while !is_finished.load(Ordering::Relaxed) && !shutdown_flag.load(Ordering::Acquire) {
         match listener.accept() {
             Ok((stream, _)) => {
                 let work_queue = Arc::clone(&work_queue);
@@ -2073,7 +2206,11 @@ fn run_controller_with_config_impl(
     }
 
     // Signal shutdown to monitor and flush final checkpoint state durably before returning.
+    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
     is_finished.store(true, Ordering::SeqCst);
+    if interrupted_by_signal {
+        checkpoint_notifier.mark_dirty();
+    }
     checkpoint_notifier.shutdown();
     let _ = checkpoint_writer_handle.join();
 
@@ -2081,8 +2218,10 @@ fn run_controller_with_config_impl(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .len();
-    let is_complete =
-        total_units > 0 && completed_count >= total_units && !is_failed.load(Ordering::SeqCst);
+    let is_complete = total_units > 0
+        && completed_count >= total_units
+        && !is_failed.load(Ordering::SeqCst)
+        && !interrupted_by_signal;
 
     if !is_complete {
         println!(
@@ -2090,50 +2229,6 @@ fn run_controller_with_config_impl(
             completed_count, total_units
         );
         println!("Preserving {} for task recovery.", checkpoint_path);
-    }
-
-    // Aggregate telemetry, ranges, trace paths, and witnesses strictly from committed units
-    let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
-    let mut committed_list: Vec<CommittedUnitArtifact> = committed_map.values().cloned().collect();
-    committed_list.sort_by_key(|a| a.work_unit_id);
-
-    let mut total_branches = 0usize;
-    let mut abundance_pruned = 0usize;
-    let mut raycast_pruned = 0usize;
-    let mut boundary_pruned = 0usize;
-    let mut ranges = Vec::with_capacity(committed_list.len());
-    let mut committed_trace_paths = Vec::new();
-    let mut all_lattice_witnesses = Vec::new();
-    let mut all_compositeness_witnesses = Vec::new();
-
-    for art in &committed_list {
-        total_branches += art.telemetry.total_branches;
-        abundance_pruned += art.telemetry.abundance_pruned;
-        raycast_pruned += art.telemetry.raycast_pruned;
-        boundary_pruned += art.telemetry.boundary_pruned;
-        ranges.push(art.range.clone());
-        if let Some(ref tp) = art.trace_path {
-            committed_trace_paths.push((art.work_unit_id, tp.clone()));
-        }
-        if let Some(ref wp) = art.witnesses_path {
-            if let Ok(bytes) = std::fs::read(wp) {
-                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
-                    all_lattice_witnesses.extend(w.lattice_witnesses);
-                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
-                }
-            }
-        }
-    }
-
-    // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
-    if ranges.len() < completed_count {
-        let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
-        let existing: HashSet<RangeWorkUnit> = ranges.iter().cloned().collect();
-        for r in completed_guard.iter() {
-            if !existing.contains(r) {
-                ranges.push(r.clone());
-            }
-        }
     }
 
     // Only report unrecovered math_interruptions for units that failed to complete
@@ -2147,30 +2242,23 @@ fn run_controller_with_config_impl(
             .sum()
     };
 
-    let tel = crate::dfs_tree::DfsTelemetry {
-        total_branches,
-        abundance_pruned,
-        raycast_pruned,
-        search_space_density: 0.0,
-        math_interruptions: unrecovered_math_interruptions,
-        boundary_pruned,
-    };
-
     let diagnostics = interruption_diagnostics
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
 
-    Ok(ControllerRunOutput {
-        telemetry: tel,
-        completed_ranges: ranges,
+    let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
+    let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(aggregate_controller_output(
+        &committed_map,
+        &completed_guard,
         is_complete,
-        committed_trace_paths,
-        lattice_witnesses: all_lattice_witnesses,
-        compositeness_witnesses: all_compositeness_witnesses,
-        interruption_diagnostics: diagnostics,
+        interrupted_by_signal,
+        unrecovered_math_interruptions,
+        diagnostics,
         staging_dir,
-    })
+        total_units,
+    ))
 }
 
 fn stream_witnesses_in_batches(
@@ -2252,15 +2340,33 @@ fn is_fatal_handshake_error(err: &std::io::Error) -> bool {
     )
 }
 
+fn sleep_with_shutdown(duration: Duration, shutdown_flag: &AtomicBool) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < duration {
+        if shutdown_flag.load(Ordering::Acquire) {
+            return true;
+        }
+        let remaining = duration.saturating_sub(start.elapsed());
+        thread::sleep(remaining.min(Duration::from_millis(25)));
+    }
+    shutdown_flag.load(Ordering::Acquire)
+}
+
+type WorkerConnection = (TcpStream, Arc<Mutex<TcpStream>>);
+
 fn connect_and_handshake_with_backoff(
     addr: &str,
     cluster_token: &str,
     handshake_config: &HandshakeConfig,
     policy: &ReconnectPolicy,
     consecutive_failures: &mut u32,
-) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    shutdown_flag: &AtomicBool,
+) -> Result<Option<WorkerConnection>, WorkerError> {
     let max_attempts = policy.max_consecutive_failures.max(1);
     loop {
+        if shutdown_flag.load(Ordering::Acquire) {
+            return Ok(None);
+        }
         let attempt_err = match TcpStream::connect(addr) {
             Ok(stream) => match stream.try_clone() {
                 Ok(mut reader) => {
@@ -2273,7 +2379,7 @@ fn connect_and_handshake_with_backoff(
                     ) {
                         Ok(()) => {
                             println!("Connected to controller at {}", addr);
-                            return Ok((reader, stream_mutex));
+                            return Ok(Some((reader, stream_mutex)));
                         }
                         Err(e) if is_fatal_handshake_error(&e) => {
                             eprintln!("FATAL: Worker handshake with controller failed: {}", e);
@@ -2288,6 +2394,10 @@ fn connect_and_handshake_with_backoff(
             },
             Err(e) => e,
         };
+
+        if shutdown_flag.load(Ordering::Acquire) {
+            return Ok(None);
+        }
 
         *consecutive_failures += 1;
         if *consecutive_failures >= max_attempts {
@@ -2307,7 +2417,9 @@ fn connect_and_handshake_with_backoff(
             "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
             *consecutive_failures, max_attempts, addr, attempt_err, delay
         );
-        thread::sleep(delay);
+        if sleep_with_shutdown(delay, shutdown_flag) {
+            return Ok(None);
+        }
     }
 }
 
@@ -2319,6 +2431,7 @@ fn effective_worker_heartbeat_interval_secs(configured: u64) -> u64 {
     configured.max(1)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn reconnect_after_transport_error(
     addr: &str,
     cluster_token: &str,
@@ -2327,8 +2440,12 @@ fn reconnect_after_transport_error(
     consecutive_failures: &mut u32,
     context: &str,
     err: std::io::Error,
-) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    shutdown_flag: &AtomicBool,
+) -> Result<Option<WorkerConnection>, WorkerError> {
     clear_local_witness_stores();
+    if shutdown_flag.load(Ordering::Acquire) {
+        return Ok(None);
+    }
     let max_attempts = policy.max_consecutive_failures.max(1);
     *consecutive_failures += 1;
     if *consecutive_failures >= max_attempts {
@@ -2348,13 +2465,16 @@ fn reconnect_after_transport_error(
         "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
         context, err, addr, delay, *consecutive_failures, max_attempts
     );
-    thread::sleep(delay);
+    if sleep_with_shutdown(delay, shutdown_flag) {
+        return Ok(None);
+    }
     let conn = connect_and_handshake_with_backoff(
         addr,
         cluster_token,
         handshake_config,
         policy,
         consecutive_failures,
+        shutdown_flag,
     )?;
     clear_local_witness_stores();
     Ok(conn)
@@ -2380,6 +2500,7 @@ pub fn run_worker(
     illegal_valuations: &[(Int, Int)],
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+    shutdown_flag: &AtomicBool,
 ) -> WorkerRunResult {
     run_worker_with_policy(
         addr,
@@ -2392,6 +2513,7 @@ pub fn run_worker(
         handshake_config,
         cluster_token,
         ReconnectPolicy::default(),
+        shutdown_flag,
     )
 }
 
@@ -2407,6 +2529,7 @@ pub fn run_worker_with_policy(
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
     policy: ReconnectPolicy,
+    shutdown_flag: &AtomicBool,
 ) -> WorkerRunResult {
     use std::sync::atomic::AtomicU64;
 
@@ -2455,8 +2578,22 @@ pub fn run_worker_with_policy(
         handshake_config,
         &policy,
         &mut consecutive_failures,
+        shutdown_flag,
     ) {
-        Ok(conn) => conn,
+        Ok(Some(conn)) => conn,
+        Ok(None) => {
+            return Ok(WorkerRunOutput {
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+                interrupted_by_signal: true,
+            });
+        }
         Err(error) => {
             return Err(WorkerFailure {
                 error,
@@ -2473,6 +2610,21 @@ pub fn run_worker_with_policy(
     };
 
     loop {
+        if shutdown_flag.load(Ordering::Acquire) {
+            let _ = reader.shutdown(std::net::Shutdown::Both);
+            return Ok(WorkerRunOutput {
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+                interrupted_by_signal: true,
+            });
+        }
+
         // Request work
         let req = Message::RequestWork;
         if let Err(e) = send_message(&stream_mutex, &req) {
@@ -2485,11 +2637,25 @@ pub fn run_worker_with_policy(
                 &mut consecutive_failures,
                 "Failed to send RequestWork to controller",
                 e,
+                shutdown_flag,
             ) {
-                Ok((new_reader, new_stream_mutex)) => {
+                Ok(Some((new_reader, new_stream_mutex))) => {
                     reader = new_reader;
                     stream_mutex = new_stream_mutex;
                     continue;
+                }
+                Ok(None) => {
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: true,
+                    });
                 }
                 Err(error) => {
                     return Err(WorkerFailure {
@@ -2519,11 +2685,25 @@ pub fn run_worker_with_policy(
                     &mut consecutive_failures,
                     "Worker stream error or disconnect",
                     e,
+                    shutdown_flag,
                 ) {
-                    Ok((new_reader, new_stream_mutex)) => {
+                    Ok(Some((new_reader, new_stream_mutex))) => {
                         reader = new_reader;
                         stream_mutex = new_stream_mutex;
                         continue;
+                    }
+                    Ok(None) => {
+                        return Ok(WorkerRunOutput {
+                            telemetry: make_telemetry(
+                                total_branches,
+                                total_abundance_pruned,
+                                total_raycast_pruned,
+                                total_math_interruptions,
+                                total_boundary_pruned,
+                            ),
+                            explored_ranges,
+                            interrupted_by_signal: true,
+                        });
                     }
                     Err(error) => {
                         return Err(WorkerFailure {
@@ -2680,7 +2860,12 @@ pub fn run_worker_with_policy(
                     Some(range_bound.end_bound.as_slice())
                 };
 
-                crate::dfs_tree::explore_prefix(
+                let trace_sink = trace_tx
+                    .as_ref()
+                    .cloned()
+                    .map(crate::trace::TraceSink::from_sender);
+
+                crate::dfs_tree::explore_prefix_with_shutdown(
                     start_bound,
                     end_bound,
                     &mut prefix,
@@ -2705,10 +2890,12 @@ pub fn run_worker_with_policy(
                     part_ctx.max_idx_5,
                     lazy_cache,
                     backbone,
-                    trace_tx.as_ref(),
+                    trace_sink.as_ref(),
                     work_unit_id,
                     partition,
+                    Some(shutdown_flag),
                 );
+                drop(trace_sink);
                 drop(trace_tx);
                 if let Some(trace_thread) = trace_thread {
                     let _ = trace_thread.join();
@@ -2719,6 +2906,28 @@ pub fn run_worker_with_policy(
 
                 drop(hb_tx);
                 let _ = hb_thread.join();
+
+                if shutdown_flag.load(Ordering::Acquire) {
+                    clear_local_witness_stores();
+                    total_branches += count.load(Ordering::Relaxed);
+                    total_abundance_pruned += abundance_pruned.load(Ordering::Relaxed);
+                    total_raycast_pruned += pruned_count.load(Ordering::Relaxed);
+                    total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    drop(reader);
+                    drop(stream_mutex);
+                    return Ok(WorkerRunOutput {
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                        interrupted_by_signal: true,
+                    });
+                }
 
                 // Collect witnesses generated during this work unit
                 #[cfg(feature = "lattice")]
@@ -2759,11 +2968,25 @@ pub fn run_worker_with_policy(
                             &mut consecutive_failures,
                             "Failed to send witness batch to controller",
                             e,
+                            shutdown_flag,
                         ) {
-                            Ok((new_reader, new_stream_mutex)) => {
+                            Ok(Some((new_reader, new_stream_mutex))) => {
                                 reader = new_reader;
                                 stream_mutex = new_stream_mutex;
                                 continue;
+                            }
+                            Ok(None) => {
+                                return Ok(WorkerRunOutput {
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                    interrupted_by_signal: true,
+                                });
                             }
                             Err(error) => {
                                 return Err(WorkerFailure {
@@ -2819,11 +3042,25 @@ pub fn run_worker_with_policy(
                         &mut consecutive_failures,
                         "Failed to send event to controller",
                         e,
+                        shutdown_flag,
                     ) {
-                        Ok((new_reader, new_stream_mutex)) => {
+                        Ok(Some((new_reader, new_stream_mutex))) => {
                             reader = new_reader;
                             stream_mutex = new_stream_mutex;
                             continue;
+                        }
+                        Ok(None) => {
+                            return Ok(WorkerRunOutput {
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                                interrupted_by_signal: true,
+                            });
                         }
                         Err(error) => {
                             return Err(WorkerFailure {
@@ -2857,6 +3094,7 @@ pub fn run_worker_with_policy(
                         total_boundary_pruned,
                     ),
                     explored_ranges,
+                    interrupted_by_signal: false,
                 });
             }
             _ => {}
@@ -3905,7 +4143,19 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = base_cfg.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![unit], checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![unit],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4030,12 +4280,18 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let controller_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config(
                 &addr_clone,
                 vec![u0.clone(), u1.clone()],
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
             )
         });
         thread::sleep(Duration::from_millis(50));
@@ -4245,7 +4501,19 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![u0, u1], checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![u0, u1],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4379,7 +4647,14 @@ mod tests {
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
         let ctrl_handle = thread::spawn(move || {
-            run_controller_with_config(&ctrl_addr, ctrl_units, checkpoint, &ctrl_cfg, token)
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &ctrl_addr, ctrl_units, &ckpt_cfg, &ctrl_cfg, token, &shutdown,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4414,9 +4689,10 @@ mod tests {
                     max_idx_3: cop3_max3,
                     max_idx_5: cop3_max5,
                 };
+                let shutdown = AtomicBool::new(false);
                 run_worker(
                     &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
-                    &w_cfg, token,
+                    &w_cfg, token, &shutdown,
                 )
             }));
         }
@@ -4605,12 +4881,18 @@ mod tests {
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
         let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
                 Some(hook),
             )
         });
@@ -4828,12 +5110,18 @@ mod tests {
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
         let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: checkpoint.to_string(),
+                no_resume: false,
+            };
+            let shutdown = AtomicBool::new(false);
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &ckpt_cfg,
                 &ctrl_cfg,
                 token,
+                &shutdown,
                 Some(hook),
             )
         });
@@ -5098,6 +5386,7 @@ mod tests {
             max_backoff: std::time::Duration::from_millis(60),
             max_consecutive_failures: 10,
         };
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5109,6 +5398,7 @@ mod tests {
             &cfg,
             token,
             policy,
+            &shutdown,
         );
         server_handle.join().unwrap();
 
@@ -5133,6 +5423,7 @@ mod tests {
         };
 
         let start = std::time::Instant::now();
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5144,6 +5435,7 @@ mod tests {
             &cfg,
             "token",
             policy,
+            &shutdown,
         );
         let elapsed = start.elapsed();
 
@@ -5186,6 +5478,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5197,6 +5490,7 @@ mod tests {
                 &test_handshake_config(),
                 "wrong-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5229,6 +5523,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5240,6 +5535,7 @@ mod tests {
                 &worker_cfg,
                 "shared-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5268,6 +5564,7 @@ mod tests {
             });
 
             let start = std::time::Instant::now();
+            let shutdown = AtomicBool::new(false);
             let result = run_worker_with_policy(
                 &addr,
                 &ctx,
@@ -5279,6 +5576,7 @@ mod tests {
                 &test_handshake_config(),
                 "shared-token",
                 policy,
+                &shutdown,
             );
             let elapsed = start.elapsed();
             server_handle.join().unwrap();
@@ -5429,6 +5727,7 @@ mod tests {
             max_backoff: std::time::Duration::from_millis(40),
             max_consecutive_failures: 4,
         };
+        let shutdown = AtomicBool::new(false);
         let result = run_worker_with_policy(
             &addr,
             &ctx,
@@ -5440,6 +5739,7 @@ mod tests {
             &cfg,
             token,
             policy,
+            &shutdown,
         );
         server_handle.join().unwrap();
 
@@ -5459,6 +5759,528 @@ mod tests {
             assert!(should_worker_enable_trace(false));
         } else {
             assert!(!should_worker_enable_trace(false));
+        }
+    }
+
+    #[test]
+    fn test_controller_repeat_run_removes_checkpoint_and_completes_cleanly() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_repeat_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+        let cfg = test_handshake_config();
+        let token = crate::policy::get_safe_config().cluster_token.clone();
+
+        for run_idx in 0..2 {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            drop(listener);
+
+            let addr_clone = addr.clone();
+            let ckpt_clone = checkpoint_str.clone();
+            let unit_clone = unit.clone();
+            let ctrl_handle = thread::spawn(move || {
+                run_controller_with_checkpoint(&addr_clone, vec![unit_clone], &ckpt_clone)
+            });
+            thread::sleep(Duration::from_millis(50));
+
+            let (mut reader, mutex) = connect_and_handshake(&addr, &token, &cfg);
+            send_message(&mutex, &Message::RequestWork).unwrap();
+            let a = match recv_message(&mut reader).unwrap() {
+                Message::WorkUnit(Some(a)) => a,
+                other => panic!("Run {}: expected WorkUnit, got {:?}", run_idx, other),
+            };
+            send_message(
+                &mutex,
+                &Message::Event(crate::events::SearchEvent::DFSComplete {
+                    total_branches: 10 + run_idx,
+                    ap: 1,
+                    rp: 0,
+                    bp: 0,
+                    math_interruptions: 0,
+                    range: a.range,
+                }),
+            )
+            .unwrap();
+
+            let (tel, ranges, is_complete) = ctrl_handle.join().unwrap().unwrap();
+            assert!(is_complete, "Run {} must complete", run_idx);
+            assert_eq!(ranges.len(), 1);
+            assert_eq!(tel.total_branches, 10 + run_idx);
+            assert!(
+                !checkpoint.exists(),
+                "Run {}: completed controller run must remove checkpoint file",
+                run_idx
+            );
+            assert!(
+                !staging.exists(),
+                "Run {}: completed controller run must remove staging dir",
+                run_idx
+            );
+        }
+    }
+
+    #[test]
+    fn test_controller_preexisting_completed_checkpoint_short_circuits_immediately() {
+        let checkpoint = std::env::temp_dir().join(format!(
+            "ualbf_ctrl_precompleted_{}.json",
+            std::process::id()
+        ));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![],
+        };
+        let cfg = test_handshake_config();
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![],
+            completed: vec![u0.clone(), u1.clone()],
+            retries: vec![],
+            committed_units: vec![
+                CommittedUnitArtifact {
+                    work_unit_id: 0,
+                    range: u0.clone(),
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 30,
+                        abundance_pruned: 3,
+                        raycast_pruned: 2,
+                        boundary_pruned: 1,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 1,
+                    range: u1.clone(),
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 40,
+                        abundance_pruned: 4,
+                        raycast_pruned: 1,
+                        boundary_pruned: 2,
+                    },
+                    trace_path: None,
+                    witnesses_path: None,
+                },
+            ],
+            next_attempt_id: 3,
+            handshake_config: Some(cfg.clone()),
+        };
+        write_checkpoint_atomic(&checkpoint_str, &schema).unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_str.clone(),
+            no_resume: false,
+        };
+        let shutdown = AtomicBool::new(false);
+        let start = Instant::now();
+        let out =
+            run_controller_with_config(&addr, vec![u0, u1], &ckpt_cfg, &cfg, "tok", &shutdown)
+                .unwrap();
+        assert!(
+            start.elapsed() < Duration::from_secs(2),
+            "completed checkpoint must short-circuit without waiting for workers"
+        );
+        assert!(out.is_complete);
+        assert!(!out.interrupted_by_signal);
+        assert_eq!(out.total_work_units, 2);
+        assert_eq!(out.completed_work_units, 2);
+        assert_eq!(out.completed_ranges.len(), 2);
+        assert_eq!(out.telemetry.total_branches, 70);
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_no_resume_discards_corrupt_checkpoint_and_runs_fresh() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_no_resume_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(staging.join("staged_unit_0_attempt_1.jsonl"), "stale\n").unwrap();
+        fs::write(&checkpoint, "{corrupt json").unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "no-resume-token";
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![3],
+            end_bound: vec![5],
+        };
+
+        let addr_clone = addr.clone();
+        let ckpt_clone = checkpoint_str.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ckpt_clone,
+                no_resume: true,
+            };
+            let shutdown = AtomicBool::new(false);
+            run_controller_with_config(
+                &addr_clone,
+                vec![unit],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &shutdown,
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut reader, mutex) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&mutex, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &mutex,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 15,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+
+        let out = ctrl_handle.join().unwrap().unwrap();
+        assert!(out.is_complete);
+        assert_eq!(out.telemetry.total_branches, 15);
+        assert!(
+            !staging.join("staged_unit_0_attempt_1.jsonl").exists(),
+            "stale staged trace must have been cleared by --no-resume"
+        );
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_rejects_corrupt_checkpoint_and_mismatched_handshake_config() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_reject_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+        let cfg = test_handshake_config();
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_str.clone(),
+            no_resume: false,
+        };
+        let shutdown = AtomicBool::new(false);
+
+        // Case 1: Corrupt checkpoint
+        let corrupt_payload = "{invalid checkpoint json";
+        fs::write(&checkpoint, corrupt_payload).unwrap();
+        let err = match run_controller_with_config(
+            "127.0.0.1:0",
+            vec![unit.clone()],
+            &ckpt_cfg,
+            &cfg,
+            "tok",
+            &shutdown,
+        ) {
+            Ok(_) => panic!("corrupt checkpoint must return CheckpointValidationError"),
+            Err(e) => e,
+        };
+        match &err {
+            ControllerError::CheckpointValidationError(msg) => {
+                assert!(msg.contains("corrupt") && msg.contains("--no-resume"));
+            }
+            other => panic!("Expected CheckpointValidationError, got {:?}", other),
+        }
+        assert_eq!(
+            fs::read_to_string(&checkpoint).unwrap(),
+            corrupt_payload,
+            "corrupt checkpoint must not be overwritten"
+        );
+
+        // Case 2: Mismatched HandshakeConfig
+        let mut other_cfg = cfg.clone();
+        other_cfg.sieve_limit = cfg.sieve_limit + 100;
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![unit.clone()],
+            completed: vec![],
+            retries: vec![],
+            committed_units: vec![],
+            next_attempt_id: 1,
+            handshake_config: Some(cfg.clone()),
+        };
+        write_checkpoint_atomic(&checkpoint_str, &schema).unwrap();
+        let before = fs::read_to_string(&checkpoint).unwrap();
+
+        let err2 = match run_controller_with_config(
+            "127.0.0.1:0",
+            vec![unit],
+            &ckpt_cfg,
+            &other_cfg,
+            "tok",
+            &shutdown,
+        ) {
+            Ok(_) => panic!("mismatched HandshakeConfig must return CheckpointValidationError"),
+            Err(e) => e,
+        };
+        match &err2 {
+            ControllerError::CheckpointValidationError(msg) => {
+                assert!(msg.contains("Refusing to resume") && msg.contains("sieve_limit"));
+            }
+            other => panic!("Expected CheckpointValidationError, got {:?}", other),
+        }
+        assert_eq!(
+            fs::read_to_string(&checkpoint).unwrap(),
+            before,
+            "mismatched checkpoint must not be overwritten"
+        );
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_controller_signal_shutdown_flushes_checkpoint_and_preserves_staging() {
+        let checkpoint =
+            std::env::temp_dir().join(format!("ualbf_ctrl_sigint_{}.json", std::process::id()));
+        let checkpoint_str = checkpoint.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&checkpoint_str);
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "sig-ctrl-token";
+        let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![5],
+        };
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![],
+        };
+
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let ctrl_shutdown = Arc::clone(&shutdown);
+        let addr_clone = addr.clone();
+        let ckpt_clone = checkpoint_str.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_handle = thread::spawn(move || {
+            let ckpt_cfg = ControllerCheckpointConfig {
+                checkpoint_path: ckpt_clone,
+                no_resume: false,
+            };
+            run_controller_with_config(
+                &addr_clone,
+                vec![u0, u1],
+                &ckpt_cfg,
+                &ctrl_cfg,
+                token,
+                &ctrl_shutdown,
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Worker completes 1 of 2 units, then controller receives shutdown signal
+        let (mut reader, mutex) = connect_and_handshake(&addr, token, &cfg);
+        send_message(&mutex, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &mutex,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 22,
+                ap: 2,
+                rp: 1,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_millis(50));
+
+        shutdown.store(true, Ordering::Release);
+
+        let out = ctrl_handle.join().unwrap().unwrap();
+        assert!(out.interrupted_by_signal);
+        assert!(!out.is_complete);
+        assert_eq!(out.completed_work_units, 1);
+        assert_eq!(out.total_work_units, 2);
+        assert!(
+            checkpoint.exists(),
+            "checkpoint file must be flushed and preserved on signal"
+        );
+        assert!(
+            staging.exists(),
+            "staging directory must be preserved on signal"
+        );
+
+        let saved: CheckpointSchema =
+            serde_json::from_str(&fs::read_to_string(&checkpoint).unwrap()).unwrap();
+        assert_eq!(saved.completed.len(), 1);
+        assert_eq!(saved.pending.len(), 1);
+
+        crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
+    }
+
+    #[test]
+    fn test_worker_signal_shutdown_during_backoff_and_mid_unit() {
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let cfg = test_handshake_config();
+
+        // Case 1: Signaled during reconnect backoff against unreachable controller
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            drop(listener);
+
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let trigger = Arc::clone(&shutdown);
+            let setter = thread::spawn(move || {
+                thread::sleep(Duration::from_millis(60));
+                trigger.store(true, Ordering::Release);
+            });
+
+            let policy = ReconnectPolicy {
+                initial_backoff: Duration::from_secs(5),
+                max_backoff: Duration::from_secs(30),
+                max_consecutive_failures: 10,
+            };
+            let start = Instant::now();
+            let res = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                "tok",
+                policy,
+                &shutdown,
+            );
+            setter.join().unwrap();
+
+            let out = res.expect("signal during backoff should exit cleanly with interrupted flag");
+            assert!(out.interrupted_by_signal);
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "worker must wake promptly from backoff sleep on signal"
+            );
+        }
+
+        // Case 2: Signaled while holding a work unit — must skip DFSComplete and close socket cleanly
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let token = "worker-sig-token";
+            let range_0 = RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![0],
+                end_bound: vec![1],
+            };
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server_shutdown = Arc::clone(&shutdown);
+            let server_cfg = cfg.clone();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+
+                // Set shutdown flag right as the unit is dispatched so explore_prefix_with_shutdown
+                // halts immediately and worker skips DFSComplete.
+                server_shutdown.store(true, Ordering::Release);
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 0,
+                        attempt_id: 1,
+                        range: range_0,
+                    })),
+                )
+                .unwrap();
+
+                // Verify worker disconnects cleanly without sending DFSComplete.
+                loop {
+                    match recv_message::<_, Message>(&mut stream) {
+                        Ok(Message::Event(crate::events::SearchEvent::DFSComplete { .. })) => {
+                            panic!("interrupted worker must NOT send DFSComplete");
+                        }
+                        Ok(_) => continue,
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            let policy = ReconnectPolicy {
+                initial_backoff: Duration::from_millis(15),
+                max_backoff: Duration::from_millis(60),
+                max_consecutive_failures: 3,
+            };
+            let out = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                token,
+                policy,
+                &shutdown,
+            )
+            .expect("signaled worker should return Ok with interrupted_by_signal=true");
+            server_handle.join().unwrap();
+
+            assert!(out.interrupted_by_signal);
+            assert!(
+                out.explored_ranges.is_empty(),
+                "interrupted work unit must not be recorded as explored"
+            );
         }
     }
 }

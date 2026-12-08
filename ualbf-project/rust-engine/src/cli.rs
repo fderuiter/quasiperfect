@@ -155,7 +155,7 @@ pub struct EngineCli {
     #[arg(long = "checkpoint-interval-sec")]
     pub checkpoint_interval_sec: Option<u64>,
 
-    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
+    /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
     #[arg(long = "no-resume")]
     pub no_resume: bool,
 
@@ -500,5 +500,17 @@ mod tests {
         let neg_rate = EngineCli::try_parse_from(["ualbf_engine", "--sampling-rate", "-0.1"])
             .expect("negative sampling rate should parse for policy range validation");
         assert_eq!(neg_rate.sampling_rate, Some(-0.1));
+    }
+
+    #[test]
+    fn test_no_resume_help_text_covers_standalone_and_controller() {
+        use clap::CommandFactory;
+        let mut cmd = EngineCli::command();
+        let help = cmd.render_long_help().to_string();
+        assert!(
+            help.contains("standalone or controller checkpoint"),
+            "Expected --no-resume help text to document standalone and controller checkpoints, got:\n{}",
+            help
+        );
     }
 }
