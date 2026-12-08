@@ -19,7 +19,7 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        RUSTC_BIN="$(nix develop --command bash -c 'dirname "$(command -v rustc)"')"
+        RUSTC_BIN="$(nix develop --command bash -c 'dirname "$(command -v rustc)"' | tail -n 1 | tr -d '\r')"
         if [ -z "$RUSTC_BIN" ] || [ ! -x "$RUSTC_BIN/rustc" ] || [ ! -x "$RUSTC_BIN/cargo" ]; then
           echo "Error: Failed to resolve Nix rustToolchain binaries from devShells.default" >&2
           exit 1

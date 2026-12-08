@@ -130,11 +130,277 @@ use crate::types::{Int, IntExt, Uint, UintExt};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const STRIDE_SIEVE_THRESHOLD: usize = 32;
+
+/// Precomputed per-prefix stride parameters for a single `(pe, pe1)` illegal valuation pair
+/// where `pe > 0`, `pe1 > 0`, `pe1 <= u128::MAX`, `pe1 % pe == 0`, and `q = pe1 / pe >= 2`.
+#[derive(Debug, Clone, Copy)]
+struct StrideSieveEntry {
+    pe: u128,
+    pe1: u128,
+    q: u128,
+    g: u128,
+    stride: u128,
+    inv: u128,
+    s_mod_pe1: u128,
+    delta_a: u128,
+}
+
+#[inline]
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+#[inline]
+fn add_mod_u128(a: u128, b: u128, m: u128) -> u128 {
+    debug_assert!(m > 0 && a < m && b < m);
+    let m_minus_b = m - b;
+    if a >= m_minus_b {
+        a - m_minus_b
+    } else {
+        a + b
+    }
+}
+
+#[inline]
+fn mul_mod_u128(a: u128, b: u128, m: u128) -> u128 {
+    debug_assert!(m > 0);
+    let mut x = a % m;
+    let mut y = b % m;
+    if let Some(prod) = x.checked_mul(y) {
+        return prod % m;
+    }
+    let mut res = 0u128;
+    while y > 0 {
+        if (y & 1) != 0 {
+            res = add_mod_u128(res, x, m);
+        }
+        x = add_mod_u128(x, x, m);
+        y >>= 1;
+    }
+    res
+}
+
+/// Pure-Rust modular inverse `a^{-1} mod m` using unsigned modular Extended Euclidean algorithm.
+/// Safe across the full `u128` range without signed overflow or Lean FFI overhead.
+#[inline]
+fn mod_inverse_u128(a: u128, m: u128) -> Option<u128> {
+    if m == 0 {
+        return None;
+    }
+    if m == 1 {
+        return Some(0);
+    }
+    let mut r = m;
+    let mut new_r = a % m;
+    let mut t = 0u128;
+    let mut new_t = 1u128;
+
+    while new_r != 0 {
+        let q = r / new_r;
+        let rem = r - q * new_r;
+        r = new_r;
+        new_r = rem;
+
+        let qt = mul_mod_u128(q, new_t, m);
+        let next_t = if t >= qt { t - qt } else { m - (qt - t) };
+        t = new_t;
+        new_t = next_t;
+    }
+
+    if r == 1 {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn int_mod_u128(val: Int, modulus: u128) -> u128 {
+    if let Some(v) = val.try_as_u128() {
+        return v % modulus;
+    }
+    let m_int = Int::from_u128(modulus);
+    let rem = val % m_int;
+    if rem < Int::zero() {
+        (rem + m_int).as_u128()
+    } else {
+        rem.as_u128()
+    }
+}
+
+fn prepare_stride_sieve(
+    s_l_int: Int,
+    illegal_z_valuations: &[(Int, Int)],
+    entries: &mut Vec<StrideSieveEntry>,
+    fallback: &mut Vec<(Int, Int)>,
+) {
+    entries.clear();
+    fallback.clear();
+
+    for &(pe_int, pe1_int) in illegal_z_valuations {
+        if pe_int > Int::zero() && pe1_int > Int::zero() {
+            if let (Some(pe), Some(pe1)) = (pe_int.try_as_u128(), pe1_int.try_as_u128()) {
+                if pe1 % pe == 0 {
+                    let q = pe1 / pe;
+                    if q <= 1 {
+                        // When pe1 == pe, rem = z % pe satisfies rem % pe == 0 iff rem == 0,
+                        // so (rem % pe == 0 && rem != 0) is impossible.
+                        continue;
+                    }
+                    let s_mod_pe1 = int_mod_u128(s_l_int, pe1);
+                    let s_mod_pe = s_mod_pe1 % pe;
+                    let g = gcd_u128(s_mod_pe, pe);
+                    let stride = pe / g;
+                    let inv = if stride == 1 {
+                        0
+                    } else {
+                        mod_inverse_u128(s_mod_pe / g, stride)
+                            .expect("s_mod_pe / g and pe / g are coprime by definition")
+                    };
+                    debug_assert_eq!(s_mod_pe1 % g, 0);
+                    let delta_a = (s_mod_pe1 / g) % q;
+                    entries.push(StrideSieveEntry {
+                        pe,
+                        pe1,
+                        q,
+                        g,
+                        stride,
+                        inv,
+                        s_mod_pe1,
+                        delta_a,
+                    });
+                    continue;
+                }
+            }
+        }
+        fallback.push((pe_int, pe1_int));
+    }
+}
+
+fn sieve_chunk_with_strides(
+    z_start: Int,
+    chunk_size: usize,
+    entries: &[StrideSieveEntry],
+    rejected_bits: &mut Vec<u64>,
+) {
+    let num_words = chunk_size.div_ceil(64);
+    rejected_bits.clear();
+    rejected_bits.resize(num_words, 0u64);
+
+    if chunk_size == 0 || entries.is_empty() {
+        return;
+    }
+
+    let z_start_u128 = z_start.try_as_u128();
+    let chunk_size_u128 = chunk_size as u128;
+
+    for entry in entries {
+        let z_mod_pe1 = match z_start_u128 {
+            Some(v) => v % entry.pe1,
+            None => int_mod_u128(z_start, entry.pe1),
+        };
+        let z_mod_pe = z_mod_pe1 % entry.pe;
+
+        if entry.g > 1 && z_mod_pe % entry.g != 0 {
+            continue;
+        }
+
+        let first_offset = if entry.stride == 1 {
+            0u128
+        } else {
+            let rhs = if z_mod_pe == 0 {
+                0u128
+            } else {
+                (entry.pe - z_mod_pe) / entry.g
+            };
+            mul_mod_u128(rhs, entry.inv, entry.stride)
+        };
+
+        if first_offset >= chunk_size_u128 {
+            continue;
+        }
+
+        let rem0 = add_mod_u128(
+            z_mod_pe1,
+            mul_mod_u128(first_offset, entry.s_mod_pe1, entry.pe1),
+            entry.pe1,
+        );
+        debug_assert_eq!(rem0 % entry.pe, 0);
+        let mut a = (rem0 / entry.pe) % entry.q;
+
+        let mut offset = first_offset as usize;
+        if entry.stride >= chunk_size_u128 {
+            if a != 0 {
+                rejected_bits[offset >> 6] |= 1u64 << (offset & 63);
+            }
+            continue;
+        }
+
+        let stride = entry.stride as usize;
+        if entry.delta_a == 0 {
+            if a == 0 {
+                continue;
+            }
+            if stride == 1 {
+                rejected_bits.fill(!0u64);
+                break;
+            }
+            while offset < chunk_size {
+                rejected_bits[offset >> 6] |= 1u64 << (offset & 63);
+                offset = match offset.checked_add(stride) {
+                    Some(next) => next,
+                    None => break,
+                };
+            }
+        } else {
+            let q_minus_delta = entry.q - entry.delta_a;
+            let delta_a = entry.delta_a;
+            while offset < chunk_size {
+                if a != 0 {
+                    rejected_bits[offset >> 6] |= 1u64 << (offset & 63);
+                }
+                a = if a >= q_minus_delta {
+                    a - q_minus_delta
+                } else {
+                    a + delta_a
+                };
+                offset = match offset.checked_add(stride) {
+                    Some(next) => next,
+                    None => break,
+                };
+            }
+        }
+    }
+}
+
+#[inline]
+fn is_rejected_direct(z: Int, valuations: &[(Int, Int)]) -> bool {
+    for &(pe, pe1) in valuations {
+        let rem = z % pe1;
+        if rem % pe == Int::zero() && rem != Int::zero() {
+            return true;
+        }
+    }
+    false
+}
+
 thread_local! {
     /// Thread-local buffer for chunk candidate indices, reused across search chunks.
     static CHUNK_CANDIDATES_POOL: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for candidates passing initial sieving to be factored, reused across search chunks.
     static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(usize, Uint, Uint)>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local bitset marking offsets rejected by the strided chunk sieve.
+    static REJECTED_BITSET_POOL: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local buffer for per-prefix precomputed u128 stride sieve entries.
+    static STRIDE_ENTRIES_POOL: RefCell<Vec<StrideSieveEntry>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local buffer for valuation pairs falling back to exact 512-bit checks.
+    static FALLBACK_VALUATIONS_POOL: RefCell<Vec<(Int, Int)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Precomputes primes whose squares yield sigma ≡ 5 or 7 mod 8
@@ -385,7 +651,7 @@ pub fn phase4_exact_ray_casting(
 
         // Normalize safely after formal verification
         let x_l = crate::math_utils::mod_negate_big(x_l_inv, s_l_int);
-        let _x_l_uint = x_l.as_uint();
+        let x_l_uint = x_l.as_uint();
 
         let roots = composite_tonelli_shanks(x_l, &prefix.sigma_factors);
         if roots.math_interruption {
@@ -420,146 +686,216 @@ pub fn phase4_exact_ray_casting(
             c_max_val.as_usize()
         };
 
-        for r_i in roots {
-            let c_min = if z_min > r_i {
-                let c_min_val = (z_min - r_i + s_l_int - Int::one()) / s_l_int;
-                if c_min_val > Int::from_u64(usize::MAX as u64) {
-                    usize::MAX
-                } else {
-                    c_min_val.as_usize()
-                }
-            } else {
-                0
-            };
+        let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
+        let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size();
 
-            let mut c_current = c_min;
+        STRIDE_ENTRIES_POOL.with(|stride_cell| {
+            FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
+                let mut stride_entries = stride_cell.borrow_mut();
+                let mut fallback_valuations = fallback_cell.borrow_mut();
+                let mut stride_table_ready = false;
 
-            while c_current <= c_max {
-                let chunk_size = std::cmp::min(
-                    c_max - c_current + 1,
-                    crate::lean_ffi::get_raycast_chunk_size(),
-                );
-                let c_end = c_current + chunk_size - 1;
+                for r_i in roots {
+                    if z_max < r_i {
+                        continue;
+                    }
 
-                CHUNK_CANDIDATES_POOL.with(|chunk_cell| {
-                    CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
-                        let mut chunk_candidates = chunk_cell.borrow_mut();
-                        chunk_candidates.clear();
-                        chunk_candidates.extend(c_current..=c_end);
+                    let c_hi_val = (z_max - r_i) / s_l_int;
+                    let c_hi = if c_hi_val > Int::from_u64(usize::MAX as u64) {
+                        usize::MAX
+                    } else {
+                        c_hi_val.as_usize()
+                    };
+                    let c_hi = c_hi.min(c_max);
 
-                        let mut candidates_to_factor = factor_cell.borrow_mut();
-                        candidates_to_factor.clear();
+                    let c_min = if z_min > r_i {
+                        let c_min_val = (z_min - r_i + s_l_int - Int::one()) / s_l_int;
+                        if c_min_val > Int::from_u64(usize::MAX as u64) {
+                            usize::MAX
+                        } else {
+                            c_min_val.as_usize()
+                        }
+                    } else {
+                        0
+                    };
 
-                        for &c in chunk_candidates.iter() {
-                            let z = r_i + Int::from_u64(c as u64) * s_l_int;
+                    if c_min > c_hi {
+                        continue;
+                    }
 
-                            if z > z_max {
-                                continue;
-                            }
+                    let mut c_current = c_min;
 
-                            if z % Int::from_u32(2) == Int::zero() {
-                                continue;
-                            }
+                    while c_current <= c_hi {
+                        let remaining = (c_hi - c_current).saturating_add(1);
+                        let chunk_size = std::cmp::min(remaining, max_chunk_size);
+                        let c_end = c_current + chunk_size - 1;
+                        let z_start = r_i + Int::from_u64(c_current as u64) * s_l_int;
 
-                            let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
-                            if s_l_is_multiple_1155 {
-                                let z_uint = z.as_uint();
-                                let x_l_uint = x_l.as_uint();
-                                if !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint) {
-                                    pruned_count.fetch_add(1, Ordering::Relaxed);
-                                    continue;
-                                }
-                            }
-
-                            let mut passed_sieve = true;
-                            for &(pe, pe1) in illegal_z_valuations {
-                                let rem = z % pe1;
-                                if rem % pe == Int::zero() && rem != Int::zero() {
-                                    passed_sieve = false;
-                                    pruned_count.fetch_add(1, Ordering::Relaxed);
-                                    break;
-                                }
-                            }
-
-                            if !passed_sieve {
-                                continue;
-                            }
-
-                            let mut is_coprime = true;
-                            for &p in &prefix.factors {
-                                if z % Int::from_u64(p) == Int::zero() {
-                                    is_coprime = false;
-                                    break;
-                                }
-                            }
-                            if !is_coprime {
-                                continue;
-                            }
-
-                            let z_tiered = z.as_uint();
-                            let n_l_tiered = prefix.n_l;
-                            let s_l_tiered = prefix.s_l;
-
-                            let n_r = match z_tiered.checked_mul(z_tiered) {
-                                Some(v) => v,
-                                None => continue,
-                            };
-                            let total_n = match n_l_tiered.checked_mul(n_r) {
-                                Some(v) => v,
-                                None => continue,
-                            };
-
-                            let two_n_plus_one = match total_n
-                                .checked_mul(Uint::from_u32(2))
-                                .and_then(|v| v.checked_add(Uint::one()))
-                            {
-                                Some(v) => v,
-                                None => continue,
-                            };
-
-                            if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
-                                continue;
-                            }
-                            let required_s_r = two_n_plus_one / s_l_tiered;
-
-                            if required_s_r <= n_r {
-                                continue;
-                            }
-
-                            if let Some(upper) = n_r.checked_mul(Uint::from_u32(3)) {
-                                if required_s_r > upper {
-                                    continue;
-                                }
-                            }
-
-                            if required_s_r % Uint::from_u32(2) == Uint::zero() {
-                                continue;
-                            }
-
-                            candidates_to_factor.push((c, z_tiered, required_s_r));
+                        let use_strided_sieve = !illegal_z_valuations.is_empty()
+                            && chunk_size >= STRIDE_SIEVE_THRESHOLD;
+                        if use_strided_sieve && !stride_table_ready {
+                            prepare_stride_sieve(
+                                s_l_int,
+                                illegal_z_valuations,
+                                &mut stride_entries,
+                                &mut fallback_valuations,
+                            );
+                            stride_table_ready = true;
                         }
 
-                        if !candidates_to_factor.is_empty() {
-                            for &(_c, z_tiered, required_s_r) in candidates_to_factor.iter() {
-                                if verify_candidate_cpu_only(z_tiered, required_s_r, sigma_cache) {
-                                    let total_n = prefix.n_l * z_tiered * z_tiered;
-                                    let event = crate::events::SearchEvent::Candidate {
-                                        len: 0,
-                                        factors_str: total_n.to_string(),
-                                        rem_str: "".to_string(),
-                                    };
-                                    if let Some(r) = reporter {
-                                        let _ = r.send(event);
+                        CHUNK_CANDIDATES_POOL.with(|chunk_cell| {
+                            CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
+                                REJECTED_BITSET_POOL.with(|bitset_cell| {
+                                    let mut chunk_candidates = chunk_cell.borrow_mut();
+                                    chunk_candidates.clear();
+                                    chunk_candidates.extend(c_current..=c_end);
+
+                                    let mut candidates_to_factor = factor_cell.borrow_mut();
+                                    candidates_to_factor.clear();
+
+                                    let mut rejected_bits = bitset_cell.borrow_mut();
+                                    if use_strided_sieve {
+                                        sieve_chunk_with_strides(
+                                            z_start,
+                                            chunk_size,
+                                            &stride_entries,
+                                            &mut rejected_bits,
+                                        );
                                     }
-                                }
-                            }
-                        }
-                    });
-                });
 
-                c_current = c_end + 1;
-            }
-        }
+                                    let mut local_pruned: usize = 0;
+                                    let mut z = z_start;
+
+                                    for (offset, &c) in chunk_candidates.iter().enumerate() {
+                                        if offset > 0 {
+                                            z += s_l_int;
+                                        }
+
+                                        if z > z_max {
+                                            continue;
+                                        }
+
+                                        if (z.to_le_bytes()[0] & 1) == 0 {
+                                            continue;
+                                        }
+
+                                        let rejected_by_valuations = if use_strided_sieve {
+                                            let bit_rejected = (rejected_bits[offset >> 6]
+                                                & (1u64 << (offset & 63)))
+                                                != 0;
+                                            bit_rejected
+                                                || (!fallback_valuations.is_empty()
+                                                    && is_rejected_direct(z, &fallback_valuations))
+                                        } else {
+                                            !illegal_z_valuations.is_empty()
+                                                && is_rejected_direct(z, illegal_z_valuations)
+                                        };
+
+                                        if rejected_by_valuations {
+                                            local_pruned += 1;
+                                            continue;
+                                        }
+
+                                        if s_l_is_multiple_1155 {
+                                            let z_uint = z.as_uint();
+                                            if !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint)
+                                            {
+                                                local_pruned += 1;
+                                                continue;
+                                            }
+                                        }
+
+                                        let mut is_coprime = true;
+                                        for &p in &prefix.factors {
+                                            if z % Int::from_u64(p) == Int::zero() {
+                                                is_coprime = false;
+                                                break;
+                                            }
+                                        }
+                                        if !is_coprime {
+                                            continue;
+                                        }
+
+                                        let z_tiered = z.as_uint();
+                                        let n_l_tiered = prefix.n_l;
+                                        let s_l_tiered = prefix.s_l;
+
+                                        let n_r = match z_tiered.checked_mul(z_tiered) {
+                                            Some(v) => v,
+                                            None => continue,
+                                        };
+                                        let total_n = match n_l_tiered.checked_mul(n_r) {
+                                            Some(v) => v,
+                                            None => continue,
+                                        };
+
+                                        let two_n_plus_one = match total_n
+                                            .checked_mul(Uint::from_u32(2))
+                                            .and_then(|v| v.checked_add(Uint::one()))
+                                        {
+                                            Some(v) => v,
+                                            None => continue,
+                                        };
+
+                                        if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
+                                            continue;
+                                        }
+                                        let required_s_r = two_n_plus_one / s_l_tiered;
+
+                                        if required_s_r <= n_r {
+                                            continue;
+                                        }
+
+                                        if let Some(upper) = n_r.checked_mul(Uint::from_u32(3)) {
+                                            if required_s_r > upper {
+                                                continue;
+                                            }
+                                        }
+
+                                        if required_s_r % Uint::from_u32(2) == Uint::zero() {
+                                            continue;
+                                        }
+
+                                        candidates_to_factor.push((c, z_tiered, required_s_r));
+                                    }
+
+                                    if local_pruned > 0 {
+                                        pruned_count.fetch_add(local_pruned, Ordering::Relaxed);
+                                    }
+
+                                    if !candidates_to_factor.is_empty() {
+                                        for &(_c, z_tiered, required_s_r) in
+                                            candidates_to_factor.iter()
+                                        {
+                                            if verify_candidate_cpu_only(
+                                                z_tiered,
+                                                required_s_r,
+                                                sigma_cache,
+                                            ) {
+                                                let total_n = prefix.n_l * z_tiered * z_tiered;
+                                                let event = crate::events::SearchEvent::Candidate {
+                                                    len: 0,
+                                                    factors_str: total_n.to_string(),
+                                                    rem_str: "".to_string(),
+                                                };
+                                                if let Some(r) = reporter {
+                                                    let _ = r.send(event);
+                                                }
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                        });
+
+                        if c_end == c_hi {
+                            break;
+                        }
+                        c_current = c_end + 1;
+                    }
+                }
+            });
+        });
     }
 
     RaycastOutcome::Handled
@@ -1013,5 +1349,382 @@ mod additional_tests {
 
         assert_eq!(outcome, RaycastOutcome::Inconclusive);
         assert_eq!(math_interruptions.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn test_u128_modular_helpers_edge_cases() {
+        assert_eq!(gcd_u128(0, 0), 0);
+        assert_eq!(gcd_u128(0, 42), 42);
+        assert_eq!(gcd_u128(42, 0), 42);
+        assert_eq!(gcd_u128(48, 18), 6);
+        assert_eq!(gcd_u128(u128::MAX, u128::MAX - 1), 1);
+
+        // Overflow-safe add_mod_u128 near u128::MAX
+        let m = u128::MAX;
+        assert_eq!(add_mod_u128(m - 1, m - 1, m), m - 2);
+        assert_eq!(add_mod_u128(m - 5, 7, m), 2);
+        assert_eq!(add_mod_u128(0, 0, m), 0);
+
+        // Overflow-safe mul_mod_u128 near u128::MAX
+        assert_eq!(mul_mod_u128(m - 1, m - 1, m), 1);
+        assert_eq!(mul_mod_u128(m - 2, m - 3, m), 6);
+        assert_eq!(
+            mul_mod_u128(123456789, 987654321, 1_000_000_007),
+            (123456789u128 * 987654321u128) % 1_000_000_007
+        );
+
+        // mod_inverse_u128 across small, non-coprime, and > i128::MAX moduli
+        assert_eq!(mod_inverse_u128(3, 0), None);
+        assert_eq!(mod_inverse_u128(5, 1), Some(0));
+        assert_eq!(mod_inverse_u128(6, 9), None);
+        assert_eq!(mod_inverse_u128(3, 11), Some(4));
+
+        let large_m = u128::MAX - 158; // > i128::MAX, odd
+        let a = (1u128 << 127) + 12345;
+        let g = gcd_u128(a, large_m);
+        if g == 1 {
+            let inv = mod_inverse_u128(a, large_m).expect("coprime must have inverse");
+            assert_eq!(mul_mod_u128(a, inv, large_m), 1);
+        } else {
+            assert_eq!(mod_inverse_u128(a, large_m), None);
+        }
+    }
+
+    fn run_strided_vs_reference_chunk(
+        r_i: Int,
+        s_l_int: Int,
+        c_start: usize,
+        chunk_size: usize,
+        valuations: &[(Int, Int)],
+    ) {
+        let mut entries = Vec::new();
+        let mut fallback = Vec::new();
+        prepare_stride_sieve(s_l_int, valuations, &mut entries, &mut fallback);
+
+        let z_start = r_i + Int::from_u64(c_start as u64) * s_l_int;
+        let mut rejected_bits = Vec::new();
+        sieve_chunk_with_strides(z_start, chunk_size, &entries, &mut rejected_bits);
+
+        let mut z = z_start;
+        for offset in 0..chunk_size {
+            if offset > 0 {
+                z += s_l_int;
+            }
+            let expected = is_rejected_direct(z, valuations);
+            let bit_rejected = (rejected_bits[offset >> 6] & (1u64 << (offset & 63))) != 0;
+            let actual = bit_rejected || is_rejected_direct(z, &fallback);
+            assert_eq!(
+                actual,
+                expected,
+                "Mismatch at offset={} (c={}, z={}) for r_i={}, s_l={}",
+                offset,
+                c_start + offset,
+                z,
+                r_i,
+                s_l_int
+            );
+        }
+    }
+
+    #[test]
+    fn test_strided_sieve_differential_all_edge_cases() {
+        // 1. g == 1 (coprime s_l and pe)
+        let valuations_g1 = vec![
+            (Int::from_u32(3), Int::from_u32(9)),
+            (Int::from_u32(5), Int::from_u32(25)),
+            (Int::from_u32(9), Int::from_u32(27)),
+        ];
+        run_strided_vs_reference_chunk(Int::from_u32(7), Int::from_u32(13), 0, 200, &valuations_g1);
+
+        // 2. 1 < g < pe (both solvable z_start % g == 0 and unsolvable z_start % g != 0)
+        // pe = 27, pe1 = 81, s_l = 6 => g = gcd(6, 27) = 3, stride = 9
+        let valuations_mid_g = vec![(Int::from_u32(27), Int::from_u32(81))];
+        // Solvable: r_i = 9 (divisible by g=3)
+        run_strided_vs_reference_chunk(
+            Int::from_u32(9),
+            Int::from_u32(6),
+            0,
+            150,
+            &valuations_mid_g,
+        );
+        // Unsolvable: r_i = 7 (7 % 3 != 0)
+        run_strided_vs_reference_chunk(
+            Int::from_u32(7),
+            Int::from_u32(6),
+            0,
+            150,
+            &valuations_mid_g,
+        );
+
+        // 3. g == pe (stride == 1), with delta_a != 0 and delta_a == 0
+        // pe = 9, pe1 = 27, s_l = 9 => g = 9, stride = 1, delta_a = (9/9) % 3 = 1 != 0
+        let valuations_stride1 = vec![(Int::from_u32(9), Int::from_u32(27))];
+        run_strided_vs_reference_chunk(
+            Int::from_u32(0),
+            Int::from_u32(9),
+            0,
+            130,
+            &valuations_stride1,
+        );
+        run_strided_vs_reference_chunk(
+            Int::from_u32(9),
+            Int::from_u32(9),
+            0,
+            130,
+            &valuations_stride1,
+        );
+        run_strided_vs_reference_chunk(
+            Int::from_u32(1),
+            Int::from_u32(9),
+            0,
+            130,
+            &valuations_stride1,
+        );
+
+        // 4. delta_a == 0 with stride == 1 (all fail when a != 0, none fail when a == 0)
+        // pe = 3, pe1 = 9, s_l = 9 => g = 3, stride = 1, s_mod_pe1 = 0, delta_a = 0
+        let valuations_delta0_s1 = vec![(Int::from_u32(3), Int::from_u32(9))];
+        run_strided_vs_reference_chunk(
+            Int::from_u32(3),
+            Int::from_u32(9),
+            0,
+            130,
+            &valuations_delta0_s1,
+        );
+        run_strided_vs_reference_chunk(
+            Int::from_u32(0),
+            Int::from_u32(9),
+            0,
+            130,
+            &valuations_delta0_s1,
+        );
+
+        // 5. delta_a == 0 with stride > 1 (e.g. pe = 9, pe1 = 27, s_l = 3 => g=3, stride=3, s_mod_pe1=3, s_mod_pe1/g = 1;
+        //    use s_l = 27? Then g=9. Use pe = 5, pe1 = 25, s_l = 25? g=5.
+        //    For stride > 1 and delta_a == 0: need q | (s_mod_pe1 / g) while g < pe.
+        //    Take pe = 6, pe1 = 12 (q=2), s_l = 4 => g=2, stride=3, s_mod_pe1=4, delta_a = (4/2) % 2 = 0!)
+        let valuations_delta0_gt1 = vec![(Int::from_u32(6), Int::from_u32(12))];
+        run_strided_vs_reference_chunk(
+            Int::from_u32(2),
+            Int::from_u32(4),
+            0,
+            130,
+            &valuations_delta0_gt1,
+        );
+        run_strided_vs_reference_chunk(
+            Int::from_u32(0),
+            Int::from_u32(4),
+            0,
+            130,
+            &valuations_delta0_gt1,
+        );
+        run_strided_vs_reference_chunk(
+            Int::from_u32(4),
+            Int::from_u32(4),
+            0,
+            130,
+            &valuations_delta0_gt1,
+        );
+
+        // 6. q == 1 (pe1 == pe) never rejects
+        let valuations_q1 = vec![(Int::from_u32(7), Int::from_u32(7))];
+        run_strided_vs_reference_chunk(Int::from_u32(0), Int::from_u32(1), 0, 70, &valuations_q1);
+
+        // 7. Fallback pairs: pe1 > u128::MAX and pe1 % pe != 0
+        let huge_pe = Int::from_u128(u128::MAX) + Int::from_u32(2);
+        let huge_pe1 = huge_pe * Int::from_u32(3);
+        let valuations_fallback = vec![
+            (huge_pe, huge_pe1),
+            (Int::from_u32(5), Int::from_u32(12)), // pe1 % pe != 0
+            (Int::from_u32(3), Int::from_u32(9)),  // mixed with strided
+        ];
+        run_strided_vs_reference_chunk(huge_pe, Int::from_u32(7), 0, 140, &valuations_fallback);
+
+        // 8. Multi-chunk range across bitset word boundaries (63, 64, 65)
+        let valuations_multi = generate_illegal_z_valuations(200, 3);
+        for chunk_idx in 0..5 {
+            run_strided_vs_reference_chunk(
+                Int::from_u32(5),
+                Int::from_u32(19),
+                chunk_idx * 65,
+                65,
+                &valuations_multi,
+            );
+        }
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_matches_reference_pruned_count() {
+        crate::lean_ffi::initialize_lean_runtime();
+
+        // Prefix with multiple roots and enough candidates to exercise strided chunk sieving (>= 32)
+        let n_l = Uint::from_u32(9);
+        let s_l = Uint::from_u32(13);
+        let prefix = Prefix {
+            n_l,
+            s_l,
+            last_idx: 1,
+            factors: vec![3],
+            sigma_factors: vec![Uint::from_u32(13)],
+            sigma_factors_u64: vec![13],
+            active_mask: vec![1].into(),
+            sigma_mod24: 13,
+        };
+
+        let target_min = Uint::from_u32(1);
+        let target_max = Uint::from_u64(9 * 2500 * 2500);
+        let huge_pe = Int::from_u128(u128::MAX) + Int::from_u32(4);
+        let mut illegal = generate_illegal_z_valuations(200, 3);
+        illegal.push((huge_pe, huge_pe * Int::from_u32(5)));
+        illegal.push((Int::from_u32(7), Int::from_u32(17))); // pe1 % pe != 0 fallback
+
+        // Compute exact reference pruned_count using original trial-division logic
+        let s_l_int = prefix.s_l.as_int();
+        let r = prefix.n_l % prefix.s_l;
+        let s_minus_r = prefix.s_l - r;
+        let a_uint = if r < s_minus_r { r + r } else { r - s_minus_r };
+        let x_l_inv = crate::math_utils::mod_inverse_big(a_uint.as_int(), s_l_int).unwrap();
+        let x_l = crate::math_utils::mod_negate_big(x_l_inv, s_l_int);
+        let roots = composite_tonelli_shanks(x_l, &prefix.sigma_factors);
+        let z_max = isqrt_uint(target_max / prefix.n_l).as_int();
+        let z_min = Uint::zero().as_int();
+        let c_max = (z_max / s_l_int).as_usize();
+
+        let mut expected_pruned = 0usize;
+        for r_i in roots {
+            let c_min = if z_min > r_i {
+                ((z_min - r_i + s_l_int - Int::one()) / s_l_int).as_usize()
+            } else {
+                0
+            };
+            for c in c_min..=c_max {
+                let z = r_i + Int::from_u64(c as u64) * s_l_int;
+                if z > z_max || z % Int::from_u32(2) == Int::zero() {
+                    continue;
+                }
+                if is_rejected_direct(z, &illegal) {
+                    expected_pruned += 1;
+                }
+            }
+        }
+
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let sigma_cache = std::collections::HashMap::new();
+
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &illegal,
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+        );
+
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+        assert_eq!(pruned_count.load(Ordering::Relaxed), expected_pruned);
+    }
+
+    #[test]
+    fn test_strided_chunk_sieve_benchmark_default_bounds() {
+        let illegal = generate_illegal_z_valuations(250_000, 4);
+        assert!(
+            illegal.len() > 30_000,
+            "Expected ~33,042 illegal valuation pairs at default bounds"
+        );
+
+        let s_l_int = Int::from_u64(1_000_000_007);
+        let z_start = Int::from_u64(123_456_789_013);
+        let chunk_size: usize = 4_096;
+
+        let t0 = std::time::Instant::now();
+        let mut entries = Vec::new();
+        let mut fallback = Vec::new();
+        prepare_stride_sieve(s_l_int, &illegal, &mut entries, &mut fallback);
+        let prep_elapsed = t0.elapsed();
+
+        let t1 = std::time::Instant::now();
+        let mut rejected_bits = Vec::new();
+        sieve_chunk_with_strides(z_start, chunk_size, &entries, &mut rejected_bits);
+        let sieve_elapsed = t1.elapsed();
+
+        assert!(fallback.is_empty());
+
+        // Verify exact equivalence against direct trial division on a sample (full chunk in release)
+        let direct_sample: usize = if cfg!(debug_assertions) {
+            64
+        } else {
+            chunk_size
+        };
+        let t2 = std::time::Instant::now();
+        let mut z = z_start;
+        for offset in 0..direct_sample {
+            if offset > 0 {
+                z += s_l_int;
+            }
+            let expected = is_rejected_direct(z, &illegal);
+            let actual = (rejected_bits[offset >> 6] & (1u64 << (offset & 63))) != 0;
+            assert_eq!(
+                actual, expected,
+                "Benchmark equivalence failed at offset={}",
+                offset
+            );
+        }
+        let direct_elapsed = t2.elapsed();
+
+        eprintln!(
+            "Phase 4 strided sieve benchmark (pairs={}, chunk={}, direct_sample={}): prep={:?}, sieve={:?}, direct={:?}",
+            illegal.len(),
+            chunk_size,
+            direct_sample,
+            prep_elapsed,
+            sieve_elapsed,
+            direct_elapsed
+        );
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn prop_strided_sieve_matches_direct_trial_division(
+            r_i_u in 0u64..100_000,
+            s_l_u in 1u64..100_000,
+            c_start in 0usize..500,
+            chunk_size in 1usize..200,
+            pe_u in 2u64..500,
+            q_u in 1u64..20,
+        ) {
+            let pe = Int::from_u64(pe_u);
+            let pe1 = Int::from_u64(pe_u * q_u);
+            let valuations = vec![(pe, pe1)];
+            let r_i = Int::from_u64(r_i_u);
+            let s_l_int = Int::from_u64(s_l_u);
+
+            let mut entries = Vec::new();
+            let mut fallback = Vec::new();
+            prepare_stride_sieve(s_l_int, &valuations, &mut entries, &mut fallback);
+
+            let z_start = r_i + Int::from_u64(c_start as u64) * s_l_int;
+            let mut rejected_bits = Vec::new();
+            sieve_chunk_with_strides(z_start, chunk_size, &entries, &mut rejected_bits);
+
+            let mut z = z_start;
+            for offset in 0..chunk_size {
+                if offset > 0 {
+                    z += s_l_int;
+                }
+                let expected = is_rejected_direct(z, &valuations);
+                let bit_rejected = (rejected_bits[offset >> 6] & (1u64 << (offset & 63))) != 0;
+                let actual = bit_rejected || is_rejected_direct(z, &fallback);
+                prop_assert_eq!(actual, expected);
+            }
+        }
     }
 }

@@ -50,16 +50,24 @@ def test_rust_ffi_getters_and_guardrails():
     with open(lean_ffi_path, "r", encoding="utf-8") as f:
         content = f.read()
 
-    # Verify presence of get_conjectural_active and check_verified_bit usage
-    assert "pub fn get_conjectural_active()" in content
-    assert 'check_verified_bit(val as u64, 31, "get_conjectural_active")' in content
-    assert "val & !(1 << 31)" in content
+    # Verify define_verified_getter! macro enforces verified-bit check and strips bit
+    assert "macro_rules! define_verified_getter" in content
+    assert "check_verified_bit(val as u64, $bit, stringify!($fn_name))" in content
+    assert "val & !(1 << $bit)" in content
 
-    # Verify presence of get_conjectural_max_log10_ceiling and check_verified_bit usage
-    assert "pub fn get_conjectural_max_log10_ceiling()" in content
-    assert (
-        'check_verified_bit(val as u64, 31, "get_conjectural_max_log10_ceiling")'
-        in content
+    # Verify conjectural getters are declared via define_verified_getter! with bit 31
+    assert re.search(
+        r"define_verified_getter!\(\s*get_conjectural_active,\s*"
+        r"ualbf_conjectural_active,\s*bit:\s*31,\s*bool\s*\)",
+        content,
+    ), "get_conjectural_active not declared via define_verified_getter! with bit 31"
+    assert re.search(
+        r"define_verified_getter!\(\s*get_conjectural_max_log10_ceiling,\s*"
+        r"ualbf_conjectural_max_log10_ceiling,\s*bit:\s*31,\s*u32\s*\)",
+        content,
+    ), (
+        "get_conjectural_max_log10_ceiling not declared via "
+        "define_verified_getter! with bit 31"
     )
 
 
