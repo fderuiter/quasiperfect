@@ -13,10 +13,10 @@
     "target_max_log10_ceiling": 30
   },
   "environment": {
-    "active_count": 35,
+    "active_count": 37,
     "deprecated_count": 6,
     "internal_count": 0,
-    "total_count": 41,
+    "total_count": 43,
     "variables": {
       "ALLOW_UNVERIFIED_BUILD": {
         "allowed_values": null,
@@ -312,6 +312,20 @@
         "status": "deprecated",
         "type": "boolean"
       },
+      "UALBF_STATUS_ADDR": {
+        "allowed_values": null,
+        "default": null,
+        "description": "Optional bind address (host:port) for the read-only HTTP status endpoint in controller mode.",
+        "status": "active",
+        "type": "string"
+      },
+      "UALBF_STATUS_INTERVAL_SEC": {
+        "allowed_values": null,
+        "default": 30,
+        "description": "Interval in seconds between periodic ControllerStatus progress summaries in controller mode.",
+        "status": "active",
+        "type": "integer"
+      },
       "UALBF_TARGET_MAX_LOG10": {
         "allowed_values": null,
         "default": 43,
@@ -409,7 +423,7 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "d52a2f8857334b2e9f0f6c4ec1cc875af05a954b79eb608c4fdc16a452bf858e",
+      "env_manifest.json": "e67fa2e3ae959cff25722deb34bcf18dc7b6c1f37232efcee438f6a25c6b0c1f",
       "flake.nix": "68e6aac4d0caf5421ac1280dfe69e0d9e62b20989a0f9b9b7628ca3198adcb47",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
       "ualbf-project/proof_manifest.json": "c7b0e05cfd5831ece47ab4d88ef9d6ab371dd220f1ce08aa455ba08ea022aa22",

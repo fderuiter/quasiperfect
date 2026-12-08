@@ -1,0 +1,493 @@
+"""
+Unit, end-to-end, fail-closed, and cross-check tests for `reference_search.py`.
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+import pytest  # type: ignore
+
+import reference_search as rs
+from verify_cert import find_lean_validator, verify_proof_tree_file
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = PROJECT_ROOT.parent
+
+
+def _find_rust_engine_binary() -> Path | None:
+    candidates = [
+        PROJECT_ROOT / "target" / "release" / "ualbf_engine",
+        PROJECT_ROOT / "rust-engine" / "target" / "release" / "ualbf_engine",
+        REPO_ROOT / "target" / "release" / "ualbf_engine",
+    ]
+    cargo_target = os.environ.get("CARGO_TARGET_DIR")
+    if cargo_target:
+        candidates.insert(0, Path(cargo_target) / "release" / "ualbf_engine")
+    for cand in candidates:
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+class TestExactPrimalityAndFactorization:
+    @pytest.mark.parametrize("p", [2, 3, 5, 7, 13, 31, 127, 10007, 1_000_000_007])
+    def test_deterministic_primality_accepts_primes(self, p: int) -> None:
+        assert rs.is_prime_deterministic(p) is True
+
+    @pytest.mark.parametrize(
+        "n", [0, 1, 4, 9, 15, 25, 561, 1105, 1729, 41041, 10007 * 10009]
+    )
+    def test_deterministic_primality_rejects_non_primes(self, n: int) -> None:
+        assert rs.is_prime_deterministic(n) is False
+
+    def test_deterministic_primality_fails_closed_above_proven_limit(self) -> None:
+        huge = rs.DETERMINISTIC_PRIMALITY_LIMIT + 2
+        while any(huge % p == 0 for p in rs._DETERMINISTIC_MR_BASES):
+            huge += 2
+        with pytest.raises(rs.FactorizationError, match="branch_prefix=3\\^2"):
+            rs.is_prime_deterministic(huge, prefix="3^2")
+
+    def test_factor_integer_verified_trial_and_pollard_rho(self) -> None:
+        assert rs.factor_integer_verified(1) == {}
+        assert rs.factor_integer_verified(360) == {2: 3, 3: 2, 5: 1}
+        # Semiprime with both factors > 10_000 exercises Brent's Pollard rho.
+        semiprime = 10007 * 10009
+        assert rs.factor_integer_verified(semiprime) == {10007: 1, 10009: 1}
+
+    def test_factor_integer_verified_fail_closed_on_step_limit(self) -> None:
+        semiprime = 10007 * 10009
+        with pytest.raises(rs.FactorizationError) as exc_info:
+            rs.factor_integer_verified(
+                semiprime,
+                max_steps=5,
+                trial_limit=10,
+                prefix="3^2 * 5^2",
+            )
+        err = str(exc_info.value)
+        assert str(semiprime) in err
+        assert "3^2 * 5^2" in err
+
+    def test_factor_integer_verified_invalid_inputs(self) -> None:
+        with pytest.raises(ValueError):
+            rs.factor_integer_verified(0)
+        with pytest.raises(rs.FactorizationError):
+            rs.factor_integer_verified(15, max_steps=0, prefix="3^2")
+
+    def test_sigma_prime_power_and_sigma_int_verified(self) -> None:
+        assert rs.sigma_prime_power(3, 2) == 13
+        assert rs.sigma_prime_power(5, 2) == 31
+        assert rs.sigma_int_verified(1) == 1
+        assert rs.sigma_int_verified(225) == 13 * 31
+        with pytest.raises(ValueError):
+            rs.sigma_prime_power(1, 2)
+        with pytest.raises(ValueError):
+            rs.sigma_int_verified(0)
+
+
+class TestAbundancyDeficitAndExponentCutoff:
+    def test_max_remaining_prime_count_exact_powers(self) -> None:
+        assert rs.max_remaining_prime_count(0, 3) == 0
+        assert rs.max_remaining_prime_count(8, 3) == 0
+        assert rs.max_remaining_prime_count(9, 3) == 1
+        assert rs.max_remaining_prime_count(80, 3) == 1
+        assert rs.max_remaining_prime_count(81, 3) == 2
+        assert rs.max_remaining_prime_count(729, 3) == 3
+
+    def test_bound_next_prime_exact_fraction_monotonicity(self) -> None:
+        # Prefix N_L = 3^2 = 9, sigma(9) = 13, bound = 10^8.
+        p_max = rs.bound_next_prime(9, 13, 10**8, min_prime=5)
+        assert p_max >= 5
+        budget = (10**8) // 9
+        base = Fraction(13, 9)
+        # At p_max, abundancy limit strictly exceeds 2.
+        k_at = rs.max_remaining_prime_count(budget, p_max)
+        assert base * (Fraction(p_max, p_max - 1) ** k_at) > 2
+        # At p_max + 1, abundancy limit does not exceed 2.
+        k_next = rs.max_remaining_prime_count(budget, p_max + 1)
+        assert base * (Fraction(p_max + 1, p_max) ** k_next) <= 2
+
+    def test_bound_next_prime_returns_zero_when_unfillable_or_overflowing(self) -> None:
+        # Prefix N_L = 1, sigma(1) = 1, bound = 100: even 3^2 gives at most 2 primes,
+        # (3/2)^2 = 9/4 > 2 so p_max = 3; with min_prime=5, (5/4)^1 <= 2 -> 0.
+        assert rs.bound_next_prime(1, 1, 100, min_prime=5) == 0
+        # Already overflowing prefix (sigma >= 2 * N_L) returns 0.
+        assert rs.bound_next_prime(10, 21, 10**12, min_prime=3) == 0
+        # Budget smaller than min_prime^2 returns 0.
+        assert rs.bound_next_prime(100, 150, 500, min_prime=3) == 0
+
+    def test_abundancy_limit_cutoff_p_over_p_minus_1(self) -> None:
+        # I(9) = 13/9:
+        #   with p = 3: (13/9) * (3/2) = 39/18 > 2 -> False (not cut off)
+        #   with p = 5: (13/9) * (5/4) = 65/36 <= 2 -> True (cut off!)
+        assert rs.abundancy_limit_cutoff(9, 13, 3) is False
+        assert rs.abundancy_limit_cutoff(9, 13, 5) is True
+        with pytest.raises(ValueError):
+            rs.abundancy_limit_cutoff(9, 13, 1)
+
+    def test_max_exponent_for_prime_target_bound_and_abundancy_overflow(self) -> None:
+        # Target-bound cutoff for prefix 1, p = 3, bound = 1000:
+        # 3^2 = 9, 3^4 = 81, 3^6 = 729 <= 1000; 3^8 = 6561 > 1000 -> e = 3.
+        max_e, reason = rs.max_exponent_for_prime(1, 1, 3, 1000)
+        assert max_e == 3
+        assert reason == "target_bound"
+
+        # Abundancy-overflow cutoff: prefix with I(N_L) = 19/10 and p = 3.
+        # e = 1: (19/10) * (13/9) = 247/90 > 2 + 1/90 -> immediate overflow at e = 1!
+        max_e_ov, reason_ov = rs.max_exponent_for_prime(10, 19, 3, 10**12)
+        assert max_e_ov == 0
+        assert reason_ov == "abundancy_overflow"
+
+        # Prefix with I(N_L) = 161/100 = 1.61 and p = 5:
+        # limit (161/100)*(5/4) = 805/400 > 2;
+        # e = 1: 161 * 31 = 4991 <= 2 * (100 * 25) + 1 = 5001 (allowed),
+        # e = 2: 161 * 781 = 125741 > 2 * (100 * 625) + 1 = 125001 (overflow!).
+        max_e_two, reason_two = rs.max_exponent_for_prime(100, 161, 5, 10**12)
+        assert max_e_two == 1
+        assert reason_two == "abundancy_overflow"
+
+
+class TestLastPrimeDiscriminantSolver:
+    def test_quadratic_discriminant_rejects_non_square(self) -> None:
+        # A = 9, S = 13 -> Delta = 13^2 + 4*(18 - 13)*(13 - 1) = 409 (not a square).
+        assert rs.solve_last_prime_quadratic(9, 13, 10**12) is None
+
+    def test_quadratic_discriminant_finds_exact_algebraic_solution(self) -> None:
+        # Synthetic prefix A = 25, S = 43:
+        # 43 * (7^2 + 7 + 1) = 43 * 57 = 2451 = 2 * (25 * 49) + 1.
+        sol = rs.solve_last_prime_quadratic(25, 43, 10**6)
+        assert sol is not None
+        assert sol.prime == 7
+        assert sol.half_exponent == 1
+        assert sol.n_value == 25 * 49
+        assert sol.sigma_value == 2451
+
+        # Respects excluded primes and target bound.
+        assert (
+            rs.solve_last_prime_quadratic(25, 43, 10**6, excluded=frozenset({7}))
+            is None
+        )
+        assert rs.solve_last_prime_quadratic(25, 43, 1000) is None
+
+    def test_last_prime_tail_finds_higher_exponent_solution(self) -> None:
+        # Synthetic prefix A = 50, S = 67, p = 3, e = 2 (p^4 = 81, sigma(81) = 121):
+        # 67 * 121 = 8107 = 2 * (50 * 81) + 1? Wait: 2 * 4050 + 1 = 8101;
+        # use A = 50, S = 67 -> 67 * 121 = 8107. Instead solve 121 * S = 162 * A + 1:
+        # 121 * 67 = 8107, 8106 / 162 = 50.037 (not int).
+        # Find exact integer solution to 121 * S - 162 * A = 1:
+        # 121 * 4 = 484 = 3 * 162 - 2 -> 121 * 123 = 14883 = 162 * 91 + 141...
+        # Extended Euclidean: pow(121, -1, 162) = 121^-1 mod 162.
+        s_val = pow(121, -1, 162)
+        a_val = (121 * s_val - 1) // 162
+        assert 121 * s_val == 162 * a_val + 1
+        # Ensure A is odd and coprime to 3 by shifting (A, S) by k * (121, 162).
+        while a_val % 3 == 0 or 2 * a_val <= s_val:
+            a_val += 121
+            s_val += 162
+        assert 121 * s_val == 162 * a_val + 1
+        assert 2 * a_val > s_val
+
+        sols = rs.solve_last_prime_tail(a_val, s_val, a_val * 81 * 10)
+        assert any(s.prime == 3 and s.half_exponent == 2 for s in sols)
+
+
+class TestReferenceSearchAndFailClosed:
+    @pytest.mark.parametrize("bound", [100, 10**4, 10**6, 10**8])
+    def test_run_reference_search_finds_no_qpn(self, bound: int) -> None:
+        summary = rs.run_reference_search(bound)
+        assert summary.bound == bound
+        assert summary.candidates_found == []
+        assert summary.nodes_visited > 0
+        assert "sieve_mod8" in summary.pruned_by_rule
+
+    def test_run_reference_search_aborts_on_forced_factorization_failure(self) -> None:
+        def failing_factor(
+            n: int, *, max_steps: int = 1, prefix: str = "1"
+        ) -> dict[int, int]:
+            raise rs.FactorizationError(
+                "Forced factorization failure for test",
+                value=n,
+                remainder=n,
+                prefix=prefix,
+            )
+
+        with pytest.raises(rs.FactorizationError) as exc_info:
+            rs.run_reference_search(10**4, factor_fn=failing_factor)
+        assert "Forced factorization failure" in str(exc_info.value)
+        assert "branch_prefix=" in str(exc_info.value)
+
+    def test_run_reference_search_aborts_on_node_budget_exceeded(self) -> None:
+        with pytest.raises(rs.ResourceLimitError, match="node budget exceeded"):
+            rs.run_reference_search(10**6, max_nodes=2)
+
+
+class TestProofTreeEmissionAndVerification:
+    @pytest.mark.parametrize("bound", [100, 1000, 10**6, 10**8])
+    def test_emit_proof_tree_passes_local_and_lean_checker(
+        self, tmp_path: Path, bound: int
+    ) -> None:
+        cert = rs.emit_proof_tree(bound)
+        ok, msg = rs.verify_tree_locally(cert)
+        assert ok, msg
+
+        out_file = rs.write_proof_tree_json(cert, tmp_path / f"tree_{bound}.json")
+        reloaded = json.loads(out_file.read_text(encoding="utf-8"))
+        assert reloaded["bound"] == str(bound)
+
+        if find_lean_validator():
+            assert verify_proof_tree_file(str(out_file)) is True
+
+    def test_emit_proof_tree_10_to_10_passes_verification(self, tmp_path: Path) -> None:
+        bound = 10**10
+        cert = rs.emit_proof_tree(bound)
+        out_file = rs.write_proof_tree_json(cert, tmp_path / "tree_1e10.json")
+        assert out_file.is_file()
+        assert out_file.stat().st_size > 0
+
+        if find_lean_validator():
+            assert verify_proof_tree_file(str(out_file)) is True
+        else:
+            ok, msg = rs.verify_tree_locally(cert)
+            assert ok, msg
+
+    def test_emit_proof_tree_aborts_on_forced_factorization_failure(self) -> None:
+        def failing_factor(
+            n: int, *, max_steps: int = 1, prefix: str = "1"
+        ) -> dict[int, int]:
+            raise rs.FactorizationError(
+                "Simulated unfactored sigma(p^(2e))",
+                value=n,
+                remainder=n,
+                prefix=prefix,
+            )
+
+        with pytest.raises(rs.FactorizationError, match="Simulated unfactored"):
+            rs.emit_proof_tree(1000, factor_fn=failing_factor)
+
+    @pytest.mark.parametrize(
+        "bad_cert,expected_fragment",
+        [
+            (
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "split_bipartition",
+                        "z_max": 10,
+                        "children": [],
+                    },
+                },
+                "missing required suffix child",
+            ),
+            (
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "leaf",
+                        "reason": {"kind": "target_bound"},
+                    },
+                },
+                "target_bound failed",
+            ),
+            (
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "leaf",
+                        "reason": {"kind": "cdg_forced_cascade"},
+                    },
+                },
+                "unsound or unknown leaf",
+            ),
+            (
+                {
+                    "bound": "25",
+                    "tree": {
+                        "node": "split_prime_power",
+                        "p": 5,
+                        "e": 1,
+                        "not_div": {
+                            "node": "split_bipartition",
+                            "z_max": 5,
+                            "children": [
+                                {
+                                    "z": 1,
+                                    "tree": {
+                                        "node": "leaf",
+                                        "reason": {"kind": "direct_check"},
+                                    },
+                                },
+                                {
+                                    "z": 3,
+                                    "tree": {
+                                        "node": "leaf",
+                                        "reason": {"kind": "direct_check"},
+                                    },
+                                },
+                            ],
+                        },
+                        "exact": {
+                            "node": "leaf",
+                            "reason": {"kind": "sieve_mod8", "p": 5, "e": 1, "q": 29},
+                        },
+                        "higher": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    },
+                },
+                "sieve_mod8",
+            ),
+        ],
+    )
+    def test_local_checker_rejects_tampered_trees(
+        self, bad_cert: dict, expected_fragment: str
+    ) -> None:
+        ok, msg = rs.verify_tree_locally(bad_cert)
+        assert ok is False
+        assert expected_fragment in msg
+
+
+class TestCrossCheckWithRustEmitterAndBruteForce:
+    @pytest.mark.parametrize("bound", [100, 1000, 10000])
+    def test_reference_search_agrees_with_brute_force_and_proof_tree(
+        self, bound: int
+    ) -> None:
+        # Brute-force check over all odd perfect squares <= bound.
+        brute_force_qpns = [
+            z * z
+            for z in range(1, math.isqrt(bound) + 1, 2)
+            if rs.sigma_int_verified(z * z) == 2 * z * z + 1
+        ]
+        summary = rs.run_reference_search(bound)
+        cert = rs.emit_proof_tree(bound)
+        ok, msg = rs.verify_tree_locally(cert)
+
+        assert brute_force_qpns == []
+        assert summary.candidates_found == brute_force_qpns
+        assert ok, msg
+        # Root splits on p = 3, e = 1 matching dfs_tree.rs:L2541-L2544.
+        assert cert["tree"]["node"] == "split_prime_power"
+        assert cert["tree"]["p"] == 3
+        assert cert["tree"]["e"] == 1
+        assert cert["tree"]["not_div"]["node"] == "split_prime_power"
+        assert cert["tree"]["not_div"]["p"] == 5
+
+    @pytest.mark.parametrize("bound", [100, 1000])
+    def test_cross_check_against_rust_engine_emitter_when_built(
+        self, tmp_path: Path, bound: int
+    ) -> None:
+        engine = _find_rust_engine_binary()
+        if engine is None:
+            pytest.skip("Compiled Rust ualbf_engine binary not built")
+
+        rust_out = tmp_path / f"rust_tree_{bound}.json"
+        proc = subprocess.run(
+            [str(engine), "--emit-proof-tree", str(bound), str(rust_out)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+
+        rust_cert = json.loads(rust_out.read_text(encoding="utf-8"))
+        py_cert = rs.emit_proof_tree(bound)
+
+        ok_rust, msg_rust = rs.verify_tree_locally(rust_cert)
+        ok_py, msg_py = rs.verify_tree_locally(py_cert)
+        assert ok_rust, msg_rust
+        assert ok_py, msg_py
+        assert rust_cert["bound"] == py_cert["bound"] == str(bound)
+        assert rust_cert["tree"]["p"] == py_cert["tree"]["p"] == 3
+
+
+class TestCLIAndPackagingIntegration:
+    def test_parse_bound_formats(self) -> None:
+        assert rs.parse_bound("1000") == 1000
+        assert rs.parse_bound("1_000_000") == 1_000_000
+        assert rs.parse_bound("10^6") == 10**6
+        with pytest.raises(ValueError):
+            rs.parse_bound("0")
+        with pytest.raises(ValueError):
+            rs.parse_bound("10^x")
+        with pytest.raises(ValueError):
+            rs.parse_bound("not_a_number")
+
+    def test_cli_proof_tree_and_search_modes(self, tmp_path: Path) -> None:
+        out_path = tmp_path / "cli_tree.json"
+        rc = rs.main(["--bound", "10^4", "--output", str(out_path)])
+        assert rc == 0
+        cert = json.loads(out_path.read_text(encoding="utf-8"))
+        ok, msg = rs.verify_tree_locally(cert)
+        assert ok, msg
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(PROJECT_ROOT / "reference_search.py"),
+                "--bound",
+                "10^4",
+                "--mode",
+                "search",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["bound"] == "10000"
+        assert payload["candidates_found"] == []
+
+    def test_cli_exits_nonzero_on_factorization_failure_or_invalid_bound(
+        self, tmp_path: Path
+    ) -> None:
+        # Force factorization step budget failure via CLI.
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(PROJECT_ROOT / "reference_search.py"),
+                "--bound",
+                "10^6",
+                "--max-factor-steps",
+                "1",
+                "--output",
+                str(tmp_path / "should_not_exist.json"),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode != 0
+        assert "unfactored_integer=" in proc.stderr
+        assert "branch_prefix=" in proc.stderr
+        assert not (tmp_path / "should_not_exist.json").exists()
+
+        assert rs.main(["--bound", "0"]) != 0
+
+    def test_pyproject_registers_reference_search_with_zero_new_dependencies(
+        self,
+    ) -> None:
+        pyproject = tomllib.loads(
+            (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        assert pyproject["project"]["dependencies"] == ["cryptography"]
+        assert "reference_search" in pyproject["tool"]["setuptools"]["py-modules"]
+
+    def test_makefile_defines_reference_proof_tree_target(self) -> None:
+        makefile = (PROJECT_ROOT / "Makefile").read_text(encoding="utf-8")
+        assert re.search(
+            r"^REF_PROOF_TREE_BOUND\s*\?=\s*1000000\s*$", makefile, re.MULTILINE
+        )
+        assert re.search(
+            r"^REF_PROOF_TREE_OUT\s*\?=\s*target/ref_proof_tree_\$\(REF_PROOF_TREE_BOUND\)\.json\s*$",
+            makefile,
+            re.MULTILINE,
+        )
+        assert re.search(r"^\.PHONY:.*\breference-proof-tree\b", makefile, re.MULTILINE)
+        assert re.search(r"^reference-proof-tree:\s*lean\s*##", makefile, re.MULTILINE)
+        assert "python3 reference_search.py" in makefile
+        assert "verify_cert.py --proof-tree" in makefile
