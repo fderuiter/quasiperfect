@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import sys
 
 import pytest
 
@@ -11,8 +10,12 @@ import pytest
 class TestMod3PartitionVerification:
     """Verify dual Mod-3 partition path continuity and trace soundness invariants."""
 
-    def test_dual_partition_telemetry_paths_pass_and_single_partition_fails(self):
+    def test_dual_partition_telemetry_paths_pass_and_single_partition_fails(
+        self, tmp_path
+    ):
         from verify_cert import verify_telemetry_paths
+
+        recovery_file = str(tmp_path / "recovery_work_units.json")
 
         both_cert = {
             "telemetry": {
@@ -51,7 +54,7 @@ class TestMod3PartitionVerification:
             }
         }
         with pytest.raises(SystemExit) as excinfo:
-            verify_telemetry_paths([only_div3])
+            verify_telemetry_paths([only_div3], recovery_output_path=recovery_file)
         assert excinfo.value.code == 1
 
         only_coprime3 = {
@@ -67,7 +70,7 @@ class TestMod3PartitionVerification:
             }
         }
         with pytest.raises(SystemExit) as excinfo2:
-            verify_telemetry_paths([only_coprime3])
+            verify_telemetry_paths([only_coprime3], recovery_output_path=recovery_file)
         assert excinfo2.value.code == 1
 
     def test_trace_rejects_coprime3_mod3_static_obstruction_and_unknown_lean_tag(

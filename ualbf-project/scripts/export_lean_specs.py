@@ -35,11 +35,14 @@ import manifest_util
 
 def _format_rust_file(rust_path, repo_root, strict=True):
     cargo_toml = os.path.join(repo_root, "Cargo.toml")
-    cmd = (
-        ["cargo", "fmt", "--", rust_path]
-        if os.path.exists(cargo_toml)
-        else ["rustfmt", "--edition", "2021", rust_path]
-    )
+    if os.path.exists(cargo_toml):
+        cmd = ["cargo", "fmt", "--", rust_path]
+    else:
+        rustfmt_toml = os.path.join(repo_root, "rustfmt.toml")
+        cmd = ["rustfmt", "--edition", "2021"]
+        if os.path.isfile(rustfmt_toml):
+            cmd.extend(["--config-path", rustfmt_toml])
+        cmd.append(rust_path)
     try:
         subprocess.run(cmd, check=True, cwd=repo_root)
     except Exception:
@@ -1012,6 +1015,7 @@ def _stage_inputs_for_check(source_ualbf_dir, staging_root):
     project_inputs = [
         "schema_manifest.json",
         "bounds_manifest.json",
+        "rustfmt.toml",
         os.path.join("lean4-proofs", "UALBF", "FFI.lean"),
         os.path.join("verification-lib", "src", "lib.rs"),
         os.path.join("lean4-proofs", "lean-toolchain"),
@@ -1049,7 +1053,9 @@ def _stage_inputs_for_check(source_ualbf_dir, staging_root):
             with open(docs_manifest_path, "r", encoding="utf-8") as f:
                 docs_manifest = json.load(f)
             if isinstance(docs_manifest, dict):
-                for doc_rel in docs_manifest.keys():
+                for doc_rel, classification in docs_manifest.items():
+                    if doc_rel == "prefix_rules" or not isinstance(classification, str):
+                        continue
                     src_doc = os.path.join(source_monorepo_dir, doc_rel)
                     dst_doc = os.path.join(staging_root, doc_rel)
                     if os.path.isfile(src_doc) and not os.path.exists(dst_doc):
