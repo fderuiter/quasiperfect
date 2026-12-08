@@ -106,10 +106,11 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     assert bundle["arithmetic"]["int_type"] == "I512"
     assert bundle["arithmetic"]["bit_width"] == 512
 
-    # Active Nix flake checks (5 checks including site, no verus-proofs)
-    assert bundle["nix_checks"]["count"] == 5
+    # Active Nix flake checks (6 checks including frontend-static and site, no verus-proofs)
+    assert bundle["nix_checks"]["count"] == 6
     assert bundle["nix_checks"]["checks"] == [
         "formatting",
+        "frontend-static",
         "latex-paper",
         "rust-literals",
         "site",
