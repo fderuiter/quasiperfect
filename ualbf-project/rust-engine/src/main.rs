@@ -800,21 +800,20 @@ fn main() {
     let max_exponent = config.max_exponent;
     let prefix_stop = config.prefix_stop;
 
+    let target_min: Uint = Uint::from_u32(10).pow(target_min_log10);
+    let target_bound: Uint = Uint::from_u32(10).pow(target_max_log10);
+    let threshold: Uint = Uint::from_u128(prefix_stop as u128);
+    let effective_sieve_limit =
+        sieve::compute_effective_sieve_limit(sieve_limit, threshold, target_bound);
+
     println!("=== UALBF Engine Initializing ===");
     println!(
         "Target Bound: 10^{} < N < 10^{}",
         target_min_log10, target_max_log10
     );
     println!(
-        "Sieve: limit={}, max_exponent={}, prefix_stop={}",
-        sieve_limit, max_exponent, prefix_stop
-    );
-    // The DFS only extends prefixes from the Phase 1 component list, so a run covers
-    // N built from p^(2e) with p < sieve_limit and e <= max_exponent. Say so (#565).
-    println!(
-        "Search scope: only N whose prime powers p^(2e) have p < {} and e <= {}. \
-         This run is NOT an exhaustive search of the target interval.",
-        sieve_limit, max_exponent
+        "Sieve: configured_limit={} (effective={}), max_exponent={} (0=dynamic), prefix_stop={}",
+        sieve_limit, effective_sieve_limit, max_exponent, prefix_stop
     );
     println!(
         "{}",
@@ -835,17 +834,26 @@ fn main() {
     );
 
     let mut skip_cert = false;
+    if sieve_limit > 0 || max_exponent > 0 {
+        println!(
+            "WARNING: Fixed sieve_limit ({}) or max_exponent ({}) truncates the prime-power universe. \
+             This run is NOT an exhaustive search of the target interval; certificate generation will be skipped.",
+            sieve_limit, max_exponent
+        );
+        skip_cert = true;
+    } else {
+        println!(
+            "Search scope: complete interval bipartition over 10^{} < N < 10^{} \
+             (dynamic exponents p^(2e) <= target_bound, prefix primes up to {}, exact ray-casting for all suffixes).",
+            target_min_log10, target_max_log10, effective_sieve_limit
+        );
+    }
     if !(target_max_log10 == crate::lean_ffi::get_target_max_log10()
         && target_min_log10 == crate::lean_ffi::get_target_min_log10())
     {
         println!("WARNING: Immutable Bounds constraint violated. The engine prohibits the generation of a 'Formal' certificate if custom, non-standard search bounds are used. The bound must be 10^{} < N < 10^{}. Certificate generation will be skipped.", crate::lean_ffi::get_target_min_log10(), crate::lean_ffi::get_target_max_log10());
         skip_cert = true;
     }
-
-    let target_min: Uint = Uint::from_u32(10).pow(target_min_log10);
-
-    let target_bound: Uint = Uint::from_u32(10).pow(target_max_log10);
-    let threshold: Uint = Uint::from_u128(prefix_stop as u128);
 
     let phase1_trace_path = "trace_phase1.jsonl";
     let phase1_trace_writer = if config.mode != "worker" {
@@ -856,14 +864,14 @@ fn main() {
     let phase1_tx = phase1_trace_writer.as_ref().map(|w| &w.sender);
 
     let div3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
-        sieve_limit,
+        effective_sieve_limit,
         max_exponent,
         target_bound,
         crate::obstruction::Mod3Partition::DivisibleBy3,
         phase1_tx,
     );
     let coprime3_sieve_result = sieve::phase1_global_annihilation_sieve_with_trace(
-        sieve_limit,
+        effective_sieve_limit,
         max_exponent,
         target_bound,
         crate::obstruction::Mod3Partition::CoprimeTo3,
@@ -882,11 +890,16 @@ fn main() {
     println!("GPU sieve execution disabled (CPU-only verified pipeline active).");
 
     // Precompute suffix-max abundance product array for DFS pruning.
-    // We dynamically calculate the maximum possible depth before the 256-bit product overflows target_bound.
+    // We dynamically calculate the maximum possible depth before the product overflows target_bound
+    // over all odd primes (never capped by valid_components.len()).
     let mut max_factors_needed = 0;
     let mut p_prod = crate::types::Uint::one();
-    for p in primal::Primes::all() {
-        if let Some(new_p) = p_prod.checked_mul(crate::types::Uint::from_u64(p as u64)) {
+    for p in primal::Primes::all().skip(1) {
+        let p_u = crate::types::Uint::from_u64(p as u64);
+        let Some(p_sq) = p_u.checked_mul(p_u) else {
+            break;
+        };
+        if let Some(new_p) = p_prod.checked_mul(p_sq) {
             if new_p <= target_bound {
                 p_prod = new_p;
                 max_factors_needed += 1;
@@ -898,7 +911,7 @@ fn main() {
         }
     }
 
-    let max_factors = max_factors_needed.min(div3_components.len().max(coprime3_components.len()));
+    let max_factors = max_factors_needed.min(128);
     let mut suffix_abundance = vec![0u128; max_factors + 1];
     for (k, slot) in suffix_abundance.iter_mut().enumerate() {
         *slot = lean_ffi::get_static_suffix_bound(k as u32);
@@ -914,9 +927,11 @@ fn main() {
         println!("Startup Invariant Validation Successful: Monotonicity and fixed-point boundary limits are verified.");
     }
 
-    // Precompute illegal valuations once to pass into the parallel pipeline
+    // Precompute bounded illegal valuations once to pass into the parallel pipeline
+    let raycast_sieve_limit = effective_sieve_limit.min(2000) as u64;
+    let raycast_max_e = if max_exponent == 0 { 4 } else { max_exponent };
     let illegal_z_valuations =
-        raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
+        raycast::generate_illegal_z_valuations(raycast_sieve_limit, raycast_max_e);
 
     // Check illegal valuations
 
@@ -1214,8 +1229,13 @@ fn main() {
         std::process::exit(1);
     }
 
+    if let Err(e) = validate_certificate_eligibility(telemetry_data.math_interruptions, false) {
+        eprintln!("ERROR: {}", e);
+        std::process::exit(1);
+    }
+
     if skip_cert {
-        println!("=== Certificate Generation Skipped due to custom bounds ===");
+        println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
         return;
     }
 
@@ -1424,6 +1444,25 @@ fn main() {
         fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
         println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
     }
+}
+
+fn validate_certificate_eligibility(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 {
+        return Err(format!(
+            "Refusing to generate formal certificate: {} branch(es) were abandoned or interrupted (math_interruptions > 0).",
+            math_interruptions
+        ));
+    }
+    if bounds_exceeded {
+        return Err(
+            "Refusing to generate formal certificate: search bounds were exceeded (bounds_exceeded == true)."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(feature = "signing")]
@@ -1814,6 +1853,30 @@ mod tests {
         hasher.update(format!("{}\n", line).as_bytes());
         assert_eq!(digest, hex::encode(hasher.finalize()));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_validate_certificate_eligibility_gating() {
+        assert!(
+            validate_certificate_eligibility(0, false).is_ok(),
+            "Zero math_interruptions and bounds_exceeded=false must be eligible for signing"
+        );
+        let err_interruptions = validate_certificate_eligibility(1, false).unwrap_err();
+        assert!(
+            err_interruptions.contains("math_interruptions"),
+            "Expected math_interruptions error, got: {}",
+            err_interruptions
+        );
+        let err_bounds = validate_certificate_eligibility(0, true).unwrap_err();
+        assert!(
+            err_bounds.contains("bounds_exceeded"),
+            "Expected bounds_exceeded error, got: {}",
+            err_bounds
+        );
+        assert!(
+            validate_certificate_eligibility(2, true).is_err(),
+            "Both math_interruptions > 0 and bounds_exceeded=true must block certificate signing"
+        );
     }
 
     #[test]

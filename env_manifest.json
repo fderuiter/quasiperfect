@@ -159,10 +159,10 @@
   },
   "UALBF_MAX_EXPONENT": {
     "type": "integer",
-    "default": 4,
+    "default": 0,
     "allowed_values": null,
     "status": "active",
-    "description": "Maximum prime-power exponent considered in Phase 1 search space."
+    "description": "Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound)."
   },
   "UALBF_MIN_RIGOR": {
     "type": "float",
@@ -222,10 +222,10 @@
   },
   "UALBF_SIEVE_LIMIT": {
     "type": "integer",
-    "default": 250000,
+    "default": 0,
     "allowed_values": null,
     "status": "active",
-    "description": "Number of primes evaluated in Phase 1 CRT tensor sieve."
+    "description": "Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound)."
   },
   "UALBF_SIGNING_KEY_PATH": {
     "type": "path",

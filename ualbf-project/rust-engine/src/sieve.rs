@@ -63,6 +63,52 @@ pub(crate) fn compute_asymptotic_abundance(p_u128: u128) -> u128 {
     }
 }
 
+/// Derives the maximum half-exponent `e` dynamically for a prime `p` such that `p^(2e) <= target_bound`.
+/// Returns 0 if `p < 2` or `p^2 > target_bound`.
+pub fn max_exponent_for_prime(p: u64, target_bound: Uint) -> u32 {
+    if p < 2 {
+        return 0;
+    }
+    let p_u = Uint::from_u64(p);
+    let Some(p_sq) = p_u.checked_mul(p_u) else {
+        return 0;
+    };
+    if p_sq > target_bound {
+        return 0;
+    }
+    let mut cur = Uint::one();
+    let mut e = 0u32;
+    while let Some(next) = cur.checked_mul(p_sq) {
+        if next > target_bound {
+            break;
+        }
+        cur = next;
+        e += 1;
+    }
+    e
+}
+
+/// Computes the effective prefix-table prime limit required to cover all odd primes `p`
+/// with `p^2 <= min(prefix_stop_threshold, target_bound)` so every single prime power above
+/// the table already exceeds `prefix_stop_threshold` (or `target_bound`), keeping memory bounded.
+/// When `configured_limit > 0`, that explicit limit is used.
+pub fn compute_effective_sieve_limit(
+    configured_limit: usize,
+    prefix_stop_threshold: Uint,
+    target_bound: Uint,
+) -> usize {
+    if configured_limit > 0 {
+        return configured_limit;
+    }
+    let effective_bound = if prefix_stop_threshold > Uint::zero() {
+        prefix_stop_threshold.min(target_bound)
+    } else {
+        target_bound
+    };
+    let root = crate::raycast::isqrt_uint(effective_bound);
+    root.try_as_usize().unwrap_or(usize::MAX).max(3)
+}
+
 #[allow(dead_code)]
 pub fn phase1_global_annihilation_sieve(
     limit: usize,
@@ -85,16 +131,27 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         partition.as_str()
     );
     let phase1_start = std::time::Instant::now();
-    let sieve = Sieve::new(limit);
+    let effective_limit = if limit == 0 {
+        compute_effective_sieve_limit(0, Uint::zero(), target_bound)
+    } else {
+        limit
+    };
+    let global_max_e = if max_e == 0 {
+        max_exponent_for_prime(3, target_bound)
+    } else {
+        max_e.min(max_exponent_for_prime(3, target_bound))
+    };
+
+    let sieve = Sieve::new(effective_limit);
     let pruned = AtomicUsize::new(0);
     let ecm_calls = AtomicUsize::new(0);
     let trial_only = AtomicUsize::new(0);
     let step_counter = AtomicU64::new(0);
 
-    let total_primes = sieve.prime_pi(limit);
+    let total_primes = sieve.prime_pi(effective_limit);
     let count = AtomicUsize::new(0);
 
-    let num_blocks = (limit / 64) + 1;
+    let num_blocks = (effective_limit / 64) + 1;
     let mut stage1_bitset = vec![0u64; num_blocks];
     let min_prime = match partition {
         crate::obstruction::Mod3Partition::DivisibleBy3 => 3,
@@ -102,8 +159,16 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     };
 
     for p in sieve.primes_from(min_prime) {
+        let prime_max_e = if max_e == 0 {
+            max_exponent_for_prime(p as u64, target_bound)
+        } else {
+            max_e.min(max_exponent_for_prime(p as u64, target_bound))
+        };
+        if prime_max_e == 0 {
+            continue;
+        }
         let mut any_valid = false;
-        for e in 1..=max_e {
+        for e in 1..=prime_max_e {
             let two_e = 2 * e;
             if crate::obstruction::is_component_statically_rejected(p as u64, two_e, partition) {
                 continue;
@@ -124,13 +189,13 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         .filter(|&p| (stage1_bitset[p / 64] & (1 << (p % 64))) != 0)
         .collect();
 
-    let max_index = 8 * (max_e as usize + 1);
+    let max_index = 8 * (global_max_e as usize + 1);
     let num_blocks_stage2 = (max_index / 64) + 1;
     let mut stage2_bitset = vec![0u64; num_blocks_stage2];
     for p_mod_8 in 0..8 {
-        for e in 1..=max_e {
+        for e in 1..=global_max_e {
             if !crate::obstruction::check_mod_8_native(p_mod_8 as u64, 2 * e) {
-                if let Some(index) = get_sieve_index(p_mod_8 as usize, max_e, e) {
+                if let Some(index) = get_sieve_index(p_mod_8 as usize, global_max_e, e) {
                     if index / 64 < stage2_bitset.len() {
                         stage2_bitset[index / 64] |= 1 << (index % 64);
                     }
@@ -142,8 +207,8 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 
     let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
     println!(
-        "Sieve|DIAG|Building trial sieve to {} ({} primes total to evaluate)",
-        trial_limit, total_primes
+        "Sieve|DIAG|Building trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={})",
+        trial_limit, total_primes, effective_limit, global_max_e
     );
     let trial_sieve = TrialSieve::new(trial_limit);
     println!(
@@ -192,14 +257,19 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                     );
                     }
                 let p_bu = Uint::from_usize(p);
+                let prime_max_e = if max_e == 0 {
+                    max_exponent_for_prime(p as u64, max_bound)
+                } else {
+                    max_e.min(max_exponent_for_prime(p as u64, max_bound))
+                };
 
-                for e in 1..=max_e {
+                for e in 1..=prime_max_e {
                     // Stage 2 (Mod8) exponent filter in O(1).
                     // In stage2_bitset, a bit value of 0 (Some(false)) means the component is explicitly obstructed (pruned).
                     // Both Some(true) (allowed) and None (index lookup overflow / out of bounds) yield is_pruned = false
                     // for conservative fallback, preserving unverified candidate components for downstream checks.
                     let p_mod_8 = p & 7;
-                    let is_pruned = match check_sieve_bit(&stage2_bitset, p_mod_8, max_e, e) {
+                    let is_pruned = match check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e) {
                         Some(false) => true,
                         _ => false, // conservative fallback on None/overflow or Some(true)
                     };
@@ -1007,5 +1077,49 @@ mod tests {
                 prop_assert_eq!(res, expected_u128, "compute_asymptotic_abundance overflow/mismatch for p = {}", p);
             }
         }
+    }
+
+    #[test]
+    fn test_dynamic_exponent_and_sieve_limit_no_truncation() {
+        // Verify max_exponent_for_prime derives 2e > 8 dynamically from p^(2e) <= target_bound
+        let tb_10e10 = Uint::from_u128(10_000_000_000);
+        // 3^20 = 3,486,784,401 <= 10^10 < 3^22 = 31,381,059,609 => e = 10, 2e = 20
+        assert_eq!(max_exponent_for_prime(3, tb_10e10), 10);
+        // 5^14 = 6,103,515,625 <= 10^10 < 5^16 => e = 7, 2e = 14
+        assert_eq!(max_exponent_for_prime(5, tb_10e10), 7);
+        assert_eq!(max_exponent_for_prime(3, Uint::from_u64(8)), 0);
+        assert_eq!(max_exponent_for_prime(3, Uint::from_u64(9)), 1);
+
+        // Verify compute_effective_sieve_limit derives isqrt(min(prefix_stop, target_bound)) when limit == 0
+        assert_eq!(
+            compute_effective_sieve_limit(0, Uint::from_u64(1_000_000), tb_10e10),
+            1000
+        );
+        assert_eq!(
+            compute_effective_sieve_limit(0, tb_10e10, Uint::from_u64(40_000)),
+            200
+        );
+        // Explicit non-zero limit is honored
+        assert_eq!(
+            compute_effective_sieve_limit(500, Uint::from_u64(1_000_000), tb_10e10),
+            500
+        );
+
+        // Verify phase1_global_annihilation_sieve with max_e = 0 enumerates 2e > 8 and primes up to limit
+        let sieve_res = phase1_global_annihilation_sieve(
+            200,
+            0,
+            Uint::from_u128(100_000_000),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
+        let comps = sieve_res.components;
+        assert!(
+            comps.iter().any(|c| c.two_e > 8),
+            "Dynamic sieve (max_e=0) must enumerate prime powers with 2e > 8"
+        );
+        assert!(
+            comps.iter().any(|c| c.p > 100),
+            "Dynamic sieve must enumerate primes beyond small fixed tables"
+        );
     }
 }

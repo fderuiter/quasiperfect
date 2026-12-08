@@ -640,10 +640,18 @@ pub fn check_and_evaluate_node(
     }
 
     // CoprimeTo3 (3 ∤ N) reachability check: N = m^2 ≡ 1 (mod 3) => σ(N) = 2N + 1 ≡ 0 (mod 3),
-    // so if 3 ∤ σ(n_l) and no remaining active component satisfies 3 | σ(p^(2e)), prune.
+    // so if 3 ∤ σ(n_l), no omitted prime q > max_prime_in_sieve can fit within target_bound,
+    // and no remaining active component satisfies 3 | σ(p^(2e)), prune.
     if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
         let s_l_mod3 = (curr.s_l % Uint::from_u64(3)).as_u32() as u8;
-        if s_l_mod3 != 0 && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
+        let next_omitted_p = Uint::from_u64(backbone.max_prime_in_sieve.max(3).saturating_add(2));
+        let omitted_prime_fits = next_omitted_p
+            .checked_mul(next_omitted_p)
+            .and_then(|sq| curr.n_l.checked_mul(sq))
+            .is_some_and(|prod| prod <= *target_bound);
+        if s_l_mod3 != 0
+            && !omitted_prime_fits
+            && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
         {
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
             if let Some(tx) = trace_tx {
@@ -687,59 +695,58 @@ pub fn check_and_evaluate_node(
     // maximum possible number of allowed factors?
 
     // Calculate the maximum number of new prime factors we can possibly add
-    // without exceeding the target_bound.
-    let max_allowed = backbone.max_allowed_factors(curr.last_idx, curr.n_l, *target_bound);
+    // without exceeding the target_bound over the full universe of odd prime powers.
+    let max_allowed_universe = backbone.max_allowed_factors(curr.last_idx, curr.n_l, *target_bound);
 
-    // Safety clamp (max suffix length is dynamic in table)
-    let max_allowed = max_allowed.min(suffix_abundance.len().saturating_sub(1));
+    // Only execute static unconditional starvation when suffix_abundance covers max_allowed_universe.
+    // Never clamp max_allowed_universe downward, as doing so would underestimate static_best_remaining.
+    let static_best_remaining = if max_allowed_universe < suffix_abundance.len() {
+        let bound = suffix_abundance[max_allowed_universe];
+        let target_num = get_target_abundance_num();
+        let target_den = get_target_abundance_den();
 
-    let static_best_remaining = suffix_abundance[max_allowed];
+        let pruned = crate::pruning_dispatch::dispatch_starvation_check(
+            curr.s_l, curr.n_l, bound, target_num, target_den,
+        );
 
-    // Calculate based on dynamic threshold: lhs * den < n_l * num * 2^64
-    let target_num = get_target_abundance_num();
-    let target_den = get_target_abundance_den();
+        if pruned {
+            let static_best_u256 = Uint::from_u128(bound);
+            let target_num_u = Uint::from_u64(get_target_abundance_num());
+            let target_den_u = Uint::from_u64(get_target_abundance_den());
+            let lhs = curr.s_l * static_best_u256 * target_den_u;
+            let rhs = (curr.n_l * target_num_u) << 64;
 
-    let pruned = crate::pruning_dispatch::dispatch_starvation_check(
-        curr.s_l,
-        curr.n_l,
-        static_best_remaining,
-        target_num,
-        target_den,
-    );
-
-    if pruned {
-        let static_best_u256 = Uint::from_u128(static_best_remaining);
-        let target_num_u = Uint::from_u64(get_target_abundance_num());
-        let target_den_u = Uint::from_u64(get_target_abundance_den());
-        let lhs = curr.s_l * static_best_u256 * target_den_u;
-        let rhs = (curr.n_l * target_num_u) << 64;
-
-        abundance_pruned.fetch_add(1, Ordering::Relaxed);
-        if let Some(tx) = trace_tx {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            let _ = crate::trace::send_trace_event(
-                tx,
-                crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::UnconditionalStarvation {
-                        max_allowed,
-                        static_best_remaining,
-                        lhs,
-                        rhs,
+            abundance_pruned.fetch_add(1, Ordering::Relaxed);
+            if let Some(tx) = trace_tx {
+                let mut f_vec = smallvec::SmallVec::new();
+                f_vec.extend_from_slice(&curr.factors);
+                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
+                let _ = crate::trace::send_trace_event(
+                    tx,
+                    crate::trace::TraceEvent {
+                        work_unit_id,
+                        step_index,
+                        partition: Some(partition),
+                        factors: f_vec,
+                        n_l: curr.n_l,
+                        s_l: curr.s_l,
+                        reason: crate::trace::PruneReason::UnconditionalStarvation {
+                            max_allowed: max_allowed_universe,
+                            static_best_remaining: bound,
+                            lhs,
+                            rhs,
+                        },
+                        verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (suffix bound assumed)",
                     },
-                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (suffix bound assumed)",
-                },
-            );
+                );
+            }
+            return false;
         }
-        return false;
-    }
+        bound
+    } else {
+        u128::MAX
+    };
+    let max_allowed = max_allowed_universe;
 
     // Dynamically calculate the minimum factors and maximum achievable abundancy
     // based on the modular divisibility chain (Legendre-Cattaneo / Prasad-Sunitha chains).
@@ -814,10 +821,14 @@ pub fn check_and_evaluate_node(
         let num_available = best_abundances.len();
         let tail_padded = num_available < max_allowed;
 
-        let p_sieve = Uint::from_u64(crate::lean_ffi::get_sieve_limit() as u64);
+        // Every omitted odd prime q > max_prime_in_sieve satisfies q >= max_prime_in_sieve + 2,
+        // so sigma(q^(2e))/q^(2e) < q/(q-1) = 1 + 1/(q-1) <= 1 + 1/max(max_prime_in_sieve, 2).
+        let p_sieve = Uint::from_u64(backbone.max_prime_in_sieve.max(2));
         let one_fp = Uint::one() << 64;
         let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
         let tail_multiplier_fp = one_fp + tail_frac;
+        let target_num = get_target_abundance_num();
+        let target_den = get_target_abundance_den();
 
         let mut max_factors_needed = 0;
         // Evaluate if we can reach 2.0. We start with running abundancy = (s_l << 64)/n_l.
@@ -1044,7 +1055,8 @@ pub fn check_and_evaluate_node(
     let baseline_proof_bound = get_min_prime_factors_proof_bound();
     let baseline_min_val = get_min_prime_factors();
     let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
-    let remaining_components = components.len().saturating_sub(curr.last_idx);
+    // Universe-sound upper bound on remaining distinct odd prime factors fitting within target_bound.
+    let remaining_components = max_allowed_universe;
 
     let mut hypothetical = curr.factors.to_vec();
     if can_still_commit_3 {
@@ -1101,62 +1113,11 @@ pub fn check_and_evaluate_node(
         return false;
     }
 
-    #[cfg(feature = "lattice")]
-    {
-        if crate::lattice::lll_prune_decision(curr, components) {
-            abundance_pruned.fetch_add(1, Ordering::Relaxed);
-            if let Some(tx) = trace_tx {
-                let mut f_vec = smallvec::SmallVec::new();
-                f_vec.extend_from_slice(&curr.factors);
+    // LLL lattice pruning (`crate::lattice::lll_prune_decision`) is excluded from certified search
+    // paths because its SVP basis only covers remaining entries in the finite `components` slice
+    // and does not bound the infinite tail of omitted prime powers above the prefix table.
 
-                let (target_log, epsilon) =
-                    crate::lattice::compute_target_log_and_epsilon(&curr.s_l, &curr.n_l);
-
-                let mut m = 0;
-                let mask = &curr.active_mask;
-                let start_idx = curr.last_idx;
-                let mut block_idx = start_idx / 64;
-                if block_idx < mask.len() {
-                    let mut block = mask[block_idx] & (!0 << (start_idx % 64));
-                    loop {
-                        while block != 0 {
-                            m += 1;
-                            block &= block - 1;
-                        }
-                        block_idx += 1;
-                        if block_idx >= mask.len() {
-                            break;
-                        }
-                        block = mask[block_idx];
-                    }
-                }
-
-                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                let _ = crate::trace::send_trace_event(
-                    tx,
-                    crate::trace::TraceEvent {
-                        work_unit_id,
-                        step_index,
-                        partition: Some(partition),
-                        factors: f_vec,
-                        n_l: curr.n_l,
-                        s_l: curr.s_l,
-                        reason: crate::trace::PruneReason::Lll {
-                            m,
-                            shortest_sq_norm: "N/A".to_string(),
-                            target_log,
-                            epsilon,
-                        },
-                        verification_status:
-                            "unproven: LLL lattice bound (lattice feature, not formally verified)",
-                    },
-                );
-            }
-            return false;
-        }
-    }
-
-    if curr.n_l >= *stop_threshold {
+    if curr.n_l >= *stop_threshold || curr.last_idx >= components.len() {
         let c = count.fetch_add(1, Ordering::Relaxed) + 1;
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -3530,7 +3491,9 @@ mod tests {
             comps.push(make_prime_power(101 + i, 100, 110));
         }
 
-        let tb = Uint::from_u128(u128::MAX);
+        // Choose target_bound so analytic max_allowed_universe = 6 (< baseline 9, 11, 15)
+        // for n_l = 25 and 6 remaining components of n = 100 (25 * 100^6 = 2.5e13).
+        let tb = Uint::from_u128(25_000_000_000_001);
 
         // Case 1: factor 3 is starved, factor 5 is absent but NOT starved.
         // max_idx_3 = 2, max_idx_5 = 10.
@@ -4113,12 +4076,11 @@ mod tests {
         for i in 0..10 {
             comps.push(make_prime_power(101 + i, 100, 110));
         }
-        let tb = Uint::from_u128(u128::MAX);
-
         // Helper to evaluate a node and capture the first TraceEvent (if any)
         let eval_with_trace = |mut curr_in: Prefix,
                                max_idx_3: usize,
-                               max_idx_5: usize|
+                               max_idx_5: usize,
+                               tb: Uint|
          -> (bool, Option<crate::trace::TraceEvent>) {
             let mut result_explore = false;
             let mut captured = None;
@@ -4142,14 +4104,18 @@ mod tests {
             (result_explore, captured)
         };
 
+        let tb_1_rem = Uint::from_u64(1_000_000); // 100 * 100 <= 1e6 < 100 * 100 * 113^2
+        let tb_4_rem = Uint::from_u64(1_000_000_000_000); // 100 * 100^4 = 1e10 <= 1e12 < 1e10 * 113^2
+        let tb_6_rem = Uint::from_u128(10_000_000_000_000_000); // 100 * 100^6 = 1e14 <= 1e16 < 1e14 * 113^2
+
         // --- PURE MODE ---
         std::env::set_var("UALBF_PROOF_MODE", "pure");
 
-        // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], remaining=1) -> pruned with lean 3-factor theorem
+        // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], max_allowed_universe=1) -> pruned with lean 3-factor theorem
         let mut curr_3_two = make_prefix(100, 195, 9);
         curr_3_two.factors = vec![3];
         curr_3_two.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_3_two, 0, 0);
+        let (explore, ev) = eval_with_trace(curr_3_two, 0, 0, tb_1_rem);
         assert!(
             !explore,
             "Pure mode must prune 3-divisible branch with < 3 possible factors"
@@ -4167,11 +4133,11 @@ mod tests {
             other => panic!("Expected MinFactors, got {:?}", other),
         }
 
-        // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], remaining=4) -> NOT pruned
+        // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], max_allowed_universe=4) -> NOT pruned
         let mut curr_3_five = make_prefix(100, 195, 6);
         curr_3_five.factors = vec![3];
         curr_3_five.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_3_five, 0, 0);
+        let (explore, ev) = eval_with_trace(curr_3_five, 0, 0, tb_4_rem);
         assert!(
             explore,
             "Pure mode must NOT prune 3-divisible branch with 5 >= 3 possible factors"
@@ -4181,7 +4147,7 @@ mod tests {
         // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 7-factor theorem
         let mut curr_c3 = make_prefix(100, 195, 4);
         curr_c3.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_c3, 2, 10);
+        let (explore, ev) = eval_with_trace(curr_c3, 2, 10, tb_6_rem);
         assert!(!explore);
         let ev = ev.expect("Expected MinFactors trace event for coprime-to-3");
         assert_eq!(
@@ -4199,7 +4165,7 @@ mod tests {
         // 4. Pure mode, coprime to 15 with 6 possible factors -> pruned with lean 15-factor theorem
         let mut curr_c15 = make_prefix(100, 195, 4);
         curr_c15.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_c15, 2, 3);
+        let (explore, ev) = eval_with_trace(curr_c15, 2, 3, tb_6_rem);
         assert!(!explore);
         let ev = ev.expect("Expected MinFactors trace event for coprime-to-15");
         assert_eq!(
@@ -4221,7 +4187,7 @@ mod tests {
         let mut curr_ax_gap = make_prefix(100, 195, 6);
         curr_ax_gap.factors = vec![3];
         curr_ax_gap.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_ax_gap, 0, 0);
+        let (explore, ev) = eval_with_trace(curr_ax_gap, 0, 0, tb_4_rem);
         assert!(!explore);
         let ev = ev.expect("Expected MinFactors trace event in axiomatic mode");
         assert_eq!(
@@ -4244,7 +4210,7 @@ mod tests {
         let mut curr_ax_proved = make_prefix(100, 195, 9);
         curr_ax_proved.factors = vec![3];
         curr_ax_proved.active_mask = vec![0x3FF; 1].into();
-        let (explore, ev) = eval_with_trace(curr_ax_proved, 0, 0);
+        let (explore, ev) = eval_with_trace(curr_ax_proved, 0, 0, tb_1_rem);
         assert!(!explore);
         let ev = ev.expect("Expected MinFactors trace event for < 3 factors in axiomatic mode");
         assert_eq!(
@@ -4405,7 +4371,12 @@ mod tests {
         crate::lean_ffi::initialize_lean_runtime();
         let stop_threshold = Uint::from_u128(100_000_000_000);
         let target_min = Uint::from_u64(1);
-        let target_bound = Uint::from_u128(u128::MAX);
+        // Set target_bound = 9000 so 5^2 * 17^2 = 7225 fits, while the next omitted prime
+        // q = 19 satisfies 5^2 * 19^2 = 9025 > 9000 (so no omitted prime above the table can fit).
+        let tight_target_bound = Uint::from_u64(9000);
+        // Set mid_target_bound = 10^11 so max_allowed_universe allows 4..6 total factors
+        // (above baseline_proof_bound=3, below div_5_coprime_3_bound=7), proving factor_3_starved is active.
+        let mid_target_bound = Uint::from_u64(100_000_000_000);
         let illegal_valuations: Vec<(Int, Int)> = vec![];
         let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
         let active_primes = make_active_primes();
@@ -4413,8 +4384,8 @@ mod tests {
 
         // Component 0: p = 5, val = 25, sigma = 31 (31 % 3 == 1)
         // Component 1: p = 17, val = 289, sigma = 307 (307 % 3 == 1)
-        // Neither has 3 | sigma, so in CoprimeTo3 mode with s_l = 31 (mod 3 != 0),
-        // Mod3Reachability MUST prune.
+        // Neither has 3 | sigma, and no omitted prime >= 19 fits in tight_target_bound = 9000,
+        // so in CoprimeTo3 mode with s_l = 31 (mod 3 != 0), Mod3Reachability MUST prune.
         let comps_no_div3 = vec![make_prime_power(5, 25, 31), make_prime_power(17, 289, 307)];
         let lazy_cache = Arc::new(
             std::iter::repeat_with(std::sync::OnceLock::new)
@@ -4434,7 +4405,7 @@ mod tests {
             &comps_no_div3,
             &stop_threshold,
             &target_min,
-            &target_bound,
+            &tight_target_bound,
             &illegal_valuations,
             &suffix_abundance,
             &AtomicUsize::new(0),
@@ -4456,7 +4427,7 @@ mod tests {
         );
         assert!(
             !should_explore,
-            "CoprimeTo3 must prune when 3 ∤ s_l and no remaining active component has 3 | sigma"
+            "CoprimeTo3 must prune when 3 ∤ s_l, no omitted prime fits, and no remaining active component has 3 | sigma"
         );
         let ev = rx.recv().expect("Expected Mod3Reachability trace event");
         assert_eq!(
@@ -4493,7 +4464,7 @@ mod tests {
             &comps_with_div3,
             &stop_threshold,
             &target_min,
-            &target_bound,
+            &mid_target_bound,
             &illegal_valuations,
             &suffix_abundance,
             &AtomicUsize::new(0),
@@ -4518,6 +4489,190 @@ mod tests {
         assert_eq!(
             ev2.verification_status, "lean: UALBF.Engine.coprime_3_component_bound_qpn",
             "CoprimeTo3 must keep div_5_coprime_3 bound active even when last_idx == 0"
+        );
+    }
+
+    #[test]
+    fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
+        let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+        std::env::remove_var("UALBF_PROOF_MODE");
+        crate::lean_ffi::initialize_lean_runtime();
+
+        // Target interval [1, 2e19] allows >= 9 prime factors so prefixes survive MinFactors
+        // and reach live exact ray-casting at stop_threshold = 200 (or prefix table exhaustion).
+        let target_min = Uint::from_u64(1);
+        let target_bound = Uint::from_u128(20_000_000_000_000_000_000u128);
+        let stop_threshold = Uint::from_u64(200);
+
+        let effective_limit =
+            crate::sieve::compute_effective_sieve_limit(0, stop_threshold, target_bound);
+        assert!(
+            effective_limit >= 13,
+            "Expected effective_limit >= 13 for stop_threshold=200, got {}",
+            effective_limit
+        );
+
+        let partition = crate::obstruction::Mod3Partition::DivisibleBy3;
+        let sieve_res = crate::sieve::phase1_global_annihilation_sieve(
+            effective_limit,
+            0,
+            target_bound,
+            partition,
+        );
+        let comps = sieve_res.components;
+        let sigma_cache = sieve_res.sigma_cache;
+        assert!(
+            !comps.is_empty(),
+            "Dynamic sieve must produce valid prime powers"
+        );
+        assert!(
+            comps.iter().any(|c| c.two_e > 8),
+            "Dynamic sieve must enumerate high exponents (2e > 8) without fixed truncation"
+        );
+
+        let lazy_cache = make_lazy_cache(comps.len());
+        let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+        let max_idx_3 = comps
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.p == 3)
+            .map(|(i, _)| i)
+            .max()
+            .unwrap_or(0);
+        let max_idx_5 = comps
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.p == 5)
+            .map(|(i, _)| i)
+            .max()
+            .unwrap_or(0);
+
+        // Universe-sound suffix_abundance table (independent of components.len())
+        let suffix_abundance: Vec<u128> = (0..=64)
+            .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
+            .collect();
+
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let count = AtomicUsize::new(0);
+        let pruned_count = AtomicUsize::new(0);
+        let abundance_pruned = AtomicUsize::new(0);
+        let completed_weight_scaled = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let active_primes = make_active_primes();
+        let step_counter = AtomicU64::new(0);
+        let mask_words = comps.len().div_ceil(64).max(1);
+
+        // Run a real Rust DFS over the prefix table invoking check_and_evaluate_node
+        // (which triggers live phase4_exact_ray_casting at stop_threshold or table exhaustion).
+        let mut stack: Vec<(Prefix, usize)> = Vec::new();
+        for (i, comp) in comps.iter().enumerate() {
+            let mut active_mask = vec![0u64; mask_words];
+            for (w_idx, w) in backbone.compatibility_matrix[i].iter().enumerate() {
+                if w_idx < active_mask.len() {
+                    active_mask[w_idx] = *w;
+                }
+            }
+            let sigma_u64: Vec<u64> = comp
+                .sigma_factors
+                .iter()
+                .filter_map(|f| u64::try_from(*f).ok())
+                .collect();
+            let prefix = Prefix {
+                n_l: comp.val,
+                s_l: comp.sigma,
+                last_idx: i + 1,
+                factors: vec![comp.p],
+                sigma_factors: comp.sigma_factors.clone(),
+                sigma_factors_u64: sigma_u64,
+                active_mask: active_mask.into(),
+                sigma_mod24: u32::try_from(comp.sigma % Uint::from_u64(24)).unwrap_or(0),
+            };
+            stack.push((prefix, i + 1));
+        }
+
+        while let Some((mut curr, next_start)) = stack.pop() {
+            let should_explore = check_and_evaluate_node(
+                &mut curr,
+                &comps,
+                &stop_threshold,
+                &target_min,
+                &target_bound,
+                &illegal_valuations,
+                &suffix_abundance,
+                &count,
+                &pruned_count,
+                &abundance_pruned,
+                &completed_weight_scaled,
+                &math_interruptions,
+                1000,
+                &active_primes,
+                &sigma_cache,
+                None,
+                max_idx_3,
+                max_idx_5,
+                &backbone,
+                None,
+                0,
+                &step_counter,
+                partition,
+            );
+            if !should_explore {
+                continue;
+            }
+            for j in next_start..comps.len() {
+                let word = j / 64;
+                let bit = j % 64;
+                if word >= curr.active_mask.len() || (curr.active_mask[word] & (1u64 << bit)) == 0 {
+                    continue;
+                }
+                let c = &comps[j];
+                let (Some(new_n), Some(new_s)) =
+                    (curr.n_l.checked_mul(c.val), curr.s_l.checked_mul(c.sigma))
+                else {
+                    continue;
+                };
+                if new_n > target_bound {
+                    continue;
+                }
+                let mut new_mask = curr.active_mask.to_vec();
+                for (w_idx, w) in backbone.compatibility_matrix[j].iter().enumerate() {
+                    if w_idx < new_mask.len() {
+                        new_mask[w_idx] &= *w;
+                    }
+                }
+                let mut new_factors = curr.factors.clone();
+                new_factors.push(c.p);
+                let mut new_sf = curr.sigma_factors.clone();
+                new_sf.extend_from_slice(&c.sigma_factors);
+                let mut new_sf64 = curr.sigma_factors_u64.clone();
+                for f in &c.sigma_factors {
+                    if let Ok(v) = u64::try_from(*f) {
+                        new_sf64.push(v);
+                    }
+                }
+                let next_prefix = Prefix {
+                    n_l: new_n,
+                    s_l: new_s,
+                    last_idx: j + 1,
+                    factors: new_factors,
+                    sigma_factors: new_sf,
+                    sigma_factors_u64: new_sf64,
+                    active_mask: new_mask.into(),
+                    sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+                };
+                stack.push((next_prefix, j + 1));
+            }
+        }
+
+        let raycast_invocations = count.load(Ordering::Relaxed);
+        let interruptions = math_interruptions.load(Ordering::Relaxed);
+        assert!(
+            raycast_invocations > 0,
+            "Exact ray-casting must execute on live prefixes during complete interval search"
+        );
+        assert_eq!(
+            interruptions, 0,
+            "Complete interval bipartition search must finish with zero math_interruptions"
         );
     }
 

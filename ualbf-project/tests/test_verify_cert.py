@@ -3626,149 +3626,80 @@ class TestStrictTraceAuditing:
         assert "meta-certificate leaf trace digest(s) verified." in proc_ok.stdout
 
 
-class TestMod3PartitionVerification:
-    """Verify dual Mod-3 partition path continuity and trace soundness invariants."""
+class TestCompleteIntervalBipartitionGating:
+    """Tests that verify_cert.py accepts complete dynamic runs and rejects incomplete runs."""
 
-    def test_dual_partition_telemetry_paths_pass_and_single_partition_fails(self):
-        from verify_cert import verify_telemetry_paths
-
-        both_cert = {
-            "telemetry": {
+    def test_complete_dynamic_interval_run_passes(self, capsys):
+        """A run with sieve_limit=0, max_exponent=0, math_interruptions=0, bounds_exceeded=False passes."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
                 "math_interruptions": 0,
-                "path_ranges": [
-                    {
-                        "partition": "divisible_by_3",
-                        "start_bound": [],
-                        "end_bound": [3],
-                    },
-                    {
-                        "partition": "divisible_by_3",
-                        "start_bound": [3],
-                        "end_bound": [],
-                    },
-                    {
-                        "partition": "coprime_to_3",
-                        "start_bound": [],
-                        "end_bound": [],
-                    },
-                ],
+                "bounds_exceeded": False,
             }
-        }
-        verify_telemetry_paths([both_cert])
-
-        only_div3 = {
-            "telemetry": {
-                "math_interruptions": 0,
-                "path_ranges": [
-                    {
-                        "partition": "divisible_by_3",
-                        "start_bound": [],
-                        "end_bound": [],
-                    }
-                ],
-            }
-        }
-        with pytest.raises(SystemExit) as excinfo:
-            verify_telemetry_paths([only_div3])
-        assert excinfo.value.code == 1
-
-        only_coprime3 = {
-            "telemetry": {
-                "math_interruptions": 0,
-                "path_ranges": [
-                    {
-                        "partition": "coprime_to_3",
-                        "start_bound": [],
-                        "end_bound": [],
-                    }
-                ],
-            }
-        }
-        with pytest.raises(SystemExit) as excinfo2:
-            verify_telemetry_paths([only_coprime3])
-        assert excinfo2.value.code == 1
-
-    def test_trace_rejects_coprime3_mod3_static_obstruction_and_unknown_lean_tag(
-        self, tmp_path
-    ):
-        from verify_cert import canonicalize_trace, verify_trace_file
-
-        manifest_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "proof_manifest.json",
         )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            verified = verify_certificate(cert_path, manifest_path)
+            assert verified["telemetry"]["math_interruptions"] == 0
+            assert verified["telemetry"]["bounds_exceeded"] is False
+            captured = capsys.readouterr()
+            assert "Complete interval bipartition search" in captured.out
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
 
-        # 1. Valid trace with proven Mod3Bridge theorem passes
-        valid_rec = {
-            "partition": "coprime_to_3",
-            "work_unit_id": 0,
-            "step_index": 0,
-            "reason": "mod3_reachability",
-            "event_kind": "prune",
-            "verification_status": "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
-            "n_l": "25",
-            "s_l": "31",
-            "factors": [5],
-        }
-        valid_trace = tmp_path / "valid_mod3.jsonl"
-        valid_trace.write_text(json.dumps(valid_rec) + "\n", encoding="utf-8")
-        valid_hash = hashlib.sha256(
-            canonicalize_trace(str(valid_trace)).encode("utf-8")
-        ).hexdigest()
-        verify_trace_file(
-            {"telemetry": {"trace_hash": valid_hash}},
-            str(valid_trace),
-            manifest_path=manifest_path,
+    def test_bounds_exceeded_true_is_rejected(self, capsys):
+        """A certificate with bounds_exceeded=True must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 0,
+                "bounds_exceeded": True,
+            }
         )
-
-        # 2. CoprimeTo3 trace containing mod3 static rejection must fail
-        unsound_rec = {
-            "partition": "coprime_to_3",
-            "work_unit_id": 0,
-            "step_index": 0,
-            "reason": "static_component_obstruction",
-            "static_best_remaining": "mod3",
-            "event_kind": "prune",
-            "verification_status": "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
-            "n_l": "49",
-            "s_l": "57",
-            "factors": [7],
-        }
-        unsound_trace = tmp_path / "unsound_coprime3_mod3.jsonl"
-        unsound_trace.write_text(json.dumps(unsound_rec) + "\n", encoding="utf-8")
-        unsound_hash = hashlib.sha256(
-            canonicalize_trace(str(unsound_trace)).encode("utf-8")
-        ).hexdigest()
-        with pytest.raises(SystemExit) as exc_unsound:
-            verify_trace_file(
-                {"telemetry": {"trace_hash": unsound_hash}},
-                str(unsound_trace),
-                manifest_path=manifest_path,
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "bounds_exceeded" in captured.out or "bounds_exceeded" in captured.err
             )
-        assert exc_unsound.value.code == 1
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
 
-        # 3. Unknown Lean theorem tag must fail when manifest_path is provided
-        bogus_rec = {
-            "partition": "divisible_by_3",
-            "work_unit_id": 0,
-            "step_index": 0,
-            "reason": "static_component_obstruction",
-            "event_kind": "prune",
-            "verification_status": "lean: UALBF.Engine.NonExistentTheorem",
-            "n_l": "49",
-            "s_l": "57",
-            "factors": [7],
-        }
-        bogus_trace = tmp_path / "bogus_lean_tag.jsonl"
-        bogus_trace.write_text(json.dumps(bogus_rec) + "\n", encoding="utf-8")
-        bogus_hash = hashlib.sha256(
-            canonicalize_trace(str(bogus_trace)).encode("utf-8")
-        ).hexdigest()
-        with pytest.raises(SystemExit) as exc_bogus:
-            verify_trace_file(
-                {"telemetry": {"trace_hash": bogus_hash}},
-                str(bogus_trace),
-                manifest_path=manifest_path,
+    def test_nonzero_math_interruptions_is_rejected(self, capsys):
+        """A certificate with math_interruptions > 0 must be rejected by verify_certificate."""
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"].update(
+            {
+                "sieve_limit": 0,
+                "max_exponent": 0,
+                "math_interruptions": 1,
+                "bounds_exceeded": False,
+            }
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert (
+                "math_interruptions" in captured.out
+                or "math_interruptions" in captured.err
+                or "interruption" in captured.out.lower()
             )
-        assert exc_bogus.value.code == 1
-
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)

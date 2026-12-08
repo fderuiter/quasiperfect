@@ -22,11 +22,11 @@ pub const TARGET_MIN_LOG10: u32 = 37;
 #[cfg(not(verus_keep_ghost))]
 pub const TARGET_MAX_LOG10: u32 = 43;
 #[cfg(not(verus_keep_ghost))]
-pub const SIEVE_LIMIT: usize = 250000;
+pub const SIEVE_LIMIT: usize = 0;
 #[cfg(not(verus_keep_ghost))]
 pub const TRIAL_DIVISION_LIMIT: usize = 10000000;
 #[cfg(not(verus_keep_ghost))]
-pub const MAX_EXPONENT: u32 = 4;
+pub const MAX_EXPONENT: u32 = 0;
 #[cfg(not(verus_keep_ghost))]
 pub const PREFIX_STOP_THRESHOLD: u64 = 100000000000;
 #[cfg(not(verus_keep_ghost))]
@@ -60,7 +60,7 @@ pub const LATTICE_PRECISION_TOLERANCE: f64 = 1e-09;
 #[cfg(not(verus_keep_ghost))]
 pub const LATTICE_TARGET_PENALTY_BASE: f64 = 1000000000.0;
 #[cfg(not(verus_keep_ghost))]
-pub const MANIFEST_HASH: &str = "05055dbb8d79bc17d160eaef6a7a2511b83a93d995a1ebb9f135dbe364b342ac";
+pub const MANIFEST_HASH: &str = "5c8c9bf0f04299b98c90470091083f1fe5676e67490c9e83c34582e9f4067449";
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -78,9 +78,9 @@ verus! {
     pub const EULER_CEILING_DEN: u64 = 10000;
     pub const TARGET_MIN_LOG10: u32 = 37;
     pub const TARGET_MAX_LOG10: u32 = 43;
-    pub const SIEVE_LIMIT: usize = 250000;
+    pub const SIEVE_LIMIT: usize = 0;
     pub const TRIAL_DIVISION_LIMIT: usize = 10000000;
-    pub const MAX_EXPONENT: u32 = 4;
+    pub const MAX_EXPONENT: u32 = 0;
     pub const PREFIX_STOP_THRESHOLD: u64 = 100000000000;
     pub const POLLARD_RHO_ITERATION_LIMIT: u32 = 1000000;
     pub const POLLARD_RHO_BATCH_SIZE: u32 = 128;
@@ -92,5 +92,5 @@ verus! {
     pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = 30;
     pub const TOUCHARD_MOD_24_MODULUS: u32 = 24;
     pub const CRT_MODULUS_PRODUCT: u32 = 1155;
-    pub const MANIFEST_HASH: &'static str = "05055dbb8d79bc17d160eaef6a7a2511b83a93d995a1ebb9f135dbe364b342ac";
+    pub const MANIFEST_HASH: &'static str = "5c8c9bf0f04299b98c90470091083f1fe5676e67490c9e83c34582e9f4067449";
 }
