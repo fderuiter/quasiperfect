@@ -163,11 +163,23 @@ pub fn solve_crt(residues: &[Int], moduli: &[Int]) -> Option<Int> {
     }
 
     let mut total_mod = Uint::one();
+    let mut overflowed_512 = false;
     for &m in moduli {
         if m <= Int::zero() {
             return None;
         }
-        total_mod = total_mod.checked_mul(m.as_uint())?;
+        match total_mod.checked_mul(m.as_uint()) {
+            Some(v) => total_mod = v,
+            None => {
+                overflowed_512 = true;
+                break;
+            }
+        }
+    }
+
+    if overflowed_512 || Int::try_from(total_mod).is_err() {
+        let (x_big, _) = crate::biguint_verify::solve_crt_biguint(residues, moduli)?;
+        return crate::biguint_verify::biguint_to_int(&x_big);
     }
 
     let total_mod_int = Int::try_from(total_mod).ok()?;
@@ -329,6 +341,59 @@ pub struct RootIterator {
     pub math_interruption: bool,
 }
 
+impl RootIterator {
+    fn advance_indices(&mut self) {
+        let mut carry = true;
+        for i in 0..self.prime_roots.len() {
+            if carry {
+                self.indices[i] += 1;
+                if self.indices[i] >= self.prime_roots[i].len() {
+                    self.indices[i] = 0;
+                } else {
+                    carry = false;
+                }
+            }
+        }
+        if carry {
+            self.done = true;
+        }
+    }
+
+    /// Yield the next CRT root as an arbitrary-precision `BigUint`.
+    /// Sets `self.math_interruption = true` and stops if CRT solving fails (fail-closed).
+    #[allow(dead_code)]
+    pub fn next_big(&mut self) -> Option<num_bigint::BigUint> {
+        if self.done || self.prime_roots.is_empty() {
+            return None;
+        }
+
+        let current_residues: Vec<Int> = self
+            .indices
+            .iter()
+            .enumerate()
+            .map(|(i, &idx)| self.prime_roots[i][idx])
+            .collect();
+
+        let root_opt = if let Some(r_int) = solve_crt(&current_residues, &self.moduli) {
+            Some(crate::biguint_verify::uint_to_biguint(r_int.as_uint()))
+        } else {
+            crate::biguint_verify::solve_crt_biguint(&current_residues, &self.moduli)
+                .map(|(x_big, _)| x_big)
+        };
+
+        self.advance_indices();
+
+        match root_opt {
+            Some(combined_root) => Some(combined_root),
+            None => {
+                self.math_interruption = true;
+                self.done = true;
+                None
+            }
+        }
+    }
+}
+
 impl Iterator for RootIterator {
     type Item = Int;
 
@@ -346,28 +411,31 @@ impl Iterator for RootIterator {
                 .collect();
 
             let root_opt = solve_crt(&current_residues, &self.moduli);
-
-            let mut carry = true;
-            for i in 0..self.prime_roots.len() {
-                if carry {
-                    self.indices[i] += 1;
-                    if self.indices[i] >= self.prime_roots[i].len() {
-                        self.indices[i] = 0;
-                    } else {
-                        carry = false;
-                    }
-                }
-            }
-            if carry {
-                self.done = true;
-            }
+            self.advance_indices();
 
             if let Some(combined_root) = root_opt {
                 return Some(combined_root);
             }
 
-            if self.done {
-                return None;
+            // Cold-path BigUint CRT check: distinguish valid roots > Int::MAX (which exceed any
+            // 512-bit raycast z_max < 2^256 and therefore contribute zero in-range candidates)
+            // from genuine CRT failures (which must fail closed via math_interruption).
+            match crate::biguint_verify::solve_crt_biguint(&current_residues, &self.moduli) {
+                Some((x_big, _)) => {
+                    if let Some(x_int) = crate::biguint_verify::biguint_to_int(&x_big) {
+                        return Some(x_int);
+                    }
+                    // Valid root strictly greater than Int::MAX (> 2^511 - 1 > z_max);
+                    // mathematically guaranteed to yield no in-range candidates.
+                    if self.done {
+                        return None;
+                    }
+                }
+                None => {
+                    self.math_interruption = true;
+                    self.done = true;
+                    return None;
+                }
             }
         }
     }
@@ -499,5 +567,80 @@ pub fn composite_tonelli_shanks(n: Int, m_factors: &[Uint]) -> RootIterator {
         indices,
         done,
         math_interruption: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_root_iterator_non_coprime_moduli_sets_math_interruption() {
+        let mut iter = RootIterator {
+            prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(2)]],
+            moduli: vec![Int::from_u32(6), Int::from_u32(10)],
+            indices: vec![0, 0],
+            done: false,
+            math_interruption: false,
+        };
+        assert_eq!(iter.next(), None);
+        assert!(
+            iter.math_interruption,
+            "Non-coprime CRT failure must set math_interruption = true (fail-closed)"
+        );
+
+        let mut iter_big = RootIterator {
+            prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(2)]],
+            moduli: vec![Int::from_u32(6), Int::from_u32(10)],
+            indices: vec![0, 0],
+            done: false,
+            math_interruption: false,
+        };
+        assert_eq!(iter_big.next_big(), None);
+        assert!(iter_big.math_interruption);
+    }
+
+    #[test]
+    fn test_root_iterator_over_512_bit_product_uses_biguint_fallback() {
+        // Two coprime odd moduli whose product exceeds 512 bits:
+        // m1 = 2^300 + 1, m2 = 2^300 + 3 (gcd(m1, m2) = gcd(m1, 2) = 1).
+        let m1_u = (Uint::one() << 300u32) + Uint::from_u32(1);
+        let m2_u = (Uint::one() << 300u32) + Uint::from_u32(3);
+        let m1 = m1_u.as_int();
+        let m2 = m2_u.as_int();
+
+        // Small root x = 7 fits in Int, even though m1 * m2 > 2^600 > 2^512.
+        let r = solve_crt(&[Int::from_u32(7), Int::from_u32(7)], &[m1, m2])
+            .expect("solve_crt must fall back to BigUint when product exceeds 512 bits");
+        assert_eq!(r, Int::from_u32(7));
+
+        // Root x > Int::MAX: x ≡ 1 (mod m1), x ≡ 0 (mod m2).
+        // next_big() returns the exact BigUint root without math_interruption.
+        let mut iter_big = RootIterator {
+            prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(0)]],
+            moduli: vec![m1, m2],
+            indices: vec![0, 0],
+            done: false,
+            math_interruption: false,
+        };
+        let x_big = iter_big
+            .next_big()
+            .expect("next_big must return exact >512-bit CRT root");
+        assert!(!iter_big.math_interruption);
+        let m1_big = crate::biguint_verify::uint_to_biguint(m1_u);
+        let m2_big = crate::biguint_verify::uint_to_biguint(m2_u);
+        assert_eq!(&x_big % &m1_big, num_bigint::BigUint::from(1u32));
+        assert_eq!(&x_big % &m2_big, num_bigint::BigUint::from(0u32));
+
+        // On Int Iterator::next(), a valid root > Int::MAX is skipped cleanly with no math_interruption.
+        let mut iter_int = RootIterator {
+            prime_roots: vec![vec![Int::from_u32(1)], vec![Int::from_u32(0)]],
+            moduli: vec![m1, m2],
+            indices: vec![0, 0],
+            done: false,
+            math_interruption: false,
+        };
+        assert_eq!(iter_int.next(), None);
+        assert!(!iter_int.math_interruption);
     }
 }

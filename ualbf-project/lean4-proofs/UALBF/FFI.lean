@@ -104,15 +104,14 @@ def ualbf_check_mod_8_impl (q : UInt64) : Bool :=
   let rem := q % 8
   rem == 1 || rem == 3
 
+def ualbf_check_mod_3_loop (p_mod : UInt64) : Nat → UInt64 → UInt64 → Bool
+  | 0, _, sum => sum == 0
+  | n + 1, term, sum =>
+    ualbf_check_mod_3_loop p_mod n ((term * p_mod) % 3) ((sum + term) % 3)
+
 @[export ualbf_check_mod_3]
 def ualbf_check_mod_3_impl (p : UInt64) (two_e : UInt32) : Bool :=
-  let p_mod := p % 3
-  let rec loop (i : Nat) (term : UInt64) (sum : UInt64) : Bool :=
-    if i = 0 then
-      sum == 0
-    else
-      loop (i - 1) ((term * p_mod) % 3) ((sum + term) % 3)
-  loop (two_e.toNat + 1) 1 0
+  ualbf_check_mod_3_loop (p % 3) (two_e.toNat + 1) 1 0
 
 @[export ualbf_check_mod_5]
 def ualbf_check_mod_5_impl (p : UInt64) (two_e : UInt32) : Bool :=
@@ -511,11 +510,12 @@ def evaluate_baseline_min (ctx : UInt64) : IO UInt32 := do
   let contains_5 := (info &&& 2) != 0
   let skipped_3  := (info &&& 4) != 0
   let skipped_5  := (info &&& 8) != 0
-  if not contains_3 && not contains_5 then
-    return if skipped_3 && skipped_5 then UALBF.Manifest.PRASAD_SUNITHA_BOUND_NO_3_5.toUInt32 else UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
-  else if not contains_3 && contains_5 then
-    return if skipped_3 then UALBF.Manifest.DIV_5_COPRIME_3_BOUND.toUInt32 else UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
-  else return UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
+  if not contains_3 && not contains_5 && skipped_3 && skipped_5 then
+    return UALBF.Manifest.PRASAD_SUNITHA_BOUND_NO_3_5.toUInt32
+  else if not contains_3 && skipped_3 then
+    return UALBF.Manifest.DIV_5_COPRIME_3_BOUND.toUInt32
+  else
+    return UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
 
 @[export ualbf_dfs_loop]
 def ualbf_dfs_loop_impl (ctx : UInt64) : IO Unit := do
@@ -552,11 +552,12 @@ def ualbf_dfs_loop_impl (ctx : UInt64) : IO Unit := do
 
 @[export ualbf_evaluate_baseline_min_ffi]
 def ualbf_evaluate_baseline_min_ffi (contains_3 : UInt8) (contains_5 : UInt8) (skipped_3 : UInt8) (skipped_5 : UInt8) : UInt32 :=
-  if contains_3 == 0 && contains_5 == 0 then
-    if skipped_3 != 0 && skipped_5 != 0 then UALBF.Manifest.PRASAD_SUNITHA_BOUND_NO_3_5.toUInt32 else UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
-  else if contains_3 == 0 && contains_5 != 0 then
-    if skipped_3 != 0 then UALBF.Manifest.DIV_5_COPRIME_3_BOUND.toUInt32 else UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
-  else UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
+  if contains_3 == 0 && contains_5 == 0 && skipped_3 != 0 && skipped_5 != 0 then
+    UALBF.Manifest.PRASAD_SUNITHA_BOUND_NO_3_5.toUInt32
+  else if contains_3 == 0 && skipped_3 != 0 then
+    UALBF.Manifest.DIV_5_COPRIME_3_BOUND.toUInt32
+  else
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt32
 
 /-! ### Unified Euler Ceiling Bound Export -/
 
@@ -567,6 +568,9 @@ def ualbf_euler_ceiling_num_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Man
 def ualbf_euler_ceiling_den_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DEN.toUInt64
 
 /-! ### Unified Minimum Prime Factor Bounds -/
+
+@[export ualbf_baseline_min_prime_factors_proof_bound]
+def ualbf_baseline_min_prime_factors_proof_bound_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND.toUInt64
 
 @[export ualbf_baseline_min_prime_factors]
 def ualbf_baseline_min_prime_factors_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS.toUInt64
@@ -645,4 +649,56 @@ def ualbf_conjectural_active_impl : UInt32 :=
 @[export ualbf_conjectural_max_log10_ceiling]
 def ualbf_conjectural_max_log10_ceiling_impl : UInt32 :=
   ((1 : UInt32) <<< 31) ||| UALBF.Manifest.CONJECTURAL_MAX_LOG10_CEILING.toUInt32
+
+/-! ### Verified Starvation & CDG Forced Pruning Checks -/
+
+/-- Reconstruct an exact unsigned 128-bit integer from low and high 64-bit limbs. -/
+private def u128FromLimbs (lo hi : UInt64) : Nat :=
+  lo.toNat + hi.toNat * 2 ^ 64
+
+/--
+  Executable starvation pruning predicate exported to Rust for differential parity
+  checking against `pruning_dispatch::check_starvation_kill`.
+  Evaluates `s_l * best_num < 2 * n_l * best_den` in exact arbitrary-precision `Nat`.
+-/
+@[export ualbf_check_starvation_kill]
+def ualbf_check_starvation_kill_impl
+    (sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi : UInt64) : Bool :=
+  let sl := u128FromLimbs sl_lo sl_hi
+  let nl := u128FromLimbs nl_lo nl_hi
+  let bnum := u128FromLimbs bnum_lo bnum_hi
+  let bden := u128FromLimbs bden_lo bden_hi
+  decide (sl * bnum < 2 * nl * bden)
+
+theorem ualbf_check_starvation_kill_iff
+    (sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi : UInt64) :
+    ualbf_check_starvation_kill_impl sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi = true ↔
+      u128FromLimbs sl_lo sl_hi * u128FromLimbs bnum_lo bnum_hi <
+        2 * u128FromLimbs nl_lo nl_hi * u128FromLimbs bden_lo bden_hi := by
+  unfold ualbf_check_starvation_kill_impl
+  simp [decide_eq_true_eq]
+
+/--
+  Executable CDG forced-pruning predicate exported to Rust for differential parity
+  checking against `pruning_dispatch::check_cdg_forced_kill`.
+  Evaluates `(s_l * forced_num) * target_den > (n_l * forced_den) * target_num`
+  in exact arbitrary-precision `Nat`.
+-/
+@[export ualbf_check_cdg_forced_kill]
+def ualbf_check_cdg_forced_kill_impl
+    (sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden : UInt64) : Bool :=
+  let sl := u128FromLimbs sl_lo sl_hi
+  let nl := u128FromLimbs nl_lo nl_hi
+  let fnum := u128FromLimbs fnum_lo fnum_hi
+  let fden := u128FromLimbs fden_lo fden_hi
+  decide ((sl * fnum) * tden.toNat > (nl * fden) * tnum.toNat)
+
+theorem ualbf_check_cdg_forced_kill_iff
+    (sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden : UInt64) :
+    ualbf_check_cdg_forced_kill_impl sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden = true ↔
+      (u128FromLimbs sl_lo sl_hi * u128FromLimbs fnum_lo fnum_hi) * tden.toNat >
+        (u128FromLimbs nl_lo nl_hi * u128FromLimbs fden_lo fden_hi) * tnum.toNat := by
+  unfold ualbf_check_cdg_forced_kill_impl
+  simp [decide_eq_true_eq]
+
 

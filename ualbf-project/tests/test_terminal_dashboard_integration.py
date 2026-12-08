@@ -181,33 +181,48 @@ def test_parse_line_for_ui_patterns():
     assert res_update_no_total["active_cnt"] == 4
     assert res_update_no_total["ab_pruned"] == 200
 
-    # JSON progress events
-    line_json_phase = '{"Phase": {"phase": 1, "name": "Legendre-Cattaneo Sieve"}}'
+    # JSON progress events (internally-tagged snake_case SearchEvent NDJSON)
+    line_json_phase = '{"event":"phase","phase":1,"name":"Legendre-Cattaneo Sieve"}'
     res_json_phase = run_gui.CursesGUI._parse_line_for_ui(None, line_json_phase)
     assert res_json_phase["type"] == "json_progress"
-    assert res_json_phase["event"]["Phase"]["phase"] == 1
+    assert res_json_phase["event"]["event"] == "phase"
+    assert res_json_phase["event"]["phase"] == 1
 
-    line_json_status = '{"StatusUpdate": {"c": 100, "total_weight_scaled": 1000, "comp": 50, "active_str": "3, 5", "prefixes": 10, "ap": 5}}'
+    line_json_sieve = '{"event":"sieve_progress","current_count":128,"total_primes":1000,"prime":719,"rate":2560.5,"trial_only":120,"ecm_calls":8,"factor_time_ms":42}'
+    res_json_sieve = run_gui.CursesGUI._parse_line_for_ui(None, line_json_sieve)
+    assert res_json_sieve["type"] == "json_progress"
+    assert res_json_sieve["event"]["event"] == "sieve_progress"
+    assert res_json_sieve["event"]["current_count"] == 128
+
+    line_json_status = '{"event":"status_update","c":100,"total_weight_scaled":1000,"comp":50,"pr":12,"active_str":"3, 5","prefixes":10,"ap":5}'
     res_json_status = run_gui.CursesGUI._parse_line_for_ui(None, line_json_status)
     assert res_json_status["type"] == "json_progress"
-    assert res_json_status["event"]["StatusUpdate"]["c"] == 100
+    assert res_json_status["event"]["event"] == "status_update"
+    assert res_json_status["event"]["c"] == 100
 
-    line_json_dfs = '{"DFSComplete": {"total_branches": 200, "ap": 150, "rp": 20}}'
+    line_json_dfs = '{"event":"dfs_complete","total_branches":200,"ap":150,"rp":20,"bp":3,"math_interruptions":0,"range":{"start_bound":[],"end_bound":[]}}'
     res_json_dfs = run_gui.CursesGUI._parse_line_for_ui(None, line_json_dfs)
     assert res_json_dfs["type"] == "json_progress"
-    assert res_json_dfs["event"]["DFSComplete"]["total_branches"] == 200
+    assert res_json_dfs["event"]["event"] == "dfs_complete"
+    assert res_json_dfs["event"]["total_branches"] == 200
 
     line_json_done = (
-        '{"Done": {"target_min_log10": 35, "target_max_log10": 37, "elapsed_ms": 1234}}'
+        '{"event":"done","target_min_log10":35,"target_max_log10":37,"elapsed_ms":1234}'
     )
     res_json_done = run_gui.CursesGUI._parse_line_for_ui(None, line_json_done)
     assert res_json_done["type"] == "json_progress"
-    assert res_json_done["event"]["Done"]["target_min_log10"] == 35
+    assert res_json_done["event"]["event"] == "done"
+    assert res_json_done["event"]["target_min_log10"] == 35
 
-    # Corrupted JSON starting with {
-    line_json_corrupt = '{"Phase": invalid_json_syntax'
+    # Corrupted JSON starting with { falls back gracefully to unstructured
+    line_json_corrupt = '{"event":"phase", invalid_json_syntax'
     res_json_corrupt = run_gui.CursesGUI._parse_line_for_ui(None, line_json_corrupt)
     assert res_json_corrupt["type"] == "unstructured"
+
+    # Valid JSON without string "event" key falls back to unstructured
+    line_json_non_event = '{"foo":"bar"}'
+    res_json_non_event = run_gui.CursesGUI._parse_line_for_ui(None, line_json_non_event)
+    assert res_json_non_event["type"] == "unstructured"
 
     # Init marker
     res_init = run_gui.CursesGUI._parse_line_for_ui(
@@ -289,39 +304,123 @@ def test_curses_gui_headless_queue_processing(monkeypatch, tmp_path):
     gui.queue.put({"type": "lean_scan", "sorry": 0, "axiom": 0})
     gui.queue.put({"type": "target_bound", "min": "35", "max": "37"})
     gui.queue.put({"type": "retained_pruned", "retained": "120", "pruned": "880"})
+    # Phase 1: Legendre-Cattaneo Sieve
     gui.queue.put(
         {
             "type": "json_progress",
-            "event": {"Phase": {"phase": 2, "name": "DFS Construction"}},
+            "event": {
+                "event": "phase",
+                "phase": 1,
+                "name": "Legendre-Cattaneo Sieve",
+            },
         }
     )
     gui.queue.put(
         {
             "type": "json_progress",
             "event": {
-                "StatusUpdate": {
-                    "c": 50,
-                    "total_weight_scaled": 100,
-                    "comp": 50,
-                    "active_str": "3, 5, 7",
-                    "prefixes": 5,
-                    "ap": 2,
-                }
+                "event": "sieve_progress",
+                "current_count": 250,
+                "total_primes": 1000,
+                "prime": 1583,
+                "rate": 500.0,
+                "trial_only": 240,
+                "ecm_calls": 10,
+                "factor_time_ms": 12,
             },
         }
     )
-    gui.queue.put({"type": "dfs_complete", "ab_pruned": 15, "z3": 8, "conflicts": 3})
+    gui._process_queue()
+
+    assert gui.phase_num == "1"
+    assert "Legendre-Cattaneo Sieve" in gui.phase_text
+    assert gui.progress_pct == 25.0
+    assert gui.processed_text == "250 / 1,000"
+    assert gui.rate_text == "500 p/s"
+    assert gui.eta_text not in ("—", "Calculating...")
+    assert gui.active_primes_str == "1583"
+    assert gui.active_primes_cnt == 1
+    assert gui.throughput_hist == [500.0]
+
+    # Export telemetry during Phase 1 and verify live updates
+    gui._export_telemetry()
+    telemetry_file = tmp_path / "telemetry.json"
+    assert telemetry_file.exists()
+    phase1_telemetry = json.loads(telemetry_file.read_text(encoding="utf-8"))
+    assert phase1_telemetry["progress_percentage"] == 25.0
+    assert phase1_telemetry["candidate_rate"] == "500 p/s"
+    assert phase1_telemetry["eta"] == gui.eta_text
+
+    # Phase 2: Fused DFS Construction & Ray-Casting
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "phase",
+                "phase": 2,
+                "name": "Fused DFS Construction & Ray-Casting",
+            },
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "status_update",
+                "c": 50,
+                "total_weight_scaled": 100,
+                "comp": 50,
+                "pr": 10,
+                "active_str": "3, 5, 7",
+                "prefixes": 5,
+                "ap": 2,
+            },
+        }
+    )
+    gui._process_queue()
+
+    assert gui.phase_num == "2"
+    assert gui.progress_pct == 50.0
+    assert gui.processed_text == "50"
+    assert gui.rate_text.endswith("p/s")
+    assert gui.eta_text not in ("—", "Calculating...")
+    assert gui.abundance_pruned == 2
+    assert gui.active_primes_str == "3, 5, 7"
+    assert gui.active_primes_cnt == 3
+    assert len(gui.throughput_hist) == 2
+
+    # Export telemetry during Phase 2 and verify live updates
+    gui._export_telemetry()
+    phase2_telemetry = json.loads(telemetry_file.read_text(encoding="utf-8"))
+    assert phase2_telemetry["progress_percentage"] == 50.0
+    assert phase2_telemetry["candidate_rate"].endswith("p/s")
+    assert phase2_telemetry["eta"] == gui.eta_text
+
+    # Completion sequence: dfs_complete -> overflow -> qp_found -> done -> success_exit
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "dfs_complete",
+                "total_branches": 200,
+                "ap": 15,
+                "rp": 8,
+                "bp": 3,
+                "math_interruptions": 0,
+                "range": {"start_bound": [], "end_bound": []},
+            },
+        }
+    )
     gui.queue.put({"type": "overflow"})
     gui.queue.put({"type": "qp_found", "line": "QUASIPERFECT NUMBER FOUND N=100"})
     gui.queue.put(
         {
             "type": "json_progress",
             "event": {
-                "Done": {
-                    "target_min_log10": 35,
-                    "target_max_log10": 37,
-                    "elapsed_ms": 50,
-                }
+                "event": "done",
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "elapsed_ms": 50,
             },
         }
     )
@@ -334,17 +433,20 @@ def test_curses_gui_headless_queue_processing(monkeypatch, tmp_path):
     assert gui.retained_comps == "120"
     assert gui.pruned_comps == "880"
     assert gui.abundance_pruned == 15
+    assert gui.processed_text == "200"
     assert gui.overflow_count == 1
     assert gui.qp_found == 1
     assert gui.phase_num == "4"
+    assert gui.progress_pct == 100.0
+    assert gui.eta_text == "Done"
     assert gui.finished is True
 
-    # Test export telemetry
+    # Test final export telemetry
     gui._export_telemetry()
-    telemetry_file = tmp_path / "telemetry.json"
     assert telemetry_file.exists()
     telemetry_data = json.loads(telemetry_file.read_text(encoding="utf-8"))
-    assert "progress_percentage" in telemetry_data
+    assert telemetry_data["progress_percentage"] == 100.0
+    assert telemetry_data["eta"] == "Done"
     assert "target_bounds" in telemetry_data
     assert "lean_statuses" in telemetry_data
 
@@ -363,11 +465,10 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
                 {
                     "type": "json_progress",
                     "event": {
-                        "Done": {
-                            "target_min_log10": self.bound_min,
-                            "target_max_log10": self.bound_max,
-                            "elapsed_ms": 20,
-                        }
+                        "event": "done",
+                        "target_min_log10": self.bound_min,
+                        "target_max_log10": self.bound_max,
+                        "elapsed_ms": 20,
                     },
                 }
             )
@@ -379,11 +480,10 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
                 {
                     "type": "json_progress",
                     "event": {
-                        "Done": {
-                            "target_min_log10": self.bound_min,
-                            "target_max_log10": self.bound_max,
-                            "elapsed_ms": 20,
-                        }
+                        "event": "done",
+                        "target_min_log10": self.bound_min,
+                        "target_max_log10": self.bound_max,
+                        "elapsed_ms": 20,
                     },
                 }
             )
@@ -437,3 +537,349 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
     assert gui.bound_history[0][1] == 37
     assert gui.bound_history[1][0] == 37
     assert gui.bound_history[1][1] == 39
+
+
+def test_run_engine_structured_exit_codes_and_backtrace_env(monkeypatch, tmp_path):
+    """Verify _run_engine distinguishes exit codes 0/2/3/crash and gates RUST_BACKTRACE on --debug."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+
+    captured_envs = []
+
+    class DummyStdout:
+        def readline(self):
+            return ""
+
+    class DummyProc:
+        def __init__(self, returncode):
+            self.pid = 12345
+            self.stdout = DummyStdout()
+            self.returncode = returncode
+
+        def poll(self):
+            return self.returncode
+
+        def wait(self, timeout=None):
+            return self.returncode
+
+        def terminate(self):
+            pass
+
+    monkeypatch.setattr(run_gui.select, "select", lambda r, w, x, t: (r, [], []))
+
+    def run_case(argv, returncode):
+        monkeypatch.setattr(sys, "argv", argv)
+        args = run_gui.parse_args()
+        gui = run_gui.CursesGUI(stdscr=None, args=args)
+        gui.script_dir = str(tmp_path)
+
+        def fake_popen(cmd, **kwargs):
+            captured_envs.append(kwargs["env"].copy())
+            return DummyProc(returncode)
+
+        monkeypatch.setattr(run_gui.subprocess, "Popen", fake_popen)
+        ok = gui._run_engine(not args.debug)
+        gui._process_queue()
+        return ok, gui
+
+    # Default run (no --debug): RUST_BACKTRACE unset, exit code 2 -> config_error_exit
+    monkeypatch.setenv("RUST_BACKTRACE", "1")
+    ok, gui = run_case(["run_gui.py", "--headless"], 2)
+    assert ok is False
+    assert "RUST_BACKTRACE" not in captured_envs[-1]
+    assert gui.status_text == "CONFIG ERROR (exit code 2)"
+
+    # Exit code 3 -> manifest_error_exit
+    ok, gui = run_case(["run_gui.py", "--headless"], 3)
+    assert ok is False
+    assert gui.status_text == "MANIFEST ERROR (exit code 3)"
+
+    # Exit code 101 with --debug -> RUST_BACKTRACE=1 and crash_exit
+    ok, gui = run_case(["run_gui.py", "--headless", "--debug"], 101)
+    assert ok is False
+    assert captured_envs[-1].get("RUST_BACKTRACE") == "1"
+    assert gui.status_text == "CRASHED (exit code 101)"
+
+    # Exit code 0 -> success_exit
+    ok, gui = run_case(["run_gui.py", "--headless"], 0)
+    assert ok is True
+    assert gui.finished is True
+
+
+def test_throughput_hist_is_bounded(monkeypatch, tmp_path):
+    """Ensure throughput_hist is capped at MAX_THROUGHPUT_HIST on long runs."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+
+    total_ticks = run_gui.MAX_THROUGHPUT_HIST + 50
+    for i in range(1, total_ticks + 1):
+        gui._handle_json_progress(
+            {
+                "event": "sieve_progress",
+                "current_count": i,
+                "total_primes": total_ticks,
+                "prime": i * 2 + 1,
+                "rate": float(i),
+                "trial_only": i,
+                "ecm_calls": 0,
+                "factor_time_ms": 1,
+            }
+        )
+
+    assert len(gui.throughput_hist) == run_gui.MAX_THROUGHPUT_HIST
+    assert gui.throughput_hist[0] == 51.0
+    assert gui.throughput_hist[-1] == float(total_ticks)
+
+
+def test_trace_helpers_handle_ndjson_search_events(monkeypatch, tmp_path):
+    """Verify _summarize_buffer and _trace_write_verification_result handle SearchEvent NDJSON."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+
+    sieve_summary = run_gui.CursesGUI._summarize_buffer(
+        [
+            '{"event":"sieve_progress","current_count":128,"total_primes":1000,"prime":719,"rate":1200.0,"trial_only":120,"ecm_calls":8,"factor_time_ms":10}'
+        ]
+    )
+    assert "1 progress ticks" in sieve_summary
+    assert "sieve=128/1000" in sieve_summary
+    assert "p=719" in sieve_summary
+
+    dfs_summary = run_gui.CursesGUI._summarize_buffer(
+        [
+            '{"event":"status_update","c":1024,"total_weight_scaled":5000,"comp":500,"pr":10,"active_str":"3, 5","prefixes":1024,"ap":42}'
+        ]
+    )
+    assert "1 progress ticks" in dfs_summary
+    assert "prefixes=1024" in dfs_summary
+    assert "ap=42" in dfs_summary
+
+    import io
+
+    buf = io.StringIO()
+    done_line = (
+        '{"event":"done","target_min_log10":35,"target_max_log10":37,"elapsed_ms":321,'
+        '"exhaustive":false,"sieve_limit":250000,"max_exponent":4}'
+    )
+    gui._trace_write_verification_result(
+        buf, "[2026-01-01 00:00:00]", done_line, 1.5, 0.5, 1.0
+    )
+    output = buf.getvalue()
+    assert "SEARCH SUMMARY (NON-EXHAUSTIVE PROTOTYPE)" in output
+    assert "Search Complete (Non-Exhaustive)" in output
+    assert "10^35 < N < 10^37" in output
+
+
+# ==============================================================================
+# 5. Lean Overlay Rendering, Clamping & Scrolling Unit Tests
+# ==============================================================================
+
+
+class _FakeWindow:
+    """Minimal curses window stub recording all addstr calls."""
+
+    def __init__(self, height: int, width: int):
+        self.height = height
+        self.width = width
+        self.writes: list[tuple[int, int, str, int]] = []
+        self.cleared = False
+        self.refreshed = False
+
+    def getmaxyx(self):
+        return (self.height, self.width)
+
+    def erase(self):
+        self.writes.clear()
+
+    def clear(self):
+        self.cleared = True
+
+    def refresh(self):
+        self.refreshed = True
+
+    def addstr(self, y: int, x: int, text: str, attr: int = 0):
+        self.writes.append((y, x, text, attr))
+
+
+def _make_gui_with_window(monkeypatch, height: int, width: int):
+    """Instantiate CursesGUI in headless mode and attach a fake curses window + color attrs."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+    win = _FakeWindow(height, width)
+    gui.stdscr = win
+    gui.C_GREEN = 1
+    gui.C_YELLOW = 2
+    gui.C_CYAN = 3
+    gui.C_MAGENTA = 4
+    gui.C_HEADER = 5
+    gui.C_RED = 6
+    gui.C_WHITE = 7
+    gui.C_LABEL = 8
+    gui.C_BOLD = 9
+    gui.C_BLUE = 10
+    return gui, win
+
+
+def test_lean_overlay_status_mapping_and_empty_manifest(monkeypatch):
+    """Verify proven, conjectural, verified, sorry, axiomatic, axiom, missing, and empty manifest rendering."""
+    import curses
+
+    sample_theorems = [
+        ("thm_proven", "Engine/Proven.lean"),
+        ("thm_conjectural", "Engine/Conjectural.lean"),
+        ("thm_verified", "Engine/Verified.lean"),
+        ("thm_sorry", "Engine/Sorry.lean"),
+        ("thm_axiomatic", "Engine/Axiomatic.lean"),
+        ("thm_axiom", "Engine/Axiom.lean"),
+        ("thm_missing", "Engine/Missing.lean"),
+    ]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", sample_theorems)
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.show_lean_overlay = True
+    gui.lean_status.build_ok = True
+    gui.lean_status.theorems = {
+        "thm_proven": "proven",
+        "thm_conjectural": "conjectural",
+        "thm_verified": "verified",
+        "thm_sorry": "sorry",
+        "thm_axiomatic": "axiomatic",
+        "thm_axiom": "axiom",
+        "thm_missing": "missing",
+    }
+
+    gui._render()
+
+    status_writes = {(text, attr) for (_, x, text, attr) in win.writes if x == 39}
+    assert ("✓ proven", gui.C_GREEN) in status_writes
+    assert ("✓ verified", gui.C_GREEN) in status_writes
+    assert ("◇ conjectural", gui.C_CYAN) in status_writes
+    assert ("⚠ sorry", gui.C_YELLOW | curses.A_BOLD) in status_writes
+    assert ("✓ axiom", gui.C_BLUE) in status_writes
+    assert ("△ axiom", gui.C_CYAN) in status_writes
+    assert ("✗ missing", gui.C_RED) in status_writes
+    assert all("unknown" not in text for (text, _) in status_writes)
+
+    # Empty manifest should render fallback labels without errors
+    gui.lean_status.theorems = {}
+    gui._render()
+    fallback_writes = [text for (_, x, text, _) in win.writes if x == 39]
+    assert len(fallback_writes) == len(sample_theorems)
+    assert all(text == "— unknown" for text in fallback_writes)
+
+
+def test_lean_overlay_height_clamping_70x24_and_100x40(monkeypatch):
+    """Verify overlay height clamping at 70x24 (compact) and 100x40 (standard)."""
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(40)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # Compact terminal: 70x24 -> overlay gets full body (24 - 6 - 1 = 17 rows -> 10 theorems),
+    # main dashboard is skipped, footer is rendered at row 23.
+    gui_compact, win_compact = _make_gui_with_window(monkeypatch, height=24, width=70)
+    gui_compact.show_lean_overlay = True
+    gui_compact.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_compact._render()
+
+    texts_compact = [text for (_, _, text, _) in win_compact.writes]
+    assert any("[1-10/40]" in t for t in texts_compact)
+    assert not any("Engine Dashboard" in t for t in texts_compact)
+    assert any("Scroll" in t for (y, _, t, _) in win_compact.writes if y == 23)
+    assert all(0 <= y < 24 for (y, _, _, _) in win_compact.writes)
+
+    # Standard terminal: 100x40 -> overlay reserves 14 rows for main dashboard
+    # (40 - 6 - 1 - 14 = 19 rows -> 12 theorems), main dashboard renders at row 25..38.
+    gui_std, win_std = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui_std.show_lean_overlay = True
+    gui_std.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_std._render()
+
+    texts_std = [text for (_, _, text, _) in win_std.writes]
+    assert any("[1-12/40]" in t for t in texts_std)
+    dashboard_rows = [y for (y, _, t, _) in win_std.writes if "Engine Dashboard" in t]
+    assert dashboard_rows == [25]
+    assert any("Scroll" in t for (y, _, t, _) in win_std.writes if y == 39)
+    assert all(0 <= y < 40 for (y, _, _, _) in win_std.writes)
+
+
+def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
+    """Verify scroll keybindings, bounds clamping, toggle, resize, and empty theorem list."""
+    import curses
+
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(30)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # At height=40, visible_rows = 12, max_offset = 30 - 12 = 18
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+
+    # Scroll keys are ignored while overlay is closed
+    gui._handle_key(curses.KEY_DOWN)
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 0
+
+    # Open overlay with 'l'
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is True
+    assert gui.lean_scroll_offset == 0
+
+    # Down / j / Up / k
+    gui._handle_key(curses.KEY_DOWN)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 2
+    gui._handle_key(curses.KEY_UP)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("k"))
+    assert gui.lean_scroll_offset == 0
+
+    # Clamp at 0 when scrolling above top
+    gui._handle_key(curses.KEY_UP)
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 0
+
+    # Page down and clamp at max_offset (18)
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 12
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 18
+
+    # Render at bottom shows [19-30/30]
+    gui._render()
+    assert any("[19-30/30]" in t for (_, _, t, _) in win.writes)
+
+    # Page up returns by 12
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 6
+
+    # Resize to taller terminal (height=50 -> visible_rows=22 -> max_offset=8)
+    # Set offset past new max and trigger KEY_RESIZE to verify re-clamping
+    gui.lean_scroll_offset = 18
+    win.height = 50
+    gui._handle_key(curses.KEY_RESIZE)
+    assert win.cleared is True
+    assert gui.lean_scroll_offset == 8
+
+    # Toggle off and on re-clamps if offset was out of range
+    gui.lean_scroll_offset = 999
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is False
+    assert gui.lean_scroll_offset == 8
+
+    # Empty theorem list renders cleanly with [0/0]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", [])
+    gui.show_lean_overlay = True
+    gui._render()
+    assert gui.lean_scroll_offset == 0
+    assert any("[0/0]" in t for (_, _, t, _) in win.writes)

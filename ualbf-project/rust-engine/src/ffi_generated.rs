@@ -77,6 +77,7 @@ extern "C" {
     ) -> u32;
     pub static ualbf_euler_ceiling_num: u64;
     pub static ualbf_euler_ceiling_den: u64;
+    pub static ualbf_baseline_min_prime_factors_proof_bound: u64;
     pub static ualbf_baseline_min_prime_factors: u64;
     pub static ualbf_prasad_sunitha_bound: u64;
     pub static ualbf_div_5_coprime_3_bound: u64;
@@ -115,6 +116,28 @@ extern "C" {
     pub static ualbf_logic_hash: *mut crate::lean_ffi::lean_object;
     pub static ualbf_conjectural_active: u32;
     pub static ualbf_conjectural_max_log10_ceiling: u32;
+    pub fn ualbf_check_starvation_kill(
+        sl_lo: u64,
+        sl_hi: u64,
+        nl_lo: u64,
+        nl_hi: u64,
+        bnum_lo: u64,
+        bnum_hi: u64,
+        bden_lo: u64,
+        bden_hi: u64,
+    ) -> u8;
+    pub fn ualbf_check_cdg_forced_kill(
+        sl_lo: u64,
+        sl_hi: u64,
+        nl_lo: u64,
+        nl_hi: u64,
+        fnum_lo: u64,
+        fnum_hi: u64,
+        fden_lo: u64,
+        fden_hi: u64,
+        tnum: u64,
+        tden: u64,
+    ) -> u8;
 }
 
 #[no_mangle]

@@ -132,10 +132,14 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/SieveSoundness.lean`
+- `UALBF/Engine/Mod3Bridge.lean`
 - `UALBF/Engine/Mod5Bridge.lean`
 - `UALBF/Engine/CyclotomicGraph.lean`
 - `UALBF/Engine/SearchMonad.lean`
 - `UALBF/Engine/TouchardBridge.lean`
 - `UALBF/Engine/SearchState.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`
+- `UALBF/Certificate/Schema.lean`
+- `UALBF/Certificate/Checker.lean`
+- `UALBF/Certificate/Soundness.lean`
 

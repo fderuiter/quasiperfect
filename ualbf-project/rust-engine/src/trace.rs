@@ -66,11 +66,15 @@ pub enum PruneReason {
     StaticComponentObstruction {
         rule: &'static str,
     },
+    Mod3Reachability {
+        s_l_mod3: u8,
+    },
 }
 
 pub struct TraceEvent {
     pub work_unit_id: usize,
     pub step_index: u64,
+    pub partition: Option<crate::obstruction::Mod3Partition>,
     pub factors: SmallVec<[u64; 16]>,
     pub n_l: Uint,
     pub s_l: Uint,
@@ -84,10 +88,13 @@ pub struct TraceEvent {
 struct SerializableTraceEvent<'a> {
     work_unit_id: usize,
     step_index: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    partition: Option<crate::obstruction::Mod3Partition>,
     factors: &'a [u64],
     n_l: String,
     s_l: String,
     reason: &'static str,
+    event_kind: &'static str,
     verification_status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_allowed: Option<usize>,
@@ -139,11 +146,20 @@ impl PruneReason {
     pub fn is_critical(&self) -> bool {
         matches!(self, PruneReason::OverflowKill { .. })
     }
+
+    pub fn event_kind(&self) -> &'static str {
+        match self {
+            PruneReason::EulerCeiling { .. } | PruneReason::Raycast => "diagnostic",
+            _ => "prune",
+        }
+    }
 }
 
 impl TraceEvent {
     pub fn is_critical(&self) -> bool {
-        !self.verification_status.starts_with("lean: ") || self.reason.is_critical()
+        (!self.verification_status.starts_with("lean: ")
+            && !self.verification_status.starts_with("diagnostic: "))
+            || self.reason.is_critical()
     }
 }
 
@@ -166,10 +182,12 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
     let mut ser_event = SerializableTraceEvent {
         work_unit_id: event.work_unit_id,
         step_index: event.step_index,
+        partition: event.partition,
         factors: &event.factors,
         n_l: event.n_l.to_string(),
         s_l: event.s_l.to_string(),
         reason: "",
+        event_kind: event.reason.event_kind(),
         verification_status: event.verification_status,
         max_allowed: None,
         static_best_remaining: None,
@@ -288,6 +306,10 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
             ser_event.reason = "static_component_obstruction";
             ser_event.static_best_remaining = Some(rule.to_string());
         }
+        PruneReason::Mod3Reachability { s_l_mod3 } => {
+            ser_event.reason = "mod3_reachability";
+            ser_event.lhs = Some(s_l_mod3.to_string());
+        }
     }
 
     serde_json::to_string(&ser_event)
@@ -339,6 +361,7 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     }
 
     struct Record {
+        partition_rank: u8,
         work_unit_id: usize,
         step_index: u64,
         line: String,
@@ -351,9 +374,15 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
             continue;
         }
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            let partition_rank = match v.get("partition").and_then(|p| p.as_str()) {
+                Some("divisible_by_3") => 0,
+                Some("coprime_to_3") => 1,
+                _ => 2,
+            };
             let work_unit_id = v.get("work_unit_id").and_then(|w| w.as_u64()).unwrap_or(0) as usize;
             let step_index = v.get("step_index").and_then(|s| s.as_u64()).unwrap_or(0);
             records.push(Record {
+                partition_rank,
                 work_unit_id,
                 step_index,
                 line: trimmed.to_string(),
@@ -362,8 +391,9 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     }
 
     records.sort_by(|a, b| {
-        a.work_unit_id
-            .cmp(&b.work_unit_id)
+        a.partition_rank
+            .cmp(&b.partition_rank)
+            .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
             .then_with(|| a.step_index.cmp(&b.step_index))
             .then_with(|| a.line.cmp(&b.line))
     });
@@ -403,6 +433,84 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
 
     std::fs::rename(&temp_path, path)?;
     guard.committed = true;
+    Ok(())
+}
+
+/// Sound leaf refutation reason matching `UALBF.Certificate.LeafReason` in Lean 4.
+/// Unsound or unproven prune rules (such as `cdg_forced_cascade` or `ruleB_pruning`)
+/// are intentionally excluded from this type.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CertLeafReason {
+    TargetBound,
+    SieveMod8 {
+        p: u64,
+        e: u32,
+        q: u64,
+    },
+    SieveMod3 {
+        p: u64,
+        e: u32,
+    },
+    SieveMod5 {
+        p: u64,
+        e: u32,
+    },
+    TouchardMod24,
+    PrasadSunitha {
+        prime_limit: u64,
+        components: Vec<u64>,
+    },
+    SuffixCongruence,
+    DirectCheck,
+}
+
+/// Child entry for a `split_bipartition` node associating odd suffix root `z`
+/// (`N_R = z^2`) with its refutation subtree.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertBipartitionChild {
+    pub z: u64,
+    pub tree: CertTreeNode,
+}
+
+/// Inductive proof-tree node matching `UALBF.Certificate.CertTree` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "node", rename_all = "snake_case")]
+pub enum CertTreeNode {
+    Leaf {
+        reason: CertLeafReason,
+    },
+    SplitPrimePower {
+        p: u64,
+        e: u32,
+        not_div: Box<CertTreeNode>,
+        exact: Box<CertTreeNode>,
+        higher: Box<CertTreeNode>,
+    },
+    SplitBipartition {
+        z_max: u64,
+        children: Vec<CertBipartitionChild>,
+    },
+}
+
+/// Standalone proof-tree certificate file matching `UALBF.Certificate.CertFile` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProofTreeCertificate {
+    pub bound: String,
+    pub tree: CertTreeNode,
+}
+
+/// Deterministically writes a `ProofTreeCertificate` as canonical JSON to `file_path`.
+pub fn write_proof_tree_certificate(
+    file_path: &str,
+    cert: &ProofTreeCertificate,
+) -> std::io::Result<()> {
+    let json = serde_json::to_string_pretty(cert)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let mut file = File::create(file_path)?;
+    file.write_all(json.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
     Ok(())
 }
 
@@ -483,6 +591,7 @@ mod tests {
                 let event = TraceEvent {
                     work_unit_id: 0,
                     step_index: i as u64,
+                    partition: None,
                     factors: SmallVec::new(),
                     n_l: Uint::from_u64(100),
                     s_l: Uint::from_u64(200),
@@ -514,5 +623,86 @@ mod tests {
         assert!(content.contains("overflow_kill"));
 
         let _ = std::fs::remove_file(path_str);
+    }
+
+    #[test]
+    fn test_write_proof_tree_certificate_roundtrip() {
+        let temp_dir = std::env::temp_dir();
+        let path = temp_dir.join("test_proof_tree_cert.json");
+        let path_str = path.to_str().unwrap();
+
+        let cert = ProofTreeCertificate {
+            bound: "100".to_string(),
+            tree: CertTreeNode::Leaf {
+                reason: CertLeafReason::TargetBound,
+            },
+        };
+        write_proof_tree_certificate(path_str, &cert).unwrap();
+        let raw = std::fs::read_to_string(path_str).unwrap();
+        let decoded: ProofTreeCertificate = serde_json::from_str(&raw).unwrap();
+        assert_eq!(cert, decoded);
+        let _ = std::fs::remove_file(path_str);
+    }
+
+    #[test]
+    fn test_event_kind_distinguishes_diagnostic_from_prune() {
+        let euler_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 1,
+            partition: None,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::EulerCeiling {
+                num: Uint::from_u64(3),
+                den: Uint::from_u64(2),
+                euler_num: Uint::from_u64(2),
+                euler_den: Uint::from_u64(1),
+            },
+            verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
+        };
+        assert!(!euler_event.is_critical());
+        let euler_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&euler_event).unwrap())
+                .unwrap();
+        assert_eq!(euler_json["event_kind"], "diagnostic");
+
+        let raycast_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 2,
+            partition: None,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::Raycast,
+            verification_status: "diagnostic: handed off to ray casting (non-pruning)",
+        };
+        assert!(!raycast_event.is_critical());
+        let raycast_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&raycast_event).unwrap())
+                .unwrap();
+        assert_eq!(raycast_json["event_kind"], "diagnostic");
+
+        let overflow_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 3,
+            partition: None,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::OverflowKill {
+                s_l_mul: Uint::from_u64(26),
+                n_l_mul: Uint::from_u64(18),
+            },
+            verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+        };
+        let overflow_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&overflow_event).unwrap())
+                .unwrap();
+        assert_eq!(overflow_json["event_kind"], "prune");
+        assert!(overflow_json["verification_status"]
+            .as_str()
+            .unwrap()
+            .starts_with("lean: "));
     }
 }

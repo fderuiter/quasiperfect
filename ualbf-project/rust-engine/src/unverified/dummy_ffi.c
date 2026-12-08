@@ -294,6 +294,7 @@ uint64_t ualbf_static_suffix_bound_w1(uint32_t k) {
 
 uint64_t ualbf_euler_ceiling_num = (1ULL << 63) | EULER_CEILING_NUM;
 uint64_t ualbf_euler_ceiling_den = (1ULL << 63) | EULER_CEILING_DEN;
+uint64_t ualbf_baseline_min_prime_factors_proof_bound = (1ULL << 63) | BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND;
 uint64_t ualbf_baseline_min_prime_factors = (1ULL << 63) | BASELINE_MIN_PRIME_FACTORS;
 uint64_t ualbf_prasad_sunitha_bound = (1ULL << 63) | PRASAD_SUNITHA_PROOF_BOUND;
 uint64_t ualbf_div_5_coprime_3_bound = (1ULL << 63) | DIV_5_COPRIME_3_PROOF_BOUND;
@@ -306,7 +307,7 @@ uint32_t ualbf_pollard_rho_iteration_limit = (1U << 31) | POLLARD_RHO_ITERATION_
 void ualbf_dfs_loop(uint64_t ctx) { (void)ctx; }
 uint32_t ualbf_evaluate_baseline_min_ffi(uint8_t contains_3, uint8_t contains_5, uint8_t skipped_3, uint8_t skipped_5) {
     if (!contains_3 && !contains_5 && skipped_3 && skipped_5) return PRASAD_SUNITHA_PROOF_BOUND;
-    if (!contains_3 && contains_5 && skipped_3) return DIV_5_COPRIME_3_BOUND;
+    if (!contains_3 && skipped_3) return DIV_5_COPRIME_3_BOUND;
     return BASELINE_MIN_PRIME_FACTORS;
 }
 
@@ -322,3 +323,30 @@ uint32_t ualbf_conjectural_max_log10_ceiling = (1U << 31) | CONJECTURAL_MAX_LOG1
 
 const char* lean_string_cstr(void* str) { (void)str; return "dummy_hash"; }
 void* ualbf_logic_hash = (void*)1;
+
+uint8_t ualbf_check_starvation_kill(
+    uint64_t sl_lo, uint64_t sl_hi,
+    uint64_t nl_lo, uint64_t nl_hi,
+    uint64_t bnum_lo, uint64_t bnum_hi,
+    uint64_t bden_lo, uint64_t bden_hi
+) {
+    unsigned __int128 sl = ((unsigned __int128)sl_hi << 64) | sl_lo;
+    unsigned __int128 nl = ((unsigned __int128)nl_hi << 64) | nl_lo;
+    unsigned __int128 bnum = ((unsigned __int128)bnum_hi << 64) | bnum_lo;
+    unsigned __int128 bden = ((unsigned __int128)bden_hi << 64) | bden_lo;
+    return (sl * bnum < 2 * nl * bden) ? 1 : 0;
+}
+
+uint8_t ualbf_check_cdg_forced_kill(
+    uint64_t sl_lo, uint64_t sl_hi,
+    uint64_t nl_lo, uint64_t nl_hi,
+    uint64_t fnum_lo, uint64_t fnum_hi,
+    uint64_t fden_lo, uint64_t fden_hi,
+    uint64_t tnum, uint64_t tden
+) {
+    unsigned __int128 sl = ((unsigned __int128)sl_hi << 64) | sl_lo;
+    unsigned __int128 nl = ((unsigned __int128)nl_hi << 64) | nl_lo;
+    unsigned __int128 fnum = ((unsigned __int128)fnum_hi << 64) | fnum_lo;
+    unsigned __int128 fden = ((unsigned __int128)fden_hi << 64) | fden_lo;
+    return ((sl * fnum) * (unsigned __int128)tden > (nl * fden) * (unsigned __int128)tnum) ? 1 : 0;
+}

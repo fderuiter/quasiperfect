@@ -1,0 +1,450 @@
+"""Engine telemetry parsing, queue dispatch, and JSON telemetry export."""
+
+import json
+import queue
+import time
+
+import cert_util
+from dashboard.config import (
+    MAX_THROUGHPUT_HIST,
+    PHASE_ICONS,
+    RE_AB_PRUNED,
+    RE_DFS_COMPLETE,
+    RE_P_ACTIVE,
+    RE_P_ACTIVE_TOTAL,
+    RE_RETAINED_PRUNED,
+    RE_TARGET_BOUND,
+)
+from dashboard.lifecycle import RunState
+
+
+class TelemetryMixin:
+    """Mixin providing engine line parsing, queue handling, and telemetry export."""
+
+    throughput_hist: list[float]
+
+    def _parse_line_for_ui(self, line):
+        if line.startswith("PROGRESS|UPDATE|"):
+            m_active = RE_P_ACTIVE.search(line)
+            m_ab = RE_AB_PRUNED.search(line)
+            active_str = m_active.group(1).strip() if m_active else ""
+            if active_str:
+                cnt = RE_P_ACTIVE_TOTAL.search(active_str)
+                active_cnt = (
+                    int(cnt.group(1))
+                    if cnt
+                    else len([x for x in active_str.split(",") if x.strip().isdigit()])
+                )
+            else:
+                active_cnt = 0
+            ab_pruned = int(m_ab.group(1).replace(",", "")) if m_ab else 0
+            return {
+                "type": "progress_update",
+                "active_str": active_str,
+                "active_cnt": active_cnt,
+                "ab_pruned": ab_pruned,
+            }
+
+        if line.startswith("{"):
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                payload = None
+            if isinstance(payload, dict):
+                event_tag = payload.get("event")
+                if event_tag in {
+                    "search_scope",
+                    "phase",
+                    "sieve_progress",
+                    "status_update",
+                    "dfs_complete",
+                    "d_f_s_complete",
+                    "done",
+                    "overflow",
+                } or any(
+                    k in payload
+                    for k in (
+                        "SearchScope",
+                        "Phase",
+                        "SieveProgress",
+                        "StatusUpdate",
+                        "DFSComplete",
+                        "Done",
+                        "Overflow",
+                    )
+                ):
+                    return {"type": "json_progress", "event": payload}
+
+        if "=== UALBF Engine Initializing ===" in line:
+            return {"type": "init"}
+
+        m = RE_TARGET_BOUND.match(line)
+        if m:
+            return {"type": "target_bound", "min": m.group(1), "max": m.group(2)}
+
+        if line.startswith("Sieve:"):
+            return {"type": "sieve", "line": line}
+
+        m = RE_RETAINED_PRUNED.match(line)
+        if m:
+            return {
+                "type": "retained_pruned",
+                "retained": m.group(1),
+                "pruned": m.group(2),
+            }
+
+        m = RE_DFS_COMPLETE.match(line)
+        if m:
+            return {
+                "type": "dfs_complete",
+                "ab_pruned": int(m.group(1)),
+                "z3": int(m.group(2)),
+                "conflicts": int(m.group(3)),
+            }
+
+        if "QUASIPERFECT NUMBER FOUND" in line:
+            return {"type": "qp_found", "line": line}
+
+        if line.startswith("overflow:"):
+            return {"type": "overflow"}
+
+        return {"type": "unstructured", "line": line}
+
+    def _process_queue(self):
+        while not self.queue.empty():
+            try:
+                msg = self.queue.get_nowait()
+            except queue.Empty:
+                break
+
+            if not isinstance(msg, dict):
+                continue
+
+            t = msg.get("type")
+
+            if t == "success_exit":
+                self._log("✓ Engine process exited gracefully.", "success")
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.COMPLETED
+            elif t == "config_error_exit":
+                code = msg.get("code", "2")
+                self._log(
+                    f"✗ Engine configuration/CLI error — exit code {code}", "error"
+                )
+                self.status_text = f"CONFIG ERROR (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
+            elif t == "manifest_error_exit":
+                code = msg.get("code", "3")
+                self._log(
+                    f"✗ Engine proof manifest/verification error — exit code {code}",
+                    "error",
+                )
+                self.status_text = f"MANIFEST ERROR (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
+            elif t == "crash_exit":
+                code = msg.get("code", "unknown")
+                self._log(f"✗ Engine CRASHED — exit code {code}", "error")
+                self.status_text = f"CRASHED (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
+            elif t == "error":
+                self._log(f"✗ {msg.get('msg', '')}", "error")
+            elif t == "lean_build":
+                sub = msg.get("sub")
+                if sub == "START":
+                    self.phase_num = "0"
+                    self.phase_text = "📐 Phase 0: Lean 4 Build"
+                    self.is_indeterminate = True
+                    self.status_text = "Running lake build..."
+                    self._log("📐 Starting Lean 4 build (lake build)...", "phase")
+                elif sub == "OK":
+                    self._log("✓ Lean 4 build succeeded", "success")
+                    self.lean_initialized = True
+                elif sub == "SKIPPED":
+                    self._log("⏭ Lean build skipped (--skip-lean-build)", "phase")
+                    self.lean_initialized = True
+                elif sub == "FAIL":
+                    reason = msg.get("reason", "unknown")
+                    self._log(f"✗ Lean build FAILED: {reason}", "error")
+                    self.status_text = f"Lean build FAILED ({reason})"
+                    if self.run_state != RunState.SHUTTING_DOWN:
+                        self.run_state = RunState.FAILED_LEAN
+            elif t == "lean_log":
+                text_log = msg.get("text", "")
+                self.status_text = text_log[:120]
+                if (
+                    "error" in text_log.lower()
+                    or "warning" in text_log.lower()
+                    or "Building" in text_log
+                ):
+                    self._log(f"  {text_log[:100]}", "phase")
+            elif t == "lean_scan":
+                sorry_n = msg.get("sorry", 0)
+                axiom_n = msg.get("axiom", 0)
+                if sorry_n > 0:
+                    self._log(
+                        f"⚠ Lean scan: {sorry_n} sorry, {axiom_n} axiom(s)", "phase"
+                    )
+                else:
+                    self._log(f"✓ Lean scan: 0 sorry, {axiom_n} axiom(s)", "success")
+            elif t == "progress_update":
+                self.active_primes_str = msg.get("active_str", "")
+                self.active_primes_cnt = msg.get("active_cnt", 0)
+                self.abundance_pruned = msg.get("ab_pruned", 0)
+            elif t == "json_progress":
+                self._handle_json_progress(msg["event"])
+            elif t == "init":
+                self.lean_initialized = True
+                self.status_text = "Engine initializing..."
+                self._log("⚙ Engine process started", "phase")
+            elif t == "target_bound":
+                self.target_bound_min = msg["min"]
+                self.target_bound_max = msg["max"]
+                self.target_bound = f"10^{msg['min']} < N < 10^{msg['max']}"
+                self._log(f"🎯 {self.target_bound}", "phase")
+            elif t == "sieve":
+                self._log(f"⚙ {msg['line']}", "info")
+            elif t == "retained_pruned":
+                self.retained_comps = msg["retained"]
+                self.pruned_comps = msg["pruned"]
+                self._log(
+                    f"⚗  Sieve: {self.retained_comps} retained, {self.pruned_comps} pruned",
+                    "phase",
+                )
+            elif t == "dfs_complete":
+                self.abundance_pruned = msg["ab_pruned"]
+                self.prune_hits = msg["z3"]
+                self.conflicts_learned = msg["conflicts"]
+                self._log(
+                    f"🌳 DFS complete: ab_pruned={msg['ab_pruned']} z3={msg['z3']} conflicts={msg['conflicts']}",
+                    "success",
+                )
+            elif t == "qp_found":
+                self.qp_found += 1
+                self._log(f"████ {msg['line']} ████", "qp")
+            elif t == "overflow":
+                self.overflow_count += 1
+            elif t == "unstructured":
+                self._log(msg["line"], "info")
+
+    @staticmethod
+    def _normalize_json_event(event):
+        """Normalize snake_case tagged SearchEvent JSON and legacy externally-tagged dicts."""
+        if not isinstance(event, dict):
+            return None, None
+        if "event" in event:
+            tag_map = {
+                "search_scope": "SearchScope",
+                "phase": "Phase",
+                "sieve_progress": "SieveProgress",
+                "status_update": "StatusUpdate",
+                "dfs_complete": "DFSComplete",
+                "d_f_s_complete": "DFSComplete",
+                "done": "Done",
+                "overflow": "Overflow",
+            }
+            return tag_map.get(event.get("event")), event
+        for key in (
+            "SearchScope",
+            "Phase",
+            "SieveProgress",
+            "StatusUpdate",
+            "DFSComplete",
+            "Done",
+            "Overflow",
+        ):
+            if key in event and isinstance(event[key], dict):
+                return key, event[key]
+        return None, None
+
+    def _record_throughput(self, rate: float):
+        if rate >= 0:
+            self.throughput_hist.append(rate)
+            if len(self.throughput_hist) > MAX_THROUGHPUT_HIST:
+                del self.throughput_hist[:-MAX_THROUGHPUT_HIST]
+
+    def _handle_json_progress(self, event):
+        event_type, data = self._normalize_json_event(event)
+        if not event_type or not isinstance(data, dict):
+            return
+
+        if event_type == "SearchScope":
+            self.target_bound_min = str(data.get("target_min_log10", self.bound_min))
+            self.target_bound_max = str(data.get("target_max_log10", self.bound_max))
+            self.target_bound = (
+                f"10^{self.target_bound_min} < N < 10^{self.target_bound_max}"
+            )
+            self.scope_sieve_limit = int(data.get("sieve_limit", self.sieve_limit))
+            self.scope_max_exponent = int(data.get("max_exponent", self.max_exponent))
+            self.search_exhaustive = bool(data.get("exhaustive", False))
+            self.scope_notice = self._format_scope_notice(
+                self.scope_sieve_limit,
+                self.scope_max_exponent,
+                self.search_exhaustive,
+            )
+            self.search_scope_status = self._format_scope_summary()
+            self._log(self.scope_notice, "phase")
+        elif event_type == "Phase":
+            self.phase_num = str(data.get("phase", "0"))
+            phase_desc = str(data.get("name", ""))
+            icon = PHASE_ICONS.get(self.phase_num, "⚙ ")
+            self.phase_text = f"{icon} Phase {self.phase_num}: {phase_desc}"
+            self.progress_pct = 0.0
+            self.phase_start = time.time()
+            self.eta_text = "Calculating..."
+            self.rate_text = "—"
+            self.processed_text = "0"
+            self.is_indeterminate = False
+            self._log(f"▶ Started Phase {self.phase_num}: {phase_desc}", "phase")
+            if "All work units completed" in phase_desc:
+                self.status_text = "Done"
+        elif event_type == "SieveProgress":
+            current_count = int(data.get("current_count", 0))
+            total_primes = int(data.get("total_primes", 0))
+            prime = int(data.get("prime", 0))
+            rate = float(data.get("rate", 0.0))
+            trial_only = int(data.get("trial_only", 0))
+            ecm_calls = int(data.get("ecm_calls", 0))
+            factor_time_ms = int(data.get("factor_time_ms", 0))
+
+            if total_primes > 0:
+                self.processed_text = f"{current_count:,} / {total_primes:,}"
+                self.progress_pct = min(100.0, (current_count / total_primes) * 100.0)
+            else:
+                self.processed_text = f"{current_count:,}"
+
+            if rate > 0.0:
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
+                if total_primes > current_count:
+                    eta_secs = (total_primes - current_count) / rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                elif total_primes > 0 and current_count >= total_primes:
+                    self.eta_text = "0s"
+
+            self.status_text = (
+                f"p={prime:,} | trial={trial_only:,} ecm={ecm_calls:,} | "
+                f"factor={factor_time_ms:,}ms"
+            )
+            self.active_primes_str = str(prime) if prime > 0 else "—"
+            self.active_primes_cnt = 1 if prime > 0 else 0
+        elif event_type == "StatusUpdate":
+            c = int(data.get("c", 0))
+            total_weight = int(data.get("total_weight_scaled", 0))
+            comp = int(data.get("comp", 0))
+            active_str = str(data.get("active_str", ""))
+            prefixes = int(data.get("prefixes", c))
+            ap = int(data.get("ap", 0))
+
+            self.status_text = (
+                f"P-Active: {active_str} | Prefixes: {prefixes:,} | AbPruned: {ap:,}"
+            )
+            self.processed_text = f"{c:,}"
+            self.abundance_pruned = ap
+            self.active_primes_str = active_str if active_str else "—"
+            if active_str:
+                cnt = RE_P_ACTIVE_TOTAL.search(active_str)
+                self.active_primes_cnt = (
+                    int(cnt.group(1))
+                    if cnt
+                    else len([x for x in active_str.split(",") if x.strip().isdigit()])
+                )
+            else:
+                self.active_primes_cnt = 0
+
+            elapsed = max(time.time() - self.phase_start, 1e-6)
+            if self.phase_num == "2" and total_weight > 0:
+                self.progress_pct = min(100.0, (comp / total_weight) * 100.0)
+                if comp > 0:
+                    weight_rate = comp / elapsed
+                    rem = max(0, total_weight - comp)
+                    eta_secs = rem / weight_rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                else:
+                    self.eta_text = "Calculating..."
+
+            if c > 0:
+                rate = c / elapsed
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
+        elif event_type == "DFSComplete":
+            total_branches = int(data.get("total_branches", 0))
+            ap = int(data.get("ap", 0))
+            rp = int(data.get("rp", 0))
+            self.progress_pct = 100.0
+            self.processed_text = f"{total_branches:,}"
+            self.abundance_pruned = ap
+            self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
+            self.eta_text = "0s"
+            self._log(
+                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} raycast_pruned={rp:,}",
+                "success",
+            )
+        elif event_type == "Done":
+            exhaustive = bool(data.get("exhaustive", False))
+            self.search_exhaustive = exhaustive
+            if "sieve_limit" in data:
+                self.scope_sieve_limit = int(data["sieve_limit"])
+            if "max_exponent" in data:
+                self.scope_max_exponent = int(data["max_exponent"])
+            self.scope_notice = self._format_scope_notice(
+                self.scope_sieve_limit,
+                self.scope_max_exponent,
+                self.search_exhaustive,
+            )
+            self.progress_pct = 100.0
+            self.phase_num = "4"
+            if exhaustive:
+                self.phase_text = "✓ Phase 4: Verification Complete"
+                self.status_text = f"10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} Confirmed in {data['elapsed_ms']}ms"
+                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (exhaustive)"
+            else:
+                self.phase_text = "✓ Phase 4: Search Complete (Non-Exhaustive)"
+                self.status_text = (
+                    f"No QPN found in bounded scope 10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} "
+                    f"(p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent}) in {data['elapsed_ms']}ms"
+                )
+                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (non-exhaustive)"
+            self.eta_text = "Done"
+            self.is_indeterminate = False
+            self.engine_done = True
+        elif event_type == "Overflow":
+            self.overflow_count += 1
+
+    def _export_telemetry(self):
+        sieve_limit = getattr(self, "scope_sieve_limit", self.sieve_limit)
+        max_exponent = getattr(self, "scope_max_exponent", self.max_exponent)
+        exhaustive = getattr(self, "search_exhaustive", False)
+
+        telemetry = {
+            "candidate_rate": getattr(self, "rate_text", "—"),
+            "progress_percentage": getattr(self, "progress_pct", 0.0),
+            "eta": getattr(self, "eta_text", "—"),
+            "target_bounds": getattr(self, "target_bound", "—"),
+            "exhaustive": exhaustive,
+            "sieve_limit": sieve_limit,
+            "max_exponent": max_exponent,
+            "search_scope": {
+                "sieve_limit": sieve_limit,
+                "max_exponent": max_exponent,
+                "exhaustive": exhaustive,
+            },
+            "lean_statuses": {
+                "sorry_count": (
+                    self.lean_status.sorry_count if hasattr(self, "lean_status") else 0
+                ),
+                "axiom_count": (
+                    self.lean_status.axiom_count if hasattr(self, "lean_status") else 0
+                ),
+                "build_ok": (
+                    self.lean_status.build_ok if hasattr(self, "lean_status") else None
+                ),
+            },
+        }
+        try:
+            with open("telemetry.json", "w", encoding="utf-8") as f:
+                json.dump(telemetry, f, indent=2)
+        except Exception:
+            pass

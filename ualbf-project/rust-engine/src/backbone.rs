@@ -1,12 +1,64 @@
+use crate::dfs_tree::LazyFactorError;
 use crate::types::{PrimePower, Uint, UintExt};
 use rayon::prelude::*;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-pub type LazyFactorCache = Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>;
+pub type LazyFactorCache = Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>>>;
+
+/// Generates consecutive odd prime squares `(q^2, q)` for odd primes `q > max_p_in_sieve`
+/// until the cumulative product of those squares would overflow `Uint`.
+fn generate_tail_prime_squares(max_p_in_sieve: u64) -> Vec<(Uint, u64)> {
+    let mut tail = Vec::new();
+    let mut product = Uint::one();
+    let mut candidate = if max_p_in_sieve < 3 {
+        Some(3u64)
+    } else if max_p_in_sieve.is_multiple_of(2) {
+        max_p_in_sieve.checked_add(1)
+    } else {
+        max_p_in_sieve.checked_add(2)
+    };
+
+    while let Some(q) = candidate {
+        if primal::is_prime(q) {
+            let q_u = Uint::from_u64(q);
+            let q_sq = q_u * q_u;
+            if let Some(next_p) = product.checked_mul(q_sq) {
+                product = next_p;
+                tail.push((q_sq, q));
+            } else {
+                break;
+            }
+        }
+        candidate = q.checked_add(2);
+    }
+
+    tail
+}
+
+/// Computes ascending prefix products from a sorted set of `(min_val, prime)` pairs
+/// until multiplication would overflow `Uint`.
+fn prefix_products_until_overflow(sorted_vals: &BTreeSet<(Uint, u64)>) -> Vec<Uint> {
+    let mut product = Uint::one();
+    let mut products = Vec::new();
+
+    for &(val, _p) in sorted_vals {
+        if let Some(next_p) = product.checked_mul(val) {
+            product = next_p;
+            products.push(product);
+        } else {
+            break;
+        }
+    }
+
+    products
+}
 
 pub struct SearchBackbone {
     pub compatibility_matrix: Vec<Vec<u64>>,
     pub min_n_product: Vec<Vec<Uint>>,
+    pub tail_min_n_product: Vec<Uint>,
+    pub max_prime_in_sieve: u64,
     pub num_components: usize,
     pub disjunctive_clauses: Vec<Vec<Vec<usize>>>,
     pub forced_candidates: Vec<Vec<usize>>,
@@ -21,24 +73,29 @@ impl SearchBackbone {
         println!("Backbone|DIAG|Building backbone for {} components", n);
         let num_u64 = n.div_ceil(64);
 
-        let pre_resolved_factors: Vec<Vec<u64>> = (0..n)
+        let pre_resolved_factors: Vec<Option<Vec<u64>>> = (0..n)
             .into_par_iter()
             .map(|i| {
                 let comp = &components[i];
-                let lazy =
-                    crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]).unwrap_or_default();
+                let lazy = match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
+                    Ok(factors) => factors,
+                    Err(LazyFactorError::Mod8Obstruction) => return None,
+                    Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
+                };
                 let mut sigma = comp.sigma_factors.clone();
                 sigma.extend_from_slice(&lazy);
-                sigma
-                    .iter()
-                    .filter_map(|x| {
-                        if *x <= Uint::from_u64(u64::MAX) {
-                            Some(x.as_u64())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
+                Some(
+                    sigma
+                        .iter()
+                        .filter_map(|x| {
+                            if *x <= Uint::from_u64(u64::MAX) {
+                                Some(x.as_u64())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
+                )
             })
             .collect();
 
@@ -46,12 +103,16 @@ impl SearchBackbone {
             .into_par_iter()
             .map(|i| {
                 let mut row = vec![0u64; num_u64];
+                let Some(sigma_i_u64) = pre_resolved_factors[i].as_ref() else {
+                    return row;
+                };
                 let comp_i = &components[i];
-                let sigma_i_u64 = &pre_resolved_factors[i];
 
                 for j in 0..n {
+                    let Some(sigma_j_u64) = pre_resolved_factors[j].as_ref() else {
+                        continue;
+                    };
                     let comp_j = &components[j];
-                    let sigma_j_u64 = &pre_resolved_factors[j];
 
                     let compatible = comp_i.p != comp_j.p
                         && !sigma_i_u64.contains(&comp_j.p)
@@ -65,38 +126,94 @@ impl SearchBackbone {
             })
             .collect();
 
-        let min_n_product: Vec<Vec<Uint>> = (0..n)
-            .into_par_iter()
-            .map(|i| {
-                let mut product = Uint::one();
-                let mut count = 0;
-                let mut last_p = 0;
-                let mut products = Vec::new();
+        // Compute order-independent minimum per-prime prefix products for every suffix
+        // components[i..n], extended with consecutive odd prime squares q^2 (q > max_p_in_sieve)
+        // up to Uint overflow so max_allowed_factors remains sound and aligns with tail_padded.
+        let max_p_in_sieve = components.iter().map(|c| c.p).max().unwrap_or(0);
+        let tail_prime_squares = generate_tail_prime_squares(max_p_in_sieve);
+        let tail_sorted_mins: BTreeSet<(Uint, u64)> = tail_prime_squares.into_iter().collect();
+        let tail_min_n_product = prefix_products_until_overflow(&tail_sorted_mins);
 
-                for comp in &components[i..n] {
-                    if comp.p != last_p {
-                        if let Some(next_p) = product.checked_mul(comp.val) {
-                            product = next_p;
-                            last_p = comp.p;
-                            products.push(product);
-                            count += 1;
-                            if count >= n {
-                                break;
-                            }
-                        } else {
-                            break;
+        let mut min_n_product: Vec<Vec<Uint>> = vec![Vec::new(); n];
+        if n > 0 {
+            let mut min_val_by_prime: HashMap<u64, Uint> = HashMap::new();
+            let mut all_sorted_mins: BTreeSet<(Uint, u64)> = tail_sorted_mins;
+            let mut comp_sorted_mins: BTreeSet<(Uint, u64)> = BTreeSet::new();
+
+            for i in (0..n).rev() {
+                let comp = &components[i];
+                let mut changed = false;
+
+                match min_val_by_prime.get_mut(&comp.p) {
+                    Some(existing_min) => {
+                        if comp.val < *existing_min {
+                            let old_val = *existing_min;
+                            *existing_min = comp.val;
+                            all_sorted_mins.remove(&(old_val, comp.p));
+                            all_sorted_mins.insert((comp.val, comp.p));
+                            comp_sorted_mins.remove(&(old_val, comp.p));
+                            comp_sorted_mins.insert((comp.val, comp.p));
+                            changed = true;
                         }
                     }
+                    None => {
+                        min_val_by_prime.insert(comp.p, comp.val);
+                        all_sorted_mins.insert((comp.val, comp.p));
+                        comp_sorted_mins.insert((comp.val, comp.p));
+                        changed = true;
+                    }
                 }
-                products
-            })
-            .collect();
+
+                if changed || i + 1 == n {
+                    min_n_product[i] = prefix_products_until_overflow(&all_sorted_mins);
+                } else {
+                    min_n_product[i] = min_n_product[i + 1].clone();
+                }
+
+                // Invariant check: each entry min_n_product[i][k-1] must not exceed the
+                // minimum possible product of any k distinct prime powers from components[i..n].
+                assert!(
+                    !min_n_product[i].is_empty() && min_n_product[i][0] <= comp.val,
+                    "Backbone invariant violated at index {}: min_n_product[0] exceeds comp.val",
+                    i
+                );
+                let mut comp_prod = Uint::one();
+                for (k, &(val, _p)) in comp_sorted_mins.iter().enumerate() {
+                    if let Some(next_comp_prod) = comp_prod.checked_mul(val) {
+                        comp_prod = next_comp_prod;
+                        assert!(
+                            k < min_n_product[i].len() && min_n_product[i][k] <= comp_prod,
+                            "Backbone invariant violated at index {} for k={}: min_n_product exceeds distinct-prime product from components[{}..n]",
+                            i,
+                            k + 1,
+                            i
+                        );
+                    } else {
+                        break;
+                    }
+                }
+                if i + 1 < n {
+                    let shared_len = min_n_product[i].len().min(min_n_product[i + 1].len());
+                    for k in 0..shared_len {
+                        assert!(
+                            min_n_product[i][k] <= min_n_product[i + 1][k],
+                            "Backbone monotonicity invariant violated between indices {} and {} at k={}",
+                            i,
+                            i + 1,
+                            k + 1
+                        );
+                    }
+                }
+            }
+        }
 
         let cdg = crate::cdg::Cdg::new(components);
 
         Self {
             compatibility_matrix,
             min_n_product,
+            tail_min_n_product,
+            max_prime_in_sieve: max_p_in_sieve,
             num_components: n,
             disjunctive_clauses: cdg.disjunctive_clauses,
             forced_candidates: cdg.forced_candidates,
@@ -112,10 +229,11 @@ impl SearchBackbone {
         current_n: Uint,
         target_bound: Uint,
     ) -> usize {
-        if start_idx >= self.num_components {
-            return 0;
-        }
-        let products = &self.min_n_product[start_idx];
+        let products = if start_idx < self.num_components {
+            &self.min_n_product[start_idx]
+        } else {
+            &self.tail_min_n_product
+        };
         let mut max_allowed = 0;
         for (i, &p) in products.iter().enumerate() {
             if let Some(next_n) = current_n.checked_mul(p) {
@@ -148,13 +266,15 @@ mod tests {
         assert!(backbone.compatibility_matrix.is_empty());
         assert!(backbone.min_n_product.is_empty());
 
+        // Analytic universe bound over all odd prime squares:
+        // 3^2 * 5^2 = 225 <= 1000 < 3^2 * 5^2 * 7^2 = 11025 => 2 factors.
         assert_eq!(
             backbone.max_allowed_factors(0, Uint::one(), Uint::from_u64(1000)),
-            0
+            2
         );
         assert_eq!(
             backbone.max_allowed_factors(5, Uint::one(), Uint::from_u64(1000)),
-            0
+            2
         );
     }
 
@@ -282,10 +402,11 @@ mod tests {
             1
         );
 
-        // start_idx out of bounds
+        // start_idx past components.len() uses analytic tail prime squares q > max_p_in_sieve (= 7):
+        // 11^2 = 121 <= 1000 < 11^2 * 13^2 = 20449 => 1 factor.
         assert_eq!(
             backbone.max_allowed_factors(3, Uint::one(), Uint::from_u64(1000)),
-            0
+            1
         );
 
         // Overflow boundary condition: current_n large enough to cause overflow
@@ -294,5 +415,186 @@ mod tests {
             backbone.max_allowed_factors(0, huge_n, Uint::from_u64(1000)),
             0
         );
+    }
+
+    fn make_test_prime_power(p: u64, two_e: u32) -> PrimePower {
+        let p_u = Uint::from_u64(p);
+        let mut val = Uint::one();
+        let mut sigma = Uint::one();
+        for _ in 0..two_e {
+            val *= p_u;
+            sigma += val;
+        }
+        let shifted = sigma << 64;
+        let div_res: Uint = shifted / val;
+        let mut ab = div_res.as_u128();
+        if shifted % val != Uint::zero() {
+            ab += 1;
+        }
+        PrimePower {
+            p,
+            two_e,
+            val,
+            sigma,
+            sigma_factors: vec![],
+            needs_rho: vec![],
+            abundance_fp: ab,
+        }
+    }
+
+    #[test]
+    fn test_backbone_multi_exponent_descending_order_10_43() {
+        let odd_primes: Vec<u64> = vec![
+            3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
+        ];
+        let mut components: Vec<PrimePower> = Vec::new();
+        for &p in &odd_primes {
+            for e in 1..=4u32 {
+                components.push(make_test_prime_power(p, 2 * e));
+            }
+        }
+
+        // Phase 1 sorts by descending abundance_fp, placing p^8 before p^2 for each prime.
+        components.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+        assert_eq!(components[0].p, 3);
+        assert_eq!(components[0].two_e, 8);
+
+        let lazy_cache: LazyFactorCache = Arc::new(
+            (0..components.len())
+                .map(|_| {
+                    let lock = OnceLock::new();
+                    let _ = lock.set(Ok(vec![]));
+                    lock
+                })
+                .collect(),
+        );
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        let target_bound = Uint::from_u32(10).pow(43);
+
+        // From index 0, 3^2 * 5^2 * ... * 59^2 <= 10^43 < ... * 61^2 => 16 factors.
+        assert_eq!(
+            backbone.max_allowed_factors(0, Uint::one(), target_bound),
+            16
+        );
+
+        // After prime 5 (all remaining components have p >= 7), with prefix N_L = 5^2 = 25:
+        // 25 * 7^2 * 11^2 * ... * 59^2 <= 10^43 < 25 * ... * 61^2 => 14 factors.
+        let idx_after_5 = components
+            .iter()
+            .rposition(|c| c.p == 5)
+            .expect("prime 5 must exist")
+            + 1;
+        assert_eq!(
+            backbone.max_allowed_factors(idx_after_5, Uint::from_u64(25), target_bound),
+            14
+        );
+
+        // Verify order independence: reversing components produces identical min_n_product[0].
+        let mut reversed_components = components.clone();
+        reversed_components.reverse();
+        let backbone_rev = SearchBackbone::new(&reversed_components, &lazy_cache);
+        assert_eq!(backbone.min_n_product[0], backbone_rev.min_n_product[0]);
+    }
+
+    #[test]
+    fn test_backbone_missing_p_squared_orders_q_squared_before_p_fourth() {
+        // p = 3 has only 3^4 = 81 (3^2 is absent), while q = 7 has 7^2 = 49 < 81.
+        // Put p = 3 first (higher abundance_fp) and q = 7 second.
+        let comp_3_4 = make_test_prime_power(3, 4); // val = 81
+        let comp_7_2 = make_test_prime_power(7, 2); // val = 49
+        assert!(comp_3_4.abundance_fp > comp_7_2.abundance_fp);
+        assert!(comp_3_4.val > comp_7_2.val);
+
+        let components = vec![comp_3_4, comp_7_2];
+        let lazy_cache = Arc::new(vec![OnceLock::new(), OnceLock::new()]);
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        // min_n_product[0] must order q^2 = 49 before p^4 = 81, then tail 11^2 = 121.
+        assert_eq!(backbone.min_n_product[0][0], Uint::from_u64(49));
+        assert_eq!(backbone.min_n_product[0][1], Uint::from_u64(49 * 81));
+        assert_eq!(backbone.min_n_product[0][2], Uint::from_u64(49 * 81 * 121));
+    }
+
+    #[test]
+    fn test_backbone_extends_with_tail_prime_squares() {
+        // Only 3 primes in sieve: 3, 5, 7 (max_p_in_sieve = 7).
+        let components = vec![
+            make_test_prime_power(3, 2),
+            make_test_prime_power(5, 2),
+            make_test_prime_power(7, 2),
+        ];
+        let lazy_cache = Arc::new(vec![OnceLock::new(), OnceLock::new(), OnceLock::new()]);
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        // Must extend beyond 3 factors using 11^2 = 121, 13^2 = 169, ...
+        assert!(backbone.min_n_product[0].len() > 3);
+        assert_eq!(backbone.min_n_product[0][2], Uint::from_u64(9 * 25 * 49));
+        assert_eq!(
+            backbone.min_n_product[0][3],
+            Uint::from_u64(9 * 25 * 49 * 121)
+        );
+        assert_eq!(
+            backbone.min_n_product[0][4],
+            Uint::from_u64(9 * 25 * 49 * 121 * 169)
+        );
+
+        // With target_bound = 10^43, tail prime squares allow all 16 factors (3^2..=59^2).
+        let target_bound = Uint::from_u32(10).pow(43);
+        assert_eq!(
+            backbone.max_allowed_factors(0, Uint::one(), target_bound),
+            16
+        );
+    }
+
+    #[test]
+    fn test_backbone_marks_mod8_obstructed_incompatible_and_keeps_incomplete_compatible() {
+        let comp_valid = PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        // Remainder 5 is congruent to 5 mod 8 -> Mod8Obstruction
+        let comp_obstructed = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![],
+            needs_rho: vec![Uint::from_u64(5)],
+            abundance_fp: 0,
+        };
+        // Unresolved >256-bit composite cofactor -> FactorizationIncomplete
+        let half = (Uint::one() << 128) + Uint::from_u64(1);
+        let unresolved_composite = half * half;
+        let comp_incomplete = PrimePower {
+            p: 11,
+            two_e: 2,
+            val: Uint::from_u64(121),
+            sigma: Uint::from_u64(133),
+            sigma_factors: vec![],
+            needs_rho: vec![unresolved_composite],
+            abundance_fp: 0,
+        };
+
+        let components = vec![comp_valid, comp_obstructed, comp_incomplete];
+        let lazy_cache: LazyFactorCache =
+            Arc::new(vec![OnceLock::new(), OnceLock::new(), OnceLock::new()]);
+
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        // Obstructed component (index 1) has all-zero row and is cleared in all other rows
+        assert_eq!(backbone.compatibility_matrix[1][0], 0);
+        assert_eq!(backbone.compatibility_matrix[0][0] & (1 << 1), 0);
+        assert_eq!(backbone.compatibility_matrix[2][0] & (1 << 1), 0);
+
+        // Incomplete factorization component (index 2) remains compatible with valid component (index 0)
+        // so DFS still visits it and records math_interruptions.
+        assert_ne!(backbone.compatibility_matrix[0][0] & (1 << 2), 0);
+        assert_ne!(backbone.compatibility_matrix[2][0] & (1 << 0), 0);
     }
 }

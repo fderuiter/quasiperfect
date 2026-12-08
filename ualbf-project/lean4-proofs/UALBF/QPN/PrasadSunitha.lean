@@ -577,10 +577,16 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-private theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) : 7 ≤ N.primeFactors.card := by
+/-- Proved by the abundancy argument: a quasiperfect number `N` coprime to 3
+    has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7) distinct prime factors.
+    Every prime factor is at least 5, so if `ω(N) ≤ 6` then
+    `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 5/4 · 7/6 · 11/10 · 13/12 · 17/16 · 19/18 < 2`. -/
+theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1) :
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card := by
   by_contra h_lt
   push Not at h_lt
+  simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h_lt
   have h_ge5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
   have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
       ∏ p ∈ P6, ((p : ℚ) / ((p : ℚ) - 1)) := by
@@ -598,12 +604,11 @@ private theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Proved here (not assumed) by the abundancy argument: a quasiperfect number `N`
     divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7)
     distinct prime factors, matching Hagis & Cohen (1982)'s general bound `ω(N) ≥ 7`.
-    Every prime factor is 5 or at least 7, so if `ω(N) ≤ 6` then
-    `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 5/4 · 7/6 · 11/10 · 13/12 · 17/16 · 19/18 < 2`.
     (The hypothesis `5 ∈ N.primeFactors` is kept for interface compatibility but is not
     needed by the proof.) -/
 theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) : UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
+    (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_3_omega_bound h_qpn h_coprime
 
 /-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
@@ -618,6 +623,12 @@ theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
   · have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
     exact qpn_coprime_3_omega_bound h_qpn h_coprime
+
+/-- Unconditional lower bound on the number of distinct prime factors of any
+    quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/
+theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
+  qpn_hagis1982_omega_bound h_qpn
 
 theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=

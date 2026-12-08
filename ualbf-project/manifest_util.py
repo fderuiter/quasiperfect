@@ -26,6 +26,16 @@ TOOLCHAIN_ENV_PATTERN: re.Pattern[str] = re.compile(
     re.DOTALL,
 )
 
+ENV_TABLE_README_PATTERN: re.Pattern[str] = re.compile(
+    r"(<!--\s*ENV_TABLE_README_START\s*-->)(.*?)(<!--\s*ENV_TABLE_README_END\s*-->)",
+    re.DOTALL,
+)
+
+ENV_TABLE_TCB_PATTERN: re.Pattern[str] = re.compile(
+    r"(<!--\s*ENV_TABLE_TCB_START\s*-->)(.*?)(<!--\s*ENV_TABLE_TCB_END\s*-->)",
+    re.DOTALL,
+)
+
 
 def _resolve_repo_layout(repo_root: str | Path) -> tuple[str, str]:
     """Return `(monorepo_root, ualbf_project_dir)` given either root path."""
@@ -112,6 +122,57 @@ def load_env_manifest(repo_root: str | Path) -> dict[str, Any] | None:
     with open(manifest_path, "r", encoding="utf-8") as f:
         data: dict[str, Any] = json.load(f)
     return data
+
+
+def format_env_default(val: Any) -> str:
+    """Format an env_manifest.json default value for Markdown table cells."""
+    if val is None:
+        return "`null`"
+    if isinstance(val, bool):
+        return "`true`" if val else "`false`"
+    if isinstance(val, str):
+        return f'`"{val}"`'
+    return f"`{val}`"
+
+
+def _sorted_env_items(manifest: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Return manifest items sorted by status (active, internal, deprecated) then name."""
+    order = {"active": 0, "internal": 1, "deprecated": 2}
+    return sorted(
+        manifest.items(),
+        key=lambda item: (order.get(str(item[1].get("status", "active")), 3), item[0]),
+    )
+
+
+def render_readme_env_table(manifest: dict[str, Any]) -> str:
+    """Render the README.md environment variable Markdown table from env_manifest.json."""
+    lines = [
+        "| Variable | Default | Status | Description |",
+        "|---|---|---|---|",
+    ]
+    for var_name, meta in _sorted_env_items(manifest):
+        default_str = format_env_default(meta.get("default"))
+        status_str = str(meta.get("status", "active")).capitalize()
+        desc = str(meta.get("description", "")).rstrip(".")
+        lines.append(f"| `{var_name}` | {default_str} | {status_str} | {desc} |")
+    return "\n" + "\n".join(lines) + "\n"
+
+
+def render_tcb_env_table(manifest: dict[str, Any]) -> str:
+    """Render the TCB.md environment variable Markdown table from env_manifest.json."""
+    lines = [
+        "| Variable | Type | Default | Status | Description |",
+        "|---|---|---|---|---|",
+    ]
+    for var_name, meta in _sorted_env_items(manifest):
+        var_type = str(meta.get("type", "string"))
+        default_str = format_env_default(meta.get("default"))
+        status_str = str(meta.get("status", "active")).capitalize()
+        desc = str(meta.get("description", "")).rstrip(".")
+        lines.append(
+            f"| `{var_name}` | {var_type} | {default_str} | {status_str} | {desc} |"
+        )
+    return "\n" + "\n".join(lines) + "\n"
 
 
 @dataclass(frozen=True)
@@ -248,6 +309,13 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
             None,
         ),
         ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound), True, None),
+        (
+            "BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND",
+            "u64",
+            str(cfg.hagis1982_proof),
+            True,
+            None,
+        ),
         ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min), True, None),
         ("EULER_CEILING_NUM", "u64", str(cfg.euler_num), True, None),
         ("EULER_CEILING_DEN", "u64", str(cfg.euler_den), True, None),
@@ -319,19 +387,6 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
 
     lines = ["// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT."]
     for name, rust_type, value_expr, _, _ in const_table:
-        lines.append("#[cfg(not(verus_keep_ghost))]")
         lines.append(f"pub const {name}: {rust_type} = {value_expr};")
-
-    lines.append("")
-    lines.append("#[cfg(verus_keep_ghost)]")
-    lines.append("use vstd::prelude::*;")
-    lines.append("")
-    lines.append("#[cfg(verus_keep_ghost)]")
-    lines.append("verus! {")
-    for name, rust_type, value_expr, include_in_verus, verus_type in const_table:
-        if include_in_verus:
-            v_type = verus_type if verus_type is not None else rust_type
-            lines.append(f"    pub const {name}: {v_type} = {value_expr};")
-    lines.append("}")
     lines.append("")
     return "\n".join(lines)

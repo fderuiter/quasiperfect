@@ -136,5 +136,4 @@ def test_render_rust_manifest_constants():
     assert 'pub const CONJECTURE_NAME: &str = "ABC";' in rendered
     assert "pub const TOUCHARD_MOD_24_RESIDUES: [u32; 2] = [1, 13];" in rendered
     assert 'pub const MANIFEST_HASH: &str = "deadbeef";' in rendered
-    assert '    pub const MANIFEST_HASH: &\'static str = "deadbeef";' in rendered
-    assert "verus! {" in rendered
+    assert "verus! {" not in rendered

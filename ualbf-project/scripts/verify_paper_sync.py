@@ -204,27 +204,6 @@ def verify_paper_macro_sync(
                 f"Theorem '{name}' macro '{table_entry}' missing from verification table in {verification_path}."
             )
 
-    # Verify verus hashes
-    verus_hashes = manifest_data.get("verus_hashes", {})
-    for fn, expected_hash in verus_hashes.items():
-        macro_name = ingest_cert.make_macro_name(fn)
-        table_entry = f"\\texttt{{\\{macro_name}}}"
-
-        actual_hash = disk_macros.get(macro_name)
-        if actual_hash is None:
-            mismatches.append(
-                f"Verus function '{fn}' macro '\\{macro_name}' missing from {telemetry_path}."
-            )
-        elif actual_hash != expected_hash:
-            mismatches.append(
-                f"Verus function '{fn}' macro '\\{macro_name}' in {telemetry_path} is '{actual_hash}', but expected '{expected_hash}' from {manifest_path}."
-            )
-
-        if table_entry not in on_disk_verification:
-            mismatches.append(
-                f"Verus function '{fn}' macro '{table_entry}' missing from verification table in {verification_path}."
-            )
-
     if mismatches:
         print("Error: LaTeX paper macros are out of sync with proof_manifest.json!")
         for error_msg in mismatches:

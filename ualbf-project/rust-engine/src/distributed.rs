@@ -8,13 +8,49 @@ use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+
+fn default_mod3_partition() -> crate::obstruction::Mod3Partition {
+    crate::obstruction::Mod3Partition::DivisibleBy3
+}
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RangeWorkUnit {
+    #[serde(default = "default_mod3_partition")]
+    pub partition: crate::obstruction::Mod3Partition,
     pub start_bound: Vec<u64>,
     pub end_bound: Vec<u64>,
+}
+
+/// Verifies that both disjoint Mod-3 partitions (`DivisibleBy3` and `CoprimeTo3`)
+/// are present and each forms a complete, continuous path cover (`[] -> []`).
+#[allow(dead_code)]
+pub fn verify_both_partitions_complete(ranges: &[RangeWorkUnit]) -> Result<(), String> {
+    let has_div3 = ranges
+        .iter()
+        .any(|r| r.partition == crate::obstruction::Mod3Partition::DivisibleBy3);
+    let has_cop3 = ranges
+        .iter()
+        .any(|r| r.partition == crate::obstruction::Mod3Partition::CoprimeTo3);
+    if !has_div3 || !has_cop3 {
+        return Err(format!(
+            "Incomplete mod-3 partition coverage: divisible_by_3={}, coprime_to_3={}. Both disjoint partitions must complete before signing.",
+            has_div3, has_cop3
+        ));
+    }
+    let json = serde_json::to_string(ranges)
+        .map_err(|e| format!("Failed to serialize explored ranges: {}", e))?;
+    let res_json = verification_lib::compute_path_continuity(&json)?;
+    let res: verification_lib::ContinuityResult = serde_json::from_str(&res_json)
+        .map_err(|e| format!("Failed to parse continuity result: {}", e))?;
+    if !res.is_continuous || !res.gaps.is_empty() {
+        return Err(format!(
+            "Partition path continuity check failed: is_continuous={}, gaps={:?}",
+            res.is_continuous, res.gaps
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -156,6 +192,121 @@ impl std::error::Error for ControllerError {
             ControllerError::BindError { source, .. } => Some(source),
             _ => None,
         }
+    }
+}
+
+#[derive(Debug)]
+pub enum WorkerError {
+    HandshakeRejected {
+        reason: String,
+    },
+    ConnectionExhausted {
+        addr: String,
+        attempts: u32,
+        last_error: std::io::Error,
+    },
+}
+
+impl std::fmt::Display for WorkerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            WorkerError::HandshakeRejected { reason } => {
+                write!(f, "Worker handshake rejected by controller: {}", reason)
+            }
+            WorkerError::ConnectionExhausted {
+                addr,
+                attempts,
+                last_error,
+            } => {
+                write!(
+                    f,
+                    "Worker exhausted {} consecutive connection attempts to {}: {}",
+                    attempts, addr, last_error
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for WorkerError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            WorkerError::HandshakeRejected { .. } => None,
+            WorkerError::ConnectionExhausted { last_error, .. } => Some(last_error),
+        }
+    }
+}
+
+pub struct WorkerRunOutput {
+    pub telemetry: crate::dfs_tree::DfsTelemetry,
+    pub explored_ranges: Vec<RangeWorkUnit>,
+}
+
+impl std::fmt::Debug for WorkerRunOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerRunOutput")
+            .field("total_branches", &self.telemetry.total_branches)
+            .field("math_interruptions", &self.telemetry.math_interruptions)
+            .field("explored_ranges", &self.explored_ranges)
+            .finish()
+    }
+}
+
+pub struct WorkerFailure {
+    pub error: WorkerError,
+    pub telemetry: crate::dfs_tree::DfsTelemetry,
+    pub explored_ranges: Vec<RangeWorkUnit>,
+}
+
+impl std::fmt::Debug for WorkerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerFailure")
+            .field("error", &self.error)
+            .field("total_branches", &self.telemetry.total_branches)
+            .field("math_interruptions", &self.telemetry.math_interruptions)
+            .field("explored_ranges", &self.explored_ranges)
+            .finish()
+    }
+}
+
+impl std::fmt::Display for WorkerFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.error)
+    }
+}
+
+impl std::error::Error for WorkerFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+pub type WorkerRunResult = Result<WorkerRunOutput, WorkerFailure>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReconnectPolicy {
+    pub initial_backoff: std::time::Duration,
+    pub max_backoff: std::time::Duration,
+    pub max_consecutive_failures: u32,
+}
+
+impl Default for ReconnectPolicy {
+    fn default() -> Self {
+        Self {
+            initial_backoff: std::time::Duration::from_secs(1),
+            max_backoff: std::time::Duration::from_secs(30),
+            max_consecutive_failures: 10,
+        }
+    }
+}
+
+impl ReconnectPolicy {
+    pub fn backoff_for_failure(&self, failure_count: u32) -> std::time::Duration {
+        let shift = failure_count.saturating_sub(1).min(30);
+        let multiplier = 1u32 << shift;
+        self.initial_backoff
+            .saturating_mul(multiplier)
+            .min(self.max_backoff)
     }
 }
 
@@ -387,6 +538,7 @@ pub fn generate_work_units(
     components: &[PrimePower],
     target_bound: &Uint,
     depth_limit: usize,
+    partition: crate::obstruction::Mod3Partition,
 ) -> Vec<RangeWorkUnit> {
     let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
@@ -398,6 +550,12 @@ pub fn generate_work_units(
     let mut units = Vec::new();
     for i in 0..components.len() {
         let comp = &components[i];
+        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
+            continue;
+        }
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
+            continue;
+        }
         let mut curr = Prefix {
             n_l: comp.val,
             s_l: comp.sigma,
@@ -435,21 +593,25 @@ pub fn generate_work_units(
     let mut ranges = Vec::new();
     if paths.is_empty() {
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: vec![],
             end_bound: vec![],
         });
     } else {
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: vec![],
             end_bound: paths[0].clone(),
         });
         for i in 0..paths.len() - 1 {
             ranges.push(RangeWorkUnit {
+                partition,
                 start_bound: paths[i].clone(),
                 end_bound: paths[i + 1].clone(),
             });
         }
         ranges.push(RangeWorkUnit {
+            partition,
             start_bound: paths.last().unwrap().clone(),
             end_bound: vec![],
         });
@@ -481,34 +643,31 @@ fn expand_work_units(
             let saved_state = curr.capture_state_and_intersect(row);
             if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
-                    let next_s_l = saved_state.s_l.checked_mul(comp.sigma).unwrap_or(Uint::MAX);
-                    curr.n_l = next_n_l;
-                    curr.s_l = next_s_l;
-                    curr.last_idx = i + 1;
-                    curr.factors.push(comp.p);
-                    curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
-                    for sf in &comp.sigma_factors {
-                        if *sf <= Uint::from_u128(u64::MAX as u128) {
-                            curr.sigma_factors_u64.push(sf.as_u64());
+                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
+                        curr.n_l = next_n_l;
+                        curr.s_l = next_s_l;
+                        curr.last_idx = i + 1;
+                        curr.factors.push(comp.p);
+                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
+                        for sf in &comp.sigma_factors {
+                            if *sf <= Uint::from_u128(u64::MAX as u128) {
+                                curr.sigma_factors_u64.push(sf.as_u64());
+                            }
                         }
-                    }
 
-                    expand_work_units(
-                        curr,
-                        components,
-                        target_bound,
-                        depth_limit,
-                        depth + 1,
-                        units,
-                        backbone,
-                    );
-                    curr.restore_state(&saved_state);
-                } else {
-                    curr.restore_state(&saved_state);
+                        expand_work_units(
+                            curr,
+                            components,
+                            target_bound,
+                            depth_limit,
+                            depth + 1,
+                            units,
+                            backbone,
+                        );
+                    }
                 }
-            } else {
-                curr.restore_state(&saved_state);
             }
+            curr.restore_state(&saved_state);
         }
     }
 }
@@ -524,7 +683,46 @@ struct ActiveWorkerState {
     work_unit_id: usize,
     attempt_id: u64,
     active_task: RangeWorkUnit,
+    #[allow(dead_code)]
     last_heartbeat: Instant,
+}
+
+struct CheckpointWriterState {
+    dirty_version: u64,
+    shutdown: bool,
+}
+
+#[derive(Clone)]
+struct CheckpointNotifier {
+    state: Arc<(Mutex<CheckpointWriterState>, Condvar)>,
+}
+
+impl CheckpointNotifier {
+    fn new(initially_dirty: bool) -> Self {
+        Self {
+            state: Arc::new((
+                Mutex::new(CheckpointWriterState {
+                    dirty_version: if initially_dirty { 1 } else { 0 },
+                    shutdown: false,
+                }),
+                Condvar::new(),
+            )),
+        }
+    }
+
+    fn mark_dirty(&self) {
+        let (lock, cvar) = &*self.state;
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+        st.dirty_version = st.dirty_version.wrapping_add(1);
+        cvar.notify_one();
+    }
+
+    fn shutdown(&self) {
+        let (lock, cvar) = &*self.state;
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+        st.shutdown = true;
+        cvar.notify_one();
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
@@ -761,15 +959,14 @@ pub fn load_checkpoint_or_fallback(
     )
 }
 
-fn save_checkpoint(
-    checkpoint_path: &str,
+fn build_checkpoint_schema(
     queue: &[RangeWorkUnit],
     active_workers: &HashMap<usize, ActiveWorkerState>,
     completed_set: &HashSet<RangeWorkUnit>,
     retry_counts: &HashMap<RangeWorkUnit, usize>,
     committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
     next_attempt_id: u64,
-) {
+) -> CheckpointSchema {
     let active: Vec<RangeWorkUnit> = active_workers
         .values()
         .map(|w| w.active_task.clone())
@@ -780,24 +977,56 @@ fn save_checkpoint(
         retry_counts.iter().map(|(k, v)| (k.clone(), *v)).collect();
     let mut committed_vec: Vec<CommittedUnitArtifact> = committed_units.values().cloned().collect();
     committed_vec.sort_by_key(|a| a.work_unit_id);
-    let schema = CheckpointSchema {
+    CheckpointSchema {
         active,
         pending,
         completed,
         retries,
         committed_units: committed_vec,
         next_attempt_id,
-    };
-    if let Ok(json) = serde_json::to_string(&schema) {
+    }
+}
+
+fn write_checkpoint_schema(
+    checkpoint_path: &str,
+    schema: &CheckpointSchema,
+    #[cfg(test)] on_write_hook: Option<&(dyn Fn() + Send + Sync)>,
+) {
+    if let Ok(json) = serde_json::to_string(schema) {
         let temp_path = format!("{}.tmp", checkpoint_path);
         if let Ok(mut file) = std::fs::File::create(&temp_path) {
             if file.write_all(json.as_bytes()).is_ok() {
+                #[cfg(test)]
+                if let Some(hook) = on_write_hook {
+                    hook();
+                }
                 let _ = file.sync_all(); // Ensure durability before renaming
                 drop(file);
                 let _ = std::fs::rename(&temp_path, checkpoint_path);
             }
         }
     }
+}
+
+#[cfg(test)]
+fn save_checkpoint(
+    checkpoint_path: &str,
+    queue: &[RangeWorkUnit],
+    active_workers: &HashMap<usize, ActiveWorkerState>,
+    completed_set: &HashSet<RangeWorkUnit>,
+    retry_counts: &HashMap<RangeWorkUnit, usize>,
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    next_attempt_id: u64,
+) {
+    let schema = build_checkpoint_schema(
+        queue,
+        active_workers,
+        completed_set,
+        retry_counts,
+        committed_units,
+        next_attempt_id,
+    );
+    write_checkpoint_schema(checkpoint_path, &schema, None);
 }
 
 #[allow(dead_code)]
@@ -835,6 +1064,26 @@ pub fn run_controller_with_config(
     checkpoint_path: &str,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
+) -> Result<ControllerRunOutput, ControllerError> {
+    run_controller_with_config_impl(
+        addr,
+        units,
+        checkpoint_path,
+        handshake_config,
+        cluster_token,
+        #[cfg(test)]
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_controller_with_config_impl(
+    addr: &str,
+    units: Vec<RangeWorkUnit>,
+    checkpoint_path: &str,
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    #[cfg(test)] on_checkpoint_write: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<ControllerRunOutput, ControllerError> {
     let loaded = load_checkpoint_state(checkpoint_path, units);
 
@@ -875,6 +1124,8 @@ pub fn run_controller_with_config(
 
     let active_workers: Arc<Mutex<HashMap<usize, ActiveWorkerState>>> =
         Arc::new(Mutex::new(HashMap::new()));
+    let worker_heartbeats: Arc<Mutex<HashMap<usize, Instant>>> =
+        Arc::new(Mutex::new(HashMap::new()));
     let worker_id_counter = Arc::new(AtomicUsize::new(1));
     let staged_witnesses: Arc<Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>> =
         Arc::new(Mutex::new(HashMap::new()));
@@ -910,39 +1161,86 @@ pub fn run_controller_with_config(
 
     let _ = std::fs::create_dir_all(&staging_dir);
 
-    // After constructing the initial queue, save the new schema immediately to persist the updated state
-    if loaded.loaded_from_disk {
-        let queue = work_queue.lock().unwrap_or_else(|e| e.into_inner());
-        let completed = completed_set.lock().unwrap_or_else(|e| e.into_inner());
-        let retries = retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-        let committed = committed_units.lock().unwrap_or_else(|e| e.into_inner());
-        let empty_workers = HashMap::new();
-        save_checkpoint(
-            checkpoint_path,
-            &queue,
-            &empty_workers,
-            &completed,
-            &retries,
-            &committed,
-            attempt_id_counter.load(Ordering::Relaxed),
-        );
-    }
+    // Dedicated coalescing background checkpoint writer thread.
+    // If loaded from disk, mark dirty version 1 so the normalized schema is persisted asynchronously.
+    let checkpoint_notifier = CheckpointNotifier::new(loaded.loaded_from_disk);
+    let checkpoint_writer_handle = {
+        let writer_state = Arc::clone(&checkpoint_notifier.state);
+        let work_queue_writer = Arc::clone(&work_queue);
+        let active_workers_writer = Arc::clone(&active_workers);
+        let completed_set_writer = Arc::clone(&completed_set);
+        let retry_counts_writer = Arc::clone(&retry_counts);
+        let committed_units_writer = Arc::clone(&committed_units);
+        let attempt_id_writer = Arc::clone(&attempt_id_counter);
+        let checkpoint_path_writer = checkpoint_path.to_string();
+        #[cfg(test)]
+        let on_write_hook = on_checkpoint_write;
+
+        thread::spawn(move || {
+            let mut written_version: u64 = 0;
+            loop {
+                let target_version = {
+                    let (lock, cvar) = &*writer_state;
+                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    while st.dirty_version == written_version && !st.shutdown {
+                        st = cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+                    }
+                    if st.dirty_version == written_version && st.shutdown {
+                        break;
+                    }
+                    st.dirty_version
+                };
+
+                // Acquire all state locks in exact lock order, snapshot in memory, and drop
+                // all locks before JSON serialization and disk I/O.
+                let schema = {
+                    let queue = work_queue_writer.lock().unwrap_or_else(|e| e.into_inner());
+                    let workers = active_workers_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let completed = completed_set_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let retries = retry_counts_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let committed = committed_units_writer
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    let next_attempt_id = attempt_id_writer.load(Ordering::Relaxed);
+                    build_checkpoint_schema(
+                        &queue,
+                        &workers,
+                        &completed,
+                        &retries,
+                        &committed,
+                        next_attempt_id,
+                    )
+                };
+
+                write_checkpoint_schema(
+                    &checkpoint_path_writer,
+                    &schema,
+                    #[cfg(test)]
+                    on_write_hook.as_deref(),
+                );
+                written_version = target_version;
+            }
+        })
+    };
 
     let is_finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let expected_config = Arc::new(handshake_config.clone());
     let shared_token = Arc::new(cluster_token.to_string());
 
-    // Heartbeat timeout monitor
+    // Heartbeat timeout monitor (scans worker_heartbeats without touching work_queue/snapshot locks)
     let active_workers_monitor = Arc::clone(&active_workers);
+    let worker_heartbeats_monitor = Arc::clone(&worker_heartbeats);
     let work_queue_monitor = Arc::clone(&work_queue);
-    let completed_set_monitor = Arc::clone(&completed_set);
-    let retry_counts_monitor = Arc::clone(&retry_counts);
-    let committed_units_monitor = Arc::clone(&committed_units);
-    let attempt_id_monitor = Arc::clone(&attempt_id_counter);
     let staged_witnesses_monitor = Arc::clone(&staged_witnesses);
     let diagnostics_monitor = Arc::clone(&interruption_diagnostics);
     let staging_dir_monitor = staging_dir.clone();
-    let checkpoint_path_monitor = checkpoint_path.to_string();
+    let checkpoint_notifier_monitor = checkpoint_notifier.clone();
     let is_finished_monitor = Arc::clone(&is_finished);
 
     std::thread::spawn(move || {
@@ -952,32 +1250,39 @@ pub fn run_controller_with_config(
             let now = Instant::now();
             let mut to_remove = Vec::new();
             {
-                let workers = active_workers_monitor
+                let heartbeats = worker_heartbeats_monitor
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
-                for (&id, state) in workers.iter() {
-                    if now.duration_since(state.last_heartbeat) > timeout {
+                for (&id, &last_hb) in heartbeats.iter() {
+                    if now.duration_since(last_hb) > timeout {
                         to_remove.push(id);
                     }
                 }
             }
             if !to_remove.is_empty() {
-                let mut queue = work_queue_monitor.lock().unwrap_or_else(|e| e.into_inner());
-                let mut workers = active_workers_monitor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let completed = completed_set_monitor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let retries = retry_counts_monitor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let committed = committed_units_monitor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                let mut changed = false;
-                for id in &to_remove {
-                    if let Some(state) = workers.remove(id) {
+                let mut timed_out_states = Vec::new();
+                {
+                    let mut queue = work_queue_monitor.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut workers = active_workers_monitor
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    for id in &to_remove {
+                        if let Some(state) = workers.remove(id) {
+                            queue.push(state.active_task.clone());
+                            timed_out_states.push((*id, state));
+                        }
+                    }
+                }
+                {
+                    let mut heartbeats = worker_heartbeats_monitor
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    for id in &to_remove {
+                        heartbeats.remove(id);
+                    }
+                }
+                if !timed_out_states.is_empty() {
+                    for (id, state) in timed_out_states {
                         println!(
                             "Worker {} timed out (unit {}, attempt {}). Discarding staged artifacts and recovering task.",
                             id, state.work_unit_id, state.attempt_id
@@ -995,20 +1300,8 @@ pub fn run_controller_with_config(
                                 "Worker {} heartbeat timeout on unit {} attempt {}",
                                 id, state.work_unit_id, state.attempt_id
                             ));
-                        queue.push(state.active_task);
-                        changed = true;
                     }
-                }
-                if changed {
-                    save_checkpoint(
-                        &checkpoint_path_monitor,
-                        &queue,
-                        &workers,
-                        &completed,
-                        &retries,
-                        &committed,
-                        attempt_id_monitor.load(Ordering::Relaxed),
-                    );
+                    checkpoint_notifier_monitor.mark_dirty();
                 }
             }
         }
@@ -1023,6 +1316,7 @@ pub fn run_controller_with_config(
                 let completed_set = Arc::clone(&completed_set);
                 let committed_units = Arc::clone(&committed_units);
                 let active_workers = Arc::clone(&active_workers);
+                let worker_heartbeats = Arc::clone(&worker_heartbeats);
                 let retry_counts = Arc::clone(&retry_counts);
                 let unit_id_map = Arc::clone(&unit_id_map);
                 let attempt_id_counter = Arc::clone(&attempt_id_counter);
@@ -1031,7 +1325,7 @@ pub fn run_controller_with_config(
                 let unit_interruption_counts = Arc::clone(&unit_interruption_counts);
                 let is_failed_worker = Arc::clone(&is_failed);
                 let worker_id = worker_id_counter.fetch_add(1, Ordering::Relaxed);
-                let checkpoint_path_clone = checkpoint_path.to_string();
+                let checkpoint_notifier = checkpoint_notifier.clone();
                 let staging_dir_clone = staging_dir.clone();
                 let is_finished_worker = Arc::clone(&is_finished);
                 let expected_config = Arc::clone(&expected_config);
@@ -1131,11 +1425,39 @@ pub fn run_controller_with_config(
                             | Message::Hello { .. }
                             | Message::HelloAck { .. } => {}
                             Message::RequestWork => {
-                                let mut queue =
-                                    work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                                let mut workers =
-                                    active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(old_state) = workers.remove(&worker_id) {
+                                let (old_state, assignment) = {
+                                    let mut queue =
+                                        work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                                    let mut workers =
+                                        active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                                    let old_state = workers.remove(&worker_id);
+                                    if let Some(ref old) = old_state {
+                                        queue.push(old.active_task.clone());
+                                    }
+                                    let work = queue.pop();
+                                    let assignment = work.map(|w| {
+                                        let work_unit_id = *unit_id_map.get(&w).unwrap_or(&0);
+                                        let attempt_id =
+                                            attempt_id_counter.fetch_add(1, Ordering::Relaxed);
+                                        workers.insert(
+                                            worker_id,
+                                            ActiveWorkerState {
+                                                work_unit_id,
+                                                attempt_id,
+                                                active_task: w.clone(),
+                                                last_heartbeat: Instant::now(),
+                                            },
+                                        );
+                                        WorkAssignment {
+                                            work_unit_id,
+                                            attempt_id,
+                                            range: w,
+                                        }
+                                    });
+                                    (old_state, assignment)
+                                };
+
+                                if let Some(ref old) = old_state {
                                     println!(
                                         "Duplicate work request from worker {}. Discarding staged attempt and re-queueing active task.",
                                         worker_id
@@ -1143,51 +1465,24 @@ pub fn run_controller_with_config(
                                     discard_staged_attempt(
                                         &staging_dir_clone,
                                         &staged_witnesses,
-                                        old_state.work_unit_id,
-                                        old_state.attempt_id,
+                                        old.work_unit_id,
+                                        old.attempt_id,
                                     );
-                                    queue.push(old_state.active_task);
                                 }
-                                let work = queue.pop();
-                                let assignment = work.map(|w| {
-                                    let work_unit_id = *unit_id_map.get(&w).unwrap_or(&0);
-                                    let attempt_id =
-                                        attempt_id_counter.fetch_add(1, Ordering::Relaxed);
-                                    workers.insert(
-                                        worker_id,
-                                        ActiveWorkerState {
-                                            work_unit_id,
-                                            attempt_id,
-                                            active_task: w.clone(),
-                                            last_heartbeat: Instant::now(),
-                                        },
-                                    );
-                                    WorkAssignment {
-                                        work_unit_id,
-                                        attempt_id,
-                                        range: w,
+
+                                {
+                                    let mut heartbeats =
+                                        worker_heartbeats.lock().unwrap_or_else(|e| e.into_inner());
+                                    if assignment.is_some() {
+                                        heartbeats.insert(worker_id, Instant::now());
+                                    } else {
+                                        heartbeats.remove(&worker_id);
                                     }
-                                });
-                                let completed =
-                                    completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                                let retries =
-                                    retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                                let committed =
-                                    committed_units.lock().unwrap_or_else(|e| e.into_inner());
-                                save_checkpoint(
-                                    &checkpoint_path_clone,
-                                    &queue,
-                                    &workers,
-                                    &completed,
-                                    &retries,
-                                    &committed,
-                                    attempt_id_counter.load(Ordering::Relaxed),
-                                );
-                                drop(committed);
-                                drop(retries);
-                                drop(completed);
-                                drop(workers);
-                                drop(queue);
+                                }
+
+                                if old_state.is_some() || assignment.is_some() {
+                                    checkpoint_notifier.mark_dirty();
+                                }
 
                                 let reply = Message::WorkUnit(assignment);
                                 if send_message(&stream_mutex, &reply).is_err() {
@@ -1195,10 +1490,10 @@ pub fn run_controller_with_config(
                                 }
                             }
                             Message::Heartbeat => {
-                                let mut workers =
-                                    active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                if let Some(state) = workers.get_mut(&worker_id) {
-                                    state.last_heartbeat = Instant::now();
+                                let mut heartbeats =
+                                    worker_heartbeats.lock().unwrap_or_else(|e| e.into_inner());
+                                if let Some(ts) = heartbeats.get_mut(&worker_id) {
+                                    *ts = Instant::now();
                                 }
                             }
                             Message::WorkUnit(_) => {}
@@ -1209,39 +1504,43 @@ pub fn run_controller_with_config(
                                 lines,
                             } => {
                                 let matches_active = {
-                                    let mut workers =
+                                    let workers =
                                         active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                    if let Some(state) = workers.get_mut(&worker_id) {
-                                        if state.work_unit_id == work_unit_id
+                                    if let Some(state) = workers.get(&worker_id) {
+                                        state.work_unit_id == work_unit_id
                                             && state.attempt_id == attempt_id
-                                        {
-                                            state.last_heartbeat = Instant::now();
-                                            true
-                                        } else {
-                                            false
-                                        }
                                     } else {
                                         false
                                     }
                                 };
-                                if matches_active && !lines.is_empty() {
-                                    let _ = std::fs::create_dir_all(&staging_dir_clone);
-                                    let path = staged_trace_path(
-                                        &staging_dir_clone,
-                                        work_unit_id,
-                                        attempt_id,
-                                    );
-                                    if let Ok(file) = std::fs::OpenOptions::new()
-                                        .create(true)
-                                        .append(true)
-                                        .open(&path)
+                                if matches_active {
                                     {
-                                        let mut writer = BufWriter::new(file);
-                                        for line in lines {
-                                            let _ = writer.write_all(line.as_bytes());
-                                            let _ = writer.write_all(b"\n");
+                                        let mut heartbeats = worker_heartbeats
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        if let Some(ts) = heartbeats.get_mut(&worker_id) {
+                                            *ts = Instant::now();
                                         }
-                                        let _ = writer.flush();
+                                    }
+                                    if !lines.is_empty() {
+                                        let _ = std::fs::create_dir_all(&staging_dir_clone);
+                                        let path = staged_trace_path(
+                                            &staging_dir_clone,
+                                            work_unit_id,
+                                            attempt_id,
+                                        );
+                                        if let Ok(file) = std::fs::OpenOptions::new()
+                                            .create(true)
+                                            .append(true)
+                                            .open(&path)
+                                        {
+                                            let mut writer = BufWriter::new(file);
+                                            for line in lines {
+                                                let _ = writer.write_all(line.as_bytes());
+                                                let _ = writer.write_all(b"\n");
+                                            }
+                                            let _ = writer.flush();
+                                        }
                                     }
                                 }
                             }
@@ -1252,22 +1551,24 @@ pub fn run_controller_with_config(
                                 compositeness_witnesses,
                             } => {
                                 let matches_active = {
-                                    let mut workers =
+                                    let workers =
                                         active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                                    if let Some(state) = workers.get_mut(&worker_id) {
-                                        if state.work_unit_id == work_unit_id
+                                    if let Some(state) = workers.get(&worker_id) {
+                                        state.work_unit_id == work_unit_id
                                             && state.attempt_id == attempt_id
-                                        {
-                                            state.last_heartbeat = Instant::now();
-                                            true
-                                        } else {
-                                            false
-                                        }
                                     } else {
                                         false
                                     }
                                 };
                                 if matches_active {
+                                    {
+                                        let mut heartbeats = worker_heartbeats
+                                            .lock()
+                                            .unwrap_or_else(|e| e.into_inner());
+                                        if let Some(ts) = heartbeats.get_mut(&worker_id) {
+                                            *ts = Instant::now();
+                                        }
+                                    }
                                     let mut map =
                                         staged_witnesses.lock().unwrap_or_else(|e| e.into_inner());
                                     let entry = map.entry((work_unit_id, attempt_id)).or_default();
@@ -1290,46 +1591,37 @@ pub fn run_controller_with_config(
                                         math_interruptions: 0,
                                         range,
                                     } => {
-                                        let queue =
-                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut workers = active_workers
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
-                                        let mut completed =
-                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut retries =
-                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut committed = committed_units
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
+                                        let active_info = {
+                                            let workers = active_workers
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            workers.get(&worker_id).and_then(|state| {
+                                                if state.active_task == range {
+                                                    Some((state.work_unit_id, state.attempt_id))
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                        };
 
-                                        let matches_active =
-                                            if let Some(state) = workers.get(&worker_id) {
-                                                state.active_task == range
-                                            } else {
-                                                false
-                                            };
-
-                                        if matches_active {
-                                            let active_state = workers.remove(&worker_id).unwrap();
-                                            retries.remove(&range);
-                                            unit_interruption_counts
+                                        if let Some((work_unit_id, attempt_id)) = active_info {
+                                            let already_completed = completed_set
                                                 .lock()
                                                 .unwrap_or_else(|e| e.into_inner())
-                                                .remove(&range);
+                                                .contains(&range);
 
-                                            let is_new = completed.insert(range.clone());
-                                            if is_new {
-                                                // Promote staged trace file to committed trace file
+                                            // Promote staged trace & witnesses outside all state locks.
+                                            let (trace_path, witnesses_path) = if !already_completed
+                                            {
                                                 let staged_trace = staged_trace_path(
                                                     &staging_dir_clone,
-                                                    active_state.work_unit_id,
-                                                    active_state.attempt_id,
+                                                    work_unit_id,
+                                                    attempt_id,
                                                 );
-                                                let trace_path = if staged_trace.exists() {
+                                                let tp = if staged_trace.exists() {
                                                     let dst = committed_trace_path(
                                                         &staging_dir_clone,
-                                                        active_state.work_unit_id,
+                                                        work_unit_id,
                                                     );
                                                     if std::fs::rename(&staged_trace, &dst).is_ok()
                                                     {
@@ -1341,15 +1633,11 @@ pub fn run_controller_with_config(
                                                     None
                                                 };
 
-                                                // Promote staged witnesses to committed witnesses file
                                                 let staged_w = staged_witnesses
                                                     .lock()
                                                     .unwrap_or_else(|e| e.into_inner())
-                                                    .remove(&(
-                                                        active_state.work_unit_id,
-                                                        active_state.attempt_id,
-                                                    ));
-                                                let witnesses_path = if let Some(w) = staged_w {
+                                                    .remove(&(work_unit_id, attempt_id));
+                                                let wp = if let Some(w) = staged_w {
                                                     if !w.lattice_witnesses.is_empty()
                                                         || !w.compositeness_witnesses.is_empty()
                                                     {
@@ -1358,7 +1646,7 @@ pub fn run_controller_with_config(
                                                         );
                                                         let dst = committed_witnesses_path(
                                                             &staging_dir_clone,
-                                                            active_state.work_unit_id,
+                                                            work_unit_id,
                                                         );
                                                         if let Ok(json) = serde_json::to_vec(&w) {
                                                             if std::fs::write(&dst, json).is_ok() {
@@ -1379,50 +1667,92 @@ pub fn run_controller_with_config(
                                                     None
                                                 };
 
-                                                committed.insert(
-                                                    range.clone(),
-                                                    CommittedUnitArtifact {
-                                                        work_unit_id: active_state.work_unit_id,
-                                                        range,
-                                                        telemetry: CommittedUnitTelemetry {
-                                                            total_branches,
-                                                            abundance_pruned: ap,
-                                                            raycast_pruned: rp,
-                                                            boundary_pruned: bp,
-                                                        },
-                                                        trace_path,
-                                                        witnesses_path,
-                                                    },
-                                                );
+                                                (tp, wp)
                                             } else {
-                                                discard_staged_attempt(
-                                                    &staging_dir_clone,
-                                                    &staged_witnesses,
-                                                    active_state.work_unit_id,
-                                                    active_state.attempt_id,
-                                                );
-                                            }
+                                                (None, None)
+                                            };
 
-                                            save_checkpoint(
-                                                &checkpoint_path_clone,
-                                                &queue,
-                                                &workers,
-                                                &completed,
-                                                &retries,
-                                                &committed,
-                                                attempt_id_counter.load(Ordering::Relaxed),
-                                            );
-                                            if completed.len() >= total_units {
-                                                if let Ok(p4_json) = serde_json::to_string(
-                                                    &crate::events::SearchEvent::Phase {
-                                                        phase: 4,
-                                                        name: "All work units completed"
-                                                            .to_string(),
-                                                    },
-                                                ) {
-                                                    println!("{}", p4_json);
+                                            let commit_result = {
+                                                let mut workers = active_workers
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+                                                let mut completed = completed_set
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+                                                let mut retries = retry_counts
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+                                                let mut committed = committed_units
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner());
+
+                                                let still_matches = workers
+                                                    .get(&worker_id)
+                                                    .map(|s| {
+                                                        s.active_task == range
+                                                            && s.attempt_id == attempt_id
+                                                    })
+                                                    .unwrap_or(false);
+
+                                                if still_matches {
+                                                    workers.remove(&worker_id);
+                                                    retries.remove(&range);
+                                                    let is_new = completed.insert(range.clone());
+                                                    if is_new {
+                                                        committed.insert(
+                                                            range.clone(),
+                                                            CommittedUnitArtifact {
+                                                                work_unit_id,
+                                                                range: range.clone(),
+                                                                telemetry: CommittedUnitTelemetry {
+                                                                    total_branches,
+                                                                    abundance_pruned: ap,
+                                                                    raycast_pruned: rp,
+                                                                    boundary_pruned: bp,
+                                                                },
+                                                                trace_path,
+                                                                witnesses_path,
+                                                            },
+                                                        );
+                                                    }
+                                                    let all_done = completed.len() >= total_units;
+                                                    Some((is_new, all_done))
+                                                } else {
+                                                    None
                                                 }
-                                                is_finished_worker.store(true, Ordering::SeqCst);
+                                            };
+
+                                            if let Some((is_new, all_done)) = commit_result {
+                                                worker_heartbeats
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .remove(&worker_id);
+                                                unit_interruption_counts
+                                                    .lock()
+                                                    .unwrap_or_else(|e| e.into_inner())
+                                                    .remove(&range);
+                                                if !is_new {
+                                                    discard_staged_attempt(
+                                                        &staging_dir_clone,
+                                                        &staged_witnesses,
+                                                        work_unit_id,
+                                                        attempt_id,
+                                                    );
+                                                }
+                                                checkpoint_notifier.mark_dirty();
+                                                if all_done {
+                                                    if let Ok(p4_json) = serde_json::to_string(
+                                                        &crate::events::SearchEvent::Phase {
+                                                            phase: 4,
+                                                            name: "All work units completed"
+                                                                .to_string(),
+                                                        },
+                                                    ) {
+                                                        println!("{}", p4_json);
+                                                    }
+                                                    is_finished_worker
+                                                        .store(true, Ordering::SeqCst);
+                                                }
                                             }
                                         } else {
                                             println!(
@@ -1440,28 +1770,43 @@ pub fn run_controller_with_config(
                                         error_metadata,
                                         range,
                                     } => {
-                                        let mut queue =
-                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut workers = active_workers
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
-                                        let completed =
-                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut retries =
-                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                                        let committed = committed_units
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
+                                        let interrupted_state = {
+                                            let mut queue = work_queue
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            let mut workers = active_workers
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            let mut retries = retry_counts
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
 
-                                        let matches_active =
-                                            if let Some(state) = workers.get(&worker_id) {
-                                                state.active_task == range
+                                            let matches_active = workers
+                                                .get(&worker_id)
+                                                .map(|state| state.active_task == range)
+                                                .unwrap_or(false);
+
+                                            if matches_active {
+                                                let active_state =
+                                                    workers.remove(&worker_id).unwrap();
+                                                let current_retries =
+                                                    retries.entry(range.clone()).or_insert(0);
+                                                *current_retries += 1;
+                                                let attempt_count = *current_retries;
+                                                queue.push(range.clone());
+                                                Some((active_state, attempt_count))
                                             } else {
-                                                false
-                                            };
+                                                None
+                                            }
+                                        };
 
-                                        if matches_active {
-                                            let active_state = workers.remove(&worker_id).unwrap();
+                                        if let Some((active_state, attempt_count)) =
+                                            interrupted_state
+                                        {
+                                            worker_heartbeats
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .remove(&worker_id);
                                             discard_staged_attempt(
                                                 &staging_dir_clone,
                                                 &staged_witnesses,
@@ -1475,11 +1820,6 @@ pub fn run_controller_with_config(
                                                 .entry(range.clone())
                                                 .or_insert(0) += math_interruptions;
 
-                                            let current_retries =
-                                                retries.entry(range.clone()).or_insert(0);
-                                            *current_retries += 1;
-                                            let attempt_count = *current_retries;
-
                                             interruption_diagnostics
                                                 .lock()
                                                 .unwrap_or_else(|e| e.into_inner())
@@ -1491,6 +1831,8 @@ pub fn run_controller_with_config(
                                                     error_metadata
                                                 ));
 
+                                            checkpoint_notifier.mark_dirty();
+
                                             if attempt_count <= DEFAULT_MAX_RETRIES {
                                                 eprintln!(
                                                     "Work unit interrupted due to math error ({}); attempt {}/{} for range {:?}. Discarded staged artifacts and re-queueing task.",
@@ -1499,30 +1841,10 @@ pub fn run_controller_with_config(
                                                     DEFAULT_MAX_RETRIES,
                                                     range
                                                 );
-                                                queue.push(range.clone());
-                                                save_checkpoint(
-                                                    &checkpoint_path_clone,
-                                                    &queue,
-                                                    &workers,
-                                                    &completed,
-                                                    &retries,
-                                                    &committed,
-                                                    attempt_id_counter.load(Ordering::Relaxed),
-                                                );
                                             } else {
                                                 eprintln!(
                                                     "FATAL: Work unit {:?} exceeded maximum retry limit ({}/{}). Stopping search execution.",
                                                     range, attempt_count, DEFAULT_MAX_RETRIES
-                                                );
-                                                queue.push(range.clone());
-                                                save_checkpoint(
-                                                    &checkpoint_path_clone,
-                                                    &queue,
-                                                    &workers,
-                                                    &completed,
-                                                    &retries,
-                                                    &committed,
-                                                    attempt_id_counter.load(Ordering::Relaxed),
                                                 );
                                                 is_failed_worker.store(true, Ordering::SeqCst);
                                                 is_finished_worker.store(true, Ordering::SeqCst);
@@ -1542,28 +1864,43 @@ pub fn run_controller_with_config(
                                         math_interruptions,
                                         range,
                                     } => {
-                                        let mut queue =
-                                            work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut workers = active_workers
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
-                                        let completed =
-                                            completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                                        let mut retries =
-                                            retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                                        let committed = committed_units
-                                            .lock()
-                                            .unwrap_or_else(|e| e.into_inner());
+                                        let interrupted_state = {
+                                            let mut queue = work_queue
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            let mut workers = active_workers
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
+                                            let mut retries = retry_counts
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner());
 
-                                        let matches_active =
-                                            if let Some(state) = workers.get(&worker_id) {
-                                                state.active_task == range
+                                            let matches_active = workers
+                                                .get(&worker_id)
+                                                .map(|state| state.active_task == range)
+                                                .unwrap_or(false);
+
+                                            if matches_active {
+                                                let active_state =
+                                                    workers.remove(&worker_id).unwrap();
+                                                let current_retries =
+                                                    retries.entry(range.clone()).or_insert(0);
+                                                *current_retries += 1;
+                                                let attempt_count = *current_retries;
+                                                queue.push(range.clone());
+                                                Some((active_state, attempt_count))
                                             } else {
-                                                false
-                                            };
+                                                None
+                                            }
+                                        };
 
-                                        if matches_active {
-                                            let active_state = workers.remove(&worker_id).unwrap();
+                                        if let Some((active_state, attempt_count)) =
+                                            interrupted_state
+                                        {
+                                            worker_heartbeats
+                                                .lock()
+                                                .unwrap_or_else(|e| e.into_inner())
+                                                .remove(&worker_id);
                                             discard_staged_attempt(
                                                 &staging_dir_clone,
                                                 &staged_witnesses,
@@ -1576,11 +1913,6 @@ pub fn run_controller_with_config(
                                                 .unwrap_or_else(|e| e.into_inner())
                                                 .entry(range.clone())
                                                 .or_insert(0) += math_interruptions;
-
-                                            let current_retries =
-                                                retries.entry(range.clone()).or_insert(0);
-                                            *current_retries += 1;
-                                            let attempt_count = *current_retries;
 
                                             let metadata = format!(
                                                 "Work unit interrupted with {} math error(s)",
@@ -1597,6 +1929,8 @@ pub fn run_controller_with_config(
                                                     math_interruptions
                                                 ));
 
+                                            checkpoint_notifier.mark_dirty();
+
                                             if attempt_count <= DEFAULT_MAX_RETRIES {
                                                 eprintln!(
                                                     "Work unit interrupted due to math error ({}); attempt {}/{} for range {:?}. Discarded staged artifacts and re-queueing task.",
@@ -1605,30 +1939,10 @@ pub fn run_controller_with_config(
                                                     DEFAULT_MAX_RETRIES,
                                                     range
                                                 );
-                                                queue.push(range.clone());
-                                                save_checkpoint(
-                                                    &checkpoint_path_clone,
-                                                    &queue,
-                                                    &workers,
-                                                    &completed,
-                                                    &retries,
-                                                    &committed,
-                                                    attempt_id_counter.load(Ordering::Relaxed),
-                                                );
                                             } else {
                                                 eprintln!(
                                                     "FATAL: Work unit {:?} exceeded maximum retry limit ({}/{}). Stopping search execution.",
                                                     range, attempt_count, DEFAULT_MAX_RETRIES
-                                                );
-                                                queue.push(range.clone());
-                                                save_checkpoint(
-                                                    &checkpoint_path_clone,
-                                                    &queue,
-                                                    &workers,
-                                                    &completed,
-                                                    &retries,
-                                                    &committed,
-                                                    attempt_id_counter.load(Ordering::Relaxed),
                                                 );
                                                 is_failed_worker.store(true, Ordering::SeqCst);
                                                 is_finished_worker.store(true, Ordering::SeqCst);
@@ -1647,12 +1961,20 @@ pub fn run_controller_with_config(
                     }
 
                     // Connection closed unexpectedly
-                    let mut queue = work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                    let mut workers = active_workers.lock().unwrap_or_else(|e| e.into_inner());
-                    let completed = completed_set.lock().unwrap_or_else(|e| e.into_inner());
-                    let retries = retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-                    let committed = committed_units.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some(state) = workers.remove(&worker_id) {
+                    let disconnected_state = {
+                        let mut queue = work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                        let mut workers = active_workers.lock().unwrap_or_else(|e| e.into_inner());
+                        let removed = workers.remove(&worker_id);
+                        if let Some(ref state) = removed {
+                            queue.push(state.active_task.clone());
+                        }
+                        removed
+                    };
+                    worker_heartbeats
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&worker_id);
+                    if let Some(state) = disconnected_state {
                         println!(
                             "Worker {} disconnected unexpectedly (unit {}, attempt {}). Discarding staged artifacts and recovering task.",
                             worker_id, state.work_unit_id, state.attempt_id
@@ -1670,16 +1992,7 @@ pub fn run_controller_with_config(
                                 "Worker {} unexpected disconnect on unit {} attempt {}",
                                 worker_id, state.work_unit_id, state.attempt_id
                             ));
-                        queue.push(state.active_task);
-                        save_checkpoint(
-                            &checkpoint_path_clone,
-                            &queue,
-                            &workers,
-                            &completed,
-                            &retries,
-                            &committed,
-                            attempt_id_counter.load(Ordering::Relaxed),
-                        );
+                        checkpoint_notifier.mark_dirty();
                     }
                 });
             }
@@ -1692,6 +2005,11 @@ pub fn run_controller_with_config(
             }
         }
     }
+
+    // Signal shutdown to monitor and flush final checkpoint state durably before returning.
+    is_finished.store(true, Ordering::SeqCst);
+    checkpoint_notifier.shutdown();
+    let _ = checkpoint_writer_handle.join();
 
     let completed_count = completed_set
         .lock()
@@ -1855,91 +2173,190 @@ fn stream_witnesses_in_batches(
     Ok(())
 }
 
+fn clear_local_witness_stores() {
+    #[cfg(feature = "lattice")]
+    crate::lattice::clear_lattice_witnesses();
+    crate::math_utils::clear_compositeness_witnesses();
+}
+
+fn is_fatal_handshake_error(err: &std::io::Error) -> bool {
+    matches!(
+        err.kind(),
+        std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::InvalidData
+    )
+}
+
+fn connect_and_handshake_with_backoff(
+    addr: &str,
+    cluster_token: &str,
+    handshake_config: &HandshakeConfig,
+    policy: &ReconnectPolicy,
+    consecutive_failures: &mut u32,
+) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    let max_attempts = policy.max_consecutive_failures.max(1);
+    loop {
+        let attempt_err = match TcpStream::connect(addr) {
+            Ok(stream) => match stream.try_clone() {
+                Ok(mut reader) => {
+                    let stream_mutex = Arc::new(Mutex::new(stream));
+                    match perform_worker_handshake(
+                        &mut reader,
+                        &stream_mutex,
+                        cluster_token,
+                        handshake_config,
+                    ) {
+                        Ok(()) => {
+                            println!("Connected to controller at {}", addr);
+                            return Ok((reader, stream_mutex));
+                        }
+                        Err(e) if is_fatal_handshake_error(&e) => {
+                            eprintln!("FATAL: Worker handshake with controller failed: {}", e);
+                            return Err(WorkerError::HandshakeRejected {
+                                reason: e.to_string(),
+                            });
+                        }
+                        Err(e) => e,
+                    }
+                }
+                Err(e) => e,
+            },
+            Err(e) => e,
+        };
+
+        *consecutive_failures += 1;
+        if *consecutive_failures >= max_attempts {
+            eprintln!(
+                "FATAL: Worker exhausted {} consecutive connection attempts to {}: {}",
+                *consecutive_failures, addr, attempt_err
+            );
+            return Err(WorkerError::ConnectionExhausted {
+                addr: addr.to_string(),
+                attempts: *consecutive_failures,
+                last_error: attempt_err,
+            });
+        }
+
+        let delay = policy.backoff_for_failure(*consecutive_failures);
+        eprintln!(
+            "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
+            *consecutive_failures, max_attempts, addr, attempt_err, delay
+        );
+        thread::sleep(delay);
+    }
+}
+
+fn reconnect_after_transport_error(
+    addr: &str,
+    cluster_token: &str,
+    handshake_config: &HandshakeConfig,
+    policy: &ReconnectPolicy,
+    consecutive_failures: &mut u32,
+    context: &str,
+    err: std::io::Error,
+) -> Result<(TcpStream, Arc<Mutex<TcpStream>>), WorkerError> {
+    clear_local_witness_stores();
+    let max_attempts = policy.max_consecutive_failures.max(1);
+    *consecutive_failures += 1;
+    if *consecutive_failures >= max_attempts {
+        eprintln!(
+            "FATAL: {} ({}); worker exhausted {} consecutive attempts to {}",
+            context, err, *consecutive_failures, addr
+        );
+        return Err(WorkerError::ConnectionExhausted {
+            addr: addr.to_string(),
+            attempts: *consecutive_failures,
+            last_error: err,
+        });
+    }
+
+    let delay = policy.backoff_for_failure(*consecutive_failures);
+    eprintln!(
+        "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
+        context, err, addr, delay, *consecutive_failures, max_attempts
+    );
+    thread::sleep(delay);
+    let conn = connect_and_handshake_with_backoff(
+        addr,
+        cluster_token,
+        handshake_config,
+        policy,
+        consecutive_failures,
+    )?;
+    clear_local_witness_stores();
+    Ok(conn)
+}
+
+pub struct PartitionWorkerContext<'a> {
+    pub components: &'a [PrimePower],
+    pub suffix_abundance: &'a [u128],
+    pub total_weight_scaled: usize,
+    pub sigma_cache: &'a SigmaCache,
+    pub max_idx_3: usize,
+    pub max_idx_5: usize,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_worker(
     addr: &str,
-    components: &[PrimePower],
+    div3_ctx: &PartitionWorkerContext<'_>,
+    coprime3_ctx: &PartitionWorkerContext<'_>,
     stop_threshold: &Uint,
     target_min: &Uint,
     target_bound: &Uint,
     illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    total_weight_scaled: usize,
-    sigma_cache: &SigmaCache,
-    max_idx_3: usize,
-    max_idx_5: usize,
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
-) -> (crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>) {
+) -> WorkerRunResult {
+    run_worker_with_policy(
+        addr,
+        div3_ctx,
+        coprime3_ctx,
+        stop_threshold,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        handshake_config,
+        cluster_token,
+        ReconnectPolicy::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_worker_with_policy(
+    addr: &str,
+    div3_ctx: &PartitionWorkerContext<'_>,
+    coprime3_ctx: &PartitionWorkerContext<'_>,
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    policy: ReconnectPolicy,
+) -> WorkerRunResult {
     use std::sync::atomic::AtomicU64;
 
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
         .take(crate::profile::get_profile().active_prime_slots)
         .collect();
-    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+    let div3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
         std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
+            .take(div3_ctx.components.len())
             .collect(),
     );
-    let backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        components,
-        &lazy_cache,
+    let div3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        div3_ctx.components,
+        &div3_lazy_cache,
     ));
-
-    let stream = match TcpStream::connect(addr) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("Failed to connect to controller at {}: {}", addr, e);
-            return (
-                crate::dfs_tree::DfsTelemetry {
-                    total_branches: 0,
-                    abundance_pruned: 0,
-                    raycast_pruned: 0,
-                    search_space_density: 0.0,
-                    math_interruptions: 0,
-                    boundary_pruned: 0,
-                },
-                Vec::new(),
-            );
-        }
-    };
-    println!("Connected to controller at {}", addr);
-
-    let mut reader = match stream.try_clone() {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("Failed to clone stream handle: {}", e);
-            return (
-                crate::dfs_tree::DfsTelemetry {
-                    total_branches: 0,
-                    abundance_pruned: 0,
-                    raycast_pruned: 0,
-                    search_space_density: 0.0,
-                    math_interruptions: 0,
-                    boundary_pruned: 0,
-                },
-                Vec::new(),
-            );
-        }
-    };
-    let stream_mutex = Arc::new(Mutex::new(stream));
-
-    if let Err(e) =
-        perform_worker_handshake(&mut reader, &stream_mutex, cluster_token, handshake_config)
-    {
-        eprintln!("FATAL: Worker handshake with controller failed: {}", e);
-        return (
-            crate::dfs_tree::DfsTelemetry {
-                total_branches: 0,
-                abundance_pruned: 0,
-                raycast_pruned: 0,
-                search_space_density: 0.0,
-                math_interruptions: 0,
-                boundary_pruned: 0,
-            },
-            Vec::new(),
-        );
-    }
+    let coprime3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(coprime3_ctx.components.len())
+            .collect(),
+    );
+    let coprime3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+        coprime3_ctx.components,
+        &coprime3_lazy_cache,
+    ));
 
     let mut total_branches = 0;
     let mut total_abundance_pruned = 0;
@@ -1947,20 +2364,107 @@ pub fn run_worker(
     let mut total_math_interruptions = 0;
     let mut total_boundary_pruned = 0;
     let mut explored_ranges = Vec::new();
+    let mut consecutive_failures: u32 = 0;
+
+    let make_telemetry = |tb, ap, rp, mi, bp| crate::dfs_tree::DfsTelemetry {
+        total_branches: tb,
+        abundance_pruned: ap,
+        raycast_pruned: rp,
+        search_space_density: 0.0,
+        math_interruptions: mi,
+        boundary_pruned: bp,
+    };
+
+    let (mut reader, mut stream_mutex) = match connect_and_handshake_with_backoff(
+        addr,
+        cluster_token,
+        handshake_config,
+        &policy,
+        &mut consecutive_failures,
+    ) {
+        Ok(conn) => conn,
+        Err(error) => {
+            return Err(WorkerFailure {
+                error,
+                telemetry: make_telemetry(
+                    total_branches,
+                    total_abundance_pruned,
+                    total_raycast_pruned,
+                    total_math_interruptions,
+                    total_boundary_pruned,
+                ),
+                explored_ranges,
+            });
+        }
+    };
 
     loop {
         // Request work
         let req = Message::RequestWork;
-        if send_message(&stream_mutex, &req).is_err() {
-            eprintln!("Failed to send RequestWork to controller.");
-            break;
+        if let Err(e) = send_message(&stream_mutex, &req) {
+            let _ = reader.shutdown(std::net::Shutdown::Both);
+            match reconnect_after_transport_error(
+                addr,
+                cluster_token,
+                handshake_config,
+                &policy,
+                &mut consecutive_failures,
+                "Failed to send RequestWork to controller",
+                e,
+            ) {
+                Ok((new_reader, new_stream_mutex)) => {
+                    reader = new_reader;
+                    stream_mutex = new_stream_mutex;
+                    continue;
+                }
+                Err(error) => {
+                    return Err(WorkerFailure {
+                        error,
+                        telemetry: make_telemetry(
+                            total_branches,
+                            total_abundance_pruned,
+                            total_raycast_pruned,
+                            total_math_interruptions,
+                            total_boundary_pruned,
+                        ),
+                        explored_ranges,
+                    });
+                }
+            }
         }
 
         let msg: Message = match recv_message(&mut reader) {
             Ok(m) => m,
             Err(e) => {
-                eprintln!("Worker stream error or disconnect: {}", e);
-                break;
+                let _ = reader.shutdown(std::net::Shutdown::Both);
+                match reconnect_after_transport_error(
+                    addr,
+                    cluster_token,
+                    handshake_config,
+                    &policy,
+                    &mut consecutive_failures,
+                    "Worker stream error or disconnect",
+                    e,
+                ) {
+                    Ok((new_reader, new_stream_mutex)) => {
+                        reader = new_reader;
+                        stream_mutex = new_stream_mutex;
+                        continue;
+                    }
+                    Err(error) => {
+                        return Err(WorkerFailure {
+                            error,
+                            telemetry: make_telemetry(
+                                total_branches,
+                                total_abundance_pruned,
+                                total_raycast_pruned,
+                                total_math_interruptions,
+                                total_boundary_pruned,
+                            ),
+                            explored_ranges,
+                        });
+                    }
+                }
             }
         };
 
@@ -1969,13 +2473,20 @@ pub fn run_worker(
                 let work_unit_id = assignment.work_unit_id;
                 let attempt_id = assignment.attempt_id;
                 let range_bound = assignment.range;
+                let partition = range_bound.partition;
+                let (part_ctx, lazy_cache, backbone) = match partition {
+                    crate::obstruction::Mod3Partition::DivisibleBy3 => {
+                        (div3_ctx, &div3_lazy_cache, &div3_backbone)
+                    }
+                    crate::obstruction::Mod3Partition::CoprimeTo3 => {
+                        (coprime3_ctx, &coprime3_lazy_cache, &coprime3_backbone)
+                    }
+                };
 
                 // Clear process-local witness stores at the start of each work unit
-                #[cfg(feature = "lattice")]
-                crate::lattice::clear_lattice_witnesses();
-                crate::math_utils::clear_compositeness_witnesses();
+                clear_local_witness_stores();
 
-                let mask_len = if !components.is_empty() {
+                let mask_len = if !part_ctx.components.is_empty() {
                     backbone.compatibility_matrix[0].len()
                 } else {
                     1
@@ -2090,29 +2601,30 @@ pub fn run_worker(
                     start_bound,
                     end_bound,
                     &mut prefix,
-                    components,
+                    part_ctx.components,
                     stop_threshold,
                     target_min,
                     target_bound,
                     illegal_valuations,
-                    suffix_abundance,
+                    part_ctx.suffix_abundance,
                     &count,
                     &pruned_count,
                     &abundance_pruned,
                     &boundary_pruned,
                     &completed_weight_scaled,
                     &math_interruptions,
-                    total_weight_scaled,
+                    part_ctx.total_weight_scaled,
                     &active_primes,
                     0,
-                    sigma_cache,
+                    part_ctx.sigma_cache,
                     Some(&tx),
-                    max_idx_3,
-                    max_idx_5,
-                    &lazy_cache,
-                    &backbone,
+                    part_ctx.max_idx_3,
+                    part_ctx.max_idx_5,
+                    lazy_cache,
+                    backbone,
                     Some(&trace_tx),
                     work_unit_id,
+                    partition,
                 );
                 drop(trace_tx);
                 let _ = trace_thread.join();
@@ -2135,9 +2647,7 @@ pub fn run_worker(
 
                 let unit_compositeness_witnesses = crate::math_utils::get_compositeness_witnesses();
 
-                #[cfg(feature = "lattice")]
-                crate::lattice::clear_lattice_witnesses();
-                crate::math_utils::clear_compositeness_witnesses();
+                clear_local_witness_stores();
 
                 // Report back
                 total_branches += count.load(Ordering::Relaxed);
@@ -2147,22 +2657,47 @@ pub fn run_worker(
                 total_math_interruptions += unit_math_interruptions;
                 total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
 
-                if unit_math_interruptions == 0
-                    && stream_witnesses_in_batches(
+                if unit_math_interruptions == 0 {
+                    if let Err(e) = stream_witnesses_in_batches(
                         &stream_mutex,
                         work_unit_id,
                         attempt_id,
                         unit_lattice_witnesses,
                         unit_compositeness_witnesses,
-                    )
-                    .is_err()
-                {
-                    eprintln!("Failed to send witness batch to controller.");
-                    break;
+                    ) {
+                        let _ = reader.shutdown(std::net::Shutdown::Both);
+                        match reconnect_after_transport_error(
+                            addr,
+                            cluster_token,
+                            handshake_config,
+                            &policy,
+                            &mut consecutive_failures,
+                            "Failed to send witness batch to controller",
+                            e,
+                        ) {
+                            Ok((new_reader, new_stream_mutex)) => {
+                                reader = new_reader;
+                                stream_mutex = new_stream_mutex;
+                                continue;
+                            }
+                            Err(error) => {
+                                return Err(WorkerFailure {
+                                    error,
+                                    telemetry: make_telemetry(
+                                        total_branches,
+                                        total_abundance_pruned,
+                                        total_raycast_pruned,
+                                        total_math_interruptions,
+                                        total_boundary_pruned,
+                                    ),
+                                    explored_ranges,
+                                });
+                            }
+                        }
+                    }
                 }
 
                 let rep = if unit_math_interruptions == 0 {
-                    explored_ranges.push(range_bound.clone());
                     Message::Event(crate::events::SearchEvent::DFSComplete {
                         total_branches: count.into_inner(),
                         ap: abundance_pruned.into_inner(),
@@ -2189,29 +2724,59 @@ pub fn run_worker(
                         range: range_bound.clone(),
                     })
                 };
-                if send_message(&stream_mutex, &rep).is_err() {
-                    eprintln!("Failed to send event to controller.");
-                    break;
+                if let Err(e) = send_message(&stream_mutex, &rep) {
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    match reconnect_after_transport_error(
+                        addr,
+                        cluster_token,
+                        handshake_config,
+                        &policy,
+                        &mut consecutive_failures,
+                        "Failed to send event to controller",
+                        e,
+                    ) {
+                        Ok((new_reader, new_stream_mutex)) => {
+                            reader = new_reader;
+                            stream_mutex = new_stream_mutex;
+                            continue;
+                        }
+                        Err(error) => {
+                            return Err(WorkerFailure {
+                                error,
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                            });
+                        }
+                    }
                 }
+
+                if unit_math_interruptions == 0 {
+                    explored_ranges.push(range_bound);
+                }
+                consecutive_failures = 0;
             }
             Message::WorkUnit(None) => {
                 println!("No more work. Worker exiting.");
-                break;
+                return Ok(WorkerRunOutput {
+                    telemetry: make_telemetry(
+                        total_branches,
+                        total_abundance_pruned,
+                        total_raycast_pruned,
+                        total_math_interruptions,
+                        total_boundary_pruned,
+                    ),
+                    explored_ranges,
+                });
             }
             _ => {}
         }
     }
-    (
-        crate::dfs_tree::DfsTelemetry {
-            total_branches,
-            abundance_pruned: total_abundance_pruned,
-            raycast_pruned: total_raycast_pruned,
-            search_space_density: 0.0,
-            math_interruptions: total_math_interruptions,
-            boundary_pruned: total_boundary_pruned,
-        },
-        explored_ranges,
-    )
 }
 
 #[cfg(test)]
@@ -2241,14 +2806,17 @@ mod tests {
         let _ = fs::remove_file(temp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let p2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
         let a1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![9, 10],
             end_bound: vec![11, 12],
         };
@@ -2288,10 +2856,12 @@ mod tests {
         let _ = fs::remove_file(temp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let p2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
@@ -2321,6 +2891,7 @@ mod tests {
         fs::write(temp_path, "{invalid_json: true").unwrap();
 
         let p_default = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![99],
             end_bound: vec![100],
         };
@@ -2344,14 +2915,17 @@ mod tests {
         let _ = fs::remove_file(temp_tmp_path);
 
         let p1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1, 2],
             end_bound: vec![3, 4],
         };
         let a1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5, 6],
             end_bound: vec![7, 8],
         };
         let c1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![9, 10],
             end_bound: vec![11, 12],
         };
@@ -2429,6 +3003,7 @@ mod tests {
             work_unit_id: 7,
             attempt_id: 2,
             range: RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![1, 2, 3],
                 end_bound: vec![4, 5, 6],
             },
@@ -2517,6 +3092,7 @@ mod tests {
                 work_unit_id: 0,
                 attempt_id: 1,
                 range: RangeWorkUnit {
+                    partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                     start_bound: vec![10],
                     end_bound: vec![20],
                 },
@@ -2614,10 +3190,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1],
             end_bound: vec![2],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![2],
             end_bound: vec![3],
         };
@@ -2734,10 +3312,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![20],
             end_bound: vec![30],
         };
@@ -2819,6 +3399,7 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
@@ -2843,6 +3424,7 @@ mod tests {
 
         // Client attempts to report completion for an invalid / non-matching range [99, 100]
         let invalid_work = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![99],
             end_bound: vec![100],
         };
@@ -2893,10 +3475,12 @@ mod tests {
         drop(listener);
 
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![100],
             end_bound: vec![200],
         };
         let unit2 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![200],
             end_bound: vec![300],
         };
@@ -2993,6 +3577,7 @@ mod tests {
         drop(listener);
 
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10, 20],
             end_bound: vec![30, 40],
         };
@@ -3074,6 +3659,7 @@ mod tests {
         drop(listener);
 
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![100, 200],
             end_bound: vec![300, 400],
         };
@@ -3137,6 +3723,7 @@ mod tests {
 
         // 2. Test invalid bind address returns error
         let unit1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![1],
             end_bound: vec![2],
         };
@@ -3145,10 +3732,12 @@ mod tests {
 
         // 3. Test partial checkpoint resumption returns error on invalid address
         let unit_done = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![10],
             end_bound: vec![20],
         };
         let unit_pending = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![20],
             end_bound: vec![30],
         };
@@ -3222,6 +3811,7 @@ mod tests {
         let token = "super-secret-cluster-token";
 
         let unit = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![],
         };
@@ -3341,10 +3931,12 @@ mod tests {
         let cfg = test_handshake_config();
         let token = "trace-witness-token";
         let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![5],
         };
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5],
             end_bound: vec![],
         };
@@ -3507,10 +4099,12 @@ mod tests {
         fs::create_dir_all(&staging_dir).unwrap();
 
         let u0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![],
             end_bound: vec![5],
         };
         let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
             start_bound: vec![5],
             end_bound: vec![],
         };
@@ -3630,24 +4224,45 @@ mod tests {
         let target_min = crate::types::Uint::from_u32(10).pow(37);
         let target_bound = crate::types::Uint::from_u32(10).pow(43);
         let threshold = crate::types::Uint::from_u128(10_000);
-        let sieve_result =
-            crate::sieve::phase1_global_annihilation_sieve(sieve_limit, max_exponent, target_bound);
-        let valid_components = sieve_result.components;
-        let sigma_cache = sieve_result.sigma_cache;
-        let mut suffix_abundance = vec![0u128; valid_components.len() + 1];
-        for (k, slot) in suffix_abundance.iter_mut().enumerate() {
-            *slot = crate::lean_ffi::get_static_suffix_bound(k as u32);
-        }
         let illegal_z_valuations =
             crate::raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
-        let total_weight_scaled: usize = valid_components
-            .iter()
-            .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
-            .sum();
-        let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
-        let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-        let units = generate_work_units(&valid_components, &target_bound, 1);
+        let build_partition_data = |partition: crate::obstruction::Mod3Partition| {
+            let sieve_result = crate::sieve::phase1_global_annihilation_sieve(
+                sieve_limit,
+                max_exponent,
+                target_bound,
+                partition,
+            );
+            let valid_components = sieve_result.components;
+            let sigma_cache = sieve_result.sigma_cache;
+            let mut suffix_abundance = vec![0u128; valid_components.len() + 1];
+            for (k, slot) in suffix_abundance.iter_mut().enumerate() {
+                *slot = crate::lean_ffi::get_static_suffix_bound(k as u32);
+            }
+            let total_weight_scaled: usize = valid_components
+                .iter()
+                .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
+                .sum();
+            let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
+            let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
+            let units = generate_work_units(&valid_components, &target_bound, 1, partition);
+            (
+                valid_components,
+                sigma_cache,
+                suffix_abundance,
+                total_weight_scaled,
+                max_idx_3,
+                max_idx_5,
+                units,
+            )
+        };
+
+        let (div3_vc, div3_sigma, div3_suffix, div3_weight, div3_max3, div3_max5, mut units) =
+            build_partition_data(crate::obstruction::Mod3Partition::DivisibleBy3);
+        let (cop3_vc, cop3_sigma, cop3_suffix, cop3_weight, cop3_max3, cop3_max5, cop3_units) =
+            build_partition_data(crate::obstruction::Mod3Partition::CoprimeTo3);
+        units.extend(cop3_units);
         assert!(units.len() >= 2);
 
         let cfg = HandshakeConfig {
@@ -3684,36 +4299,44 @@ mod tests {
         let mut worker_handles = Vec::new();
         for _ in 0..2 {
             let w_addr = addr.clone();
-            let w_vc = valid_components.clone();
+            let w_div3_vc = div3_vc.clone();
+            let w_div3_sigma = div3_sigma.clone();
+            let w_div3_suffix = div3_suffix.clone();
+            let w_cop3_vc = cop3_vc.clone();
+            let w_cop3_sigma = cop3_sigma.clone();
+            let w_cop3_suffix = cop3_suffix.clone();
             let w_thresh = threshold;
             let w_tmin = target_min;
             let w_tbound = target_bound;
             let w_illegal = illegal_z_valuations.clone();
-            let w_suffix = suffix_abundance.clone();
-            let w_sigma = sigma_cache.clone();
             let w_cfg = cfg.clone();
             worker_handles.push(thread::spawn(move || {
+                let div3_ctx = PartitionWorkerContext {
+                    components: &w_div3_vc,
+                    suffix_abundance: &w_div3_suffix,
+                    total_weight_scaled: div3_weight,
+                    sigma_cache: &w_div3_sigma,
+                    max_idx_3: div3_max3,
+                    max_idx_5: div3_max5,
+                };
+                let cop3_ctx = PartitionWorkerContext {
+                    components: &w_cop3_vc,
+                    suffix_abundance: &w_cop3_suffix,
+                    total_weight_scaled: cop3_weight,
+                    sigma_cache: &w_cop3_sigma,
+                    max_idx_3: cop3_max3,
+                    max_idx_5: cop3_max5,
+                };
                 run_worker(
-                    &w_addr,
-                    &w_vc,
-                    &w_thresh,
-                    &w_tmin,
-                    &w_tbound,
-                    &w_illegal,
-                    &w_suffix,
-                    total_weight_scaled,
-                    &w_sigma,
-                    max_idx_3,
-                    max_idx_5,
-                    &w_cfg,
-                    token,
+                    &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
+                    &w_cfg, token,
                 )
             }));
         }
 
         for h in worker_handles {
-            let (w_tel, _w_ranges) = h.join().unwrap();
-            assert_eq!(w_tel.math_interruptions, 0);
+            let worker_out = h.join().unwrap().expect("worker should complete cleanly");
+            assert_eq!(worker_out.telemetry.math_interruptions, 0);
         }
 
         let ctrl_out = ctrl_handle.join().unwrap().unwrap();
@@ -3724,14 +4347,10 @@ mod tests {
             assert!(ctrl_out.telemetry.total_branches > 0);
         }
 
-        // Verify path continuity via verification_lib
-        let mut sorted_ranges = ctrl_out.completed_ranges.clone();
-        sorted_ranges.sort_by(|a, b| {
-            a.start_bound
-                .cmp(&b.start_bound)
-                .then_with(|| a.end_bound.cmp(&b.end_bound))
-        });
-        let ranges_json = serde_json::to_string(&sorted_ranges).unwrap();
+        // Verify dual-partition completeness and path continuity via verification_lib
+        verify_both_partitions_complete(&ctrl_out.completed_ranges)
+            .expect("both divisible_by_3 and coprime_to_3 partitions must be complete");
+        let ranges_json = serde_json::to_string(&ctrl_out.completed_ranges).unwrap();
         verification_lib::compute_path_continuity(&ranges_json).expect("path continuity must hold");
 
         // Merge committed traces into canonical trace.jsonl and verify JSONL validity
@@ -3755,5 +4374,990 @@ mod tests {
         assert!(!ctrl_out.staging_dir.exists());
         let _ = fs::remove_file(merged_trace);
         let _ = fs::remove_file(checkpoint);
+    }
+
+    #[test]
+    fn test_verify_both_partitions_complete_rejects_single_partition() {
+        let div3_only = vec![RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![],
+        }];
+        let err = verify_both_partitions_complete(&div3_only)
+            .expect_err("single partition must be rejected");
+        assert!(err.contains("coprime_to_3"), "unexpected error: {}", err);
+
+        let cop3_only = vec![RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+            start_bound: vec![],
+            end_bound: vec![],
+        }];
+        let err = verify_both_partitions_complete(&cop3_only)
+            .expect_err("single partition must be rejected");
+        assert!(err.contains("divisible_by_3"), "unexpected error: {}", err);
+
+        let both = vec![
+            RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+            RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        ];
+        assert!(verify_both_partitions_complete(&both).is_ok());
+    }
+
+    #[test]
+    fn test_expand_work_units_skips_sigma_overflow_and_restores_state() {
+        let comp_overflow = PrimePower {
+            p: 5,
+            two_e: 2,
+            val: Uint::from_u64(25),
+            sigma: Uint::from_u64(31),
+            sigma_factors: vec![Uint::from_u64(31)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        let comp_safe = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(1),
+            sigma_factors: vec![],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        let components = vec![comp_overflow, comp_safe];
+        let lazy_cache: crate::backbone::LazyFactorCache =
+            Arc::new(vec![std::sync::OnceLock::new(), std::sync::OnceLock::new()]);
+        let backbone = crate::backbone::SearchBackbone::new(&components, &lazy_cache);
+
+        let initial_s_l = Uint::MAX;
+        let mut curr = Prefix {
+            n_l: Uint::from_u64(9),
+            s_l: initial_s_l,
+            last_idx: 0,
+            factors: vec![3],
+            sigma_factors_u64: vec![13],
+            sigma_factors: vec![Uint::from_u64(13)],
+            active_mask: vec![!0u64].into(),
+            sigma_mod24: 13,
+        };
+        let target_bound = Uint::from_u128(u128::MAX);
+        let mut units = Vec::new();
+
+        expand_work_units(
+            &mut curr,
+            &components,
+            &target_bound,
+            1,
+            0,
+            &mut units,
+            &backbone,
+        );
+
+        // Overflowing branch (p=5, sigma=31) must be skipped; safe branch (p=7, sigma=1) succeeds.
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].factors, vec![3, 7]);
+        assert_eq!(units[0].n_l, Uint::from_u64(9 * 49));
+        assert_eq!(units[0].s_l, initial_s_l);
+
+        // Parent Prefix state must be restored cleanly after expand_work_units returns.
+        assert_eq!(curr.n_l, Uint::from_u64(9));
+        assert_eq!(curr.s_l, initial_s_l);
+        assert_eq!(curr.last_idx, 0);
+        assert_eq!(curr.factors, vec![3]);
+        assert_eq!(curr.sigma_factors, vec![Uint::from_u64(13)]);
+        assert_eq!(curr.sigma_factors_u64, vec![13]);
+    }
+
+    #[test]
+    fn test_heartbeat_and_request_work_nonblocking_during_checkpoint_io() {
+        let checkpoint = "/tmp/test_checkpoint_nonblocking_io.json";
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+
+        let num_units = 16usize;
+        let units: Vec<RangeWorkUnit> = (0..num_units)
+            .map(|i| RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![i as u64],
+                end_bound: vec![(i + 1) as u64],
+            })
+            .collect();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "nonblocking-io-token";
+
+        // Channel barrier: pause the background writer on its very first checkpoint write
+        // to simulate slow sync_all() disk I/O. If any state mutex were held during disk I/O,
+        // concurrent RequestWork or Heartbeat RPCs below would block until the 1s read timeout.
+        let (write_started_tx, write_started_rx) = crossbeam_channel::bounded::<()>(1);
+        let (allow_finish_tx, allow_finish_rx) = crossbeam_channel::bounded::<()>(1);
+        let sync_count = Arc::new(AtomicUsize::new(0));
+        let sync_count_hook = Arc::clone(&sync_count);
+
+        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let n = sync_count_hook.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                let _ = write_started_tx.send(());
+                let _ = allow_finish_rx.recv_timeout(Duration::from_secs(5));
+            }
+        });
+
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = units.clone();
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_config_impl(
+                &addr_clone,
+                ctrl_units,
+                checkpoint,
+                &ctrl_cfg,
+                token,
+                Some(hook),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        // Worker 1 requests the first unit, triggering the first background checkpoint write.
+        let (mut r1, m1) = connect_and_handshake(&addr, token, &cfg);
+        r1.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        send_message(&m1, &Message::RequestWork).unwrap();
+        let a1 = match recv_message(&mut r1).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit for worker 1, got {:?}", other),
+        };
+
+        // Wait until the background writer is actively blocked inside write_checkpoint_schema.
+        write_started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Background checkpoint writer should have started writing");
+
+        // While checkpoint I/O is blocked, Worker 1 sends a burst of Heartbeats and Worker 2
+        // performs multiple RequestWork + Heartbeat + DFSComplete cycles.
+        let burst_start = Instant::now();
+        for _ in 0..10 {
+            send_message(&m1, &Message::Heartbeat).unwrap();
+        }
+
+        let (mut r2, m2) = connect_and_handshake(&addr, token, &cfg);
+        r2.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut completed_during_io = 0usize;
+        for _ in 0..5 {
+            send_message(&m2, &Message::RequestWork).unwrap();
+            let a = match recv_message(&mut r2).unwrap() {
+                Message::WorkUnit(Some(a)) => a,
+                other => panic!(
+                    "RequestWork stalled or failed during checkpoint I/O: {:?}",
+                    other
+                ),
+            };
+            send_message(&m2, &Message::Heartbeat).unwrap();
+            send_message(
+                &m2,
+                &Message::Event(crate::events::SearchEvent::DFSComplete {
+                    total_branches: 10,
+                    ap: 1,
+                    rp: 0,
+                    bp: 0,
+                    math_interruptions: 0,
+                    range: a.range,
+                }),
+            )
+            .unwrap();
+            completed_during_io += 1;
+        }
+        assert_eq!(completed_during_io, 5);
+        assert!(
+            burst_start.elapsed() < Duration::from_secs(1),
+            "Concurrent Heartbeat and RequestWork burst should complete promptly while checkpoint I/O is in flight"
+        );
+
+        // Release the blocked checkpoint writer and complete all remaining work units.
+        allow_finish_tx.send(()).unwrap();
+
+        send_message(
+            &m1,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a1.range,
+            }),
+        )
+        .unwrap();
+
+        loop {
+            send_message(&m2, &Message::RequestWork).unwrap();
+            match recv_message(&mut r2).unwrap() {
+                Message::WorkUnit(Some(a)) => {
+                    send_message(
+                        &m2,
+                        &Message::Event(crate::events::SearchEvent::DFSComplete {
+                            total_branches: 10,
+                            ap: 1,
+                            rp: 0,
+                            bp: 0,
+                            math_interruptions: 0,
+                            range: a.range,
+                        }),
+                    )
+                    .unwrap();
+                }
+                Message::WorkUnit(None) => break,
+                other => panic!("Unexpected reply: {:?}", other),
+            }
+        }
+
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        assert!(ctrl_out.is_complete);
+        assert_eq!(ctrl_out.completed_ranges.len(), num_units);
+
+        // Verify clean-exit flush wrote the complete final state to disk.
+        let content = fs::read_to_string(checkpoint).unwrap();
+        let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
+        assert_eq!(schema.completed.len(), num_units);
+        assert!(schema.pending.is_empty());
+        assert!(schema.active.is_empty());
+
+        // Verify coalescing: 16 units * 2 state mutations = 32 mutations, but significantly fewer sync_all calls.
+        let total_syncs = sync_count.load(Ordering::SeqCst);
+        assert!(
+            total_syncs > 0 && total_syncs < num_units * 2,
+            "Expected coalesced checkpoint writes (< {}), got {}",
+            num_units * 2,
+            total_syncs
+        );
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+    }
+
+    #[test]
+    fn test_clean_exit_flushes_final_checkpoint_on_retry_exhaustion() {
+        let checkpoint = "/tmp/test_checkpoint_flush_retry_exhaustion.json";
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let u1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![7],
+            end_bound: vec![11],
+        };
+        let addr_clone = addr.clone();
+        let u1_clone = u1.clone();
+        let controller_handle = thread::spawn(move || {
+            run_controller_with_checkpoint(&addr_clone, vec![u1_clone], checkpoint)
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let (mut reader, mutex) = connect_and_handshake(&addr, "", &test_handshake_config());
+        for _ in 0..=DEFAULT_MAX_RETRIES {
+            send_message(&mutex, &Message::RequestWork).unwrap();
+            let a = match recv_message(&mut reader).unwrap() {
+                Message::WorkUnit(Some(a)) => a,
+                other => panic!("Expected WorkUnit, got {:?}", other),
+            };
+            send_message(
+                &mutex,
+                &Message::Event(crate::events::SearchEvent::DFSInterrupted {
+                    total_branches: 5,
+                    ap: 0,
+                    rp: 0,
+                    bp: 0,
+                    math_interruptions: 1,
+                    error_metadata: "Persistent error".to_string(),
+                    range: a.range,
+                }),
+            )
+            .unwrap();
+        }
+
+        let (_tel, ranges, is_complete) = controller_handle.join().unwrap().unwrap();
+        assert!(!is_complete);
+        assert!(ranges.is_empty());
+
+        // Immediately inspect checkpoint on disk with no extra sleep: clean exit must have flushed it.
+        let content = fs::read_to_string(checkpoint).unwrap();
+        let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
+        assert_eq!(schema.pending, vec![u1.clone()]);
+        assert!(schema.active.is_empty());
+        assert!(schema.completed.is_empty());
+        assert_eq!(schema.retries, vec![(u1, DEFAULT_MAX_RETRIES + 1)]);
+
+        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+    }
+
+    #[test]
+    fn test_concurrent_multi_worker_checkpoint_coalescing() {
+        let checkpoint = "/tmp/bench_checkpoint_throughput.json";
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+
+        let num_units = 400usize;
+        let num_workers = 8usize;
+        let units: Vec<RangeWorkUnit> = (0..num_units)
+            .map(|i| RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![i as u64, (i * 2) as u64],
+                end_bound: vec![(i + 1) as u64, ((i + 1) * 2) as u64],
+            })
+            .collect();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "bench-token";
+        let sync_count = Arc::new(AtomicU64::new(0));
+        let sync_count_hook = Arc::clone(&sync_count);
+        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            sync_count_hook.fetch_add(1, Ordering::Relaxed);
+        });
+
+        let addr_clone = addr.clone();
+        let ctrl_cfg = cfg.clone();
+        let ctrl_units = units.clone();
+        let ctrl_handle = thread::spawn(move || {
+            run_controller_with_config_impl(
+                &addr_clone,
+                ctrl_units,
+                checkpoint,
+                &ctrl_cfg,
+                token,
+                Some(hook),
+            )
+        });
+        thread::sleep(Duration::from_millis(50));
+
+        let wall_start = Instant::now();
+        let mut worker_handles = Vec::new();
+        for _ in 0..num_workers {
+            let w_addr = addr.clone();
+            let w_cfg = cfg.clone();
+            worker_handles.push(thread::spawn(move || {
+                let (mut reader, mutex) = connect_and_handshake(&w_addr, token, &w_cfg);
+                let mut rpc_latencies_us = Vec::new();
+                loop {
+                    let t0 = Instant::now();
+                    if send_message(&mutex, &Message::RequestWork).is_err() {
+                        break;
+                    }
+                    let msg: Message = match recv_message(&mut reader) {
+                        Ok(m) => m,
+                        Err(_) => break,
+                    };
+                    rpc_latencies_us.push(t0.elapsed().as_micros() as u64);
+                    match msg {
+                        Message::WorkUnit(Some(assignment)) => {
+                            let _ = send_message(&mutex, &Message::Heartbeat);
+                            let _ = send_message(
+                                &mutex,
+                                &Message::Event(crate::events::SearchEvent::DFSComplete {
+                                    total_branches: 10,
+                                    ap: 1,
+                                    rp: 1,
+                                    bp: 0,
+                                    math_interruptions: 0,
+                                    range: assignment.range,
+                                }),
+                            );
+                        }
+                        Message::WorkUnit(None) => break,
+                        _ => {}
+                    }
+                }
+                rpc_latencies_us
+            }));
+        }
+
+        let mut all_latencies_us = Vec::new();
+        for h in worker_handles {
+            all_latencies_us.extend(h.join().unwrap());
+        }
+        let ctrl_out = ctrl_handle.join().unwrap().unwrap();
+        let wall_ms = wall_start.elapsed().as_secs_f64() * 1000.0;
+        let sync_calls = sync_count.load(Ordering::SeqCst);
+
+        assert!(ctrl_out.is_complete);
+        assert_eq!(ctrl_out.completed_ranges.len(), num_units);
+        assert!(
+            sync_calls > 0 && sync_calls <= (num_units * 2 + num_workers) as u64,
+            "Unexpected sync_all call count: {}",
+            sync_calls
+        );
+
+        let content = fs::read_to_string(checkpoint).unwrap();
+        let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
+        assert_eq!(schema.completed.len(), num_units);
+        assert!(schema.pending.is_empty());
+        assert!(schema.active.is_empty());
+
+        all_latencies_us.sort_unstable();
+        let n = all_latencies_us.len();
+        let p50 = all_latencies_us[n / 2] as f64 / 1000.0;
+        let p95 = all_latencies_us[(n * 95) / 100] as f64 / 1000.0;
+        let p99 = all_latencies_us[(n * 99) / 100] as f64 / 1000.0;
+        let max_ms = *all_latencies_us.last().unwrap() as f64 / 1000.0;
+
+        println!(
+            "BENCH_RESULT units={} workers={} rpcs={} wall_ms={:.2} p50_ms={:.3} p95_ms={:.3} p99_ms={:.3} max_ms={:.3} sync_all_calls={}",
+            num_units, num_workers, n, wall_ms, p50, p95, p99, max_ms, sync_calls
+        );
+
+        cleanup_staging_dir(&ctrl_out.staging_dir);
+        let _ = fs::remove_file(checkpoint);
+        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
+    }
+
+    struct MinimalWorkerFixture {
+        components: Vec<PrimePower>,
+        threshold: Uint,
+        target_min: Uint,
+        target_bound: Uint,
+        illegal_valuations: Vec<(Int, Int)>,
+        suffix_abundance: Vec<u128>,
+        sigma_cache: SigmaCache,
+    }
+
+    impl MinimalWorkerFixture {
+        fn partition_ctx(&self) -> PartitionWorkerContext<'_> {
+            PartitionWorkerContext {
+                components: &self.components,
+                suffix_abundance: &self.suffix_abundance,
+                total_weight_scaled: 100,
+                sigma_cache: &self.sigma_cache,
+                max_idx_3: 0,
+                max_idx_5: 0,
+            }
+        }
+    }
+
+    fn minimal_worker_fixture() -> MinimalWorkerFixture {
+        let components = vec![PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            abundance_fp: 0,
+            needs_rho: vec![],
+        }];
+        MinimalWorkerFixture {
+            components,
+            threshold: Uint::from_u64(10),
+            target_min: Uint::from_u64(10),
+            target_bound: Uint::from_u64(100),
+            illegal_valuations: Vec::new(),
+            suffix_abundance: vec![1u128 << 64, (1u128 << 64) * 3 / 2],
+            sigma_cache: SigmaCache::new(),
+        }
+    }
+
+    fn mock_controller_handshake(
+        stream: &mut TcpStream,
+        expected_token: &str,
+        expected_cfg: &HandshakeConfig,
+    ) -> Result<(), String> {
+        let nonce = "test-nonce-1234";
+        write_framed_msg(
+            stream,
+            &Message::HelloChallenge {
+                nonce: nonce.to_string(),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        let hello: Message = recv_message(stream).map_err(|e| e.to_string())?;
+        match hello {
+            Message::Hello {
+                nonce: got_nonce,
+                auth_tag,
+                config,
+            } => {
+                let expected_tag = compute_handshake_hmac(expected_token, nonce, &config);
+                if got_nonce != nonce
+                    || !constant_time_eq(auth_tag.as_bytes(), expected_tag.as_bytes())
+                {
+                    let _ = write_framed_msg(
+                        stream,
+                        &Message::HelloAck {
+                            accepted: false,
+                            error: Some("Invalid authentication token".to_string()),
+                        },
+                    );
+                    return Err("bad token".to_string());
+                }
+                if let Err(mismatch) = expected_cfg.verify_parity(&config) {
+                    let _ = write_framed_msg(
+                        stream,
+                        &Message::HelloAck {
+                            accepted: false,
+                            error: Some(format!("HandshakeConfig mismatch: {}", mismatch)),
+                        },
+                    );
+                    return Err(mismatch);
+                }
+                write_framed_msg(
+                    stream,
+                    &Message::HelloAck {
+                        accepted: true,
+                        error: None,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            }
+            other => Err(format!("Unexpected handshake message: {:?}", other)),
+        }
+    }
+
+    #[test]
+    fn test_reconnect_policy_default_backoff_timing() {
+        let policy = ReconnectPolicy::default();
+        assert_eq!(policy.initial_backoff, std::time::Duration::from_secs(1));
+        assert_eq!(policy.max_backoff, std::time::Duration::from_secs(30));
+        assert_eq!(policy.max_consecutive_failures, 10);
+
+        let expected_secs = [1, 2, 4, 8, 16, 30, 30, 30, 30];
+        for (idx, expected) in expected_secs.iter().enumerate() {
+            let failure_count = (idx + 1) as u32;
+            assert_eq!(
+                policy.backoff_for_failure(failure_count),
+                std::time::Duration::from_secs(*expected),
+                "unexpected backoff for failure {}",
+                failure_count
+            );
+        }
+    }
+
+    #[test]
+    fn test_worker_connects_when_controller_starts_late() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let cfg = test_handshake_config();
+        let token = "late-start-token";
+        let expected_range = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+
+        let server_addr = addr.clone();
+        let server_cfg = cfg.clone();
+        let server_range = expected_range.clone();
+        let server_handle = thread::spawn(move || {
+            // Simulate controller starting after the worker begins retrying.
+            thread::sleep(std::time::Duration::from_millis(75));
+            let listener = TcpListener::bind(&server_addr).unwrap();
+            let (mut stream, _) = listener.accept().unwrap();
+            mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            write_framed_msg(
+                &mut stream,
+                &Message::WorkUnit(Some(WorkAssignment {
+                    work_unit_id: 0,
+                    attempt_id: 1,
+                    range: server_range,
+                })),
+            )
+            .unwrap();
+
+            // Drain events until DFSComplete
+            loop {
+                let msg: Message = recv_message(&mut stream).unwrap();
+                if matches!(
+                    msg,
+                    Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                ) {
+                    break;
+                }
+            }
+
+            let req2: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req2, Message::RequestWork));
+            write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+        });
+
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(15),
+            max_backoff: std::time::Duration::from_millis(60),
+            max_consecutive_failures: 10,
+        };
+        let result = run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            policy,
+        );
+        server_handle.join().unwrap();
+
+        let out = result.expect("worker should attach to late-starting controller and complete");
+        assert_eq!(out.explored_ranges, vec![expected_range]);
+        assert_eq!(out.telemetry.math_interruptions, 0);
+    }
+
+    #[test]
+    fn test_worker_exhausts_retries_against_unreachable_controller() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        let cfg = test_handshake_config();
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(15),
+            max_backoff: std::time::Duration::from_millis(60),
+            max_consecutive_failures: 3,
+        };
+
+        let start = std::time::Instant::now();
+        let result = run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            "token",
+            policy,
+        );
+        let elapsed = start.elapsed();
+
+        let fail = result.expect_err("worker must fail when controller is unreachable");
+        match &fail.error {
+            WorkerError::ConnectionExhausted { attempts, .. } => {
+                assert_eq!(*attempts, 3);
+            }
+            other => panic!("Expected ConnectionExhausted, got {:?}", other),
+        }
+        assert!(
+            elapsed >= std::time::Duration::from_millis(40),
+            "expected backoff sleeps (15ms + 30ms = 45ms), elapsed {:?}",
+            elapsed
+        );
+        assert!(fail.explored_ranges.is_empty());
+        assert!(std::error::Error::source(&fail.error).is_some());
+    }
+
+    #[test]
+    fn test_worker_fast_fails_on_bad_token_and_config_mismatch() {
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        // Large initial backoff proves no retry sleep occurred.
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_secs(5),
+            max_backoff: std::time::Duration::from_secs(30),
+            max_consecutive_failures: 10,
+        };
+
+        // Case 1: Bad UALBF_CLUSTER_TOKEN
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_cfg = test_handshake_config();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let res = mock_controller_handshake(&mut stream, "expected-token", &server_cfg);
+                assert!(res.is_err());
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &test_handshake_config(),
+                "wrong-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("bad token must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "bad token must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+
+        // Case 2: Mismatched HandshakeConfig
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_cfg = test_handshake_config();
+            let mut worker_cfg = server_cfg.clone();
+            worker_cfg.target_max_log10 += 1;
+
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let res = mock_controller_handshake(&mut stream, "shared-token", &server_cfg);
+                assert!(res.is_err());
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &worker_cfg,
+                "shared-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("config mismatch must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "config mismatch must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+
+        // Case 3: Protocol mismatch (InvalidData from perform_worker_handshake)
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap().to_string();
+            let server_handle = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                // Send an unexpected message instead of HelloChallenge
+                write_framed_msg(&mut stream, &Message::Heartbeat).unwrap();
+            });
+
+            let start = std::time::Instant::now();
+            let result = run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &test_handshake_config(),
+                "shared-token",
+                policy,
+            );
+            let elapsed = start.elapsed();
+            server_handle.join().unwrap();
+
+            let fail = result.expect_err("protocol mismatch must fail fast");
+            assert!(
+                matches!(fail.error, WorkerError::HandshakeRejected { .. }),
+                "expected HandshakeRejected, got {:?}",
+                fail.error
+            );
+            assert!(
+                elapsed < std::time::Duration::from_secs(2),
+                "protocol mismatch must fail fast without sleeping for backoff, elapsed {:?}",
+                elapsed
+            );
+        }
+    }
+
+    #[test]
+    fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+
+        let cfg = test_handshake_config();
+        let token = "reconnect-token";
+        let range_0 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![0],
+            end_bound: vec![1],
+        };
+        let range_1 = RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![1],
+            end_bound: vec![2],
+        };
+
+        let server_addr = addr.clone();
+        let server_cfg = cfg.clone();
+        let server_r0 = range_0.clone();
+        let server_r1 = range_1.clone();
+        let server_handle = thread::spawn(move || {
+            // Generation 1: complete range_0, then drop connection on next RequestWork
+            {
+                let (mut stream, _) = listener.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 0,
+                        attempt_id: 1,
+                        range: server_r0,
+                    })),
+                )
+                .unwrap();
+
+                loop {
+                    let msg: Message = recv_message(&mut stream).unwrap();
+                    if matches!(
+                        msg,
+                        Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                    ) {
+                        break;
+                    }
+                }
+
+                // Inject a stale witness to verify worker clears local witness store on reconnect.
+                crate::math::factorization::add_compositeness_witness(CompositenessWitness {
+                    candidate: 15,
+                    witness_type: "stale_test".to_string(),
+                    witness: 3,
+                });
+
+                let req2: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req2, Message::RequestWork));
+                // Drop both stream and listener to simulate controller restart.
+                drop(stream);
+                drop(listener);
+            }
+
+            thread::sleep(std::time::Duration::from_millis(50));
+
+            // Generation 2: re-bind on the same address, assign range_1, then drop again
+            // (verifying failure budget was reset after range_0 and range_1!)
+            let listener2 = TcpListener::bind(&server_addr).unwrap();
+            {
+                let (mut stream, _) = listener2.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                // Confirm stale witness was cleared before requesting new work.
+                // Check specifically for our injected sentinel witness rather than
+                // global store emptiness, because parallel unit tests in the same
+                // process may concurrently record compositeness witnesses.
+                assert!(
+                    !crate::math_utils::get_compositeness_witnesses()
+                        .iter()
+                        .any(|w| {
+                            w.witness_type == "stale_test" && w.candidate == 15 && w.witness == 3
+                        }),
+                    "stale compositeness witnesses must be cleared before requesting new work"
+                );
+
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: 1,
+                        attempt_id: 1,
+                        range: server_r1,
+                    })),
+                )
+                .unwrap();
+
+                loop {
+                    let msg: Message = recv_message(&mut stream).unwrap();
+                    if matches!(
+                        msg,
+                        Message::Event(crate::events::SearchEvent::DFSComplete { .. })
+                    ) {
+                        break;
+                    }
+                }
+
+                let req2: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req2, Message::RequestWork));
+                drop(stream);
+            }
+
+            // Generation 3: accept reconnect and cleanly finish with WorkUnit(None)
+            {
+                let (mut stream, _) = listener2.accept().unwrap();
+                mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+            }
+        });
+
+        let fixture = minimal_worker_fixture();
+        let ctx = fixture.partition_ctx();
+        // max_consecutive_failures = 2 per outage: if the failure counter were NOT reset
+        // after range_0 and range_1, the second outage would exhaust retries.
+        let policy = ReconnectPolicy {
+            initial_backoff: std::time::Duration::from_millis(20),
+            max_backoff: std::time::Duration::from_millis(40),
+            max_consecutive_failures: 4,
+        };
+        let result = run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            policy,
+        );
+        server_handle.join().unwrap();
+
+        let out = result.expect("worker should recover from mid-run controller restarts");
+        assert_eq!(out.explored_ranges, vec![range_0, range_1]);
+        assert_eq!(out.telemetry.math_interruptions, 0);
     }
 }

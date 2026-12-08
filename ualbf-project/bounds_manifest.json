@@ -46,11 +46,11 @@
       "is_axiomatic": false
     },
     "sieve_limit": {
-      "value": 250000,
+      "value": 0,
       "is_axiomatic": false
     },
     "max_exponent": {
-      "value": 4,
+      "value": 0,
       "is_axiomatic": false
     },
     "prefix_stop_threshold": {
@@ -385,5 +385,5 @@
     }
   },
   "lattice_target_penalty_base": 1000000000.0,
-  "lattice_precision_tolerance": 1e-9
+  "lattice_precision_tolerance": 1e-09
 }

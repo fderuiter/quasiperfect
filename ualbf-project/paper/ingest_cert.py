@@ -68,10 +68,10 @@ def load_bounds(bounds_path: str | None = None) -> dict:
 
 
 def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
-    if not getattr(cert_util, "_has_verification_lib", False):
-        print(
-            "Error: Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
-        )
+    try:
+        cert_util.require_verification_lib()
+    except ImportError as e:
+        print(f"Error: {e}")
         sys.exit(1)
 
     if manifest_path is None:
@@ -128,10 +128,6 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
         macro_to_sources[macro].append(thm_name)
         status_macro = f"{macro}Status"
         macro_to_sources[status_macro].append(f"{thm_name} (Status)")
-
-    for fn in manifest_data_macros.get("verus_hashes", {}):
-        macro = make_macro_name(fn)
-        macro_to_sources[macro].append(fn)
 
     collisions = {
         macro: sources
@@ -370,27 +366,11 @@ def write_telemetry_tex(
         )
         f.write(f"\\newcommand{{\\TelemetryPrasadSunithaBound}}{{{ps_bound}}}\n")
 
-        # Generate verification macros and check hashes
+        # Generate verification macros
         if os.path.exists(manifest_path):
             manifest_data_macros = cert_util.BoundedJSONLoader().load_file(
                 manifest_path
             )
-
-            # Requirement 4: Verify current hashes against codebase
-            rust_src_dir = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                "rust-engine",
-                "src",
-            )
-            local_verus = cert_util.get_verus_proof_hashes(rust_src_dir)
-
-            expected_verus = manifest_data_macros.get("verus_hashes", {})
-            for fn, expected_hash in expected_verus.items():
-                if local_verus.get(fn) != expected_hash:
-                    print(
-                        f"Error: Local codebase hashes do not match proof_manifest.json! Modification detected in {fn}."
-                    )
-                    sys.exit(1)
 
             # Write LaTeX macros
             for thm in manifest_data_macros.get("theorems", []):
@@ -399,10 +379,6 @@ def write_telemetry_tex(
                 macro_name = make_macro_name(name)
                 f.write(f"\\newcommand{{\\{macro_name}}}{{{thm['checksum']}}}\n")
                 f.write(f"\\newcommand{{\\{macro_name}Status}}{{{status}}}\n")
-
-            for fn, h in manifest_data_macros.get("verus_hashes", {}).items():
-                macro_name = make_macro_name(fn)
-                f.write(f"\\newcommand{{\\{macro_name}}}{{{h}}}\n")
 
             # Write Verification Table
             with open(verif_tex_path, "w", encoding="utf-8") as vm:
@@ -450,17 +426,6 @@ def write_telemetry_tex(
                             f"\\texttt{{{name_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
                         )
                     vm.write("\\hline\n")
-                vm.write(
-                    "\\multicolumn{2}{|c|}{\\textbf{Rust/Verus Implementations}} \\\\\n"
-                )
-                vm.write("\\hline\n")
-                for fn, h in manifest_data_macros.get("verus_hashes", {}).items():
-                    fn_escaped = fn.replace("_", "\\_")
-                    macro_name = make_macro_name(fn)
-                    vm.write(
-                        f"\\texttt{{{fn_escaped}}} & \\texttt{{\\{macro_name}}} \\\\\n"
-                    )
-                vm.write("\\hline\n")
                 vm.write("\\end{tabular}\n")
                 vm.write(
                     "\\caption{Cryptographic manifest of formally verified components.}\n"

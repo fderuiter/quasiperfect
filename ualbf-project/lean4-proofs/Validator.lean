@@ -1,6 +1,9 @@
 import Lean
+import UALBF.Certificate.Schema
+import UALBF.Certificate.Checker
 
 open Lean
+open UALBF.Certificate
 
 namespace Validator
 
@@ -250,27 +253,146 @@ def findAndLoadManifest (paths : List String) : IO (Except String (String × Man
     else
       findAndLoadManifest ps
 
-def main (args : List String) : IO UInt32 := do
-  let trustedKey ← IO.getEnv "UALBF_TRUSTED_PUBLIC_KEY"
+/-- Decode a `Nat` from either a JSON non-negative integer or a decimal string. -/
+def natFromJson (j : Json) : Except String Nat :=
+  match j with
+  | Json.num n =>
+    if n.exponent == 0 && n.mantissa >= 0 then
+      Except.ok n.mantissa.toNat
+    else
+      Except.error s!"Expected non-negative integer, got number {n}"
+  | Json.str s =>
+    match s.toNat? with
+    | some v => Except.ok v
+    | none => Except.error s!"Expected non-negative integer string, got '{s}'"
+  | _ => Except.error s!"Expected non-negative integer, got {j}"
 
-  IO.println "--- Formally Verified Lean 4 Validator ---"
+private def getNatField (j : Json) (field : String) : Except String Nat := do
+  let v ← j.getObjVal? field
+  natFromJson v
 
-  let manifestEnvPath ← match ← IO.getEnv "UALBF_PROOF_MANIFEST" with
-    | some p => pure p
-    | none => pure "proof_manifest.json"
+private def getNatListField (j : Json) (field : String) : Except String (List Nat) := do
+  let v ← j.getObjVal? field
+  match v with
+  | Json.arr arr => arr.toList.mapM natFromJson
+  | _ => Except.error s!"Expected JSON array for field '{field}'"
 
-  let pathsToTry := [manifestEnvPath, "proof_manifest.json", "../proof_manifest.json", "../../proof_manifest.json"]
+instance : FromJson LeafReason where
+  fromJson? j := do
+    let kind ← j.getObjValAs? String "kind"
+    match kind with
+    | "target_bound" => pure .targetBound
+    | "sieve_mod8" =>
+      let p ← getNatField j "p"
+      let e ← getNatField j "e"
+      let q ← getNatField j "q"
+      pure (.sieveMod8 p e q)
+    | "sieve_mod3" =>
+      let p ← getNatField j "p"
+      let e ← getNatField j "e"
+      pure (.sieveMod3 p e)
+    | "sieve_mod5" =>
+      let p ← getNatField j "p"
+      let e ← getNatField j "e"
+      pure (.sieveMod5 p e)
+    | "touchard_mod24" => pure .touchardMod24
+    | "prasad_sunitha" =>
+      let primeLimit ← getNatField j "prime_limit"
+      let components ← getNatListField j "components"
+      pure (.prasadSunitha primeLimit components)
+    | "suffix_congruence" => pure .suffixCongruence
+    | "direct_check" => pure .directCheck
+    | other => pure (.unsound other)
 
-  match ← findAndLoadManifest pathsToTry with
+partial def certTreeFromJson (j : Json) : Except String CertTree := do
+  let nodeKind ← j.getObjValAs? String "node"
+  match nodeKind with
+  | "leaf" =>
+    let rJson ← j.getObjVal? "reason"
+    let reason ← fromJson? rJson
+    pure (.leaf reason)
+  | "split_prime_power" =>
+    let p ← getNatField j "p"
+    let e ← getNatField j "e"
+    let notDiv ← certTreeFromJson (← j.getObjVal? "not_div")
+    let exact ← certTreeFromJson (← j.getObjVal? "exact")
+    let higher ← certTreeFromJson (← j.getObjVal? "higher")
+    pure (.splitPrimePower p e notDiv exact higher)
+  | "split_bipartition" =>
+    let zMax ← getNatField j "z_max"
+    let cJson ← j.getObjVal? "children"
+    match cJson with
+    | Json.arr arr =>
+      let children ← arr.toList.mapM fun item => do
+        let z ← getNatField item "z"
+        let t ← certTreeFromJson (← item.getObjVal? "tree")
+        pure (z, t)
+      pure (.splitBipartition zMax children)
+    | _ => Except.error "Expected JSON array for 'children' in split_bipartition"
+  | other => Except.error s!"Unknown proof-tree node type: '{other}'"
+
+instance : FromJson CertFile where
+  fromJson? j := do
+    let bound ← getNatField j "bound"
+    let tJson ← j.getObjVal? "tree"
+    let tree ← certTreeFromJson tJson
+    pure { bound := bound, tree := tree }
+
+/-- Load and verify a standalone JSON proof-tree certificate file using `checkCert`
+    and `checkCertDetailed` (printing the exact failing node path on rejection). -/
+def verifyProofTreeFile (filePath : String) : IO (Except String String) := do
+  if !(← System.FilePath.pathExists filePath) then
+    return Except.error s!"ERROR: Proof-tree certificate file not found: {filePath}"
+  let content ← IO.FS.readFile filePath
+  match Json.parse content with
   | Except.error err =>
-    IO.println s!"ERROR: {err}"
-    return 1
-  | Except.ok (manifestPath, manifest) =>
-    let certJson := if args.length > 0 then args[0]! else "{}"
-    match ← verifyCertificate certJson manifest manifestPath trustedKey with
+    return Except.error s!"ERROR: Failed to parse proof-tree JSON in {filePath}: {err}"
+  | Except.ok json =>
+    match (fromJson? json : Except String CertFile) with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to decode proof-tree schema in {filePath}: {err}"
+    | Except.ok certFile =>
+      if checkCert certFile.tree certFile.bound then
+        return Except.ok s!"✓ Proof-tree certificate verified: no quasiperfect number exists for N ≤ {certFile.bound}."
+      else
+        match checkCertDetailed certFile.tree certFile.bound with
+        | Except.error diag =>
+          return Except.error s!"ERROR: Proof-tree certificate rejected at {diag}"
+        | Except.ok () =>
+          return Except.error "ERROR: Proof-tree certificate rejected by checkCert."
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | ["--proof-tree", treePath] =>
+    IO.println "--- Formally Verified Lean 4 Proof-Tree Certificate Checker ---"
+    match ← verifyProofTreeFile treePath with
     | Except.ok msg =>
       IO.println msg
       return 0
     | Except.error err =>
       IO.println err
       return 1
+  | _ =>
+    let trustedKey ← IO.getEnv "UALBF_TRUSTED_PUBLIC_KEY"
+
+    IO.println "--- Formally Verified Lean 4 Validator ---"
+
+    let manifestEnvPath ← match ← IO.getEnv "UALBF_PROOF_MANIFEST" with
+      | some p => pure p
+      | none => pure "proof_manifest.json"
+
+    let pathsToTry := [manifestEnvPath, "proof_manifest.json", "../proof_manifest.json", "../../proof_manifest.json"]
+
+    match ← findAndLoadManifest pathsToTry with
+    | Except.error err =>
+      IO.println s!"ERROR: {err}"
+      return 1
+    | Except.ok (manifestPath, manifest) =>
+      let certJson := if args.length > 0 then args[0]! else "{}"
+      match ← verifyCertificate certJson manifest manifestPath trustedKey with
+      | Except.ok msg =>
+        IO.println msg
+        return 0
+      | Except.error err =>
+        IO.println err
+        return 1

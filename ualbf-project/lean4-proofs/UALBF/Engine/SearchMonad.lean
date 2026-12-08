@@ -74,6 +74,27 @@ theorem prasad_sunitha_component_bound_qpn {N : ℕ} {components : Finset ℕ}
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound h_qpn h_coprime)
 
 /--
+  Corollary connecting a quasiperfect candidate integer N coprime to 3
+  and constructed from a component list to the 7-factor lower bound.
+-/
+theorem coprime_3_component_bound_qpn {N : ℕ} {components : Finset ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (h_coprime : N.gcd 3 = 1)
+    (h_sub : N.primeFactors ⊆ components) :
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ components.card :=
+  prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound h_qpn h_coprime)
+
+/--
+  Corollary connecting any quasiperfect candidate integer N constructed from
+  a component list to the unconditional 7-factor lower bound.
+-/
+theorem baseline_component_bound_qpn {N : ℕ} {components : Finset ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (h_sub : N.primeFactors ⊆ components) :
+    UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ components.card :=
+  prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_omega_bound h_qpn)
+
+/--
   Corollary connecting a quasiperfect candidate integer N divisible by 5 and coprime to 3
   and constructed from a component list to the div-5-coprime-3 bound (7).
 -/

@@ -17,12 +17,15 @@ headers (z3.h). All local checks (including check-core and check-python targets)
 This suite has been thoroughly verified across all gating environments.
 """
 
-import json
+import argparse
 import os
 import re
 import sys
 
+import cli_util
 import lean_util
+
+__version__ = "0.1.0"
 
 
 def get_nested_value(d, path):
@@ -824,16 +827,33 @@ def extract_backticks_with_lines(file_path):
     return items
 
 
-def main():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description=(
+            "Verify UALBF metadata manifests, bounds manifest consistency, "
+            "documentation code references, and README backtick integrity."
+        )
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser
+
+
+def parse_args(argv=None):
+    return build_arg_parser().parse_args(argv)
+
+
+def run_verification(base_dir: str | None = None) -> None:
+    if base_dir is None:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
     manifest_path = os.path.join(base_dir, "metadata_manifest.json")
 
-    if not os.path.exists(manifest_path):
-        print(f"Error: {manifest_path} not found.")
-        sys.exit(1)
-
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
+    manifest = cli_util.load_json_file(
+        manifest_path, description="metadata manifest", require_object=True
+    )
 
     errors = 0
 
@@ -935,8 +955,11 @@ def main():
                 errors += 1
                 continue
 
-            with open(source_file, "r", encoding="utf-8") as sf:
-                source_data = json.load(sf)
+            source_data = cli_util.load_json_file(
+                source_file,
+                description=f"metric source manifest '{check['source']}'",
+                require_object=True,
+            )
 
             expected_val = str(get_nested_value(source_data, check["json_path"]))
 
@@ -956,8 +979,9 @@ def main():
         print(f"Error: {bounds_manifest_path} not found.")
         errors += 1
     else:
-        with open(bounds_manifest_path, "r", encoding="utf-8") as f:
-            bounds_data = json.load(f)
+        bounds_data = cli_util.load_json_file(
+            bounds_manifest_path, description="bounds manifest", require_object=True
+        )
 
         errors += validate_axiomatic_bounds_manifest(base_dir, bounds_data)
 
@@ -1084,8 +1108,9 @@ def main():
             os.path.dirname(base_dir), "docs_manifest.json"
         )
         if os.path.exists(docs_manifest_path):
-            with open(docs_manifest_path, "r", encoding="utf-8") as f:
-                docs_manifest = json.load(f)
+            docs_manifest = cli_util.load_json_file(
+                docs_manifest_path, description="docs manifest", require_object=True
+            )
             for req_doc in [
                 "README.md",
                 "ualbf-project/lean4-proofs/README.md",
@@ -1098,7 +1123,17 @@ def main():
                     errors += 1
 
         # B. Mathematical Bounds Synchronization Check
-        target_max_log10 = bounds_data["search_bounds"]["target_max_log10"]["value"]
+        search_bounds = bounds_data.get("search_bounds")
+        if not isinstance(search_bounds, dict):
+            raise cli_util.CLIInputError(
+                f"ERROR: Missing or invalid key path 'search_bounds' in bounds manifest '{bounds_manifest_path}'."
+            )
+        target_max_entry = search_bounds.get("target_max_log10")
+        if not isinstance(target_max_entry, dict) or "value" not in target_max_entry:
+            raise cli_util.CLIInputError(
+                f"ERROR: Missing required key path 'search_bounds.target_max_log10.value' in bounds manifest '{bounds_manifest_path}'."
+            )
+        target_max_log10 = target_max_entry["value"]
         readme_path = os.path.join(os.path.dirname(base_dir), "README.md")
         if os.path.exists(readme_path):
             with open(readme_path, "r", encoding="utf-8") as f:
@@ -1173,6 +1208,23 @@ def main():
         for param in leaf_params:
             valid_params.update(get_parameter_candidates(param))
 
+        env_manifest_path = os.path.join(repo_root, "env_manifest.json")
+        if os.path.exists(env_manifest_path):
+            env_manifest_data = cli_util.load_json_file(
+                env_manifest_path,
+                description="environment manifest",
+                require_object=True,
+            )
+            for env_key, env_meta in env_manifest_data.items():
+                valid_params.add(env_key)
+                env_default = env_meta.get("default")
+                if env_default is None:
+                    valid_params.add("null")
+                elif isinstance(env_default, bool):
+                    valid_params.add("true" if env_default else "false")
+                else:
+                    valid_params.add(str(env_default))
+
         readme_files_to_check = [
             os.path.join(repo_root, "README.md"),
             os.path.join(base_dir, "lean4-proofs", "README.md"),
@@ -1198,5 +1250,11 @@ def main():
     print("Metadata Verification Hub: All checks passed.")
 
 
+def main(argv: list[str] | None = None, *, base_dir: str | None = None) -> None:
+    if argv is not None:
+        parse_args(argv)
+    cli_util.run_cli(lambda: run_verification(base_dir=base_dir))
+
+
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "0de6f3bad2dbbf9445798413c27320d6c92ba30f1e26d8128dd93aaa88b070e2";
+    "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14";
 
 use vstd::prelude::*;
 
@@ -16,9 +16,9 @@ verus! {
     pub open spec fn lean_qpn_totient_bound_den() -> nat { 10000 }
     pub open spec fn lean_target_min_log10() -> nat { 37 }
     pub open spec fn lean_target_max_log10() -> nat { 43 }
-    pub open spec fn lean_sieve_limit() -> nat { 250000 }
+    pub open spec fn lean_sieve_limit() -> nat { 0 }
     pub open spec fn lean_trial_division_limit() -> nat { 10000000 }
-    pub open spec fn lean_max_exponent() -> nat { 4 }
+    pub open spec fn lean_max_exponent() -> nat { 0 }
     pub open spec fn lean_prefix_stop_threshold() -> nat { 100000000000 }
     pub open spec fn lean_pollard_rho_iteration_limit() -> nat { 1000000 }
     pub open spec fn lean_pollard_rho_batch_size() -> nat { 128 }
@@ -54,6 +54,10 @@ verus! {
 
     pub proof fn prove_div_5_coprime_3_combined_equivalence()
         ensures (crate::manifest_constants::DIV_5_COPRIME_3_BOUND as nat) == lean_div_5_coprime_3_combined()
+    {}
+
+    pub proof fn prove_baseline_min_prime_factors_proof_bound_equivalence()
+        ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as nat) == lean_hagis1982_min_prime_factors()
     {}
 
     pub proof fn prove_baseline_min_prime_factors_equivalence()

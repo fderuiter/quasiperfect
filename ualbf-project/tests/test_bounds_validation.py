@@ -76,10 +76,17 @@ def test_specification_parity():
     assert (
         engine_constants.get("DIV_5_COPRIME_3_BOUND") == div_5_combined
     ), "Active constant mismatch for div 5 coprime 3 combined bound"
+    assert (
+        engine_constants.get("BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND") == hagis_proof
+    ), "Active constant mismatch for Hagis proof bound"
     # BASELINE_MIN_PRIME_FACTORS is defined as baseline_proof + baseline_gap in build.rs
     assert (
         engine_constants.get("BASELINE_MIN_PRIME_FACTORS") == hagis_combined
     ), "Active constant mismatch for Hagis combined bound"
+    assert hagis_proof == 7, "Expected unconditional Lean-proved baseline bound of 7"
+    assert hagis_gap == 0, "Expected zero axiomatic gap now that Hagis & Cohen (1982) is proved in Lean"
+    assert bounds["omega_bounds"]["hagis1982"]["is_axiomatic"] is False
+    assert bounds["omega_bounds"]["hagis1982"].get("citation") is not None
     assert (
         engine_constants.get("CRT_MODULUS_PRODUCT") == crt_modulus_product
     ), "Active constant mismatch for CRT modulus product"

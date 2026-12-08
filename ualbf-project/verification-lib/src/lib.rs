@@ -11,9 +11,10 @@ pub const CORE_TCB_FILES: &[&str] = &[
     "dfs_tree.rs",
     "pruning_dispatch.rs",
     "sieve.rs",
-    "verus_proofs.rs",
     "manifest_constants.rs",
     "lean_ffi.rs",
+    "biguint_verify.rs",
+    "sidecar_resolver.rs",
     "../../proof_manifest.json",
     "../build.rs",
     "../../bounds_manifest.json",
@@ -61,9 +62,10 @@ macro_rules! compute_core_tcb_hash_at_compile_time {
         logic_hasher.update(include_bytes!("dfs_tree.rs"));
         logic_hasher.update(include_bytes!("pruning_dispatch.rs"));
         logic_hasher.update(include_bytes!("sieve.rs"));
-        logic_hasher.update(include_bytes!("verus_proofs.rs"));
         logic_hasher.update(include_bytes!("manifest_constants.rs"));
         logic_hasher.update(include_bytes!("lean_ffi.rs"));
+        logic_hasher.update(include_bytes!("biguint_verify.rs"));
+        logic_hasher.update(include_bytes!("sidecar_resolver.rs"));
 
         let manifest_bytes = include_bytes!("../../proof_manifest.json");
         let manifest_str = String::from_utf8_lossy(manifest_bytes);
@@ -146,6 +148,8 @@ pub fn format_payload(
     path_ranges: Option<serde_json::Value>,
     verification_mode: Option<&str>,
     sidecar_hash: Option<&str>,
+    math_interruptions: Option<u64>,
+    bounds_exceeded: Option<bool>,
 ) -> String {
     let mut map = std::collections::BTreeMap::new();
     map.insert(
@@ -180,6 +184,15 @@ pub fn format_payload(
     );
     if let Some(sh) = sidecar_hash {
         map.insert("sidecar_hash", serde_json::Value::String(sh.to_string()));
+    }
+    if let Some(mi) = math_interruptions {
+        map.insert(
+            "math_interruptions",
+            serde_json::Value::Number(serde_json::Number::from(mi)),
+        );
+    }
+    if let Some(be) = bounds_exceeded {
+        map.insert("bounds_exceeded", serde_json::Value::Bool(be));
     }
     map.insert(
         "factorization_depth",
@@ -315,6 +328,7 @@ struct VerifiedCertificate {
 fn verify_certificate_core(
     cert_json_str: &str,
     trusted_key_str: &str,
+    expected_manifest_hash: Option<&str>,
 ) -> Result<VerifiedCertificate, CertificateValidationError> {
     // Parse the JSON string
     let cert: serde_json::Value = serde_json::from_str(cert_json_str).map_err(|e| {
@@ -338,15 +352,22 @@ fn verify_certificate_core(
         CertificateValidationError::Input("Invalid 'telemetry' object".to_string())
     })?;
 
-    let math_interruptions = telemetry
+    let math_interruptions_opt = telemetry
         .get("math_interruptions")
-        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)))
-        .unwrap_or(0);
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)));
+    let math_interruptions = math_interruptions_opt.unwrap_or(0);
     if math_interruptions > 0 {
         return Err(CertificateValidationError::Input(format!(
             "ERROR: Certificate contains non-zero math_interruptions ({})",
             math_interruptions
         )));
+    }
+
+    let bounds_exceeded_opt = telemetry.get("bounds_exceeded").and_then(|v| v.as_bool());
+    if bounds_exceeded_opt == Some(true) {
+        return Err(CertificateValidationError::Input(
+            "ERROR: Certificate has bounds_exceeded set to true".to_string(),
+        ));
     }
 
     // Extract signed fields
@@ -387,12 +408,15 @@ fn verify_certificate_core(
         )));
     }
 
-    let actual_manifest_hash = get_manifest_hash_at_runtime().map_err(|e| {
-        CertificateValidationError::Runtime(format!(
-            "Failed to retrieve runtime manifest hash: {}",
-            e
-        ))
-    })?;
+    let actual_manifest_hash = match expected_manifest_hash {
+        Some(expected) => expected.to_string(),
+        None => get_manifest_hash_at_runtime().map_err(|e| {
+            CertificateValidationError::Runtime(format!(
+                "Failed to retrieve runtime manifest hash: {}",
+                e
+            ))
+        })?,
+    };
     if manifest_hash != actual_manifest_hash {
         return Err(CertificateValidationError::Runtime(
             "Manifest hash mismatch in core verification engine!".to_string(),
@@ -471,6 +495,8 @@ fn verify_certificate_core(
         path_ranges,
         verification_mode,
         sidecar_hash,
+        math_interruptions_opt,
+        bounds_exceeded_opt,
     );
 
     // Verify signature strictly against the verified trusted key
@@ -555,11 +581,12 @@ use pyo3::types::{PyDict, PyList};
 
 #[cfg(feature = "python")]
 #[pyfunction]
-#[pyo3(signature = (cert_json_str, trusted_public_key=None))]
+#[pyo3(signature = (cert_json_str, trusted_public_key=None, expected_manifest_hash=None))]
 pub fn validate_certificate<'py>(
     py: Python<'py>,
     cert_json_str: &str,
     trusted_public_key: Option<&str>,
+    expected_manifest_hash: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use pyo3::exceptions::{PyException, PyValueError};
 
@@ -584,8 +611,8 @@ pub fn validate_certificate<'py>(
         },
     };
 
-    let verified =
-        verify_certificate_core(cert_json_str, trusted_key_str).map_err(|e| match e {
+    let verified = verify_certificate_core(cert_json_str, trusted_key_str, expected_manifest_hash)
+        .map_err(|e| match e {
             CertificateValidationError::Input(msg) => PyValueError::new_err(msg),
             CertificateValidationError::Runtime(msg) => PyException::new_err(msg),
         })?;
@@ -614,6 +641,8 @@ pub fn hash_extension_tcb(repo_root: &str) -> PyResult<String> {
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct RangeWorkUnit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition: Option<String>,
     pub start_bound: Vec<u64>,
     pub end_bound: Vec<u64>,
 }
@@ -622,6 +651,67 @@ pub struct RangeWorkUnit {
 pub struct ContinuityResult {
     pub is_continuous: bool,
     pub gaps: Vec<RangeWorkUnit>,
+}
+
+fn check_single_partition_continuity(
+    mut ranges: Vec<RangeWorkUnit>,
+    partition: Option<&str>,
+) -> (bool, Vec<RangeWorkUnit>) {
+    // Sort ranges lexicographically by start_bound, then by end_bound
+    ranges.sort_by(|a, b| match a.start_bound.cmp(&b.start_bound) {
+        std::cmp::Ordering::Equal => a.end_bound.cmp(&b.end_bound),
+        other => other,
+    });
+
+    let mut gaps: Vec<RangeWorkUnit> = Vec::new();
+    let mut is_continuous = true;
+    let part_opt = partition.map(|s| s.to_string());
+
+    if ranges.is_empty() {
+        is_continuous = false;
+        gaps.push(RangeWorkUnit {
+            partition: part_opt,
+            start_bound: vec![],
+            end_bound: vec![],
+        });
+    } else {
+        if !ranges[0].start_bound.is_empty() {
+            is_continuous = false;
+            gaps.push(RangeWorkUnit {
+                partition: part_opt.clone(),
+                start_bound: vec![],
+                end_bound: ranges[0].start_bound.clone(),
+            });
+        }
+
+        for i in 0..ranges.len() - 1 {
+            let current_end = &ranges[i].end_bound;
+            let next_start = &ranges[i + 1].start_bound;
+            if current_end != next_start {
+                is_continuous = false;
+                if current_end < next_start {
+                    gaps.push(RangeWorkUnit {
+                        partition: part_opt.clone(),
+                        start_bound: current_end.clone(),
+                        end_bound: next_start.clone(),
+                    });
+                }
+            }
+        }
+
+        if let Some(last_range) = ranges.last() {
+            if !last_range.end_bound.is_empty() {
+                is_continuous = false;
+                gaps.push(RangeWorkUnit {
+                    partition: part_opt,
+                    start_bound: last_range.end_bound.clone(),
+                    end_bound: vec![],
+                });
+            }
+        }
+    }
+
+    (is_continuous, gaps)
 }
 
 pub fn compute_path_continuity(path_ranges_json: &str) -> Result<String, String> {
@@ -644,61 +734,40 @@ pub fn compute_path_continuity(path_ranges_json: &str) -> Result<String, String>
         }
     }
 
-    let mut ranges: Vec<RangeWorkUnit> = serde_json::from_value(val)
+    let ranges: Vec<RangeWorkUnit> = serde_json::from_value(val)
         .map_err(|e| format!("Failed to parse path ranges JSON: {}", e))?;
 
-    // Sort ranges lexicographically by start_bound, then by end_bound
-    ranges.sort_by(|a, b| match a.start_bound.cmp(&b.start_bound) {
-        std::cmp::Ordering::Equal => a.end_bound.cmp(&b.end_bound),
-        other => other,
-    });
+    let has_partitioned = ranges.iter().any(|r| r.partition.is_some());
 
-    let mut gaps: Vec<RangeWorkUnit> = Vec::new();
-    let mut is_continuous = true;
-
-    if ranges.is_empty() {
-        is_continuous = false;
-        // Entire space is missing
-        gaps.push(RangeWorkUnit {
-            start_bound: vec![],
-            end_bound: vec![],
-        });
-    } else {
-        // Check gap at the beginning
-        if !ranges[0].start_bound.is_empty() {
-            is_continuous = false;
-            gaps.push(RangeWorkUnit {
-                start_bound: vec![],
-                end_bound: ranges[0].start_bound.clone(),
-            });
-        }
-
-        // Check gaps between adjacent ranges
-        for i in 0..ranges.len() - 1 {
-            let current_end = &ranges[i].end_bound;
-            let next_start = &ranges[i + 1].start_bound;
-            if current_end != next_start {
-                is_continuous = false;
-                if current_end < next_start {
-                    gaps.push(RangeWorkUnit {
-                        start_bound: current_end.clone(),
-                        end_bound: next_start.clone(),
-                    });
+    let (is_continuous, gaps) = if has_partitioned {
+        let mut div3 = Vec::new();
+        let mut cop3 = Vec::new();
+        for r in ranges {
+            match r.partition.as_deref() {
+                Some("divisible_by_3") => div3.push(r),
+                Some("coprime_to_3") => cop3.push(r),
+                Some(other) => {
+                    return Err(format!(
+                        "Validation error: unknown mod-3 partition '{}'",
+                        other
+                    ));
+                }
+                None => {
+                    return Err(
+                        "Validation error: mixed partitioned and unpartitioned path ranges"
+                            .to_string(),
+                    );
                 }
             }
         }
-
-        // Check gap at the end
-        if let Some(last_range) = ranges.last() {
-            if !last_range.end_bound.is_empty() {
-                is_continuous = false;
-                gaps.push(RangeWorkUnit {
-                    start_bound: last_range.end_bound.clone(),
-                    end_bound: vec![],
-                });
-            }
-        }
-    }
+        let (ok_div3, mut gaps_div3) =
+            check_single_partition_continuity(div3, Some("divisible_by_3"));
+        let (ok_cop3, gaps_cop3) = check_single_partition_continuity(cop3, Some("coprime_to_3"));
+        gaps_div3.extend(gaps_cop3);
+        (ok_div3 && ok_cop3, gaps_div3)
+    } else {
+        check_single_partition_continuity(ranges, None)
+    };
 
     let result = ContinuityResult {
         is_continuous,
@@ -1062,7 +1131,7 @@ pub extern "C" fn verify_certificate(
         let cert_json_str = cert_json_c.to_string_lossy();
         let expected_pub_key = pub_key_c.to_string_lossy();
 
-        let verified = match verify_certificate_core(&cert_json_str, &expected_pub_key) {
+        let verified = match verify_certificate_core(&cert_json_str, &expected_pub_key, None) {
             Ok(v) => v,
             Err(e) => {
                 write_error(e.message());
@@ -1293,6 +1362,39 @@ mod tests {
     }
 
     #[test]
+    fn test_path_continuity_dual_mod3_partitions() {
+        let both_complete = r#"[
+            {"partition": "divisible_by_3", "start_bound": [], "end_bound": [3, 5]},
+            {"partition": "divisible_by_3", "start_bound": [3, 5], "end_bound": []},
+            {"partition": "coprime_to_3", "start_bound": [], "end_bound": [5, 7]},
+            {"partition": "coprime_to_3", "start_bound": [5, 7], "end_bound": []}
+        ]"#;
+        let res_ok: ContinuityResult =
+            serde_json::from_str(&compute_path_continuity(both_complete).unwrap()).unwrap();
+        assert!(res_ok.is_continuous);
+        assert!(res_ok.gaps.is_empty());
+
+        // Single partition only -> must fail with gap for missing partition
+        let only_div3 = r#"[
+            {"partition": "divisible_by_3", "start_bound": [], "end_bound": []}
+        ]"#;
+        let res_missing: ContinuityResult =
+            serde_json::from_str(&compute_path_continuity(only_div3).unwrap()).unwrap();
+        assert!(!res_missing.is_continuous);
+        assert_eq!(res_missing.gaps.len(), 1);
+        assert_eq!(
+            res_missing.gaps[0].partition.as_deref(),
+            Some("coprime_to_3")
+        );
+
+        // Unknown partition -> error
+        let unknown = r#"[
+            {"partition": "mod_7", "start_bound": [], "end_bound": []}
+        ]"#;
+        assert!(compute_path_continuity(unknown).is_err());
+    }
+
+    #[test]
     fn test_validate_telemetry_numbers_valid() {
         let v1 = serde_json::json!(100);
         let v2 = serde_json::json!(-500);
@@ -1436,7 +1538,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_manifest_cert, "00").unwrap_err();
+        let err = verify_certificate_core(&empty_manifest_cert, "00", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing manifest_hash");
 
@@ -1448,7 +1550,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_pubkey_cert, "").unwrap_err();
+        let err = verify_certificate_core(&empty_pubkey_cert, "", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing public_key");
 
@@ -1460,7 +1562,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_sig_cert, "00").unwrap_err();
+        let err = verify_certificate_core(&empty_sig_cert, "00", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing signature");
 
@@ -1511,6 +1613,8 @@ mod tests {
             None,
             None,
             None,
+            Some(0),
+            None,
         );
         let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
         let valid_cert_json = serde_json::json!({
@@ -1522,7 +1626,7 @@ mod tests {
         })
         .to_string();
 
-        let verified = verify_certificate_core(&valid_cert_json, &pub_hex)
+        let verified = verify_certificate_core(&valid_cert_json, &pub_hex, None)
             .expect("Valid signed certificate should pass core validator");
         assert_eq!(verified.manifest_hash, manifest_hash);
 
@@ -1550,5 +1654,175 @@ mod tests {
             None => std::env::remove_var("UALBF_PROOF_MANIFEST"),
         }
         let _ = std::fs::remove_file(&temp_manifest);
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        assert!(CORE_TCB_FILES.contains(&"biguint_verify.rs"));
+        assert!(CORE_TCB_FILES.contains(&"sidecar_resolver.rs"));
+
+        let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let sidecar_hash = "ab".repeat(32);
+
+        // 1. bounds_exceeded = true must be rejected even with valid signature
+        let bad_payload = format_payload(
+            manifest_hash,
+            "logic_hash",
+            None,
+            10,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&sidecar_hash),
+            Some(0),
+            Some(true),
+        );
+        let bad_sig = hex::encode(signing_key.sign(bad_payload.as_bytes()).to_bytes());
+        let bad_cert = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": "logic_hash",
+            "public_key": pub_hex,
+            "signature": bad_sig,
+            "telemetry": {
+                "total_branches_searched": 10,
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "trace_hash": "",
+                "factorization_depth": 0,
+                "sidecar_hash": sidecar_hash,
+                "math_interruptions": 0,
+                "bounds_exceeded": true
+            }
+        })
+        .to_string();
+        let err = verify_certificate_core(&bad_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
+        assert!(err.message().contains("bounds_exceeded"));
+
+        // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash bound
+        let good_payload = format_payload(
+            manifest_hash,
+            "logic_hash",
+            None,
+            10,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&sidecar_hash),
+            Some(0),
+            Some(false),
+        );
+        assert!(good_payload.contains("\"math_interruptions\":0"));
+        assert!(good_payload.contains("\"bounds_exceeded\":false"));
+        assert!(good_payload.contains(&sidecar_hash));
+
+        let good_sig = hex::encode(signing_key.sign(good_payload.as_bytes()).to_bytes());
+        let good_cert = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": "logic_hash",
+            "public_key": pub_hex,
+            "signature": good_sig,
+            "telemetry": {
+                "total_branches_searched": 10,
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "trace_hash": "",
+                "factorization_depth": 0,
+                "sidecar_hash": sidecar_hash,
+                "math_interruptions": 0,
+                "bounds_exceeded": false
+            }
+        })
+        .to_string();
+        assert!(verify_certificate_core(&good_cert, &pub_hex, Some(manifest_hash)).is_ok());
+
+        // 3. Tampering sidecar_hash invalidates signature
+        let tampered_cert = good_cert.replace(&sidecar_hash, &"cd".repeat(32));
+        let tamper_err =
+            verify_certificate_core(&tampered_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
+        assert!(tamper_err
+            .message()
+            .contains("Invalid cryptographic signature"));
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let base_telemetry = serde_json::json!({
+            "total_branches_searched": 42,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0
+        });
+
+        let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let verified_logic_hash = "deadbeef";
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let payload = format_payload(
+            manifest_hash,
+            verified_logic_hash,
+            None,
+            42,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(0),
+            None,
+        );
+        let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
+        let valid_cert_json = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": verified_logic_hash,
+            "public_key": pub_hex,
+            "signature": sig_hex,
+            "telemetry": base_telemetry
+        })
+        .to_string();
+
+        // manifest_hash is synthetic and matches no file on disk; succeeding with Some(...)
+        // proves verify_certificate_core uses the pre-verified digest instead of reading disk.
+        let verified = verify_certificate_core(&valid_cert_json, &pub_hex, Some(manifest_hash))
+            .expect("Pre-verified manifest digest should bypass runtime disk read");
+        assert_eq!(verified.manifest_hash, manifest_hash);
+
+        let err = verify_certificate_core(&valid_cert_json, &pub_hex, Some("wrong_manifest_hash"))
+            .unwrap_err();
+        assert!(matches!(err, CertificateValidationError::Runtime(_)));
+        assert_eq!(
+            err.message(),
+            "Manifest hash mismatch in core verification engine!"
+        );
     }
 }

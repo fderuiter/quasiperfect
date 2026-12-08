@@ -16,45 +16,6 @@
           };
         };
 
-        verusPkg = let
-          systemMap = {
-            "x86_64-linux" = {
-              name = "verus-0.2026.07.18.3a4d30b-x86-linux.zip";
-              sha256 = "7097a91ea4bf5896a418d90743626cbe5c085ce5ef8a64ed8d84c0aa5e49ac55";
-            };
-            "x86_64-darwin" = {
-              name = "verus-0.2026.07.18.3a4d30b-x86-macos.zip";
-              sha256 = "7eebd809babe59ef72fd619411c3b89f8becd2d6500bf01abad88d0595828f35";
-            };
-            "aarch64-darwin" = {
-              name = "verus-0.2026.07.18.3a4d30b-arm64-macos.zip";
-              sha256 = "74958a303e97ea7a267caead7ff8a51321af83855be6e33e6d4135a5e9c9b475";
-            };
-          };
-          systemInfo = systemMap.${system} or systemMap."x86_64-linux";
-        in pkgs.stdenv.mkDerivation {
-          pname = "verus";
-          version = "0.2026.07.18.3a4d30b";
-          src = pkgs.fetchurl {
-            url = "https://github.com/verus-lang/verus/releases/download/release/0.2026.07.18.3a4d30b/${systemInfo.name}";
-            sha256 = "${systemInfo.sha256}";
-          };
-          nativeBuildInputs = [ pkgs.unzip ] ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.autoPatchelfHook;
-          buildInputs = pkgs.lib.optionals pkgs.stdenv.isLinux [
-            pkgs.stdenv.cc.cc.lib
-            pkgs.zlib
-            pkgs.gmp
-            rustToolchain
-          ];
-          unpackCmd = "unzip $curSrc";
-          installPhase = ''
-            mkdir -p $out/bin
-            VERUS_DIR=$(dirname $(find . -type f -name verus | head -n 1))
-            cp -r $VERUS_DIR/* $out/bin/
-            chmod +x $out/bin/verus $out/bin/rust_verify $out/bin/z3 || true
-          '';
-        };
-
         rustToolchain = let
           systemMap = {
             "x86_64-linux" = {
@@ -326,7 +287,6 @@
           engine = ualbfEngine;
           leanDeps = leanDeps;
           lean = leanPkg;
-          verus = verusPkg;
         };
 
         checks = {
@@ -491,30 +451,6 @@ with open("pubkey.txt", "w") as f:
               touch $out/success
             '';
           };
-
-          verus-proofs = pkgs.stdenv.mkDerivation {
-            pname = "verus-proofs-check";
-            version = "0.1.0";
-            src = ./.;
-
-            nativeBuildInputs = [ verusPkg rustToolchain ];
-
-            VERUS_USE_RUSTUP = "0";
-            LD_LIBRARY_PATH = "${rustToolchain}/lib";
-            DYLD_LIBRARY_PATH = "${rustToolchain}/lib";
-
-            buildPhase = ''
-              echo "Running Verus semantic proof verification..."
-              export HOME=$TMPDIR
-              cd ualbf-project/rust-engine/src
-              verus --crate-type=lib verus_proofs.rs
-            '';
-
-            installPhase = ''
-              mkdir -p $out
-              touch $out/success
-            '';
-          };
         };
 
         devShells.default = pkgs.mkShell {
@@ -563,10 +499,10 @@ with open("pubkey.txt", "w") as f:
             export Z3_SYS_Z3_HEADER="${pkgs.z3.dev}/include/z3.h"
             export Z3_LIBRARY_PATH_OVERRIDE="${pkgs.z3}/lib"
             export CPATH="$PWD/ualbf-project/verification-lib/include:$PWD/ualbf-project/target/include:$CPATH"
-            if [ -e .git ]; then
+            if [ -z "''${CI:-}" ] && [ -e .git ]; then
               PRE_COMMIT_HOOK="$(git rev-parse --git-path hooks/pre-commit 2>/dev/null || echo .git/hooks/pre-commit)"
               if [ ! -f "$PRE_COMMIT_HOOK" ]; then
-                pre-commit install --install-hooks || true
+                pre-commit install --install-hooks >&2 || true
               fi
             fi
           '';
