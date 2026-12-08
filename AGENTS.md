@@ -47,6 +47,8 @@ cd ualbf-project
 
 # Core Rust & Lean quality checks (ci.yml: verify-and-build)
 # Runs: cargo fmt --check, cargo clippy --workspace -- -D warnings,
+#       cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings,
+#       cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings,
 #       cargo llvm-cov --workspace --fail-under-functions 80,
 #       ./scripts/check_lean_fmt.sh, and ./scripts/check-code-quality.sh
 make check-core
@@ -97,6 +99,8 @@ pytest tests/test_verify_cert.py --no-cov
 ```bash
 cd ualbf-project
 cargo test --workspace --release
+cargo test -p verification-lib --features cli,signing --release
+cargo test -p ualbf_engine --features lattice --release lattice
 ```
 
 ### Nix Flake Checks (`ci.yml: core-gating`)

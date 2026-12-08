@@ -157,7 +157,13 @@ jobs:
         run: nix develop --command bash -c "cd ualbf-project && make verify-sync SKIP_VERIFICATION_LIB=1"
 
       - name: Run Cargo Test Workspace
-        run: nix develop --command bash -c "cd ualbf-project && cargo test --workspace --release"
+        run: |
+          nix develop --command bash -euo pipefail -c "
+            cd ualbf-project
+            cargo test --workspace --release
+            cargo test -p verification-lib --features cli,signing --release
+            cargo test -p ualbf_engine --features lattice --release lattice
+          "
 
       - name: Upload Rust Coverage Report
         if: always()
