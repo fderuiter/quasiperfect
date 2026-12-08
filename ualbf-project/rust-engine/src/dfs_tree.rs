@@ -3778,4 +3778,128 @@ mod tests {
             "Emitted proof tree should exercise both prime-power and bipartition splits"
         );
     }
+
+    #[test]
+    fn test_prefix_5_squared_not_starved_under_10_43() {
+        crate::lean_ffi::initialize_lean_runtime();
+
+        let odd_primes: Vec<u64> = vec![
+            3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73,
+        ];
+        let mut comps: Vec<PrimePower> = Vec::new();
+        for &p in &odd_primes {
+            let p_u = Uint::from_u64(p);
+            for e in 1..=4u32 {
+                let two_e = 2 * e;
+                let mut val = Uint::one();
+                let mut sigma = Uint::one();
+                for _ in 0..two_e {
+                    val *= p_u;
+                    sigma += val;
+                }
+                let shifted = sigma << 64;
+                let div_res: Uint = shifted / val;
+                let mut ab = div_res.as_u128();
+                if shifted % val != Uint::zero() {
+                    ab += 1;
+                }
+                comps.push(PrimePower {
+                    p,
+                    two_e,
+                    val,
+                    sigma,
+                    sigma_factors: vec![],
+                    needs_rho: vec![],
+                    abundance_fp: ab,
+                });
+            }
+        }
+
+        // Phase 1 sorts by descending abundance_fp (p^8 before p^2 for each prime).
+        comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+
+        let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+        let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+        let idx_5_sq = comps
+            .iter()
+            .position(|c| c.p == 5 && c.two_e == 2)
+            .expect("5^2 component must exist");
+        let idx_after_5 = max_idx_5 + 1;
+
+        let lazy_cache = make_lazy_cache(comps.len());
+        let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+
+        let target_min = Uint::from_u32(10).pow(35);
+        let target_bound = Uint::from_u32(10).pow(43);
+        let stop_threshold = Uint::from_u64(100_000_000_000);
+
+        assert_eq!(
+            backbone.max_allowed_factors(idx_after_5, Uint::from_u64(25), target_bound),
+            14
+        );
+
+        let suffix_abundance: Vec<u128> = (0..=20)
+            .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
+            .collect();
+
+        let mut curr = Prefix {
+            n_l: Uint::from_u64(25),
+            s_l: Uint::from_u64(31),
+            last_idx: idx_after_5,
+            factors: vec![5],
+            sigma_factors: vec![Uint::from_u64(31)],
+            sigma_factors_u64: vec![31],
+            active_mask: backbone.compatibility_matrix[idx_5_sq].clone().into(),
+            sigma_mod24: 31 % 24,
+        };
+
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let count = AtomicUsize::new(0);
+        let pruned_count = AtomicUsize::new(0);
+        let abundance_pruned = AtomicUsize::new(0);
+        let completed_weight_scaled = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let active_primes = make_active_primes();
+        let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+        let (tx, rx) = crossbeam_channel::bounded(16);
+
+        let should_explore = check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            None,
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            Some(&tx),
+            0,
+            &AtomicU64::new(0),
+        );
+
+        assert!(
+            should_explore,
+            "Prefix N_L = 5^2 must not be pruned by unconditional or dynamic starvation under 10^43"
+        );
+        assert_eq!(
+            abundance_pruned.load(Ordering::Relaxed),
+            0,
+            "No abundance/starvation prune should fire for N_L = 5^2 under 10^43"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "No starvation trace event should be emitted for N_L = 5^2 under 10^43"
+        );
+    }
 }
