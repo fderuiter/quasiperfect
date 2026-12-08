@@ -23,6 +23,5 @@ This report explicitly links implemented Rust functions to their corresponding L
 
 ## 5. Mod-3 Partitioned Sieve & Coprime-3 Reachability
 - **Lean Theorem:** `rust_sieve_soundness_mod_3` in `lean4-proofs/UALBF/Engine/SieveSoundness.lean`, `ualbf_check_mod_3_soundness_ffi`, `qpn_coprime_3_sigma_mod_3`, and `coprime_3_reachability_soundness` in `lean4-proofs/UALBF/Engine/Mod3Bridge.lean`
-- **Verus Specification:** Implemented as a component in the `ModularSieve` framework.
 - **Rust Implementation:** `check_mod_3` in `rust-engine/src/lean_ffi.rs` via `get_component_static_rejection` in `rust-engine/src/obstruction.rs` and `can_reach_sigma_div_by_3` in `rust-engine/src/dfs_tree.rs`
 
