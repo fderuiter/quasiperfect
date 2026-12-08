@@ -429,8 +429,12 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | Key | Action |
 |---|---|
 | 'q' / 'Q' | Quit |
-| 'r' | Raise bounds and re-run (after completion) |
-| 'l' | Toggle Lean proof status overlay |
+| 'p' / 'P' | Pause / resume active engine subprocess |
+| 'r' / 'R' | Retry same bounds after failure, or raise bounds and re-run after completion |
+| 's' / 'S' / 'n' / 'N' | Skip and raise bounds after failure |
+| 'e' / 'E' | Export diagnostic snapshot to logs directory |
+| 'l' / 'L' | Toggle Lean proof status overlay |
+| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
 
 ### Directly
 

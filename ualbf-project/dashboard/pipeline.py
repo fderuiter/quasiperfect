@@ -66,6 +66,8 @@ class PipelineMixin:
     search_scope_status: str
     target_bound: str
     abundance_pruned: int
+    raycast_pruned: int
+    boundary_pruned: int
     overflow_count: int
     progress_pct: float
     processed_text: str
@@ -76,6 +78,9 @@ class PipelineMixin:
     if TYPE_CHECKING:
 
         def _log(self, text: str, level: str = "info") -> None: ...
+        def _record_bound_history(
+            self, bound_min: int, bound_max: int, result: str, elapsed: float
+        ) -> None: ...
 
     # ═══════════════════════════════════════════════════════════════════
     #  RunState properties & shutdown coordination
@@ -288,8 +293,8 @@ class PipelineMixin:
 
                 if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
                     elapsed = time.time() - run_start
-                    self.bound_history.append(
-                        (self.bound_min, self.bound_max, "⏹ Aborted", elapsed)
+                    self._record_bound_history(
+                        self.bound_min, self.bound_max, "⏹ Aborted", elapsed
                     )
                     break
 
@@ -337,8 +342,8 @@ class PipelineMixin:
                     result = "⏹ Aborted"
                 else:
                     result = "✗ Failed"
-                self.bound_history.append(
-                    (self.bound_min, self.bound_max, result, elapsed)
+                self._record_bound_history(
+                    self.bound_min, self.bound_max, result, elapsed
                 )
 
                 if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
@@ -371,10 +376,6 @@ class PipelineMixin:
 
                 if getattr(self, "is_headless", False):
                     self.stop_event.set()
-                    break
-
-                if self._drain_pending_actions():
-                    self.request_shutdown()
                     break
 
                 outcome = ActionOutcome.EXIT
@@ -412,6 +413,8 @@ class PipelineMixin:
     def _reset_engine_stats(self):
         self.paused = False
         self.abundance_pruned = 0
+        self.raycast_pruned = 0
+        self.boundary_pruned = 0
         self.overflow_count = 0
         self.progress_pct = 0.0
         self.processed_text = "0"
@@ -712,8 +715,23 @@ class PipelineMixin:
                         if json_event
                         else line
                     )
+                    raycast_pruned = (
+                        int(json_event.get("rp", 0))
+                        if isinstance(json_event, dict)
+                        else None
+                    )
+                    boundary_pruned = (
+                        int(json_event.get("bp", 0))
+                        if isinstance(json_event, dict)
+                        else None
+                    )
                     self._trace_write_dfs_results(  # type: ignore[attr-defined]
-                        log_file, ts_full, dfs_trace_line, phase2_elapsed
+                        log_file,
+                        ts_full,
+                        dfs_trace_line,
+                        phase2_elapsed,
+                        raycast_pruned=raycast_pruned,
+                        boundary_pruned=boundary_pruned,
                     )
                     log_file.flush()
                     last_log_time = now
