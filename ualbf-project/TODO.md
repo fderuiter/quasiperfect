@@ -6,12 +6,13 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## What is established
 
-- The Lean library builds with warnings as errors. Of the 92 theorems registered in `proof_manifest.json`, 90 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/Pure/ABCConjecture.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
+- The Lean library builds with warnings as errors. Of the 93 theorems registered in `proof_manifest.json`, 91 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/Pure/ABCConjecture.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
 - Proven results about a quasiperfect number N include:
   - N is an odd perfect square.
   - N satisfies the mod-8 and mod-24 (Touchard) residue constraints on σ(N).
   - If gcd(N, 15) = 1, then ω(N) ≥ 15.
-  - If gcd(N, 3) = 1, then ω(N) ≥ 7.
+  - If gcd(N, 3) = 1, then ω(N) ≥ 8 (pure-kernel `rfl` certificate in `UALBF/QPN/Coprime3Omega8Cert.lean`).
+  - Unconditionally (including 3 ∣ N), ω(N) ≥ 7 (pure-kernel Hagis & Cohen certificate in `UALBF/QPN/HagisCohenCert.lean`).
   - The cyclotomic and Zsigmondy forcing lemmas about primes dividing σ(N).
 
 ## What is not established

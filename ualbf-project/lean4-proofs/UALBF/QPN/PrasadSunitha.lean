@@ -9,6 +9,7 @@ import Mathlib.Data.Nat.Factorization.Basic
 import UALBF.FFI
 import UALBF.ManifestConstants
 import UALBF.QPN.HagisCohenCert
+import UALBF.QPN.Coprime3Omega8Cert
 
 namespace UALBF.QPN.PrasadSunitha
 
@@ -577,35 +578,18 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-/-- Proved by the abundancy argument: a quasiperfect number `N` coprime to 3
-    has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7) distinct prime factors.
-    Every prime factor is at least 5, so if `ω(N) ≤ 6` then
-    `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 5/4 · 7/6 · 11/10 · 13/12 · 17/16 · 19/18 < 2`. -/
+/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`):
+    a quasiperfect number `N` coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
+    distinct prime factors, with zero axioms, zero `sorry`, and zero `native_decide`. -/
 theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card := by
-  by_contra h_lt
-  push Not at h_lt
-  simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h_lt
-  have h_ge5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
-  have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
-      ∏ p ∈ P6, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    apply prod_ratio_le_of_head_subset N.primeFactors P6 23 (by norm_num)
-    · intro p hp; have := h_ge5 p hp; omega
-    · intro p hp hpT
-      exact primes_Icc_5_22_sub_p6 p (Finset.mem_Icc.mpr ⟨h_ge5 p hp, hpT⟩)
-        (Nat.prime_of_mem_primeFactors hp)
-    · decide
-    · rw [p6_card]; omega
-  have := qpn_prod_ratio_gt_two h_qpn
-  have := p6_prod_lt_2
-  linarith
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
+  UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
 
-/-- Proved here (not assumed) by the abundancy argument: a quasiperfect number `N`
-    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7)
-    distinct prime factors, matching Hagis & Cohen (1982)'s general bound `ω(N) ≥ 7`.
-    (The hypothesis `5 ∈ N.primeFactors` is kept for interface compatibility but is not
-    needed by the proof.) -/
+/-- Proved here (not assumed) via `qpn_coprime_3_omega_bound`: a quasiperfect number `N`
+    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
+    distinct prime factors. (The hypothesis `5 ∈ N.primeFactors` is kept for interface
+    compatibility but is not needed by the proof.) -/
 theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
     UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
@@ -614,15 +598,18 @@ theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
     has at least `BASELINE_MIN_PRIME_FACTORS` (= 7) distinct prime factors, whether or not
     it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
-    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 abundancy proof
-    (`qpn_coprime_3_omega_bound`). -/
+    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 8-factor
+    kernel-checked certificate proof (`qpn_coprime_3_omega_bound`). -/
 theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
   · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
   · have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    exact qpn_coprime_3_omega_bound h_qpn h_coprime
+    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
+    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS]
+    omega
 
 /-- Unconditional lower bound on the number of distinct prime factors of any
     quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/

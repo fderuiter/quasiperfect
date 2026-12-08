@@ -371,8 +371,8 @@
       },
       "engine_justified_gap": 0,
       "is_axiomatic": false,
-      "justification": "Hagis & Cohen (1982) prove every quasiperfect number has at least 7 distinct prime factors; proved in Lean for this case (qpn_div_5_coprime_3_omega_bound) by the abundancy argument 5/4 * 7/6 * 11/10 * 13/12 * 17/16 * 19/18 < 2. A stronger bound for this case is not established, so the engine does not prune on one.",
-      "proof_bound": 7
+      "justification": "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 / UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound): every quasiperfect number coprime to 3 has at least 8 distinct prime factors (zero axioms, zero sorry, zero native_decide).",
+      "proof_bound": 8
     },
     "hagis1982": {
       "citation": {
@@ -404,8 +404,8 @@
     "sources": {
       "env_manifest.json": "110d5e77768dfbf6b523d8b5704912b32e7619b2bd5976dea86e1d21c466e5fc",
       "flake.nix": "68e6aac4d0caf5421ac1280dfe69e0d9e62b20989a0f9b9b7628ca3198adcb47",
-      "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
-      "ualbf-project/proof_manifest.json": "c7b0e05cfd5831ece47ab4d88ef9d6ab371dd220f1ce08aa455ba08ea022aa22",
+      "ualbf-project/bounds_manifest.json": "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e",
+      "ualbf-project/proof_manifest.json": "3d56ac30b11ea819d14358a44a5ebb412fa6494ff90689b1bbb7a155701e4eb9",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -661,49 +661,49 @@
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.baseline_component_bound_qpn",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.coprime_3_component_bound_qpn",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.prasad_sunitha_component_bound",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.prasad_sunitha_component_bound_hagis1982",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.prasad_sunitha_component_bound_qpn",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.ruleA_safe",
         "status": "proven"
       },
       {
-        "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a",
+        "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083",
         "file": "UALBF/Engine/SearchMonad.lean",
         "name": "UALBF.Engine.ruleB_safe",
         "status": "proven"
@@ -949,37 +949,37 @@
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.qpn_omega_bound",
         "status": "proven"
       },
       {
-        "checksum": "9dbdb53faa33196e5ba8b4b46dd5af271ef751131fd41bc78fb8b26aaf64a0a8",
+        "checksum": "ffa32ccf8deb6e7912093be1a310fb5afcd41d3863486136aceac32cd7997463",
         "file": "UALBF/QPN/PrasadSunitha.lean",
         "name": "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
         "status": "proven"
