@@ -536,8 +536,8 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         except Exception:
                             shutil.copy2(h_f, s_f)
 
-    # Copy parent root files and skill guide directories (docs_manifest.json, README.md, env_manifest.json, env_manifest.schema.json, .jules) if present and not in staging_dir
-    for parent_item in TOP_LEVEL_MANIFESTS + (".jules",):
+    # Copy parent root files and skill/workflow directories if present and not in staging_dir
+    for parent_item in TOP_LEVEL_MANIFESTS + (".jules", ".github"):
         parent_path = _find_root_file(host_dir, parent_item)
         staging_target = os.path.join(staging_dir, parent_item)
         if os.path.exists(parent_path):
@@ -1700,6 +1700,10 @@ def check_documentation(manifest, repo_root=None):
         target_repo_rel = os.path.join(manifest_dir, target.lstrip("/"))
         if os.path.exists(target_repo_rel):
             return True
+        if target.lstrip("/") == "ualbf-project" and os.path.exists(
+            os.path.join(manifest_dir, "proof_manifest.json")
+        ):
+            return True
         if target.lstrip("/").startswith("ualbf-project/"):
             target_stripped = target.lstrip("/")[len("ualbf-project/") :]
             if os.path.exists(os.path.join(manifest_dir, target_stripped)):
@@ -1733,6 +1737,8 @@ def check_documentation(manifest, repo_root=None):
         with open(manifest_path, "r", encoding="utf-8") as f:
             docs_manifest = json.load(f)
         for key, classification in docs_manifest.items():
+            if key == "prefix_rules" or not isinstance(classification, str):
+                continue
             cand1 = os.path.join(manifest_dir, key)
             cand2 = os.path.join(os.path.dirname(manifest_dir), key)
             cand3 = (

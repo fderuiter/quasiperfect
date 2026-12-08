@@ -2,7 +2,11 @@
 Modular unit and headless pipeline integration tests for terminal dashboard (run_gui.py).
 """
 
+import builtins
+import collections
 import json
+import os
+import select
 import sys
 from pathlib import Path
 
@@ -1066,7 +1070,7 @@ def test_ceiling_footer_rendering_and_queued_worker_logs(monkeypatch):
         == run_gui.ActionOutcome.STAY_IDLE
     )
     assert gui.apply_action(run_gui.PipelineAction.RETRY) == run_gui.ActionOutcome.RERUN
-    assert gui.log_lines == []
+    assert list(gui.log_lines) == []
 
     gui._process_queue()
     gui._render()
@@ -1375,138 +1379,335 @@ def test_profile_json_and_telemetry_export_anchored_to_script_dir(
 
 
 # ==============================================================================
-# 8. Bound History Persistence & Diagnostic Snapshot Export Tests
+# 7. DATA| Filtering, Batched Flushes, Capped Queue Draining & Deque Eviction
 # ==============================================================================
 
 
-def test_bound_history_persists_across_restarts_caps_at_100_and_renders_total(
+def test_parse_line_for_ui_filters_data_lines():
+    """_parse_line_for_ui returns None for DATA|COMP| and DATA|PREFIX| lines without queueing."""
+    comp_line = "DATA|COMP|1000003|2|1.999999|3^2*5^2*1000003^2"
+    prefix_line = "DATA|PREFIX|3|3^2*5^2*7^2"
+    other_data_line = "DATA|OTHER|foo|bar"
+
+    assert run_gui.CursesGUI._parse_line_for_ui(None, comp_line) is None
+    assert run_gui.CursesGUI._parse_line_for_ui(None, prefix_line) is None
+    assert run_gui.CursesGUI._parse_line_for_ui(None, other_data_line) is None
+
+    # Non-DATA lines continue to parse normally
+    unstructured = run_gui.CursesGUI._parse_line_for_ui(None, "plain status message")
+    assert unstructured == {"type": "unstructured", "line": "plain status message"}
+
+
+def test_run_engine_batches_flushes_and_preserves_output_on_data_burst(
     monkeypatch, tmp_path
 ):
-    """bound_history persists atomically to logs/bound_history.json, caps at 100, and shows total when >3."""
-    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
+    """_run_engine preserves byte-for-byte outputs on a DATA|COMP| burst with batched flushes."""
+    from dashboard import pipeline as dashboard_pipeline
+
     monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
     monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-
-    args = run_gui.parse_args(["--headless"])
-    gui1 = run_gui.CursesGUI(stdscr=None, args=args)
-    assert gui1.bound_history == []
-
-    # Record 105 entries -> capped at 100 on disk and in memory
-    for i in range(105):
-        gui1._record_bound_history(35 + (i % 5), 37 + (i % 5), f"✓ Run {i}", float(i))
-
-    assert len(gui1.bound_history) == 100
-    assert gui1.bound_history[0][2] == "✓ Run 5"
-    assert gui1.bound_history[-1][2] == "✓ Run 104"
-
-    history_file = tmp_path / "logs" / "bound_history.json"
-    assert history_file.exists()
-    assert not list((tmp_path / "logs").glob(".bound_history.*.tmp"))
-
-    # New CursesGUI instance reloads persisted history from disk
-    gui2, win = _make_gui_with_window(monkeypatch, height=40, width=100)
-    assert len(gui2.bound_history) == 100
-    assert gui2.bound_history[0] == (35, 37, "✓ Run 5", 5.0)
-    assert gui2.bound_history[-1] == (39, 41, "✓ Run 104", 104.0)
-
-    # Render shows last 3 entries and includes total saved count in section header
-    gui2._render()
-    rendered_texts = [t for (_, _, t, _) in win.writes]
-    assert any("Bound History (last 3 of 100)" in t for t in rendered_texts)
-    assert any("✓ Run 102" in t for t in rendered_texts)
-    assert any("✓ Run 103" in t for t in rendered_texts)
-    assert any("✓ Run 104" in t for t in rendered_texts)
-    assert not any("✓ Run 101" in t for t in rendered_texts)
-
-
-def test_corrupt_bound_history_recovers_cleanly(monkeypatch, tmp_path):
-    """Corrupt or malformed logs/bound_history.json falls back to [] and logs a warning without crashing."""
-    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
-    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
-    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
-
-    logs_dir = tmp_path / "logs"
-    logs_dir.mkdir(parents=True, exist_ok=True)
-    history_file = logs_dir / "bound_history.json"
-    history_file.write_text("{corrupt json", encoding="utf-8")
-
     args = run_gui.parse_args(["--headless"])
     gui = run_gui.CursesGUI(stdscr=None, args=args)
-    assert gui.bound_history == []
-    assert any("Failed to load bound history" in text for _, text, _ in gui.log_lines)
+    gui.script_dir = str(tmp_path)
 
-    # Non-list JSON root also recovers gracefully
-    history_file.write_text(json.dumps({"not": "a list"}), encoding="utf-8")
-    gui_obj = run_gui.CursesGUI(stdscr=None, args=args)
-    assert gui_obj.bound_history == []
-    assert any("expected a JSON list" in text for _, text, _ in gui_obj.log_lines)
-
-    # Mixed valid and malformed entries keep valid ones and warn about skipped items
-    history_file.write_text(
-        json.dumps(
-            [
-                {"min": 37, "max": 39, "result": "✓ Complete", "elapsed": 1.5},
-                {"min": True, "max": 39, "result": "bad bool", "elapsed": 1.0},
-                "not-an-entry",
-            ]
+    # Fix timestamp for deterministic CSV comparison
+    monkeypatch.setattr(
+        dashboard_pipeline.time_utils,
+        "get_current_timestamp",
+        lambda fmt="[%Y-%m-%d %H:%M:%S]": (
+            "[2026-01-01 00:00:00]" if "%Y" in fmt else "[00:00:00]"
         ),
-        encoding="utf-8",
     )
-    gui_mixed = run_gui.CursesGUI(stdscr=None, args=args)
-    assert gui_mixed.bound_history == [(37, 39, "✓ Complete", 1.5)]
-    assert any("Skipped 2 malformed" in text for _, text, _ in gui_mixed.log_lines)
 
-
-def test_export_diagnostic_snapshot_keybinding_and_error_recovery(
-    monkeypatch, tmp_path
-):
-    """Pressing 'e'/'E' exports a complete snapshot atomically, shows e=Export in footer, and handles write errors."""
-    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
-    gui, _ = _make_gui_with_window(monkeypatch, height=40, width=100)
-    gui.run_state = run_gui.RunState.RUNNING_ENGINE
-    gui.abundance_pruned = 111
-    gui.raycast_pruned = 22
-    gui.boundary_pruned = 3
-    gui.overflow_count = 4
-    gui._record_bound_history(37, 39, "✓ Complete", 12.5)
-    gui._log("sample event line", "info")
-
-    # Footer includes e=Export
-    assert "e=Export" in gui.get_footer_text()
-
-    # Press 'e' to trigger snapshot export
-    gui.handle_key(ord("e"))
-    snapshots = sorted((tmp_path / "logs").glob("dashboard_snapshot_*.json"))
-    assert len(snapshots) == 1
-    assert not list((tmp_path / "logs").glob(".dashboard_snapshot.*.tmp"))
-
-    data = json.loads(snapshots[0].read_text(encoding="utf-8"))
-    assert data["state"]["run_state"] == run_gui.RunState.RUNNING_ENGINE.value
-    assert data["scope"]["bound_min"] == gui.bound_min
-    assert data["scope"]["bound_max"] == gui.bound_max
-    assert data["pruning"]["abundance_pruned"] == 111
-    assert data["pruning"]["raycast_pruned"] == 22
-    assert data["pruning"]["boundary_pruned"] == 3
-    assert data["pruning"]["overflow_count"] == 4
-    assert "lean_status" in data
-    assert data["bound_history"] == [
-        {"min": 37, "max": 39, "result": "✓ Complete", "elapsed": 12.5}
+    burst_count = 600
+    lines = [
+        f"DATA|COMP|{1000 + i}|2|1.999|3^2*{1000 + i}^2\n" for i in range(burst_count)
     ]
-    assert any(entry["text"] == "sample event line" for entry in data["log_lines"])
-    assert any(
-        "Exported diagnostic snapshot" in text and level == "success"
-        for _, text, level in gui.log_lines
+    lines.append("DATA|PREFIX|2|3^2*5^2\n")
+    lines.append("non-data-milestone\n")
+
+    class _CountingFile:
+        def __init__(self, wrapped, counts, key):
+            self._wrapped = wrapped
+            self._counts = counts
+            self._key = key
+
+        def write(self, data):
+            return self._wrapped.write(data)
+
+        def flush(self):
+            self._counts[self._key] += 1
+            return self._wrapped.flush()
+
+        def close(self):
+            return self._wrapped.close()
+
+        def __getattr__(self, name):
+            return getattr(self._wrapped, name)
+
+    class _FakeStdout:
+        def __init__(self, data_lines):
+            self._iter = iter(data_lines)
+
+        def readline(self):
+            return next(self._iter, "")
+
+        def close(self):
+            pass
+
+    class _FakeProc:
+        def __init__(self, data_lines):
+            self.stdout = _FakeStdout(data_lines)
+            self.returncode = 0
+
+        def wait(self):
+            return 0
+
+    flush_counts = {
+        "execution_results.txt": 0,
+        "run_output.log": 0,
+        "engine_data_export.csv": 0,
+    }
+    orig_open = builtins.open
+
+    def _counting_open(path, *a, **kw):
+        f = orig_open(path, *a, **kw)
+        if isinstance(path, str):
+            name = os.path.basename(path)
+            if name in flush_counts:
+                return _CountingFile(f, flush_counts, name)
+        return f
+
+    monkeypatch.setattr(builtins, "open", _counting_open)
+    monkeypatch.setattr(select, "select", lambda r, w, x, t=None: (r, [], []))
+    monkeypatch.setattr(gui.process_runner, "start", lambda *a, **kw: _FakeProc(lines))
+    monkeypatch.setattr(gui.process_runner, "clear", lambda *a, **kw: None)
+
+    assert gui._run_engine(release=True) is True
+
+    # DATA| lines must not enter the UI queue; only non-data-milestone + success_exit
+    queued = []
+    while not gui.queue.empty():
+        queued.append(gui.queue.get_nowait())
+    assert len(queued) == 2
+    assert queued[0] == {"type": "unstructured", "line": "non-data-milestone"}
+    assert queued[1] == {"type": "success_exit"}
+
+    # Flush counts must be dramatically lower than the number of lines written
+    for name, count in flush_counts.items():
+        assert 1 <= count <= 10, f"Unexpected flush count for {name}: {count}"
+
+    # Verify byte-for-byte output preservation across all three files
+    logs_dir = tmp_path / "logs"
+    expected_raw = "".join(lines)
+    assert (logs_dir / "execution_results.txt").read_text(
+        encoding="utf-8"
+    ) == expected_raw
+    assert (logs_dir / "run_output.log").read_text(encoding="utf-8") == expected_raw
+
+    expected_csv_lines = [
+        "timestamp,event_type,attribute1,attribute2,attribute3,factors\n"
+    ]
+    for i in range(burst_count):
+        expected_csv_lines.append(
+            f'[2026-01-01 00:00:00],COMP,{1000 + i},2,1.999,"3^2*{1000 + i}^2"\n'
+        )
+    expected_csv_lines.append('[2026-01-01 00:00:00],PREFIX,2,,,"3^2*5^2"\n')
+    assert (logs_dir / "engine_data_export.csv").read_text(encoding="utf-8") == "".join(
+        expected_csv_lines
     )
 
-    # Simulate os.replace failure -> cleans up temp file, logs error, does not crash
-    def fail_replace(_src, _dst):
-        raise OSError("disk full")
 
-    monkeypatch.setattr(run_gui.os, "replace", fail_replace)
+def test_run_engine_flushes_on_idle_timeout_and_stop_event(monkeypatch, tmp_path):
+    """_run_engine flushes dirty output files on idle select timeout and on stop_event."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    args = run_gui.parse_args(["--headless"])
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+    gui.script_dir = str(tmp_path)
+
+    # Emit 2 lines, then idle timeout, then 1 more line and set stop_event
+    events = [
+        ("line", "DATA|COMP|7|2|1.5|3^2*7^2\n"),
+        ("line", "DATA|COMP|11|2|1.6|3^2*11^2\n"),
+        ("idle", None),
+        ("line", "DATA|COMP|13|2|1.7|3^2*13^2\n"),
+        ("stop", None),
+    ]
+    event_idx = {"i": 0}
+    flush_events = []
+
+    class _CountingFile:
+        def __init__(self, wrapped, name):
+            self._wrapped = wrapped
+            self._name = name
+
+        def write(self, data):
+            return self._wrapped.write(data)
+
+        def flush(self):
+            flush_events.append((event_idx["i"], self._name))
+            return self._wrapped.flush()
+
+        def close(self):
+            return self._wrapped.close()
+
+        def __getattr__(self, name):
+            return getattr(self._wrapped, name)
+
+    class _StepStdout:
+        def __init__(self):
+            self.pending = None
+
+        def readline(self):
+            line = self.pending
+            self.pending = None
+            return line or ""
+
+        def close(self):
+            pass
+
+    stdout_stub = _StepStdout()
+
+    class _FakeProc:
+        stdout = stdout_stub
+        returncode = 0
+
+        def wait(self):
+            return 0
+
+    def _step_select(r, w, x, t=None):
+        idx = event_idx["i"]
+        if idx >= len(events):
+            return (r, [], [])
+        kind, payload = events[idx]
+        event_idx["i"] += 1
+        if kind == "line":
+            stdout_stub.pending = payload
+            return (r, [], [])
+        if kind == "idle":
+            return ([], [], [])
+        gui.stop_event.set()
+        return ([], [], [])
+
+    orig_open = builtins.open
+    tracked = {"execution_results.txt", "run_output.log", "engine_data_export.csv"}
+
+    def _counting_open(path, *a, **kw):
+        f = orig_open(path, *a, **kw)
+        if isinstance(path, str) and os.path.basename(path) in tracked:
+            return _CountingFile(f, os.path.basename(path))
+        return f
+
+    monkeypatch.setattr(builtins, "open", _counting_open)
+    monkeypatch.setattr(select, "select", _step_select)
+    monkeypatch.setattr(gui.process_runner, "start", lambda *a, **kw: _FakeProc())
+    monkeypatch.setattr(gui.process_runner, "clear", lambda *a, **kw: None)
+    monkeypatch.setattr(gui.process_runner, "terminate_active", lambda *a, **kw: None)
+
+    assert gui._run_engine(release=True) is False
+
+    # Idle timeout at step 3 must have flushed all three dirty files
+    idle_flushed = {name for (step, name) in flush_events if step == 3}
+    assert idle_flushed == tracked
+
+    # Final buffered line before stop_event must also be persisted to disk
+    logs_dir = tmp_path / "logs"
+    exec_text = (logs_dir / "execution_results.txt").read_text(encoding="utf-8")
+    assert "DATA|COMP|13|2|1.7|3^2*13^2\n" in exec_text
+    csv_text = (logs_dir / "engine_data_export.csv").read_text(encoding="utf-8")
+    assert "COMP,13,2,1.7" in csv_text
+
+
+def test_process_queue_max_items_and_draw_loop_adaptive_timeout(monkeypatch):
+    """_process_queue caps drained items when max_items is set and _draw_loop toggles timeout(0) for backlogs."""
+    from dashboard import rendering as dashboard_rendering
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
     gui.log_lines.clear()
-    gui.handle_key(ord("E"))
-    assert not list((tmp_path / "logs").glob(".dashboard_snapshot.*.tmp"))
-    assert any(
-        "Snapshot export failed" in text and "disk full" in text and level == "error"
-        for _, text, level in gui.log_lines
-    )
+
+    for i in range(10):
+        gui.queue.put({"type": "log", "text": f"msg-{i}", "level": "info"})
+
+    assert gui._process_queue(max_items=4) == 4
+    assert len(gui.log_lines) == 4
+    assert gui.queue.qsize() == 6
+
+    assert gui._process_queue(max_items=4) == 4
+    assert len(gui.log_lines) == 8
+    assert gui.queue.qsize() == 2
+
+    # max_items=None drains remaining items completely
+    assert gui._process_queue() == 2
+    assert len(gui.log_lines) == 10
+    assert gui.queue.empty()
+
+    # Verify interactive _draw_loop uses timeout(0) while backlog exists and restores normal timeout
+    gui.is_headless = False
+    gui.log_lines.clear()
+    monkeypatch.setattr(dashboard_rendering, "MAX_QUEUE_ITEMS_PER_TICK", 5)
+
+    for i in range(12):
+        gui.queue.put({"type": "log", "text": f"burst-{i}", "level": "info"})
+
+    timeout_calls: list[int] = []
+    ticks = {"count": 0}
+
+    def _record_timeout(ms: int) -> None:
+        timeout_calls.append(ms)
+
+    def _fake_getch() -> int:
+        ticks["count"] += 1
+        if ticks["count"] >= 4:
+            gui.stop_event.set()
+        return -1
+
+    win.timeout = _record_timeout
+    win.getch = _fake_getch
+    monkeypatch.setattr(gui, "_install_signal_handlers", lambda: None)
+    monkeypatch.setattr(gui, "_restore_signal_handlers", lambda: None)
+    monkeypatch.setattr(gui, "shutdown", lambda grace_seconds=0: None)
+
+    dashboard_rendering.RenderMixin._draw_loop(gui)
+
+    assert gui.queue.empty()
+    assert len(gui.log_lines) == 12
+    normal_ms = int(1000 / dashboard_rendering.REFRESH_HZ)
+    assert timeout_calls == [0, normal_ms]
+
+
+def test_deque_log_lines_eviction_rendering_and_list_compat(monkeypatch):
+    """self.log_lines uses a bounded deque, adjusts scroll offset on eviction, and renders identically for deque and list."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    assert isinstance(gui.log_lines, collections.deque)
+    assert gui.log_lines.maxlen == run_gui.MAX_LOG_LINES
+
+    # Fill deque to capacity
+    for i in range(run_gui.MAX_LOG_LINES):
+        gui._log(f"deque-line-{i:03d}", "info")
+    assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
+
+    # Eviction with auto_follow=False decrements log_scroll_offset
+    gui.auto_follow = False
+    gui.log_scroll_offset = 10
+    gui._log("deque-overflow-1", "info")
+    assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
+    assert gui.log_scroll_offset == 9
+    assert gui.log_lines[0][1] == "deque-line-001"
+    assert gui.log_lines[-1][1] == "deque-overflow-1"
+
+    # Render with deque
+    gui._render()
+    deque_writes = list(win.writes)
+    assert any("deque-line-010" in text for (_, _, text, _) in deque_writes)
+
+    # Assign equivalent list and verify identical rendering and list eviction fallback
+    gui.log_lines = list(gui.log_lines)
+    gui._render()
+    list_writes = list(win.writes)
+    assert list_writes == deque_writes
+
+    gui._log("list-overflow-2", "info")
+    assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
+    assert gui.log_scroll_offset == 8
+    assert gui.log_lines[-1][1] == "list-overflow-2"

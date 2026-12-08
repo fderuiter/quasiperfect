@@ -4,7 +4,9 @@ import Math from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import Mod8SieveIsland from '../components/islands/Mod8SieveIsland';
 import BipartitionTreeIsland from '../components/islands/BipartitionTreeIsland';
+import RaycastPocklingtonIsland from '../components/islands/RaycastPocklingtonIsland';
 import {
+  REPO_BASE_URL,
   getTheoremByName,
   loadBoundsManifest,
   theoremSourceUrl,
@@ -13,28 +15,32 @@ import {
 const bounds = loadBoundsManifest();
 const mod8Thm = getTheoremByName('UALBF.QPN.Obstruction.legendre_cattaneo_obstruction');
 const bipartThm = getTheoremByName('UALBF.Engine.Bipartition.no_solution_no_qpn');
+const pocklingtonThm = getTheoremByName('UALBF.Pure.Arithmetic.lemma_pocklington_certificate');
 
-if (!mod8Thm || !bipartThm) {
+if (!mod8Thm || !bipartThm || !pocklingtonThm) {
   throw new Error('Required theorems missing from proof_manifest.json');
 }
+
+const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/src/math/factorization.rs`;
 ---
 
 <BaseLayout
   title="Foundations & Diagrams"
-  description="Interactive SVG diagrams for the Legendre-Cattaneo modulo-8 filter and the prefix-suffix bipartition tree, with build-time KaTeX equations."
+  description="Interactive declarative SVG diagrams for the Phase 1 Legendre-Cattaneo sieve, Phase 2 prefix DFS pruning bounds, and Phase 4 exact ray-casting with Pocklington primality."
   currentPath="/foundations/"
 >
   <section class="hero" aria-labelledby="foundations-heading">
-    <p class="eyebrow">Mathematical Foundations &amp; Interactive Diagrams</p>
-    <h1 id="foundations-heading">Modular Obstructions &amp; Prefix-Suffix Bipartition</h1>
+    <p class="eyebrow">Mathematical Foundations &amp; Interactive SVG Diagrams</p>
+    <h1 id="foundations-heading">Modular Obstructions, Prefix DFS &amp; Exact Ray-Casting</h1>
     <p class="lead">
-      All equations below are pre-rendered at build time with KaTeX for zero layout shift. Interactive diagrams
-      hydrate on visibility as isolated Astro Islands and operate fully by keyboard.
+      Every equation and SVG diagram below is rendered at build time for instant initial paint (readable even with
+      JavaScript disabled) and hydrates lazily on scroll as isolated Preact islands with exact client-side{' '}
+      <code>BigInt</code> arithmetic, keyboard navigation, and reduced-motion support.
     </p>
   </section>
 
   <section aria-labelledby="mod8-section-heading">
-    <h2 id="mod8-section-heading">1. Legendre-Cattaneo Modulo-8 Obstruction</h2>
+    <h2 id="mod8-section-heading">1. Phase 1: Legendre-Cattaneo Modulo-8 Obstruction</h2>
     <p>
       Because every quasiperfect number is an odd perfect square <Math tex="N = m^2" />, we have
       <Math tex={String.raw`\sigma(N) = 2m^2 + 1`} />. If an odd prime <Math tex="q" /> divides <Math tex={String.raw`\sigma(N)`} />, then
@@ -61,8 +67,37 @@ if (!mod8Thm || !bipartThm) {
     />
   </section>
 
-  <section aria-labelledby="bipartition-section-heading">
-    <h2 id="bipartition-section-heading">2. Prefix-Suffix Bipartition &amp; Ray-Casting</h2>
+  <section aria-labelledby="dfs-section-heading">
+    <h2 id="dfs-section-heading">2. Phase 2: Prefix DFS &amp; Pruning Bounds</h2>
+    <p>
+      Admissible prime powers from Phase 1 are combined into coprime odd-square prefixes <Math tex={String.raw`N_L`} />.
+      Branches are pruned using Lean-verified <Math tex={String.raw`\omega(N)`} /> lower bounds (
+      <Math tex={String.raw`\omega(N) \ge 15`} /> for <Math tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
+      <Math tex={String.raw`\omega(N) \ge 7`} /> unconditionally) and exact rational abundancy ceilings from{' '}
+      <code>bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
+      explicitly flagged and rejected by <code>checkCert</code>.
+    </p>
+
+    <BipartitionTreeIsland
+      client:visible
+      prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
+      eulerCeilingNum={bounds.euler_ceiling.num}
+      eulerCeilingDen={bounds.euler_ceiling.den}
+      overflowNum={bounds.overflow_threshold.num}
+      overflowDen={bounds.overflow_threshold.den}
+      prasadSunithaBound={bounds.omega_bounds.prasad_sunitha.proof_bound}
+      div5Coprime3Bound={bounds.omega_bounds.div_5_coprime_3.proof_bound}
+      hagis1982Bound={bounds.omega_bounds.hagis1982.proof_bound}
+      conjecturalCeilingLog10={bounds.conjectural_bounds.target_max_log10_ceiling}
+      conjecturalActive={bounds.conjectural_bounds.active}
+      bipartitionTheorem={bipartThm.name}
+      bipartitionChecksum={bipartThm.checksum}
+      bipartitionUrl={theoremSourceUrl(bipartThm.file)}
+    />
+  </section>
+
+  <section aria-labelledby="raycast-section-heading">
+    <h2 id="raycast-section-heading">3. Phase 4: Exact Ray-Casting &amp; Pocklington Primality</h2>
     <p>
       Factor a candidate odd square into coprime prefix and suffix parts <Math tex={String.raw`N = N_L \cdot N_R`} /> with
       <Math tex={String.raw`\gcd(N_L, N_R) = 1`} />. By multiplicativity of <Math tex={String.raw`\sigma`} />:
@@ -73,25 +108,22 @@ if (!mod8Thm || !bipartThm) {
       label="Bipartition congruence: N_R times 2 N_L is congruent to -1 modulo sigma(N_L)"
     />
     <p>
-      Writing the odd-square suffix as <Math tex="N_R = z^2" /> and <Math tex={String.raw`s_L = \sigma(N_L)`} />, Phase 4
-      computes modular square roots via composite Tonelli-Shanks, Hensel lifting, and the Chinese Remainder Theorem:
+      When verifying large prime candidates in Phase 4, the engine rejects probabilistic 20-base Miller-Rabin sufficiency
+      as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = false</code>) and requires a verified
+      Pocklington certificate for all inputs <Math tex={String.raw`n \ge 2^{64}`} />.
     </p>
-    <Math
-      tex={String.raw`z^2 \equiv -(2 N_L)^{-1} \pmod{s_L}`}
-      display={true}
-      label="Ray-casting quadratic congruence for z squared modulo s_L"
-    />
 
-    <BipartitionTreeIsland
+    <RaycastPocklingtonIsland
       client:visible
-      prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
-      eulerCeilingNum={bounds.euler_ceiling.num}
-      eulerCeilingDen={bounds.euler_ceiling.den}
-      overflowNum={bounds.overflow_threshold.num}
-      overflowDen={bounds.overflow_threshold.den}
       bipartitionTheorem={bipartThm.name}
       bipartitionChecksum={bipartThm.checksum}
       bipartitionUrl={theoremSourceUrl(bipartThm.file)}
+      pocklingtonTheorem={pocklingtonThm.name}
+      pocklingtonChecksum={pocklingtonThm.checksum}
+      pocklingtonUrl={theoremSourceUrl(pocklingtonThm.file)}
+      mr20IsAxiomatic={bounds.miller_rabin_20_base_sufficiency.is_axiomatic}
+      prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
+      factorizationUrl={factorizationUrl}
     />
   </section>
 

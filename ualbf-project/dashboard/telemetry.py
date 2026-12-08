@@ -5,6 +5,7 @@ import os
 import queue
 import tempfile
 import time
+from typing import TYPE_CHECKING, Any, Optional
 
 import cert_util
 from dashboard.config import (
@@ -23,9 +24,20 @@ from dashboard.lifecycle import RunState
 class TelemetryMixin:
     """Mixin providing engine line parsing, queue handling, and telemetry export."""
 
+    queue: "queue.Queue[dict[str, Any]]"
+    run_state: RunState
+    qp_found: int
+    overflow_count: int
     throughput_hist: list[float]
 
+    if TYPE_CHECKING:
+
+        def _log(self, text: str, level: str = "info") -> None: ...
+
     def _parse_line_for_ui(self, line):
+        if line.startswith("DATA|"):
+            return None
+
         if line.startswith("PROGRESS|UPDATE|"):
             m_active = RE_P_ACTIVE.search(line)
             m_ab = RE_AB_PRUNED.search(line)
@@ -112,12 +124,14 @@ class TelemetryMixin:
 
         return {"type": "unstructured", "line": line}
 
-    def _process_queue(self):
-        while not self.queue.empty():
+    def _process_queue(self, max_items: Optional[int] = None) -> int:
+        processed = 0
+        while max_items is None or processed < max_items:
             try:
                 msg = self.queue.get_nowait()
             except queue.Empty:
                 break
+            processed += 1
 
             if not isinstance(msg, dict):
                 continue
@@ -237,6 +251,7 @@ class TelemetryMixin:
                 self.overflow_count += 1
             elif t == "unstructured":
                 self._log(msg["line"], "info")
+        return processed
 
     @staticmethod
     def _normalize_json_event(event):

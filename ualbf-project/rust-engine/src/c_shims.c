@@ -5,6 +5,7 @@
 #include <lean/lean.h>
 #undef lean_string_cstr
 #include <stdbool.h>
+#include <string.h>
 
 extern bool rs_lean_is_scalar(void* obj) {
     return lean_is_scalar((lean_object*)obj);
@@ -26,35 +27,29 @@ extern void rs_lean_dec(void* obj) {
     lean_dec((lean_object*)obj);
 }
 
-extern uint8_t ualbf_mod_inverse_ok_limbs(
+extern lean_object* ualbf_mod_inverse_opt(
     uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
     uint8_t a_neg,
     uint64_t m0, uint64_t m1, uint64_t m2, uint64_t m3, uint64_t m4, uint64_t m5, uint64_t m6, uint64_t m7
 );
 
-extern uint64_t ualbf_mod_inverse_limb(
-    uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
-    uint8_t a_neg,
-    uint64_t m0, uint64_t m1, uint64_t m2, uint64_t m3, uint64_t m4, uint64_t m5, uint64_t m6, uint64_t m7,
-    uint32_t limb_idx
-);
-
 extern bool ualbf_mod_inverse_raw(const uint64_t a_limbs[8], uint8_t a_neg, const uint64_t m_limbs[8], uint64_t out_limbs[8]) {
-    if (!ualbf_mod_inverse_ok_limbs(
-            a_limbs[0], a_limbs[1], a_limbs[2], a_limbs[3], a_limbs[4], a_limbs[5], a_limbs[6], a_limbs[7],
-            a_neg,
-            m_limbs[0], m_limbs[1], m_limbs[2], m_limbs[3], m_limbs[4], m_limbs[5], m_limbs[6], m_limbs[7]
-    )) {
+    lean_object* opt = ualbf_mod_inverse_opt(
+        a_limbs[0], a_limbs[1], a_limbs[2], a_limbs[3], a_limbs[4], a_limbs[5], a_limbs[6], a_limbs[7],
+        a_neg,
+        m_limbs[0], m_limbs[1], m_limbs[2], m_limbs[3], m_limbs[4], m_limbs[5], m_limbs[6], m_limbs[7]
+    );
+    if (!opt || lean_is_scalar(opt)) {
         return false;
     }
-    for (int i = 0; i < 8; i++) {
-        out_limbs[i] = ualbf_mod_inverse_limb(
-            a_limbs[0], a_limbs[1], a_limbs[2], a_limbs[3], a_limbs[4], a_limbs[5], a_limbs[6], a_limbs[7],
-            a_neg,
-            m_limbs[0], m_limbs[1], m_limbs[2], m_limbs[3], m_limbs[4], m_limbs[5], m_limbs[6], m_limbs[7],
-            (uint32_t)i
-        );
+    lean_object* u512_obj = lean_ctor_get(opt, 0);
+    const uint64_t* limbs = (const uint64_t*)lean_get_external_data(u512_obj);
+    if (!limbs) {
+        lean_dec(opt);
+        return false;
     }
+    memcpy(out_limbs, limbs, 8 * sizeof(uint64_t));
+    lean_dec(opt);
     return true;
 }
 
