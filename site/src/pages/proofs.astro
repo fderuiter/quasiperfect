@@ -3,6 +3,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import { buildLeanProofGraph } from '../lib/leanGraph';
 import {
+  getTheoremByName,
   loadProofManifest,
   theoremSlug,
   theoremSourceUrl,
@@ -12,6 +13,12 @@ const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
+const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
+if (!checkCertThm) {
+  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from proof_manifest.json');
+}
+const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
+const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
 ---
 
 <BaseLayout
@@ -35,7 +42,15 @@ const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conj
     </div>
   </section>
 
-  <ProofGraphIsland client:visible nodes={graphNodes} />
+  <ProofGraphIsland
+    client:visible
+    nodes={graphNodes}
+    checkCertTheoremName={checkCertThm.name}
+    checkCertChecksum={checkCertThm.checksum}
+    checkCertUrl={theoremSourceUrl(checkCertThm.file)}
+    schemaUrl={schemaUrl}
+    checkerUrl={checkerUrl}
+  />
 
   <section aria-labelledby="theorem-table-heading">
     <h2 id="theorem-table-heading">Complete Theorem Manifest ({proofManifest.theorems.length} Entries)</h2>

@@ -1,19 +1,82 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeanModuleNode } from '../../lib/leanGraph';
+import StepControls, { useReducedMotionPreference } from './StepControls';
+
+export type ArchitectureMode = 'proof-tree' | 'legacy-ffi';
 
 export interface ProofGraphProps {
   nodes: LeanModuleNode[];
+  checkCertTheoremName: string;
+  checkCertChecksum: string;
+  checkCertUrl: string;
+  schemaUrl: string;
+  checkerUrl: string;
 }
 
-const COL_X = [88, 268, 456, 644, 830];
-const ROW_Y = [64, 134, 204, 274, 344];
-const NODE_HALF_W = 78;
-const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure', 'Layer 2: QPN', 'Layer 3: Engine', 'FFI & Cert'];
+const COL_X = [86, 260, 444, 628, 822];
+const ROW_Y = [78, 144, 210, 276, 342];
+const NODE_HALF_W = 76;
+const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure/', 'Layer 2: QPN/', 'Layer 3: Engine/', 'Cert & FFI Boundary'];
 
-export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
-  const [selectedId, setSelectedId] = useState<string>('Obstruction');
+const CERT_TREE_CONSTRUCTORS = [
+  {
+    name: 'CertTree.splitPrimePower',
+    detail: 'Exhaustive exact valuation split: ¬(p | N), p^(2e) || N, or p^(2e+2) | N',
+    status: 'accepted' as const,
+  },
+  {
+    name: 'CertTree.splitBipartition',
+    detail: 'Exhaustive coprime odd-square suffix cases N_R = z^2 with N_L · z^2 ≤ B',
+    status: 'accepted' as const,
+  },
+  {
+    name: 'CertTree.leaf (proven LeafReason)',
+    detail: 'targetBound, sieveMod8/3/5, touchardMod24, prasadSunitha, suffixCongruence, directCheck',
+    status: 'accepted' as const,
+  },
+  {
+    name: 'CertTree.leaf (LeafReason.unsound)',
+    detail: 'CDG forced-cascade or Rule B pruning — unconditionally rejected by checkCert',
+    status: 'rejected' as const,
+  },
+];
+
+export default function ProofGraphIsland({
+  nodes,
+  checkCertTheoremName,
+  checkCertChecksum,
+  checkCertUrl,
+  schemaUrl,
+  checkerUrl,
+}: ProofGraphProps) {
+  const [mode, setMode] = useState<ArchitectureMode>('proof-tree');
+  const [selectedIndex, setSelectedIndex] = useState<number>(() => {
+    const certIdx = nodes.findIndex((n) => n.id === 'Soundness');
+    return certIdx >= 0 ? certIdx : 0;
+  });
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [reducedMotion, setReducedMotion] = useState<boolean>(false);
+  const nodeRefs = useRef<Array<SVGGElement | null>>([]);
+
+  useReducedMotionPreference(setReducedMotion);
+
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
-  const selected = nodeMap.get(selectedId) ?? nodes[0];
+  const selected = nodes[selectedIndex] ?? nodes[0];
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const delay = reducedMotion ? 900 : 1600;
+    const timer = window.setInterval(() => {
+      setSelectedIndex((prev) => {
+        if (prev >= nodes.length - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, delay);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, reducedMotion, nodes.length]);
 
   const { upstream, downstream } = useMemo(() => {
     const up = new Set<string>(selected.imports);
@@ -21,30 +84,86 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
     return { upstream: up, downstream: down };
   }, [nodes, selected]);
 
-  const selectByOffset = (delta: number) => {
-    const idx = nodes.findIndex((n) => n.id === selectedId);
-    const nextIdx = (idx + delta + nodes.length) % nodes.length;
-    setSelectedId(nodes[nextIdx].id);
+  const isInTcb = (nodeId: string): boolean => {
+    if (mode === 'proof-tree') {
+      // Proof-Tree Certificate mode: only Lean 4 proof layers & checkCert/Soundness are trusted;
+      // Legacy FFI & Rust engine are removed from the TCB!
+      return nodeId !== 'FFI' && nodeId !== 'ABCConjecture';
+    }
+    // Legacy FFI mode: FFI & Rust runtime are inside the TCB; Soundness checker is bypassed
+    return nodeId !== 'ABCConjecture';
+  };
+
+  const focusNode = (idx: number) => {
+    const wrapped = (idx + nodes.length) % nodes.length;
+    setSelectedIndex(wrapped);
+    setIsPlaying(false);
+    nodeRefs.current[wrapped]?.focus();
   };
 
   return (
-    <section class="island-panel" aria-labelledby="proof-graph-heading">
-      <h3 id="proof-graph-heading" style={{ marginTop: 0 }}>
-        Interactive Lean 4 Proof Dependency Graph
-      </h3>
-      <p style={{ marginTop: 0, color: 'var(--text-muted)' }}>
-        Select a Lean 4 module node (click or arrow keys) to highlight its direct imports (blue) and downstream
-        dependents (green), and inspect the verified theorems from <code>proof_manifest.json</code>.
+    <section
+      class="island-panel"
+      aria-labelledby="proof-graph-heading"
+      data-reduced-motion={reducedMotion ? 'true' : 'false'}
+    >
+      <div class="island-header">
+        <h3 id="proof-graph-heading" style={{ margin: 0 }}>
+          Module 4: Lean 4 Four-Layer Architecture &amp; <code>checkCert</code> TCB Boundary
+        </h3>
+        <span class={mode === 'proof-tree' ? 'pill pill-proven' : 'pill pill-unverified'}>
+          {mode === 'proof-tree'
+            ? '✓ Proof-Tree Mode · Rust & FFI OUTSIDE TCB'
+            : '⚠ Legacy FFI Mode · Rust & FFI INSIDE TCB'}
+        </span>
+      </div>
+
+      <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
+        Toggle between <strong>Proof-Tree Certificate Mode</strong> and <strong>Legacy FFI Mode</strong> to audit which
+        components belong to the Trusted Computing Base (TCB). In Proof-Tree mode, <code>checkCert</code> (
+        <code>Checker.lean</code>) and <code>{checkCertTheoremName}</code> remove the Rust engine and C-FFI from
+        certified bounds.
       </p>
 
       <div class="island-controls">
+        <div class="control-group">
+          <span class="control-label" id="tcb-mode-label">
+            Verification Architecture Mode
+          </span>
+          <div class="button-group" role="group" aria-labelledby="tcb-mode-label">
+            <button
+              type="button"
+              class="chip-btn"
+              aria-pressed={mode === 'proof-tree'}
+              onClick={() => setMode('proof-tree')}
+            >
+              ✓ Proof-Tree Certificate Mode (checkCert)
+            </button>
+            <button
+              type="button"
+              class="chip-btn"
+              aria-pressed={mode === 'legacy-ffi'}
+              onClick={() => setMode('legacy-ffi')}
+            >
+              ⚠ Legacy FFI Mode (Live Search)
+            </button>
+          </div>
+        </div>
+
         <div class="control-group">
           <label for="module-select">Jump to Lean module</label>
           <select
             id="module-select"
             class="control-select"
-            value={selectedId}
-            onChange={(e) => setSelectedId((e.target as HTMLSelectElement).value)}
+            value={selected.id}
+            onChange={(e) => {
+              const targetId = (e.target as HTMLSelectElement).value;
+              const idx = nodes.findIndex((n) => n.id === targetId);
+              if (idx >= 0) {
+                setSelectedIndex(idx);
+                setIsPlaying(false);
+              }
+            }}
           >
             {nodes.map((n) => (
               <option key={n.id} value={n.id}>
@@ -53,33 +172,112 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
             ))}
           </select>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', fontSize: '0.82rem' }}>
-          <span class="pill pill-neutral">Selected</span>
-          <span class="pill" style={{ background: '#dbeafe', color: '#1e3a8a', borderColor: '#93c5fd' }}>
-            Upstream Import
-          </span>
-          <span class="pill pill-proven">Downstream Dependent</span>
-          <span class="pill pill-conjectural">Conjectural (Disabled)</span>
-        </div>
       </div>
 
-      <div class="svg-stage" tabIndex={0}>
-        <svg
-          viewBox="0 0 920 392"
-          role="group"
-          aria-label="Lean 4 module dependency graph across layers Basic, Pure, QPN, Engine, and FFI"
-        >
+      <StepControls
+        idPrefix="tcb"
+        stepIndex={selectedIndex}
+        totalSteps={nodes.length}
+        stepLabel={`${selected.layer} · ${selected.label}`}
+        isPlaying={isPlaying}
+        reducedMotion={reducedMotion}
+        onPrev={() => {
+          setIsPlaying(false);
+          setSelectedIndex((prev) => (prev - 1 + nodes.length) % nodes.length);
+        }}
+        onNext={() => {
+          setIsPlaying(false);
+          setSelectedIndex((prev) => (prev + 1) % nodes.length);
+        }}
+        onTogglePlay={() => {
+          if (!isPlaying && selectedIndex >= nodes.length - 1) {
+            setSelectedIndex(0);
+          }
+          setIsPlaying((p) => !p);
+        }}
+        onReset={() => {
+          setIsPlaying(false);
+          setMode('proof-tree');
+          const certIdx = nodes.findIndex((n) => n.id === 'Soundness');
+          setSelectedIndex(certIdx >= 0 ? certIdx : 0);
+        }}
+        onToggleReducedMotion={() => setReducedMotion((m) => !m)}
+      />
+
+      <div class="svg-stage svg-aspect-proof" tabIndex={0}>
+        <svg viewBox="0 0 920 432" role="group" aria-labelledby="proof-svg-title proof-svg-desc">
+          <title id="proof-svg-title">
+            Lean 4 Four-Layer Proof Architecture and TCB Boundary (
+            {mode === 'proof-tree' ? 'Proof-Tree Certificate Mode' : 'Legacy FFI Mode'})
+          </title>
+          <desc id="proof-svg-desc">
+            Interactive dependency graph of the four Lean 4 layers (Basic.lean, Pure/, QPN/, Engine/) plus FFI and
+            Certificate.Soundness (checkCert), highlighting Trusted Computing Base boundaries in{' '}
+            {mode === 'proof-tree'
+              ? 'Proof-Tree Certificate mode (Rust engine untrusted)'
+              : 'Legacy FFI mode (Rust engine and FFI inside TCB)'}
+            .
+          </desc>
+
+          {/* TCB Boundary Highlight Box */}
+          {mode === 'proof-tree' ? (
+            <g>
+              <rect
+                x="6"
+                y="34"
+                width="908"
+                height="344"
+                rx="12"
+                fill="#f0fdf4"
+                fill-opacity="0.35"
+                stroke="#15803d"
+                stroke-width="2"
+              />
+              <text x="18" y="24" font-size="11.5" font-weight="700" fill="#14532d">
+                ✓ PROOF-TREE MODE: Residual TCB = Lean 4 Kernel/Compiler + Validator.lean JSON Decoder (checkCert_sound)
+              </text>
+              <rect
+                x="6"
+                y="386"
+                width="908"
+                height="38"
+                rx="8"
+                fill="#f8fafc"
+                stroke="#64748b"
+                stroke-width="1.5"
+                stroke-dasharray="6 3"
+              />
+              <text x="460" y="409" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">
+                OUTSIDE TCB (Untrusted Producer): Rust Search Engine (--emit-proof-tree) · C-FFI · Ed25519 Telemetry
+              </text>
+            </g>
+          ) : (
+            <g>
+              <rect
+                x="6"
+                y="34"
+                width="908"
+                height="390"
+                rx="12"
+                fill="#fffbeb"
+                fill-opacity="0.45"
+                stroke="#b45309"
+                stroke-width="2"
+                stroke-dasharray="8 4"
+              />
+              <text x="18" y="24" font-size="11.5" font-weight="700" fill="#78350f">
+                ⚠ LEGACY FFI MODE: Expanded TCB includes Lean 4 + C-FFI Boundary + Rust Search Engine + Hash Primitives
+              </text>
+              <rect x="18" y="384" width="884" height="32" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
+              <text x="460" y="404" text-anchor="middle" font-size="11.5" font-weight="700" fill="#78350f">
+                ⚠ INSIDE TCB: Rust Search Engine · Lean-to-Rust C-FFI (@[export]) · SHA-256 / FNV-1a Hash Primitives
+              </text>
+            </g>
+          )}
+
           {/* Layer headers */}
           {LAYER_HEADERS.map((hdr, idx) => (
-            <text
-              key={hdr}
-              x={COL_X[idx]}
-              y="26"
-              text-anchor="middle"
-              font-size="11.5"
-              font-weight="700"
-              fill="#334155"
-            >
+            <text key={hdr} x={COL_X[idx]} y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">
               {hdr}
             </text>
           ))}
@@ -104,29 +302,38 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
                   fill="none"
                   stroke={stroke}
                   stroke-width={width}
-                  opacity={isUp || isDown ? 1 : 0.7}
+                  opacity={isUp || isDown ? 1 : 0.65}
                 />
               );
             }),
           )}
 
           {/* Module Nodes */}
-          {nodes.map((node) => {
+          {nodes.map((node, idx) => {
             const x = COL_X[node.col];
             const y = ROW_Y[node.row];
-            const isSelected = node.id === selected.id;
+            const isSelected = idx === selectedIndex;
             const isUp = upstream.has(node.id);
             const isDown = downstream.has(node.id);
             const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
+            const nodeInTcb = isInTcb(node.id);
+            const isFfiExcluded = mode === 'proof-tree' && node.id === 'FFI';
 
             let fill = '#ffffff';
-            let stroke = '#94a3b8';
+            let stroke = '#64748b';
             let textColor = '#0f172a';
+            let dash: string | undefined;
 
             if (isConjectural) {
               fill = '#f3e8ff';
               stroke = '#7e22ce';
               textColor = '#581c87';
+              dash = '4 3';
+            } else if (isFfiExcluded) {
+              fill = '#f1f5f9';
+              stroke = '#64748b';
+              textColor = '#334155';
+              dash = '5 3';
             }
             if (isUp) {
               fill = '#dbeafe';
@@ -139,30 +346,53 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
               textColor = '#14532d';
             }
             if (isSelected) {
-              fill = '#1e293b';
-              stroke = '#0f172a';
+              fill = '#0f172a';
+              stroke = '#1d4ed8';
               textColor = '#ffffff';
             }
+
+            const statusTag = isConjectural
+              ? '◆ CONJ'
+              : isFfiExcluded
+                ? 'OUTSIDE TCB'
+                : node.id === 'Soundness'
+                  ? '✓ checkCert'
+                  : nodeInTcb
+                    ? `${node.theorems.length} thm${node.theorems.length === 1 ? '' : 's'}`
+                    : 'OUT';
 
             return (
               <g
                 key={node.id}
-                class="svg-node"
+                ref={(el) => {
+                  nodeRefs.current[idx] = el;
+                }}
+                class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
                 role="button"
-                tabIndex={0}
+                tabIndex={isSelected ? 0 : -1}
                 aria-pressed={isSelected}
-                onClick={() => setSelectedId(node.id)}
+                onClick={() => {
+                  setSelectedIndex(idx);
+                  setIsPlaying(false);
+                }}
                 onKeyDown={(e) => {
                   const ev = e as unknown as KeyboardEvent;
                   if (ev.key === 'Enter' || ev.key === ' ') {
                     ev.preventDefault();
-                    setSelectedId(node.id);
+                    setSelectedIndex(idx);
+                    setIsPlaying(false);
                   } else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') {
                     ev.preventDefault();
-                    selectByOffset(1);
+                    focusNode(idx + 1);
                   } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') {
                     ev.preventDefault();
-                    selectByOffset(-1);
+                    focusNode(idx - 1);
+                  } else if (ev.key === 'Home') {
+                    ev.preventDefault();
+                    focusNode(0);
+                  } else if (ev.key === 'End') {
+                    ev.preventDefault();
+                    focusNode(nodes.length - 1);
                   }
                 }}
               >
@@ -175,17 +405,63 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
                   fill={fill}
                   stroke={stroke}
                   stroke-width={isSelected ? '3' : '1.75'}
+                  stroke-dasharray={dash}
                 />
-                <text x={x} y={y - 3} text-anchor="middle" font-size="10.8" font-weight="700" fill={textColor}>
+                <text x={x} y={y - 3} text-anchor="middle" font-size="10.5" font-weight="700" fill={textColor}>
                   {node.label}
-                </text>{' '}
-                <text x={x} y={y + 13} text-anchor="middle" font-size="10" font-family="monospace" fill={textColor}>
-                  {node.theorems.length} thm{node.theorems.length === 1 ? '' : 's'}
+                </text>
+                <text x={x} y={y + 13} text-anchor="middle" font-size="9.5" font-family="monospace" fill={textColor}>
+                  {statusTag}
                 </text>
               </g>
             );
           })}
         </svg>
+      </div>
+
+      {/* CertTree Schema & checkCert Soundness Summary Strip */}
+      <div class="cert-schema-strip">
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+            marginBottom: '0.5rem',
+          }}
+        >
+          <strong>
+            <code>CertTree</code> Schema &amp; <code>checkCert</code> Boundary
+          </strong>
+          <span style={{ fontSize: '0.84rem' }}>
+            <a href={schemaUrl} rel="noopener noreferrer">
+              <code>Schema.lean</code>
+            </a>{' '}
+            ·{' '}
+            <a href={checkerUrl} rel="noopener noreferrer">
+              <code>Checker.lean</code>
+            </a>{' '}
+            ·{' '}
+            <a href={checkCertUrl} rel="noopener noreferrer">
+              <code>{checkCertTheoremName}</code>
+            </a>{' '}
+            (<span class="hash">{checkCertChecksum.slice(0, 12)}…</span>)
+          </span>
+        </div>
+        <div class="cert-grid">
+          {CERT_TREE_CONSTRUCTORS.map((item) => (
+            <div key={item.name} class="cert-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.4rem', alignItems: 'center' }}>
+                <code>{item.name}</code>
+                <span class={item.status === 'accepted' ? 'pill pill-proven' : 'pill pill-pruned'}>
+                  {item.status === 'accepted' ? '✓ CHECKED' : '✕ REJECTED'}
+                </span>
+              </div>
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>{item.detail}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div class="detail-box" aria-live="polite">
@@ -204,7 +480,12 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
               <code>{selected.file}</code>
             </a>
           </div>
-          <span class="pill pill-neutral">{selected.layer}</span>
+          <div class="button-group">
+            <span class="pill pill-neutral">{selected.layer}</span>
+            <span class={isInTcb(selected.id) ? 'pill pill-tcb' : 'pill pill-neutral'}>
+              {isInTcb(selected.id) ? '● IN TCB' : '○ OUTSIDE TCB'}
+            </span>
+          </div>
         </div>
 
         <p style={{ margin: '0.5rem 0 0.75rem' }}>{selected.summary}</p>
@@ -220,7 +501,9 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
             {selected.theorems.map((t) => (
               <li key={t.name} style={{ marginBottom: '0.3rem' }}>
                 <code>{t.name}</code>{' '}
-                <span class={t.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>{t.status}</span>
+                <span class={t.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
+                  {t.status === 'proven' ? '✓ proven' : '◆ conjectural'}
+                </span>
                 {t.hypothesis_dependency ? ` (depends on ${t.hypothesis_dependency})` : ''}
               </li>
             ))}
@@ -231,6 +514,59 @@ export default function ProofGraphIsland({ nodes }: ProofGraphProps) {
             <code>proof_manifest.json</code>).
           </p>
         )}
+      </div>
+
+      {/* Synchronized tabular inspection view */}
+      <div class="table-wrap synced-table-wrap">
+        <table aria-label="Lean 4 architecture modules and TCB boundary status">
+          <thead>
+            <tr>
+              <th scope="col">Module</th>
+              <th scope="col">Layer</th>
+              <th scope="col">Manifest Theorems</th>
+              <th scope="col">TCB Status ({mode === 'proof-tree' ? 'Proof-Tree' : 'Legacy FFI'})</th>
+            </tr>
+          </thead>
+          <tbody>
+            {nodes.map((node, idx) => {
+              const isCurrent = idx === selectedIndex;
+              const inTcb = isInTcb(node.id);
+              const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
+              return (
+                <tr key={node.id} class={isCurrent ? 'row-highlight-active' : undefined}>
+                  <td>
+                    <button
+                      type="button"
+                      class="table-select-btn"
+                      aria-current={isCurrent ? 'step' : undefined}
+                      onClick={() => {
+                        setSelectedIndex(idx);
+                        setIsPlaying(false);
+                      }}
+                    >
+                      {node.label}
+                    </button>
+                  </td>
+                  <td>
+                    <code>{node.layer}</code>
+                  </td>
+                  <td>
+                    <code>{node.theorems.length}</code>
+                  </td>
+                  <td>
+                    {isConjectural ? (
+                      <span class="pill pill-conjectural">◆ CONJECTURAL (DISABLED)</span>
+                    ) : inTcb ? (
+                      <span class="pill pill-proven">● IN TCB (Lean-verified)</span>
+                    ) : (
+                      <span class="pill pill-neutral">○ OUTSIDE TCB</span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </section>
   );

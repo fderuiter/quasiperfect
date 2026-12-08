@@ -109,17 +109,17 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
     <h2 id="explore-heading">Explore the Research Site</h2>
     <div class="card-grid">
       <article class="card">
-        <h3><a href={withBase('/foundations/')}>Mathematical Foundations &amp; Diagrams</a></h3>
+        <h3><a href={withBase('/foundations/')}>Mathematical Foundations &amp; Interactive Diagrams</a></h3>
         <p>
-          Pre-rendered KaTeX derivations plus interactive SVG islands for the Phase 1 Legendre-Cattaneo modulo-8
-          sieve and the Phase 2/4 prefix-suffix bipartition tree.
+          Pre-rendered KaTeX derivations plus three interactive declarative SVG islands: Phase 1 Legendre-Cattaneo
+          modulo-8 sieve, Phase 2 prefix DFS pruning bounds, and Phase 4 exact ray-casting with Pocklington primality.
         </p>
       </article>
       <article class="card">
-        <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; Dependency Graph</a></h3>
+        <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; <code>checkCert</code> TCB Map</a></h3>
         <p>
-          Interactive 4-layer Lean 4 module dependency graph and the complete table of {proofManifest.theorems.length}{' '}
-          manifest-tracked theorems with SHA-256 checksums and cross-language FFI bindings.
+          Interactive 4-layer Lean 4 architecture &amp; TCB boundary map (Proof-Tree <code>checkCert</code> vs. Legacy
+          FFI mode) plus the complete table of {proofManifest.theorems.length} manifest-tracked theorems.
         </p>
       </article>
       <article class="card">

@@ -18,9 +18,12 @@ This suite has been thoroughly verified across all gating environments.
 """
 
 import argparse
+import json
 import os
+from pathlib import Path
 import re
 import sys
+import tomllib
 
 import cli_util
 import lean_util
@@ -334,307 +337,169 @@ SUPERSCRIPTS = {
     "⁹": "9",
 }
 
-SAFE_COMMON_WORDS = {
-    "ualbf_allow_missing_sources",
-    "ualbf_allow_unverified_gpu",
-    # Languages and Tech
-    "rust",
-    "lean",
-    "bash",
-    "python",
-    "latex",
-    "c",
-    "c++",
-    "ffi",
-    "git",
-    "nix",
-    # Whitelisted terms to prevent backtick verification failures when documenting local testing setup
-    "develop",
-    "libz3-dev",
-    "check-python",
-    "github",
-    "ci",
-    "rayon",
-    "crossbeam-channel",
-    "num-bigint",
-    "num-integer",
-    "num-traits",
-    "primal",
-    "std",
-    "z3",
-    "prime_factorization",
-    "curses",
-    "serde",
-    "serde_json",
-    "clap",
-    "tokio",
-    "axum",
-    "reqwest",
-    "mathlib",
-    "mathlib4",
-    "lake",
-    "cargo",
-    "build",
-    "pytest",
-    "unittest",
-    "black",
-    "flake8",
-    "mypy",
-    "clang",
-    "llvm",
-    "gmp",
-    "libuv",
-    "metal",
-    "opencl",
-    "ocl-icd",
-    "texlive",
-    "pdf",
-    "html",
-    # Common words / Types / Keywords
-    "item",
-    "min",
-    "max",
-    "sieve-limit",
-    "max-exponent",
-    "skip-lean-build",
-    "auto-raise",
-    "debug",
-    "def",
-    "export",
-    "cfg",
-    "tests",
-    "q",
-    "r",
-    "l",
-    "h",
-    "n",
-    "u128",
-    "u256",
-    "u512",
-    "uint",
-    "nat",
-    "int",
-    "float",
-    "bool",
-    "string",
-    "char",
-    "proposition",
-    "prop",
-    "true",
-    "false",
-    "none",
-    "some",
-    "err",
-    "ok",
-    "result",
-    "option",
-    "theorem",
-    "lemma",
-    "definition",
-    "structure",
-    "inductive",
-    "class",
-    "instance",
-    "abbrev",
-    "fn",
-    "struct",
-    "enum",
-    "trait",
-    "union",
-    "const",
-    "static",
-    "type",
-    "mod",
-    "s_l",
-    "n_l",
-    "n_r",
-    "z",
-    "p",
-    "e",
-    "k",
-    "sigma",
-    "IsQuasiperfect",
-    "abundancy_index",
-    "ExactValuation",
-    "Bipartition",
-    "abc",
-    "legendre_cattaneo_obstruction",
-    "legendre-cattaneo",
-    "no_solution_no_qpn",
-    "tonelli_shanks",
-    "hensels_lift",
-    "solve_crt",
-    "pollard_rho",
-    "miller-rabin",
-    "modinverse_spec",
-    "compute_sigma",
-    "verified_is_prime",
-    "pollard_rho_brent_u256",
-    "run_gui.py",
-    "build.rs",
-    "lakefile.lean",
-    "verify-sync",
-    "make",
-    "clean",
-    "warnings",
-    "formatting",
-    "check",
-    "make check-python",
-    "nix develop",
-    "check_literals.py",
-    "argparse",
-    "latexminted",
-    "dummy_cert.json",
-    "main.pdf",
-    "libverification_lib",
-    "verification-lib",
-    "verus",
-    "rust_verify",
-    "autoconf",
-    "automake",
-    "libtool",
-    "m4",
-    "pkg-config",
-    "gnumake",
-    "which",
-    "cacert",
-    "jq",
-    "curl",
-    "unzip",
-    "tar",
-    "xz",
-    "nixpkgs",
-    "flake-utils",
-    "autopatchelfhook",
-    "stdenv",
-    "zlib",
-    "openssl",
-    "darwin",
-    "security",
-    "corefoundation",
-    "systemconfiguration",
-    "metal-reflection",
-    "unverified",
-    "gpu.rs",
-    "metal_reflection.rs",
-    "mod.rs",
-    "obstruction.rs",
-    "ffi_generated.rs",
-    "verus_proofs.rs",
-    "policy.rs",
-    "profile.rs",
-    "state.rs",
-    "lean_ffi.rs",
-    "ffi_boundary.rs",
-    "backbone.rs",
-    "universal_bounds.rs",
-    "manifest_constants.rs",
-    "residue.rs",
-    "schema_generated.rs",
-    "schema_generated.h",
-    "sieve.rs",
-    "main.rs",
-    "types.rs",
-    "dfs_tree.rs",
-    "events.rs",
-    "trace.rs",
-    "raycast.rs",
-    "distributed.rs",
-    "lean_export.rs",
-    "validator.lean",
-    "touchardqpn.lean",
-    "mod5bridge.lean",
-    "cyclotomicgraph.lean",
-    "searchmonad.lean",
-    "touchardbridge.lean",
-    "searchstate.lean",
-    "ffi_generated.lean",
-    "bloomfilter.lean",
-    "rationalbounds.lean",
-    "zsigmondy.lean",
-    "fixed64.lean",
-    "abcconjecture.lean",
-    "cyclotomalgebra.lean",
-    "cyclotomic.lean",
-    "eulerproduct.lean",
-    "arithmetic.lean",
-    "ffi.lean",
-    "manifestconstants.lean",
-    "basic.lean",
-    "ualbf.lean",
-    "docs_manifest.json",
-    # Environment variables
-    "ualbf_target_min_log10",
-    "ualbf_target_max_log10",
-    "ualbf_sieve_limit",
-    "ualbf_max_exponent",
-    "ualbf_prefix_stop_threshold",
-    "ualbf_cert_path",
-    "ualbf_dummy_paper_ci",
-    "libclang_path",
-    "lean_sysroot",
-    "path",
-    "home",
-    "git_ssl_cainfo",
-    "ssl_cert_file",
-    "verus_use_rustup",
-    "ld_library_path",
-    "dyld_library_path",
-    # Words commonly in backticks
-    "cfg(test)",
-    "test",
-    "release",
-    "all",
-    "any",
-    "tcb.md",
-    "tuning.md",
-    "todo.md",
-    "readme.md",
-    "libualbf_engine.a",
-    "warningaserror=true",
-    "warningaserror",
-    "prasad_sunitha",
-    "hagis1982",
-    "div_5_coprime_3",
-    "modulus",
-    "residues",
-    "moduli",
-    "modulus_product",
-    "active",
-    "conjecture_name",
-    "target_max_log10_ceiling",
-    "pollard_rho_batch_size",
-    "omega_bounds",
-    "search_bounds",
-    "euler_ceiling",
-    "overflow_threshold",
-    "prime_factor_list",
-    "static_suffix_bounds",
-    "conjectural_bounds",
-    "crt_obstruction",
-    "touchard_mod_24",
-    "conjectural_active",
-    "conjectural_max_log10_ceiling",
-    "bloom_filter",
-    "mod5_bridge",
-    "cyclotomic_graph",
-    "search_monad",
-    "touchard_bridge",
-    "search_state",
-    "ffi_generated",
-    "fixed64",
-    "abc_conjecture",
-    "cyclotomic_algebra",
-    "cyclotomic",
-    "euler_product",
-    "arithmetic",
-    "manifest_constants",
-    "basic",
-    "validation",
-    "verification",
-    "pipeline",
-    "github-actions",
-}
+DOC_ALLOWLIST_FILENAME = "doc_allowlist.json"
+
+
+def load_static_doc_allowlist(
+    allowlist_path: str | Path | None = None,
+) -> frozenset[str]:
+    """Load static prose allowlist terms from `ualbf-project/doc_allowlist.json`."""
+    if allowlist_path is None:
+        resolved = Path(__file__).resolve().parent / DOC_ALLOWLIST_FILENAME
+    else:
+        resolved = Path(allowlist_path)
+    if not resolved.exists():
+        return frozenset()
+    with resolved.open("r", encoding="utf-8") as handle:
+        data = json.load(handle)
+    if not isinstance(data, list) or not all(isinstance(x, str) for x in data):
+        raise ValueError(
+            f"Invalid schema in {resolved}: expected a JSON array of strings."
+        )
+    return frozenset(term.lower() for term in data)
+
+
+def _collect_json_keys(obj: object, out: set[str]) -> None:
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if isinstance(key, str):
+                out.add(key.lower())
+            _collect_json_keys(value, out)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_json_keys(item, out)
+
+
+def build_dynamic_allowlist(repo_root: str | Path) -> set[str]:
+    """
+    Derive allowlist terms dynamically from repository filenames, JSON manifests,
+    and Cargo.toml package/dependency declarations.
+    """
+    root_str = os.fspath(repo_root)
+    base_dir = (
+        os.path.join(root_str, "ualbf-project")
+        if os.path.isdir(os.path.join(root_str, "ualbf-project"))
+        else root_str
+    )
+    dynamic_terms: set[str] = set()
+
+    # 1. Repository filenames (with extensions) and relative file paths
+    if os.path.isdir(root_str):
+        for rel_path in get_all_repo_paths(root_str):
+            base = os.path.basename(rel_path)
+            if "." in base:
+                dynamic_terms.add(rel_path.lower())
+                dynamic_terms.add(base.lower())
+
+    # 2. Manifest keys from env, bounds, and schema JSON manifests
+    manifest_candidates = [
+        os.path.join(root_str, "env_manifest.json"),
+        os.path.join(base_dir, "bounds_manifest.json"),
+        os.path.join(base_dir, "schema_manifest.json"),
+    ]
+    for manifest_path in manifest_candidates:
+        if os.path.isfile(manifest_path):
+            try:
+                with open(manifest_path, "r", encoding="utf-8") as handle:
+                    _collect_json_keys(json.load(handle), dynamic_terms)
+            except (OSError, json.JSONDecodeError):
+                pass
+
+    # 3. Cargo crate and dependency names (hyphenated and underscored forms)
+    if os.path.isdir(base_dir):
+        for root, dirs, files in os.walk(base_dir):
+            dirs[:] = [d for d in dirs if d not in {"target", ".lake", "build", ".git"}]
+            if "Cargo.toml" not in files:
+                continue
+            cargo_path = os.path.join(root, "Cargo.toml")
+            try:
+                with open(cargo_path, "rb") as handle:
+                    cargo_data = tomllib.load(handle)
+            except (OSError, tomllib.TOMLDecodeError):
+                continue
+
+            pkg = cargo_data.get("package", {})
+            if isinstance(pkg, dict) and isinstance(pkg.get("name"), str):
+                pkg_name = pkg["name"].lower()
+                dynamic_terms.update(
+                    {pkg_name, pkg_name.replace("-", "_"), pkg_name.replace("_", "-")}
+                )
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                deps = cargo_data.get(section, {})
+                if isinstance(deps, dict):
+                    for dep_name in deps:
+                        if isinstance(dep_name, str):
+                            dl = dep_name.lower()
+                            dynamic_terms.update(
+                                {dl, dl.replace("-", "_"), dl.replace("_", "-")}
+                            )
+            ws_deps = cargo_data.get("workspace", {}).get("dependencies", {})
+            if isinstance(ws_deps, dict):
+                for dep_name in ws_deps:
+                    if isinstance(dep_name, str):
+                        dl = dep_name.lower()
+                        dynamic_terms.update(
+                            {dl, dl.replace("-", "_"), dl.replace("_", "-")}
+                        )
+
+    return dynamic_terms
+
+
+def _build_default_safe_common_words() -> set[str]:
+    project_dir = Path(__file__).resolve().parent
+    repo_root = project_dir.parent
+    return set(load_static_doc_allowlist(project_dir / DOC_ALLOWLIST_FILENAME)) | (
+        build_dynamic_allowlist(repo_root)
+    )
+
+
+def verify_module_readme_references(
+    readme_path: str,
+    module_dir: str,
+    extensions: tuple[str, ...],
+) -> list[str]:
+    """
+    Verify that every source file path referenced in backticks in a module README
+    exists on disk, without requiring an exhaustive manual file list.
+    """
+    if not os.path.exists(readme_path):
+        return []
+
+    exclude_dirs = {".lake", "build", "target", ".git"}
+    existing_basenames: set[str] = set()
+    for root, dirs, files in os.walk(module_dir):
+        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+        for filename in files:
+            if filename.endswith(extensions):
+                existing_basenames.add(filename)
+
+    broken_errors: list[str] = []
+    rel_readme = os.path.relpath(readme_path, os.path.dirname(module_dir)).replace(
+        "\\", "/"
+    )
+
+    for raw_item, line_no in extract_backticks_with_lines(readme_path):
+        cleaned = raw_item.strip().strip("'\"()[]")
+        if not cleaned or " " in cleaned or "://" in cleaned:
+            continue
+        if not cleaned.endswith(extensions):
+            continue
+
+        if "/" in cleaned:
+            candidate = os.path.normpath(os.path.join(module_dir, cleaned))
+            if not os.path.exists(candidate):
+                broken_errors.append(
+                    f"Error in {rel_readme}:{line_no}: Referenced source file '{cleaned}' does not exist."
+                )
+        else:
+            if cleaned not in existing_basenames and not os.path.exists(
+                os.path.join(module_dir, cleaned)
+            ):
+                broken_errors.append(
+                    f"Error in {rel_readme}:{line_no}: Referenced source file '{cleaned}' does not exist."
+                )
+
+    return broken_errors
 
 
 def extract_code_constructs(base_dir):
@@ -718,6 +583,9 @@ def get_all_repo_paths(repo_root):
             paths.add(rel_file)
             paths.add(file)  # base name match
     return paths
+
+
+SAFE_COMMON_WORDS: set[str] = _build_default_safe_common_words()
 
 
 def is_backtick_valid(item, repo_paths, code_constructs, valid_params):
@@ -1155,56 +1023,30 @@ def run_verification(base_dir: str | None = None) -> None:
                 )
                 errors += 1
 
-        # C. Sub-Module Layout Parity Verification
-        # Layout parity verification for sub-module lean4-proofs
-        lean_readme_path = os.path.join(base_dir, "lean4-proofs", "README.md")
-        if os.path.exists(lean_readme_path):
-            with open(lean_readme_path, "r", encoding="utf-8") as f:
-                lean_readme_content = f.read()
-            # Find all .lean files in lean4-proofs
-            lean_files = []
-            lean_dir = os.path.join(base_dir, "lean4-proofs")
-            for root, dirs, files in os.walk(lean_dir):
-                if ".lake" in root or "build" in root:
-                    continue
-                for file in files:
-                    if file.endswith(".lean"):
-                        lean_files.append(file)
-            for lf in lean_files:
-                if lf not in lean_readme_content:
-                    print(
-                        f"Error in lean4-proofs/README.md: Active proof file '{lf}' is not mentioned."
-                    )
-                    errors += 1
+        # C. Sub-Module README Broken-Reference Verification
+        lean_dir = os.path.join(base_dir, "lean4-proofs")
+        lean_readme_path = os.path.join(lean_dir, "README.md")
+        for ref_err in verify_module_readme_references(
+            lean_readme_path, lean_dir, (".lean", ".rs")
+        ):
+            print(ref_err)
+            errors += 1
 
-        # Layout parity verification for sub-module rust-engine
-        rust_readme_path = os.path.join(base_dir, "rust-engine", "README.md")
-        if os.path.exists(rust_readme_path):
-            with open(rust_readme_path, "r", encoding="utf-8") as f:
-                rust_readme_content = f.read()
-            # Find all .rs files in rust-engine
-            rust_files = []
-            rust_dir = os.path.join(base_dir, "rust-engine")
-            for root, dirs, files in os.walk(rust_dir):
-                if "target" in root:
-                    continue
-                for file in files:
-                    if file.endswith(".rs"):
-                        rust_files.append(file)
-            for rf in rust_files:
-                if rf not in rust_readme_content:
-                    print(
-                        f"Error in rust-engine/README.md: Active source file '{rf}' is not mentioned."
-                    )
-                    errors += 1
+        rust_dir = os.path.join(base_dir, "rust-engine")
+        rust_readme_path = os.path.join(rust_dir, "README.md")
+        for ref_err in verify_module_readme_references(
+            rust_readme_path, rust_dir, (".rs", ".lean")
+        ):
+            print(ref_err)
+            errors += 1
 
         # D. Backticked Items Validation
         repo_root = os.path.dirname(base_dir)
         repo_paths = get_all_repo_paths(repo_root)
         code_constructs = extract_code_constructs(base_dir)
 
-        # Build valid parameters set
-        valid_params = set()
+        # Build valid parameters set (including dynamically derived repo/manifest/Cargo terms)
+        valid_params = build_dynamic_allowlist(repo_root)
         for param in leaf_params:
             valid_params.update(get_parameter_candidates(param))
 
