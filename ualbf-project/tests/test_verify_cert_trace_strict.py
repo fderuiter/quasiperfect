@@ -172,11 +172,21 @@ class TestStrictTraceAuditing:
                 "s_l": "13",
                 "factors": [3],
             },
+            {
+                "work_unit_id": 0,
+                "step_index": 3,
+                "reason": "omitted_tail_raycast",
+                "event_kind": "diagnostic",
+                "verification_status": "diagnostic: handed off to omitted-tail ray casting (non-pruning)",
+                "n_l": "9",
+                "s_l": "13",
+                "factors": [3],
+            },
         ]
         trace_path, digest = self._write_trace(tmp_path, valid_records)
         verify_trace_file({"telemetry": {"trace_hash": digest}}, trace_path)
         out = capsys.readouterr().out
-        assert "3 records, 2 diagnostic" in out
+        assert "4 records, 3 diagnostic" in out
 
         # Spoofing event_kind="diagnostic" on a real prune reason must fail closed
         spoofed_path, spoofed_digest = self._write_trace(
@@ -279,6 +289,7 @@ class TestStrictTraceAuditing:
             "trace_hash": tel["trace_hash"],
             "factorization_depth": tel.get("factorization_depth", 0),
             "path_ranges": tel["path_ranges"],
+            "math_interruptions": tel["math_interruptions"],
         }
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
@@ -326,6 +337,7 @@ class TestStrictTraceAuditing:
             "trace_hash": trace_hash,
             "factorization_depth": tel.get("factorization_depth", 0),
             "path_ranges": tel["path_ranges"],
+            "math_interruptions": tel["math_interruptions"],
         }
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         leaf["signature"] = private_key.sign(payload.encode("utf-8")).hex()

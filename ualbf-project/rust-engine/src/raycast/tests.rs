@@ -141,6 +141,7 @@ fn test_quasi_perfect_residue_class_integration() {
         0,
         0,
         1,
+        None,
     );
 }
 
@@ -388,6 +389,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         let cap1 = CANDIDATES_TO_FACTOR_POOL.with(|cell| cell.borrow().capacity());
@@ -404,6 +406,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         let cap2 = CANDIDATES_TO_FACTOR_POOL.with(|cell| cell.borrow().capacity());
@@ -549,6 +552,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
         assert_eq!(outcome, RaycastOutcome::Handled);
         assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
@@ -607,6 +611,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         // Outcome completes (Handled or Inconclusive on Tonelli-Shanks, but not overflow abortion)
@@ -646,6 +651,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         assert_eq!(outcome, RaycastOutcome::Inconclusive);
@@ -925,6 +931,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         assert_eq!(outcome, RaycastOutcome::Handled);
@@ -1033,6 +1040,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
 
         assert_eq!(
@@ -1101,6 +1109,7 @@ mod additional_tests {
             0,
             0,
             1,
+            None,
         );
         assert_eq!(outcome, RaycastOutcome::Handled);
         assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
@@ -1139,6 +1148,7 @@ mod additional_tests {
                 0,
                 0,
                 1,
+                None,
             );
 
             assert_eq!(outcome, RaycastOutcome::Inconclusive);
@@ -1242,5 +1252,151 @@ mod additional_tests {
                 prop_assert_eq!(actual, expected);
             }
         }
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_min_suffix_prime_filters_small_and_verifies_large() {
+        crate::lean_ffi::initialize_lean_runtime();
+        // Exact synthetic identity: n_l = 61, s_l = 111 = 3 * 37, q = 11 =>
+        // sigma(11^2) = 133, 111 * 133 = 14763 = 2 * 61 * 11^2 + 1, N = 61 * 121 = 7381.
+        let n_l = Uint::from_u64(61);
+        let s_l = Uint::from_u64(111);
+        let prefix = Prefix {
+            n_l,
+            s_l,
+            last_idx: 1,
+            factors: vec![],
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
+            sigma_factors_u64: vec![3, 37],
+            active_mask: vec![1].into(),
+            sigma_mod24: (111 % 24) as u32,
+        };
+        let target_min = Uint::from_u64(1);
+        let target_max = Uint::from_u64(20_000);
+        let sigma_cache = std::collections::HashMap::new();
+
+        // With min_suffix_prime = Some(7), z = 11 (> 7) must be verified and emitted as Candidate.
+        let (tx_allow, rx_allow) = crossbeam_channel::unbounded();
+        let pruned_allow = AtomicUsize::new(0);
+        let interruptions_allow = AtomicUsize::new(0);
+        let outcome_allow = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_allow,
+            &interruptions_allow,
+            &sigma_cache,
+            Some(&tx_allow),
+            0,
+            0,
+            1,
+            Some(7),
+        );
+        assert_eq!(outcome_allow, RaycastOutcome::Handled);
+        assert_eq!(interruptions_allow.load(Ordering::Relaxed), 0);
+        let candidates_allow: Vec<String> = rx_allow
+            .try_iter()
+            .filter_map(|ev| match ev {
+                crate::events::SearchEvent::Candidate { factors_str, .. } => Some(factors_str),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            candidates_allow.contains(&"7381".to_string()),
+            "Expected z = 11 (> min_suffix_prime 7) to emit candidate 7381, got {:?}",
+            candidates_allow
+        );
+
+        // With min_suffix_prime = Some(11), z = 11 (<= 11) must be skipped and pruned.
+        let (tx_skip, rx_skip) = crossbeam_channel::unbounded();
+        let pruned_skip = AtomicUsize::new(0);
+        let interruptions_skip = AtomicUsize::new(0);
+        let outcome_skip = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_skip,
+            &interruptions_skip,
+            &sigma_cache,
+            Some(&tx_skip),
+            0,
+            0,
+            1,
+            Some(11),
+        );
+        assert_eq!(outcome_skip, RaycastOutcome::Handled);
+        assert_eq!(interruptions_skip.load(Ordering::Relaxed), 0);
+        assert!(
+            pruned_skip.load(Ordering::Relaxed) > 0,
+            "Expected z <= 11 to increment pruned_count"
+        );
+        let candidates_skip: Vec<String> = rx_skip
+            .try_iter()
+            .filter_map(|ev| match ev {
+                crate::events::SearchEvent::Candidate { factors_str, .. } => Some(factors_str),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            !candidates_skip.contains(&"7381".to_string()),
+            "z = 11 must be skipped when min_suffix_prime = Some(11)"
+        );
+
+        // Also verify post-factorization filtering for primes above SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER (> 251).
+        let z_large_prime = Uint::from_u64(257 * 263);
+        let (outcome_post, skipped_post) = verify_candidate_cpu_only_filtered(
+            z_large_prime,
+            Uint::from_u64(1),
+            &sigma_cache,
+            Some(257),
+        );
+        assert_eq!(outcome_post, CandidateCheckOutcome::ProvenNonMatch);
+        assert!(
+            skipped_post,
+            "z divisible by prime 257 <= min_suffix_prime 257 must be skipped post-factorization"
+        );
+    }
+
+    #[test]
+    fn test_phase4_exact_ray_casting_handles_empty_root_prefix_s_l_eq_1() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let prefix = Prefix {
+            n_l: Uint::one(),
+            s_l: Uint::one(),
+            last_idx: 0,
+            factors: vec![],
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![1].into(),
+            sigma_mod24: 1,
+        };
+        let target_min = Uint::from_u64(1);
+        let target_max = Uint::from_u64(25_000);
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let sigma_cache = std::collections::HashMap::new();
+
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &[],
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            0,
+            Some(7),
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+        assert!(
+            pruned_count.load(Ordering::Relaxed) > 0,
+            "Empty root prefix raycast with min_suffix_prime = Some(7) must scan odd z and prune multiples of primes <= 7"
+        );
     }
 }

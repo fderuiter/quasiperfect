@@ -512,6 +512,9 @@ opaque rust_dfs_try_push (ctx : UInt64) (i : UInt32) : IO Bool
 @[extern "_rust_dfs_pop"]
 opaque rust_dfs_pop (ctx : UInt64) : IO Unit
 
+@[extern "_rust_dfs_evaluate_omitted_tail"]
+opaque rust_dfs_evaluate_omitted_tail (ctx : UInt64) : IO Unit
+
 @[extern "_rust_dfs_get_prasad_sunitha_info"]
 opaque rust_dfs_get_prasad_sunitha_info (ctx : UInt64) : IO UInt32
 
@@ -558,10 +561,11 @@ def ualbf_dfs_loop_impl (ctx : UInt64) : IO Unit := do
           let _ ← rust_dfs_pop ctx
 
     -- Backtracking Invariant: If no child was pushed (exploration exhausted or pruned),
-    -- we restore the parent state iff there is more work on the stack.
+    -- evaluate omitted-prime tail suffixes for the small prefix before restoring parent state.
     -- This maintains the pairing: rust_dfs_try_push advances state, rust_dfs_pop restores it.
     if not pushed then
       if stack.size > 0 then
+        let _ ← rust_dfs_evaluate_omitted_tail ctx
         let _ ← rust_dfs_pop ctx
 
 @[export ualbf_evaluate_baseline_min_ffi]

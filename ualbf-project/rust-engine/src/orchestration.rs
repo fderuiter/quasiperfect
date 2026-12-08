@@ -349,7 +349,8 @@ pub(crate) fn run_engine(cli: EngineCli) {
             target_max_log10,
             sieve_limit,
             max_exponent,
-            exhaustive: false,
+            exhaustive: !truncated_bounds,
+            omitted_tail_coverage: Some(true),
         })
         .unwrap()
     );
@@ -376,8 +377,9 @@ pub(crate) fn run_engine(cli: EngineCli) {
     } else {
         println!(
             "Search scope: complete interval bipartition over 10^{} < N < 10^{} \
-             (dynamic exponents p^(2e) <= target_bound, prefix primes up to {}, exact ray-casting for all suffixes).",
-            target_min_log10, target_max_log10, effective_sieve_limit
+             (dynamic exponents p^(2e) <= target_bound, prefix primes up to {}, \
+             post-order omitted-prime tail pruning & exact ray-casting for all suffixes > {}).",
+            target_min_log10, target_max_log10, effective_sieve_limit, effective_sieve_limit
         );
     }
     if custom_bounds {
@@ -839,7 +841,9 @@ pub(crate) fn run_engine(cli: EngineCli) {
             target_min_log10,
             target_max_log10,
             elapsed_ms: phase2_elapsed.as_millis() as u64,
-            exhaustive: false,
+            exhaustive: !truncated_bounds
+                && telemetry_data.math_interruptions == 0
+                && controller_is_complete,
             sieve_limit,
             max_exponent,
         })

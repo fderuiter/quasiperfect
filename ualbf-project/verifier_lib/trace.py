@@ -9,7 +9,9 @@ import hash_util
 
 from verifier_lib import resolve_verify_cert_attr
 
-NON_PRUNING_DIAGNOSTIC_REASONS = frozenset({"euler_ceiling", "raycast"})
+NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(
+    {"euler_ceiling", "raycast", "omitted_tail_raycast"}
+)
 
 
 def _partition_sort_rank(partition):
