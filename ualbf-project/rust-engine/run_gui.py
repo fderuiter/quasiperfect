@@ -13,13 +13,14 @@ both the Lean 4 formal proof build and the Rust computational engine.
   • Lock-free active-primes telemetry (AtomicU64 slot array)
 
 Usage:
-    python3 run_gui.py                          # defaults: 10^37 < N < 10^43
-    python3 run_gui.py --min 37 --max 40        # custom range
-    python3 run_gui.py --sieve-limit 500000     # bigger sieve
-    python3 run_gui.py --max-exponent 6         # higher even exponents
-    python3 run_gui.py --auto-raise             # auto-increment after success
-    python3 run_gui.py --skip-lean-build        # skip lake build
-    python3 run_gui.py --debug                  # run without --release
+    python3 run_gui.py --allow-ephemeral-signing-key          # defaults: 10^37 < N < 10^43
+    python3 run_gui.py --signing-key-path /path/to/key.hex    # persistent Ed25519 key
+    python3 run_gui.py --min 37 --max 40                      # custom range (skips cert)
+    python3 run_gui.py --sieve-limit 100000                   # bounded sieve (skips cert)
+    python3 run_gui.py --max-exponent 4                       # bounded even exponents (skips cert)
+    python3 run_gui.py --min 37 --max 39 --auto-raise         # auto-increment up to manifest ceiling
+    python3 run_gui.py --skip-lean-build --allow-ephemeral-signing-key  # skip lake build
+    python3 run_gui.py --debug --allow-ephemeral-signing-key  # run without --release
 
 Keybindings:
     q / Q   — Quit the dashboard cleanly (terminating active process groups)
@@ -130,6 +131,8 @@ __all__ = [
     "main",
     "parse_args",
     "safe_addstr",
+    "validate_bounds_against_manifest",
+    "validate_preflight",
 ]
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -232,10 +235,103 @@ def parse_args(argv=None):
         default=None,
         help="Maximum number of Rayon worker threads (default: all available cores)",
     )
+    p.add_argument(
+        "--signing-key-path",
+        type=str,
+        default=None,
+        help="Path to Ed25519 signing key file (forwarded to Rust engine)",
+    )
+    p.add_argument(
+        "--allow-ephemeral-signing-key",
+        action="store_true",
+        help="Allow generating an ephemeral Ed25519 signing key for local testing",
+    )
     args = p.parse_args(argv)
     if args.threads is not None and args.threads < 1:
         p.error("--threads must be at least 1")
     return args
+
+
+def validate_bounds_against_manifest(args: argparse.Namespace) -> list[str]:
+    """Validate requested CLI bounds against ualbf-project/bounds_manifest.json ceilings."""
+    errors: list[str] = []
+    if args.max < args.min:
+        errors.append(
+            f"Empty search range: --max ({args.max}) is less than --min ({args.min})."
+        )
+    if args.min < MANIFEST_TARGET_MIN_EXP:
+        errors.append(
+            f"--min ({args.min}) is below the bounds_manifest.json floor of "
+            f"{MANIFEST_TARGET_MIN_EXP}."
+        )
+    if args.max > _MAX_EXP:
+        errors.append(
+            f"--max ({args.max}) exceeds the bounds_manifest.json ceiling of "
+            f"{_MAX_EXP}."
+        )
+    if args.prefix_stop < 0 or args.prefix_stop > _PREFIX_STOP:
+        errors.append(
+            f"--prefix-stop ({args.prefix_stop}) must be between 0 and the "
+            f"bounds_manifest.json ceiling of {_PREFIX_STOP}."
+        )
+    if args.sieve_limit < 0:
+        errors.append(f"--sieve-limit ({args.sieve_limit}) must be non-negative.")
+    elif _SIEVE_LIMIT > 0 and args.sieve_limit > _SIEVE_LIMIT:
+        errors.append(
+            f"--sieve-limit ({args.sieve_limit}) exceeds the bounds_manifest.json "
+            f"ceiling of {_SIEVE_LIMIT}."
+        )
+    if args.max_exponent < 0:
+        errors.append(f"--max-exponent ({args.max_exponent}) must be non-negative.")
+    elif _MAX_EXPONENT > 0 and args.max_exponent > _MAX_EXPONENT:
+        errors.append(
+            f"--max-exponent ({args.max_exponent}) exceeds the bounds_manifest.json "
+            f"ceiling of {_MAX_EXPONENT}."
+        )
+    if getattr(args, "auto_raise", False) and getattr(args, "raise_step", 2) < 1:
+        errors.append(
+            f"--raise-step ({args.raise_step}) must be at least 1 when --auto-raise is set."
+        )
+    return errors
+
+
+def validate_preflight(
+    args: argparse.Namespace, env: Optional[dict[str, str]] = None
+) -> list[str]:
+    """Run startup bound and signing key preflight checks before Phase 0 lake build."""
+    env_map = os.environ if env is None else env
+    errors = validate_bounds_against_manifest(args)
+
+    signing_key_path = getattr(args, "signing_key_path", None)
+    if signing_key_path is not None:
+        signing_key_path = signing_key_path.strip() or None
+    env_key_path = env_map.get("UALBF_SIGNING_KEY_PATH", "").strip() or None
+    effective_key_path = signing_key_path or env_key_path
+    allow_ephemeral = bool(getattr(args, "allow_ephemeral_signing_key", False))
+
+    if signing_key_path and not os.path.isfile(signing_key_path):
+        errors.append(
+            f"--signing-key-path '{signing_key_path}' does not exist or is not a file."
+        )
+
+    skip_cert_env = env_map.get("UALBF_SKIP_CERT", "").strip().lower() in (
+        "1",
+        "true",
+    )
+    requires_cert = (
+        args.min == MANIFEST_TARGET_MIN_EXP
+        and args.max == _MAX_EXP
+        and args.sieve_limit == 0
+        and args.max_exponent == 0
+        and not skip_cert_env
+    )
+    if requires_cert and not effective_key_path and not allow_ephemeral:
+        errors.append(
+            "No Ed25519 signing key configured for default certificate-producing bounds. "
+            "Pass --signing-key-path <path> (or set UALBF_SIGNING_KEY_PATH), "
+            "or pass --allow-ephemeral-signing-key for local testing."
+        )
+    return errors
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -316,6 +412,10 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.checkpoint_interval_sec = getattr(args, "checkpoint_interval_sec", 30)
         self.no_resume = getattr(args, "no_resume", False)
         self.threads = getattr(args, "threads", None)
+        self.signing_key_path = getattr(args, "signing_key_path", None)
+        self.allow_ephemeral_signing_key = getattr(
+            args, "allow_ephemeral_signing_key", False
+        )
         self.bound_history = []  # list of (min, max, result_str, elapsed)
         self.current_run = 0
 
@@ -517,8 +617,14 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             self._reset_engine_stats()
             return True
         if action == PipelineAction.RAISE_AND_RERUN:
+            if self.bound_max >= _MAX_EXP:
+                self._log(
+                    f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
+                    "phase",
+                )
+                return False
             self.bound_min = self.bound_max
-            self.bound_max += self.args.raise_step
+            self.bound_max = min(self.bound_max + self.args.raise_step, _MAX_EXP)
             self._log(
                 f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                 "phase",
@@ -614,15 +720,23 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
 
             # Auto-raise or wait for explicit user action
             if self.args.auto_raise and run_success:
-                self.bound_min = self.bound_max
-                self.bound_max += self.args.raise_step
-                self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
-                self._log(
-                    f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
-                    "phase",
-                )
-                self._reset_engine_stats()
-                continue
+                if self.bound_max >= _MAX_EXP:
+                    self._log(
+                        f"■ Auto-raise stopped: upper bound reached manifest ceiling 10^{_MAX_EXP}.",
+                        "phase",
+                    )
+                else:
+                    self.bound_min = self.bound_max
+                    self.bound_max = min(
+                        self.bound_max + self.args.raise_step, _MAX_EXP
+                    )
+                    self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
+                    self._log(
+                        f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
+                        "phase",
+                    )
+                    self._reset_engine_stats()
+                    continue
 
             if getattr(self, "is_headless", False):
                 self.stop_event.set()
@@ -682,6 +796,16 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         cmd = ["cargo", "run"]
         if release:
             cmd.append("--release")
+        cmd.extend(["--features", "signing"])
+
+        engine_args: list[str] = []
+        if self.signing_key_path:
+            engine_args.extend(["--signing-key-path", self.signing_key_path])
+        if self.allow_ephemeral_signing_key:
+            engine_args.append("--allow-ephemeral-signing-key")
+        if engine_args:
+            cmd.append("--")
+            cmd.extend(engine_args)
 
         logs_dir = os.path.join(self.script_dir, "logs")
         os.makedirs(logs_dir, exist_ok=True)
@@ -1682,6 +1806,11 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
 
 def main() -> None:
     args = parse_args()
+    preflight_errors = validate_preflight(args)
+    if preflight_errors:
+        for err in preflight_errors:
+            print(f"ERROR: {err}", file=sys.stderr)
+        sys.exit(2)
     if getattr(args, "headless", False):
         CursesGUI(None, args)
     else:

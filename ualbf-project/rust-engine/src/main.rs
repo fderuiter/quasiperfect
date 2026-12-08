@@ -281,16 +281,34 @@ fn main() {
         crate::lean_ffi::get_target_min_log10(),
         crate::lean_ffi::get_target_max_log10(),
     );
+    let truncated_bounds = config.sieve_limit > 0 || config.max_exponent > 0;
+    let will_skip_cert = config.skip_cert || custom_bounds || truncated_bounds;
 
     if let Err(err) = check_signing_preflight(
         cfg!(feature = "signing"),
         config.skip_cert,
-        custom_bounds,
+        custom_bounds || truncated_bounds,
         &config.mode,
     ) {
         eprintln!("{}", err);
         std::process::exit(err.exit_code());
     }
+
+    #[cfg(feature = "signing")]
+    let preloaded_signing_key = match preflight_signing_key(
+        will_skip_cert,
+        &config.mode,
+        config.signing_key_path.as_deref(),
+        config.allow_ephemeral_signing_key,
+    ) {
+        Ok(key) => key,
+        Err(e) => {
+            eprintln!("ERROR: {}", e);
+            std::process::exit(1);
+        }
+    };
+    #[cfg(not(feature = "signing"))]
+    let _ = will_skip_cert;
 
     // Initialize sidecar logger
     let sidecar_path = &config.sidecar_path;
@@ -990,15 +1008,18 @@ fn main() {
             }
         };
 
-        let signing_key = match load_signing_key(
-            config.signing_key_path.as_deref(),
-            config.allow_ephemeral_signing_key,
-        ) {
-            Ok(key) => key,
-            Err(e) => {
-                eprintln!("ERROR: {}", e);
-                std::process::exit(1);
-            }
+        let signing_key = match preloaded_signing_key {
+            Some(key) => key,
+            None => match load_signing_key(
+                config.signing_key_path.as_deref(),
+                config.allow_ephemeral_signing_key,
+            ) {
+                Ok(key) => key,
+                Err(e) => {
+                    eprintln!("ERROR: {}", e);
+                    std::process::exit(1);
+                }
+            },
         };
 
         let (signature_hex, public_key_hex) = {
@@ -1205,6 +1226,20 @@ fn validate_certificate_eligibility(
         );
     }
     Ok(())
+}
+
+#[cfg(feature = "signing")]
+fn preflight_signing_key(
+    will_skip_cert: bool,
+    mode: &str,
+    signing_key_path: Option<&str>,
+    allow_ephemeral: bool,
+) -> Result<Option<SigningKey>, String> {
+    if !will_skip_cert && mode != "worker" {
+        load_signing_key(signing_key_path, allow_ephemeral).map(Some)
+    } else {
+        Ok(None)
+    }
 }
 
 #[cfg(feature = "signing")]
@@ -1504,6 +1539,48 @@ mod tests {
     fn test_validate_suffix_bounds_empty() {
         let invalid_seq = vec![];
         assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_preflight_signing_key_gating_and_preload() {
+        // Standalone & controller without skip_cert require a signing key at startup
+        let err = preflight_signing_key(false, "standalone", None, false).unwrap_err();
+        assert!(err.contains("no Ed25519 signing key configured"));
+
+        let ctrl_err = preflight_signing_key(false, "controller", None, false).unwrap_err();
+        assert!(ctrl_err.contains("no Ed25519 signing key configured"));
+
+        // Worker mode and skip_cert runs do not require a signing key
+        assert!(preflight_signing_key(false, "worker", None, false)
+            .unwrap()
+            .is_none());
+        assert!(preflight_signing_key(true, "standalone", None, false)
+            .unwrap()
+            .is_none());
+
+        // Ephemeral opt-in preloads a valid key at startup
+        let ephemeral = preflight_signing_key(false, "standalone", None, true)
+            .unwrap()
+            .expect("expected preloaded ephemeral signing key");
+        assert_eq!(ephemeral.verifying_key().to_bytes().len(), 32);
+
+        // Persistent key file is validated and preloaded at startup
+        let seed = [0x24u8; 32];
+        let expected_pub = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_test_preflight_signing_key_{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let key_path = dir.join("key.bin");
+        fs::write(&key_path, seed).unwrap();
+        let loaded =
+            preflight_signing_key(false, "standalone", Some(key_path.to_str().unwrap()), false)
+                .unwrap()
+                .expect("expected preloaded persistent signing key");
+        assert_eq!(loaded.verifying_key().to_bytes(), expected_pub);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[cfg(feature = "signing")]

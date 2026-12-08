@@ -365,26 +365,26 @@ make clean
 ```bash
 cd ualbf-project/rust-engine
 
-# Default search: 10^37 < N < 10^43
-python3 run_gui.py
+# Default search: 10^37 < N < 10^43 (ephemeral key for local testing; use --signing-key-path for persistent keys)
+python3 run_gui.py --allow-ephemeral-signing-key
 
-# Custom range
-python3 run_gui.py --min 37 --max 43
+# Custom range within manifest bounds (10^37..10^43; custom ranges skip certificate signing)
+python3 run_gui.py --min 37 --max 40
 
-# Larger sieve (more thorough, slower)
-python3 run_gui.py --sieve-limit 500000
+# Bounded prime sieve (truncates search scope; skips certificate signing)
+python3 run_gui.py --sieve-limit 100000
 
-# Higher even exponents
-python3 run_gui.py --max-exponent 6
+# Bounded even exponents (truncates search scope; skips certificate signing)
+python3 run_gui.py --max-exponent 4
 
 # Skip Lean proof rebuild (engine already built)
-python3 run_gui.py --skip-lean-build
+python3 run_gui.py --skip-lean-build --allow-ephemeral-signing-key
 
-# Auto-increment bounds after a successful run
-python3 run_gui.py --auto-raise
+# Auto-increment bounds after a successful run (stops cleanly at manifest ceiling 10^43)
+python3 run_gui.py --min 37 --max 39 --auto-raise
 
 # Debug build (without --release)
-python3 run_gui.py --debug
+python3 run_gui.py --debug --allow-ephemeral-signing-key
 ```
 
 **Dashboard keybindings:**
@@ -399,7 +399,9 @@ python3 run_gui.py --debug
 
 ```bash
 cd ualbf-project/rust-engine
-cargo run --release
+# Use --signing-key-path <path> (or UALBF_SIGNING_KEY_PATH) for persistent Ed25519 keys,
+# or --allow-ephemeral-signing-key for local testing:
+cargo run --release --features signing -- --allow-ephemeral-signing-key
 ```
 
 ---
@@ -566,7 +568,7 @@ The Rust engine and verification scripts read the following environment variable
 Example:
 
 ```bash
-UALBF_TARGET_MAX_LOG10=40 UALBF_SIEVE_LIMIT=500000 cargo run --release
+UALBF_TARGET_MAX_LOG10=40 UALBF_SIEVE_LIMIT=100000 cargo run --release --features signing -- --allow-ephemeral-signing-key
 ```
 
 ---
