@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import json
 import os
 import tempfile
 import time
-from typing import TYPE_CHECKING, Any, Optional, Union
+from typing import TYPE_CHECKING, Any
 
 from dashboard.lifecycle import RunState
 
@@ -19,9 +20,7 @@ class PersistenceMixin:
 
     script_dir: str
     bound_history: list[tuple[int, int, str, float]]
-    log_lines: Union[
-        collections.deque[tuple[str, str, str]], list[tuple[str, str, str]]
-    ]
+    log_lines: collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
     run_state: RunState
     current_run: int
     paused: bool
@@ -33,8 +32,8 @@ class PersistenceMixin:
     rate_text: str
     eta_text: str
     qp_found: int
-    last_run_success: Optional[bool]
-    last_engine_exit_code: Optional[int]
+    last_run_success: bool | None
+    last_engine_exit_code: int | None
     bound_min: int
     bound_max: int
     target_bound: str
@@ -63,7 +62,7 @@ class PersistenceMixin:
         """Load persisted bound history from logs/bound_history.json, recovering gracefully on errors."""
         history_path = self._bound_history_path()
         try:
-            with open(history_path, "r", encoding="utf-8") as f:
+            with open(history_path, encoding="utf-8") as f:
                 raw = json.load(f)
         except FileNotFoundError:
             return []
@@ -133,7 +132,7 @@ class PersistenceMixin:
             }
             for bmin, bmax, result, elapsed in list(self.bound_history)
         ]
-        tmp_path: Optional[str] = None
+        tmp_path: str | None = None
         try:
             os.makedirs(logs_dir, exist_ok=True)
             with tempfile.NamedTemporaryFile(
@@ -152,10 +151,8 @@ class PersistenceMixin:
             return True
         except OSError as exc:
             if tmp_path and os.path.exists(tmp_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
-                except OSError:
-                    pass
             self._enqueue_log(
                 f"⚠ Failed to save bound history to {history_path}: {exc}",
                 "error",
@@ -171,7 +168,7 @@ class PersistenceMixin:
             self.bound_history = self.bound_history[-MAX_BOUND_HISTORY:]
         self._save_bound_history()
 
-    def export_diagnostic_snapshot(self) -> Optional[str]:
+    def export_diagnostic_snapshot(self) -> str | None:
         """Atomically export current dashboard diagnostics to logs/dashboard_snapshot_<timestamp>.json."""
         logs_dir = os.path.join(self.script_dir, "logs")
         ts_slug = time.strftime("%Y%m%d_%H%M%S", time.localtime())
@@ -238,7 +235,7 @@ class PersistenceMixin:
             ],
         }
 
-        tmp_path: Optional[str] = None
+        tmp_path: str | None = None
         try:
             os.makedirs(logs_dir, exist_ok=True)
             with tempfile.NamedTemporaryFile(
@@ -258,9 +255,7 @@ class PersistenceMixin:
             return snapshot_path
         except Exception as exc:
             if tmp_path and os.path.exists(tmp_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
-                except OSError:
-                    pass
             self._log(f"✗ Snapshot export failed: {exc}", "error")
             return None

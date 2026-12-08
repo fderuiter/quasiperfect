@@ -17,16 +17,17 @@ aborts with an explicit error (fail-closed; no silent branch drops).
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_right
-from dataclasses import dataclass, field
-from fractions import Fraction
 import json
 import math
 import os
-from pathlib import Path
 import sys
 import tempfile
-from typing import Any, Callable, Iterable, TextIO
+from bisect import bisect_right
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, TextIO
 
 # Deterministic Miller-Rabin bases proven exact for all n < 3_317_044_064_679_887_385_961_981
 # (Sorenson & Webster, 2015). Above this threshold we fail closed rather than
@@ -543,9 +544,11 @@ def max_exponent_for_prime(
         if prefix_prod * next_p_pow > bound:
             return e, "target_bound"
         next_s_pow = s_pow * p_sq + p + 1
-        if limit_can_overflow:
-            if sigma_prefix * next_s_pow > 2 * prefix_prod * next_p_pow + 1:
-                return e, "abundancy_overflow"
+        if (
+            limit_can_overflow
+            and sigma_prefix * next_s_pow > 2 * prefix_prod * next_p_pow + 1
+        ):
+            return e, "abundancy_overflow"
         e += 1
         p_pow = next_p_pow
         s_pow = next_s_pow

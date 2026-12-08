@@ -10,12 +10,12 @@ This script performs automated verification that:
 """
 
 import ast
-import os
-import sys
-import json
 import glob
+import json
+import os
 import re
 import subprocess
+import sys
 
 
 def _ensure_project_root_on_path() -> None:
@@ -113,7 +113,7 @@ def validate_markdown_links(repo_root: str, registered_files: list) -> bool:
         abs_path = os.path.join(repo_root, rel_path)
         if os.path.exists(abs_path):
             try:
-                with open(abs_path, "r", encoding="utf-8") as f:
+                with open(abs_path, encoding="utf-8") as f:
                     content = f.read()
                 file_anchors[rel_path] = extract_anchors(content)
             except Exception as e:
@@ -128,7 +128,7 @@ def validate_markdown_links(repo_root: str, registered_files: list) -> bool:
             continue
 
         try:
-            with open(abs_path, "r", encoding="utf-8") as f:
+            with open(abs_path, encoding="utf-8") as f:
                 content = f.read()
         except Exception:
             continue
@@ -182,7 +182,7 @@ def validate_markdown_links(repo_root: str, registered_files: list) -> bool:
                     anchors = file_anchors[target_rel]
                 elif target_abs.endswith(".md"):
                     try:
-                        with open(target_abs, "r", encoding="utf-8") as tf:
+                        with open(target_abs, encoding="utf-8") as tf:
                             anchors = extract_anchors(tf.read())
                             file_anchors[target_rel] = anchors
                     except Exception:
@@ -275,7 +275,7 @@ def validate_toolchain_sync(repo_root: str) -> bool:
         if not os.path.exists(doc_path):
             continue
         try:
-            with open(doc_path, "r", encoding="utf-8") as f:
+            with open(doc_path, encoding="utf-8") as f:
                 content = f.read()
         except Exception:
             continue
@@ -358,14 +358,15 @@ class EnvVarASTVisitor(ast.NodeVisitor):
         self.env_vars: list[tuple[int, str]] = []  # (lineno, var_name)
 
     def visit_Subscript(self, node: ast.Subscript):
-        if isinstance(node.value, ast.Attribute) and isinstance(
-            node.value.value, ast.Name
+        if (
+            isinstance(node.value, ast.Attribute)
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "os"
+            and node.value.attr == "environ"
+            and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, str)
         ):
-            if node.value.value.id == "os" and node.value.attr == "environ":
-                if isinstance(node.slice, ast.Constant) and isinstance(
-                    node.slice.value, str
-                ):
-                    self.env_vars.append((node.lineno, node.slice.value))
+            self.env_vars.append((node.lineno, node.slice.value))
         self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call):
@@ -389,44 +390,54 @@ class EnvVarASTVisitor(ast.NodeVisitor):
                     func.value.value.id == "os"
                     and func.value.attr == "environ"
                     and func.attr in ("get", "pop", "setdefault")
-                ):
-                    if (
-                        node.args
-                        and isinstance(node.args[0], ast.Constant)
-                        and isinstance(node.args[0].value, str)
-                    ):
-                        self.env_vars.append((node.lineno, node.args[0].value))
-            elif (
-                isinstance(func.value, ast.Name)
-                and func.value.id == "env_util"
-                and func.attr in ("get_env_var", "require_env_var")
-            ):
-                if (
+                ) and (
                     node.args
                     and isinstance(node.args[0], ast.Constant)
                     and isinstance(node.args[0].value, str)
                 ):
                     self.env_vars.append((node.lineno, node.args[0].value))
-        elif isinstance(func, ast.Name) and func.id in (
-            "get_env_var",
-            "require_env_var",
-        ):
-            if (
+            elif (
+                isinstance(func.value, ast.Name)
+                and func.value.id == "env_util"
+                and func.attr in ("get_env_var", "require_env_var")
+            ) and (
                 node.args
                 and isinstance(node.args[0], ast.Constant)
                 and isinstance(node.args[0].value, str)
             ):
                 self.env_vars.append((node.lineno, node.args[0].value))
+        elif (
+            isinstance(func, ast.Name)
+            and func.id
+            in (
+                "get_env_var",
+                "require_env_var",
+            )
+            and (
+                node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            )
+        ):
+            self.env_vars.append((node.lineno, node.args[0].value))
 
         self.generic_visit(node)
 
     def visit_Compare(self, node: ast.Compare):
-        if len(node.ops) == 1 and isinstance(node.ops[0], (ast.In, ast.NotIn)):
-            if isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
-                comp = node.comparators[0]
-                if isinstance(comp, ast.Attribute) and isinstance(comp.value, ast.Name):
-                    if comp.value.id == "os" and comp.attr == "environ":
-                        self.env_vars.append((node.lineno, node.left.value))
+        if (
+            len(node.ops) == 1
+            and isinstance(node.ops[0], (ast.In, ast.NotIn))
+            and isinstance(node.left, ast.Constant)
+            and isinstance(node.left.value, str)
+        ):
+            comp = node.comparators[0]
+            if (
+                isinstance(comp, ast.Attribute)
+                and isinstance(comp.value, ast.Name)
+                and comp.value.id == "os"
+                and comp.attr == "environ"
+            ):
+                self.env_vars.append((node.lineno, node.left.value))
         self.generic_visit(node)
 
 
@@ -519,7 +530,7 @@ def validate_env_vars(repo_root: str) -> bool:
 
             full_path = os.path.join(root_dir, file)
             try:
-                with open(full_path, "r", encoding="utf-8") as pf:
+                with open(full_path, encoding="utf-8") as pf:
                     code = pf.read()
                 tree = ast.parse(code, filename=rel_file)
                 visitor = EnvVarASTVisitor(rel_file)
@@ -552,7 +563,7 @@ def validate_env_vars(repo_root: str) -> bool:
                 full_path = os.path.join(root_dir, file)
                 rel_file = os.path.relpath(full_path, repo_root)
                 try:
-                    with open(full_path, "r", encoding="utf-8") as rf:
+                    with open(full_path, encoding="utf-8") as rf:
                         for line_no, line in enumerate(rf, start=1):
                             if line.lstrip().startswith("//"):
                                 continue
@@ -601,7 +612,7 @@ def validate_env_bounds_alignment(repo_root: str) -> bool:
     if bounds_path is None:
         return True
 
-    with open(bounds_path, "r", encoding="utf-8") as bf:
+    with open(bounds_path, encoding="utf-8") as bf:
         bounds_data = json.load(bf)
     cfg = manifest_util.unpack_bounds_manifest(bounds_data)
 
@@ -675,7 +686,7 @@ def validate_env_docs_alignment(repo_root: str) -> bool:
         )
         return False
 
-    with open(env_ref_path, "r", encoding="utf-8") as df:
+    with open(env_ref_path, encoding="utf-8") as df:
         content = df.read()
 
     missing_vars = [v for v in active_vars if v not in content]
@@ -764,7 +775,7 @@ def validate_doc_drift(repo_root: str) -> bool:
 
         rel_path = os.path.relpath(norm_path, monorepo_root).replace("\\", "/")
         try:
-            with open(norm_path, "r", encoding="utf-8") as df:
+            with open(norm_path, encoding="utf-8") as df:
                 lines = df.read().splitlines()
         except Exception as e:
             print(
@@ -909,7 +920,7 @@ def validate_nix_checks_alignment(repo_root: str) -> bool:
         return True
 
     try:
-        with open(flake_path, "r", encoding="utf-8") as fh:
+        with open(flake_path, encoding="utf-8") as fh:
             flake_content = fh.read()
     except OSError as exc:
         print(f"Error reading flake.nix: {exc}", file=sys.stderr)
@@ -936,7 +947,7 @@ def validate_nix_checks_alignment(repo_root: str) -> bool:
         if not os.path.isfile(doc_path):
             continue
         try:
-            with open(doc_path, "r", encoding="utf-8") as df:
+            with open(doc_path, encoding="utf-8") as df:
                 lines = df.read().splitlines()
         except OSError as exc:
             print(f"Error reading '{rel_doc}': {exc}", file=sys.stderr)
@@ -978,7 +989,7 @@ def extract_parse_args_flags(source_path: str) -> set[str]:
     if not os.path.isfile(source_path):
         return set()
     try:
-        with open(source_path, "r", encoding="utf-8") as fh:
+        with open(source_path, encoding="utf-8") as fh:
             tree = ast.parse(fh.read(), filename=source_path)
     except (OSError, SyntaxError):
         return set()
@@ -1023,7 +1034,7 @@ def validate_dashboard_cli_flags(repo_root: str) -> bool:
         return True
 
     try:
-        with open(readme_path, "r", encoding="utf-8") as fh:
+        with open(readme_path, encoding="utf-8") as fh:
             readme_content = fh.read()
     except OSError as exc:
         print(f"Error reading README.md: {exc}", file=sys.stderr)
@@ -1105,7 +1116,7 @@ def validate_active_file_indices(repo_root: str) -> bool:
             continue
 
         try:
-            with open(readme_path, "r", encoding="utf-8") as fh:
+            with open(readme_path, encoding="utf-8") as fh:
                 content = fh.read()
         except OSError as exc:
             print(f"Error reading '{readme_path}': {exc}", file=sys.stderr)
@@ -1190,7 +1201,7 @@ def validate_removed_identifiers(repo_root: str) -> bool:
     manifest_path = os.path.join(monorepo_root, "docs_manifest.json")
     if os.path.isfile(manifest_path):
         try:
-            with open(manifest_path, "r", encoding="utf-8") as mf:
+            with open(manifest_path, encoding="utf-8") as mf:
                 raw_manifest = json.load(mf)
             if isinstance(raw_manifest, dict):
                 for key, val in raw_manifest.items():
@@ -1225,7 +1236,7 @@ def validate_removed_identifiers(repo_root: str) -> bool:
 
         rel_path = os.path.relpath(norm_path, monorepo_root).replace("\\", "/")
         try:
-            with open(norm_path, "r", encoding="utf-8") as fh:
+            with open(norm_path, encoding="utf-8") as fh:
                 lines = fh.read().splitlines()
         except OSError as exc:
             print(
@@ -1279,7 +1290,7 @@ def validate_auditor_doc_checks(repo_root: str) -> bool:
         return True
 
     try:
-        with open(proof_manifest_path, "r", encoding="utf-8") as f:
+        with open(proof_manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
     except Exception as e:
         print(
@@ -1386,7 +1397,7 @@ def validate_site_internal_links(repo_root: str) -> bool:
             abs_path = os.path.join(root_dir, filename)
             rel_path = os.path.relpath(abs_path, repo_root).replace("\\", "/")
             try:
-                with open(abs_path, "r", encoding="utf-8") as handle:
+                with open(abs_path, encoding="utf-8") as handle:
                     lines = handle.read().splitlines()
             except OSError as exc:
                 print(
@@ -1437,7 +1448,7 @@ def classify_pr_files(manifest: object, pr_files_path: str) -> None:
     else:
         docs_manifest = manifest_util.parse_docs_manifest(manifest)
 
-    with open(pr_files_path, "r", encoding="utf-8") as fh:
+    with open(pr_files_path, encoding="utf-8") as fh:
         pr_files = [line.strip() for line in fh if line.strip()]
 
     authoritative_touched = False
@@ -1522,7 +1533,7 @@ def main():
         )
         sys.exit(1)
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         try:
             raw_manifest = json.load(f)
         except json.JSONDecodeError as e:
@@ -1594,16 +1605,16 @@ def main():
                 pruned_dirs.append(d)
         dirs[:] = pruned_dirs
 
-        for f in files:
-            if f.endswith(".md"):
+        for filename in files:
+            if filename.endswith(".md"):
                 rel_path = os.path.relpath(
-                    os.path.join(root_dir, f), repo_root
+                    os.path.join(root_dir, filename), repo_root
                 ).replace("\\", "/")
                 filtered_md_files.append(rel_path)
 
     # Check that all registered exact manifest entries exist on disk
     missing_registered = []
-    for rel_path in docs_manifest.exact_entries.keys():
+    for rel_path in docs_manifest.exact_entries:
         if not os.path.exists(os.path.join(repo_root, rel_path)):
             missing_registered.append(rel_path)
 
@@ -1612,8 +1623,8 @@ def main():
             "Error: The following registered files in docs_manifest.json do not exist on disk:",
             file=sys.stderr,
         )
-        for f in missing_registered:
-            print(f"  - {f}", file=sys.stderr)
+        for missing_path in missing_registered:
+            print(f"  - {missing_path}", file=sys.stderr)
         sys.exit(1)
 
     # Check if all .md files are registered in manifest (exact entry or prefix rule)
@@ -1633,8 +1644,8 @@ def main():
             "Error: The following documentation files are not registered in docs_manifest.json:",
             file=sys.stderr,
         )
-        for f in unregistered:
-            print(f"  - {f}", file=sys.stderr)
+        for doc_path in unregistered:
+            print(f"  - {doc_path}", file=sys.stderr)
         print(
             "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
             file=sys.stderr,
@@ -1673,8 +1684,8 @@ def main():
             "Error: The following LaTeX paper files are not registered in docs_manifest.json:",
             file=sys.stderr,
         )
-        for f in unregistered_tex:
-            print(f"  - {f}", file=sys.stderr)
+        for tex_path in unregistered_tex:
+            print(f"  - {tex_path}", file=sys.stderr)
         print(
             "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
             file=sys.stderr,
@@ -1692,8 +1703,8 @@ def main():
             "Error: The following web content files are not registered in docs_manifest.json:",
             file=sys.stderr,
         )
-        for f in unregistered_web:
-            print(f"  - {f}", file=sys.stderr)
+        for web_path in unregistered_web:
+            print(f"  - {web_path}", file=sys.stderr)
         print(
             "\nPlease add them to docs_manifest.json with their authority level ('authoritative' or 'informal').",
             file=sys.stderr,
@@ -1725,10 +1736,11 @@ def main():
     import validate_paper
 
     paper_dir = os.path.join(repo_root, "ualbf-project", "paper")
-    if os.path.exists(paper_dir):
-        if not validate_paper.validate_paper_sources(paper_dir, repo_root):
-            print("Error: Paper validation failed.", file=sys.stderr)
-            sys.exit(1)
+    if os.path.exists(paper_dir) and not validate_paper.validate_paper_sources(
+        paper_dir, repo_root
+    ):
+        print("Error: Paper validation failed.", file=sys.stderr)
+        sys.exit(1)
 
     # Run tuning guide parameter validation against bounds and profile manifests
     from validate_tuning_guide import validate_tuning_guide
@@ -1770,9 +1782,8 @@ def main():
         sys.exit(1)
 
     # Check specification sync if requested or in default mode without PR file path
-    if check_specs or pr_files_path is None:
-        if not validate_spec_sync(repo_root):
-            sys.exit(1)
+    if (check_specs or pr_files_path is None) and not validate_spec_sync(repo_root):
+        sys.exit(1)
 
     # Check if a specific file list was provided (e.g. from PR)
     if pr_files_path and os.path.exists(pr_files_path):

@@ -4,16 +4,16 @@ import hashlib
 import json
 import os
 import tempfile
-from typing import Optional
 from unittest import mock
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402
     Encoding,
     PublicFormat,
 )
@@ -25,7 +25,7 @@ def make_manifest(theorems=None):
     real_manifest_path = os.path.join(base_dir, "proof_manifest.json")
     proof_files = []
     if os.path.exists(real_manifest_path):
-        with open(real_manifest_path, "r", encoding="utf-8") as f:
+        with open(real_manifest_path, encoding="utf-8") as f:
             real_m = json.load(f)
             proof_files = real_m.get("proof_files", [])
 
@@ -148,7 +148,7 @@ def build_cert(
     target_max_log10: int = 37,
     target_min_log10: int = 35,
     tamper_sig: bool = False,
-    path_ranges: Optional[list] = None,
+    path_ranges: list | None = None,
 ) -> dict:
     """Construct a minimal valid (or optionally tampered) certificate."""
     _CURRENT_EXPECTED_LOGIC_HASH[0] = verified_logic_hash

@@ -5,10 +5,11 @@ import re
 import sys
 
 import cert_util
-from cert_util import VerifiedManifestContext
 import cli_util
 import hash_util
 import lean_util
+from cert_util import VerifiedManifestContext
+
 from verifier_lib.trace import _strip_lean_comments
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -221,9 +222,11 @@ def _verify_theorem_checksums_and_summary(
                 sorries.append(thm)
             else:
                 conjectural_count += 1
-        elif status == "proven":
-            unconditional_proven_count += 1
-        elif status == "axiom" and thm.get("name") in allowed_axioms:
+        elif (
+            status == "proven"
+            or status == "axiom"
+            and thm.get("name") in allowed_axioms
+        ):
             unconditional_proven_count += 1
         else:
             sorries.append(thm)

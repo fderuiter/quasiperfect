@@ -5,6 +5,7 @@ import re
 import sys
 
 import hash_util
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import get_repo_root
 
@@ -20,7 +21,7 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
         lean_known_symbols.add(name)
         lean_known_symbols.add(name.split(".")[-1])
 
-    for k in manifest.get("verus_hashes", {}).keys():
+    for k in manifest.get("verus_hashes", {}):
         lean_known_symbols.add(k)
         lean_known_symbols.add(k.split("::")[-1])
 
@@ -33,7 +34,7 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
                 if f.endswith(".lean"):
                     f_path = os.path.join(root, f)
                     try:
-                        with open(f_path, "r", encoding="utf-8") as lf:
+                        with open(f_path, encoding="utf-8") as lf:
                             content = lf.read()
                         for m in re.findall(
                             r"\b(?:theorem|def|lemma|class|structure|inductive)\s+([a-zA-Z0-9_]+)",
@@ -59,7 +60,7 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
                 if f.endswith(".rs"):
                     f_path = os.path.join(root, f)
                     try:
-                        with open(f_path, "r", encoding="utf-8") as rf:
+                        with open(f_path, encoding="utf-8") as rf:
                             rf_content = rf.read()
                         for m in re.findall(
                             r"\b(?:fn|struct|enum|trait|mod|type)\s+([a-zA-Z0-9_]+)",
@@ -109,7 +110,7 @@ def parse_semantic_verification_report(report_path, manifest=None, repo_root=Non
     if repo_root is None:
         repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
 
-    with open(report_path, "r", encoding="utf-8") as f:
+    with open(report_path, encoding="utf-8") as f:
         content = f.read()
 
     section_blocks = re.split(r"\n(?=##\s+)", content)

@@ -1,13 +1,15 @@
 """Engine telemetry parsing, queue dispatch, and JSON telemetry export."""
 
+import contextlib
 import json
 import os
 import queue
 import tempfile
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import cert_util
+
 from dashboard.config import (
     MAX_THROUGHPUT_HIST,
     PHASE_ICONS,
@@ -29,12 +31,23 @@ class TelemetryMixin:
     qp_found: int
     overflow_count: int
     throughput_hist: list[float]
+    bound_min: int
+    bound_max: int
+    sieve_limit: int
+    max_exponent: int
 
     if TYPE_CHECKING:
 
         def _log(self, text: str, level: str = "info") -> None: ...
+        def _format_scope_notice(
+            self,
+            sieve_limit: int,
+            max_exponent: int,
+            exhaustive: bool,
+        ) -> str: ...
+        def _format_scope_summary(self) -> str: ...
 
-    def _parse_line_for_ui(self, line):
+    def _parse_line_for_ui(self: "TelemetryMixin | None", line):
         if line.startswith("DATA|"):
             return None
 
@@ -124,7 +137,7 @@ class TelemetryMixin:
 
         return {"type": "unstructured", "line": line}
 
-    def _process_queue(self, max_items: Optional[int] = None) -> int:
+    def _process_queue(self, max_items: int | None = None) -> int:
         processed = 0
         while max_items is None or processed < max_items:
             try:
@@ -269,7 +282,10 @@ class TelemetryMixin:
                 "done": "Done",
                 "overflow": "Overflow",
             }
-            return tag_map.get(event.get("event")), event
+            raw_event_name = event.get("event")
+            return (
+                tag_map.get(raw_event_name) if isinstance(raw_event_name, str) else None
+            ), event
         for key in (
             "SearchScope",
             "Phase",
@@ -300,8 +316,14 @@ class TelemetryMixin:
             self.target_bound = (
                 f"10^{self.target_bound_min} < N < 10^{self.target_bound_max}"
             )
-            self.scope_sieve_limit = int(data.get("sieve_limit", self.sieve_limit))
-            self.scope_max_exponent = int(data.get("max_exponent", self.max_exponent))
+            raw_sieve_limit = data.get("sieve_limit", self.sieve_limit)
+            raw_max_exponent = data.get("max_exponent", self.max_exponent)
+            self.scope_sieve_limit = int(
+                raw_sieve_limit if raw_sieve_limit is not None else self.sieve_limit
+            )
+            self.scope_max_exponent = int(
+                raw_max_exponent if raw_max_exponent is not None else self.max_exponent
+            )
             self.search_exhaustive = bool(data.get("exhaustive", False))
             self.scope_notice = self._format_scope_notice(
                 self.scope_sieve_limit,
@@ -516,7 +538,5 @@ class TelemetryMixin:
             os.replace(tmp_path, telemetry_abs)
         except Exception:
             if tmp_path and os.path.exists(tmp_path):
-                try:
+                with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
-                except OSError:
-                    pass
