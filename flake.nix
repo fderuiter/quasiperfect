@@ -449,38 +449,14 @@ with open("pubkey.txt", "w") as f:
             pname = "lean-formatting-check";
             version = "0.1.0";
             src = ./ualbf-project/lean4-proofs;
-            
-            nativeBuildInputs = [ pkgs.gawk pkgs.diffutils pkgs.coreutils ];
-            
+
+            nativeBuildInputs = [ pkgs.bash pkgs.gawk pkgs.diffutils pkgs.coreutils pkgs.findutils ];
+
             buildPhase = ''
               echo "Checking for trailing whitespace, tabs, and missing newlines..."
-              BAD_FILES=0
-              
-              while IFS= read -r file; do
-                # Process the file to fix trailing spaces, convert tabs to spaces, and ensure a trailing newline
-                awk '
-                  { 
-                    sub(/[ \t]+$/, "");  # Remove trailing whitespace
-                    gsub(/\t/, "    ");  # Replace tabs with 4 spaces
-                    print
-                  }
-                ' "$file" > "$file.fmt"
-                
-                # Check for differences
-                if ! diff -u "$file" "$file.fmt"; then
-                  echo "Formatting error in $file"
-                  BAD_FILES=1
-                fi
-              done < <(find . -type d -name ".lake" -prune -o -type f -name "*.lean" -print)
-              
-              if [ $BAD_FILES -ne 0 ]; then
-                echo "Formatting checks failed. Please fix the files listed above."
-                exit 1
-              fi
-              
-              echo "All files formatted correctly!"
+              bash ${./ualbf-project/scripts/check_lean_fmt.sh} .
             '';
-            
+
             installPhase = ''
               mkdir -p $out
               touch $out/success
@@ -497,6 +473,9 @@ with open("pubkey.txt", "w") as f:
             pkgs.m4
             pkgs.cargo-llvm-cov
             pkgs.pre-commit
+            pkgs.shellcheck
+            pkgs.actionlint
+            pkgs.yamllint
             rustToolchain
           ];
           buildInputs = [

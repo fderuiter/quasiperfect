@@ -45,3 +45,6 @@ verification-lib = { version = "0.1.0", path = "../verification-lib" }
 proptest = "1.0"
 cc = "1"
 
+[lints]
+workspace = true
+

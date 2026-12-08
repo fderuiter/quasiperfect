@@ -44,6 +44,25 @@ repos:
         files: ^\.github/(workflows/.*\.ya?ml|actions/[^/]+/action\.ya?ml)$
         pass_filenames: false
 
+      - id: shellcheck
+        name: Shell script linting (shellcheck)
+        entry: shellcheck
+        language: system
+        files: ^ualbf-project/scripts/.*\.sh$
+
+      - id: actionlint
+        name: GitHub Actions workflow linting (actionlint)
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        pass_filenames: false
+
+      - id: yamllint
+        name: YAML linting (yamllint)
+        entry: yamllint
+        language: system
+        files: ^(\.github/(workflows/.*\.ya?ml|actions/[^/]+/action\.ya?ml|dependabot\.ya?ml)|\.pre-commit-config\.ya?ml|\.yamllint\.ya?ml)$
+
       - id: frontend-biome
         name: Frontend formatting and linting (biome check)
         entry: bash -c 'cd site && biome check .'
