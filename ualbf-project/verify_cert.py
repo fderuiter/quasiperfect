@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import json
 import re
 import sys
@@ -1504,8 +1505,6 @@ def discover_candidate_certificates(search_dir="."):
 
 
 def main() -> None:
-    import argparse
-
     parser = argparse.ArgumentParser(
         description="Verify UALBF Formal Exhaustion Certificate"
     )
