@@ -39,6 +39,7 @@ TOP_LEVEL_MANIFESTS = (
     "env_manifest.schema.json",
     "docs_manifest.json",
     "README.md",
+    "AGENTS.md",
 )
 
 GHOST_PRUNING_BINDINGS = {
