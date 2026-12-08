@@ -36,3 +36,10 @@ repos:
         language: system
         files: \.py$
         exclude: '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
+
+      - id: check-action-pins
+        name: GitHub Actions SHA pin check (check_action_pins.py)
+        entry: python3 ualbf-project/scripts/check_action_pins.py
+        language: system
+        files: ^\.github/(workflows/.*\.ya?ml|actions/[^/]+/action\.ya?ml)$
+        pass_filenames: false
