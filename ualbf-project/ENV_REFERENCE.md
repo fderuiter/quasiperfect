@@ -16,6 +16,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_CLUSTER_TOKEN` | string | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
 | `UALBF_CONTROLLER_ADDR` | string | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
+| `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |
 | `UALBF_ENABLE_TRACE` | boolean | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | integer | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | integer | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |

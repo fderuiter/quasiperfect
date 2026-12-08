@@ -102,6 +102,13 @@
     "status": "active",
     "description": "Optional deterministic RNG seed for reproducible trace sampling."
   },
+  "UALBF_DRAIN_TIMEOUT_SEC": {
+    "type": "integer",
+    "default": 30,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal."
+  },
   "UALBF_DUMMY_PAPER_CI": {
     "type": "boolean",
     "default": null,

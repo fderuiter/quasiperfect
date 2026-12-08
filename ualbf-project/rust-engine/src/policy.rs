@@ -165,6 +165,7 @@ pub struct EngineConfig {
     pub sidecar_path: String,
     pub heartbeat_timeout_sec: u64,
     pub heartbeat_interval_sec: u64,
+    pub drain_timeout_sec: u64,
     pub verify_sidecar: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub signing_key_path: Option<String>,
@@ -185,6 +186,7 @@ const ENGINE_VALUE_FLAGS: &[&str] = &[
     "--cluster-token",
     "--controller-addr",
     "--deterministic-seed",
+    "--drain-timeout-sec",
     "--heartbeat-interval-sec",
     "--heartbeat-timeout-sec",
     "--max-exponent",
@@ -644,6 +646,11 @@ pub fn build_config_from_maps(
             None => 5,
         };
 
+    let drain_timeout_sec = match get_opt("--drain-timeout-sec", "UALBF_DRAIN_TIMEOUT_SEC") {
+        Some(v) => parse_typed::<u64>(&v, "--drain-timeout-sec", "UALBF_DRAIN_TIMEOUT_SEC", "u64")?,
+        None => 30,
+    };
+
     let verify_sidecar = get_opt("--verify-sidecar", "UALBF_VERIFY_SIDECAR");
 
     let signing_key_path = get_opt("--signing-key-path", "UALBF_SIGNING_KEY_PATH")
@@ -720,6 +727,7 @@ pub fn build_config_from_maps(
         sidecar_path,
         heartbeat_timeout_sec,
         heartbeat_interval_sec,
+        drain_timeout_sec,
         verify_sidecar,
         signing_key_path,
         allow_ephemeral_signing_key,
@@ -898,6 +906,7 @@ pub fn build_config_from_maps(
                         "--heartbeat-interval-sec",
                         Some("UALBF_HEARTBEAT_INTERVAL_SEC"),
                     ),
+                    ("--drain-timeout-sec", Some("UALBF_DRAIN_TIMEOUT_SEC")),
                 ] {
                     if let Some(source) =
                         explicit_option_source(cli_map, vars_map, cli_key, env_key)
@@ -926,6 +935,7 @@ pub fn build_config_from_maps(
                     ("--skip-cert", Some("UALBF_SKIP_CERT")),
                     ("--sampling-rate", Some("UALBF_SAMPLING_RATE")),
                     ("--deterministic-seed", Some("UALBF_DETERMINISTIC_SEED")),
+                    ("--drain-timeout-sec", Some("UALBF_DRAIN_TIMEOUT_SEC")),
                 ] {
                     if let Some(source) =
                         explicit_option_source(cli_map, vars_map, cli_key, env_key)
@@ -2174,6 +2184,62 @@ mod tests {
             let rendered = err.to_string();
             assert!(rendered.contains("ERROR:"));
             assert!(rendered.contains("Hint:"));
+        }
+    }
+
+    #[test]
+    fn test_drain_timeout_sec_config_parsing_and_mode_validation() {
+        let default_cfg = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![],
+        )
+        .expect("default controller config should parse");
+        assert_eq!(default_cfg.drain_timeout_sec, 30);
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![("UALBF_DRAIN_TIMEOUT_SEC".to_string(), "12".to_string())],
+        )
+        .expect("env drain timeout should parse");
+        assert_eq!(env_cfg.drain_timeout_sec, 12);
+
+        let cli_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--drain-timeout-sec".to_string(),
+                "5".to_string(),
+            ],
+            vec![("UALBF_DRAIN_TIMEOUT_SEC".to_string(), "12".to_string())],
+        )
+        .expect("cli drain timeout should override env");
+        assert_eq!(cli_cfg.drain_timeout_sec, 5);
+
+        let invalid = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--drain-timeout-sec=abc".to_string(),
+            ],
+            vec![],
+        );
+        assert!(matches!(invalid, Err(ConfigError::InvalidValue { .. })));
+
+        for mode in ["standalone", "worker"] {
+            let res = parse_config_from(
+                vec![
+                    "engine".to_string(),
+                    format!("--mode={}", mode),
+                    "--drain-timeout-sec=10".to_string(),
+                ],
+                vec![],
+            );
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { mode: ref m, .. }) if m == mode),
+                "Expected --drain-timeout-sec to be rejected in {} mode, got {:?}",
+                mode,
+                res
+            );
         }
     }
 }

@@ -112,6 +112,10 @@ pub struct EngineCli {
     #[arg(long = "heartbeat-interval-sec")]
     pub heartbeat_interval_sec: Option<u64>,
 
+    /// Controller drain timeout in seconds after stop signal (env: UALBF_DRAIN_TIMEOUT_SEC)
+    #[arg(long = "drain-timeout-sec")]
+    pub drain_timeout_sec: Option<u64>,
+
     /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
     #[arg(long = "verify-sidecar", exclusive = true)]
     pub verify_sidecar: Option<String>,
@@ -233,6 +237,9 @@ impl EngineCli {
         if let Some(v) = self.heartbeat_interval_sec {
             map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
         }
+        if let Some(v) = self.drain_timeout_sec {
+            map.insert("--drain-timeout-sec".to_string(), v.to_string());
+        }
         if let Some(v) = self.verify_sidecar {
             map.insert("--verify-sidecar".to_string(), v);
         }
@@ -316,6 +323,8 @@ mod tests {
             "60",
             "--heartbeat-interval-sec",
             "15",
+            "--drain-timeout-sec",
+            "45",
             "--signing-key-path",
             "key.pem",
             "--enable-trace",
@@ -380,6 +389,10 @@ mod tests {
         assert_eq!(
             map.get("--heartbeat-interval-sec").map(String::as_str),
             Some("15")
+        );
+        assert_eq!(
+            map.get("--drain-timeout-sec").map(String::as_str),
+            Some("45")
         );
         assert_eq!(
             map.get("--signing-key-path").map(String::as_str),

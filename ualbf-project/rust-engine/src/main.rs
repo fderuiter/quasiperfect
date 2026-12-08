@@ -698,12 +698,25 @@ fn main() {
     };
 
     let mut worker_error: Option<distributed::WorkerError> = None;
+    let mut worker_interrupted = false;
 
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
         if let Some((tx, handle)) = stdout_reporter.take() {
             drop(tx);
             let _ = handle.join();
+        }
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
         }
         let depth_limit = 1; // shallow DFS depths
         let mut work_units = distributed::generate_work_units(
@@ -720,14 +733,27 @@ fn main() {
         ));
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
-        match distributed::run_controller_with_config(
+        match distributed::run_controller_with_shutdown(
             &addr,
             work_units,
             &config.checkpoint_path,
             &handshake_cfg,
             &config.cluster_token,
+            std::sync::Arc::clone(&shutdown_flag),
+            std::time::Duration::from_secs(config.drain_timeout_sec),
         ) {
             Ok(ctrl_out) => {
+                if ctrl_out.interrupted_by_signal {
+                    let _ = fs::remove_file(phase1_trace_path);
+                    sieve::finalize_sidecar_logger();
+                    eprintln!(
+                        "Controller interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Re-run with the same parameters to resume.",
+                        ctrl_out.completed_ranges.len(),
+                        total_work_units,
+                        config.checkpoint_path
+                    );
+                    std::process::exit(130);
+                }
                 let tel = ctrl_out.telemetry;
                 let mut ranges = ctrl_out.completed_ranges;
                 let is_complete = ctrl_out.is_complete;
@@ -822,6 +848,19 @@ fn main() {
             max_idx_5: coprime3_max_idx_5,
         };
 
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
         match distributed::run_worker(
             &addr,
             &div3_ctx,
@@ -832,10 +871,12 @@ fn main() {
             &illegal_z_valuations,
             &handshake_cfg,
             &config.cluster_token,
+            &shutdown_flag,
         ) {
             Ok(out) => {
                 telemetry_data = out.telemetry;
                 explored_ranges_out = out.explored_ranges;
+                worker_interrupted = out.interrupted_by_signal;
             }
             Err(fail) => {
                 telemetry_data = fail.telemetry;
@@ -1016,6 +1057,7 @@ fn main() {
             phase2_elapsed.as_millis(),
             explored_ranges_out,
             worker_error.as_ref(),
+            worker_interrupted,
         );
         let receipt_path = match write_worker_task_receipts(&receipt, std::path::Path::new(".")) {
             Ok(path) => path,
@@ -1027,6 +1069,13 @@ fn main() {
         if let Some(err) = worker_error {
             eprintln!("FATAL: Worker execution failed: {}", err);
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        if worker_interrupted {
+            eprintln!(
+                "Worker interrupted by signal. Wrote receipt to '{}'.",
+                receipt_path.display()
+            );
+            std::process::exit(130);
         }
         println!(
             "=== Worker Task Receipt Generated: {} ===",
