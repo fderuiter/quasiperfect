@@ -1,0 +1,107 @@
+# Agent & Contributor Verification Guide
+
+This guide defines the local development workflow and CI-parity checks for the UALBF repository. Contributors and coding agents should follow these steps before committing and before opening or updating a pull request.
+
+## 1. Environment Setup
+
+Enter the pinned Nix development shell from the repository root:
+
+```bash
+nix develop
+```
+
+`nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), Python 3 with `black`, `flake8`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit hook is not yet installed, the shell hook in `flake.nix` automatically runs `pre-commit install --install-hooks`.
+
+If running outside Nix, install native Z3 development headers (`libz3-dev` on Debian/Ubuntu or `pkgs.z3.dev` in Nix) because `make check-python` executes unit tests that compile rust-engine/z3-sys as subprocesses (matching `pyproject.toml`).
+
+## 2. Fast Pre-Commit Validation
+
+Local pre-commit hooks are defined in `.pre-commit-config.yaml` using `repo: local` and `language: system` so they use pinned tools from the active environment without remote hook fetches.
+
+Run all five pre-commit hooks manually across the repository:
+
+```bash
+pre-commit run --all-files
+```
+
+The commit hooks run fast static checks:
+
+- **Rust formatting** (`rust-fmt`): runs `cargo fmt --check` against `ualbf-project/Cargo.toml` on staged Rust files.
+- **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
+- **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
+- **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
+- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (respecting exclusions in `pyproject.toml`).
+
+Heavier gates (full Lean builds, Verus proofs, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
+
+## 3. Local CI-Parity Verification (Pre-Push)
+
+Every job in the CI workflow (.github/workflows/ci.yml) has a matching local command below.
+
+### Makefile Quality Targets (`ualbf-project/Makefile`)
+
+Run from the ualbf-project directory:
+
+```bash
+cd ualbf-project
+
+# Core Rust & Lean quality checks (ci.yml: verify-and-build)
+# Runs: cargo fmt --check, cargo clippy --workspace -- -D warnings,
+#       cargo llvm-cov --workspace --fail-under-functions 80,
+#       ./scripts/check_lean_fmt.sh, and ./scripts/check-code-quality.sh
+make check-core
+
+# Python style, typing, docs, and unit tests (ci.yml: verify-python)
+# Runs: check_literals.py, verify_metadata.py, black, flake8, mypy,
+#       validate_docs.py --check-specs, validate_tuning_guide.py, and pytest
+make check-python
+
+# Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
+make check-paper
+
+# Regenerate specs, run auditor, and verify clean git status (ci.yml: verify-and-build)
+make verify-sync
+
+# Combined convenience target: runs check-core, check-python, and check-paper
+make check
+```
+
+### Rust Workspace Release Tests (`ci.yml: verify-and-build`)
+
+```bash
+cd ualbf-project
+cargo test --workspace --release
+```
+
+### Nix Flake Checks (`ci.yml: core-gating` and `verify-verus`)
+
+Run from the repository root (replace `x86_64-linux` with your system architecture if different):
+
+```bash
+NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
+
+nix build .#checks.${NIX_ARCH}.formatting
+nix build .#checks.${NIX_ARCH}.warnings
+nix build .#checks.${NIX_ARCH}.rust-literals
+nix build .#checks.${NIX_ARCH}.latex-paper
+nix build .#checks.${NIX_ARCH}.verus-proofs
+```
+
+The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
+
+```bash
+nix eval .#packages.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
+nix eval .#devShells.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
+nix eval .#checks.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
+```
+
+## 4. Documentation & Specification Governance
+
+- Every Markdown and LaTeX documentation file in the repository must be registered in `docs_manifest.json` with an authority level (authoritative or informal).
+- After modifying documentation, manifests (`bounds_manifest.json`, `schema_manifest.json`, `env_manifest.json`, `docs_manifest.json`), or specifications, run:
+
+```bash
+cd ualbf-project
+make verify-sync
+make check-python
+```
