@@ -52,8 +52,10 @@ cd ualbf-project
 make check-core
 
 # Python style, typing, docs, and unit tests (ci.yml: verify-python)
-# Runs: check_literals.py, verify_metadata.py, black, flake8, mypy,
-#       validate_docs.py --check-specs, validate_tuning_guide.py, and pytest
+# Builds verification-lib and runs: check_literals.py, verify_metadata.py,
+#       black, flake8, mypy, validate_docs.py --check-specs,
+#       validate_tuning_guide.py, and pytest (including offline certificate
+#       verification tests in tests/test_verify_cert.py with 80% coverage gating)
 make check-python
 
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
@@ -64,6 +66,16 @@ make verify-sync
 
 # Combined convenience target: runs check-core, check-python, and check-paper
 make check
+```
+
+### Targeted Certificate Verification Tests
+
+`tests/test_verify_cert.py` runs completely offline using local ephemeral Ed25519 keys, but requires the native verification library (`make verification-lib`) to be built first and the Python cryptography package to be installed:
+
+```bash
+cd ualbf-project
+make verification-lib
+pytest tests/test_verify_cert.py --no-cov
 ```
 
 ### Rust Workspace Release Tests (`ci.yml: verify-and-build`)
