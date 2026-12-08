@@ -77,7 +77,7 @@ def extract_paper_labels(paper_dir: str) -> set[str]:
     tex_files = glob.glob(os.path.join(paper_dir, "**", "*.tex"), recursive=True)
     for tf in tex_files:
         try:
-            with open(tf, "r", encoding="utf-8") as f:
+            with open(tf, encoding="utf-8") as f:
                 lines = f.readlines()
         except Exception:
             continue
@@ -105,7 +105,7 @@ def extract_bib_keys(paper_dir: str) -> set[str]:
     bib_files = glob.glob(os.path.join(paper_dir, "**", "*.bib"), recursive=True)
     for bf in bib_files:
         try:
-            with open(bf, "r", encoding="utf-8") as f:
+            with open(bf, encoding="utf-8") as f:
                 content = f.read()
         except Exception:
             continue
@@ -142,7 +142,7 @@ def extract_paper_refs(paper_dir: str) -> dict[str, list[tuple[str, int, str]]]:
     for tf in sorted(tex_files):
         rel_tf = os.path.relpath(tf, paper_dir)
         try:
-            with open(tf, "r", encoding="utf-8") as f:
+            with open(tf, encoding="utf-8") as f:
                 lines = f.readlines()
         except Exception:
             continue
@@ -214,7 +214,7 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
     filename = os.path.basename(code_path)
     ualbf_dir = os.path.join(repo_root, "ualbf-project")
     if os.path.exists(ualbf_dir):
-        for root, _, files in os.walk(ualbf_dir):
+        for _root, _, files in os.walk(ualbf_dir):
             if filename in files:
                 return True
 

@@ -7,9 +7,8 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-import pytest
-
 import auditor
+import pytest
 
 
 def _minimal_bounds_manifest() -> dict:

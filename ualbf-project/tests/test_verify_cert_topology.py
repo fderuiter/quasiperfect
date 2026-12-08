@@ -8,22 +8,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -86,7 +86,7 @@ class TestPathContinuityValidation:
 
         # Verify recovery file exists and contains the correct gap: start [2] -> end [3]
         assert os.path.exists(recovery_file)
-        with open(recovery_file, "r") as f:
+        with open(recovery_file) as f:
             gaps = json.load(f)
         assert len(gaps) == 1
         assert gaps[0]["start_bound"] == [2]
@@ -112,7 +112,7 @@ class TestPathContinuityValidation:
             verify_telemetry_paths([cert])
 
         assert os.path.exists(recovery_file)
-        with open(recovery_file, "r") as f:
+        with open(recovery_file) as f:
             gaps = json.load(f)
         assert len(gaps) == 2
         assert gaps[0]["start_bound"] == [2]
@@ -132,7 +132,7 @@ class TestPathContinuityValidation:
             path_ranges.append({"start_bound": [i], "end_bound": [i + 1]})
         path_ranges.append({"start_bound": [9999], "end_bound": []})
 
-        import verification_lib  # type: ignore
+        import verification_lib
 
         path_ranges_json = json.dumps(path_ranges)
 
@@ -151,7 +151,7 @@ class TestPathContinuityValidation:
 class TestDirectMappingAndSchemaEnforcement:
     def test_null_byte_injection(self):
         """No certificate content preceding a null-byte can be parsed separately; fails immediately."""
-        import verification_lib  # type: ignore
+        import verification_lib
 
         raw_json_with_null = '{"manifest_hash": "abc", "\0": "tampered"}'
         with pytest.raises(ValueError, match="Null byte detected"):
@@ -196,7 +196,7 @@ class TestDirectMappingAndSchemaEnforcement:
         os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
 
         # Check it passes first
-        import verification_lib  # type: ignore
+        import verification_lib
 
         os.environ["UALBF_PROOF_MANIFEST"] = manifest_path
         res = verification_lib.validate_certificate(json.dumps(cert))
@@ -225,9 +225,9 @@ class TestDirectMappingAndSchemaEnforcement:
         cert["manifest_hash"] = manifest_hash
 
         # Insert overflowing integer in telemetry
-        cert["telemetry"][
-            "total_branches_searched"
-        ] = 18446744073709551616  # 2^64 (exceeds u64 limit)
+        cert["telemetry"]["total_branches_searched"] = (
+            18446744073709551616  # 2^64 (exceeds u64 limit)
+        )
 
         # Resign with overflowed value
         tel = cert["telemetry"]
@@ -247,7 +247,7 @@ class TestDirectMappingAndSchemaEnforcement:
         cert["signature"] = sig_hex
         cert["public_key"] = pub_hex
 
-        import verification_lib  # type: ignore
+        import verification_lib
 
         os.environ["UALBF_PROOF_MANIFEST"] = manifest_path
         with pytest.raises(

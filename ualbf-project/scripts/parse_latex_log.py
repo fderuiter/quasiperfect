@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-import sys
 import os
 import re
+import sys
 
 
 def unwrap_log_content(content: str) -> str:
@@ -121,9 +121,11 @@ def parse_blg(blg_content: str) -> tuple[list[str], list[str]]:
         elif error_summary_pattern.search(line):
             if line not in error_summaries:
                 error_summaries.append(line)
-        elif any(pattern.search(line) for pattern in error_patterns):
-            if line not in errors:
-                errors.append(line)
+        elif (
+            any(pattern.search(line) for pattern in error_patterns)
+            and line not in errors
+        ):
+            errors.append(line)
 
     if not errors and error_summaries:
         errors.extend(error_summaries)
@@ -163,7 +165,7 @@ def main() -> None:
         sys.exit(1)
 
     try:
-        with open(log_path, "r", encoding="utf-8", errors="ignore") as f:
+        with open(log_path, encoding="utf-8", errors="ignore") as f:
             content = f.read()
     except Exception as e:
         print(f"Error: Failed to read log file '{log_path}': {e}")
@@ -180,7 +182,7 @@ def main() -> None:
         blg_missing = True
     else:
         try:
-            with open(blg_path, "r", encoding="utf-8", errors="ignore") as f:
+            with open(blg_path, encoding="utf-8", errors="ignore") as f:
                 blg_content = f.read()
             bibtex_errors, bibtex_warnings = parse_blg(blg_content)
         except Exception as e:

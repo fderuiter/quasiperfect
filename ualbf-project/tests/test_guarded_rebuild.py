@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
 import pytest
 
 
@@ -79,15 +80,15 @@ def test_guarded_rebuild_success():
             )
 
             # The dummy file and targeted directories/files should have been purged by build script
-            assert (
-                not dummy_file.exists()
-            ), "The intermediate C-IR dummy file was not purged!"
-            assert (
-                not ualbf_dir.exists()
-            ), "The intermediate UALBF directory was not purged!"
-            assert (
-                not validator_file.exists()
-            ), "The intermediate Validator.c file was not purged!"
+            assert not dummy_file.exists(), (
+                "The intermediate C-IR dummy file was not purged!"
+            )
+            assert not ualbf_dir.exists(), (
+                "The intermediate UALBF directory was not purged!"
+            )
+            assert not validator_file.exists(), (
+                "The intermediate Validator.c file was not purged!"
+            )
 
             # The custom panic should NOT be in the output
             assert "FATAL: Lean proof verification failed!" not in res.stderr
@@ -147,7 +148,7 @@ def test_guarded_rebuild_failure():
             # 2. Create a mock lake executable that fails
             mock_lake = tmp_path / "lake"
             mock_lake.write_text(
-                "#!/bin/sh\n" "echo 'Mock lake: simulated build error' >&2\n" "exit 1\n"
+                "#!/bin/sh\necho 'Mock lake: simulated build error' >&2\nexit 1\n"
             )
             mock_lake.chmod(0o755)
 
@@ -171,9 +172,9 @@ def test_guarded_rebuild_failure():
             )
 
             # The build must fail
-            assert (
-                res.returncode != 0
-            ), "Cargo check succeeded when it should have failed!"
+            assert res.returncode != 0, (
+                "Cargo check succeeded when it should have failed!"
+            )
 
             # Verify detailed diagnostics and exact rerun command are in stderr
             assert "FATAL: Lean proof verification failed!" in res.stderr

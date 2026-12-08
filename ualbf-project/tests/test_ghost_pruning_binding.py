@@ -1,13 +1,13 @@
 import json
 import os
-import tempfile
-import subprocess
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 from unittest import mock
-import pytest
 
 import auditor
+import pytest
 
 project_dir = Path(__file__).parent.parent
 
@@ -74,21 +74,22 @@ def test_ghost_pruning_bindings_present_in_manifest():
                 f.write("verus! {}")
 
             # Mock check functions so auditor succeeds
-            with mock.patch(
-                "auditor.check_lean_environment", return_value=True
-            ), mock.patch("auditor.check_documentation", return_value=True), mock.patch(
-                "auditor.check_imports", return_value=True
-            ), mock.patch(
-                "subprocess.run",
-                return_value=mock.Mock(
-                    returncode=0,
-                    stdout="depends on axioms: [propext, Classical.choice, Quot.sound]",
-                    stderr="",
+            with (
+                mock.patch("auditor.check_lean_environment", return_value=True),
+                mock.patch("auditor.check_documentation", return_value=True),
+                mock.patch("auditor.check_imports", return_value=True),
+                mock.patch(
+                    "subprocess.run",
+                    return_value=mock.Mock(
+                        returncode=0,
+                        stdout="depends on axioms: [propext, Classical.choice, Quot.sound]",
+                        stderr="",
+                    ),
                 ),
             ):
                 auditor.generate_manifest()
 
-            with open("proof_manifest.json", "r") as f:
+            with open("proof_manifest.json") as f:
                 manifest = json.load(f)
 
             assert "ghost_pruning_bindings" in manifest
@@ -134,7 +135,7 @@ def test_missing_ghost_binding_fails_cargo_build():
     shutil.copy(manifest_path, backup_path)
 
     try:
-        with open(manifest_path, "r") as f:
+        with open(manifest_path) as f:
             manifest = json.load(f)
 
         if "ghost_pruning_bindings" in manifest:
@@ -183,7 +184,7 @@ def test_mismatched_ghost_theorem_hash_fails_cargo_build():
     shutil.copy(manifest_path, backup_path)
 
     try:
-        with open(manifest_path, "r") as f:
+        with open(manifest_path) as f:
             manifest = json.load(f)
 
         if (
@@ -192,7 +193,7 @@ def test_mismatched_ghost_theorem_hash_fails_cargo_build():
         ):
             manifest["ghost_pruning_bindings"]["check_starvation_kill"][
                 "theorem_hash"
-            ] = ("0" * 64)
+            ] = "0" * 64
 
         with open(manifest_path, "w") as f:
             json.dump(manifest, f)

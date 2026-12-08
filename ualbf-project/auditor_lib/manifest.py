@@ -6,10 +6,13 @@ import os
 import re
 import subprocess
 import sys
+from typing import Any
 
 import cli_util
 import hash_util
 import lean_util
+from verify_metadata import extract_axioms_from_lean_source
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.bindings import parse_semantic_verification_report
 from auditor_lib.docs import check_documentation
@@ -36,7 +39,6 @@ from auditor_lib.manifest_lean import (
     _run_lean_verification_stage,
     _touch_lean_sources,
 )
-from verify_metadata import extract_axioms_from_lean_source
 
 
 def _populate_manifest_theorems(
@@ -129,7 +131,7 @@ def _validate_bounds_manifest(manifest, repo_root):
     if not os.path.exists(manifest_constants_lean):
         return
 
-    with open(manifest_constants_lean, "r", encoding="utf-8") as f:
+    with open(manifest_constants_lean, encoding="utf-8") as f:
         lean_constants_content = f.read()
 
     match = re.search(
@@ -142,7 +144,7 @@ def _validate_bounds_manifest(manifest, repo_root):
     lean_trial_limit = int(match.group(1))
     trial_limit = None
     try:
-        with open(bounds_manifest_path, "r", encoding="utf-8") as f:
+        with open(bounds_manifest_path, encoding="utf-8") as f:
             bounds_json = json.load(f)
         trial_limit = (
             bounds_json.get("search_bounds", {})
@@ -328,7 +330,7 @@ def _generate_manifest_body(
     json_mode=False,
     json_out=None,
 ):
-    failure_categories = {}
+    failure_categories: dict[str, list[str]] = {}
 
     def record_failure(category, detail=None):
         details = failure_categories.setdefault(category, [])
@@ -338,7 +340,7 @@ def _generate_manifest_body(
     has_lean = resolve_auditor_attr("check_lean_environment", check_lean_environment)()
     if not has_lean:
         record_failure("missing_lean")
-    manifest = {"theorems": []}
+    manifest: dict[str, Any] = {"theorems": []}
 
     repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
     cwd = (

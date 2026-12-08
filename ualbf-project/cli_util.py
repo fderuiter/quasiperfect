@@ -76,7 +76,7 @@ def load_json_file(
     """
     path_str = os.fspath(path)
     try:
-        with open(path_str, "r", encoding="utf-8") as handle:
+        with open(path_str, encoding="utf-8") as handle:
             data = json.load(handle)
     except FileNotFoundError as exc:
         raise CLIInputError(f"ERROR: {description} not found: '{path_str}'.") from exc

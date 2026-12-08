@@ -10,7 +10,7 @@ Enter the pinned Nix development shell from the repository root:
 nix develop
 ```
 
-`nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), Python 3 with `black`, `flake8`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit hook is not yet installed, the shell hook in `flake.nix` automatically runs `pre-commit install --install-hooks`.
+`nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), `ruff`, Python 3 with `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit/pre-push hooks are not yet installed, the shell hook in `flake.nix` automatically installs them.
 
 If running outside Nix, install native Z3 development headers (`libz3-dev` on Debian/Ubuntu or `pkgs.z3.dev` in Nix) because `make check-python` executes unit tests that compile rust-engine/z3-sys as subprocesses (matching `pyproject.toml`).
 
@@ -30,7 +30,10 @@ The commit hooks run fast static checks:
 - **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
-- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
+- **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
+- **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
+- **Metadata, docs, tuning guide, and site data** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`, `export-site-data`): run fast manifest, spec, tuning-guide, and site-data integrity checks on `pre-commit`.
+- **Rust Clippy** (`rust-clippy`, `pre-push` stage): runs the workspace and feature-gated `cargo clippy ... -- -D warnings` checks before pushing.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
@@ -56,7 +59,7 @@ make check-core
 
 # Python style, typing, docs, and unit tests (ci.yml: verify-python)
 # Builds verification-lib and runs: check_literals.py, verify_metadata.py,
-#       black, flake8, mypy, validate_docs.py --check-specs,
+#       ruff, mypy, validate_docs.py --check-specs,
 #       validate_tuning_guide.py, and pytest (including offline certificate
 #       verification tests in tests/test_verify_cert.py with 80% coverage gating).
 # Coverage scope is configured via [tool.coverage.run] in root pyproject.toml;

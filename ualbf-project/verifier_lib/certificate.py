@@ -6,6 +6,7 @@ import sys
 
 import cert_util
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.manifest import build_verified_manifest_context
 from verifier_lib.witnesses import (
@@ -225,9 +226,9 @@ def verify_telemetry_paths(certs_list: list) -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
-        assert (
-            math_interruptions == 0
-        ), f"math_interruptions must be 0 in certificate {i}, got {math_interruptions}"
+        assert math_interruptions == 0, (
+            f"math_interruptions must be 0 in certificate {i}, got {math_interruptions}"
+        )
         if tel.get("bounds_exceeded", False):
             print(
                 f"ERROR: Search coverage is incomplete: certificate {i} reports bounds_exceeded == true.",

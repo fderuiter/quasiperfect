@@ -60,7 +60,7 @@ def gram_schmidt_ortho(b):
         return [], []
     dim = len(b[0])
     b_frac = [[Fraction(x) for x in row] for row in b]
-    b_star = []
+    b_star: list[list[Fraction]] = []
     mu = [[Fraction(0)] * n for _ in range(n)]
 
     for i in range(n):
@@ -113,7 +113,7 @@ def verify_lll_conditions(b_reduced, dim, delta=Fraction(3, 4)):
         if lhs > rhs:
             raise ValueError(
                 f"Basis violates Lovasz condition at index {i}: "
-                f"delta * ||b_{i-1}^*||^2 = {lhs} > ||b_{i}^*||^2 + mu_{{{i}, {i-1}}}^2 * ||b_{i-1}^*||^2 = {rhs}."
+                f"delta * ||b_{i - 1}^*||^2 = {lhs} > ||b_{i}^*||^2 + mu_{{{i}, {i - 1}}}^2 * ||b_{i - 1}^*||^2 = {rhs}."
             )
 
     return b_star, mu

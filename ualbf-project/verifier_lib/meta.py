@@ -7,6 +7,7 @@ import sys
 
 import cert_util
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.certificate import (
     check_continuity,
@@ -353,9 +354,9 @@ def _aggregate_node_certs(
             file=sys.stderr,
         )
         sys.exit(1)
-    assert (
-        agg_tel["math_interruptions"] == 0
-    ), f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+    assert agg_tel["math_interruptions"] == 0, (
+        f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+    )
     agg_tel["bounds_exceeded"] = any(
         c["telemetry"].get("bounds_exceeded", False) for c in loaded_certs
     )

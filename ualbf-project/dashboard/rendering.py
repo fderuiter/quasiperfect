@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import curses
 import itertools
 import queue
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import cert_util
 import time_utils
+
 from dashboard.cli import get_dashboard_telemetry_interval
-from dashboard.config import MANIFEST_TARGET_MIN_EXP, _MAX_EXP
+from dashboard.config import _MAX_EXP, MANIFEST_TARGET_MIN_EXP
 from dashboard.lifecycle import PipelineAction, RunState
 
 REFRESH_HZ = (
@@ -51,10 +53,8 @@ def safe_addstr(win, y, x, text, attr=0):
     max_chars = w - x - 1
     if max_chars <= 0:
         return
-    try:
+    with contextlib.suppress(curses.error):
         win.addstr(y, x, text[:max_chars], attr)
-    except curses.error:
-        pass
 
 
 class RenderMixin:
@@ -114,7 +114,7 @@ class RenderMixin:
         def _install_signal_handlers(self) -> None: ...
         def _restore_signal_handlers(self) -> None: ...
         def shutdown(self, grace_seconds: float = ...) -> None: ...
-        def _process_queue(self, max_items: Optional[int] = None) -> int: ...
+        def _process_queue(self, max_items: int | None = None) -> int: ...
         def _export_telemetry(self) -> None: ...
 
     def _get_lean_theorems(self) -> list[tuple[str, str]]:
@@ -123,11 +123,15 @@ class RenderMixin:
 
     def _log(self, text: str, level: str = "info") -> None:
         ts = time_utils.get_current_timestamp("%H:%M:%S")
-        if getattr(self, "is_headless", False):
+        if getattr(self, "is_headless", False) and level in (
+            "phase",
+            "success",
+            "error",
+            "qp",
+        ):
             # In headless mode, only print milestones and errors, filter out high-frequency info
-            if level in ("phase", "success", "error", "qp"):
-                print(f"[{ts}] {text}")
-                sys.stdout.flush()
+            print(f"[{ts}] {text}")
+            sys.stdout.flush()
         if isinstance(self.log_lines, collections.deque):
             if self.log_lines.maxlen is not None:
                 evicted = len(self.log_lines) >= self.log_lines.maxlen
@@ -153,10 +157,7 @@ class RenderMixin:
     def _lean_overlay_layout(self, y, h):
         """Return (max_panel_h, visible_rows) for the Lean overlay at row y and height h."""
         available_h = max(0, h - y - 1)
-        if h >= 30:
-            max_panel_h = max(0, available_h - 14)
-        else:
-            max_panel_h = available_h
+        max_panel_h = max(0, available_h - 14) if h >= 30 else available_h
         visible_rows = max(0, max_panel_h - 7)
         return max_panel_h, visible_rows
 
@@ -203,7 +204,7 @@ class RenderMixin:
         log_h = h - log_y - 1
         return max(0, log_h - 2) if log_h >= 3 else 0
 
-    def _clamp_log_scroll(self, visible_rows: Optional[int] = None) -> int:
+    def _clamp_log_scroll(self, visible_rows: int | None = None) -> int:
         """Clamp log_scroll_offset to valid bounds for the Event Stream viewport."""
         if visible_rows is None:
             visible_rows = self._log_panel_visible_rows()
@@ -379,10 +380,8 @@ class RenderMixin:
                     self.request_shutdown(reason="SIGINT")
 
             if self.stdscr is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._render()
-                except Exception:
-                    pass
         except KeyboardInterrupt:
             self.request_shutdown(reason="SIGINT")
         finally:

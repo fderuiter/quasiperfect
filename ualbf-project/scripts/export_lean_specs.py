@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-import subprocess
-import os
-import sys
 import json
+import os
 import re
+import subprocess
+import sys
 
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if repo_root not in sys.path:
     sys.path.insert(0, repo_root)
+
+import contextlib
 
 import hash_util
 import manifest_util
@@ -15,10 +17,8 @@ import manifest_util
 
 def normalize_mtime_if_lean_spec(filepath):
     if "lean4-proofs" in filepath.split(os.sep):
-        try:
+        with contextlib.suppress(Exception):
             os.utime(filepath, (1577836800, 1577836800))
-        except Exception:
-            pass
 
 
 def map_rust_type_to_c_info(rust_type):
@@ -116,10 +116,9 @@ def generate_rust_types(schema, repo_root, schema_hash):
 
             # 1. Rust Struct (e.g. Prefix)
             f.write("#[derive(Clone, Debug)]\n")
-            if struct_name == "SearchState":
-                rust_name = "Prefix"  # In Rust, it's called Prefix
-            else:
-                rust_name = struct_name
+            rust_name = (
+                "Prefix" if struct_name == "SearchState" else struct_name
+            )  # In Rust, it's called Prefix
 
             f.write(f"pub struct {rust_name} {{\n")
             for field in fields:
@@ -615,7 +614,7 @@ macro_rules
     while len(L) > 1:
         next_L = []
         for i in range(0, len(L), 2):
-            next_L.append(f"({L[i]} + ({L[i+1]} <<< {current_width}))")
+            next_L.append(f"({L[i]} + ({L[i + 1]} <<< {current_width}))")
         L = next_L
         current_width *= 2
     from_u512_fast_expr = L[0]
@@ -727,7 +726,7 @@ def generate_ffi(repo_root, schema, schema_hash):
     for ffi_path in ffi_paths:
         if not os.path.exists(ffi_path):
             continue
-        with open(ffi_path, "r", encoding="utf-8") as f:
+        with open(ffi_path, encoding="utf-8") as f:
             content = f.read()
         exports.extend(parse_lean_exports(content))
         externs.extend(parse_lean_externs(content))
@@ -766,7 +765,7 @@ def generate_ffi(repo_root, schema, schema_hash):
     if len(params) != 2:
         valid_sig = False
     else:
-        for p_name, p_type in params:
+        for _p_name, p_type in params:
             if p_type != "@& U512":
                 valid_sig = False
 
@@ -845,7 +844,7 @@ def generate_c_headers(repo_root):
         print(f"Warning: {lib_rs_path} not found.")
         return
 
-    with open(lib_rs_path, "r", encoding="utf-8") as f:
+    with open(lib_rs_path, encoding="utf-8") as f:
         content = f.read()
 
     pattern = re.compile(
@@ -939,7 +938,7 @@ def main():
     # 1. Load schema manifest
     schema_path = os.path.join(repo_root, "schema_manifest.json")
     if os.path.exists(schema_path):
-        with open(schema_path, "r", encoding="utf-8") as f:
+        with open(schema_path, encoding="utf-8") as f:
             schema_content = f.read()
             schema = json.loads(schema_content)
             schema_hash = hash_util.hash_file(schema_path)
@@ -956,8 +955,7 @@ def main():
     # 2. Load bounds manifest
     bounds_path = os.path.join(repo_root, "bounds_manifest.json")
     if os.path.exists(bounds_path):
-
-        with open(bounds_path, "r", encoding="utf-8") as f:
+        with open(bounds_path, encoding="utf-8") as f:
             bounds_content = f.read()
             bounds = json.loads(bounds_content)
             bounds_hash = hash_util.hash_file(bounds_path)
@@ -974,14 +972,12 @@ def main():
         with open(rust_constants_path, "w") as f:
             f.write(rust_code)
 
-        try:
+        with contextlib.suppress(Exception):
             subprocess.run(
                 ["cargo", "fmt", "--", rust_constants_path],
                 check=True,
                 cwd=repo_root,
             )
-        except Exception:
-            pass
 
         c_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 #define PRIME_SPLIT_THRESHOLD {cfg.prime_split_threshold}
@@ -1009,15 +1005,15 @@ def main():
 #define CONJECTURAL_MAX_LOG10_CEILING {cfg.conjectural_max_log10}
 #define TOUCHARD_MOD_24_MODULUS {cfg.touchard_mod}
 #define TOUCHARD_MOD_24_RESIDUES_LEN {len(cfg.touchard_residues)}
-#define TOUCHARD_MOD_24_RESIDUES {{ {', '.join(map(str, cfg.touchard_residues))} }}
+#define TOUCHARD_MOD_24_RESIDUES {{ {", ".join(map(str, cfg.touchard_residues))} }}
 #define CRT_MODULUS_PRODUCT {cfg.crt_modulus_product}
 #define CRT_MODULI_LEN {len(cfg.crt_moduli)}
-#define CRT_MODULI {{ {', '.join(map(str, cfg.crt_moduli))} }}
+#define CRT_MODULI {{ {", ".join(map(str, cfg.crt_moduli))} }}
 #define LATTICE_PRECISION_TOLERANCE {cfg.lattice_precision_tolerance}
 #define LATTICE_TARGET_PENALTY_BASE {cfg.lattice_target_penalty_base}
 #define STATIC_SUFFIX_BOUNDS_LEN {len(cfg.static_suffix_bounds)}
-#define STATIC_SUFFIX_BOUNDS_W0 {{ {', '.join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
-#define STATIC_SUFFIX_BOUNDS_W1 {{ {', '.join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_W0 {{ {", ".join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_W1 {{ {", ".join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
 """
         with open(
             os.path.join(repo_root, "rust-engine", "src", "manifest_constants.h"), "w"
@@ -1050,21 +1046,21 @@ def OVERFLOW_THRESHOLD_DEN : Nat := {cfg.overflow_den}
 def RAYCAST_GPU_THRESHOLD : Nat := {cfg.raycast_gpu_threshold}
 def RAYCAST_CHUNK_SIZE : Nat := {cfg.raycast_chunk_size}
 
-def CONJECTURAL_ACTIVE : Bool := {'true' if cfg.conjectural_active else 'false'}
+def CONJECTURAL_ACTIVE : Bool := {"true" if cfg.conjectural_active else "false"}
 def CONJECTURE_NAME : String := "{cfg.conjecture_name}"
 def CONJECTURAL_MAX_LOG10_CEILING : Nat := {cfg.conjectural_max_log10}
 
 def TOUCHARD_MOD_24_MODULUS : Nat := {cfg.touchard_mod}
-def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{', '.join(map(str, cfg.touchard_residues))}]
+def TOUCHARD_MOD_24_RESIDUES : Array Nat := #[{", ".join(map(str, cfg.touchard_residues))}]
 
 def CRT_MODULUS_PRODUCT : Nat := {cfg.crt_modulus_product}
-def CRT_MODULI : Array Nat := #[{', '.join(map(str, cfg.crt_moduli))}]
+def CRT_MODULI : Array Nat := #[{", ".join(map(str, cfg.crt_moduli))}]
 
 def LATTICE_PRECISION_TOLERANCE : Float := {cfg.lattice_precision_tolerance}
 def LATTICE_TARGET_PENALTY_BASE : Float := {cfg.lattice_target_penalty_base}
 
-def PRIME_FACTOR_LIST : Array Nat := #[{', '.join(map(str, cfg.prime_factor_list))}]
-def STATIC_SUFFIX_BOUNDS : Array Nat := #[{', '.join(map(str, cfg.static_suffix_bounds))}]
+def PRIME_FACTOR_LIST : Array Nat := #[{", ".join(map(str, cfg.prime_factor_list))}]
+def STATIC_SUFFIX_BOUNDS : Array Nat := #[{", ".join(map(str, cfg.static_suffix_bounds))}]
 
 def LOGIC_HASH : String := "{bounds_hash}"
 
@@ -1107,7 +1103,7 @@ def sync_env_docs(repo_root):
 
     existing_content = None
     if os.path.exists(target_path):
-        with open(target_path, "r", encoding="utf-8") as f:
+        with open(target_path, encoding="utf-8") as f:
             existing_content = f.read()
 
     if existing_content != rendered:
@@ -1132,7 +1128,7 @@ def sync_toolchain_docs(repo_root):
         if not os.path.exists(target_path):
             continue
 
-        with open(target_path, "r", encoding="utf-8") as f:
+        with open(target_path, encoding="utf-8") as f:
             content = f.read()
 
         new_content = manifest_util.TOOLCHAIN_VERSION_PATTERN.sub(

@@ -98,9 +98,8 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
         os.path.exists("proof_manifest.json")
         or os.path.exists("bounds_manifest.json")
         or os.path.exists("lean4-proofs")
-    ):
-        if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
-            os.chdir(script_dir)
+    ) and os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
+        os.chdir(script_dir)
     cli_exc: cli_util.CLIInputError | None = None
     try:
         generate_manifest(check=args.check, json_mode=args.json)

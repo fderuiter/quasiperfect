@@ -24,12 +24,42 @@ py-modules = [
 ]
 packages = ["dashboard", "auditor_lib", "verifier_lib", "cert_lib"]
 
-[tool.black]
+[tool.ruff]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
-# (including venv, .venv, .direnv, test-env, test_env, env, .env) to keep the formatting scans highly performant.
-extend-exclude = '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
+# (including venv, .venv, .direnv, test-env, test_env, env, .env) to keep lint and format scans highly performant.
+extend-exclude = [
+    "experimental",
+    ".lake",
+    "venv",
+    ".venv",
+    ".direnv",
+    "lean-built",
+    "result",
+    "test-env",
+    "test_env",
+    "env",
+    ".env",
+    "target",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+ignore = ["E501", "E203"]
+
+[tool.ruff.lint.per-file-ignores]
+"ualbf-project/paper/ingest_cert.py" = ["E402"]
+"ualbf-project/scripts/export_lean_specs.py" = ["E402"]
+"ualbf-project/scripts/validate_paper.py" = ["E402"]
+"ualbf-project/scripts/verify_paper_sync.py" = ["E402"]
+"ualbf-project/tests/test_env_manifest.py" = ["E402"]
+"ualbf-project/tests/test_export_site_data.py" = ["E402"]
+"ualbf-project/tests/test_verification_lib_lifecycle.py" = ["E402"]
+"ualbf-project/tests/test_zero_axiom_enforcement.py" = ["E402"]
 
 [tool.mypy]
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
 # Exclude paths from static analysis to avoid false type errors in external dependencies
 exclude = [
     'experimental/',
@@ -45,6 +75,10 @@ exclude = [
     '\.env/',
     'target/'
 ]
+
+[[tool.mypy.overrides]]
+module = ["verification_lib", "cryptography", "cryptography.*"]
+ignore_missing_imports = true
 
 [tool.coverage.run]
 source = [".", "paper"]

@@ -846,9 +846,9 @@ run_gui.CursesGUI(None, args)
         deadline = time.monotonic() + 8.0
         while not ready_file.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert (
-            ready_file.exists()
-        ), "Headless dashboard did not reach active engine state"
+        assert ready_file.exists(), (
+            "Headless dashboard did not reach active engine state"
+        )
         grandchild_pid = int(pid_file.read_text(encoding="utf-8").strip())
         assert _pid_alive(grandchild_pid)
 
@@ -928,9 +928,9 @@ def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
 
     runner.terminate_active(grace_seconds=run_gui.SHUTDOWN_GRACE_SEC)
 
-    assert (
-        ckpt_path.exists()
-    ), "Engine must flush checkpoint.json before exit on SIGTERM"
+    assert ckpt_path.exists(), (
+        "Engine must flush checkpoint.json before exit on SIGTERM"
+    )
     import json
 
     saved = json.loads(ckpt_path.read_text(encoding="utf-8"))

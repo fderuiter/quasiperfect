@@ -1,5 +1,6 @@
 """Lean 4 build, environment setup, and axiom extraction helpers for manifest generation."""
 
+import contextlib
 import json
 import os
 import shutil
@@ -7,6 +8,7 @@ import subprocess
 import sys
 
 import env_util
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import (
     _emit_stage,
@@ -25,7 +27,7 @@ def _load_existing_manifest(manifest_path):
     existing_registered_files = set()
     if os.path.exists(manifest_path):
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 old_manifest = json.load(f)
                 existing_manifest_status = old_manifest.get("status")
                 for thm in old_manifest.get("theorems", []):
@@ -125,10 +127,9 @@ def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
 
     lake_dir = os.path.abspath(os.path.join(cwd, ".lake"))
     if os.path.exists(lake_dir):
-        for root, dirs, files in walk_dir(lake_dir):
-            if os.path.basename(root) in ("lib", "lean"):
-                if root not in lean_path_dirs:
-                    lean_path_dirs.append(root)
+        for root, _dirs, _files in walk_dir(lake_dir):
+            if os.path.basename(root) in ("lib", "lean") and root not in lean_path_dirs:
+                lean_path_dirs.append(root)
 
     if not lean_sysroot:
         try:
@@ -318,9 +319,8 @@ def _parse_lean_axiom_output(
             idx = output.find(f"{short_thm}' depends on axioms:")
         if idx == -1:
             idx = output.find(f"{short_thm} depends on axioms:")
-        if idx == -1 and not has_any_thm_matched:
-            if "depends on axioms:" in output:
-                idx = output.find("depends on axioms:")
+        if idx == -1 and not has_any_thm_matched and "depends on axioms:" in output:
+            idx = output.find("depends on axioms:")
 
         if idx == -1:
             theorem_statuses[thm] = "error"
@@ -386,10 +386,8 @@ def _run_lean_verification_stage(
         f.write("import UALBF\n")
         for thm in core_theorems:
             f.write(f"#print axioms {thm}\n")
-    try:
+    with contextlib.suppress(Exception):
         os.utime(lean_path, (past, past))
-    except Exception:
-        pass
 
     dynlib_args = _build_lean_env_and_dynlibs(cwd, env, lean_sysroot)
     result, output, lean_timed_out = _run_lean_axiom_extraction(
