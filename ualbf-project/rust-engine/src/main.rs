@@ -834,21 +834,7 @@ fn main() {
         hex::encode(hasher.finalize())
     };
 
-    // ── Generate and Hash Trace ──
-    #[cfg(feature = "signing")]
-    let trace_path = "trace.jsonl";
-    #[cfg(feature = "signing")]
-    let trace_hash = if std::path::Path::new(trace_path).exists() {
-        let _ = crate::trace::canonicalize_trace_file(trace_path);
-        let mut hasher = Sha256::new();
-        let mut f = std::fs::File::open(trace_path).expect("Failed to open trace file");
-        let mut buf = Vec::new();
-        std::io::Read::read_to_end(&mut f, &mut buf).unwrap();
-        hasher.update(&buf);
-        hex::encode(hasher.finalize())
-    } else {
-        "".to_string()
-    };
+    // ── Generate and Hash Trace (deferred until certificate generation) ──
     #[cfg(not(feature = "signing"))]
     let trace_hash = "unverified_trace_hash".to_string();
 
@@ -927,9 +913,27 @@ fn main() {
 
     #[cfg(feature = "signing")]
     {
+        let trace_path = "trace.jsonl";
+        let trace_hash = match compute_required_trace_hash(trace_path) {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("ERROR: {}", e);
+                std::process::exit(1);
+            }
+        };
+
+        let signing_key = match load_signing_key(
+            config.signing_key_path.as_deref(),
+            config.allow_ephemeral_signing_key,
+        ) {
+            Ok(key) => key,
+            Err(e) => {
+                eprintln!("ERROR: {}", e);
+                std::process::exit(1);
+            }
+        };
+
         let (signature_hex, public_key_hex) = {
-            let mut csprng = OsRng;
-            let signing_key = SigningKey::generate(&mut csprng);
             let payload_to_sign = verification_lib::format_payload(
                 &manifest_hash,
                 &verified_logic_hash,
@@ -1085,6 +1089,85 @@ fn main() {
         fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
         println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
     }
+}
+
+#[cfg(feature = "signing")]
+fn load_signing_key(
+    signing_key_path: Option<&str>,
+    allow_ephemeral: bool,
+) -> Result<SigningKey, String> {
+    if let Some(path) = signing_key_path {
+        let raw_bytes = fs::read(path).map_err(|e| {
+            format!(
+                "Refusing to generate formal certificate: failed to read signing key file '{}': {}",
+                path, e
+            )
+        })?;
+
+        if raw_bytes.len() == 32 {
+            let mut key_bytes = [0u8; 32];
+            key_bytes.copy_from_slice(&raw_bytes);
+            return Ok(SigningKey::from_bytes(&key_bytes));
+        }
+
+        if let Ok(text) = std::str::from_utf8(&raw_bytes) {
+            let trimmed = text.trim();
+            if trimmed.len() == 64 {
+                if let Ok(decoded) = hex::decode(trimmed) {
+                    if decoded.len() == 32 {
+                        let mut key_bytes = [0u8; 32];
+                        key_bytes.copy_from_slice(&decoded);
+                        return Ok(SigningKey::from_bytes(&key_bytes));
+                    }
+                }
+            }
+        }
+
+        return Err(format!(
+            "Refusing to generate formal certificate: invalid Ed25519 signing key format in '{}' (expected 32 raw bytes or 64 hex characters).",
+            path
+        ));
+    }
+
+    if allow_ephemeral {
+        eprintln!(
+            "WARNING: Generating ephemeral Ed25519 signing key (--allow-ephemeral-signing-key). Formal verification with a pinned UALBF_TRUSTED_PUBLIC_KEY will fail."
+        );
+        let mut csprng = OsRng;
+        return Ok(SigningKey::generate(&mut csprng));
+    }
+
+    Err(
+        "Refusing to generate formal certificate: no Ed25519 signing key configured. Set --signing-key-path or UALBF_SIGNING_KEY_PATH (or pass --allow-ephemeral-signing-key for local testing)."
+            .to_string(),
+    )
+}
+
+#[cfg(feature = "signing")]
+fn compute_required_trace_hash(trace_path: &str) -> Result<String, String> {
+    if !std::path::Path::new(trace_path).exists() {
+        return Err(format!(
+            "Refusing to generate formal certificate: required trace file '{}' is missing.",
+            trace_path
+        ));
+    }
+
+    crate::trace::canonicalize_trace_file(trace_path).map_err(|e| {
+        format!(
+            "Refusing to generate formal certificate: failed to canonicalize trace file '{}': {}",
+            trace_path, e
+        )
+    })?;
+
+    let bytes = fs::read(trace_path).map_err(|e| {
+        format!(
+            "Refusing to generate formal certificate: failed to read trace file '{}': {}",
+            trace_path, e
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    Ok(hex::encode(hasher.finalize()))
 }
 
 #[cfg(test)]
@@ -1312,5 +1395,77 @@ mod tests {
     fn test_validate_suffix_bounds_empty() {
         let invalid_seq = vec![];
         assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_load_signing_key_fails_closed_when_unconfigured() {
+        let err = load_signing_key(None, false).unwrap_err();
+        assert!(
+            err.contains("no Ed25519 signing key configured"),
+            "Unexpected error: {}",
+            err
+        );
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_load_signing_key_ephemeral_opt_in_succeeds() {
+        let key = load_signing_key(None, true).expect("ephemeral opt-in should succeed");
+        assert_eq!(key.verifying_key().to_bytes().len(), 32);
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_load_signing_key_raw_and_hex_formats_match_public_key() {
+        let seed = [0x42u8; 32];
+        let expected_pub = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+
+        let dir =
+            std::env::temp_dir().join(format!("ualbf_test_signing_key_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let raw_path = dir.join("signing_key.bin");
+        fs::write(&raw_path, seed).unwrap();
+        let raw_loaded = load_signing_key(Some(raw_path.to_str().unwrap()), false).unwrap();
+        assert_eq!(raw_loaded.verifying_key().to_bytes(), expected_pub);
+
+        let hex_path = dir.join("signing_key.hex");
+        let hex_content = format!("{}\n", hex::encode(seed));
+        fs::write(&hex_path, &hex_content).unwrap();
+        let hex_loaded = load_signing_key(Some(hex_path.to_str().unwrap()), false).unwrap();
+        assert_eq!(hex_loaded.verifying_key().to_bytes(), expected_pub);
+
+        let bad_path = dir.join("bad_key.txt");
+        let secret_sentinel = "super_secret_invalid_material_12345";
+        fs::write(&bad_path, secret_sentinel).unwrap();
+        let err = load_signing_key(Some(bad_path.to_str().unwrap()), false).unwrap_err();
+        assert!(err.contains("invalid Ed25519 signing key format"));
+        assert!(
+            !err.contains(secret_sentinel),
+            "Error message must never leak key material"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_compute_required_trace_hash_fails_when_missing_and_hashes_when_present() {
+        let dir =
+            std::env::temp_dir().join(format!("ualbf_test_trace_hash_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let missing_path = dir.join("missing_trace.jsonl");
+        let err = compute_required_trace_hash(missing_path.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("missing"));
+
+        let trace_path = dir.join("trace.jsonl");
+        let line = r#"{"work_unit_id":0,"step_index":0,"factors":[3],"n_l":"9","s_l":"13","reason":"target_bound","event_kind":"prune","verification_status":"lean: UALBF.Engine.ruleA_safe"}"#;
+        fs::write(&trace_path, format!("{}\n", line)).unwrap();
+
+        let digest = compute_required_trace_hash(trace_path.to_str().unwrap()).unwrap();
+        assert_eq!(digest.len(), 64);
+        let mut hasher = Sha256::new();
+        hasher.update(format!("{}\n", line).as_bytes());
+        assert_eq!(digest, hex::encode(hasher.finalize()));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

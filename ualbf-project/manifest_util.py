@@ -248,6 +248,13 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
             None,
         ),
         ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound), True, None),
+        (
+            "BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND",
+            "u64",
+            str(cfg.hagis1982_proof),
+            True,
+            None,
+        ),
         ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min), True, None),
         ("EULER_CEILING_NUM", "u64", str(cfg.euler_num), True, None),
         ("EULER_CEILING_DEN", "u64", str(cfg.euler_den), True, None),
