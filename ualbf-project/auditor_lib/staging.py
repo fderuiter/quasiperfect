@@ -1,14 +1,16 @@
 """Staging workspace setup and transactional manifest generation entry point."""
 
+import contextlib
 import os
 import shutil
 import uuid
 
 import env_util
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import (
-    TOP_LEVEL_MANIFESTS,
     _PROJECT_ROOT,
+    TOP_LEVEL_MANIFESTS,
     _atomic_copy_file,
     _find_root_file,
     get_repo_root,
@@ -61,10 +63,8 @@ def _setup_staging_workspace(host_dir, staging_dir):
     host_lake = os.path.join(host_dir, "lean4-proofs", ".lake")
     staging_lake = os.path.join(staging_dir, "lean4-proofs", ".lake")
     if os.path.exists(host_lake) and not os.path.exists(staging_lake):
-        try:
+        with contextlib.suppress(Exception):
             os.symlink(host_lake, staging_lake)
-        except Exception:
-            pass
 
     for rel_sub in ["target/release", "verification-lib/target/release"]:
         h_sub = os.path.join(host_dir, rel_sub)
@@ -89,10 +89,8 @@ def _setup_staging_workspace(host_dir, staging_dir):
         staging_target = os.path.join(staging_dir, parent_item)
         if os.path.exists(parent_path):
             if os.path.islink(staging_target) and not os.path.exists(staging_target):
-                try:
+                with contextlib.suppress(Exception):
                     os.unlink(staging_target)
-                except Exception:
-                    pass
             if not os.path.exists(staging_target):
                 try:
                     if os.path.isdir(parent_path):
@@ -117,15 +115,11 @@ def _setup_staging_workspace(host_dir, staging_dir):
     if os.path.exists(parent_report):
         staging_report = os.path.join(staging_dir, "semantic_verification_report.md")
         if os.path.islink(staging_report) and not os.path.exists(staging_report):
-            try:
+            with contextlib.suppress(Exception):
                 os.unlink(staging_report)
-            except Exception:
-                pass
         if not os.path.exists(staging_report):
-            try:
+            with contextlib.suppress(Exception):
                 shutil.copy2(parent_report, staging_report)
-            except Exception:
-                pass
 
     staging_dsts = [staging_dir]
     ualbf_sub = os.path.join(staging_dir, "ualbf-project")
@@ -138,15 +132,11 @@ def _setup_staging_workspace(host_dir, staging_dir):
             for dst_d in staging_dsts:
                 dst_p = os.path.join(dst_d, manifest_file)
                 if os.path.islink(dst_p) and not os.path.exists(dst_p):
-                    try:
+                    with contextlib.suppress(Exception):
                         os.unlink(dst_p)
-                    except Exception:
-                        pass
                 if not os.path.exists(dst_p):
-                    try:
+                    with contextlib.suppress(Exception):
                         shutil.copy2(parent_manifest, dst_p)
-                    except Exception:
-                        pass
 
 
 def generate_manifest(
@@ -168,9 +158,8 @@ def generate_manifest(
             os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
             or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
             or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
-        ):
-            if os.path.exists(os.path.join(_PROJECT_ROOT, "proof_manifest.json")):
-                host_dir = _PROJECT_ROOT
+        ) and os.path.exists(os.path.join(_PROJECT_ROOT, "proof_manifest.json")):
+            host_dir = _PROJECT_ROOT
 
     audit_id = uuid.uuid4().hex
     staging_dir = f"/tmp/ualbf_audit_{audit_id}"

@@ -145,20 +145,17 @@ def verify_paper_macro_sync(
         )
         with tempfile.TemporaryDirectory() as tmp_dir:
             generate_paper_macros(manifest_path, bounds_path, tmp_dir)
-            with open(
-                os.path.join(tmp_dir, "telemetry.tex"), "r", encoding="utf-8"
-            ) as f:
+            with open(os.path.join(tmp_dir, "telemetry.tex"), encoding="utf-8") as f:
                 expected_telemetry = f.read()
             with open(
                 os.path.join(tmp_dir, "verification_manifest.tex"),
-                "r",
                 encoding="utf-8",
             ) as f:
                 expected_verification = f.read()
 
         # Read on-disk TeX macro files when present, otherwise validate generated macros
         if telemetry_on_disk:
-            with open(telemetry_path, "r", encoding="utf-8") as f:
+            with open(telemetry_path, encoding="utf-8") as f:
                 on_disk_telemetry = f.read()
         else:
             print(
@@ -167,7 +164,7 @@ def verify_paper_macro_sync(
             on_disk_telemetry = expected_telemetry
 
         if verification_on_disk:
-            with open(verification_path, "r", encoding="utf-8") as f:
+            with open(verification_path, encoding="utf-8") as f:
                 on_disk_verification = f.read()
         else:
             print(

@@ -6,30 +6,83 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
+EXPECTED_EXCLUDED_DIRS = [
+    "experimental",
+    ".lake",
+    "venv",
+    ".venv",
+    ".direnv",
+    "lean-built",
+    "result",
+    "test-env",
+    "test_env",
+    "env",
+    ".env",
+    "target",
+]
 
-def _load_black_extend_exclude() -> str:
+
+def _load_pyproject() -> dict:
     pyproject_path = REPO_ROOT / "pyproject.toml"
     with pyproject_path.open("rb") as f:
-        config = tomllib.load(f)
-    return config["tool"]["black"]["extend-exclude"]
+        return tomllib.load(f)
 
 
-def _load_pre_commit_python_lint_exclude() -> str:
+def _load_pre_commit_hooks() -> dict[str, dict[str, str]]:
     pre_commit_path = REPO_ROOT / ".pre-commit-config.yaml"
-    in_python_lint = False
+    hooks: dict[str, dict[str, str]] = {}
+    current_id: str | None = None
     for line in pre_commit_path.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if stripped.startswith("- id:"):
-            in_python_lint = stripped == "- id: python-lint"
+            current_id = stripped.split(":", 1)[1].strip()
+            hooks[current_id] = {}
             continue
-        if in_python_lint and stripped.startswith("exclude:"):
-            value = stripped.split(":", 1)[1].strip()
-            if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-                return value[1:-1]
-            return value
-    raise AssertionError(
-        "python-lint exclude pattern not found in .pre-commit-config.yaml"
+        if current_id is not None and ":" in stripped and not stripped.startswith("#"):
+            key, raw_val = stripped.split(":", 1)
+            val = raw_val.strip()
+            if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                val = val[1:-1]
+            hooks[current_id][key.strip()] = val
+    return hooks
+
+
+def test_flake8_config_removed_and_black_replaced_by_ruff():
+    assert not (REPO_ROOT / ".flake8").exists()
+    config = _load_pyproject()
+    assert "black" not in config.get("tool", {})
+    assert "ruff" in config.get("tool", {})
+
+
+def test_ruff_rules_and_excludes_match_requirements():
+    config = _load_pyproject()
+    ruff_cfg = config["tool"]["ruff"]
+    assert ruff_cfg["extend-exclude"] == EXPECTED_EXCLUDED_DIRS
+
+    lint_cfg = ruff_cfg["lint"]
+    assert lint_cfg["select"] == ["E", "F", "W", "B", "UP", "SIM", "I"]
+    assert lint_cfg["ignore"] == ["E501", "E203"]
+    assert "E402" not in lint_cfg["ignore"]
+
+    per_file = lint_cfg["per-file-ignores"]
+    assert per_file, (
+        "Expected explicit E402 per-file ignores for path-bootstrapping scripts/tests"
     )
+    for path_key, codes in per_file.items():
+        assert codes == ["E402"], f"Unexpected per-file ignore for {path_key}: {codes}"
+        assert (REPO_ROOT / path_key).exists(), (
+            f"Per-file ignore target missing: {path_key}"
+        )
+
+
+def test_mypy_strict_options_and_excludes():
+    config = _load_pyproject()
+    mypy_cfg = config["tool"]["mypy"]
+    assert mypy_cfg["check_untyped_defs"] is True
+    assert mypy_cfg["warn_unused_ignores"] is True
+    assert mypy_cfg["warn_redundant_casts"] is True
+    assert mypy_cfg.get("disallow_untyped_defs") is not True
+    assert len(mypy_cfg["exclude"]) == len(EXPECTED_EXCLUDED_DIRS)
 
 
 @pytest.mark.parametrize(
@@ -41,8 +94,9 @@ def _load_pre_commit_python_lint_exclude() -> str:
         "ualbf-project/tests/test_env_manifest.py",
     ],
 )
-def test_black_extend_exclude_does_not_skip_source_files(path):
-    pattern = re.compile(_load_black_extend_exclude())
+def test_pre_commit_python_exclude_does_not_skip_source_files(path):
+    hooks = _load_pre_commit_hooks()
+    pattern = re.compile(hooks["python-lint"]["exclude"])
     assert pattern.search(path) is None
 
 
@@ -59,10 +113,32 @@ def test_black_extend_exclude_does_not_skip_source_files(path):
         "ualbf-project/.lake/pkg.py",
     ],
 )
-def test_black_extend_exclude_matches_excluded_paths(path):
-    pattern = re.compile(_load_black_extend_exclude())
+def test_pre_commit_python_exclude_matches_excluded_paths(path):
+    hooks = _load_pre_commit_hooks()
+    pattern = re.compile(hooks["python-lint"]["exclude"])
     assert pattern.search(path) is not None
 
 
-def test_black_extend_exclude_matches_pre_commit_python_lint():
-    assert _load_black_extend_exclude() == _load_pre_commit_python_lint_exclude()
+def test_pre_commit_hooks_parity_with_pyproject_and_ci():
+    hooks = _load_pre_commit_hooks()
+    expected_exclude = (
+        "(^|/)(experimental|\\.lake|venv|\\.venv|\\.direnv|lean-built|"
+        "result|test-env|test_env|env|\\.env|target)(/|$)"
+    )
+    assert hooks["python-lint"]["exclude"] == expected_exclude
+    assert hooks["python-mypy"]["exclude"] == expected_exclude
+
+    for hook_id in (
+        "python-lint",
+        "python-mypy",
+        "verify-metadata",
+        "validate-docs",
+        "validate-tuning-guide",
+        "export-site-data",
+        "rust-clippy",
+    ):
+        assert hook_id in hooks, (
+            f"Missing expected hook '{hook_id}' in .pre-commit-config.yaml"
+        )
+
+    assert hooks["rust-clippy"]["stages"] == "[pre-push]"

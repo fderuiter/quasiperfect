@@ -235,17 +235,21 @@ class TestValidatePaperUnit(unittest.TestCase):
             self.assertTrue(validate_paper.validate_paper_sources(p_dir, r_dir))
 
     def test_main_cli(self):
-        with patch.object(sys, "argv", ["validate_paper.py"]):
-            with patch("validate_paper.validate_paper_sources", return_value=True):
-                with self.assertRaises(SystemExit) as cm:
-                    validate_paper.main()
-                self.assertEqual(cm.exception.code, 0)
+        with (
+            patch.object(sys, "argv", ["validate_paper.py"]),
+            patch("validate_paper.validate_paper_sources", return_value=True),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            validate_paper.main()
+        self.assertEqual(cm.exception.code, 0)
 
-        with patch.object(sys, "argv", ["validate_paper.py", "/p_dir", "/r_root"]):
-            with patch("validate_paper.validate_paper_sources", return_value=False):
-                with self.assertRaises(SystemExit) as cm:
-                    validate_paper.main()
-                self.assertEqual(cm.exception.code, 1)
+        with (
+            patch.object(sys, "argv", ["validate_paper.py", "/p_dir", "/r_root"]),
+            patch("validate_paper.validate_paper_sources", return_value=False),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            validate_paper.main()
+        self.assertEqual(cm.exception.code, 1)
 
     def test_cli_help_exits_zero_with_no_side_effects(self):
         script_path = os.path.join(scripts_dir, "validate_paper.py")
@@ -278,14 +282,16 @@ class TestValidatePaperUnit(unittest.TestCase):
             self.assertEqual(os.listdir(tmp_dir), [])
 
     def test_cli_unexpected_value_error_exits_one_without_traceback(self):
-        with patch.object(sys, "argv", ["validate_paper.py"]):
-            with patch(
+        with (
+            patch.object(sys, "argv", ["validate_paper.py"]),
+            patch(
                 "validate_paper.validate_paper_sources",
                 side_effect=ValueError("corrupt paper manifest"),
-            ):
-                with self.assertRaises(SystemExit) as cm:
-                    validate_paper.main()
-                self.assertEqual(cm.exception.code, 1)
+            ),
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                validate_paper.main()
+            self.assertEqual(cm.exception.code, 1)
 
 
 if __name__ == "__main__":

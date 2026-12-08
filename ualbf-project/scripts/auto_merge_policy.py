@@ -15,9 +15,10 @@ blocks auto-merge.
 import argparse
 import json
 import sys
+from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from pathlib import Path
-from typing import AbstractSet, Optional, Sequence
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
@@ -43,7 +44,7 @@ def resolve_repo_root() -> Path:
     return Path(__file__).resolve().parent.parent.parent
 
 
-def normalize_repo_path(raw_path: str) -> Optional[str]:
+def normalize_repo_path(raw_path: str) -> str | None:
     """
     Normalize a repository-relative POSIX path, or return None if invalid.
 
@@ -156,7 +157,7 @@ def evaluate_pr_files(
 
 def evaluate_pr_files_from_manifest(
     file_paths: Sequence[str],
-    manifest_path: Optional[Path] = None,
+    manifest_path: Path | None = None,
     scratch_prefixes: Sequence[str] = ALLOWLISTED_SCRATCH_PREFIXES,
 ) -> PolicyDecision:
     """Load ``docs_manifest.json`` and evaluate ``file_paths``, failing closed."""
@@ -176,7 +177,7 @@ def evaluate_pr_files_from_manifest(
     return evaluate_pr_files(file_paths, docs_manifest, scratch_prefixes)
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for evaluating a newline-delimited PR file list."""
     parser = argparse.ArgumentParser(
         description="Evaluate changed PR files against the fail-closed allowlist."

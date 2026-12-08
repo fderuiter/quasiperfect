@@ -4,17 +4,17 @@ Unit, end-to-end, fail-closed, and cross-check tests for `reference_search.py`.
 
 from __future__ import annotations
 
-from fractions import Fraction
 import json
 import math
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tomllib
-import pytest  # type: ignore
+from fractions import Fraction
+from pathlib import Path
 
+import pytest
 import reference_search as rs
 from verify_cert import find_lean_validator, verify_proof_tree_file
 

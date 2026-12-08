@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import collections
+import contextlib
 import curses
 import itertools
 import queue
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import cert_util
 import time_utils
+
 from dashboard.cli import get_dashboard_telemetry_interval
-from dashboard.config import MANIFEST_TARGET_MIN_EXP, _MAX_EXP
+from dashboard.config import _MAX_EXP, MANIFEST_TARGET_MIN_EXP
 from dashboard.input_handler import InputMixin
 from dashboard.layout import (
     DashboardLayout,
@@ -63,10 +65,8 @@ def safe_addstr(win, y, x, text, attr=0):
     max_chars = w - x - 1
     if max_chars <= 0:
         return
-    try:
+    with contextlib.suppress(curses.error):
         win.addstr(y, x, text[:max_chars], attr)
-    except curses.error:
-        pass
 
 
 class RenderMixin(InputMixin):
@@ -128,9 +128,9 @@ class RenderMixin(InputMixin):
         def _install_signal_handlers(self) -> None: ...
         def _restore_signal_handlers(self) -> None: ...
         def shutdown(self, grace_seconds: float = ...) -> None: ...
-        def _process_queue(self, max_items: Optional[int] = None) -> int: ...
+        def _process_queue(self, max_items: int | None = None) -> int: ...
         def _export_telemetry(self) -> None: ...
-        def export_diagnostic_snapshot(self) -> Optional[str]: ...
+        def export_diagnostic_snapshot(self) -> str | None: ...
 
     def _get_lean_theorems(self) -> list[tuple[str, str]]:
         """Return the theorem list displayed in the Lean proof overlay."""
@@ -138,11 +138,15 @@ class RenderMixin(InputMixin):
 
     def _log(self, text: str, level: str = "info") -> None:
         ts = time_utils.get_current_timestamp("%H:%M:%S")
-        if getattr(self, "is_headless", False):
+        if getattr(self, "is_headless", False) and level in (
+            "phase",
+            "success",
+            "error",
+            "qp",
+        ):
             # In headless mode, only print milestones and errors, filter out high-frequency info
-            if level in ("phase", "success", "error", "qp"):
-                print(f"[{ts}] {text}")
-                sys.stdout.flush()
+            print(f"[{ts}] {text}")
+            sys.stdout.flush()
         if isinstance(self.log_lines, collections.deque):
             if self.log_lines.maxlen is not None:
                 evicted = len(self.log_lines) >= self.log_lines.maxlen
@@ -167,10 +171,10 @@ class RenderMixin(InputMixin):
 
     def _compute_layout(
         self,
-        height: Optional[int] = None,
-        width: Optional[int] = None,
+        height: int | None = None,
+        width: int | None = None,
         *,
-        show_lean_overlay: Optional[bool] = None,
+        show_lean_overlay: bool | None = None,
     ) -> DashboardLayout:
         """Compute the active DashboardLayout for the current terminal and UI flags."""
         if height is None or width is None:
@@ -204,8 +208,8 @@ class RenderMixin(InputMixin):
 
     def get_footer_text(
         self,
-        width: Optional[int] = None,
-        log_visible_rows: Optional[int] = None,
+        width: int | None = None,
+        log_visible_rows: int | None = None,
     ) -> str:
         """Return the state-specific footer text for the current RunState."""
         if width is None:
@@ -267,10 +271,8 @@ class RenderMixin(InputMixin):
                     self.request_shutdown(reason="SIGINT")
 
             if self.stdscr is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._render()
-                except Exception:
-                    pass
         except KeyboardInterrupt:
             self.request_shutdown(reason="SIGINT")
         finally:
@@ -659,7 +661,7 @@ class RenderMixin(InputMixin):
         self.stdscr.refresh()
 
     def _render_footer(
-        self, h: int, w: int, layout: Optional[DashboardLayout] = None
+        self, h: int, w: int, layout: DashboardLayout | None = None
     ) -> None:
         """Render the bottom keybinding and timestamp footer bar."""
         if layout is None:
@@ -696,7 +698,7 @@ class RenderMixin(InputMixin):
         y: int,
         w: int,
         h: int,
-        overlay_layout: Optional[LeanOverlayLayout] = None,
+        overlay_layout: LeanOverlayLayout | None = None,
     ) -> int:
         """Render the Lean proof status overlay panel."""
         if overlay_layout is not None:

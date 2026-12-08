@@ -8,20 +8,20 @@ import subprocess
 import sys
 import tempfile
 from unittest import mock
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402
+import cert_util  # noqa: E402
+from cert_util import CertificateValidationError  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402
     Encoding,
     PublicFormat,
 )
-
-import cert_util  # noqa: E402
-from cert_util import CertificateValidationError  # noqa: E402
 from verify_cert import check_continuity, verify_certificate  # noqa: E402, F401
 from verify_cert_helpers import (  # noqa: E402, F401
     build_cert,
@@ -93,8 +93,8 @@ class TestAggregationE2E:
         write_mock_manifest_files(tmpdir, manifest)
 
         bounds_content = b'{"dummy": "bounds"}'
-        with open(os.path.join(tmpdir, "bounds_manifest.json"), "wb") as f:
-            f.write(bounds_content)
+        with open(os.path.join(tmpdir, "bounds_manifest.json"), "wb") as bf:
+            bf.write(bounds_content)
         manifest["bounds_manifest_hash"] = hashlib.sha256(bounds_content).hexdigest()
 
         with open(os.path.join(tmpdir, "proof_manifest.json"), "w") as f:
@@ -192,7 +192,7 @@ class TestAggregationE2E:
         )
         assert res.returncode == 0
 
-        with open(os.path.join(tmpdir, "meta_certificate.json"), "r") as f:
+        with open(os.path.join(tmpdir, "meta_certificate.json")) as f:
             meta = json.load(f)
 
         assert meta["telemetry"]["target_min_log10"] == 30
@@ -233,8 +233,8 @@ class TestMetaCertificateIsolation:
         write_mock_manifest_files(tmpdir, manifest)
 
         bounds_content = b'{"dummy": "bounds"}'
-        with open(os.path.join(tmpdir, "bounds_manifest.json"), "wb") as f:
-            f.write(bounds_content)
+        with open(os.path.join(tmpdir, "bounds_manifest.json"), "wb") as bf:
+            bf.write(bounds_content)
         manifest["bounds_manifest_hash"] = hashlib.sha256(bounds_content).hexdigest()
 
         with open(os.path.join(tmpdir, "proof_manifest.json"), "w") as f:
@@ -375,7 +375,7 @@ class TestMetaCertificateIsolation:
         manifest_path = os.path.join(tmpdir, "proof_manifest.json")
 
         # Corrupt node cert signature inside meta_certificate.json
-        with open(meta_file, "r") as f:
+        with open(meta_file) as f:
             meta = json.load(f)
         meta["node_certificates"][0]["signature"] = "0" * 64
         with open(meta_file, "w") as f:
@@ -413,7 +413,7 @@ class TestMetaCertificateRecursionLimit:
 
         try:
             current_node = leaf_cert
-            for level in range(5):
+            for _level in range(5):
                 current_node = {
                     "meta_manifest_hash": manifest_hash,
                     "aggregated_signatures": [leaf_cert["signature"]],
@@ -424,10 +424,10 @@ class TestMetaCertificateRecursionLimit:
 
             from verify_cert import verify_meta_certificate
 
-            with mock.patch(
-                "verify_cert.verify_certificate", return_value=leaf_cert
-            ), mock.patch("verify_cert.verify_telemetry_paths"), mock.patch(
-                "verify_cert.check_continuity"
+            with (
+                mock.patch("verify_cert.verify_certificate", return_value=leaf_cert),
+                mock.patch("verify_cert.verify_telemetry_paths"),
+                mock.patch("verify_cert.check_continuity"),
             ):
                 res = verify_meta_certificate(
                     current_node, manifest_path, current_depth=0
@@ -445,7 +445,7 @@ class TestMetaCertificateRecursionLimit:
         manifest_hash = hashlib.sha256(manifest_content.encode("utf-8")).hexdigest()
 
         current_node = leaf_cert
-        for level in range(7):
+        for _level in range(7):
             current_node = {
                 "meta_manifest_hash": manifest_hash,
                 "aggregated_signatures": [leaf_cert["signature"]],
@@ -479,16 +479,14 @@ class TestMetaCertificateRecursionLimit:
         from verify_cert import verify_meta_certificate
 
         try:
-            with mock.patch(
-                "verify_cert.verify_certificate", return_value=leaf_cert
-            ), mock.patch("verify_cert.verify_telemetry_paths"), mock.patch(
-                "verify_cert.check_continuity"
-            ):
-                with pytest.raises(
+            with (
+                mock.patch("verify_cert.verify_certificate", return_value=leaf_cert),
+                mock.patch("verify_cert.verify_telemetry_paths"),
+                mock.patch("verify_cert.check_continuity"),
+                pytest.raises(
                     CertificateValidationError, match="meta_manifest_hash mismatch"
-                ):
-                    verify_meta_certificate(
-                        current_node, manifest_path, current_depth=0
-                    )
+                ),
+            ):
+                verify_meta_certificate(current_node, manifest_path, current_depth=0)
         finally:
             os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)

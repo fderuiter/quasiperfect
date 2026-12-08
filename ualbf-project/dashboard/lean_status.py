@@ -1,5 +1,6 @@
 """Lean 4 proof manifest scanner and interruptible `lake build` runner."""
 
+import contextlib
 import json
 import os
 import queue
@@ -7,7 +8,7 @@ import select
 import subprocess
 import threading
 import time
-from typing import Any, Optional
+from typing import Any
 
 from dashboard.config import _PROJECT_ROOT
 from dashboard.lifecycle import ProcessGroupRunner
@@ -19,22 +20,22 @@ class LeanProofStatus:
     def __init__(
         self,
         lean_project_dir,
-        runner: Optional[ProcessGroupRunner] = None,
-        stop_event: Optional[threading.Event] = None,
+        runner: ProcessGroupRunner | None = None,
+        stop_event: threading.Event | None = None,
     ):
         self.lean_dir = os.path.join(lean_project_dir, "UALBF")
         self.runner = runner or ProcessGroupRunner(stop_event=stop_event)
         self.stop_event = stop_event
-        self.theorems: dict[str, str] = (
-            {}
-        )  # name → ("verified"|"sorry"|"axiom"|"missing")
+        self.theorems: dict[
+            str, str
+        ] = {}  # name → ("verified"|"sorry"|"axiom"|"missing")
         self.hashes: dict[str, str] = {}
         self.verified_logic_hash: str = ""
         self.sorry_count = 0
         self.axiom_count = 0
-        self.scan_ok: Optional[bool] = None
-        self.scan_error: Optional[str] = None
-        self.build_ok: Optional[bool] = None  # None=not run, True=success, False=failed
+        self.scan_ok: bool | None = None
+        self.scan_error: str | None = None
+        self.build_ok: bool | None = None  # None=not run, True=success, False=failed
         self.build_errors: list[str] = []
         self.build_warnings: list[str] = []
 
@@ -53,7 +54,7 @@ class LeanProofStatus:
             _PROJECT_ROOT, "proof_manifest.json"
         )
         try:
-            with open(manifest_path, "r", encoding="utf-8") as f:
+            with open(manifest_path, encoding="utf-8") as f:
                 manifest = json.load(f)
 
             if not isinstance(manifest, dict):
@@ -93,14 +94,14 @@ class LeanProofStatus:
         cwd: str,
         q: queue.Queue,
         active_runner: ProcessGroupRunner,
-        active_stop: Optional[threading.Event],
-    ) -> Optional[int]:
+        active_stop: threading.Event | None,
+    ) -> int | None:
         """Run *cmd* in its own process group, streaming output to *q* via select.
 
         Returns the process return code, or None if interrupted via *active_stop*
         or if *active_runner.start* declined to launch.
         """
-        proc: Optional[subprocess.Popen[Any]] = None
+        proc: subprocess.Popen[Any] | None = None
         try:
             proc = active_runner.start(
                 cmd,
@@ -147,18 +148,16 @@ class LeanProofStatus:
         finally:
             if proc is not None:
                 if proc.stdout is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         proc.stdout.close()
-                    except Exception:
-                        pass
                 active_runner.clear(proc)
 
     def run_lake_build(
         self,
         lean_project_dir,
         q: queue.Queue,
-        runner: Optional[ProcessGroupRunner] = None,
-        stop_event: Optional[threading.Event] = None,
+        runner: ProcessGroupRunner | None = None,
+        stop_event: threading.Event | None = None,
     ):
         """Fetch Mathlib cache if needed, then run `lake build` in its own process group."""
         active_runner = runner or self.runner
