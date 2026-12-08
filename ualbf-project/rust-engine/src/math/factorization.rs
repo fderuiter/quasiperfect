@@ -4,6 +4,7 @@ use crate::types::UintExt;
 use prime_factorization::Factorization;
 use serde::{Deserialize, Serialize};
 use std::panic::catch_unwind;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -13,11 +14,65 @@ pub struct CompositenessWitness {
     pub witness: u64,
 }
 
-static COMPOSITENESS_WITNESSES: Mutex<Vec<CompositenessWitness>> = Mutex::new(Vec::new());
+const COMPOSITENESS_WITNESS_SHARDS: usize = 64;
+
+#[repr(align(64))]
+struct WitnessShard {
+    bucket: Mutex<Vec<CompositenessWitness>>,
+}
+
+impl WitnessShard {
+    const fn new() -> Self {
+        Self {
+            bucket: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+static COMPOSITENESS_WITNESSES: [WitnessShard; COMPOSITENESS_WITNESS_SHARDS] =
+    [const { WitnessShard::new() }; COMPOSITENESS_WITNESS_SHARDS];
+
+static NEXT_WITNESS_SHARD_SLOT: AtomicUsize = AtomicUsize::new(0);
+static COMPOSITENESS_WITNESS_RECORDING_ENABLED: AtomicBool = AtomicBool::new(true);
 
 thread_local! {
+    static WITNESS_SHARD_SLOT: usize =
+        NEXT_WITNESS_SHARD_SLOT.fetch_add(1, Ordering::Relaxed) % COMPOSITENESS_WITNESS_SHARDS;
     static SCOPED_COMPOSITENESS_WITNESSES: std::cell::RefCell<Option<Vec<CompositenessWitness>>> =
         const { std::cell::RefCell::new(None) };
+}
+
+fn current_witness_shard_index() -> usize {
+    WITNESS_SHARD_SLOT.with(|&slot| slot)
+}
+
+fn is_scoped_witness_capture_active() -> bool {
+    SCOPED_COMPOSITENESS_WITNESSES.with(|slot| slot.borrow().is_some())
+}
+
+pub fn is_compositeness_witness_recording_enabled() -> bool {
+    COMPOSITENESS_WITNESS_RECORDING_ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn set_compositeness_witness_recording_enabled(enabled: bool) -> bool {
+    COMPOSITENESS_WITNESS_RECORDING_ENABLED.swap(enabled, Ordering::AcqRel)
+}
+
+pub struct CompositenessWitnessRecordingGuard {
+    prev: bool,
+}
+
+impl CompositenessWitnessRecordingGuard {
+    pub fn disable() -> Self {
+        let prev = set_compositeness_witness_recording_enabled(false);
+        Self { prev }
+    }
+}
+
+impl Drop for CompositenessWitnessRecordingGuard {
+    fn drop(&mut self) {
+        COMPOSITENESS_WITNESS_RECORDING_ENABLED.store(self.prev, Ordering::Release);
+    }
 }
 
 pub struct ScopedCompositenessWitnessGuard;
@@ -48,17 +103,21 @@ impl Drop for ScopedCompositenessWitnessGuard {
 }
 
 pub fn clear_compositeness_witnesses() {
-    if let Ok(mut lock) = COMPOSITENESS_WITNESSES.lock() {
-        lock.clear();
+    for shard in &COMPOSITENESS_WITNESSES {
+        if let Ok(mut lock) = shard.bucket.lock() {
+            lock.clear();
+        }
     }
 }
 
 pub fn get_compositeness_witnesses() -> Vec<CompositenessWitness> {
-    if let Ok(lock) = COMPOSITENESS_WITNESSES.lock() {
-        lock.clone()
-    } else {
-        Vec::new()
+    let mut all = Vec::new();
+    for shard in &COMPOSITENESS_WITNESSES {
+        if let Ok(lock) = shard.bucket.lock() {
+            all.extend(lock.iter().cloned());
+        }
     }
+    all
 }
 
 pub fn add_compositeness_witness(witness: CompositenessWitness) {
@@ -70,8 +129,9 @@ pub fn add_compositeness_witness(witness: CompositenessWitness) {
             false
         }
     });
-    if !captured_locally {
-        if let Ok(mut lock) = COMPOSITENESS_WITNESSES.lock() {
+    if !captured_locally && is_compositeness_witness_recording_enabled() {
+        let shard = &COMPOSITENESS_WITNESSES[current_witness_shard_index()];
+        if let Ok(mut lock) = shard.bucket.lock() {
             lock.push(witness);
         }
     }
@@ -314,6 +374,7 @@ impl TrialSieve {
 #[cfg(test)]
 std::thread_local! {
     static RHO_FACTOR_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static POCKLINGTON_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -324,6 +385,16 @@ pub(crate) fn reset_rho_factor_call_count() {
 #[cfg(test)]
 pub(crate) fn rho_factor_call_count() -> u64 {
     RHO_FACTOR_CALLS.with(|c| c.get())
+}
+
+#[cfg(test)]
+pub(crate) fn reset_pocklington_call_count() {
+    POCKLINGTON_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn pocklington_call_count() -> u64 {
+    POCKLINGTON_CALLS.with(|c| c.get())
 }
 
 pub fn rho_factor_u256(mut n: Uint) -> FactorizationResult {
@@ -381,6 +452,17 @@ fn rho_factor_u256_internal(n: Uint) -> FactorizationResult {
         return FactorizationResult::Complete(smallvec::smallvec![n]);
     }
 
+    rho_factor_composite_u256_inner(n)
+}
+
+fn rho_factor_composite_u256(n: Uint) -> FactorizationResult {
+    #[cfg(test)]
+    RHO_FACTOR_CALLS.with(|c| c.set(c.get() + 1));
+
+    rho_factor_composite_u256_inner(n)
+}
+
+fn rho_factor_composite_u256_inner(n: Uint) -> FactorizationResult {
     let limit_256 = (Uint::one() << 256) - Uint::one();
     if n > limit_256 {
         return FactorizationResult::Partial {
@@ -625,6 +707,9 @@ pub fn verified_is_prime_low(n: Uint) -> bool {
 }
 
 pub fn generate_and_verify_pocklington(n: Uint) -> bool {
+    #[cfg(test)]
+    POCKLINGTON_CALLS.with(|c| c.set(c.get() + 1));
+
     if n <= Uint::one() {
         return false;
     }
@@ -770,11 +855,14 @@ pub fn verified_is_prime(n: Uint) -> bool {
 
     let threshold = Uint::from_u128(1_u128 << 64);
     if n < threshold {
+        if !is_compositeness_witness_recording_enabled() && !is_scoped_witness_capture_active() {
+            return verified_is_prime_low(n);
+        }
         if let Some(witness) = find_compositeness_witness(n) {
             add_compositeness_witness(witness);
             return false;
         } else {
-            return generate_and_verify_pocklington(n);
+            return true;
         }
     }
 
@@ -859,10 +947,10 @@ pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
         }
         if n_u64 > 1 {
             let n_uint = Uint::from_u64(n_u64);
-            if verified_is_prime(n_uint) {
+            if n_u64 < 100_000_000 || verified_is_prime(n_uint) {
                 factors.push(n_uint);
             } else {
-                match rho_factor_u256(n_uint) {
+                match rho_factor_composite_u256(n_uint) {
                     FactorizationResult::Complete(v) => factors.extend(v),
                     FactorizationResult::Partial {
                         known_factors,
@@ -915,7 +1003,7 @@ pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
         if remaining < Uint::from_u128((100_000_000u32) as u128) || verified_is_prime(remaining) {
             factors.push(remaining);
         } else {
-            match rho_factor_u256(remaining) {
+            match rho_factor_composite_u256(remaining) {
                 FactorizationResult::Complete(v) => factors.extend(v),
                 FactorizationResult::Partial {
                     known_factors,
@@ -1071,7 +1159,7 @@ fn quick_factor_u64_with_sieve(
             if within_limit_sq || (!known_composite && verified_is_prime(n_uint)) {
                 factors.push(n_uint);
             } else {
-                match rho_factor_u256(n_uint) {
+                match rho_factor_composite_u256(n_uint) {
                     FactorizationResult::Complete(v) => factors.extend(v),
                     FactorizationResult::Partial {
                         known_factors,
@@ -1130,7 +1218,7 @@ pub fn quick_factor_u256_with_sieve(n: Uint, trial: &TrialSieve) -> Factorizatio
     if verified_is_prime(remaining) {
         factors.push(remaining);
     } else {
-        match rho_factor_u256(remaining) {
+        match rho_factor_composite_u256(remaining) {
             FactorizationResult::Complete(v) => factors.extend(v),
             FactorizationResult::Partial {
                 known_factors,
