@@ -22,6 +22,8 @@ import os
 import re
 import sys
 
+import lean_util
+
 
 def get_nested_value(d, path):
     keys = path.split(".")
@@ -188,62 +190,16 @@ def strip_comments(text: str, filename: str) -> str:
 
 
 def extract_fqns_from_lean_content(stripped: str) -> list[str]:
-    # Remove string literals to avoid finding keywords inside strings
-    stripped_no_strings = re.sub(r'"([^"\\]|\\.)*"', '""', stripped)
-
-    fqns = []
-    scope_stack = []
-
     keywords = (
         "namespace|section|end|def|theorem|lemma|structure|inductive|class|"
         "instance|abbrev|axiom|opaque|macro|syntax|elab|notation|mutual"
     )
-    pattern = re.compile(
-        rf"\b({keywords})\b(?:\s+(?!(?:{keywords})\b)([a-zA-Z0-9_'\.]+))?"
-    )
-
-    for m in re.finditer(pattern, stripped_no_strings):
-        keyword = m.group(1)
-        name = m.group(2)
-
-        if keyword == "namespace":
-            if name:
-                scope_stack.append(("namespace", name))
-        elif keyword == "section":
-            scope_stack.append(("section", name if name else None))
-        elif keyword == "mutual":
-            scope_stack.append(("mutual", name if name else None))
-        elif keyword == "end":
-            if name:
-                # Search scope_stack from top to bottom for a frame matching the name
-                match_idx = None
-                for idx in range(len(scope_stack) - 1, -1, -1):
-                    if scope_stack[idx][1] == name:
-                        match_idx = idx
-                        break
-                if match_idx is not None:
-                    scope_stack = scope_stack[:match_idx]
-                elif scope_stack:
-                    scope_stack.pop()
-            else:
-                if scope_stack:
-                    scope_stack.pop()
-        else:
-            if name:
-                # Prepend active namespace prefix (filtering for 'namespace' frames)
-                active_namespaces = [
-                    frame[1]
-                    for frame in scope_stack
-                    if frame[0] == "namespace" and frame[1]
-                ]
-                full_prefix = ".".join(active_namespaces)
-                if full_prefix:
-                    fqn = f"{full_prefix}.{name}"
-                else:
-                    fqn = name
-                fqns.append(fqn)
-
-    return fqns
+    return [
+        fqn
+        for _, _, fqn in lean_util.scan_lean_scopes(
+            stripped, keywords, track_mutual=True
+        )
+    ]
 
 
 def extract_axioms_from_lean_source(cwd: str) -> list[dict[str, str]]:
@@ -257,69 +213,19 @@ def extract_axioms_from_lean_source(cwd: str) -> list[dict[str, str]]:
         return discovered_axioms
 
     keywords = "namespace|section|end|axiom"
-    pattern = re.compile(
-        rf"\b({keywords})\b(?:\s+(?!(?:{keywords})\b)([a-zA-Z0-9_'\.]+))?"
-    )
-
-    for root, _, files in os.walk(cwd):
-        if ".lake" in root:
+    for full_path, rel_path in lean_util.iter_lean_proof_files(cwd):
+        try:
+            with open(full_path, "r", encoding="utf-8") as f:
+                content = f.read()
+        except Exception:
             continue
-        for file in files:
-            if (
-                file.endswith(".lean")
-                and file != "lakefile.lean"
-                and file != "find_axioms.lean"
-                and file != "Validator.lean"
-            ):
-                full_path = os.path.join(root, file)
-                rel_path = os.path.relpath(full_path, cwd)
-                try:
-                    with open(full_path, "r", encoding="utf-8") as f:
-                        content = f.read()
-                except Exception:
-                    continue
 
-                stripped = strip_comments(content, file)
-                stripped_no_strings = re.sub(r'"([^"\\]|\\.)*"', '""', stripped)
-
-                scope_stack = []
-                for m in re.finditer(pattern, stripped_no_strings):
-                    keyword = m.group(1)
-                    name = m.group(2)
-
-                    if keyword == "namespace":
-                        if name:
-                            scope_stack.append(("namespace", name))
-                    elif keyword == "section":
-                        scope_stack.append(("section", name if name else None))
-                    elif keyword == "end":
-                        if name:
-                            match_idx = None
-                            for idx in range(len(scope_stack) - 1, -1, -1):
-                                if scope_stack[idx][1] == name:
-                                    match_idx = idx
-                                    break
-                            if match_idx is not None:
-                                scope_stack = scope_stack[:match_idx]
-                            elif scope_stack:
-                                scope_stack.pop()
-                        else:
-                            if scope_stack:
-                                scope_stack.pop()
-                    elif keyword == "axiom":
-                        if name and name not in (
-                            "propext",
-                            "Classical.choice",
-                            "Quot.sound",
-                        ):
-                            active_namespaces = [
-                                frame[1]
-                                for frame in scope_stack
-                                if frame[0] == "namespace" and frame[1]
-                            ]
-                            full_prefix = ".".join(active_namespaces)
-                            fqn = f"{full_prefix}.{name}" if full_prefix else name
-                            discovered_axioms.append({"name": fqn, "file": rel_path})
+        stripped = strip_comments(content, os.path.basename(full_path))
+        for keyword, name, fqn in lean_util.scan_lean_scopes(
+            stripped, keywords, track_mutual=False
+        ):
+            if keyword == "axiom" and name not in lean_util.BUILTIN_LEAN_AXIOMS:
+                discovered_axioms.append({"name": fqn, "file": rel_path})
 
     return discovered_axioms
 

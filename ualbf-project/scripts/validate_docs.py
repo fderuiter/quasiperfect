@@ -18,6 +18,12 @@ import re
 import subprocess
 
 
+def _ensure_project_root_on_path() -> None:
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if project_root not in sys.path:
+        sys.path.insert(0, project_root)
+
+
 def slugify(text: str) -> str:
     """Convert heading text to a markdown anchor slug following GitHub conventions."""
     # Remove HTML tags if present
@@ -308,46 +314,20 @@ def validate_spec_sync(repo_root: str) -> bool:
 
 def validate_toolchain_sync(repo_root: str) -> bool:
     """Verify that marked documentation sections match the lean-toolchain manifest file."""
-    toolchain_path = os.path.join(
-        repo_root, "ualbf-project", "lean4-proofs", "lean-toolchain"
-    )
-    if not os.path.exists(toolchain_path):
-        toolchain_path = os.path.join(repo_root, "lean4-proofs", "lean-toolchain")
-        if not os.path.exists(toolchain_path):
-            return True
+    _ensure_project_root_on_path()
+    import manifest_util
 
-    with open(toolchain_path, "r", encoding="utf-8") as f:
-        raw_toolchain = f.read().strip()
+    toolchain = manifest_util.load_lean_toolchain(repo_root)
+    if toolchain is None:
+        return True
 
-    if ":" in raw_toolchain:
-        env_str = raw_toolchain
-        version_str = raw_toolchain.split(":")[-1]
-    else:
-        version_str = raw_toolchain
-        env_str = f"leanprover/lean4:{version_str}"
-
-    manifest_path = os.path.join(repo_root, "docs_manifest.json")
-    if not os.path.exists(manifest_path):
-        manifest_path = os.path.join(os.path.dirname(repo_root), "docs_manifest.json")
-
-    if os.path.exists(manifest_path):
-        monorepo_root = os.path.dirname(manifest_path)
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            manifest = json.load(f)
-        docs_to_check = [os.path.join(monorepo_root, p) for p in manifest.keys()]
-    else:
-        docs_to_check = [
+    version_str, env_str = toolchain
+    docs_to_check = manifest_util.load_docs_manifest_paths(
+        repo_root,
+        fallback_paths=[
             os.path.join(repo_root, "README.md"),
             os.path.join(repo_root, "ualbf-project", "TODO.md"),
-        ]
-
-    version_pattern = re.compile(
-        r"<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_START\s*-->(.*?)<!--\s*(?:TOOLCHAIN_VERSION|LEAN_TOOLCHAIN)_END\s*-->",
-        re.DOTALL,
-    )
-    env_pattern = re.compile(
-        r"<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_START\s*-->(.*?)<!--\s*(?:TOOLCHAIN_ENV|LEAN_TOOLCHAIN_ENV)_END\s*-->",
-        re.DOTALL,
+        ],
     )
 
     mismatches = []
@@ -360,16 +340,16 @@ def validate_toolchain_sync(repo_root: str) -> bool:
         except Exception:
             continue
 
-        for match in version_pattern.finditer(content):
-            found_version = match.group(1)
+        for match in manifest_util.TOOLCHAIN_VERSION_PATTERN.finditer(content):
+            found_version = match.group(2)
             if found_version != version_str:
                 rel_p = os.path.relpath(doc_path, repo_root)
                 mismatches.append(
                     f"{rel_p}: expected version '{version_str}', found '{found_version}'"
                 )
 
-        for match in env_pattern.finditer(content):
-            found_env = match.group(1)
+        for match in manifest_util.TOOLCHAIN_ENV_PATTERN.finditer(content):
+            found_env = match.group(2)
             if found_env != env_str:
                 rel_p = os.path.relpath(doc_path, repo_root)
                 mismatches.append(
@@ -546,22 +526,12 @@ def validate_env_manifest(repo_root: str) -> bool:
 
 def validate_env_vars(repo_root: str) -> bool:
     """Static analysis stage: Scan Python files for os.environ, os.getenv, and env_util calls to verify registration in env_manifest.json."""
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(scripts_dir)
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
-    import env_util
+    _ensure_project_root_on_path()
+    import manifest_util
 
-    manifest_path = os.path.join(repo_root, "env_manifest.json")
-    if not os.path.exists(manifest_path):
-        real_root = env_util.find_repo_root()
-        manifest_path = os.path.join(real_root, "env_manifest.json")
-
-    if not os.path.exists(manifest_path):
+    manifest = manifest_util.load_env_manifest(repo_root)
+    if manifest is None:
         return True
-
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
 
     registered_vars = set(manifest.keys())
 
@@ -645,22 +615,13 @@ def validate_env_vars(repo_root: str) -> bool:
 
 def validate_env_docs_alignment(repo_root: str) -> bool:
     """Verify that all active variables in env_manifest.json appear in TCB.md or README.md."""
-    scripts_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.dirname(scripts_dir)
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
+    _ensure_project_root_on_path()
     import env_util
+    import manifest_util
 
-    manifest_path = os.path.join(repo_root, "env_manifest.json")
-    if not os.path.exists(manifest_path):
-        real_root = env_util.find_repo_root()
-        manifest_path = os.path.join(real_root, "env_manifest.json")
-
-    if not os.path.exists(manifest_path):
+    manifest = manifest_util.load_env_manifest(repo_root)
+    if manifest is None:
         return True
-
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
 
     active_vars = [k for k, v in manifest.items() if v.get("status") == "active"]
 
