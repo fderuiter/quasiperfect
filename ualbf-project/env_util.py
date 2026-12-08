@@ -100,10 +100,10 @@ def load_manifest_and_schema(
     else:
         s_path = Path(schema_path)
 
-    with open(m_path, "r", encoding="utf-8") as f:
+    with open(m_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
-    with open(s_path, "r", encoding="utf-8") as f:
+    with open(s_path, encoding="utf-8") as f:
         schema = json.load(f)
 
     validate_manifest_schema(manifest, schema)
@@ -161,14 +161,13 @@ def check_deprecated_env_vars() -> None:
     manifest, _ = load_manifest_and_schema()
 
     for key, details in manifest.items():
-        if details.get("status") == "deprecated":
-            if key in os.environ:
-                print(
-                    f"Error: Bypass options are deprecated and verification cannot be skipped. "
-                    f"Found deprecated flag '{key}'.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
+        if details.get("status") == "deprecated" and key in os.environ:
+            print(
+                f"Error: Bypass options are deprecated and verification cannot be skipped. "
+                f"Found deprecated flag '{key}'.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
 
 def get_env_var(name: str, default: Any = None) -> Any:
@@ -191,11 +190,12 @@ def get_env_var(name: str, default: Any = None) -> Any:
     if name in os.environ:
         raw_val = os.environ[name]
 
-        if allowed_values is not None:
-            if str(raw_val) not in [str(av) for av in allowed_values]:
-                raise ValueError(
-                    f"Environment variable '{name}' value '{raw_val}' not in allowed values: {allowed_values}"
-                )
+        if allowed_values is not None and str(raw_val) not in [
+            str(av) for av in allowed_values
+        ]:
+            raise ValueError(
+                f"Environment variable '{name}' value '{raw_val}' not in allowed values: {allowed_values}"
+            )
 
         if var_type == "boolean":
             lower = str(raw_val).strip().lower()
@@ -210,17 +210,17 @@ def get_env_var(name: str, default: Any = None) -> Any:
         elif var_type == "integer":
             try:
                 return int(raw_val)
-            except ValueError:
+            except ValueError as err:
                 raise ValueError(
                     f"Invalid integer value for environment variable '{name}': '{raw_val}'"
-                )
+                ) from err
         elif var_type == "float":
             try:
                 return float(raw_val)
-            except ValueError:
+            except ValueError as err:
                 raise ValueError(
                     f"Invalid float value for environment variable '{name}': '{raw_val}'"
-                )
+                ) from err
         else:
             return raw_val
 

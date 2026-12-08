@@ -1,12 +1,13 @@
 """Run state machine and POSIX process-group lifecycle management."""
 
-from enum import Enum
+import contextlib
 import os
 import signal
 import subprocess
 import threading
 import time
-from typing import Any, Optional
+from enum import Enum
+from typing import Any
 
 SHUTDOWN_GRACE_SEC = 3.0
 
@@ -41,15 +42,15 @@ class ActionOutcome(Enum):
 class ProcessGroupRunner:
     """Launch and tear down child subprocesses in isolated POSIX process groups."""
 
-    def __init__(self, stop_event: Optional[threading.Event] = None):
+    def __init__(self, stop_event: threading.Event | None = None):
         self._lock = threading.Lock()
         self._stop_event = stop_event
-        self._active_proc: Optional[subprocess.Popen[Any]] = None
-        self._active_pgid: Optional[int] = None
+        self._active_proc: subprocess.Popen[Any] | None = None
+        self._active_pgid: int | None = None
         self._paused: bool = False
 
     @property
-    def active_process(self) -> Optional[subprocess.Popen[Any]]:
+    def active_process(self) -> subprocess.Popen[Any] | None:
         with self._lock:
             return self._active_proc
 
@@ -60,7 +61,7 @@ class ProcessGroupRunner:
 
     def start(
         self, cmd: list[str], **popen_kwargs: Any
-    ) -> Optional[subprocess.Popen[Any]]:
+    ) -> subprocess.Popen[Any] | None:
         """Spawn *cmd* in its own POSIX session/process group and track it."""
         popen_kwargs["start_new_session"] = True
         with self._lock:
@@ -75,7 +76,7 @@ class ProcessGroupRunner:
                 self._active_pgid = proc.pid
             return proc
 
-    def clear(self, proc: Optional[subprocess.Popen[Any]] = None) -> None:
+    def clear(self, proc: subprocess.Popen[Any] | None = None) -> None:
         """Stop tracking *proc* (or whatever is active if *proc* is None)."""
         with self._lock:
             if proc is None or self._active_proc is proc:
@@ -162,9 +163,7 @@ class ProcessGroupRunner:
         proc.poll()
         if proc.returncode is None or self._group_alive(pgid):
             self._send_pgid_signal(pgid, signal.SIGKILL)
-            try:
+            with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                pass
 
         self.clear(proc)

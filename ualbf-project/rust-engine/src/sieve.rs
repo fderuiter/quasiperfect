@@ -109,6 +109,166 @@ pub fn compute_effective_sieve_limit(
     root.try_as_usize().unwrap_or(usize::MAX).max(3)
 }
 
+fn build_stage2_bitset(global_max_e: u32) -> std::sync::Arc<Vec<u64>> {
+    let max_index = 8 * (global_max_e as usize + 1);
+    let num_blocks_stage2 = (max_index / 64) + 1;
+    let mut stage2_bitset = vec![0u64; num_blocks_stage2];
+    for p_mod_8 in 0..8 {
+        for e in 1..=global_max_e {
+            if !crate::obstruction::check_mod_8_native(p_mod_8 as u64, 2 * e) {
+                if let Some(index) = get_sieve_index(p_mod_8 as usize, global_max_e, e) {
+                    if index / 64 < stage2_bitset.len() {
+                        stage2_bitset[index / 64] |= 1 << (index % 64);
+                    }
+                }
+            }
+        }
+    }
+    std::sync::Arc::new(stage2_bitset)
+}
+
+fn compute_val_and_sigma(p_bu: Uint, two_e: u32) -> (Uint, Uint, bool) {
+    let val_opt = p_bu.checked_pow(two_e);
+    let is_overflow = val_opt.is_none();
+    let val = val_opt.unwrap_or(Uint::MAX);
+
+    let mut sum: Uint = Uint::one();
+    let mut p_pow: Uint = Uint::one();
+    let mut manual_overflowed = false;
+
+    if !is_overflow {
+        for _ in 0..two_e {
+            if let Some(next_pow) = p_pow.checked_mul(p_bu) {
+                p_pow = next_pow;
+            } else {
+                manual_overflowed = true;
+                break;
+            }
+            if let Some(next_sum) = sum.checked_add(p_pow) {
+                sum = next_sum;
+            } else {
+                manual_overflowed = true;
+                break;
+            }
+        }
+    } else {
+        manual_overflowed = true;
+    }
+
+    if is_overflow || manual_overflowed {
+        (Uint::MAX, Uint::MAX, true)
+    } else {
+        (val, sum, false)
+    }
+}
+
+fn compute_abundance_fp(p: u64, val: Uint, sigma: Uint) -> u128 {
+    if val == Uint::MAX || sigma == Uint::MAX {
+        compute_asymptotic_abundance(p as u128)
+    } else {
+        let shifted = sigma << 64;
+        let div_res: Uint = shifted / val;
+        let mut ab = div_res.as_u128();
+        if shifted % val != Uint::zero() {
+            ab += 1;
+        }
+        ab
+    }
+}
+
+fn emit_static_rejection_trace(
+    trace_tx: Option<&Sender<TraceEvent>>,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+    p: u64,
+    two_e: u32,
+    rejection: crate::obstruction::StaticRejectionReason,
+) {
+    if let Some(tx) = trace_tx {
+        let step_idx = step_counter.fetch_add(1, Ordering::Relaxed);
+        let mut factors = SmallVec::new();
+        factors.push(p);
+        factors.push(two_e as u64);
+        let event = TraceEvent {
+            work_unit_id: 0,
+            step_index: step_idx,
+            partition: Some(partition),
+            factors,
+            n_l: Uint::from_u64(p),
+            s_l: Uint::from_u32(two_e),
+            reason: PruneReason::StaticComponentObstruction {
+                rule: rejection.rule_name(),
+            },
+            verification_status: rejection.lean_theorem_tag(),
+        };
+        let _ = crate::trace::send_trace_event(tx, event);
+    }
+}
+
+enum FactorScreenOutcome {
+    Overflow,
+    Mod8Rejected,
+    TrialOnly {
+        factors: Vec<Uint>,
+    },
+    EcmFallback {
+        factors: Vec<Uint>,
+        needs_rho: Vec<Uint>,
+    },
+}
+
+fn screen_component_cofactors(
+    p: u64,
+    two_e: u32,
+    sigma_overflowed: bool,
+    trial: &TrialSieve,
+) -> FactorScreenOutcome {
+    if sigma_overflowed {
+        log_overflow(Uint::from_u64(p), two_e);
+        return FactorScreenOutcome::Overflow;
+    }
+
+    let factor_result = crate::math_utils::factor_sigma_cyclotomic_with_sieve(p, two_e, trial);
+    let factors = factor_result.factors();
+
+    let filter = crate::obstruction::Mod8Obstruction;
+    use crate::obstruction::Obstruction;
+
+    for &q in factors {
+        if filter.check_prime_factor(&q) {
+            return FactorScreenOutcome::Mod8Rejected;
+        }
+    }
+
+    let mut needs_rho = vec![];
+    match factor_result {
+        crate::math_utils::FactorizationResult::Complete(_) => FactorScreenOutcome::TrialOnly {
+            factors: factors.to_vec(),
+        },
+        crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
+            needs_rho.push(remaining);
+            FactorScreenOutcome::EcmFallback {
+                factors: factors.to_vec(),
+                needs_rho,
+            }
+        }
+        crate::math_utils::FactorizationResult::Failure(u) => {
+            needs_rho.push(u);
+            FactorScreenOutcome::EcmFallback {
+                factors: factors.to_vec(),
+                needs_rho,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Phase1WorkMetrics {
+    pub trial_sieve_builds: AtomicUsize,
+    pub factored_candidates: Mutex<HashMap<(u64, u32), usize>>,
+}
+
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn phase1_global_annihilation_sieve(
     limit: usize,
@@ -119,6 +279,7 @@ pub fn phase1_global_annihilation_sieve(
     phase1_global_annihilation_sieve_with_trace(limit, max_e, target_bound, partition, None, None)
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn phase1_global_annihilation_sieve_with_trace(
     limit: usize,
     max_e: u32,
@@ -192,21 +353,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         .filter(|&p| (stage1_bitset[p / 64] & (1 << (p % 64))) != 0)
         .collect();
 
-    let max_index = 8 * (global_max_e as usize + 1);
-    let num_blocks_stage2 = (max_index / 64) + 1;
-    let mut stage2_bitset = vec![0u64; num_blocks_stage2];
-    for p_mod_8 in 0..8 {
-        for e in 1..=global_max_e {
-            if !crate::obstruction::check_mod_8_native(p_mod_8 as u64, 2 * e) {
-                if let Some(index) = get_sieve_index(p_mod_8 as usize, global_max_e, e) {
-                    if index / 64 < stage2_bitset.len() {
-                        stage2_bitset[index / 64] |= 1 << (index % 64);
-                    }
-                }
-            }
-        }
-    }
-    let stage2_bitset = std::sync::Arc::new(stage2_bitset);
+    let stage2_bitset = build_stage2_bitset(global_max_e);
 
     let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
     println!(
@@ -231,18 +378,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         .flat_map(|chunk| {
             let mut local_components = Vec::new();
             let mut local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
-
-            struct TaskResult {
-                p: u64,
-                two_e: u32,
-                val: Uint,
-                sigma: Uint,
-                pending_factors: Vec<Uint>,
-                needs_rho: Vec<Uint>,
-                rejected: bool,
-            }
-
-            let mut tasks = Vec::new();
+            let mut tasks: Vec<(u64, u32, Uint, Uint, bool)> = Vec::new();
 
             for &p in chunk {
                 let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -297,11 +433,10 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                     // Both Some(true) (allowed) and None (index lookup overflow / out of bounds) yield is_pruned = false
                     // for conservative fallback, preserving unverified candidate components for downstream checks.
                     let p_mod_8 = p & 7;
-                    let is_pruned = match check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e)
-                    {
-                        Some(false) => true,
-                        _ => false, // conservative fallback on None/overflow or Some(true)
-                    };
+                    let is_pruned = matches!(
+                        check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e),
+                        Some(false)
+                    );
                     if is_pruned {
                         pruned.fetch_add(1, Ordering::Relaxed);
                         continue;
@@ -313,133 +448,66 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                         p as u64, two_e, partition,
                     ) {
                         pruned.fetch_add(1, Ordering::Relaxed);
-                        if let Some(tx) = trace_tx {
-                            let step_idx = step_counter.fetch_add(1, Ordering::Relaxed);
-                            let mut factors = SmallVec::new();
-                            factors.push(p as u64);
-                            factors.push(two_e as u64);
-                            let event = TraceEvent {
-                                work_unit_id: 0,
-                                step_index: step_idx,
-                                partition: Some(partition),
-                                factors,
-                                n_l: Uint::from_u64(p as u64),
-                                s_l: Uint::from_u32(two_e),
-                                reason: PruneReason::StaticComponentObstruction {
-                                    rule: rejection.rule_name(),
-                                },
-                                verification_status: rejection.lean_theorem_tag(),
-                            };
-                            let _ = crate::trace::send_trace_event(tx, event);
-                        }
+                        emit_static_rejection_trace(
+                            trace_tx,
+                            &step_counter,
+                            partition,
+                            p as u64,
+                            two_e,
+                            rejection,
+                        );
                         continue;
                     }
 
-                    let val_opt = p_bu.checked_pow(two_e);
-                    let is_overflow = val_opt.is_none();
-                    let val = val_opt.unwrap_or(Uint::MAX);
+                    let (val, sigma, overflowed) = compute_val_and_sigma(p_bu, two_e);
 
-                    let mut sum: Uint = Uint::one();
-                    let mut p_pow: Uint = Uint::one();
-                    let mut manual_overflowed = false;
-
-                    if !is_overflow {
-                        for _ in 0..two_e {
-                            if let Some(next_pow) = p_pow.checked_mul(Uint::from_usize(p)) {
-                                p_pow = next_pow;
-                            } else {
-                                manual_overflowed = true;
-                                break;
-                            }
-                            if let Some(next_sum) = sum.checked_add(p_pow) {
-                                sum = next_sum;
-                            } else {
-                                manual_overflowed = true;
-                                break;
-                            }
-                        }
-                    } else {
-                        manual_overflowed = true;
-                    }
-
-                    if is_overflow || manual_overflowed {
-                        let sigma = Uint::MAX;
+                    if overflowed {
                         local_cache.push(((p_bu, two_e), sigma));
-                        tasks.push((p as u64, two_e, Uint::MAX, sigma));
+                        tasks.push((p as u64, two_e, val, sigma, true));
                         break;
                     } else {
                         if val > max_bound {
                             break;
                         }
-                        let sigma = sum;
                         if sigma == Uint::zero() {
                             continue;
                         }
                         local_cache.push(((p_bu, two_e), sigma));
-                        tasks.push((p as u64, two_e, val, sigma));
+                        tasks.push((p as u64, two_e, val, sigma, false));
                     }
                 }
             }
 
             let t0 = std::time::Instant::now();
 
-            let mut process_results = Vec::new();
+            for (p, two_e, val, sigma, sigma_overflowed) in tasks {
+                let (mut pending_factors, needs_rho) =
+                    match screen_component_cofactors(p, two_e, sigma_overflowed, &trial_sieve) {
+                        FactorScreenOutcome::Overflow => (vec![], vec![]),
+                        FactorScreenOutcome::Mod8Rejected => {
+                            pruned.fetch_add(1, Ordering::Relaxed);
+                            continue;
+                        }
+                        FactorScreenOutcome::TrialOnly { factors } => {
+                            trial_only.fetch_add(1, Ordering::Relaxed);
+                            (factors, vec![])
+                        }
+                        FactorScreenOutcome::EcmFallback { factors, needs_rho } => {
+                            ecm_calls.fetch_add(1, Ordering::Relaxed);
+                            (factors, needs_rho)
+                        }
+                    };
 
-            for (p, two_e, val, sigma) in tasks {
-                if let Some((rejected, all_factors, needs_rho)) =
-                    get_cofactors_to_factor(p, two_e, &trial_sieve, &ecm_calls, &trial_only)
-                {
-                    process_results.push(TaskResult {
-                        p,
-                        two_e,
-                        val,
-                        sigma,
-                        pending_factors: all_factors,
-                        needs_rho,
-                        rejected,
-                    });
-                } else {
-                    process_results.push(TaskResult {
-                        p,
-                        two_e,
-                        val,
-                        sigma,
-                        pending_factors: vec![],
-                        needs_rho: vec![],
-                        rejected: true,
-                    });
-                }
-            }
-
-            for mut res in process_results {
-                if res.rejected {
-                    pruned.fetch_add(1, Ordering::Relaxed);
-                    continue;
-                }
-
-                res.pending_factors.sort_unstable();
-
-                let abundance_fp = if res.val == Uint::MAX || res.sigma == Uint::MAX {
-                    compute_asymptotic_abundance(res.p as u128)
-                } else {
-                    let sigma_u256 = res.sigma;
-                    let shifted = sigma_u256 << 64;
-                    let val_u: Uint = res.val;
-                    let div_res: Uint = shifted / val_u;
-                    let mut ab = div_res.as_u128();
-                    if shifted % res.val != Uint::zero() {
-                        ab += 1;
-                    }
-                    ab
-                };
+                pending_factors.sort_unstable();
+                let abundance_fp = compute_abundance_fp(p, val, sigma);
 
                 local_components.push(PrimePower {
-                    p: res.p,
-                    two_e: res.two_e,
-                    val: res.val,
-                    sigma: res.sigma,
-                    sigma_factors: res.pending_factors,
-                    needs_rho: res.needs_rho,
+                    p,
+                    two_e,
+                    val,
+                    sigma,
+                    sigma_factors: pending_factors,
+                    needs_rho,
                     abundance_fp,
                 });
             }
@@ -519,73 +587,540 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     }
 }
 
-/// Gather mod‑8 screening results and cofactor information for the cyclotomic divisors of sigma(p^(2e)).
-///
-/// For each proper divisor d of 2e + 1 this function:
-/// - requires (p, d) to be present in the Bloom filter (otherwise it immediately rejects),
-/// - evaluates the cyclotomic value phi_d(p) when available or factors the full sigma on overflow,
-/// - trial‑divides phi_d(p) by small primes and checks every extracted prime against the mod‑8 obstruction,
-/// - records any remaining composite cofactors that need heavier factoring (ECM/rho) instead of factoring them here.
-///
-/// # Returns
-///
-/// A tuple `(rejected, factors, needs_rho)`:
-/// - `rejected`: `true` if any Bloom‑filter miss or detected prime factor triggers the mod‑8 obstruction; `false` otherwise.
-/// - `factors`: collected prime factors (as `Uint`) obtained by trial division or light factoring of cyclotomic values.
-/// - `needs_rho`: composite cofactors (as `Uint`) that were not fully resolved and must be factored by heavier methods.
-///
-/// # Examples
-///
-/// ```
-/// let trial = TrialSieve::new(100);
-/// let ecm_calls = std::sync::atomic::AtomicUsize::new(0);
-/// let trial_only = std::sync::atomic::AtomicUsize::new(0);
-/// let (rejected, factors, needs_rho) = get_cofactors_to_factor(3, 4, &trial, &ecm_calls, &trial_only);
-/// // `rejected` indicates a mod-8 obstruction; otherwise `factors` and `needs_rho` describe collected cofactors.
-/// ```
-fn get_cofactors_to_factor(
-    p: u64,
-    two_e: u32,
-    trial: &TrialSieve,
-    ecm_calls: &AtomicUsize,
-    trial_only: &AtomicUsize,
-) -> Option<(bool, Vec<Uint>, Vec<Uint>)> {
-    let _full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
-        Some(s) => s,
-        None => {
-            log_overflow(Uint::from_u64(p), two_e);
-            return Some((false, vec![], vec![]));
-        }
+/// Unified single-pass Phase 1 sieve that produces `(DivisibleBy3, CoprimeTo3)` results while
+/// constructing `primal::Sieve`, `stage2_bitset`, and `TrialSieve` once and factoring each
+/// surviving `p >= 5` candidate at most once across both partitions.
+pub fn phase1_dual_partition_sieve_with_trace(
+    limit: usize,
+    max_e: u32,
+    target_bound: Uint,
+    trace_tx: Option<&Sender<TraceEvent>>,
+    reporter: Option<&Sender<crate::events::SearchEvent>>,
+) -> (SieveResult, SieveResult) {
+    phase1_dual_partition_sieve_inner(
+        limit,
+        max_e,
+        target_bound,
+        trace_tx,
+        reporter,
+        #[cfg(test)]
+        None,
+    )
+}
+
+pub(crate) fn phase1_dual_partition_sieve_inner(
+    limit: usize,
+    max_e: u32,
+    target_bound: Uint,
+    trace_tx: Option<&Sender<TraceEvent>>,
+    reporter: Option<&Sender<crate::events::SearchEvent>>,
+    #[cfg(test)] metrics: Option<&Phase1WorkMetrics>,
+) -> (SieveResult, SieveResult) {
+    use crate::obstruction::{Mod3Partition, StaticRejectionReason};
+
+    if let Some(r) = reporter {
+        let _ = r.send(crate::events::SearchEvent::Phase {
+            phase: 1,
+            name: "Legendre-Cattaneo Sieve (divisible_by_3 + coprime_to_3)".to_string(),
+        });
+    }
+    let phase1_start = std::time::Instant::now();
+    let effective_limit = if limit == 0 {
+        compute_effective_sieve_limit(0, Uint::zero(), target_bound)
+    } else {
+        limit
+    };
+    let global_max_e = if max_e == 0 {
+        max_exponent_for_prime(3, target_bound)
+    } else {
+        max_e.min(max_exponent_for_prime(3, target_bound))
     };
 
-    let factor_result = crate::math_utils::factor_sigma_cyclotomic_with_sieve(p, two_e, trial);
-    let factors = factor_result.factors();
+    let sieve = Sieve::new(effective_limit);
+    let div3_pruned = AtomicUsize::new(0);
+    let coprime3_pruned = AtomicUsize::new(0);
+    let div3_ecm_calls = AtomicUsize::new(0);
+    let coprime3_ecm_calls = AtomicUsize::new(0);
+    let div3_trial_only = AtomicUsize::new(0);
+    let coprime3_trial_only = AtomicUsize::new(0);
+    let step_counter = AtomicU64::new(0);
 
-    let filter = crate::obstruction::Mod8Obstruction;
-    use crate::obstruction::Obstruction;
+    let total_primes = sieve.prime_pi(effective_limit);
+    let count = AtomicUsize::new(0);
 
-    for &q in factors {
-        if filter.check_prime_factor(&q) {
-            return Some((true, vec![], vec![]));
+    // Unified Stage 1 filter: track per-partition prime activity so primes rejected for all
+    // exponents in DivisibleBy3 do not emit spurious DivisibleBy3 pruned counts or trace events.
+    let mut primes: Vec<(usize, bool, bool)> = Vec::new();
+    for p in sieve.primes_from(3) {
+        let prime_max_e = if max_e == 0 {
+            max_exponent_for_prime(p as u64, target_bound)
+        } else {
+            max_e.min(max_exponent_for_prime(p as u64, target_bound))
+        };
+        if prime_max_e == 0 {
+            continue;
+        }
+        if p == 3 {
+            let mut div3_any = false;
+            for e in 1..=prime_max_e {
+                if !crate::obstruction::is_component_statically_rejected(
+                    3,
+                    2 * e,
+                    Mod3Partition::DivisibleBy3,
+                ) {
+                    div3_any = true;
+                    break;
+                }
+            }
+            if div3_any {
+                primes.push((3, true, false));
+            }
+        } else {
+            let mut div3_any = false;
+            let mut coprime3_any = false;
+            for e in 1..=prime_max_e {
+                let two_e = 2 * e;
+                if crate::obstruction::is_component_statically_rejected(
+                    p as u64,
+                    two_e,
+                    Mod3Partition::CoprimeTo3,
+                ) {
+                    continue;
+                }
+                coprime3_any = true;
+                if !div3_any && !crate::lean_ffi::check_mod_3(p as u64, two_e) {
+                    div3_any = true;
+                }
+                if div3_any && coprime3_any {
+                    break;
+                }
+            }
+            if div3_any || coprime3_any {
+                primes.push((p, div3_any, coprime3_any));
+            }
         }
     }
 
-    let mut needs_rho = vec![];
-    match factor_result {
-        crate::math_utils::FactorizationResult::Complete(_) => {
-            trial_only.fetch_add(1, Ordering::Relaxed);
-        }
-        crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
-            needs_rho.push(remaining);
-            ecm_calls.fetch_add(1, Ordering::Relaxed);
-        }
-        crate::math_utils::FactorizationResult::Failure(u) => {
-            needs_rho.push(u);
-            ecm_calls.fetch_add(1, Ordering::Relaxed);
-        }
+    let stage2_bitset = build_stage2_bitset(global_max_e);
+
+    let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
+    println!(
+        "Sieve|DIAG|Building trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={})",
+        trial_limit, total_primes, effective_limit, global_max_e
+    );
+    #[cfg(test)]
+    if let Some(m) = metrics {
+        m.trial_sieve_builds.fetch_add(1, Ordering::Relaxed);
+    }
+    let trial_sieve = TrialSieve::new(trial_limit);
+    println!(
+        "Sieve|DIAG|Trial sieve ready: {} small primes loaded",
+        trial_sieve.small_primes.len()
+    );
+
+    let div3_sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
+    let coprime3_sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
+    let total_factor_ns = AtomicU64::new(0);
+
+    let total_eval_primes = primes.len();
+    let max_bound = target_bound;
+
+    struct DualTask {
+        p: u64,
+        two_e: u32,
+        val: Uint,
+        sigma: Uint,
+        sigma_overflowed: bool,
+        for_div3: bool,
+        for_coprime3: bool,
     }
 
-    Some((false, factors.to_vec(), needs_rho))
+    let chunk_results: Vec<(Vec<PrimePower>, Vec<PrimePower>)> = primes
+        .chunks(64)
+        .par_bridge()
+        .map(|chunk| {
+            let mut div3_local_components = Vec::new();
+            let mut coprime3_local_components = Vec::new();
+            let mut div3_local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
+            let mut coprime3_local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
+            let mut tasks: Vec<DualTask> = Vec::new();
+
+            for &(p, div3_active, coprime3_active) in chunk {
+                let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
+                if let Some(r) = reporter {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as u64;
+                    let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
+                    if current_count.is_multiple_of(128)
+                        && now_ms.saturating_sub(last)
+                            >= crate::profile::get_profile().engine_telemetry_interval_ms
+                        && LAST_TELEMETRY
+                            .compare_exchange(
+                                last,
+                                now_ms,
+                                std::sync::atomic::Ordering::Relaxed,
+                                std::sync::atomic::Ordering::Relaxed,
+                            )
+                            .is_ok()
+                    {
+                        let elapsed = phase1_start.elapsed().as_secs_f64();
+                        let rate = if elapsed > 0.0 {
+                            current_count as f64 / elapsed
+                        } else {
+                            0.0
+                        };
+                        let ecm_n = div3_ecm_calls.load(Ordering::Relaxed)
+                            + coprime3_ecm_calls.load(Ordering::Relaxed);
+                        let trial_n = div3_trial_only.load(Ordering::Relaxed)
+                            + coprime3_trial_only.load(Ordering::Relaxed);
+                        let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
+                        let _ = r.send(crate::events::SearchEvent::SieveProgress {
+                            current_count,
+                            total_primes: total_eval_primes,
+                            prime: p,
+                            rate,
+                            trial_only: trial_n,
+                            ecm_calls: ecm_n,
+                            factor_time_ms: factor_ms,
+                        });
+                    }
+                }
+
+                let p_bu = Uint::from_usize(p);
+                let prime_max_e = if max_e == 0 {
+                    max_exponent_for_prime(p as u64, max_bound)
+                } else {
+                    max_e.min(max_exponent_for_prime(p as u64, max_bound))
+                };
+
+                let mut div3_broken = !div3_active;
+                let mut coprime3_broken = !coprime3_active;
+
+                for e in 1..=prime_max_e {
+                    if div3_broken && coprime3_broken {
+                        break;
+                    }
+
+                    let p_mod_8 = p & 7;
+                    let is_pruned = matches!(
+                        check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e),
+                        Some(false)
+                    );
+                    if is_pruned {
+                        if !div3_broken {
+                            div3_pruned.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if !coprime3_broken {
+                            coprime3_pruned.fetch_add(1, Ordering::Relaxed);
+                        }
+                        continue;
+                    }
+
+                    let two_e = 2 * e;
+
+                    let (div3_rejection, coprime3_rejection) = if p == 3 {
+                        let d_rej = if !div3_broken {
+                            crate::obstruction::get_component_static_rejection(
+                                3,
+                                two_e,
+                                Mod3Partition::DivisibleBy3,
+                            )
+                        } else {
+                            None
+                        };
+                        (d_rej, None)
+                    } else {
+                        let shared_rej = crate::obstruction::get_component_static_rejection(
+                            p as u64,
+                            two_e,
+                            Mod3Partition::CoprimeTo3,
+                        );
+                        let d_rej = if !div3_broken {
+                            if crate::lean_ffi::check_mod_3(p as u64, two_e) {
+                                Some(StaticRejectionReason::Mod3)
+                            } else {
+                                shared_rej
+                            }
+                        } else {
+                            None
+                        };
+                        let c_rej = if !coprime3_broken { shared_rej } else { None };
+                        (d_rej, c_rej)
+                    };
+
+                    let wants_div3 = if !div3_broken {
+                        if let Some(rejection) = div3_rejection {
+                            div3_pruned.fetch_add(1, Ordering::Relaxed);
+                            emit_static_rejection_trace(
+                                trace_tx,
+                                &step_counter,
+                                Mod3Partition::DivisibleBy3,
+                                p as u64,
+                                two_e,
+                                rejection,
+                            );
+                            false
+                        } else {
+                            true
+                        }
+                    } else {
+                        false
+                    };
+
+                    let wants_coprime3 = if !coprime3_broken {
+                        if let Some(rejection) = coprime3_rejection {
+                            coprime3_pruned.fetch_add(1, Ordering::Relaxed);
+                            emit_static_rejection_trace(
+                                trace_tx,
+                                &step_counter,
+                                Mod3Partition::CoprimeTo3,
+                                p as u64,
+                                two_e,
+                                rejection,
+                            );
+                            false
+                        } else {
+                            true
+                        }
+                    } else {
+                        false
+                    };
+
+                    if !wants_div3 && !wants_coprime3 {
+                        continue;
+                    }
+
+                    let (val, sigma, overflowed) = compute_val_and_sigma(p_bu, two_e);
+
+                    if overflowed {
+                        if wants_div3 {
+                            div3_local_cache.push(((p_bu, two_e), sigma));
+                            div3_broken = true;
+                        }
+                        if wants_coprime3 {
+                            coprime3_local_cache.push(((p_bu, two_e), sigma));
+                            coprime3_broken = true;
+                        }
+                        tasks.push(DualTask {
+                            p: p as u64,
+                            two_e,
+                            val,
+                            sigma,
+                            sigma_overflowed: true,
+                            for_div3: wants_div3,
+                            for_coprime3: wants_coprime3,
+                        });
+                    } else {
+                        if val > max_bound {
+                            if wants_div3 {
+                                div3_broken = true;
+                            }
+                            if wants_coprime3 {
+                                coprime3_broken = true;
+                            }
+                            continue;
+                        }
+                        if sigma == Uint::zero() {
+                            continue;
+                        }
+                        if wants_div3 {
+                            div3_local_cache.push(((p_bu, two_e), sigma));
+                        }
+                        if wants_coprime3 {
+                            coprime3_local_cache.push(((p_bu, two_e), sigma));
+                        }
+                        tasks.push(DualTask {
+                            p: p as u64,
+                            two_e,
+                            val,
+                            sigma,
+                            sigma_overflowed: false,
+                            for_div3: wants_div3,
+                            for_coprime3: wants_coprime3,
+                        });
+                    }
+                }
+            }
+
+            let t0 = std::time::Instant::now();
+
+            for task in tasks {
+                #[cfg(test)]
+                if !task.sigma_overflowed {
+                    if let Some(m) = metrics {
+                        let mut guard = m.factored_candidates.lock().unwrap();
+                        *guard.entry((task.p, task.two_e)).or_insert(0) += 1;
+                    }
+                }
+
+                let (mut pending_factors, needs_rho) = match screen_component_cofactors(
+                    task.p,
+                    task.two_e,
+                    task.sigma_overflowed,
+                    &trial_sieve,
+                ) {
+                    FactorScreenOutcome::Overflow => (vec![], vec![]),
+                    FactorScreenOutcome::Mod8Rejected => {
+                        if task.for_div3 {
+                            div3_pruned.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if task.for_coprime3 {
+                            coprime3_pruned.fetch_add(1, Ordering::Relaxed);
+                        }
+                        continue;
+                    }
+                    FactorScreenOutcome::TrialOnly { factors } => {
+                        if task.for_div3 {
+                            div3_trial_only.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if task.for_coprime3 {
+                            coprime3_trial_only.fetch_add(1, Ordering::Relaxed);
+                        }
+                        (factors, vec![])
+                    }
+                    FactorScreenOutcome::EcmFallback { factors, needs_rho } => {
+                        if task.for_div3 {
+                            div3_ecm_calls.fetch_add(1, Ordering::Relaxed);
+                        }
+                        if task.for_coprime3 {
+                            coprime3_ecm_calls.fetch_add(1, Ordering::Relaxed);
+                        }
+                        (factors, needs_rho)
+                    }
+                };
+
+                pending_factors.sort_unstable();
+                let abundance_fp = compute_abundance_fp(task.p, task.val, task.sigma);
+
+                let comp = PrimePower {
+                    p: task.p,
+                    two_e: task.two_e,
+                    val: task.val,
+                    sigma: task.sigma,
+                    sigma_factors: pending_factors,
+                    needs_rho,
+                    abundance_fp,
+                };
+
+                if task.for_div3 && task.for_coprime3 {
+                    div3_local_components.push(comp.clone());
+                    coprime3_local_components.push(comp);
+                } else if task.for_div3 {
+                    div3_local_components.push(comp);
+                } else if task.for_coprime3 {
+                    coprime3_local_components.push(comp);
+                }
+            }
+
+            total_factor_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
+
+            if !div3_local_cache.is_empty() {
+                let mut global_cache = div3_sigma_cache_mu.lock().unwrap();
+                for (k, v) in div3_local_cache {
+                    global_cache.insert(k, v);
+                }
+            }
+            if !coprime3_local_cache.is_empty() {
+                let mut global_cache = coprime3_sigma_cache_mu.lock().unwrap();
+                for (k, v) in coprime3_local_cache {
+                    global_cache.insert(k, v);
+                }
+            }
+
+            (div3_local_components, coprime3_local_components)
+        })
+        .collect();
+
+    let mut div3_components = Vec::new();
+    let mut coprime3_components = Vec::new();
+    for (mut d, mut c) in chunk_results {
+        div3_components.append(&mut d);
+        coprime3_components.append(&mut c);
+    }
+
+    let elapsed = phase1_start.elapsed();
+    let div3_ecm_n = div3_ecm_calls.into_inner();
+    let coprime3_ecm_n = coprime3_ecm_calls.into_inner();
+    let div3_trial_n = div3_trial_only.into_inner();
+    let coprime3_trial_n = coprime3_trial_only.into_inner();
+    let div3_pruned_n = div3_pruned.into_inner();
+    let coprime3_pruned_n = coprime3_pruned.into_inner();
+
+    if let Some(r) = reporter {
+        let elapsed_secs = elapsed.as_secs_f64();
+        let final_count = count.load(Ordering::Relaxed);
+        let rate = if elapsed_secs > 0.0 {
+            final_count as f64 / elapsed_secs
+        } else {
+            0.0
+        };
+        let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
+        let _ = r.send(crate::events::SearchEvent::SieveProgress {
+            current_count: final_count,
+            total_primes: total_eval_primes,
+            prime: primes.last().map(|&(p, _, _)| p).unwrap_or(0),
+            rate,
+            trial_only: div3_trial_n + coprime3_trial_n,
+            ecm_calls: div3_ecm_n + coprime3_ecm_n,
+            factor_time_ms: factor_ms,
+        });
+    }
+
+    println!(
+        "Sieve|DIAG|Phase 1 complete in {:.1}s | div3={} coprime3={} retained, div3={} coprime3={} pruned | trial={} ecm_fallback={}",
+        elapsed.as_secs_f64(),
+        div3_components.len(),
+        coprime3_components.len(),
+        div3_pruned_n,
+        coprime3_pruned_n,
+        div3_trial_n + coprime3_trial_n,
+        div3_ecm_n + coprime3_ecm_n
+    );
+
+    // Sort each partition by abundance ratio descending (small primes first — highest σ/val ratios)
+    div3_components.sort_by_key(|a| std::cmp::Reverse(a.abundance_fp));
+    coprime3_components.sort_by_key(|a| std::cmp::Reverse(a.abundance_fp));
+
+    println!(
+        "Retained: {}, Pruned: {}",
+        div3_components.len() + coprime3_components.len(),
+        div3_pruned_n + coprime3_pruned_n
+    );
+
+    // Telemetry Export: Dump valid components for both partitions
+    for comp in div3_components.iter().chain(coprime3_components.iter()) {
+        let factors_str = comp
+            .sigma_factors
+            .iter()
+            .map(|f| f.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        println!(
+            "DATA|COMP|{}|{}|{:.6}|{}",
+            comp.p, comp.two_e, comp.abundance_fp, factors_str
+        );
+    }
+
+    let elapsed_ms = elapsed.as_millis();
+    let div3_result = SieveResult {
+        components: div3_components,
+        sigma_cache: div3_sigma_cache_mu.into_inner().unwrap(),
+        pruned: div3_pruned_n,
+        ecm_fallback: div3_ecm_n,
+        trial_only: div3_trial_n,
+        execution_time_ms: elapsed_ms,
+    };
+    let coprime3_result = SieveResult {
+        components: coprime3_components,
+        sigma_cache: coprime3_sigma_cache_mu.into_inner().unwrap(),
+        pruned: coprime3_pruned_n,
+        ecm_fallback: coprime3_ecm_n,
+        trial_only: coprime3_trial_n,
+        execution_time_ms: elapsed_ms,
+    };
+    (div3_result, coprime3_result)
 }
 
 // ---------------------------------------------------------------------------

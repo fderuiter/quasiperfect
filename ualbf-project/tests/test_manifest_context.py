@@ -11,21 +11,20 @@ import os
 import tempfile
 from unittest import mock
 
-import pytest  # type: ignore
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util
 import hash_util
 import verify_cert
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    PublicFormat,
+)
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL_MANIFEST_PATH = os.path.join(PROJECT_DIR, "proof_manifest.json")
@@ -212,7 +211,8 @@ class TestReadAndHashCounts:
     def test_single_verify_certificate_reads_manifest_and_lean_once(
         self, tmp_path, monkeypatch
     ):
-        real_manifest = json.loads(open(REAL_MANIFEST_PATH, encoding="utf-8").read())
+        with open(REAL_MANIFEST_PATH, encoding="utf-8") as f:
+            real_manifest = json.load(f)
         expected_lean_files = len(real_manifest["proof_files"])
         mhash = hash_util.hash_file_bounded(REAL_MANIFEST_PATH)
         tcb_hash = cert_util.hash_tcb(PROJECT_DIR)
@@ -230,10 +230,11 @@ class TestReadAndHashCounts:
         cert_path.write_text(json.dumps(leaf), encoding="utf-8")
 
         counts, c_open, c_loads, c_tcb, c_tmp = _instrument_io()
-        with mock.patch("builtins.open", side_effect=c_open), mock.patch.object(
-            cert_util.BoundedJSONLoader, "loads", c_loads
-        ), mock.patch("cert_util.hash_tcb", side_effect=c_tcb), mock.patch(
-            "tempfile.TemporaryDirectory", side_effect=c_tmp
+        with (
+            mock.patch("builtins.open", side_effect=c_open),
+            mock.patch.object(cert_util.BoundedJSONLoader, "loads", c_loads),
+            mock.patch("cert_util.hash_tcb", side_effect=c_tcb),
+            mock.patch("tempfile.TemporaryDirectory", side_effect=c_tmp),
         ):
             res = verify_cert.verify_certificate(str(cert_path), REAL_MANIFEST_PATH)
 
@@ -248,7 +249,8 @@ class TestReadAndHashCounts:
     def test_20_leaf_meta_certificate_o1_shared_reads_and_zero_temp_files(
         self, monkeypatch
     ):
-        real_manifest = json.loads(open(REAL_MANIFEST_PATH, encoding="utf-8").read())
+        with open(REAL_MANIFEST_PATH, encoding="utf-8") as f:
+            real_manifest = json.load(f)
         expected_lean_files = len(real_manifest["proof_files"])
         mhash = hash_util.hash_file_bounded(REAL_MANIFEST_PATH)
         tcb_hash = cert_util.hash_tcb(PROJECT_DIR)
@@ -264,10 +266,11 @@ class TestReadAndHashCounts:
         meta = _build_meta(mhash, leaves)
 
         counts, c_open, c_loads, c_tcb, c_tmp = _instrument_io()
-        with mock.patch("builtins.open", side_effect=c_open), mock.patch.object(
-            cert_util.BoundedJSONLoader, "loads", c_loads
-        ), mock.patch("cert_util.hash_tcb", side_effect=c_tcb), mock.patch(
-            "tempfile.TemporaryDirectory", side_effect=c_tmp
+        with (
+            mock.patch("builtins.open", side_effect=c_open),
+            mock.patch.object(cert_util.BoundedJSONLoader, "loads", c_loads),
+            mock.patch("cert_util.hash_tcb", side_effect=c_tcb),
+            mock.patch("tempfile.TemporaryDirectory", side_effect=c_tmp),
         ):
             verified = verify_cert.verify_meta_certificate(meta, REAL_MANIFEST_PATH)
 
@@ -280,7 +283,8 @@ class TestReadAndHashCounts:
         assert counts["temp_writes"] == 0
 
     def test_20_file_cli_batch_run_o1_shared_reads(self, tmp_path, monkeypatch):
-        real_manifest = json.loads(open(REAL_MANIFEST_PATH, encoding="utf-8").read())
+        with open(REAL_MANIFEST_PATH, encoding="utf-8") as f:
+            real_manifest = json.load(f)
         expected_lean_files = len(real_manifest["proof_files"])
         mhash = hash_util.hash_file_bounded(REAL_MANIFEST_PATH)
         tcb_hash = cert_util.hash_tcb(PROJECT_DIR)
@@ -313,13 +317,14 @@ class TestReadAndHashCounts:
         )
 
         counts, c_open, c_loads, c_tcb, c_tmp = _instrument_io()
-        with mock.patch("builtins.open", side_effect=c_open), mock.patch.object(
-            cert_util.BoundedJSONLoader, "loads", c_loads
-        ), mock.patch("cert_util.hash_tcb", side_effect=c_tcb), mock.patch(
-            "tempfile.TemporaryDirectory", side_effect=c_tmp
+        with (
+            mock.patch("builtins.open", side_effect=c_open),
+            mock.patch.object(cert_util.BoundedJSONLoader, "loads", c_loads),
+            mock.patch("cert_util.hash_tcb", side_effect=c_tcb),
+            mock.patch("tempfile.TemporaryDirectory", side_effect=c_tmp),
+            pytest.raises(SystemExit) as exc_info,
         ):
-            with pytest.raises(SystemExit) as exc_info:
-                verify_cert.main()
+            verify_cert.main()
 
         assert exc_info.value.code == 0
         assert (tmp_path / "meta_certificate.json").exists()
@@ -475,9 +480,11 @@ class TestSecurityAndRunIsolation:
 
     def test_tampered_manifest_status_unverified_rejected(self, tmp_path, capsys):
         manifest_path, _, _ = _make_isolated_manifest_workspace(tmp_path)
-        data = json.loads(open(manifest_path, encoding="utf-8").read())
+        with open(manifest_path, encoding="utf-8") as f:
+            data = json.load(f)
         data["status"] = "unverified"
-        open(manifest_path, "w", encoding="utf-8").write(json.dumps(data))
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
 
         with pytest.raises(SystemExit) as exc_info:
             verify_cert.build_verified_manifest_context(manifest_path)

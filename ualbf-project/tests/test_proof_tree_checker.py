@@ -12,9 +12,9 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-import pytest  # type: ignore
 
 import cli_util
+import pytest
 import verify_cert
 from verify_cert import (
     _build_validator_env,
@@ -62,9 +62,9 @@ class TestStandaloneProofTreeVerification:
             capture_output=True,
             text=True,
         )
-        assert (
-            proc.returncode == 0
-        ), f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        assert proc.returncode == 0, (
+            f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        )
         assert "no quasiperfect number exists for N" in proc.stdout
 
     @pytest.mark.parametrize(
@@ -140,9 +140,9 @@ class TestStandaloneProofTreeVerification:
         )
         assert proc.returncode != 0, f"Expected failure for {name}"
         combined = proc.stdout + proc.stderr
-        assert (
-            expected_fragment in combined
-        ), f"Expected '{expected_fragment}' in:\n{combined}"
+        assert expected_fragment in combined, (
+            f"Expected '{expected_fragment}' in:\n{combined}"
+        )
 
 
 class TestProofTreeWorkflowDiscovery:
@@ -161,12 +161,12 @@ class TestProofTreeWorkflowDiscovery:
             content,
             re.MULTILINE,
         ), "Makefile must define overridable PROOF_TREE_OUT under target/"
-        assert re.search(
-            r"^\.PHONY:.*\bproof-tree\b", content, re.MULTILINE
-        ), "Makefile .PHONY must include proof-tree"
-        assert re.search(
-            r"^proof-tree:\s*all\s*##", content, re.MULTILINE
-        ), "Makefile must define proof-tree target depending on all with help text"
+        assert re.search(r"^\.PHONY:.*\bproof-tree\b", content, re.MULTILINE), (
+            "Makefile .PHONY must include proof-tree"
+        )
+        assert re.search(r"^proof-tree:\s*all\s*##", content, re.MULTILINE), (
+            "Makefile must define proof-tree target depending on all with help text"
+        )
         assert "CARGO_TARGET_DIR" in content
         assert "--emit-proof-tree" in content
         assert "verify_cert.py --proof-tree" in content

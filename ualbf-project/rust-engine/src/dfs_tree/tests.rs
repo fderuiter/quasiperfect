@@ -1,7 +1,16 @@
+#[allow(unused_imports)]
+use super::bounds::*;
+#[allow(unused_imports)]
+use super::eval::*;
+#[allow(unused_imports)]
+use super::lean_callbacks::*;
+#[allow(unused_imports)]
+use super::proof_tree::*;
 use super::*;
-use crate::types::{PrimePower, Uint, UintExt};
+use crate::schema_generated::Prefix;
+use crate::types::{Int, PrimePower, Uint, UintExt};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 // -----------------------------------------------------------------------
@@ -1375,7 +1384,7 @@ fn test_refactored_boolean_bounds_selection() {
                             );
                             assert_eq!(
                                 event.verification_status,
-                                "lean: UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3"
+                                "lean: UALBF.Engine.coprime_3_component_bound_qpn"
                             );
                         }
                         crate::trace::PruneReason::TargetBound => {
@@ -2015,7 +2024,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 
-    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 7-factor theorem
+    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 8-factor theorem
     let mut curr_c3 = make_prefix(100, 195, 4);
     curr_c3.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_c3, 2, 10, tb_6_rem);
@@ -2029,7 +2038,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         crate::trace::PruneReason::MinFactors {
             dynamic_min_factors,
             ..
-        } => assert_eq!(dynamic_min_factors, 7),
+        } => assert_eq!(dynamic_min_factors, 8),
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 

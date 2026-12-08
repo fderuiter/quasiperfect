@@ -14,8 +14,10 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_CHECKPOINT_INTERVAL_SEC` | integer | `30` | Active | Periodic checkpoint flush interval in seconds during standalone execution |
 | `UALBF_CHECKPOINT_PATH` | path | `"checkpoint.json"` | Active | Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume |
 | `UALBF_CLUSTER_TOKEN` | string | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
+| `UALBF_CONFIG` | path | `null` | Active | Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags |
 | `UALBF_CONTROLLER_ADDR` | string | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
+| `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |
 | `UALBF_ENABLE_TRACE` | boolean | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | integer | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | integer | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
@@ -34,6 +36,8 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_SIEVE_LIMIT` | integer | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |
 | `UALBF_SIGNING_KEY_PATH` | path | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
 | `UALBF_SKIP_CERT` | boolean | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
+| `UALBF_STATUS_ADDR` | string | `null` | Active | Optional bind address (host:port) for the read-only HTTP status endpoint in controller mode |
+| `UALBF_STATUS_INTERVAL_SEC` | integer | `30` | Active | Interval in seconds between periodic ControllerStatus progress summaries in controller mode |
 | `UALBF_TARGET_MAX_LOG10` | integer | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
 | `UALBF_TARGET_MIN_LOG10` | integer | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
 | `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |

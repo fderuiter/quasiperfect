@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import shutil
@@ -5,24 +6,22 @@ import tempfile
 import uuid
 from pathlib import Path
 from unittest import mock
-import pytest
+
 import auditor
+import pytest
 
 
-def test_proof_audit_staging_workspace_immutability():
+def test_proof_audit_staging_workspace_immutability(isolated_workspace):
     """
     Verify that proof auditing executes inside an isolated staging directory
     (/tmp/ualbf_audit_<uuid>), ensuring 100% host workspace read-only immutability.
     """
-    project_dir = Path(__file__).parent.parent.resolve()
+    project_dir = isolated_workspace.project_dir.resolve()
     manifest_path = project_dir / "proof_manifest.json"
-    backup_path = project_dir / "proof_manifest.json.bak"
-    if manifest_path.exists():
-        shutil.copy2(manifest_path, backup_path)
 
     # Record mtime and permissions of host workspace files before audit
     host_file_snapshots = {}
-    for root, dirs, files in os.walk(project_dir):
+    for root, _dirs, files in os.walk(project_dir):
         if (
             ".git" in root
             or "__pycache__" in root
@@ -71,15 +70,14 @@ def test_proof_audit_staging_workspace_immutability():
     auditor._setup_staging_workspace = hook_setup
 
     try:
-        with mock.patch(
-            "auditor.subprocess.run", side_effect=mock_subprocess_run
-        ), mock.patch("auditor.check_lean_environment", return_value=True), mock.patch(
-            "auditor.check_documentation", return_value=True
-        ), mock.patch(
-            "auditor.check_imports", return_value=True
+        with (
+            mock.patch("auditor.subprocess.run", side_effect=mock_subprocess_run),
+            mock.patch("auditor.check_lean_environment", return_value=True),
+            mock.patch("auditor.check_documentation", return_value=True),
+            mock.patch("auditor.check_imports", return_value=True),
         ):
-            # Run auditor
-            auditor.generate_manifest()
+            # Run auditor against isolated workspace
+            auditor.generate_manifest(repo_root=str(project_dir))
 
         # Verify staging workspace was established under /tmp/ualbf_audit_
         assert len(observed_staging_dirs) > 0
@@ -91,8 +89,8 @@ def test_proof_audit_staging_workspace_immutability():
 
         # Verify proof_manifest.json exists in host directory and is valid
         assert manifest_path.exists()
-        with open(manifest_path, "r") as f:
-            manifest = json.load(f)
+        with open(manifest_path) as mf:
+            manifest = json.load(mf)
         assert "theorems" in manifest
 
         # Verify host workspace files experienced zero mtime or permission modifications
@@ -101,17 +99,15 @@ def test_proof_audit_staging_workspace_immutability():
                 continue  # manifest transfer back is expected
             if os.path.exists(p):
                 st = os.stat(p)
-                assert (
-                    st.st_mtime == old_mtime
-                ), f"File {p} mtime was modified during audit!"
-                assert (
-                    st.st_mode == old_mode
-                ), f"File {p} permissions were modified during audit!"
+                assert st.st_mtime == old_mtime, (
+                    f"File {p} mtime was modified during audit!"
+                )
+                assert st.st_mode == old_mode, (
+                    f"File {p} permissions were modified during audit!"
+                )
 
     finally:
         auditor._setup_staging_workspace = original_setup
-        if backup_path.exists():
-            shutil.move(backup_path, manifest_path)
 
 
 def test_concurrent_audit_staging_isolation():
@@ -129,11 +125,9 @@ def test_concurrent_audit_staging_isolation():
             tmp_path = Path(tmp)
             (tmp_path / "bounds_manifest.json").write_text(bounds_src.read_text())
 
-            old_cwd = os.getcwd()
-            os.chdir(tmp)
+            audit_id = uuid.uuid4().hex
+            s_dir = f"/tmp/ualbf_audit_{audit_id}"
             try:
-                audit_id = uuid.uuid4().hex
-                s_dir = f"/tmp/ualbf_audit_{audit_id}"
                 auditor._setup_staging_workspace(tmp, s_dir)
                 staging_dirs.add(s_dir)
                 assert os.path.exists(s_dir)
@@ -145,9 +139,9 @@ def test_concurrent_audit_staging_isolation():
                     assert os.path.exists(
                         os.path.join(s_dir, "env_manifest.schema.json")
                     )
-                shutil.rmtree(s_dir)
             finally:
-                os.chdir(old_cwd)
+                if os.path.exists(s_dir):
+                    shutil.rmtree(s_dir, ignore_errors=True)
 
     assert len(staging_dirs) == 2
 
@@ -160,20 +154,16 @@ def test_staging_workspace_env_manifest_self_contained_and_doc_checks():
     """
     project_dir = Path(__file__).parent.parent.resolve()
     manifest_path = project_dir / "proof_manifest.json"
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     # Clean up any residual /tmp/env_manifest.json to ensure test isolation
     if os.path.exists("/tmp/env_manifest.json"):
-        try:
+        with contextlib.suppress(Exception):
             os.remove("/tmp/env_manifest.json")
-        except Exception:
-            pass
     if os.path.exists("/tmp/env_manifest.schema.json"):
-        try:
+        with contextlib.suppress(Exception):
             os.remove("/tmp/env_manifest.schema.json")
-        except Exception:
-            pass
 
     staging_dir = f"/tmp/ualbf_audit_{uuid.uuid4().hex}"
     try:
@@ -232,7 +222,7 @@ def test_cross_language_bindings_parsed_and_verified():
     manifest_path = project_dir / "proof_manifest.json"
     assert report_path.exists()
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     bindings = auditor.parse_semantic_verification_report(
@@ -304,7 +294,7 @@ def test_cross_language_bindings_mismatch_fails_check_documentation():
     """
     project_dir = Path(__file__).parent.parent.resolve()
     manifest_path = project_dir / "proof_manifest.json"
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     tampered_manifest = dict(manifest)

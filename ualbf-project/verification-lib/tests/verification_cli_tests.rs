@@ -93,3 +93,44 @@ fn format_payload_rejects_non_numeric_args_without_panic() {
         );
     }
 }
+
+#[test]
+fn hash_tcb_and_list_files_succeed() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("verification-lib parent directory");
+
+    let hash_output = Command::new(env!("CARGO_BIN_EXE_verification_cli"))
+        .args(["hash-tcb", &repo_root.to_string_lossy()])
+        .output()
+        .expect("failed to execute verification_cli hash-tcb");
+    assert!(
+        hash_output.status.success(),
+        "hash-tcb failed: {}",
+        String::from_utf8_lossy(&hash_output.stderr)
+    );
+    let hash_stdout = String::from_utf8_lossy(&hash_output.stdout);
+    let hash_hex = hash_stdout.trim();
+    assert_eq!(hash_hex.len(), 64);
+    assert!(hash_hex.chars().all(|c| c.is_ascii_hexdigit()));
+
+    let list_output = Command::new(env!("CARGO_BIN_EXE_verification_cli"))
+        .args(["hash-tcb", &repo_root.to_string_lossy(), "--list-files"])
+        .output()
+        .expect("failed to execute verification_cli hash-tcb --list-files");
+    assert!(
+        list_output.status.success(),
+        "hash-tcb --list-files failed: {}",
+        String::from_utf8_lossy(&list_output.stderr)
+    );
+    let list_stdout = String::from_utf8_lossy(&list_output.stdout);
+    let parsed: serde_json::Value =
+        serde_json::from_str(list_stdout.trim()).expect("list-files stdout should be JSON");
+    let entries = parsed
+        .as_array()
+        .expect("list-files output should be array");
+    assert!(entries.len() >= 35);
+    assert!(entries
+        .iter()
+        .any(|e| e["file"] == "rust-engine/ualbf-macros/src/lib.rs"));
+}

@@ -7,6 +7,7 @@ Covers:
   - Deprecated bypass flags
 """
 
+import contextlib
 import hashlib
 import importlib
 import io
@@ -18,12 +19,13 @@ import tempfile
 import time
 import types
 import unittest
+from typing import Any
 from unittest import mock
 
-try:
+with contextlib.suppress(ImportError):
     importlib.import_module("verification_lib")
-except ImportError:
-    pass
+
+import contextlib
 
 import cert_util
 import hash_util
@@ -131,10 +133,9 @@ class TestIngestCertMissingFile(unittest.TestCase):
             missing_path = os.path.join(tmp_dir, "no_cert.json")
 
             orig_env = os.environ.get("UALBF_CERT_PATH")
-            orig_cwd = os.getcwd()
 
             # Mock verification_lib
-            mock_verif = types.ModuleType("verification_lib")
+            mock_verif: Any = types.ModuleType("verification_lib")
             mock_verif.validate_certificate = lambda x: x
             mock_verif.hash_tcb = lambda: "tcb_hash"
             mock_verif.hash_extension_tcb = lambda: "ext_hash"
@@ -144,7 +145,6 @@ class TestIngestCertMissingFile(unittest.TestCase):
             sys.modules["verification_lib"] = mock_verif
             try:
                 os.environ["UALBF_CERT_PATH"] = missing_path
-                os.chdir(tmp_dir)
 
                 with self.assertRaises(SystemExit) as cm:
                     ingest_cert.main(cert_path=missing_path, output_dir=tmp_dir)
@@ -154,11 +154,8 @@ class TestIngestCertMissingFile(unittest.TestCase):
                     sys.modules["verification_lib"] = orig_verif
                 else:
                     sys.modules.pop("verification_lib", None)
-                    try:
+                    with contextlib.suppress(ImportError):
                         importlib.import_module("verification_lib")
-                    except ImportError:
-                        pass
-                os.chdir(orig_cwd)
                 if orig_env is None:
                     os.environ.pop("UALBF_CERT_PATH", None)
                 else:
@@ -217,9 +214,8 @@ class TestCollisionDetection(unittest.TestCase):
                 json.dump(_minimal_cert(), f)
 
             orig_env = os.environ.get("UALBF_CERT_PATH")
-            orig_cwd = os.getcwd()
 
-            mock_verif = types.ModuleType("verification_lib")
+            mock_verif: Any = types.ModuleType("verification_lib")
             mock_verif.validate_certificate = lambda x: x
             mock_verif.hash_tcb = lambda: "tcb_hash"
             mock_verif.hash_extension_tcb = lambda: "ext_hash"
@@ -231,22 +227,23 @@ class TestCollisionDetection(unittest.TestCase):
 
             try:
                 os.environ["UALBF_CERT_PATH"] = cert_path
-                os.chdir(paper_dir)
 
                 captured_err = io.StringIO()
                 sys.stderr = captured_err
 
-                with mock.patch(
-                    "cert_util.load_and_validate_cert",
-                    side_effect=lambda p: json.load(open(p)),
+                with (
+                    mock.patch(
+                        "cert_util.load_and_validate_cert",
+                        side_effect=lambda p: json.load(open(p)),
+                    ),
+                    self.assertRaises(SystemExit) as cm,
                 ):
-                    with self.assertRaises(SystemExit) as cm:
-                        ingest_cert.main(
-                            cert_path=cert_path,
-                            manifest_path=manifest_path,
-                            bounds_path=bounds_path,
-                            output_dir=paper_dir,
-                        )
+                    ingest_cert.main(
+                        cert_path=cert_path,
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        output_dir=paper_dir,
+                    )
 
                 self.assertEqual(cm.exception.code, 1)
 
@@ -264,11 +261,8 @@ class TestCollisionDetection(unittest.TestCase):
                     sys.modules["verification_lib"] = orig_verif
                 else:
                     sys.modules.pop("verification_lib", None)
-                    try:
+                    with contextlib.suppress(ImportError):
                         importlib.import_module("verification_lib")
-                    except ImportError:
-                        pass
-                os.chdir(orig_cwd)
                 if orig_env is None:
                     os.environ.pop("UALBF_CERT_PATH", None)
                 else:
@@ -293,9 +287,8 @@ class TestManifestStatusGate(unittest.TestCase):
                 json.dump(_minimal_cert(manifest_hash=mhash), f)
 
         orig_env = os.environ.copy()
-        orig_cwd = os.getcwd()
 
-        mock_verif = types.ModuleType("verification_lib")
+        mock_verif: Any = types.ModuleType("verification_lib")
         mock_verif.validate_certificate = lambda x: json.loads(x)
         mock_verif.hash_tcb = lambda: "tcb_hash"
         mock_verif.hash_extension_tcb = lambda: "ext_hash"
@@ -310,22 +303,22 @@ class TestManifestStatusGate(unittest.TestCase):
             if env_vars:
                 os.environ.update(env_vars)
 
-            os.chdir(paper_dir)
-
             captured_err = io.StringIO()
             sys.stderr = captured_err
 
-            with mock.patch(
-                "cert_util.load_and_validate_cert",
-                side_effect=lambda p: json.load(open(p)),
+            with (
+                mock.patch(
+                    "cert_util.load_and_validate_cert",
+                    side_effect=lambda p: json.load(open(p)),
+                ),
+                self.assertRaises(SystemExit) as cm,
             ):
-                with self.assertRaises(SystemExit) as cm:
-                    ingest_cert.main(
-                        cert_path=cert_path,
-                        manifest_path=manifest_path,
-                        bounds_path=bounds_path,
-                        output_dir=paper_dir,
-                    )
+                ingest_cert.main(
+                    cert_path=cert_path,
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    output_dir=paper_dir,
+                )
 
             return cm.exception.code, captured_err.getvalue()
         finally:
@@ -334,11 +327,8 @@ class TestManifestStatusGate(unittest.TestCase):
                 sys.modules["verification_lib"] = orig_verif
             else:
                 sys.modules.pop("verification_lib", None)
-                try:
+                with contextlib.suppress(ImportError):
                     importlib.import_module("verification_lib")
-                except ImportError:
-                    pass
-            os.chdir(orig_cwd)
             os.environ.clear()
             os.environ.update(orig_env)
 
@@ -633,7 +623,8 @@ class TestTelemetryMathAndHalts(unittest.TestCase):
                 bounds_path=bounds_path,
                 output_dir=paper_dir,
             )
-            tex_content = open(os.path.join(paper_dir, "telemetry.tex")).read()
+            with open(os.path.join(paper_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tex_content = f.read()
             self.assertIn("\\newcommand{\\TelemetryPhaseTwoTime}{2.00}", tex_content)
             self.assertIn("\\newcommand{\\TelemetryPruned}{1,000}", tex_content)
             self.assertIn("\\newcommand{\\TelemetryAbundancePct}{80.0}", tex_content)
@@ -1070,9 +1061,9 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
         )
 
     def _assert_sentinels_intact(self, telemetry_path, verif_path, out_dir):
-        with open(telemetry_path, "r", encoding="utf-8") as f:
+        with open(telemetry_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), self.SENTINEL_TELEMETRY)
-        with open(verif_path, "r", encoding="utf-8") as f:
+        with open(verif_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), self.SENTINEL_VERIF)
         leftover_tmps = [p for p in os.listdir(out_dir) if p.endswith(".tmp")]
         self.assertEqual(leftover_tmps, [])
@@ -1089,67 +1080,71 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
             "manifest_hash_mismatch",
         ]
         for scenario in scenarios:
-            with self.subTest(scenario=scenario):
-                with tempfile.TemporaryDirectory() as root_dir:
-                    cert_extra = None
-                    if scenario == "bounds_exceeded":
-                        cert_extra = {"bounds_exceeded": True}
-                    elif scenario == "math_interruptions":
-                        cert_extra = {"math_interruptions": 2}
+            with (
+                self.subTest(scenario=scenario),
+                tempfile.TemporaryDirectory() as root_dir,
+            ):
+                cert_extra: dict[str, object] | None = None
+                if scenario == "bounds_exceeded":
+                    cert_extra = {"bounds_exceeded": True}
+                elif scenario == "math_interruptions":
+                    cert_extra = {"math_interruptions": 2}
 
-                    (
-                        out_dir,
-                        bounds_path,
-                        manifest_path,
-                        cert_path,
-                        telemetry_path,
-                        verif_path,
-                    ) = self._prepare_with_sentinels(root_dir, cert_extra=cert_extra)
+                (
+                    out_dir,
+                    bounds_path,
+                    manifest_path,
+                    cert_path,
+                    telemetry_path,
+                    verif_path,
+                ) = self._prepare_with_sentinels(root_dir, cert_extra=cert_extra)
 
-                    if scenario == "bad_signature":
-                        with open(cert_path, "r", encoding="utf-8") as f:
-                            cert = json.load(f)
-                        cert["signature"] = "00" * 64
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            json.dump(cert, f)
-                    elif scenario == "malformed_json":
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            f.write("{broken json")
-                    elif scenario == "commit_mismatch":
-                        with open(cert_path, "r", encoding="utf-8") as f:
-                            cert = json.load(f)
-                        cert["commit_hash"] = "deadbeef" * 5
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            json.dump(cert, f)
-                    elif scenario == "future_timestamp":
-                        with open(cert_path, "r", encoding="utf-8") as f:
-                            cert = json.load(f)
-                        cert["timestamp"] = time.time() + 3600
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            json.dump(cert, f)
-                    elif scenario == "missing_key":
-                        with open(cert_path, "r", encoding="utf-8") as f:
-                            cert = json.load(f)
-                        del cert["telemetry"]["phase2_execution_time_ms"]
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            json.dump(cert, f)
-                    elif scenario == "manifest_hash_mismatch":
-                        cert = _minimal_cert(manifest_hash="0" * 64)
-                        with open(cert_path, "w", encoding="utf-8") as f:
-                            json.dump(cert, f)
+                if scenario == "bad_signature":
+                    with open(cert_path, encoding="utf-8") as f:
+                        cert = json.load(f)
+                    cert["signature"] = "00" * 64
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        json.dump(cert, f)
+                elif scenario == "malformed_json":
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        f.write("{broken json")
+                elif scenario == "commit_mismatch":
+                    with open(cert_path, encoding="utf-8") as f:
+                        cert = json.load(f)
+                    cert["commit_hash"] = "deadbeef" * 5
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        json.dump(cert, f)
+                elif scenario == "future_timestamp":
+                    with open(cert_path, encoding="utf-8") as f:
+                        cert = json.load(f)
+                    cert["timestamp"] = time.time() + 3600
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        json.dump(cert, f)
+                elif scenario == "missing_key":
+                    with open(cert_path, encoding="utf-8") as f:
+                        cert = json.load(f)
+                    del cert["telemetry"]["phase2_execution_time_ms"]
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        json.dump(cert, f)
+                elif scenario == "manifest_hash_mismatch":
+                    cert = _minimal_cert(manifest_hash="0" * 64)
+                    with open(cert_path, "w", encoding="utf-8") as f:
+                        json.dump(cert, f)
 
-                    captured_err = io.StringIO()
-                    with mock.patch.object(sys, "stderr", captured_err):
-                        with self.assertRaises(SystemExit) as cm:
-                            ingest_cert.write_telemetry_tex(
-                                cert_path=cert_path,
-                                manifest_path=manifest_path,
-                                bounds_path=bounds_path,
-                                output_dir=out_dir,
-                            )
-                    self.assertEqual(cm.exception.code, 1)
-                    self.assertTrue(captured_err.getvalue().strip())
-                    self._assert_sentinels_intact(telemetry_path, verif_path, out_dir)
+                captured_err = io.StringIO()
+                with (
+                    mock.patch.object(sys, "stderr", captured_err),
+                    self.assertRaises(SystemExit) as cm,
+                ):
+                    ingest_cert.write_telemetry_tex(
+                        cert_path=cert_path,
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        output_dir=out_dir,
+                    )
+                self.assertEqual(cm.exception.code, 1)
+                self.assertTrue(captured_err.getvalue().strip())
+                self._assert_sentinels_intact(telemetry_path, verif_path, out_dir)
 
     def test_atomic_write_cleans_up_temp_file_on_replace_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -1157,11 +1152,13 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
             with open(target, "w", encoding="utf-8") as f:
                 f.write(self.SENTINEL_TELEMETRY)
 
-            with mock.patch("os.replace", side_effect=OSError("disk full")):
-                with self.assertRaises(OSError):
-                    ingest_cert._atomic_write_text(target, "new content")
+            with (
+                mock.patch("os.replace", side_effect=OSError("disk full")),
+                self.assertRaises(OSError),
+            ):
+                ingest_cert._atomic_write_text(target, "new content")
 
-            with open(target, "r", encoding="utf-8") as f:
+            with open(target, encoding="utf-8") as f:
                 self.assertEqual(f.read(), self.SENTINEL_TELEMETRY)
             leftover_tmps = [p for p in os.listdir(tmp_dir) if p.endswith(".tmp")]
             self.assertEqual(leftover_tmps, [])

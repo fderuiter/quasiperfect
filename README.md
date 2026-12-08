@@ -101,8 +101,8 @@ quasipolynomials/
     │       ├── main.rs         # Entry point & parameter parsing
     │       ├── types.rs        # Shared integer type aliases
     │       ├── sieve.rs        # Phase 1: Legendre-Cattaneo global sieve
-    │       ├── dfs_tree.rs     # Phase 2: prefix DFS construction
-    │       ├── raycast.rs      # Phase 4: exact ray-casting
+    │       ├── dfs_tree/       # Phase 2: prefix DFS construction
+    │       ├── raycast/        # Phase 4: exact ray-casting
     │       ├── math_utils.rs   # Modular arithmetic, factorization, primality
     │       └── lean_ffi.rs     # Rust ↔ Lean C-FFI bridge
     └── paper/                  # Research paper (LaTeX)
@@ -247,8 +247,8 @@ Located in `ualbf-project/rust-engine/`. Written in Rust 2021 edition using the 
 | `main.rs` | Entry point; reads env config; orchestrates all phases |
 | `types.rs` | `Uint` (`U512`) and `Int` (I512) 512-bit integer type aliases |
 | `sieve.rs` | Phase 1: parallel Legendre-Cattaneo sieve over prime powers |
-| `dfs_tree.rs` | Phase 2: lock-free DFS prefix construction with abundance pruning |
-| `raycast.rs` | Phase 4: Tonelli-Shanks, Hensel lifting, CRT, Miller-Rabin |
+| `dfs_tree/mod.rs` | Phase 2: lock-free DFS prefix construction with abundance pruning |
+| `raycast/mod.rs` | Phase 4: Tonelli-Shanks, Hensel lifting, CRT, Miller-Rabin |
 | `math_utils.rs` | Modular inverse, σ computation, Pollard's ρ factorization |
 | `lean_ffi.rs` | Runtime bridge to Lean 4 C-exported functions |
 
@@ -405,6 +405,9 @@ cd ualbf-project/rust-engine
 # Default search: 10^37 < N < 10^43 (ephemeral key for local testing; use --signing-key-path for persistent keys)
 python3 run_gui.py --allow-ephemeral-signing-key
 
+# Persistent Ed25519 signing key
+python3 run_gui.py --signing-key-path /path/to/key.hex
+
 # Custom range within manifest bounds (10^37..10^43; custom ranges skip certificate signing)
 python3 run_gui.py --min 37 --max 40
 
@@ -418,19 +421,48 @@ python3 run_gui.py --max-exponent 4
 python3 run_gui.py --skip-lean-build --allow-ephemeral-signing-key
 
 # Auto-increment bounds after a successful run (stops cleanly at manifest ceiling 10^43)
-python3 run_gui.py --min 37 --max 39 --auto-raise
+python3 run_gui.py --min 37 --max 39 --auto-raise --raise-step 2
+
+# Headless mode with explicit thread count and checkpoint configuration
+python3 run_gui.py --headless --threads 8 --checkpoint-path checkpoint.json --checkpoint-interval-sec 30 --no-resume --allow-ephemeral-signing-key
 
 # Debug build (without --release)
 python3 run_gui.py --debug --allow-ephemeral-signing-key
 ```
 
+**Dashboard CLI flags (`run_gui.py` / `dashboard/cli.py`):**
+
+| Flag | Description |
+|---|---|
+| **--version** | Show dashboard and engine version metadata and exit |
+| **--min** | Lower bound exponent (default: 37 → 10³⁷) |
+| **--max** | Upper bound exponent (default: 43 → 10⁴³) |
+| **--sieve-limit** | Prime sieve upper limit (0 derives dynamically from manifest bounds) |
+| **--max-exponent** | Maximum even exponent for prime powers (0 derives dynamically from target bound) |
+| **--prefix-stop** | Prefix stop threshold (default from `bounds_manifest.json`) |
+| **--auto-raise** | Auto-increment bounds and re-run after a successful run |
+| **--raise-step** | Exponent increment per auto-raise step (default: 2) |
+| **--skip-lean-build** | Skip the Phase 0 Lean 4 `lake build` step |
+| **--debug** | Run Rust engine without `--release` |
+| **--headless** | Run without the curses GUI, streaming logs directly to stdout |
+| **--checkpoint-path** | Path to standalone checkpoint file (default: checkpoint.json) |
+| **--checkpoint-interval-sec** | Periodic checkpoint flush interval in seconds (default: 30) |
+| **--no-resume** | Disable automatic resume from an existing checkpoint and start fresh |
+| **--threads** | Maximum number of Rayon worker threads (default: all available cores) |
+| **--signing-key-path** | Path to Ed25519 signing key file (forwarded to the Rust engine) |
+| **--allow-ephemeral-signing-key** | Allow generating an ephemeral Ed25519 signing key for local testing |
+
 **Dashboard keybindings:**
 
 | Key | Action |
 |---|---|
-| 'q' / 'Q' | Quit |
-| 'r' | Raise bounds and re-run (after completion) |
-| 'l' | Toggle Lean proof status overlay |
+| 'q' / 'Q' | Quit the dashboard cleanly (terminating active process groups) |
+| 'p' / 'P' | Pause / resume active engine subprocess (SIGSTOP / SIGCONT) |
+| 'r' / 'R' | Retry same bounds after failure, or raise bounds & re-run after completion |
+| 's' / 'S' / 'n' / 'N' | Skip & raise bounds after failure |
+| 'e' / 'E' | Export diagnostic snapshot to logs directory |
+| 'l' / 'L' | Toggle Lean proof status overlay |
+| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
 
 ### Directly
 
@@ -473,7 +505,7 @@ pre-commit run --all-files
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under tests/test_verify_cert_*.py with coverage gating) locally:
+To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, ruff, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under tests/test_verify_cert_*.py with coverage gating) locally:
 ```bash
 cd ualbf-project
 make check-python

@@ -1,4 +1,5 @@
 import UALBF.QPN.BasicProperties
+import UALBF.QPN.Valuation
 import UALBF.Pure.RationalBounds
 import UALBF.Pure.Zsigmondy
 import UALBF.QPN.Obstruction
@@ -9,11 +10,13 @@ import Mathlib.Data.Nat.Factorization.Basic
 import UALBF.FFI
 import UALBF.ManifestConstants
 import UALBF.QPN.HagisCohenCert
+import UALBF.QPN.Coprime3Omega8Cert
 
 namespace UALBF.QPN.PrasadSunitha
 
 open UALBF
 open UALBF.QPN.BasicProperties
+open UALBF.QPN.Valuation
 open UALBF.Pure.Zsigmondy
 open UALBF.QPN.Obstruction
 open UALBF.Pure.RationalBounds
@@ -310,89 +313,90 @@ theorem qpn_coprime_15_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   linarith
 
 
-/-- For a QPN (which is an odd square m²), every prime in its factorization
-    has exponent ≥ 2 (all exponents are even, and membership ensures ≥ 1). -/
-lemma qpn_factorization_ge_two {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (p : ℕ) (hp : p ∈ N.primeFactors) :
-    N.factorization p ≥ 2 := by
-  have ⟨_, m, hm⟩ := qpn_is_odd_square h_qpn
-  have _hm_ne : m ≠ 0 := by intro h; rw [h] at hm; exact Nat.ne_of_gt h_qpn.1 hm
-  have hm_sq : N.factorization p = 2 * m.factorization p := by
-    rw [hm, Nat.factorization_pow]
-    simp [Finsupp.coe_smul, Pi.smul_apply, smul_eq_mul]
-  have _h_ge1 : N.factorization p ≥ 1 :=
-    Nat.one_le_iff_ne_zero.mpr (Finsupp.mem_support_iff.mp hp)
-  omega
+/-- A prime factor `p` of `N` is a *special factor* (Prasad & Sunitha 2017) if
+    `p ≡ 1 (mod 4)` and `v_p(N) ≡ 2 (mod 4)`. Equivalently, for an odd square `N`,
+    these are precisely the prime factors with `σ(p^(v_p(N))) ≡ 3 (mod 4)`. -/
+def IsSpecialFactor (N p : ℕ) : Prop :=
+  p ∈ N.primeFactors ∧ p % 4 = 1 ∧ N.factorization p % 4 = 2
 
-/-- For a QPN (which is an odd square m²), every prime in its factorization
-    has an even exponent. -/
-lemma qpn_factorization_even {N : ℕ} (h_qpn : IsQuasiperfect N) (p : ℕ) :
-    2 ∣ N.factorization p := by
-  have ⟨_, m, hm⟩ := qpn_is_odd_square h_qpn
-  have hm_sq : N.factorization p = 2 * m.factorization p := by
-    rw [hm, Nat.factorization_pow]
-    simp [Finsupp.coe_smul, Pi.smul_apply, smul_eq_mul]
-  exact ⟨m.factorization p, hm_sq⟩
+/-- The finite set of special prime factors of `N`. -/
+noncomputable def specialFactors (N : ℕ) : Finset ℕ :=
+  N.primeFactors.filter (fun p => p % 4 = 1 ∧ N.factorization p % 4 = 2)
 
-theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) : N.factorization 11 ≥ 4 := by
-  have h_ge_2 := qpn_factorization_ge_two h_qpn 11 h_11
-  have h_even := qpn_factorization_even h_qpn 11
-  by_contra h_lt
-  push Not at h_lt
-  have h2 : N.factorization 11 = 2 := by
-    rcases h_even with ⟨k, hk⟩
+private lemma sigma_pp_mod_4_special {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) :
+    sigma (p ^ (N.factorization p)) % 4 =
+      if (p % 4 = 1 ∧ N.factorization p % 4 = 2) then 3 else 1 := by
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hodd := qpn_prime_odd h_qpn hp
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have h8 := sigma_pp_even_mod_8 (k := k) hprime hodd
+  have h4 : sigma (p ^ (N.factorization p)) % 4 = (1 + k * (p + 1)) % 4 := by
+    rw [hk]
     omega
-  have hp : Nat.Prime 11 := by decide
-  have hN : N ≠ 0 := h_qpn.1.ne'
-  have h_div : 11 ^ 2 ∣ N := (hp.pow_dvd_iff_le_factorization hN).mpr (by omega)
-  have h_ndiv : ¬ (11 ^ 3 ∣ N) := by
-    intro h
-    have h_le := (hp.pow_dvd_iff_le_factorization hN).mp h
-    omega
-  have h_exact : ExactValuation 11 (2 * 1) N := ⟨h_div, h_ndiv⟩
-  have hq : Nat.Prime 7 := by decide
-  have hq_odd : 7 ≠ 2 := by decide
-  have h_mod : 7 % 8 = 5 ∨ 7 % 8 = 7 := Or.inr (by decide)
-  have h_sigma_eq : sigma (11 ^ 2) = sigma_prime_pow 11 1 := sigma_eq_sigma_prime_pow 11 1 hp
-  have h_div_sig : 7 ∣ sigma (11 ^ (2 * 1)) := by
-    change 7 ∣ sigma (11 ^ 2)
-    rw [h_sigma_eq]
-    decide
-  exact UALBF.Engine.SieveSoundness.rust_sieve_soundness h_qpn hp hq hq_odd h_mod h_div_sig h_exact
+  rw [h4, hk]
+  have hp4 : p % 4 = 1 ∨ p % 4 = 3 := by omega
+  rcases hp4 with hp1 | hp3
+  · have hmul : (k * (p + 1)) % 4 = ((k % 4) * 2) % 4 := by
+      rw [Nat.mul_mod]
+      have : (p + 1) % 4 = 2 := by omega
+      rw [this]
+    split_ifs with h
+    · omega
+    · omega
+  · have hmul : (k * (p + 1)) % 4 = 0 := by
+      rw [Nat.mul_mod]
+      have : (p + 1) % 4 = 0 := by omega
+      simp [this]
+    split_ifs with h
+    · omega
+    · omega
 
-theorem val_13_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeFactors) : N.factorization 13 ≥ 4 := by
-  have h_ge_2 := qpn_factorization_ge_two h_qpn 13 h_13
-  have h_even := qpn_factorization_even h_qpn 13
-  by_contra h_lt
-  push Not at h_lt
-  have h2 : N.factorization 13 = 2 := by
-    rcases h_even with ⟨k, hk⟩
+private lemma prod_mod_4_of_special (S : Finset ℕ) (f : ℕ → ℕ) (P : ℕ → Prop)
+    [DecidablePred P]
+    (hf : ∀ p ∈ S, f p % 4 = if P p then 3 else 1) :
+    (∏ p ∈ S, f p) % 4 = (3 ^ (S.filter P).card) % 4 := by
+  classical
+  induction S using Finset.induction with
+  | empty => simp
+  | @insert a s has ih =>
+    have ha := hf a (Finset.mem_insert_self a s)
+    have hs : ∀ p ∈ s, f p % 4 = if P p then 3 else 1 :=
+      fun p hp => hf p (Finset.mem_insert_of_mem hp)
+    rw [Finset.prod_insert has, Nat.mul_mod, ha, ih hs]
+    by_cases hPa : P a
+    · have ha_not : a ∉ s.filter P := fun h => has (Finset.mem_filter.mp h).1
+      rw [if_pos hPa, Finset.filter_insert, if_pos hPa, Finset.card_insert_of_notMem ha_not,
+        pow_succ, Nat.mul_comm (3 ^ (s.filter P).card) 3]
+      simp [Nat.mul_mod]
+    · rw [if_neg hPa, Finset.filter_insert, if_neg hPa]
+      simp
+
+/-- Prasad & Sunitha (2017), *On quasiperfect numbers*, NNTDM 23(3), pp. 73–78:
+    Every quasiperfect number has an odd number of special factors (primes `p ∣ N`
+    with `p ≡ 1 (mod 4)` and `v_p(N) ≡ 2 (mod 4)`). -/
+theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    Odd (specialFactors N).card := by
+  have h_sigma_prod : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
+    have h1 := UALBF.QPN.HagisCohen.sigma_prodPow (N := N) (T := N.primeFactors) Finset.Subset.rfl
+    rw [UALBF.QPN.HagisCohen.prodPow_full h_qpn.1.ne'] at h1
+    exact h1
+  have h_mod4_prod : sigma N % 4 = (3 ^ (specialFactors N).card) % 4 := by
+    rw [h_sigma_prod]
+    exact prod_mod_4_of_special N.primeFactors
+      (fun p => sigma (p ^ (N.factorization p)))
+      (fun p => p % 4 = 1 ∧ N.factorization p % 4 = 2)
+      (fun p hp => sigma_pp_mod_4_special h_qpn hp)
+  have h_qpn_mod4 : sigma N % 4 = 3 := qpn_mod_4_eq_3 h_qpn
+  have h_pow_mod4 : (3 ^ (specialFactors N).card) % 4 = 3 := by omega
+  rcases Nat.even_or_odd (specialFactors N).card with ⟨k, hk⟩ | hodd
+  · have h_even_pow : (3 ^ (k + k)) % 4 = 1 := by
+      have h2k : k + k = 2 * k := by omega
+      rw [h2k, pow_mul, Nat.pow_mod]
+      norm_num
+    rw [hk, h_even_pow] at h_pow_mod4
     omega
-  have hp : Nat.Prime 13 := by decide
-  have hN : N ≠ 0 := h_qpn.1.ne'
-  have h_div : 13 ^ (2 * 1) ∣ N := (hp.pow_dvd_iff_le_factorization hN).mpr (by omega)
-  have h_ndiv : ¬ (13 ^ (2 * 1 + 1) ∣ N) := by
-    intro h
-    have h_le := (hp.pow_dvd_iff_le_factorization hN).mp h
-    omega
-  have h_exact : ExactValuation 13 (2 * 1) N := ⟨h_div, h_ndiv⟩
-  let q := UALBF.Manifest.PRIME_SPLIT_THRESHOLD
-  have h_T_eq : q = (60 + 1) := rfl
-  have hq : Nat.Prime q := by
-    rw [h_T_eq]
-    decide
-  have hq_odd : q ≠ 2 := by
-    rw [h_T_eq]
-    decide
-  have h_mod : q % 8 = 5 ∨ q % 8 = 7 := by
-    rw [h_T_eq]
-    decide
-  have h_sigma_eq : sigma (13 ^ 2) = sigma_prime_pow 13 1 := sigma_eq_sigma_prime_pow 13 1 hp
-  have h_div_sig : q ∣ sigma (13 ^ (2 * 1)) := by
-    change q ∣ sigma (13 ^ 2)
-    rw [h_sigma_eq, h_T_eq]
-    decide
-  exact UALBF.Engine.SieveSoundness.rust_sieve_soundness h_qpn hp hq hq_odd h_mod h_div_sig h_exact
+  · exact hodd
 
 /-- The six smallest primes other than 2 and 3: the extremal prime set for a
     quasiperfect number divisible by 5 and coprime to 3 with at most 6 prime factors. -/
@@ -577,35 +581,18 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-/-- Proved by the abundancy argument: a quasiperfect number `N` coprime to 3
-    has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7) distinct prime factors.
-    Every prime factor is at least 5, so if `ω(N) ≤ 6` then
-    `2 < σ(N)/N ≤ ∏_{p ∣ N} p/(p-1) ≤ 5/4 · 7/6 · 11/10 · 13/12 · 17/16 · 19/18 < 2`. -/
+/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`):
+    a quasiperfect number `N` coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
+    distinct prime factors, with zero axioms, zero `sorry`, and zero `native_decide`. -/
 theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card := by
-  by_contra h_lt
-  push Not at h_lt
-  simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h_lt
-  have h_ge5 := qpn_coprime_3_primes_ge_5 h_qpn h_coprime
-  have h_le : ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) ≤
-      ∏ p ∈ P6, ((p : ℚ) / ((p : ℚ) - 1)) := by
-    apply prod_ratio_le_of_head_subset N.primeFactors P6 23 (by norm_num)
-    · intro p hp; have := h_ge5 p hp; omega
-    · intro p hp hpT
-      exact primes_Icc_5_22_sub_p6 p (Finset.mem_Icc.mpr ⟨h_ge5 p hp, hpT⟩)
-        (Nat.prime_of_mem_primeFactors hp)
-    · decide
-    · rw [p6_card]; omega
-  have := qpn_prod_ratio_gt_two h_qpn
-  have := p6_prod_lt_2
-  linarith
+    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
+  UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
 
-/-- Proved here (not assumed) by the abundancy argument: a quasiperfect number `N`
-    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 7)
-    distinct prime factors, matching Hagis & Cohen (1982)'s general bound `ω(N) ≥ 7`.
-    (The hypothesis `5 ∈ N.primeFactors` is kept for interface compatibility but is not
-    needed by the proof.) -/
+/-- Proved here (not assumed) via `qpn_coprime_3_omega_bound`: a quasiperfect number `N`
+    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
+    distinct prime factors. (The hypothesis `5 ∈ N.primeFactors` is kept for interface
+    compatibility but is not needed by the proof.) -/
 theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
     UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
@@ -614,15 +601,18 @@ theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
 /-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
     has at least `BASELINE_MIN_PRIME_FACTORS` (= 7) distinct prime factors, whether or not
     it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
-    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 abundancy proof
-    (`qpn_coprime_3_omega_bound`). -/
+    (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 8-factor
+    kernel-checked certificate proof (`qpn_coprime_3_omega_bound`). -/
 theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
   · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
   · have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    exact qpn_coprime_3_omega_bound h_qpn h_coprime
+    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
+    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS]
+    omega
 
 /-- Unconditional lower bound on the number of distinct prime factors of any
     quasiperfect number (`BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND` = 7). -/

@@ -8,22 +8,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -80,9 +80,9 @@ class TestProofTreeVerification:
             capture_output=True,
             text=True,
         )
-        assert (
-            proc.returncode == 0
-        ), f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        assert proc.returncode == 0, (
+            f"Expected pass, got rc={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        )
         assert "no quasiperfect number exists for N" in proc.stdout
 
     @pytest.mark.parametrize(
@@ -195,9 +195,9 @@ class TestProofTreeVerification:
         )
         assert proc.returncode != 0, f"Expected failure for {name}"
         combined = proc.stdout + proc.stderr
-        assert (
-            expected_fragment in combined
-        ), f"Expected '{expected_fragment}' in:\n{combined}"
+        assert expected_fragment in combined, (
+            f"Expected '{expected_fragment}' in:\n{combined}"
+        )
 
     def test_engine_emits_and_lean_verifies_proof_tree_beyond_10e12(self, tmp_path):
         from verify_cert import find_lean_validator
@@ -217,9 +217,10 @@ class TestProofTreeVerification:
             capture_output=True,
             text=True,
         )
-        assert (
-            emit_proc.returncode == 0
-        ), f"Engine failed: rc={emit_proc.returncode}\nstdout:\n{emit_proc.stdout}\nstderr:\n{emit_proc.stderr}"
+        assert emit_proc.returncode == 0, (
+            f"Engine failed: rc={emit_proc.returncode}\n"
+            f"stdout:\n{emit_proc.stdout}\nstderr:\n{emit_proc.stderr}"
+        )
 
         events = []
         for line in emit_proc.stdout.splitlines():
@@ -237,8 +238,8 @@ class TestProofTreeVerification:
             capture_output=True,
             text=True,
         )
-        assert (
-            verify_proc.returncode == 0
-        ), f"Lean verification failed: rc={verify_proc.returncode}\nstdout:\n{verify_proc.stdout}\nstderr:\n{verify_proc.stderr}"
+        assert verify_proc.returncode == 0, (
+            f"Lean verification failed: rc={verify_proc.returncode}\n"
+            f"stdout:\n{verify_proc.stdout}\nstderr:\n{verify_proc.stderr}"
+        )
         assert f"no quasiperfect number exists for N ≤ {bound}" in verify_proc.stdout
-

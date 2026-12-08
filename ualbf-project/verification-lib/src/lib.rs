@@ -7,20 +7,134 @@ pub use hex;
 #[cfg(feature = "signing")]
 pub use sha2;
 
-pub const CORE_TCB_FILES: &[&str] = &[
-    "dfs_tree.rs",
-    "pruning_dispatch.rs",
-    "sieve.rs",
-    "manifest_constants.rs",
-    "lean_ffi.rs",
-    "biguint_verify.rs",
-    "sidecar_resolver.rs",
-    "../../proof_manifest.json",
-    "../build.rs",
-    "../../bounds_manifest.json",
+pub const CORE_TCB_SOURCE_DIRS: &[&str] = &["rust-engine/src", "rust-engine/ualbf-macros/src"];
+
+pub const CORE_TCB_EXTRA_FILES: &[&str] = &[
+    "bounds_manifest.json",
+    "proof_manifest.json",
+    "rust-engine/Cargo.toml",
+    "rust-engine/build.rs",
+];
+
+/// Explicitly documented test-only Rust source files excluded from the core TCB hash.
+/// Each file listed here is included only under `#[cfg(test)]` and is never compiled into
+/// release engine binaries or proof-signing code paths.
+pub const CORE_TCB_EXCLUDED_FILES: &[&str] = &[
+    "rust-engine/src/biguint_verify_tests.rs",
+    "rust-engine/src/dfs_tree/tests.rs",
+    "rust-engine/src/distributed/tests.rs",
+    "rust-engine/src/lean_ffi_tests.rs",
+    "rust-engine/src/main_tests.rs",
+    "rust-engine/src/math/tests.rs",
+    "rust-engine/src/policy/tests.rs",
+    "rust-engine/src/pruning_dispatch_tests.rs",
+    "rust-engine/src/raycast/tests.rs",
+    "rust-engine/src/sidecar_resolver_tests.rs",
+    "rust-engine/src/sieve_tests.rs",
 ];
 
 pub const EXTENSION_TCB_FILES: &[&str] = &[];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreTcbDiscovery {
+    pub files: Vec<String>,
+    pub dirs: Vec<String>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CoreTcbFileDigest {
+    pub file: String,
+    pub checksum: String,
+}
+
+fn to_canonical_posix_rel_path(rel_path: &std::path::Path) -> String {
+    rel_path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(os) => Some(os.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<String>>()
+        .join("/")
+}
+
+fn walk_rust_sources(
+    repo_root: &std::path::Path,
+    dir: &std::path::Path,
+    files: &mut Vec<String>,
+    dirs: &mut Vec<String>,
+) -> std::io::Result<()> {
+    let rel_dir = dir.strip_prefix(repo_root).map_err(std::io::Error::other)?;
+    dirs.push(to_canonical_posix_rel_path(rel_dir));
+
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            walk_rust_sources(repo_root, &path, files, dirs)?;
+        } else if file_type.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("rs")
+        {
+            let rel_path = path
+                .strip_prefix(repo_root)
+                .map_err(std::io::Error::other)?;
+            let posix = to_canonical_posix_rel_path(rel_path);
+            if !CORE_TCB_EXCLUDED_FILES.contains(&posix.as_str()) {
+                files.push(posix);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn discover_core_tcb_files_inner(
+    repo_root: &std::path::Path,
+    include_proof_manifest: bool,
+) -> std::io::Result<CoreTcbDiscovery> {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+
+    for source_dir in CORE_TCB_SOURCE_DIRS {
+        let abs_dir = repo_root.join(source_dir);
+        if !abs_dir.is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!(
+                    "Required TCB source directory not found: {}",
+                    abs_dir.display()
+                ),
+            ));
+        }
+        walk_rust_sources(repo_root, &abs_dir, &mut files, &mut dirs)?;
+    }
+
+    for extra_file in CORE_TCB_EXTRA_FILES {
+        if !include_proof_manifest && *extra_file == "proof_manifest.json" {
+            continue;
+        }
+        let abs_file = repo_root.join(extra_file);
+        if !abs_file.is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("Required TCB file not found: {}", abs_file.display()),
+            ));
+        }
+        files.push((*extra_file).to_string());
+    }
+
+    files.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    files.dedup();
+    dirs.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    dirs.dedup();
+
+    Ok(CoreTcbDiscovery { files, dirs })
+}
+
+/// Discovers all core TCB files and walked source directories under `repo_root`,
+/// returning canonical POSIX relative paths sorted lexicographically by UTF-8 bytes.
+pub fn discover_core_tcb_files(repo_root: &std::path::Path) -> std::io::Result<CoreTcbDiscovery> {
+    discover_core_tcb_files_inner(repo_root, true)
+}
 
 pub fn normalize_proof_manifest(content: &str) -> String {
     let zero_hash = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -54,67 +168,61 @@ pub fn normalize_proof_manifest(content: &str) -> String {
 }
 
 #[macro_export]
-#[cfg(feature = "signing")]
-macro_rules! compute_core_tcb_hash_at_compile_time {
-    () => {{
-        use $crate::sha2::{Digest, Sha256};
-        let mut logic_hasher = Sha256::new();
-        logic_hasher.update(include_bytes!("dfs_tree.rs"));
-        logic_hasher.update(include_bytes!("pruning_dispatch.rs"));
-        logic_hasher.update(include_bytes!("sieve.rs"));
-        logic_hasher.update(include_bytes!("manifest_constants.rs"));
-        logic_hasher.update(include_bytes!("lean_ffi.rs"));
-        logic_hasher.update(include_bytes!("biguint_verify.rs"));
-        logic_hasher.update(include_bytes!("sidecar_resolver.rs"));
-
-        let manifest_bytes = include_bytes!("../../proof_manifest.json");
-        let manifest_str = String::from_utf8_lossy(manifest_bytes);
-        let normalized = $crate::normalize_proof_manifest(&manifest_str);
-        logic_hasher.update(normalized.as_bytes());
-
-        logic_hasher.update(include_bytes!("../build.rs"));
-        logic_hasher.update(include_bytes!("../../bounds_manifest.json"));
-        $crate::hex::encode(logic_hasher.finalize())
-    }};
-}
-
-#[macro_export]
-#[cfg(not(feature = "signing"))]
-macro_rules! compute_core_tcb_hash_at_compile_time {
-    () => {
-        "unverified_logic_hash".to_string()
-    };
-}
-
-#[macro_export]
 macro_rules! compute_extension_tcb_hash_at_compile_time {
     () => {
         "unverified_extension_hash".to_string()
     };
 }
 
-#[cfg(feature = "signing")]
+fn hash_framed_entry(hasher: &mut sha2::Sha256, rel_posix_path: &str, content: &[u8]) {
+    use sha2::Digest;
+    let path_bytes = rel_posix_path.as_bytes();
+    hasher.update((path_bytes.len() as u64).to_be_bytes());
+    hasher.update(path_bytes);
+    hasher.update((content.len() as u64).to_be_bytes());
+    hasher.update(content);
+}
+
 pub fn compute_verified_core_hash_runtime(repo_root: &std::path::Path) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
+    let discovery = discover_core_tcb_files(repo_root)?;
     let mut logic_hasher = Sha256::new();
-    let base_dir = repo_root.join("rust-engine/src");
 
-    for file in CORE_TCB_FILES {
-        let path = base_dir.join(file);
-        let path = path.canonicalize().unwrap_or(path);
-        let content = std::fs::read(&path)?;
-        if path.file_name() == Some(std::ffi::OsStr::new("proof_manifest.json")) {
+    for rel_path in &discovery.files {
+        let abs_path = repo_root.join(rel_path);
+        let content = std::fs::read(&abs_path)?;
+        if rel_path == "proof_manifest.json" {
             let manifest_str = String::from_utf8_lossy(&content);
             let normalized = normalize_proof_manifest(&manifest_str);
-            logic_hasher.update(normalized.as_bytes());
+            hash_framed_entry(&mut logic_hasher, rel_path, normalized.as_bytes());
         } else {
-            logic_hasher.update(&content);
+            hash_framed_entry(&mut logic_hasher, rel_path, &content);
         }
     }
     Ok(hex::encode(logic_hasher.finalize()))
 }
 
-#[cfg(feature = "signing")]
+/// Computes sorted per-file SHA-256 digests for all core TCB files except `proof_manifest.json`
+/// (which cannot embed its own digest and is bound via `manifest_hash` and normalized TCB hashing).
+pub fn compute_core_tcb_file_digests(
+    repo_root: &std::path::Path,
+) -> std::io::Result<Vec<CoreTcbFileDigest>> {
+    use sha2::{Digest, Sha256};
+    let discovery = discover_core_tcb_files_inner(repo_root, false)?;
+    let mut digests = Vec::with_capacity(discovery.files.len());
+
+    for rel_path in discovery.files {
+        let abs_path = repo_root.join(&rel_path);
+        let content = std::fs::read(&abs_path)?;
+        let checksum = hex::encode(Sha256::digest(&content));
+        digests.push(CoreTcbFileDigest {
+            file: rel_path,
+            checksum,
+        });
+    }
+    Ok(digests)
+}
+
 pub fn compute_verified_extension_hash_runtime(
     repo_root: &std::path::Path,
 ) -> std::io::Result<String> {
@@ -621,6 +729,16 @@ pub fn hash_tcb(repo_root: &str) -> PyResult<String> {
 
 #[cfg(feature = "python")]
 #[pyfunction]
+pub fn list_tcb_files(repo_root: &str) -> PyResult<Vec<(String, String)>> {
+    use pyo3::exceptions::PyException;
+    let path = std::path::Path::new(repo_root);
+    let digests = compute_core_tcb_file_digests(path)
+        .map_err(|e| PyException::new_err(format!("Failed to list TCB files: {}", e)))?;
+    Ok(digests.into_iter().map(|d| (d.file, d.checksum)).collect())
+}
+
+#[cfg(feature = "python")]
+#[pyfunction]
 pub fn hash_extension_tcb(repo_root: &str) -> PyResult<String> {
     use pyo3::exceptions::PyException;
     let path = std::path::Path::new(repo_root);
@@ -1055,6 +1173,7 @@ pub fn compute_verus_hashes_py(
 fn verification_lib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_certificate, m)?)?;
     m.add_function(wrap_pyfunction!(hash_tcb, m)?)?;
+    m.add_function(wrap_pyfunction!(list_tcb_files, m)?)?;
     m.add_function(wrap_pyfunction!(hash_extension_tcb, m)?)?;
     m.add_function(wrap_pyfunction!(check_path_continuity, m)?)?;
     m.add_function(wrap_pyfunction!(compute_verus_hashes_py, m)?)?;
@@ -1402,30 +1521,152 @@ mod tests {
         assert!(validate_telemetry_numbers(&v_huge).is_err());
     }
 
-    #[cfg(feature = "signing")]
+    fn create_minimal_tcb_fixture(root: &std::path::Path) {
+        let files = [
+            "bounds_manifest.json",
+            "proof_manifest.json",
+            "rust-engine/Cargo.toml",
+            "rust-engine/build.rs",
+            "rust-engine/src/backbone.rs",
+            "rust-engine/src/biguint_verify.rs",
+            "rust-engine/src/cdg.rs",
+            "rust-engine/src/dfs_tree.rs",
+            "rust-engine/src/lattice.rs",
+            "rust-engine/src/math/factorization.rs",
+            "rust-engine/src/math/modular.rs",
+            "rust-engine/src/math/tests.rs",
+            "rust-engine/src/obstruction.rs",
+            "rust-engine/src/raycast.rs",
+            "rust-engine/src/sidecar_resolver.rs",
+            "rust-engine/src/universal_bounds.rs",
+            "rust-engine/ualbf-macros/src/lib.rs",
+        ];
+        for rel in files {
+            let path = root.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            let content = if rel == "proof_manifest.json" {
+                "{\n  \"verified_logic_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"verified_extension_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\"\n}\n"
+            } else {
+                "// baseline fixture content\n"
+            };
+            std::fs::write(&path, content).unwrap();
+        }
+    }
+
     #[test]
     fn test_hash_tcb_runtime() {
-        let temp_dir = std::env::temp_dir().join("ualbf_tcb_test");
-        let base_dir = temp_dir.join("rust-engine/src");
-        let _ = std::fs::create_dir_all(&base_dir);
+        let temp_dir = std::env::temp_dir().join(format!("ualbf_tcb_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        create_minimal_tcb_fixture(&temp_dir);
 
-        for file in CORE_TCB_FILES {
-            let path = base_dir.join(file);
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(&path, b"test content");
-        }
+        let discovery = discover_core_tcb_files(&temp_dir).expect("discovery should succeed");
+        assert!(discovery
+            .files
+            .contains(&"rust-engine/src/biguint_verify.rs".to_string()));
+        assert!(discovery
+            .files
+            .contains(&"rust-engine/src/sidecar_resolver.rs".to_string()));
+        assert!(discovery
+            .files
+            .contains(&"rust-engine/ualbf-macros/src/lib.rs".to_string()));
+        assert!(!discovery
+            .files
+            .contains(&"rust-engine/src/math/tests.rs".to_string()));
 
-        let hash_res = compute_verified_core_hash_runtime(&temp_dir);
-        assert!(hash_res.is_ok());
-        let hash = hash_res.unwrap();
+        let hash = compute_verified_core_hash_runtime(&temp_dir).unwrap();
         assert_eq!(hash.len(), 64);
+
+        let digests = compute_core_tcb_file_digests(&temp_dir).unwrap();
+        assert!(!digests.iter().any(|d| d.file == "proof_manifest.json"));
+        assert!(digests
+            .iter()
+            .any(|d| d.file == "rust-engine/ualbf-macros/src/lib.rs"));
 
         let hash_ext_res = compute_verified_extension_hash_runtime(&temp_dir);
         assert!(hash_ext_res.is_ok());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_single_byte_edit_changes_core_tcb_hash_for_all_critical_modules() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ualbf_tcb_sensitivity_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        create_minimal_tcb_fixture(&temp_dir);
+
+        let baseline = compute_verified_core_hash_runtime(&temp_dir).unwrap();
+
+        let critical_modules = [
+            "rust-engine/src/obstruction.rs",
+            "rust-engine/src/raycast.rs",
+            "rust-engine/src/backbone.rs",
+            "rust-engine/src/math/factorization.rs",
+            "rust-engine/src/math/modular.rs",
+            "rust-engine/src/universal_bounds.rs",
+            "rust-engine/src/cdg.rs",
+            "rust-engine/src/lattice.rs",
+            "rust-engine/ualbf-macros/src/lib.rs",
+        ];
+
+        for rel in critical_modules {
+            let path = temp_dir.join(rel);
+            let orig = std::fs::read(&path).unwrap();
+            let mut modified = orig.clone();
+            modified.push(b' ');
+            std::fs::write(&path, &modified).unwrap();
+
+            let mutated = compute_verified_core_hash_runtime(&temp_dir).unwrap();
+            assert_ne!(
+                baseline, mutated,
+                "Single-byte edit in {} must change compute_verified_core_hash_runtime",
+                rel
+            );
+
+            std::fs::write(&path, &orig).unwrap();
+            assert_eq!(
+                baseline,
+                compute_verified_core_hash_runtime(&temp_dir).unwrap()
+            );
+        }
+
+        // Editing an explicitly excluded test-only file must NOT change the core TCB hash
+        let excluded_path = temp_dir.join("rust-engine/src/math/tests.rs");
+        std::fs::write(&excluded_path, b"// edited test-only file\n").unwrap();
+        assert_eq!(
+            baseline,
+            compute_verified_core_hash_runtime(&temp_dir).unwrap()
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_tcb_length_prefixed_framing_prevents_boundary_collision() {
+        let dir_a =
+            std::env::temp_dir().join(format!("ualbf_tcb_framing_a_{}", std::process::id()));
+        let dir_b =
+            std::env::temp_dir().join(format!("ualbf_tcb_framing_b_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir_a);
+        let _ = std::fs::remove_dir_all(&dir_b);
+        create_minimal_tcb_fixture(&dir_a);
+        create_minimal_tcb_fixture(&dir_b);
+
+        // Same concatenated bytes ("ab" + "c" == "a" + "bc"), different file boundaries
+        std::fs::write(dir_a.join("rust-engine/src/backbone.rs"), b"ab").unwrap();
+        std::fs::write(dir_a.join("rust-engine/src/cdg.rs"), b"c").unwrap();
+
+        std::fs::write(dir_b.join("rust-engine/src/backbone.rs"), b"a").unwrap();
+        std::fs::write(dir_b.join("rust-engine/src/cdg.rs"), b"bc").unwrap();
+
+        let hash_a = compute_verified_core_hash_runtime(&dir_a).unwrap();
+        let hash_b = compute_verified_core_hash_runtime(&dir_b).unwrap();
+        assert_ne!(hash_a, hash_b);
+
+        let _ = std::fs::remove_dir_all(&dir_a);
+        let _ = std::fs::remove_dir_all(&dir_b);
     }
 
     #[cfg(feature = "signing")]
@@ -1650,8 +1891,14 @@ mod tests {
     fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         use ed25519_dalek::{Signer, SigningKey};
 
-        assert!(CORE_TCB_FILES.contains(&"biguint_verify.rs"));
-        assert!(CORE_TCB_FILES.contains(&"sidecar_resolver.rs"));
+        let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let discovery = discover_core_tcb_files(&repo_root).unwrap();
+        assert!(discovery
+            .files
+            .contains(&"rust-engine/src/biguint_verify.rs".to_string()));
+        assert!(discovery
+            .files
+            .contains(&"rust-engine/src/sidecar_resolver.rs".to_string()));
 
         let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

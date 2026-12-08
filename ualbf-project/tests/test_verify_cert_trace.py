@@ -9,22 +9,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -62,7 +62,7 @@ class TestSidecarLogVerification:
 
         from verify_cert import verify_sidecar_file
 
-        with open(cert_path, "r", encoding="utf-8") as f:
+        with open(cert_path, encoding="utf-8") as f:
             loaded_cert = json.load(f)
 
         # Re-verify sidecar file directly
@@ -82,7 +82,7 @@ class TestSidecarLogVerification:
 
         from verify_cert import verify_sidecar_file
 
-        with open(cert_path, "r", encoding="utf-8") as f:
+        with open(cert_path, encoding="utf-8") as f:
             loaded_cert = json.load(f)
 
         with pytest.raises(SystemExit) as exc_info:
@@ -102,7 +102,7 @@ class TestSidecarLogVerification:
         cert["telemetry"]["sidecar_hash"] = digest
         cert_path, manifest_path = write_files(manifest, cert)
 
-        with open(cert_path, "r", encoding="utf-8") as f:
+        with open(cert_path, encoding="utf-8") as f:
             loaded_cert = json.load(f)
 
         with pytest.raises(SystemExit) as exc_info:
@@ -126,7 +126,7 @@ class TestSidecarLogVerification:
             cert["telemetry"]["sidecar_hash"] = digest
             cert_path, manifest_path = write_files(manifest, cert)
 
-            with open(cert_path, "r", encoding="utf-8") as f:
+            with open(cert_path, encoding="utf-8") as f:
                 loaded_cert = json.load(f)
 
             with pytest.raises(SystemExit) as exc_info:
@@ -153,7 +153,7 @@ class TestSidecarLogVerification:
             cert["telemetry"]["sidecar_hash"] = digest
             cert_path, manifest_path = write_files(manifest, cert)
 
-            with open(cert_path, "r", encoding="utf-8") as f:
+            with open(cert_path, encoding="utf-8") as f:
                 loaded_cert = json.load(f)
 
             with pytest.raises(SystemExit) as exc_info:
@@ -184,7 +184,7 @@ class TestSidecarLogVerification:
             cert["telemetry"]["sidecar_hash"] = digest
             cert_path, manifest_path = write_files(manifest, cert)
 
-            with open(cert_path, "r", encoding="utf-8") as f:
+            with open(cert_path, encoding="utf-8") as f:
                 loaded_cert = json.load(f)
 
             with pytest.raises(SystemExit) as exc_info:
@@ -196,7 +196,7 @@ class TestSidecarLogVerification:
 
         rec1 = json.dumps({"event": "overflow", "p": "3", "pow": 2})
         rec2 = json.dumps({"event": "overflow", "p": "5", "pow": 4})
-        valid_content = f"\n\n  {rec1}  \n{rec2}\n\n  \n".encode("utf-8")
+        valid_content = f"\n\n  {rec1}  \n{rec2}\n\n  \n".encode()
         sidecar_file = tmp_path / "overflow_sidecar_valid.log"
         sidecar_file.write_bytes(valid_content)
         digest = hashlib.sha256(valid_content).hexdigest()
@@ -206,7 +206,7 @@ class TestSidecarLogVerification:
         cert["telemetry"]["sidecar_hash"] = digest
         cert_path, manifest_path = write_files(manifest, cert)
 
-        with open(cert_path, "r", encoding="utf-8") as f:
+        with open(cert_path, encoding="utf-8") as f:
             loaded_cert = json.load(f)
 
         # Should pass without SystemExit
@@ -291,7 +291,7 @@ def test_trace_canonicalization_verification(tmp_path):
     verify_trace_file(cert, trace_path)
 
     # Verify trace file on disk is strictly unmodified (read-only audit operation)
-    with open(trace_path, "r", encoding="utf-8") as f:
+    with open(trace_path, encoding="utf-8") as f:
         content = f.read()
     assert content == uncanonical_text
 
@@ -339,7 +339,7 @@ class TestReadOnlyTraceVerification:
             assert parsed[0]["work_unit_id"] == 1
             assert parsed[1]["work_unit_id"] == 2
 
-            with open(trace_path, "r", encoding="utf-8") as f:
+            with open(trace_path, encoding="utf-8") as f:
                 disk_content = f.read()
             assert disk_content == raw_content
         finally:
@@ -394,7 +394,7 @@ class TestReadOnlyTraceVerification:
 
             assert mtime_before == mtime_after
 
-            with open(trace_path, "r", encoding="utf-8") as f:
+            with open(trace_path, encoding="utf-8") as f:
                 assert f.read() == raw_content
         finally:
             os.chmod(trace_path, stat.S_IRUSR | stat.S_IWUSR)

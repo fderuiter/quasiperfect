@@ -8,22 +8,22 @@ import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
 from unittest import mock  # noqa: F401
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
-
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore  # noqa: E402, F401
-    Ed25519PrivateKey,
-)
-from cryptography.hazmat.primitives.serialization import (  # type: ignore  # noqa: E402, F401
-    Encoding,
-    PublicFormat,
-)
 
 import cert_util  # noqa: E402, F401
 from cert_util import (  # noqa: E402, F401
     CertificateValidationError,
     load_and_validate_cert,
+)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+    Ed25519PrivateKey,
+)
+from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+    Encoding,
+    PublicFormat,
 )
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
@@ -60,8 +60,8 @@ def test_compositeness_witness_certification(tmp_path):
     bounds_content = json.dumps(bounds_manifest).encode("utf-8")
     bounds_hash = hashlib.sha256(bounds_content).hexdigest()
     bounds_path = os.path.join(str(tmp_path), "bounds_manifest.json")
-    with open(bounds_path, "wb") as f:
-        f.write(bounds_content)
+    with open(bounds_path, "wb") as bf:
+        bf.write(bounds_content)
 
     manifest = make_manifest()
     manifest["bounds_manifest_hash"] = bounds_hash
@@ -166,10 +166,11 @@ def test_verify_gpu_witnesses_cases(tmp_path):
     2. Invalid GPU residue/congruence is rejected.
     3. Invalid Bloom filter index is rejected.
     """
-    import os
-    import json
-    import struct
     import hashlib
+    import json
+    import os
+    import struct
+
     import pytest
     from verify_cert import verify_certificate
 
@@ -194,8 +195,8 @@ def test_verify_gpu_witnesses_cases(tmp_path):
     bounds_content = json.dumps(bounds_manifest).encode("utf-8")
     bounds_hash = hashlib.sha256(bounds_content).hexdigest()
     bounds_path = os.path.join(str(tmp_path), "bounds_manifest.json")
-    with open(bounds_path, "wb") as f:
-        f.write(bounds_content)
+    with open(bounds_path, "wb") as bf:
+        bf.write(bounds_content)
 
     # 2. Create a mock manifest
     manifest = make_manifest()

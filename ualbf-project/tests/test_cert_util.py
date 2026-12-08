@@ -10,29 +10,30 @@ Covers:
 import hashlib
 import json
 import os
+from typing import Any
 from unittest.mock import patch
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # type: ignore
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # type: ignore
-
 import cert_util
 from cert_util import (
-    format_duration,
-    validate_sidecar_schema,
-    get_max_cert_size_bytes,
-    validate_file_size,
-    load_and_validate_cert,
     BoundedJSONLoader,
     CertificateValidationError,
     clean_source_py,
     count_non_literal_braces_py,
+    format_duration,
+    get_max_cert_size_bytes,
+    load_and_validate_cert,
+    validate_file_size,
+    validate_sidecar_schema,
 )
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 try:
-    import verification_lib  # type: ignore
+    import verification_lib
 
     HAS_VERIFICATION_LIB = True
 except ImportError:
@@ -283,7 +284,7 @@ class TestBoundedJSONLoaderUnit:
     def test_invalid_input_type_raises(self):
         loader = BoundedJSONLoader()
         with pytest.raises(CertificateValidationError, match="Invalid JSON input type"):
-            loader.loads(12345)  # type: ignore
+            loader.loads(12345)  # type: ignore[arg-type]
 
     def test_payload_exceeding_max_size_raises(self):
         loader = BoundedJSONLoader(max_size_bytes=50)
@@ -295,7 +296,7 @@ class TestBoundedJSONLoaderUnit:
 
     def test_depth_within_limit_passes(self):
         loader = BoundedJSONLoader(max_depth=5)
-        obj = 1
+        obj: Any = 1
         for _ in range(5):
             obj = {"a": obj}
         data = loader.loads(json.dumps(obj))
@@ -303,7 +304,7 @@ class TestBoundedJSONLoaderUnit:
 
     def test_depth_exceeding_limit_raises(self):
         loader = BoundedJSONLoader(max_depth=5)
-        obj = 1
+        obj: Any = 1
         for _ in range(6):
             obj = {"a": obj}
         with pytest.raises(CertificateValidationError, match="nesting depth"):
@@ -376,7 +377,7 @@ class TestBoundedJSONLoaderUnit:
         fpath = tmp_path / "test.json"
         fpath.write_text('{"foo": "bar"}')
         loader = BoundedJSONLoader()
-        with open(fpath, "r", encoding="utf-8") as fp:
+        with open(fpath, encoding="utf-8") as fp:
             data = loader.load(fp)
             assert data["foo"] == "bar"
 
@@ -788,9 +789,10 @@ class TestVerifyMetaCertificateEnvelope:
 
     def test_non_dict_meta_cert_data_raises(self, tmp_path):
         _, manifest_path, verified_leaves = self._create_setup(tmp_path)
+        invalid_data: Any = "invalid_data"
         with pytest.raises(CertificateValidationError, match="must be a dictionary"):
             cert_util.verify_meta_certificate_envelope(
-                "invalid_data", manifest_path, verified_leaves
+                invalid_data, manifest_path, verified_leaves
             )
 
     @pytest.mark.parametrize(

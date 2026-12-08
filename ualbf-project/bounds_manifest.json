@@ -13,9 +13,9 @@
       }
     },
     "div_5_coprime_3": {
-      "proof_bound": 7,
+      "proof_bound": 8,
       "engine_justified_gap": 0,
-      "justification": "Hagis & Cohen (1982) prove every quasiperfect number has at least 7 distinct prime factors; proved in Lean for this case (qpn_div_5_coprime_3_omega_bound) by the abundancy argument 5/4 * 7/6 * 11/10 * 13/12 * 17/16 * 19/18 < 2. A stronger bound for this case is not established, so the engine does not prune on one.",
+      "justification": "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 / UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound): every quasiperfect number coprime to 3 has at least 8 distinct prime factors (zero axioms, zero sorry, zero native_decide).",
       "is_axiomatic": false,
       "citation": {
         "author": "Hagis & Cohen",
