@@ -136,6 +136,7 @@
   "release",
   "reqwest",
   "result",
+  "ruff",
   "rust",
   "rust_verify",
   "s_l",

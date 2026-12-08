@@ -6,6 +6,7 @@ from typing import Any
 
 import env_util
 import hash_util
+
 from cert_lib import resolve_cert_util_attr
 
 CertificateError = hash_util.CertificateError
@@ -187,9 +188,8 @@ class BoundedJSONLoader:
                             raise CertificateValidationError(
                                 f"JSON container nesting depth ({current_depth}) exceeds maximum allowed limit of {max_depth} levels."
                             )
-                    elif b == 125 or b == 93:  # } or ]
-                        if current_depth > 0:
-                            current_depth -= 1
+                    elif (b == 125 or b == 93) and current_depth > 0:  # } or ]
+                        current_depth -= 1
         elif isinstance(payload, str):
             for ch in payload:
                 if in_string:
@@ -208,9 +208,8 @@ class BoundedJSONLoader:
                             raise CertificateValidationError(
                                 f"JSON container nesting depth ({current_depth}) exceeds maximum allowed limit of {max_depth} levels."
                             )
-                    elif ch == "}" or ch == "]":
-                        if current_depth > 0:
-                            current_depth -= 1
+                    elif (ch == "}" or ch == "]") and current_depth > 0:
+                        current_depth -= 1
         else:
             raise CertificateValidationError(
                 f"Invalid JSON input type: {type(payload)}"
@@ -272,7 +271,7 @@ class BoundedJSONLoader:
         except UnicodeDecodeError as e:
             raise CertificateValidationError(
                 f"Invalid encoding ({encoding}) in file: {e}"
-            )
+            ) from e
 
     def loads(self, s: str | bytes | bytearray, **kwargs: Any) -> Any:
         encoding = kwargs.pop("encoding", "utf-8")
@@ -295,11 +294,13 @@ class BoundedJSONLoader:
         try:
             data = json.loads(text, **kwargs)
         except json.JSONDecodeError as e:
-            raise CertificateValidationError(f"Invalid JSON payload: {e}")
+            raise CertificateValidationError(f"Invalid JSON payload: {e}") from e
         except CertificateValidationError:
             raise
         except Exception as e:
-            raise CertificateValidationError(f"Failed to parse JSON payload: {e}")
+            raise CertificateValidationError(
+                f"Failed to parse JSON payload: {e}"
+            ) from e
 
         self._verify_depth(data, current_depth=0)
         return data

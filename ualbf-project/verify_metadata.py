@@ -20,10 +20,10 @@ This suite has been thoroughly verified across all gating environments.
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import sys
 import tomllib
+from pathlib import Path
 
 import cli_util
 import lean_util
@@ -53,9 +53,7 @@ def find_leaf_parameters(data, current_path=""):
             ) or "citation" in sub_path.split("."):
                 continue
             paths.extend(find_leaf_parameters(v, sub_path))
-    elif isinstance(data, list):
-        paths.append(current_path)
-    elif isinstance(data, (int, float, bool)):
+    elif isinstance(data, (list, int, float, bool)):
         paths.append(current_path)
     return paths
 
@@ -168,16 +166,20 @@ def strip_comments(text: str, filename: str) -> str:
                 result.append(text[i])
                 i += 1
         else:
-            if is_rust and text[i : i + 2] == "//":
+            if (
+                is_rust
+                and text[i : i + 2] == "//"
+                or is_lean
+                and text[i : i + 2] == "--"
+            ):
                 in_line_comment = True
                 i += 2
-            elif is_lean and text[i : i + 2] == "--":
-                in_line_comment = True
-                i += 2
-            elif is_rust and text[i : i + 2] == "/*":
-                block_depth = 1
-                i += 2
-            elif is_lean and text[i : i + 2] == "/-":
+            elif (
+                is_rust
+                and text[i : i + 2] == "/*"
+                or is_lean
+                and text[i : i + 2] == "/-"
+            ):
                 block_depth = 1
                 i += 2
             elif text[i] == '"':
@@ -221,7 +223,7 @@ def extract_axioms_from_lean_source(cwd: str) -> list[dict[str, str]]:
     keywords = "namespace|section|end|axiom"
     for full_path, rel_path in lean_util.iter_lean_proof_files(cwd):
         try:
-            with open(full_path, "r", encoding="utf-8") as f:
+            with open(full_path, encoding="utf-8") as f:
                 content = f.read()
         except Exception:
             continue
@@ -268,7 +270,7 @@ def validate_axiomatic_bounds_manifest(base_dir: str, bounds_data: dict) -> int:
         ax_short = ax_fqn.split(".")[-1]
 
         matched_bound_path = None
-        for bound_path, bound_dict in bound_entries.items():
+        for bound_path, _bound_dict in bound_entries.items():
             bound_key = bound_path.split(".")[-1]
             if bound_key in ax_fqn or ax_short.startswith(f"qpn_{bound_key}"):
                 matched_bound_path = bound_path
@@ -400,7 +402,7 @@ def build_dynamic_allowlist(repo_root: str | Path) -> set[str]:
     for manifest_path in manifest_candidates:
         if os.path.isfile(manifest_path):
             try:
-                with open(manifest_path, "r", encoding="utf-8") as handle:
+                with open(manifest_path, encoding="utf-8") as handle:
                     _collect_json_keys(json.load(handle), dynamic_terms)
             except (OSError, json.JSONDecodeError):
                 pass
@@ -467,7 +469,7 @@ def verify_module_readme_references(
 
     exclude_dirs = {".lake", "build", "target", ".git"}
     existing_basenames: set[str] = set()
-    for root, dirs, files in os.walk(module_dir):
+    for _root, dirs, files in os.walk(module_dir):
         dirs[:] = [d for d in dirs if d not in exclude_dirs]
         for filename in files:
             if filename.endswith(extensions):
@@ -506,14 +508,14 @@ def extract_code_constructs(base_dir):
     constructs = set()
     # Scan all .lean files under lean4-proofs
     lean_dir = os.path.join(base_dir, "lean4-proofs")
-    for root, dirs, files in os.walk(lean_dir):
+    for root, _dirs, files in os.walk(lean_dir):
         if ".lake" in root or "build" in root:
             continue
         for file in files:
             if file.endswith(".lean"):
                 path = os.path.join(root, file)
                 try:
-                    with open(path, "r", encoding="utf-8") as f:
+                    with open(path, encoding="utf-8") as f:
                         content = f.read()
                     stripped = strip_comments(content, file)
                     # Find all Lean definitions using stateful namespace tracker
@@ -526,14 +528,14 @@ def extract_code_constructs(base_dir):
 
     # Scan all .rs files under rust-engine
     rust_dir = os.path.join(base_dir, "rust-engine")
-    for root, dirs, files in os.walk(rust_dir):
+    for root, _dirs, files in os.walk(rust_dir):
         if "target" in root:
             continue
         for file in files:
             if file.endswith(".rs"):
                 path = os.path.join(root, file)
                 try:
-                    with open(path, "r", encoding="utf-8") as f:
+                    with open(path, encoding="utf-8") as f:
                         content = f.read()
                     stripped = strip_comments(content, file)
                     # Find all Rust definitions
@@ -608,13 +610,12 @@ def is_backtick_valid(item, repo_paths, code_constructs, valid_params):
     if item in valid_params or item_lower in valid_params:
         return True
 
-    if "/" in item:
-        if (
-            item in repo_paths
-            or os.path.exists(item)
-            or os.path.exists(os.path.join("/app", item))
-        ):
-            return True
+    if "/" in item and (
+        item in repo_paths
+        or os.path.exists(item)
+        or os.path.exists(os.path.join("/app", item))
+    ):
+        return True
 
     # Tokenize by space/punctuation to check individual components
     # We remove : from the allowed token characters to split module paths like math_utils::tests on :
@@ -671,18 +672,15 @@ def is_backtick_valid(item, repo_paths, code_constructs, valid_params):
         all_tokens_valid = False
         break
 
-    if all_tokens_valid:
-        return True
-
-    return False
+    return bool(all_tokens_valid)
 
 
 def extract_backticks_with_lines(file_path):
-    items = []
+    items: list[tuple[str, int]] = []
     if not os.path.exists(file_path):
         return items
     in_code_block = False
-    with open(file_path, "r", encoding="utf-8") as f:
+    with open(file_path, encoding="utf-8") as f:
         for line_no, line in enumerate(f, 1):
             if line.strip().startswith("```"):
                 in_code_block = not in_code_block
@@ -733,7 +731,7 @@ def run_verification(base_dir: str | None = None) -> None:
             errors += 1
             continue
 
-        with open(doc_file, "r", encoding="utf-8") as df:
+        with open(doc_file, encoding="utf-8") as df:
             doc_content = df.read()
 
         for ref in doc.get("code_references", []):
@@ -752,7 +750,7 @@ def run_verification(base_dir: str | None = None) -> None:
             target_path = os.path.join(base_dir, target)
             if not os.path.exists(target_path):
                 # find line coordinates in doc
-                with open(doc_file, "r", encoding="utf-8") as df_lines:
+                with open(doc_file, encoding="utf-8") as df_lines:
                     for line_no, line in enumerate(df_lines, 1):
                         if marker in line:
                             print(
@@ -775,7 +773,7 @@ def run_verification(base_dir: str | None = None) -> None:
                 # verify any code constructs listed
                 if "code_constructs" in ref:
                     try:
-                        with open(target_path, "r", encoding="utf-8") as tf:
+                        with open(target_path, encoding="utf-8") as tf:
                             target_content = tf.read()
                         stripped_content = strip_comments(target_content, target)
                     except Exception as e:
@@ -787,7 +785,7 @@ def run_verification(base_dir: str | None = None) -> None:
                         if not find_construct(stripped_content, construct, target):
                             # find line coordinates in doc where this marker is mentioned
                             line_found = False
-                            with open(doc_file, "r", encoding="utf-8") as df_lines:
+                            with open(doc_file, encoding="utf-8") as df_lines:
                                 for line_no, line in enumerate(df_lines, 1):
                                     if marker in line:
                                         print(
@@ -811,7 +809,7 @@ def run_verification(base_dir: str | None = None) -> None:
             errors += 1
             continue
 
-        with open(doc_file, "r", encoding="utf-8") as df_lines:
+        with open(doc_file, encoding="utf-8") as df_lines:
             lines = df_lines.readlines()
 
         for check in metric.get("checks", []):
@@ -878,7 +876,7 @@ def run_verification(base_dir: str | None = None) -> None:
                 continue
 
             if doc_file_rel not in doc_contents:
-                with open(doc_file_abs, "r", encoding="utf-8") as df:
+                with open(doc_file_abs, encoding="utf-8") as df:
                     doc_contents[doc_file_rel] = df.read()
 
             doc_content = doc_contents[doc_file_rel]
@@ -895,7 +893,7 @@ def run_verification(base_dir: str | None = None) -> None:
             base_dir, "lean4-proofs", "UALBF", "ManifestConstants.lean"
         )
         if os.path.exists(manifest_constants_path):
-            with open(manifest_constants_path, "r", encoding="utf-8") as f:
+            with open(manifest_constants_path, encoding="utf-8") as f:
                 constants_content = f.read()
 
             # Parse search bounds constants
@@ -1004,7 +1002,7 @@ def run_verification(base_dir: str | None = None) -> None:
         target_max_log10 = target_max_entry["value"]
         readme_path = os.path.join(os.path.dirname(base_dir), "README.md")
         if os.path.exists(readme_path):
-            with open(readme_path, "r", encoding="utf-8") as f:
+            with open(readme_path, encoding="utf-8") as f:
                 readme_content = f.read()
             # Only the search-target row is checked; other powers of ten in the
             # README (literature bounds such as 10⁴⁵) are citations, not targets.

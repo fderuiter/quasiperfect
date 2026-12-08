@@ -259,12 +259,12 @@ def test_cell_buffer_footer_clock_separation_all_run_states(monkeypatch):
                     assert clock_idx > 0, f"Clock missing in footer: {footer_row!r}"
                     assert footer_row[clock_idx - 1] == " "
                     if state != run_gui.RunState.SHUTTING_DOWN:
-                        assert (
-                            "e=Export" in footer_row
-                        ), f"e=Export missing for {state} at w={width}: {footer_row!r}"
+                        assert "e=Export" in footer_row, (
+                            f"e=Export missing for {state} at w={width}: {footer_row!r}"
+                        )
                         quit_idx = footer_row.find("q=Quit")
-                        assert (
-                            quit_idx != -1
-                        ), f"q=Quit missing for {state} at w={width}: {footer_row!r}"
+                        assert quit_idx != -1, (
+                            f"q=Quit missing for {state} at w={width}: {footer_row!r}"
+                        )
                         assert quit_idx + len("q=Quit") < clock_idx
                         assert " " in footer_row[quit_idx + len("q=Quit") : clock_idx]

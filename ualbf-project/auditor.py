@@ -100,13 +100,16 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
     args = parsed_args if parsed_args is not None else parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     effective_repo_root = args.repo_root
-    if effective_repo_root is None and not (
-        os.path.exists("proof_manifest.json")
-        or os.path.exists("bounds_manifest.json")
-        or os.path.exists("lean4-proofs")
+    if (
+        effective_repo_root is None
+        and not (
+            os.path.exists("proof_manifest.json")
+            or os.path.exists("bounds_manifest.json")
+            or os.path.exists("lean4-proofs")
+        )
+        and os.path.exists(os.path.join(script_dir, "proof_manifest.json"))
     ):
-        if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
-            effective_repo_root = script_dir
+        effective_repo_root = script_dir
     cli_exc: cli_util.CLIInputError | None = None
     try:
         if effective_repo_root is not None:

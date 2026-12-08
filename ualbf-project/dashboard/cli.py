@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 import re
-from typing import Any, Optional
+from typing import Any
 
 try:
     import tomllib as _tomllib
@@ -12,19 +12,19 @@ except ImportError:
     _tomllib = None  # type: ignore[assignment]
 
 from dashboard.config import (
-    MANIFEST_TARGET_MIN_EXP,
-    VERIFIED_BASELINE_EXP,
     _MAX_EXP,
     _MAX_EXPONENT,
     _PREFIX_STOP,
     _PROJECT_ROOT,
     _SIEVE_LIMIT,
+    MANIFEST_TARGET_MIN_EXP,
+    VERIFIED_BASELINE_EXP,
 )
 
 _RUST_ENGINE_DIR = os.path.join(_PROJECT_ROOT, "rust-engine")
 
 
-def _load_engine_metadata(script_dir: Optional[str] = None) -> tuple[str, str]:
+def _load_engine_metadata(script_dir: str | None = None) -> tuple[str, str]:
     """Read engine package name and version from Cargo.toml using stdlib only."""
     base_dir = _RUST_ENGINE_DIR if script_dir is None else script_dir
     cargo_toml = os.path.join(base_dir, "Cargo.toml")
@@ -52,19 +52,19 @@ def _load_engine_metadata(script_dir: Optional[str] = None) -> tuple[str, str]:
 _ENGINE_NAME, __version__ = _load_engine_metadata()
 
 
-def get_dashboard_telemetry_interval(script_dir: Optional[str] = None) -> int:
+def get_dashboard_telemetry_interval(script_dir: str | None = None) -> int:
     """Read dashboard telemetry refresh interval (ms) from rust-engine/profile.json."""
     base_dir = _RUST_ENGINE_DIR if script_dir is None else script_dir
     profile_path = os.path.join(base_dir, "profile.json")
     try:
-        with open(profile_path, "r", encoding="utf-8") as f:
+        with open(profile_path, encoding="utf-8") as f:
             p = json.load(f)
             return int(p.get("dashboard_telemetry_interval_ms", 250))
     except (OSError, json.JSONDecodeError, ValueError, TypeError):
         return 250
 
 
-def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="UALBF Engine Dashboard — Lean4 + Rust")
     p.add_argument(
         "--version",
@@ -182,13 +182,11 @@ def validate_bounds_against_manifest(
         )
     if args.min < min_exp:
         errors.append(
-            f"--min ({args.min}) is below the bounds_manifest.json floor of "
-            f"{min_exp}."
+            f"--min ({args.min}) is below the bounds_manifest.json floor of {min_exp}."
         )
     if args.max > max_exp:
         errors.append(
-            f"--max ({args.max}) exceeds the bounds_manifest.json ceiling of "
-            f"{max_exp}."
+            f"--max ({args.max}) exceeds the bounds_manifest.json ceiling of {max_exp}."
         )
     if args.prefix_stop < 0 or args.prefix_stop > prefix_stop:
         errors.append(
@@ -218,9 +216,9 @@ def validate_bounds_against_manifest(
 
 def validate_preflight(
     args: argparse.Namespace,
-    env: Optional[dict[str, str]] = None,
+    env: dict[str, str] | None = None,
     *,
-    bounds_errors: Optional[list[str]] = None,
+    bounds_errors: list[str] | None = None,
 ) -> list[str]:
     """Run startup bound and signing key preflight checks before Phase 0 lake build."""
     env_map = os.environ if env is None else env

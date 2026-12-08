@@ -13,11 +13,12 @@ Uses only the Python standard library so no additional dependencies are required
 """
 
 import argparse
+import contextlib
 import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Sequence
 
 USES_LINE_RE = re.compile(r"^\s*(?:-\s+)?uses\s*:(.*)$")
 BLOCK_SCALAR_RE = re.compile(r":\s*[|>][+-]?\d*(?:\s+#.*)?$")
@@ -78,7 +79,7 @@ def parse_uses_value(raw_value: str) -> str:
     return stripped
 
 
-def validate_uses_reference(reference: str) -> Optional[str]:
+def validate_uses_reference(reference: str) -> str | None:
     """
     Validate a parsed ``uses:`` target reference.
 
@@ -112,7 +113,7 @@ def check_file(file_path: Path) -> list[PinViolation]:
     violations: list[PinViolation] = []
     content = file_path.read_text(encoding="utf-8")
 
-    block_scalar_indent: Optional[int] = None
+    block_scalar_indent: int | None = None
 
     for line_number, line in enumerate(content.splitlines(), start=1):
         stripped = line.strip()
@@ -149,14 +150,12 @@ def check_file(file_path: Path) -> list[PinViolation]:
     return violations
 
 
-def format_violation(violation: PinViolation, repo_root: Optional[Path] = None) -> str:
+def format_violation(violation: PinViolation, repo_root: Path | None = None) -> str:
     """Format a ``PinViolation`` as a concise error line."""
     display_path = str(violation.file_path)
     if repo_root is not None:
-        try:
+        with contextlib.suppress(ValueError):
             display_path = str(violation.file_path.relative_to(repo_root))
-        except ValueError:
-            pass
     ref_display = violation.raw_reference or "<empty>"
     return (
         f"ERROR: {display_path}:{violation.line_number}: "
@@ -164,7 +163,7 @@ def format_violation(violation: PinViolation, repo_root: Optional[Path] = None) 
     )
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point for checking GitHub Actions SHA pins."""
     parser = argparse.ArgumentParser(
         description=(

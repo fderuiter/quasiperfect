@@ -1,9 +1,9 @@
 import hashlib
 import os
-import pytest
 
-from cert_util import CertificateValidationError
 import hash_util
+import pytest
+from cert_util import CertificateValidationError
 
 
 def test_hash_bytes():
