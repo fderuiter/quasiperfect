@@ -817,4 +817,172 @@ proptest! {
             prop_assert_eq!(combined_sigma, sum, "sigma_cached multiplicativity failed for coprime inputs");
         }
     }
+
+    #[test]
+    fn prop_composite_tonelli_shanks_matches_solve_crt(
+        mask in 1u8..32u8,
+        x_raw in any::<u64>(),
+    ) {
+        let pool = [3u64, 5, 7, 11, 13];
+        let mut factors = Vec::new();
+        let mut total_mod = Uint::one();
+        for (i, &p) in pool.iter().enumerate() {
+            if (mask & (1u8 << i)) != 0 {
+                let p_u = Uint::from_u64(p);
+                factors.push(p_u);
+                total_mod *= p_u;
+            }
+        }
+        let x = Uint::from_u64(x_raw) % total_mod;
+        let n = mul_mod_u512(x, x, total_mod).as_int();
+
+        let mut iter = composite_tonelli_shanks(n, &factors);
+        let mut roots: Vec<Int> = iter.by_ref().collect();
+        prop_assert!(!iter.math_interruption);
+        roots.sort();
+        prop_assert!(roots.contains(&x.as_int()));
+        for &r in &roots {
+            prop_assert!(r >= Int::zero() && r < total_mod.as_int());
+            prop_assert_eq!(mul_mod_u512(r.as_uint(), r.as_uint(), total_mod), n.as_uint());
+        }
+    }
+}
+
+#[test]
+fn test_composite_tonelli_shanks_zero_ffi_calls_during_iteration() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let factors: Vec<Uint> = [3u64, 5, 7, 11, 13]
+        .into_iter()
+        .map(Uint::from_u64)
+        .collect();
+
+    let calls_before_build = crate::lean_ffi::TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.get());
+    let mut iter = composite_tonelli_shanks(Int::one(), &factors);
+    let calls_after_build = crate::lean_ffi::TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.get());
+
+    // Construction precomputes CRT weights with exactly k = 5 mod_inverse FFI calls.
+    assert_eq!(
+        calls_after_build - calls_before_build,
+        factors.len(),
+        "Expected exactly k modular inverse calls during composite_tonelli_shanks construction"
+    );
+
+    let roots: Vec<Int> = iter.by_ref().collect();
+    let calls_after_iter = crate::lean_ffi::TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.get());
+
+    assert_eq!(roots.len(), 32);
+    assert!(!iter.math_interruption);
+    assert_eq!(
+        calls_after_iter, calls_after_build,
+        "RootIterator::next must make zero modular inverse FFI calls after construction"
+    );
+
+    // Also verify next_big() uses cached weights with zero extra FFI calls.
+    let mut iter_big = composite_tonelli_shanks(Int::one(), &factors);
+    let calls_before_big_iter = crate::lean_ffi::TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.get());
+    let mut big_count = 0usize;
+    while iter_big.next_big().is_some() {
+        big_count += 1;
+    }
+    let calls_after_big_iter = crate::lean_ffi::TEST_MOD_INVERSE_CALL_COUNT.with(|c| c.get());
+    assert_eq!(big_count, 32);
+    assert!(!iter_big.math_interruption);
+    assert_eq!(calls_after_big_iter, calls_before_big_iter);
+}
+
+#[test]
+fn test_composite_tonelli_shanks_parity_with_solve_crt() {
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Multi-factor including prime powers and powers of 2: 2^4 * 3^2 * 5 * 7 = 5040
+    let factors: Vec<Uint> = [2u64, 2, 2, 2, 3, 3, 5, 7]
+        .into_iter()
+        .map(Uint::from_u64)
+        .collect();
+    let total_mod = Uint::from_u64(16 * 9 * 5 * 7);
+    let n = Int::one();
+
+    let mut iter = composite_tonelli_shanks(n, &factors);
+    let mut actual: Vec<Int> = iter.by_ref().collect();
+    assert!(!iter.math_interruption);
+    actual.sort();
+
+    // Build expected roots directly via solve_crt
+    let r2 = solve_mod_2_k(n, 4);
+    let r3 = vec![Int::from_u32(1), Int::from_u32(8)];
+    let r5 = vec![Int::from_u32(1), Int::from_u32(4)];
+    let r7 = vec![Int::from_u32(1), Int::from_u32(6)];
+    let moduli = [
+        Int::from_u32(16),
+        Int::from_u32(9),
+        Int::from_u32(5),
+        Int::from_u32(7),
+    ];
+    let mut expected = Vec::new();
+    for &a in &r2 {
+        for &b in &r3 {
+            for &c in &r5 {
+                for &d in &r7 {
+                    expected.push(solve_crt(&[a, b, c, d], &moduli).unwrap());
+                }
+            }
+        }
+    }
+    expected.sort();
+    assert_eq!(actual, expected);
+    for &r in &actual {
+        assert_eq!(
+            mul_mod_u512(r.as_uint(), r.as_uint(), total_mod),
+            Uint::one()
+        );
+    }
+
+    // Single prime factor
+    let single: Vec<Int> =
+        composite_tonelli_shanks(Int::from_u32(4), &[Uint::from_u64(17)]).collect();
+    let mut single_sorted = single;
+    single_sorted.sort();
+    assert_eq!(single_sorted, vec![Int::from_u32(2), Int::from_u32(15)]);
+
+    // Quadratic non-residue (2 is a non-residue mod 5)
+    let mut nr_iter =
+        composite_tonelli_shanks(Int::from_u32(2), &[Uint::from_u64(3), Uint::from_u64(5)]);
+    assert_eq!(nr_iter.next(), None);
+    assert!(!nr_iter.math_interruption);
+}
+
+#[test]
+fn test_mod_inverse_big_and_u512_edge_cases() {
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Modulus <= 1 or non-positive
+    assert_eq!(mod_inverse_u512(Uint::from_u64(3), Uint::zero()), None);
+    assert_eq!(mod_inverse_u512(Uint::from_u64(3), Uint::one()), None);
+    assert_eq!(mod_inverse_big(Int::from_u32(3), Int::zero()), None);
+    assert_eq!(mod_inverse_big(Int::from_u32(3), -Int::from_u32(7)), None);
+
+    // Non-coprime and zero inputs
+    assert_eq!(mod_inverse_u512(Uint::zero(), Uint::from_u64(17)), None);
+    assert_eq!(
+        mod_inverse_u512(Uint::from_u64(6), Uint::from_u64(15)),
+        None
+    );
+    assert_eq!(mod_inverse_big(-Int::from_u32(6), Int::from_u32(15)), None);
+
+    // Negative and positive 450-bit coprime inputs
+    let m_u = (Uint::one() << 450) + Uint::from_u64(21);
+    let a_u = (Uint::one() << 320) + Uint::from_u64(11);
+    assert_eq!(gcd_u256(a_u, m_u), Uint::one());
+
+    let inv_u = mod_inverse_u512(a_u, m_u).expect("512-bit coprime inverse must exist");
+    assert!(inv_u < m_u);
+    assert_eq!(mul_mod_u512(a_u, inv_u, m_u), Uint::one());
+
+    let inv_pos = mod_inverse_big(a_u.as_int(), m_u.as_int()).expect("positive Int inverse");
+    assert_eq!(inv_pos, inv_u.as_int());
+
+    let inv_neg = mod_inverse_big(-a_u.as_int(), m_u.as_int()).expect("negative Int inverse");
+    assert_eq!(inv_neg, (m_u - inv_u).as_int());
+    let a_neg_mod = m_u - (a_u % m_u);
+    assert_eq!(mul_mod_u512(a_neg_mod, inv_neg.as_uint(), m_u), Uint::one());
 }

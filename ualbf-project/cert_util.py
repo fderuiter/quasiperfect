@@ -748,6 +748,7 @@ CORE_THEOREMS = [
     "UALBF.FFI.toU512_fromU512",
     "UALBF.FFI.fromU512_eq_fromU512Fast",
     "UALBF.FFI.modInverse_spec",
+    "UALBF.FFI.ualbf_mod_inverse_opt_eq",
     "UALBF.FFI.ualbf_mod_inverse_ok_limbs_eq",
     "UALBF.FFI.ualbf_mod_inverse_limb_eq",
     "UALBF.FFI.ualbf_check_crt_1155_limbs_eq",
