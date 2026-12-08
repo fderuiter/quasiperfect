@@ -143,17 +143,6 @@ def verify_sidecar_file(cert, sidecar_path):
     print(f"✓ Sidecar log digest and schema verified ({computed_hash}).")
 
 
-def verify_theorem_checksum(thm, manifest_path=None, allow_missing_sources=False):
-    """
-    Compute and verify the checksum for a single theorem entry.
-
-    The checksum is computed using the physical file content hash.
-    """
-    return cert_util.verify_theorem_checksum(
-        thm, manifest_path, allow_missing_sources=allow_missing_sources
-    )
-
-
 from fractions import Fraction
 import math
 
@@ -816,7 +805,7 @@ def verify_certificate(
     # Verify per-theorem checksums
     print("\n--- Verifying Theorem Checksums ---")
     for thm in manifest.get("theorems", []):
-        if not verify_theorem_checksum(
+        if not cert_util.verify_theorem_checksum(
             thm, manifest_path, allow_missing_sources=allow_missing
         ):
             print(
