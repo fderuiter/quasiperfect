@@ -332,7 +332,7 @@ lemma hasPrime_sound {N q : ℕ} {es : List Entry} (hv : ValidEntries N es)
       exact ih hxs h
 
 lemma checkExpWit_sound {N p k : ℕ} {es : List Entry} {w : ExpWitness}
-    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hv : ValidEntries N es)
+    (h_qpn : IsQuasiperfect N) (hv : ValidEntries N es)
     (hp : p ∈ N.primeFactors) (hk_even : 2 ∣ k)
     (hcheck : checkExpWit es p k w = true) :
     N.factorization p ≠ k := by
@@ -357,8 +357,10 @@ lemma checkExpWit_sound {N p k : ℕ} {es : List Entry} {w : ExpWitness}
     intro heq
     unfold checkExpWit at hcheck
     simp only [nat_add_eq, nat_mod_eq] at hcheck
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Nat.beq_eq] at hcheck
-    rcases hcheck with ⟨hp3, hk3⟩ | hsig3
+    simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hcheck
+    obtain ⟨hhas3, hmod3⟩ := hcheck
+    have h3 : 3 ∣ N := Nat.dvd_of_mem_primeFactors (hasPrime_sound hv hhas3)
+    rcases hmod3 with ⟨hp3, hk3⟩ | hsig3
     · exact qpn_exp_mod3_rule h_qpn h3 hp hp3 (by rw [heq]; exact hk3)
     · obtain ⟨j, hj⟩ := hk_even
       have hexact : ExactValuation p (2 * j) N := by
@@ -386,7 +388,7 @@ lemma checkExpWit_sound {N p k : ℕ} {es : List Entry} {w : ExpWitness}
     exact qpn_exp_ne_of_coprime h_qpn hp hq_mem hk_even h_sig_dvd
 
 lemma checkEvenRange_sound {N p : ℕ} {es : List Entry} {wits : List (Nat × ExpWitness)}
-    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hv : ValidEntries N es)
+    (h_qpn : IsQuasiperfect N) (hv : ValidEntries N es)
     (hp : p ∈ N.primeFactors) :
     ∀ steps start, 2 ∣ start → checkEvenRange es p wits steps start = true →
       ∀ k, start ≤ k → k < start + 2 * steps → 2 ∣ k → N.factorization p ≠ k := by
@@ -409,7 +411,7 @@ lemma checkEvenRange_sound {N p : ℕ} {es : List Entry} {wits : List (Nat × Ex
         simp only [↓reduceIte] at hcheck
         by_cases hkeq : k = start
         · subst hkeq
-          exact checkExpWit_sound h_qpn h3 hv hp h2s hcw
+          exact checkExpWit_sound h_qpn hv hp h2s hcw
         · have hge : start + 2 ≤ k := by
             obtain ⟨a, rfl⟩ := h2s
             obtain ⟨b, rfl⟩ := h2k
@@ -928,15 +930,15 @@ lemma checkRangeLU_sound {N l5n l5d u5n u5d pMin x : ℕ} {T5 : Finset ℕ}
           have hp6_sub_pos : 0 < p6 - 1 := by have := hp6_prime.two_le; omega
           exact qpn_deficient_contra h_qpn hT5 hu5d_pos hhi5 hp6_sub_pos htail hbound
 
-lemma checkP5Fast_sound {N ln ld un ud pMin x : ℕ} {T4 : Finset ℕ}
-    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hT4 : T4 ⊆ N.primeFactors)
+lemma checkP5Fast_sound {N ln ld un ud pMin x : ℕ} {T4 : Finset ℕ} {div3 : Bool}
+    (h_qpn : IsQuasiperfect N) (hdiv3 : div3 = true → 3 ∣ N) (hT4 : T4 ⊆ N.primeFactors)
     (hlo4 : ln * prodPow N T4 ≤ ld * prodSigma N T4)
     (hhi4 : prodSigma N T4 * ud ≤ prodPow N T4 * un)
     (hud_pos : 0 < ud) (hpMin : pMin ≤ N)
     (hx_mem : x ∈ N.primeFactors) (hx_not : x ∉ T4)
     (hcard_rem : (N.primeFactors \ insert x T4).card ≤ 1)
     (hgt_rem : ∀ p ∈ N.primeFactors \ insert x T4, x < p)
-    (hcheck : checkP5Fast ln ld un ud pMin x = true) :
+    (hcheck : checkP5Fast div3 ln ld un ud pMin x = true) :
     False := by
   have hx_prime := Nat.prime_of_mem_primeFactors hx_mem
   have hT5_sub : insert x T4 ⊆ N.primeFactors := Finset.insert_subset_iff.mpr ⟨hx_mem, hT4⟩
@@ -990,7 +992,7 @@ lemma checkP5Fast_sound {N ln ld un ud pMin x : ℕ} {T4 : Finset ℕ}
   by_cases hsc : isSmallCompWheel x = true
   · exact absurd hx_prime (not_prime_of_isSmallCompWheel hsc)
   · simp only [hsc, Bool.false_eq_true, ↓reduceIte] at hcheck
-    by_cases hcond : ((Nat.beq (x % 8) 1 || Nat.beq (x % 8) 7) && Nat.beq (x % 3) 2) = true
+    by_cases hcond : ((Nat.beq (x % 8) 1 || Nat.beq (x % 8) 7) && (!div3 || Nat.beq (x % 3) 2)) = true
     · simp only [hcond, ↓reduceIte] at hcheck
       by_cases hfast : checkRangeLU (ln * (x * x + x + 1)) (ld * (x * x)) (un * x) (ud * (x - 1)) pMin x = true
       · exact checkRangeLU_sound h_qpn hT5_sub hlo_e2 hhi_eul (Nat.mul_pos hud_pos hx_sub_pos) hpMin hcard_rem hgt_rem hfast
@@ -1018,16 +1020,27 @@ lemma checkP5Fast_sound {N ln ld un ud pMin x : ℕ} {T4 : Finset ℕ}
     · simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hcheck
       have hodd : x % 2 = 1 := qpn_prime_odd h_qpn hx_mem
       have hge4 : 4 ≤ N.factorization x := by
+        obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn x
         by_cases hx3 : x = 3
         · subst hx3
           have h4 := qpn_exp_mod8_3 h_qpn hx_mem (by decide)
           omega
-        · apply qpn_exp_ge_four_of_mod h_qpn h3 hx_mem
-          have h3ne0 : x % 3 ≠ 0 := by
-            intro h0
-            rcases hx_prime.eq_one_or_self_of_dvd 3 (Nat.dvd_of_mod_eq_zero h0) with h' | h' <;> omega
-          simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hcond
-          omega
+        · by_cases h8 : x % 8 = 3 ∨ x % 8 = 5
+          · rcases h8 with h83 | h85
+            · have := qpn_exp_mod8_3 h_qpn hx_mem h83; omega
+            · have := qpn_exp_mod8_5 h_qpn hx_mem h85; omega
+          · have hdiv3_true : div3 = true := by
+              cases div3 with
+              | false =>
+                simp only [Bool.not_false, Bool.true_or, Bool.and_true, Bool.or_eq_true, Nat.beq_eq] at hcond
+                omega
+              | true => rfl
+            have h3 : 3 ∣ N := hdiv3 hdiv3_true
+            have h3ne0 : x % 3 ≠ 0 := by
+              intro h0
+              rcases hx_prime.eq_one_or_self_of_dvd 3 (Nat.dvd_of_mod_eq_zero h0) with h' | h' <;> omega
+            simp only [hdiv3_true, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hcond
+            exact qpn_exp_ge_four_of_mod h_qpn h3 hx_mem (by omega)
       by_cases hfast : checkRangeLU (ln * (x * x * (x * x) + x * x * x + x * x + x + 1))
           (ld * (x * x * (x * x))) (un * x) (ud * (x - 1)) pMin x = true
       · exact checkRangeLU_sound h_qpn hT5_sub (hlo_e4 hge4) hhi_eul
@@ -1035,8 +1048,47 @@ lemma checkP5Fast_sound {N ln ld un ud pMin x : ℕ} {T4 : Finset ℕ}
       · simp only [hfast, Bool.false_eq_true, ↓reduceIte] at hcheck
         exact absurd hx_prime (not_prime_of_isComposite hcheck)
 
+private lemma no_int_sq_between {s : ℕ} {y : ℤ}
+    (hlo : (s : ℤ) * (s : ℤ) < y * y)
+    (hhi : y * y < ((s : ℤ) + 1) * ((s : ℤ) + 1)) : False := by
+  by_cases hy0 : 0 ≤ y
+  · have h1 : (s : ℤ) < y := by nlinarith
+    have h2 : y < (s : ℤ) + 1 := by nlinarith
+    omega
+  · have h1 : (s : ℤ) < -y := by nlinarith
+    have h2 : -y < (s : ℤ) + 1 := by nlinarith
+    omega
+
+private lemma allFixed_prod_eq {N : ℕ} {es : List Entry}
+    (hv : ValidEntries N es) (hfix : allFixed es = true) :
+    prodPow N (es.map Entry.p).toFinset = lDenOf es ∧
+    prodSigma N (es.map Entry.p).toFinset = lNumOf es := by
+  induction es with
+  | nil => simp [prodPow, prodSigma, lDenOf, lNumOf]
+  | cons x xs ih =>
+    unfold allFixed at hfix
+    simp only [Bool.and_eq_true] at hfix
+    have hnodup := List.nodup_cons.mp hv.1
+    have hxv := hv.2 x (List.mem_cons_self ..)
+    have hxs : ValidEntries N xs :=
+      ⟨hnodup.2, fun y hy => hv.2 y (List.mem_cons_of_mem _ hy)⟩
+    obtain ⟨hPxs, hSxs⟩ := ih hxs hfix.2
+    have hx_not : x.p ∉ (xs.map Entry.p).toFinset := by
+      simpa [List.mem_toFinset] using hnodup.1
+    have hx_prime := Nat.prime_of_mem_primeFactors hxv.1
+    have hx_eq : N.factorization x.p = x.e := hxv.2.2 hfix.1
+    constructor
+    · simp only [List.map_cons, List.toFinset_cons, prodPow, Finset.prod_insert hx_not, lDenOf,
+        nat_mul_eq, nat_pow_eq]
+      rw [hx_eq]
+      exact congrArg (x.p ^ x.e * ·) hPxs
+    · simp only [List.map_cons, List.toFinset_cons, prodSigma, Finset.prod_insert hx_not, lNumOf,
+        nat_mul_eq]
+      rw [hx_eq, sigmaPP_eq_sigma hx_prime]
+      exact congrArg (sigma (x.p ^ x.e) * ·) hSxs
+
 lemma checkP6Wit_sound {N lNum lDen uNum uDen pMin x : ℕ} {es : List Entry} {w : P6Witness}
-    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (h_qpn : IsQuasiperfect N)
     (hv : ValidEntries N es)
     (hlo : lNum * prodPow N (es.map Entry.p).toFinset ≤ lDen * prodSigma N (es.map Entry.p).toFinset)
     (hhi : prodSigma N (es.map Entry.p).toFinset * uDen ≤ prodPow N (es.map Entry.p).toFinset * uNum)
@@ -1061,11 +1113,13 @@ lemma checkP6Wit_sound {N lNum lDen uNum uDen pMin x : ℕ} {es : List Entry} {w
     simp only [Bool.and_eq_true, Bool.or_eq_true, Nat.beq_eq] at hcheck
     obtain ⟨hmod, hab⟩ := hcheck
     have hge4 : 4 ≤ N.factorization x := by
-      apply qpn_exp_ge_four_of_mod h_qpn h3 hx_mem
-      rcases hmod with (h83 | h85) | h31
-      · left; exact h83
-      · right; left; exact h85
-      · right; right; exact h31
+      have hx_ge2 := qpn_factorization_ge_two h_qpn hx_mem
+      obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn x
+      rcases hmod with (h83 | h85) | ⟨hhas3, h31⟩
+      · have := qpn_exp_mod8_3 h_qpn hx_mem h83; omega
+      · have := qpn_exp_mod8_5 h_qpn hx_mem h85; omega
+      · have h3 : 3 ∣ N := Nat.dvd_of_mem_primeFactors (hasPrime_sound hv hhas3)
+        exact qpn_exp_ge_four_of_mod h_qpn h3 hx_mem (Or.inr (Or.inr h31))
     obtain ⟨hgt, hgap⟩ := isAbundantNat_sound hab
     have hT6_sub : insert x (es.map Entry.p).toFinset ⊆ N.primeFactors :=
       Finset.insert_subset_iff.mpr ⟨hx_mem, hT_sub⟩
@@ -1150,9 +1204,82 @@ lemma checkP6Wit_sound {N lNum lDen uNum uDen pMin x : ℕ} {es : List Entry} {w
     rw [sigmaModList_sound hv hfix] at hmod1
     rw [hmod1] at hne1
     simp at hne1
+  | disc s =>
+    unfold checkP6Wit at hcheck
+    simp only [nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
+    simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hcheck
+    obtain ⟨⟨⟨⟨⟨hfix, hSlt2M⟩, h1leS⟩, hlo_sq⟩, hhi_sq⟩, hab⟩ := hcheck
+    obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn x
+    have hx_ge2 := qpn_factorization_ge_two h_qpn hx_mem
+    by_cases hv2 : N.factorization x = 2
+    · obtain ⟨hPeq, hSeq⟩ := allFixed_prod_eq hv hfix
+      have hN : N ≠ 0 := h_qpn.1.ne'
+      have hN_eq : N = lDenOf es * (x * x) := by
+        have hs := prodPow_split hN hT_sub
+        rw [hdiff, hPeq, prodPow, Finset.prod_singleton, hv2, sq] at hs
+        exact hs
+      have hS_eq : sigma N = lNumOf es * (x * x + x + 1) := by
+        have hs := sigma_split hN hT_sub
+        rw [hdiff, hSeq, prodSigma, Finset.prod_singleton, hv2, sigma_pp_eq_two hx_prime] at hs
+        exact hs
+      have hqpn_eq : lNumOf es * (x * x + x + 1) = 2 * (lDenOf es * (x * x)) + 1 := by
+        rw [← hS_eq, ← hN_eq]; exact h_qpn.2
+      set M := lDenOf es
+      set S := lNumOf es
+      set d := S * S + 4 * ((2 * M - S) * (S - 1))
+      set y : ℤ := 2 * (2 * (M : ℤ) - (S : ℤ)) * (x : ℤ) - (S : ℤ)
+      have hy_sq : y * y = (d : ℤ) := by
+        have hqpn_z : (S : ℤ) * ((x : ℤ) * (x : ℤ) + (x : ℤ) + 1) =
+            2 * ((M : ℤ) * ((x : ℤ) * (x : ℤ))) + 1 := by exact_mod_cast hqpn_eq
+        have hd_z : (d : ℤ) = (S : ℤ) * (S : ℤ) + 4 * ((2 * (M : ℤ) - (S : ℤ)) * ((S : ℤ) - 1)) := by
+          dsimp only [d]
+          zify [le_of_lt hSlt2M, h1leS]
+        have halg : y * y - ((S : ℤ) * (S : ℤ) + 4 * ((2 * (M : ℤ) - (S : ℤ)) * ((S : ℤ) - 1))) =
+            4 * (2 * (M : ℤ) - (S : ℤ)) *
+              (2 * ((M : ℤ) * ((x : ℤ) * (x : ℤ))) + 1 - (S : ℤ) * ((x : ℤ) * (x : ℤ) + (x : ℤ) + 1)) := by
+          dsimp only [y]; ring
+        rw [hd_z]
+        rw [hqpn_z] at halg
+        linarith
+      have hlo_z : (s : ℤ) * (s : ℤ) < y * y := by
+        rw [hy_sq]; exact_mod_cast hlo_sq
+      have hhi_z : y * y < ((s : ℤ) + 1) * ((s : ℤ) + 1) := by
+        rw [hy_sq]; exact_mod_cast hhi_sq
+      exact no_int_sq_between hlo_z hhi_z
+    · have hge4 : 4 ≤ N.factorization x := by omega
+      obtain ⟨hgt, hgap⟩ := isAbundantNat_sound hab
+      have hT6_sub : insert x (es.map Entry.p).toFinset ⊆ N.primeFactors :=
+        Finset.insert_subset_iff.mpr ⟨hx_mem, hT_sub⟩
+      have hP6 : prodPow N (insert x (es.map Entry.p).toFinset) =
+          x ^ (N.factorization x) * prodPow N (es.map Entry.p).toFinset := by
+        rw [prodPow, Finset.prod_insert hx_not]; rfl
+      have hS6 : prodSigma N (insert x (es.map Entry.p).toFinset) =
+          sigma (x ^ (N.factorization x)) * prodSigma N (es.map Entry.p).toFinset := by
+        rw [prodSigma, Finset.prod_insert hx_not]; rfl
+      have hmono : (x * x * (x * x) + x * x * x + x * x + x + 1) * x ^ (N.factorization x) ≤
+          (x * x * (x * x)) * sigma (x ^ (N.factorization x)) := by
+        have := sigma_pp_mono hx_prime hge4
+        rw [sigma_pp_eq_four hx_prime] at this
+        have h1 : x ^ 4 + x ^ 3 + x ^ 2 + x + 1 = x * x * (x * x) + x * x * x + x * x + x + 1 := by ring
+        have h2 : x ^ 4 = x * x * (x * x) := by ring
+        rw [h1, h2] at this
+        exact this
+      have hlo6 : (lNum * (x * x * (x * x) + x * x * x + x * x + x + 1)) *
+            prodPow N (insert x (es.map Entry.p).toFinset) ≤
+          (lDen * (x * x * (x * x))) * prodSigma N (insert x (es.map Entry.p).toFinset) := by
+        rw [hP6, hS6]
+        calc lNum * (x * x * (x * x) + x * x * x + x * x + x + 1) *
+              (x ^ (N.factorization x) * prodPow N (es.map Entry.p).toFinset)
+            = ((x * x * (x * x) + x * x * x + x * x + x + 1) * x ^ (N.factorization x)) *
+              (lNum * prodPow N (es.map Entry.p).toFinset) := by ring
+          _ ≤ ((x * x * (x * x)) * sigma (x ^ (N.factorization x))) *
+              (lDen * prodSigma N (es.map Entry.p).toFinset) := Nat.mul_le_mul hmono hlo
+          _ = lDen * (x * x * (x * x)) *
+              (sigma (x ^ (N.factorization x)) * prodSigma N (es.map Entry.p).toFinset) := by ring
+      exact qpn_abundant_contra h_qpn hT6_sub hlo6 hpMin hgt hgap
 
 lemma checkP6Range_sound {N lNum lDen uNum uDen pMin : ℕ} {es : List Entry} {wits : List (Nat × P6Witness)}
-    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (h_qpn : IsQuasiperfect N)
     (hv : ValidEntries N es)
     (hlo : lNum * prodPow N (es.map Entry.p).toFinset ≤ lDen * prodSigma N (es.map Entry.p).toFinset)
     (hhi : prodSigma N (es.map Entry.p).toFinset * uDen ≤ prodPow N (es.map Entry.p).toFinset * uNum)
@@ -1188,7 +1315,7 @@ lemma checkP6Range_sound {N lNum lDen uNum uDen pMin : ℕ} {es : List Entry} {w
         simp only at hcheck
         cases hcw : checkP6Wit es lNum lDen uNum uDen pMin p6 w with
         | false => simp [hcw] at hcheck
-        | true => exact checkP6Wit_sound h_qpn h3 hv hlo hhi huDen_pos hpMin hp6_mem hp6_not hdiff hcw
+        | true => exact checkP6Wit_sound h_qpn hv hlo hhi huDen_pos hpMin hp6_mem hp6_not hdiff hcw
     · cases hsc : isSmallComp start
       · cases hc : isComposite start
         · simp only [hsc, hc, Bool.false_eq_true, ↓reduceIte] at hcheck
@@ -1291,7 +1418,7 @@ lemma nat_tail_bound_le2 (S : Finset ℕ) (hi : ℕ) (hhi : 1 ≤ hi)
   rw [mul_comm ((((hi + 1) * (hi + 1) : ℕ) : ℚ))] at h_comb
   exact_mod_cast h_comb
 
-lemma verifyBranchList_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+lemma verifyBranchList_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
     {checkChild : Cert → List Entry → Nat → Nat → Bool}
     (hChild : ∀ c es lastP rem, checkChild c es lastP rem = true → ValidState N es lastP rem → False)
     (ps : List (Nat × Nat × List (Nat × ExpWitness) × Cert))
@@ -1316,15 +1443,16 @@ lemma verifyBranchList_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
         have hv_even := qpn_factorization_even h_qpn pMin
         have hv_ge2 := qpn_factorization_ge_two h_qpn hp_mem
         have hhi : N.factorization pMin < 2 + 2 * ((eInit - 2) / 2) := by omega
-        exact checkEvenRange_sound h_qpn h3 hs.entries_valid hp_mem
+        exact checkEvenRange_sound h_qpn hs.entries_valid hp_mem
           ((eInit - 2) / 2) 2 (by decide) hrange (N.factorization pMin) hv_ge2 hhi hv_even rfl
       have hs' := add_prime_valid hs hp_mem hp_gt hp_min he_le
       exact hChild child _ pMin (rem - 1) hchild hs'
     · exact ih hrest hmem_tl
 
-lemma checkP5Wheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+lemma checkP5Wheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
     {checkChild : Cert → List Entry → Nat → Nat → Bool}
     (hChild : ∀ c es lastP rem, checkChild c es lastP rem = true → ValidState N es lastP rem → False)
+    (div3 : Bool) (hdiv3 : div3 = true → 3 ∣ N)
     (ln ld un ud pMin : ℕ) (es : List Entry) (lastP rem : ℕ)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (hs : ValidState N es lastP rem)
@@ -1337,15 +1465,15 @@ lemma checkP5Wheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (hcard_rem : (N.primeFactors \ insert p5 (es.map Entry.p).toFinset).card ≤ 1)
     (hgt_rem : ∀ q ∈ N.primeFactors \ insert p5 (es.map Entry.p).toFinset, p5 < q)
     (lo hi : ℕ) (hlo_le : lo ≤ p5) (hp5_le_hi : p5 ≤ hi)
-    (hcheck : checkP5Wheel checkChild ln ld un ud pMin es rem exceptions lo hi p5 = true) :
+    (hcheck : checkP5Wheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi p5 = true) :
     False := by
   unfold checkP5Wheel at hcheck
   simp only [cond_eq_ite, nat_sub_eq, nat_div_eq, nat_mod_eq] at hcheck
   have hblt1 : Nat.blt p5 lo = false := by rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
   have hblt2 : Nat.blt hi p5 = false := by rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
   simp only [hblt1, hblt2, Bool.false_eq_true, ↓reduceIte] at hcheck
-  by_cases hfast : checkP5Fast ln ld un ud pMin p5 = true
-  · exact checkP5Fast_sound h_qpn h3 (validEntries_subset hs.entries_valid)
+  by_cases hfast : checkP5Fast div3 ln ld un ud pMin p5 = true
+  · exact checkP5Fast_sound h_qpn hdiv3 (validEntries_subset hs.entries_valid)
       hlo4 hhi4 hud_pos hpMin hp5_mem hp5_not hcard_rem hgt_rem hfast
   · simp only [hfast, Bool.false_eq_true, ↓reduceIte] at hcheck
     cases hlu : lookupBTree p5 exceptions with
@@ -1360,14 +1488,15 @@ lemma checkP5Wheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
         have hv_even := qpn_factorization_even h_qpn p5
         have hv_ge2 := qpn_factorization_ge_two h_qpn hp5_mem
         have hhi : N.factorization p5 < 2 + 2 * ((eInit - 2) / 2) := by omega
-        exact checkEvenRange_sound h_qpn h3 hs.entries_valid hp5_mem
+        exact checkEvenRange_sound h_qpn hs.entries_valid hp5_mem
           ((eInit - 2) / 2) 2 (by decide) hrange (N.factorization p5) hv_ge2 hhi hv_even rfl
       have hs' := add_prime_valid hs hp5_mem hp5_gt hp5_min he_le
       exact hChild child _ p5 (rem - 1) hchild hs'
 
-lemma checkWheelBlock_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+lemma checkWheelBlock_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
     {checkChild : Cert → List Entry → Nat → Nat → Bool}
     (hChild : ∀ c es lastP rem, checkChild c es lastP rem = true → ValidState N es lastP rem → False)
+    (div3 : Bool) (hdiv3 : div3 = true → 3 ∣ N)
     (ln ld un ud pMin : ℕ) (es : List Entry) (lastP rem : ℕ)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (hs : ValidState N es lastP rem)
@@ -1383,7 +1512,7 @@ lemma checkWheelBlock_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (lo hi base : ℕ) (hbase_mod : base % 30 = 0)
     (hlo_le : lo ≤ p5) (hp5_le_hi : p5 ≤ hi)
     (hbase_le : base ≤ p5) (hp5_lt : p5 < base + 30)
-    (hcheck : checkWheelBlock checkChild ln ld un ud pMin es rem exceptions lo hi base = true) :
+    (hcheck : checkWheelBlock checkChild div3 ln ld un ud pMin es rem exceptions lo hi base = true) :
     False := by
   unfold checkWheelBlock at hcheck
   simp only [cond_eq_ite, nat_add_eq] at hcheck
@@ -1413,18 +1542,19 @@ lemma checkWheelBlock_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
   obtain ⟨h6, hcheck⟩ := ite_and hcheck
   obtain ⟨h7, h8⟩ := ite_and hcheck
   rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h1
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h2
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h3'
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h4
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h5
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h6
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h7
-  · exact checkP5Wheel_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h8
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h1
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h2
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h3'
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h4
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h5
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h6
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h7
+  · exact checkP5Wheel_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions hs hlo4 hhi4 hud_pos hpMin _ hp5_mem hp5_not hp5_gt hp5_min hcard_rem hgt_rem lo hi hlo_le hp5_le_hi h8
 
-lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
     {checkChild : Cert → List Entry → Nat → Nat → Bool}
     (hChild : ∀ c es lastP rem, checkChild c es lastP rem = true → ValidState N es lastP rem → False)
+    (div3 : Bool) (hdiv3 : div3 = true → 3 ∣ N)
     (ln ld un ud pMin : ℕ) (es : List Entry) (lastP rem : ℕ)
     (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
     (hs : ValidState N es lastP rem)
@@ -1439,7 +1569,7 @@ lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     (hgt_rem : ∀ q ∈ N.primeFactors \ insert p5 (es.map Entry.p).toFinset, p5 < q)
     (lo hi : ℕ) (hlo_le : lo ≤ p5) (hp5_le_hi : p5 ≤ hi) :
     ∀ d base,
-      sweepWheel checkChild ln ld un ud pMin es rem exceptions lo hi d base = true →
+      sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d base = true →
       base % 30 = 0 → base ≤ p5 → p5 < base + 30 * Nat.shiftLeft 1 d → False := by
   intro d
   induction d with
@@ -1452,7 +1582,7 @@ lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     have hblt : Nat.blt hi base = false := by
       rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
     simp only [hblt, Bool.false_eq_true, ↓reduceIte] at hcheck
-    exact checkWheelBlock_sound h_qpn h3 hChild ln ld un ud pMin es lastP rem exceptions
+    exact checkWheelBlock_sound h_qpn hChild div3 hdiv3 ln ld un ud pMin es lastP rem exceptions
       hs hlo4 hhi4 hud_pos hpMin p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
       lo hi base hbase_mod hlo_le hp5_le_hi hbase_le (by omega) hcheck
   | succ d ih =>
@@ -1462,7 +1592,7 @@ lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
     have hblt : Nat.blt hi base = false := by
       rw [Bool.eq_false_iff]; simp [Nat.blt_eq]; omega
     simp only [hblt, Bool.false_eq_true, ↓reduceIte] at hcheck
-    cases h1 : sweepWheel checkChild ln ld un ud pMin es rem exceptions lo hi d base with
+    cases h1 : sweepWheel checkChild div3 ln ld un ud pMin es rem exceptions lo hi d base with
     | false => rw [h1] at hcheck; simp at hcheck
     | true =>
       rw [h1] at hcheck
@@ -1476,7 +1606,49 @@ lemma sweepWheel_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
       · exact ih base h1 hbase_mod hbase_le hlt_mid
       · exact ih (base + 30 * Nat.shiftLeft 1 d) hcheck hmid_mod (by omega) (by rw [hshift_eq] at hp5_lt_end; omega)
 
-lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
+lemma applyMultilinearLifts_valid {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (lifts : List (Nat × Nat × List (Nat × ExpWitness))) :
+    ∀ {es es' : List Entry} {lastP rem : ℕ},
+      applyMultilinearLifts lifts es = some es' →
+      ValidState N es lastP rem →
+      ValidState N es' lastP rem := by
+  induction lifts with
+  | nil =>
+    intro es es' lastP rem h hs
+    simp only [applyMultilinearLifts, Option.some.injEq] at h
+    subst h
+    exact hs
+  | cons hd tl ih =>
+    intro es es' lastP rem h hs
+    rcases hd with ⟨idx, eNext, wits⟩
+    unfold applyMultilinearLifts at h
+    simp only [cond_eq_ite, nat_sub_eq, nat_div_eq, nat_mod_eq] at h
+    cases hget : es[idx]? with
+    | none => rw [hget] at h; cases h
+    | some x =>
+      rw [hget] at h
+      simp only at h
+      split_ifs at h with hcond
+      · simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.beq_eq, Nat.blt_eq] at hcond
+        obtain ⟨⟨⟨⟨_, he2⟩, hen2⟩, hlt⟩, hrange⟩ := hcond
+        have hx_mem : x ∈ es := List.mem_of_getElem? hget
+        have hx_v := hs.entries_valid.2 x hx_mem
+        have hv_even := qpn_factorization_even h_qpn x.p
+        have hge_next : eNext ≤ N.factorization x.p := by
+          by_contra hlt_e
+          have hlo_e : x.e ≤ N.factorization x.p := hx_v.2.1
+          have hhi_e : N.factorization x.p < x.e + 2 * ((eNext - x.e) / 2) := by omega
+          exact checkEvenRange_sound h_qpn hs.entries_valid hx_v.1
+            ((eNext - x.e) / 2) x.e (Nat.dvd_of_mod_eq_zero he2) hrange
+            (N.factorization x.p) hlo_e hhi_e hv_even rfl
+        obtain ⟨hv', hmap', hmem'⟩ := @updateEntry_valid N idx eNext false es x
+          hs.entries_valid hget hge_next (fun h' => by cases h')
+        have hs' : ValidState N (updateEntry idx eNext false es) lastP rem :=
+          ⟨hv', fun y hy => by obtain ⟨z, hz, hzp⟩ := hmem' y hy; rw [hzp]; exact hs.entries_le_last z hz,
+           by rw [hmap']; exact hs.all_covered, by rw [hmap']; exact hs.rem_bound⟩
+        exact ih h hs'
+
+lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∀ fuel c es lastP rem,
       verifyCert fuel c es lastP rem = true →
       ValidState N es lastP rem → False := by
@@ -1604,7 +1776,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
               obtain ⟨a, ha⟩ := hv_even
               omega
             have hhi : N.factorization x.p < (x.e + 2) + 2 * ((eNext - x.e) / 2 - 1) := by omega
-            exact checkEvenRange_sound h_qpn h3 hs.entries_valid hx_v.1
+            exact checkEvenRange_sound h_qpn hs.entries_valid hx_v.1
               ((eNext - x.e) / 2 - 1) (x.e + 2) (by omega) hrange
               (N.factorization x.p) hlo hhi hv_even rfl
           obtain ⟨hv', hmap', hmem'⟩ := @updateEntry_valid N idx eNext false es x
@@ -1636,7 +1808,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
         · have hpMin_prime := Nat.prime_of_mem_primeFactors hpMin_mem
           have hmem_map : pMin ∈ ps.map (fun t => t.1) :=
             checkCompOutside_sound (T - lastP - 1) (lastP + 1) hcomp pMin (by omega) (by omega) hpMin_prime
-          exact verifyBranchList_sound h_qpn h3 ih ps es lastP T rem hbl hs pMin hpMin_mem hpMin_gt hpMin_min hmem_map
+          exact verifyBranchList_sound h_qpn ih ps es lastP T rem hbl hs pMin hpMin_mem hpMin_gt hpMin_min hmem_map
         · have hs' : ValidState N es (T - 1) rem :=
             ⟨hs.entries_valid,
              fun x hx => by have := hs.entries_le_last x hx; omega,
@@ -1721,7 +1893,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
             · rcases hlm with hle_last | hab
               · omega
               · exact abundant_at_upper_bound h_qpn hsub hb.2.2.2.1 hpMin hp6_mem hp6_not (by omega) hab
-            · exact checkP6Range_sound h_qpn h3 hs.entries_valid hb.2.2.2.1 hb.2.2.2.2 hb.2.1 hpMin
+            · exact checkP6Range_sound h_qpn hs.entries_valid hb.2.2.2.1 hb.2.2.2.2 hb.2.1 hpMin
                 hp6_mem hp6_not hdiff (hi - lo + 1) lo (by omega) (by omega) hrange
     | p5Sweep ln ld un ud lo hi depth exceptions =>
       unfold verifyCert at hcheck
@@ -1809,28 +1981,43 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :
               have hle := hp5_min q hq_in
               omega
             have h1_le_N : 1 ≤ N := by have := h_qpn.1; omega
+            have hdiv3 : hasPrime 3 es = true → 3 ∣ N := fun h3' =>
+              Nat.dvd_of_mem_primeFactors (hasPrime_sound hs.entries_valid h3')
             split_ifs at hsweep with hbig1 hbig2 hbig3
-            · exact sweepWheel_sound h_qpn h3 ih ln ld un ud 1000000000000000000 es lastP rem exceptions
+            · exact sweepWheel_sound h_qpn ih (hasPrime 3 es) hdiv3 ln ld un ud 1000000000000000000 es lastP rem exceptions
                 hs hlo4 hhi4 hud_pos (by omega) p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
-            · exact sweepWheel_sound h_qpn h3 ih ln ld un ud 1000000000000 es lastP rem exceptions
+            · exact sweepWheel_sound h_qpn ih (hasPrime 3 es) hdiv3 ln ld un ud 1000000000000 es lastP rem exceptions
                 hs hlo4 hhi4 hud_pos (by omega) p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
-            · exact sweepWheel_sound h_qpn h3 ih ln ld un ud 2000000 es lastP rem exceptions
+            · exact sweepWheel_sound h_qpn ih (hasPrime 3 es) hdiv3 ln ld un ud 2000000 es lastP rem exceptions
                 hs hlo4 hhi4 hud_pos (by omega) p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
-            · exact sweepWheel_sound h_qpn h3 ih ln ld un ud 1 es lastP rem exceptions
+            · exact sweepWheel_sound h_qpn ih (hasPrime 3 es) hdiv3 ln ld un ud 1 es lastP rem exceptions
                 hs hlo4 hhi4 hud_pos h1_le_N p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
+    | multilinearResolve lifts =>
+      simp only [verifyCert] at hcheck
+      cases hml : applyMultilinearLifts lifts es with
+      | none => rw [hml] at hcheck; cases hcheck
+      | some es' =>
+        rw [hml] at hcheck
+        simp only at hcheck
+        have hs' := applyMultilinearLifts_valid h_qpn lifts hml hs
+        obtain ⟨hgt, hgap⟩ := isAbundantNat_sound hcheck
+        have hsub := validEntries_subset hs'.entries_valid
+        have hlo := (validEntries_bounds hs'.entries_valid).2.2.2.1
+        have hpMin := validEntries_lDen_le_N h_qpn hs'.entries_valid
+        exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
 
-/-- Top-level soundness entry point: any verified certificate starting at
-    `[{ p := 3, e := 4, fixed := false }]` with `lastP = 3` and `rem = 5`
-    refutes all 3-divisible quasiperfect numbers with `≤ 6` distinct prime factors. -/
-theorem qpn_div_3_omega_bound_of_cert {N : ℕ}
+/-- Generalized 3-divisible soundness entry point: any verified certificate starting at
+    `[{ p := 3, e := 4, fixed := false }]` with `lastP = 3` and `rem = k - 1`
+    refutes all 3-divisible quasiperfect numbers with `≤ k` distinct prime factors. -/
+theorem qpn_div_3_omega_bound_of_cert_k {N : ℕ}
     (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
-    (h_le6 : N.primeFactors.card ≤ 6)
+    (k : ℕ) (h_lek : N.primeFactors.card ≤ k)
     (fuel : ℕ) (c : Cert)
-    (hcert : verifyCert fuel c [{ p := 3, e := 4, fixed := false }] 3 5 = true) :
+    (hcert : verifyCert fuel c [{ p := 3, e := 4, fixed := false }] 3 (k - 1) = true) :
     False := by
   have h3_mem : 3 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h3, h_qpn.1.ne'⟩
@@ -1838,7 +2025,7 @@ theorem qpn_div_3_omega_bound_of_cert {N : ℕ}
     have h4 := qpn_exp_mod8_3 h_qpn h3_mem (by decide)
     have h2 := qpn_factorization_ge_two h_qpn h3_mem
     omega
-  have hs : ValidState N [{ p := 3, e := 4, fixed := false }] 3 5 := by
+  have hs : ValidState N [{ p := 3, e := 4, fixed := false }] 3 (k - 1) := by
     refine ⟨⟨by simp, ?_⟩, ?_, ?_, ?_⟩
     · intro x hx
       simp only [List.mem_singleton] at hx
@@ -1857,7 +2044,44 @@ theorem qpn_div_3_omega_bound_of_cert {N : ℕ}
         simp
       rw [hset, Finset.sdiff_singleton_eq_erase, Finset.card_erase_of_mem h3_mem]
       omega
-  exact verifyCert_sound h_qpn h3 fuel c _ 3 5 hcert hs
+  exact verifyCert_sound h_qpn fuel c _ 3 (k - 1) hcert hs
+
+/-- Top-level soundness entry point: any verified certificate starting at
+    `[{ p := 3, e := 4, fixed := false }]` with `lastP = 3` and `rem = 5`
+    refutes all 3-divisible quasiperfect numbers with `≤ 6` distinct prime factors. -/
+theorem qpn_div_3_omega_bound_of_cert {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
+    (h_le6 : N.primeFactors.card ≤ 6)
+    (fuel : ℕ) (c : Cert)
+    (hcert : verifyCert fuel c [{ p := 3, e := 4, fixed := false }] 3 5 = true) :
+    False :=
+  qpn_div_3_omega_bound_of_cert_k h_qpn h3 6 h_le6 fuel c hcert
+
+/-- Top-level soundness entry point for quasiperfect numbers coprime to 3:
+    any verified certificate starting at `[]` with `lastP = 3` and `rem = k`
+    refutes all quasiperfect numbers with `gcd(N, 3) = 1` and `≤ k` distinct prime factors. -/
+theorem qpn_coprime_3_omega_bound_of_cert {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h_cop : N.gcd 3 = 1)
+    (k : ℕ) (h_lek : N.primeFactors.card ≤ k)
+    (fuel : ℕ) (c : Cert)
+    (hcert : verifyCert fuel c [] 3 k = true) :
+    False := by
+  have hs : ValidState N [] 3 k := by
+    refine ⟨⟨by simp, fun x hx => by simp at hx⟩, fun x hx => by simp at hx, ?_, ?_⟩
+    · intro p hp
+      right
+      have hp_prime := Nat.prime_of_mem_primeFactors hp
+      have hp_odd := qpn_prime_odd h_qpn hp
+      have hp_ne3 : p ≠ 3 := by
+        rintro rfl
+        have h3dvd : 3 ∣ N := Nat.dvd_of_mem_primeFactors hp
+        have h3gcd : 3 ∣ N.gcd 3 := Nat.dvd_gcd h3dvd (dvd_refl 3)
+        rw [h_cop] at h3gcd
+        omega
+      have := hp_prime.two_le
+      omega
+    · simp [h_lek]
+  exact verifyCert_sound h_qpn fuel c [] 3 k hcert hs
 
 end UALBF.QPN.HagisCohen
 

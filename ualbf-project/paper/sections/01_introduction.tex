@@ -60,10 +60,13 @@ lock-free search engine.
 In this paper, we present the following core contributions:
 
 \begin{itemize}
-  \item \textbf{Formalized Parity and Divisibility Lemmas:}
+  \item \textbf{Formalized Parity, Divisibility, and Factor-Count Bounds:}
     We provide mechanically verified proofs in Lean~4 that a QPN cannot
-    be a double square, and establish the foundational $\sigma$ parity
-    and exact valuation lemmas (\cref{sec:math_foundations}).
+    be a double square, establish the foundational $\sigma$ parity
+    and exact valuation lemmas (\cref{sec:math_foundations}), and prove
+    purely inside the Lean~4 kernel (zero axioms, zero \texttt{sorry},
+    zero \texttt{native\_decide}) that every QPN satisfies $\omega(N) \ge 7$
+    unconditionally and $\omega(N) \ge 8$ whenever $\gcd(N,3)=1$.
 
   \item \textbf{Abundancy Index and Totient Ratio Analysis:}
     We formally verify that the abundancy index

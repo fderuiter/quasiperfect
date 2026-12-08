@@ -79,10 +79,10 @@ lean4-proofs/
   Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
 - **`UALBF/QPN/PrasadSunitha.lean`**
-  Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
+  Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
-- **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**
-  Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) via a pure-kernel certificate verifier and 8 independently kernel-checked certificate chunks (zero axioms, zero sorry, zero native_decide).
+- **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
+  Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
@@ -135,6 +135,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/ABCConjecture.lean`
 - `UALBF/QPN/BasicProperties.lean`
+- `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/HagisCohen.lean`
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`

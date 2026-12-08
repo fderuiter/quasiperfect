@@ -108,7 +108,7 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
 
     # Omega bounds, dynamic search_bounds, and conjectural_bounds
     assert bundle["omega_bounds"]["prasad_sunitha"]["proof_bound"] == 15
-    assert bundle["omega_bounds"]["div_5_coprime_3"]["proof_bound"] == 7
+    assert bundle["omega_bounds"]["div_5_coprime_3"]["proof_bound"] == 8
     assert bundle["omega_bounds"]["hagis1982"]["proof_bound"] == 7
     assert bundle["search_bounds"]["sieve_limit"] == 0
     assert bundle["search_bounds"]["max_exponent"] == 0
