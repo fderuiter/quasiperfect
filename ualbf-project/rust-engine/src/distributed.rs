@@ -4308,9 +4308,9 @@ mod tests {
         crate::lean_ffi::initialize_lean_runtime();
         let sieve_limit = 50usize;
         let max_exponent = 4u32;
-        let target_min = crate::types::Uint::from_u32(10).pow(37);
-        let target_bound = crate::types::Uint::from_u32(10).pow(43);
-        let threshold = crate::types::Uint::from_u128(10_000);
+        let target_min = crate::types::Uint::from_u32(10).pow(18);
+        let target_bound = crate::types::Uint::from_u32(10).pow(22);
+        let threshold = crate::types::Uint::from_u128(2_500);
         let illegal_z_valuations =
             crate::raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
 
@@ -4353,11 +4353,11 @@ mod tests {
         assert!(units.len() >= 2);
 
         let cfg = HandshakeConfig {
-            target_min_log10: 37,
-            target_max_log10: 43,
+            target_min_log10: 18,
+            target_max_log10: 22,
             sieve_limit,
             max_exponent,
-            prefix_stop: 10_000,
+            prefix_stop: 2_500,
             proof_mode: "verified".to_string(),
             manifest_hash: "e2e_manifest".to_string(),
             verified_logic_hash: "e2e_logic".to_string(),

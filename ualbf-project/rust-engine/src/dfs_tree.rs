@@ -38,6 +38,15 @@ pub extern "C" fn _rust_dfs_pop(
 }
 
 #[no_mangle]
+pub extern "C" fn _rust_dfs_evaluate_omitted_tail(
+    ctx: u64,
+    _w: *mut crate::lean_ffi::lean_object,
+) -> *mut crate::lean_ffi::lean_object {
+    crate::ffi_boundary::catch_ffi_panic((), || __rust_dfs_evaluate_omitted_tail(ctx));
+    unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_unit()) }
+}
+
+#[no_mangle]
 pub extern "C" fn _rust_dfs_get_prasad_sunitha_info(
     ctx: u64,
     _w: *mut crate::lean_ffi::lean_object,
@@ -1355,6 +1364,7 @@ pub fn check_and_evaluate_node(
             max_idx_3,
             max_idx_5,
             components.len(),
+            None,
         );
         return match outcome {
             RaycastOutcome::Handled => false,
@@ -1564,6 +1574,22 @@ fn explore_prefix_sequential(
     crate::lean_ffi::initialize_lean_runtime();
     unsafe {
         crate::lean_ffi::ualbf_dfs_loop(ctx_ptr, std::ptr::null_mut());
+    }
+
+    // Evaluate omitted-prime tail suffixes for the initial prefix after in-table DFS completes:
+    // - For the empty root prefix (n_l = 1, s_l = 1), evaluate exactly once per search in
+    //   Mod3Partition::CoprimeTo3 when start_bound.is_none() (preserving work-unit isolation).
+    // - For non-empty initial prefixes (e.g., direct caller or phase2_dfs), evaluate post-order.
+    if ctx.curr.factors.is_empty() {
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3
+            && start_bound.is_none()
+            && ctx.curr.n_l == Uint::one()
+            && ctx.curr.s_l == Uint::one()
+        {
+            evaluate_omitted_tail(&mut ctx);
+        }
+    } else {
+        evaluate_omitted_tail(&mut ctx);
     }
 }
 
@@ -1999,6 +2025,202 @@ pub fn __rust_dfs_pop(ctx: u64) {
     if let Some(parent) = dfs_ctx.saved_states.pop() {
         dfs_ctx.curr.restore_state(&parent);
     }
+}
+
+/// Computes the conservative Q64 fixed-point upper bound `ceil(tail_multiplier_fp^k_tail)`
+/// for `k_tail` omitted odd primes `q > max_prime_in_sieve`.
+#[inline]
+pub(crate) fn compute_pure_tail_best_achievable_fp(
+    k_tail: usize,
+    tail_multiplier_fp: Uint,
+) -> u128 {
+    let offset = (Uint::one() << 64) - Uint::one();
+    let mut best_fp: Uint = Uint::one() << 64;
+    for _ in 0..k_tail {
+        let prod = best_fp.checked_mul(tail_multiplier_fp).unwrap_or(Uint::MAX);
+        best_fp = prod.checked_add(offset).unwrap_or(Uint::MAX) >> 64;
+    }
+    best_fp.try_as_u128().unwrap_or(u128::MAX)
+}
+
+/// Evaluates omitted-prime suffixes (`q > backbone.max_prime_in_sieve`) for a small prefix
+/// (`curr.n_l < *stop_threshold`) in post-order after all in-table children have been explored.
+pub(crate) fn evaluate_omitted_tail(dfs_ctx: &mut DfsContext<'_>) {
+    if dfs_ctx
+        .shutdown_flag
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    {
+        return;
+    }
+
+    let curr = &*dfs_ctx.curr;
+    if curr.n_l >= *dfs_ctx.stop_threshold
+        || curr.n_l > *dfs_ctx.target_bound
+        || (!curr.factors.is_empty() && curr.last_idx >= dfs_ctx.components.len())
+    {
+        return;
+    }
+
+    let k_tail = dfs_ctx.backbone.max_allowed_factors(
+        dfs_ctx.backbone.num_components,
+        curr.n_l,
+        *dfs_ctx.target_bound,
+    );
+    if k_tail == 0 {
+        return;
+    }
+
+    let trace_emitter: Option<&dyn crate::trace::TraceEmitter> = dfs_ctx
+        .trace_sink
+        .map(|s| s as &dyn crate::trace::TraceEmitter)
+        .or_else(|| {
+            dfs_ctx
+                .trace_tx
+                .as_ref()
+                .map(|tx| tx as &dyn crate::trace::TraceEmitter)
+        });
+
+    let tail_best_achievable_fp =
+        compute_pure_tail_best_achievable_fp(k_tail, dfs_ctx.backbone.tail_multiplier_fp);
+    let target_num = get_target_abundance_num();
+    let target_den = get_target_abundance_den();
+
+    if crate::pruning_dispatch::dispatch_starvation_check(
+        curr.s_l,
+        curr.n_l,
+        tail_best_achievable_fp,
+        target_num,
+        target_den,
+    ) {
+        dfs_ctx.abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        if let Some(tx) = trace_emitter {
+            let tail_best_u512 = Uint::from_u128(tail_best_achievable_fp);
+            let target_num_u = Uint::from_u64(target_num);
+            let target_den_u = Uint::from_u64(target_den);
+            let lhs = curr.s_l * tail_best_u512 * target_den_u;
+            let rhs = (curr.n_l * target_num_u) << 64;
+            let mut f_vec = smallvec::SmallVec::new();
+            f_vec.extend_from_slice(&curr.factors);
+            let step_index = dfs_ctx.step_counter.fetch_add(1, Ordering::Relaxed);
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id: dfs_ctx.work_unit_id,
+                step_index,
+                partition: Some(dfs_ctx.partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::OmittedTailStarvation {
+                    tail_best_achievable_fp,
+                    lhs,
+                    rhs,
+                    k_tail,
+                },
+                verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (omitted-tail suffix bound assumed)",
+            });
+        }
+        return;
+    }
+
+    let max_p = dfs_ctx.backbone.max_prime_in_sieve;
+    let factor_3_present = curr.factors.contains(&3);
+    let factor_5_present = curr.factors.contains(&5);
+    let factor_3_starved = dfs_ctx.partition == crate::obstruction::Mod3Partition::CoprimeTo3
+        || (!factor_3_present && max_p >= 3);
+    let factor_5_starved = !factor_5_present && max_p >= 5;
+
+    let prasad_sunitha_bound = get_prasad_sunitha_bound();
+    let baseline_proof_bound = get_min_prime_factors_proof_bound();
+    let baseline_min_val = get_min_prime_factors();
+    let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
+
+    let (baseline_min, is_coprime_15, is_coprime_3) = if factor_3_starved && factor_5_starved {
+        (prasad_sunitha_bound, true, true)
+    } else if factor_3_starved {
+        (div_5_coprime_3_bound, false, true)
+    } else {
+        (baseline_min_val, false, false)
+    };
+
+    let hypothetical_len = curr.factors.len() + k_tail;
+    if hypothetical_len < baseline_min {
+        let verification_status = if is_coprime_15 {
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+        } else if is_coprime_3 {
+            "lean: UALBF.Engine.coprime_3_component_bound_qpn"
+        } else if hypothetical_len < baseline_proof_bound {
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
+        } else {
+            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+        };
+        if let Some(tx) = trace_emitter {
+            let mut f_vec = smallvec::SmallVec::new();
+            f_vec.extend_from_slice(&curr.factors);
+            let step_index = dfs_ctx.step_counter.fetch_add(1, Ordering::Relaxed);
+            tx.emit_trace_event(crate::trace::TraceEvent {
+                work_unit_id: dfs_ctx.work_unit_id,
+                step_index,
+                partition: Some(dfs_ctx.partition),
+                factors: f_vec,
+                n_l: curr.n_l,
+                s_l: curr.s_l,
+                reason: crate::trace::PruneReason::OmittedTailMinFactors {
+                    dynamic_min_factors: baseline_min,
+                    curr_factors: curr.factors.len(),
+                    remaining_components: k_tail,
+                },
+                verification_status,
+            });
+        }
+        return;
+    }
+
+    dfs_ctx.count.fetch_add(1, Ordering::Relaxed);
+    if let Some(tx) = trace_emitter {
+        let mut f_vec = smallvec::SmallVec::new();
+        f_vec.extend_from_slice(&curr.factors);
+        let step_index = dfs_ctx.step_counter.fetch_add(1, Ordering::Relaxed);
+        tx.emit_trace_event(crate::trace::TraceEvent {
+            work_unit_id: dfs_ctx.work_unit_id,
+            step_index,
+            partition: Some(dfs_ctx.partition),
+            factors: f_vec,
+            n_l: curr.n_l,
+            s_l: curr.s_l,
+            reason: crate::trace::PruneReason::OmittedTailRaycast {
+                min_suffix_prime: max_p,
+            },
+            verification_status: "diagnostic: handed off to omitted-tail ray casting (non-pruning)",
+        });
+    }
+
+    let min_suffix_prime = (max_p > 0).then_some(max_p);
+    let _outcome = phase4_exact_ray_casting(
+        dfs_ctx.curr,
+        dfs_ctx.target_min,
+        dfs_ctx.target_bound,
+        dfs_ctx.illegal_valuations,
+        dfs_ctx.pruned_count,
+        dfs_ctx.math_interruptions,
+        dfs_ctx.sigma_cache,
+        dfs_ctx.reporter,
+        dfs_ctx.max_idx_3,
+        dfs_ctx.max_idx_5,
+        dfs_ctx.components.len(),
+        min_suffix_prime,
+    );
+}
+
+pub fn __rust_dfs_evaluate_omitted_tail(ctx: u64) {
+    let Some(ctx_handle) = crate::ffi_boundary::NonNullContext::<DfsContext>::from_u64(ctx) else {
+        return;
+    };
+    let dfs_ctx = unsafe {
+        match ctx_handle.as_mut() {
+            Some(r) => r,
+            None => return,
+        }
+    };
+    evaluate_omitted_tail(dfs_ctx);
 }
 
 pub fn __rust_dfs_get_prasad_sunitha_info(ctx: u64) -> u32 {
