@@ -30,6 +30,14 @@ class PipelineAction(Enum):
     QUIT = "quit"
 
 
+class ActionOutcome(Enum):
+    """Tri-state outcome returned by applying a post-run pipeline action."""
+
+    RERUN = "rerun"
+    STAY_IDLE = "stay_idle"
+    EXIT = "exit"
+
+
 class ProcessGroupRunner:
     """Launch and tear down child subprocesses in isolated POSIX process groups."""
 
