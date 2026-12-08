@@ -25,6 +25,22 @@ pub fn load_profile() -> PerformanceProfile {
     load_profile_from_path("profile.json")
 }
 
+pub fn load_profile_readonly() -> PerformanceProfile {
+    load_profile_from_path_readonly("profile.json")
+}
+
+pub fn load_profile_from_path_readonly<P: AsRef<std::path::Path>>(path: P) -> PerformanceProfile {
+    let target_path = path.as_ref();
+    if target_path.exists() {
+        if let Ok(content) = fs::read_to_string(target_path) {
+            if let Ok(profile) = serde_json::from_str::<PerformanceProfile>(&content) {
+                return profile;
+            }
+        }
+    }
+    PerformanceProfile::default()
+}
+
 pub fn load_profile_from_path<P: AsRef<std::path::Path>>(path: P) -> PerformanceProfile {
     let target_path = path.as_ref();
 
@@ -136,8 +152,13 @@ pub fn load_profile_from_path<P: AsRef<std::path::Path>>(path: P) -> Performance
     default_profile
 }
 
+static PROFILE: OnceLock<PerformanceProfile> = OnceLock::new();
+
+pub fn init_profile(profile: PerformanceProfile) {
+    let _ = PROFILE.set(profile);
+}
+
 pub fn get_profile() -> &'static PerformanceProfile {
-    static PROFILE: OnceLock<PerformanceProfile> = OnceLock::new();
     PROFILE.get_or_init(load_profile)
 }
 
@@ -295,5 +316,34 @@ mod tests {
         assert!(std::ptr::eq(p1, p2));
         assert_eq!(p1.pollard_rho_batch_size, p2.pollard_rho_batch_size);
         assert_eq!(p1.active_prime_slots, p2.active_prime_slots);
+    }
+
+    #[test]
+    fn test_load_profile_from_path_readonly_does_not_create_file() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("ualbf_test_profile_ro_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+
+        let missing_path = temp_dir.join("missing_ro_profile.json");
+        assert!(!missing_path.exists());
+        let profile = load_profile_from_path_readonly(&missing_path);
+        assert!(!missing_path.exists());
+        assert_eq!(profile.pollard_rho_batch_size, 128);
+        assert_eq!(profile.active_prime_slots, 64);
+
+        let valid_path = temp_dir.join("valid_ro_profile.json");
+        std::fs::write(
+            &valid_path,
+            r#"{"pollard_rho_batch_size": 256, "active_prime_slots": 96, "engine_telemetry_interval_ms": 500, "dashboard_telemetry_interval_ms": 100}"#,
+        )
+        .unwrap();
+        let loaded = load_profile_from_path_readonly(&valid_path);
+        assert_eq!(loaded.pollard_rho_batch_size, 256);
+        assert_eq!(loaded.active_prime_slots, 96);
+
+        let _ro = load_profile_readonly();
+        init_profile(PerformanceProfile::default());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }
