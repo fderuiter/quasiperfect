@@ -1,10 +1,10 @@
 """Compositeness, GPU CRT/Bloom filter, and LLL/Schmidt lattice witness verification."""
 
-from fractions import Fraction
 import math
 import os
 import struct
 import sys
+from fractions import Fraction
 
 import cert_util
 import hash_util
@@ -19,12 +19,11 @@ from matrix_utils import (
 def verify_compositeness_witnesses(cert, manifest_path):
     print("\n--- Verifying Compositeness Witness Certificates ---")
     compositeness_witnesses = cert.get("compositeness_witnesses")
-    if compositeness_witnesses is None:
-        if cert.get("node_certificates"):
-            compositeness_witnesses = []
-            for node in cert["node_certificates"]:
-                if node.get("compositeness_witnesses"):
-                    compositeness_witnesses.extend(node["compositeness_witnesses"])
+    if compositeness_witnesses is None and cert.get("node_certificates"):
+        compositeness_witnesses = []
+        for node in cert["node_certificates"]:
+            if node.get("compositeness_witnesses"):
+                compositeness_witnesses.extend(node["compositeness_witnesses"])
 
     if not compositeness_witnesses:
         print("✓ No compositeness witness certificates to verify in certificate.")

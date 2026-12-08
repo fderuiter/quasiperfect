@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 from dashboard.lifecycle import RunState
 
@@ -95,15 +94,15 @@ class DashboardLayout:
     compact_header: bool
     header_y: int
     header_h: int
-    lean_status_y: Optional[int]
-    lean_overlay: Optional[LeanOverlayLayout]
-    main_panel: Optional[MainPanelLayout]
-    progress_y: Optional[int]
+    lean_status_y: int | None
+    lean_overlay: LeanOverlayLayout | None
+    main_panel: MainPanelLayout | None
+    progress_y: int | None
     bar_w: int
-    sparkline_y: Optional[int]
-    bound_history_header_y: Optional[int]
+    sparkline_y: int | None
+    bound_history_header_y: int | None
     bound_history_rows: int
-    log_panel: Optional[LogPanelLayout]
+    log_panel: LogPanelLayout | None
     footer_y: int
 
     @property
@@ -244,8 +243,8 @@ def compute_dashboard_layout(
             visible_rows=visible_rows,
             panel_h=overlay_panel_h,
         )
-        main_panel: Optional[MainPanelLayout] = None
-        progress_y: Optional[int] = None
+        main_panel: MainPanelLayout | None = None
+        progress_y: int | None = None
         if height >= LEAN_OVERLAY_SPLIT_HEIGHT_THRESHOLD:
             main_y = body_y + overlay_panel_h
             if main_y + MAIN_PANEL_HEIGHT <= footer_y:
@@ -286,13 +285,13 @@ def compute_dashboard_layout(
     remaining = max(0, footer_y - cursor_y)
     optional_budget = max(0, remaining - MIN_LOG_PANEL_HEIGHT)
 
-    sparkline_y: Optional[int] = None
+    sparkline_y: int | None = None
     if has_throughput_hist and bar_w > 10 and optional_budget >= 1:
         sparkline_y = cursor_y
         cursor_y += 1
         optional_budget -= 1
 
-    bound_history_header_y: Optional[int] = None
+    bound_history_header_y: int | None = None
     bound_history_rows = 0
     if bound_history_count > 0 and optional_budget >= 2:
         desired_entries = min(3, bound_history_count)
@@ -308,7 +307,7 @@ def compute_dashboard_layout(
 
     log_y = cursor_y
     log_h = footer_y - log_y
-    log_panel: Optional[LogPanelLayout] = None
+    log_panel: LogPanelLayout | None = None
     if log_h >= MIN_LOG_PANEL_HEIGHT:
         log_panel = LogPanelLayout(
             y=log_y,

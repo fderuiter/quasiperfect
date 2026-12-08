@@ -505,7 +505,7 @@ pre-commit run --all-files
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under tests/test_verify_cert_*.py with coverage gating) locally:
+To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, ruff, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under tests/test_verify_cert_*.py with coverage gating) locally:
 ```bash
 cd ualbf-project
 make check-python

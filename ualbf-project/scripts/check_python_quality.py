@@ -6,13 +6,13 @@ UALBF Centralized Python Quality Verification Wrapper
 Orchestrates Python code quality, style, typing, and verification passes:
 1. Mandatory code literal checks (scripts/check_literals.py)
 2. Mandatory metadata verification (verify_metadata.py)
-3. Linter passes (black, flake8, mypy) resolved via importlib.util.find_spec
+3. Linter passes (ruff format --check, ruff check, mypy) resolved via importlib.util.find_spec
    with fallback to standalone binaries on PATH via shutil.which.
 4. Mandatory documentation specification checks (scripts/validate_docs.py --check-specs)
 5. Mandatory tuning guide validation (scripts/validate_tuning_guide.py)
 6. Mandatory unit test execution with coverage enforcement (pytest tests paper)
 
-By default, missing linters (black, flake8, mypy) or missing pytest_cov fail
+By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
 with warnings while preserving test_verify_cert.py exclusions. Passing
@@ -212,18 +212,17 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
         )
         return False
 
-    if pytest_cov_spec is not None:
-        if not run_mandatory_script(
-            [
-                sys.executable,
-                "scripts/check_coverage_gates.py",
-                "--python-xml",
-                "coverage.xml",
-            ],
-            "Tiered Python Coverage Gate",
-            cwd,
-        ):
-            return False
+    if pytest_cov_spec is not None and not run_mandatory_script(
+        [
+            sys.executable,
+            "scripts/check_coverage_gates.py",
+            "--python-xml",
+            "coverage.xml",
+        ],
+        "Tiered Python Coverage Gate",
+        cwd,
+    ):
+        return False
 
     print(f"[PASS] {description}")
     return True
@@ -268,10 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     ):
         failures += 1
 
-    # 3. Linters: black, flake8, mypy
+    # 3. Linters: ruff (format + check), mypy
     linters = [
-        ("black", ["--check", "."]),
-        ("flake8", ["."]),
+        ("ruff", ["format", "--check", "."]),
+        ("ruff", ["check", "."]),
         ("mypy", ["."]),
     ]
 

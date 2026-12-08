@@ -9,10 +9,10 @@ Instead, these values should be read from manifest configurations to prevent
 configuration drift. All local testing environments must also conform to this standard.
 """
 
-import sys
-import re
-import os
 import json
+import os
+import re
+import sys
 
 
 def get_rs_files(start_dir):
@@ -67,7 +67,7 @@ def main():
                 lean_files.append(os.path.join(root, file))
 
     manifest_path = os.path.join(repo_root, "bounds_manifest.json")
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     bounds = set()
@@ -109,7 +109,7 @@ def main():
     for filepath in FILES_TO_CHECK:
         full_path = os.path.join(repo_root, "rust-engine", filepath)
         try:
-            with open(full_path, "r", encoding="utf-8") as f:
+            with open(full_path, encoding="utf-8") as f:
                 content = f.read()
                 for pattern in FORBIDDEN_PATTERNS:
                     if re.search(pattern, content):
@@ -124,7 +124,7 @@ def main():
 
     for filepath in lean_files:
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
+            with open(filepath, encoding="utf-8") as f:
                 content = f.read()
                 content = strip_comments(content)
                 lines = content.split("\n")
@@ -141,7 +141,7 @@ def main():
                             continue
                         if re.search(r"\b" + b + r"\b", code_line):
                             print(
-                                f"ERROR: Found forbidden literal '{b}' from manifest in {filepath}:{line_idx+1}: {code_line.strip()}",
+                                f"ERROR: Found forbidden literal '{b}' from manifest in {filepath}:{line_idx + 1}: {code_line.strip()}",
                                 file=sys.stderr,
                             )
                             failed = True

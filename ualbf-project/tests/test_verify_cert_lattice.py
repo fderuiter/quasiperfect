@@ -3,7 +3,8 @@
 import hashlib
 import json
 import os
-import pytest  # type: ignore
+
+import pytest
 
 pytest.importorskip("cryptography")
 
@@ -25,8 +26,8 @@ def _setup_lattice_fixture(tmp_path):
     bounds_content = json.dumps(bounds_manifest).encode("utf-8")
     bounds_hash = hashlib.sha256(bounds_content).hexdigest()
     bounds_path = os.path.join(str(tmp_path), "bounds_manifest.json")
-    with open(bounds_path, "wb") as f:
-        f.write(bounds_content)
+    with open(bounds_path, "wb") as bf:
+        bf.write(bounds_content)
 
     manifest = make_manifest()
     manifest["bounds_manifest_hash"] = bounds_hash

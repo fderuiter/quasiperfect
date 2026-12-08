@@ -3,9 +3,9 @@
 import os
 import subprocess
 import sys
-import pytest
 
 import auditor
+import pytest
 import verify_metadata
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -304,7 +304,8 @@ def test_run_gui_version_flag_matches_cargo_toml(tmp_path):
     """run_gui.py --version prints engine version metadata from Cargo.toml and exits 0."""
     script_path = os.path.join(PROJECT_DIR, "rust-engine", "run_gui.py")
     cargo_toml_path = os.path.join(PROJECT_DIR, "rust-engine", "Cargo.toml")
-    cargo_text = open(cargo_toml_path, "r", encoding="utf-8").read()
+    with open(cargo_toml_path, encoding="utf-8") as f:
+        cargo_text = f.read()
     assert 'name = "ualbf_engine"' in cargo_text
     assert 'version = "0.1.0"' in cargo_text
 

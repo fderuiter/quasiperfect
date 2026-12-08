@@ -4,7 +4,6 @@ import ast
 from pathlib import Path
 
 import pytest
-
 from dashboard.layout import (
     COMPACT_HEADER_HEIGHT_THRESHOLD,
     MAIN_PANEL_HEIGHT,

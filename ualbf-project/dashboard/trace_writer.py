@@ -2,8 +2,10 @@
 
 import json
 import time
+from typing import TYPE_CHECKING, Any
 
 import time_utils
+
 from dashboard.config import (
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
@@ -13,9 +15,27 @@ from dashboard.config import (
     RE_RETAINED_PRUNED,
 )
 
+if TYPE_CHECKING:
+    from dashboard.lean_status import LeanProofStatus
+
 
 class TraceWriterMixin:
     """Mixin providing structured trace log formatting for CursesGUI."""
+
+    current_run: int
+    bound_min: int
+    bound_max: int
+    sieve_limit: int
+    max_exponent: int
+    prefix_stop: int
+    lean_status: "LeanProofStatus"
+
+    if TYPE_CHECKING:
+
+        @staticmethod
+        def _normalize_json_event(
+            event: Any,
+        ) -> tuple[str | None, dict[str, Any] | None]: ...
 
     def _trace_write_file_header(self, f):
         """Write the one-time file header explaining the engine architecture."""
@@ -154,7 +174,7 @@ class TraceWriterMixin:
             "│   Any factor q ≡ 5 or 7 (mod 8) invalidates the component.                    │\n"
             "│                                                                                 │\n"
             "│ ALGORITHM (Two-Pass Cyclotomic Screening):                                      │\n"
-            f"│   For each odd prime p ≤ {self.sieve_limit:,} and even exponent 2e ∈ {{2..{2*self.max_exponent}}}:    │\n"
+            f"│   For each odd prime p ≤ {self.sieve_limit:,} and even exponent 2e ∈ {{2..{2 * self.max_exponent}}}:    │\n"
             "│                                                                                 │\n"
             f"│   1. Compute σ(p^{{2e}}) = (p^{{2e+1}} - 1) / (p - 1) via pure-Rust u128       │\n"
             f"│   2. Cyclotomic decomposition: σ(p^{{2e}}) = ∏_{{d|(2e+1)}} Φ_d(p)             │\n"
@@ -303,18 +323,20 @@ class TraceWriterMixin:
             else:
                 exhaustive = getattr(self, "search_exhaustive", False)
         if sieve_limit is None:
+            raw_sieve_limit = parsed_done.get(
+                "sieve_limit",
+                getattr(self, "scope_sieve_limit", self.sieve_limit),
+            )
             sieve_limit = int(
-                parsed_done.get(
-                    "sieve_limit",
-                    getattr(self, "scope_sieve_limit", self.sieve_limit),
-                )
+                raw_sieve_limit if raw_sieve_limit is not None else self.sieve_limit
             )
         if max_exponent is None:
+            raw_max_exponent = parsed_done.get(
+                "max_exponent",
+                getattr(self, "scope_max_exponent", self.max_exponent),
+            )
             max_exponent = int(
-                parsed_done.get(
-                    "max_exponent",
-                    getattr(self, "scope_max_exponent", self.max_exponent),
-                )
+                raw_max_exponent if raw_max_exponent is not None else self.max_exponent
             )
 
         min_exp = parsed_done.get("target_min_log10", self.bound_min)
@@ -404,25 +426,25 @@ class TraceWriterMixin:
     @staticmethod
     def _summarize_buffer(buf):
         n = len(buf)
-        updates = []
-        others = []
-        for l in buf:
-            if l.startswith("PROGRESS|UPDATE|"):
-                updates.append((l, None))
-            elif l.startswith("{"):
+        updates: list[tuple[str, dict[str, Any] | None]] = []
+        others: list[str] = []
+        for line in buf:
+            if line.startswith("PROGRESS|UPDATE|"):
+                updates.append((line, None))
+            elif line.startswith("{"):
                 try:
-                    ev = json.loads(l)
+                    ev = json.loads(line)
                     if isinstance(ev, dict) and ev.get("event") in (
                         "sieve_progress",
                         "status_update",
                     ):
-                        updates.append((l, ev))
+                        updates.append((line, ev))
                     else:
-                        others.append(l)
+                        others.append(line)
                 except json.JSONDecodeError:
-                    others.append(l)
+                    others.append(line)
             else:
-                others.append(l)
+                others.append(line)
         parts = []
         if updates:
             last_line, last_ev = updates[-1]
@@ -448,5 +470,5 @@ class TraceWriterMixin:
             for o in others[:3]:
                 parts.append(o[:80])
             if len(others) > 3:
-                parts.append(f"...+{len(others)-3} more")
+                parts.append(f"...+{len(others) - 3} more")
         return " | ".join(parts) if parts else f"{n} lines"

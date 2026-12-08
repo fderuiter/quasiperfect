@@ -42,7 +42,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Optional, Union
+from typing import Any
 
 from dashboard import cli as _dashboard_cli
 from dashboard.cli import (
@@ -52,6 +52,10 @@ from dashboard.cli import (
     parse_args,
 )
 from dashboard.config import (
+    _MAX_EXP,
+    _MAX_EXPONENT,
+    _PREFIX_STOP,
+    _SIEVE_LIMIT,
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
     MAX_THROUGHPUT_HIST,
@@ -66,10 +70,6 @@ from dashboard.config import (
     RE_TARGET_BOUND,
     VERIFIED_BASELINE,
     VERIFIED_BASELINE_EXP,
-    _MAX_EXP,
-    _MAX_EXPONENT,
-    _PREFIX_STOP,
-    _SIEVE_LIMIT,
 )
 from dashboard.lean_status import LeanProofStatus
 from dashboard.lifecycle import (
@@ -113,7 +113,7 @@ def validate_bounds_against_manifest(args: argparse.Namespace) -> list[str]:
 
 
 def validate_preflight(
-    args: argparse.Namespace, env: Optional[dict[str, str]] = None
+    args: argparse.Namespace, env: dict[str, str] | None = None
 ) -> list[str]:
     """Run startup bound and signing key preflight checks before Phase 0 lake build."""
     return _dashboard_cli.validate_preflight(
@@ -210,9 +210,9 @@ class CursesGUI(
             self.C_LABEL = self.C_BOLD = self.C_BLUE = 0
 
         self.queue = queue.Queue()
-        self.log_lines: Union[
-            collections.deque[tuple[str, str, str]], list[tuple[str, str, str]]
-        ] = collections.deque(maxlen=MAX_LOG_LINES)
+        self.log_lines: (
+            collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
+        ) = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
         self.script_dir = _SCRIPT_DIR
@@ -279,8 +279,8 @@ class CursesGUI(
             if getattr(args, "skip_lean_build", False)
             else RunState.RUNNING_LEAN
         )
-        self.last_run_success: Optional[bool] = None
-        self.last_engine_exit_code: Optional[int] = None
+        self.last_run_success: bool | None = None
+        self.last_engine_exit_code: int | None = None
         self.paused = False
         self._prev_sigint_handler: Any = None
         self._prev_sigterm_handler: Any = None
