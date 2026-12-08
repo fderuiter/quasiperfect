@@ -16,6 +16,7 @@
   - [Research Paper (LaTeX)](#research-paper-latex)
 - [Prerequisites](#prerequisites)
 - [Local Building](#local-building)
+- [Proof-Tree Certificate Quickstart](#proof-tree-certificate-quickstart)
 - [Running](#running)
 - [Testing](#testing)
 - [Configuration](#configuration)
@@ -354,6 +355,40 @@ cd ualbf-project/rust-engine && cargo build --release
 ```bash
 cd ualbf-project
 make clean
+```
+
+---
+
+## Proof-Tree Certificate Quickstart
+
+Standalone Lean-checked proof-tree certificates are the primary Trusted Computing Base (TCB)-minimizing verification path. In this workflow, the Rust search engine acts strictly as an untrusted certificate generator, and the compiled Lean 4 checker verifies the resulting proof tree directly—removing the Rust engine and the Lean-to-Rust FFI bridge from the TCB (see [ualbf-project/TCB.md](ualbf-project/TCB.md) for the full TCB breakdown).
+
+**Build, emit, and verify in one command:**
+
+```bash
+cd ualbf-project
+make proof-tree
+```
+
+By default, **make proof-tree** builds the Lean proofs, the Lean 4 checker binary, and the Rust engine, emits a proof-tree certificate for bound 1000 under the gitignored build directory, and verifies it via `verify_cert.py`.
+
+**Customize the bound or output path:**
+
+Override **PROOF_TREE_BOUND** (default: 1000) and **PROOF_TREE_OUT** (default: target/proof_tree_1000.json inside `ualbf-project/`):
+
+```bash
+cd ualbf-project
+make proof-tree PROOF_TREE_BOUND=10000 PROOF_TREE_OUT=target/proof_tree_10000.json
+```
+
+**Run the underlying emission and verification steps directly:**
+
+After building with `make` in `ualbf-project/`, you can invoke the Rust engine with **--emit-proof-tree** and verify the emitted JSON with `verify_cert.py` using **--proof-tree**:
+
+```bash
+cd ualbf-project
+./target/release/ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json
+python3 verify_cert.py --proof-tree target/proof_tree_1000.json
 ```
 
 ---

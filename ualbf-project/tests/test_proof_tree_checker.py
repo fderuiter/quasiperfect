@@ -8,8 +8,10 @@ end-to-end through `verify_cert.py --proof-tree`.
 
 import json
 import os
+import re
 import subprocess
 import sys
+from pathlib import Path
 import pytest  # type: ignore
 
 from verify_cert import find_lean_validator
@@ -135,3 +137,49 @@ class TestStandaloneProofTreeVerification:
         assert (
             expected_fragment in combined
         ), f"Expected '{expected_fragment}' in:\n{combined}"
+
+
+class TestProofTreeWorkflowDiscovery:
+    def _project_root(self) -> Path:
+        return Path(__file__).resolve().parent.parent
+
+    def test_makefile_defines_proof_tree_target(self):
+        makefile_path = self._project_root() / "Makefile"
+        content = makefile_path.read_text(encoding="utf-8")
+
+        assert re.search(
+            r"^PROOF_TREE_BOUND\s*\?=\s*1000\s*$", content, re.MULTILINE
+        ), "Makefile must define overridable PROOF_TREE_BOUND ?= 1000"
+        assert re.search(
+            r"^PROOF_TREE_OUT\s*\?=\s*target/proof_tree_\$\(PROOF_TREE_BOUND\)\.json\s*$",
+            content,
+            re.MULTILINE,
+        ), "Makefile must define overridable PROOF_TREE_OUT under target/"
+        assert re.search(
+            r"^\.PHONY:.*\bproof-tree\b", content, re.MULTILINE
+        ), "Makefile .PHONY must include proof-tree"
+        assert re.search(
+            r"^proof-tree:\s*all\s*##", content, re.MULTILINE
+        ), "Makefile must define proof-tree target depending on all with help text"
+        assert "CARGO_TARGET_DIR" in content
+        assert "--emit-proof-tree" in content
+        assert "verify_cert.py --proof-tree" in content
+
+    def test_readme_documents_proof_tree_quickstart(self):
+        readme_path = self._project_root().parent / "README.md"
+        content = readme_path.read_text(encoding="utf-8")
+
+        assert (
+            "- [Proof-Tree Certificate Quickstart](#proof-tree-certificate-quickstart)"
+            in content
+        )
+        assert "## Proof-Tree Certificate Quickstart" in content
+        assert "make proof-tree" in content
+        assert "PROOF_TREE_BOUND" in content
+        assert "PROOF_TREE_OUT" in content
+        assert "--emit-proof-tree" in content
+        assert "verify_cert.py --proof-tree" in content
+        assert "ualbf-project/TCB.md" in content
+        assert content.index("## Proof-Tree Certificate Quickstart") < content.index(
+            "## Running"
+        )

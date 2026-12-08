@@ -1,11 +1,15 @@
 export PYTHONUNBUFFERED=1
 
+PROOF_TREE_BOUND ?= 1000
+PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
+
 # UALBF Project — Monorepo Build Script
 #
 # Usage:
 #   make          — Build Lean proofs, then Rust engine
 #   make lean     — Build only Lean (requires mathlib)
 #   make rust     — Build only Rust (requires prior `make lean`)
+#   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
 #   make check    — Runs check-core, check-python, and check-paper targets
@@ -17,9 +21,30 @@ export PYTHONUNBUFFERED=1
 # IMPORTANT: Lean must be built BEFORE Rust, as the Rust engine
 # links against the Lean C-IR static library produced by `lake build`.
 
-.PHONY: all lean rust clean audit verification-lib check verify-sync check-core check-python check-paper help
+.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper help
 
 all: verification-lib lean rust ## Build Lean proofs, then Rust engine
+
+proof-tree: all ## Emit a bounded proof-tree certificate and verify it with the Lean 4 validator
+	@set -eu; \
+	engine=""; \
+	for candidate in \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/ualbf_engine}" \
+		"target/release/ualbf_engine" \
+		"rust-engine/target/release/ualbf_engine" \
+		"../target/release/ualbf_engine"; do \
+		if [ -n "$$candidate" ] && [ -x "$$candidate" ]; then \
+			engine="$$candidate"; \
+			break; \
+		fi; \
+	done; \
+	if [ -z "$$engine" ]; then \
+		echo "Error: compiled ualbf_engine binary not found after build (checked CARGO_TARGET_DIR and target/release/ualbf_engine)." >&2; \
+		exit 1; \
+	fi; \
+	mkdir -p "$$(dirname "$(PROOF_TREE_OUT)")"; \
+	"$$engine" --emit-proof-tree "$(PROOF_TREE_BOUND)" "$(PROOF_TREE_OUT)"; \
+	python3 verify_cert.py --proof-tree "$(PROOF_TREE_OUT)"
 
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
