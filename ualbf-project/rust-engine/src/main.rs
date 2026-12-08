@@ -40,6 +40,7 @@ mod types;
 // Proc-macro generates multi-argument pruning bound functions from bounds_manifest.json.
 #[allow(clippy::too_many_arguments)]
 mod universal_bounds;
+mod worker_receipt;
 
 #[cfg(feature = "lattice")]
 pub mod lattice;
@@ -50,6 +51,7 @@ use crate::startup::{
     EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS,
 };
 use crate::types::Uint;
+use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipts};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct VerificationProfile {
@@ -139,22 +141,6 @@ struct Certificate {
     pub gpu_witnesses: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compositeness_witnesses: Option<serde_json::Value>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct WorkerTaskReceipt {
-    pub node_id: u32,
-    pub mode: String,
-    pub status: String,
-    pub target_min_log10: u32,
-    pub target_max_log10: u32,
-    pub total_branches_searched: usize,
-    pub abundance_pruned: usize,
-    pub raycast_pruned: usize,
-    pub boundary_pruned: usize,
-    pub math_interruptions: usize,
-    pub phase2_execution_time_ms: u128,
-    pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
 }
 
 pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), String> {
@@ -829,6 +815,8 @@ fn main() {
         verified_logic_hash: verified_logic_hash.clone(),
     };
 
+    let mut worker_error: Option<distributed::WorkerError> = None;
+
     if mode == "controller" {
         // Drain and join Phase 1 stdout reporter before controller takes over stdout
         if let Some((tx, handle)) = stdout_reporter.take() {
@@ -952,7 +940,7 @@ fn main() {
             max_idx_5: coprime3_max_idx_5,
         };
 
-        let (tel, ranges) = distributed::run_worker(
+        match distributed::run_worker(
             &addr,
             &div3_ctx,
             &coprime3_ctx,
@@ -962,9 +950,17 @@ fn main() {
             &illegal_z_valuations,
             &handshake_cfg,
             &config.cluster_token,
-        );
-        telemetry_data = tel;
-        explored_ranges_out = ranges;
+        ) {
+            Ok(out) => {
+                telemetry_data = out.telemetry;
+                explored_ranges_out = out.explored_ranges;
+            }
+            Err(fail) => {
+                telemetry_data = fail.telemetry;
+                explored_ranges_out = fail.explored_ranges;
+                worker_error = Some(fail.error);
+            }
+        }
     } else {
         let div3_trace_path = "trace_div3.jsonl";
         let coprime3_trace_path = "trace_coprime3.jsonl";
@@ -1092,40 +1088,30 @@ fn main() {
 
     if mode == "worker" {
         let pid = std::process::id();
-        let receipt = WorkerTaskReceipt {
-            node_id: pid,
-            mode: "worker".to_string(),
-            status: "completed".to_string(),
+        let receipt = build_worker_task_receipt(
+            pid,
             target_min_log10,
             target_max_log10,
-            total_branches_searched: telemetry_data.total_branches,
-            abundance_pruned: telemetry_data.abundance_pruned,
-            raycast_pruned: telemetry_data.raycast_pruned,
-            boundary_pruned: telemetry_data.boundary_pruned,
-            math_interruptions: telemetry_data.math_interruptions,
-            phase2_execution_time_ms: phase2_elapsed.as_millis(),
-            explored_ranges: explored_ranges_out,
-        };
-        let receipt_json = match serde_json::to_string_pretty(&receipt) {
-            Ok(json) => json,
+            &telemetry_data,
+            phase2_elapsed.as_millis(),
+            explored_ranges_out,
+            worker_error.as_ref(),
+        );
+        let receipt_path = match write_worker_task_receipts(&receipt, std::path::Path::new(".")) {
+            Ok(path) => path,
             Err(e) => {
-                eprintln!("ERROR: Failed to serialize worker task receipt: {}", e);
+                eprintln!("ERROR: {}", e);
                 std::process::exit(EXIT_RUNTIME_IO_ERROR);
             }
         };
-        let receipt_path = format!("worker_receipt_{}.json", pid);
-        if let Err(e) = fs::write(&receipt_path, &receipt_json) {
-            eprintln!(
-                "ERROR: Failed to write node-scoped worker receipt '{}': {}",
-                receipt_path, e
-            );
+        if let Some(err) = worker_error {
+            eprintln!("FATAL: Worker execution failed: {}", err);
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
-        if let Err(e) = fs::write("worker_receipt.json", &receipt_json) {
-            eprintln!("ERROR: Failed to write default worker receipt: {}", e);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-        println!("=== Worker Task Receipt Generated: {} ===", receipt_path);
+        println!(
+            "=== Worker Task Receipt Generated: {} ===",
+            receipt_path.display()
+        );
         return;
     }
 
@@ -1671,33 +1657,6 @@ mod tests {
         };
         let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
         assert_eq!(json_val["verification_mode"], "pure");
-    }
-
-    #[test]
-    fn test_worker_task_receipt_serialization() {
-        let receipt = WorkerTaskReceipt {
-            node_id: 12345,
-            mode: "worker".to_string(),
-            status: "completed".to_string(),
-            target_min_log10: 37,
-            target_max_log10: 43,
-            total_branches_searched: 100,
-            abundance_pruned: 10,
-            raycast_pruned: 5,
-            boundary_pruned: 2,
-            math_interruptions: 0,
-            phase2_execution_time_ms: 123,
-            explored_ranges: vec![crate::distributed::RangeWorkUnit {
-                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
-                start_bound: vec![2],
-                end_bound: vec![3],
-            }],
-        };
-        let json_val: Value = serde_json::to_value(&receipt).unwrap();
-        assert_eq!(json_val["mode"], "worker");
-        assert_eq!(json_val["status"], "completed");
-        assert_eq!(json_val["node_id"], 12345);
-        assert_eq!(json_val["explored_ranges"][0]["start_bound"][0], 2);
     }
 
     #[test]
