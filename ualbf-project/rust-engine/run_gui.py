@@ -42,10 +42,6 @@ import threading
 import time
 from typing import Any, Optional
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _PROJECT_ROOT not in sys.path:
-    sys.path.append(_PROJECT_ROOT)
-
 from dashboard import cli as _dashboard_cli
 from dashboard.cli import (
     _ENGINE_NAME,

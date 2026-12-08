@@ -23,16 +23,10 @@ from unittest import mock
 
 import pytest
 
-# Ensure ualbf-project root and scripts directory are on sys.path
+import validate_docs
+
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-
 scripts_dir = os.path.join(project_root, "scripts")
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
-
-import validate_docs  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
