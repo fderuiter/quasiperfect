@@ -144,3 +144,160 @@ def test_run_gui_forwards_threads_env_only_when_set(monkeypatch, tmp_path):
     monkeypatch.setattr(gui_default.process_runner, "start", fake_start)
     gui_default._run_engine(release=False)
     assert "UALBF_THREADS" not in captured_envs[-1]
+
+
+def test_run_gui_signing_flags_and_cargo_features(monkeypatch, tmp_path):
+    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
+    if rust_engine_dir not in sys.path:
+        sys.path.insert(0, rust_engine_dir)
+    import run_gui
+
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+
+    captured_cmds: list[list[str]] = []
+
+    def fake_start(cmd, **kwargs):
+        captured_cmds.append(list(cmd))
+        return None
+
+    # Default signing invocation with --allow-ephemeral-signing-key
+    args_ephemeral = run_gui.parse_args(["--headless", "--allow-ephemeral-signing-key"])
+    assert args_ephemeral.allow_ephemeral_signing_key is True
+    assert args_ephemeral.signing_key_path is None
+    gui_ephemeral = run_gui.CursesGUI(None, args_ephemeral)
+    gui_ephemeral.script_dir = str(tmp_path)
+    monkeypatch.setattr(gui_ephemeral.process_runner, "start", fake_start)
+    gui_ephemeral._run_engine(release=True)
+    assert captured_cmds[-1] == [
+        "cargo",
+        "run",
+        "--release",
+        "--features",
+        "signing",
+        "--",
+        "--allow-ephemeral-signing-key",
+    ]
+
+    # Persistent key path forwarding
+    key_file = tmp_path / "signing_key.hex"
+    args_key = run_gui.parse_args(["--headless", "--signing-key-path", str(key_file)])
+    assert args_key.signing_key_path == str(key_file)
+    gui_key = run_gui.CursesGUI(None, args_key)
+    gui_key.script_dir = str(tmp_path)
+    monkeypatch.setattr(gui_key.process_runner, "start", fake_start)
+    gui_key._run_engine(release=False)
+    assert captured_cmds[-1] == [
+        "cargo",
+        "run",
+        "--features",
+        "signing",
+        "--",
+        "--signing-key-path",
+        str(key_file),
+    ]
+
+
+def test_run_gui_preflight_bounds_and_signing_validation(monkeypatch, tmp_path, capsys):
+    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
+    if rust_engine_dir not in sys.path:
+        sys.path.insert(0, rust_engine_dir)
+    import run_gui
+
+    # Rejects max exceeding manifest ceiling
+    bad_max = run_gui.parse_args(["--max", str(run_gui._MAX_EXP + 2)])
+    max_errors = run_gui.validate_bounds_against_manifest(bad_max)
+    assert any("bounds_manifest.json" in e for e in max_errors)
+
+    # Rejects min below manifest floor
+    bad_min = run_gui.parse_args(["--min", str(run_gui.MANIFEST_TARGET_MIN_EXP - 2)])
+    min_errors = run_gui.validate_bounds_against_manifest(bad_min)
+    assert any("bounds_manifest.json" in e for e in min_errors)
+
+    # Enforces non-zero sieve_limit ceiling from bounds_manifest.json
+    monkeypatch.setattr(run_gui, "_SIEVE_LIMIT", 250000)
+    bad_sieve = run_gui.parse_args(["--sieve-limit", "500000"])
+    sieve_errors = run_gui.validate_bounds_against_manifest(bad_sieve)
+    assert any("bounds_manifest.json" in e and "250000" in e for e in sieve_errors)
+    monkeypatch.undo()
+
+    # Default bounds without signing key or ephemeral opt-in fail preflight
+    default_args = run_gui.parse_args([])
+    signing_errors = run_gui.validate_preflight(default_args, env={})
+    assert any("--allow-ephemeral-signing-key" in e for e in signing_errors)
+
+    # Ephemeral opt-in passes preflight
+    ok_ephemeral = run_gui.parse_args(["--allow-ephemeral-signing-key"])
+    assert run_gui.validate_preflight(ok_ephemeral, env={}) == []
+
+    # Valid persistent key file passes preflight; missing file fails
+    key_file = tmp_path / "key.hex"
+    key_file.write_text("00" * 32, encoding="utf-8")
+    ok_key = run_gui.parse_args(["--signing-key-path", str(key_file)])
+    assert run_gui.validate_preflight(ok_key, env={}) == []
+
+    missing_key = run_gui.parse_args(
+        ["--signing-key-path", str(tmp_path / "missing.hex")]
+    )
+    missing_errors = run_gui.validate_preflight(missing_key, env={})
+    assert any("does not exist" in e for e in missing_errors)
+
+    # main() exits before CursesGUI / lake build when preflight fails
+    called_gui = []
+    monkeypatch.setattr(run_gui, "CursesGUI", lambda *a, **kw: called_gui.append(True))
+    monkeypatch.setattr(
+        sys, "argv", ["run_gui.py", "--headless", "--max", str(run_gui._MAX_EXP + 5)]
+    )
+    with pytest.raises(SystemExit) as exc:
+        run_gui.main()
+    assert exc.value.code == 2
+    assert called_gui == []
+    assert "bounds_manifest.json" in capsys.readouterr().err
+
+
+def test_run_gui_auto_raise_stops_at_manifest_ceiling(monkeypatch, tmp_path):
+    rust_engine_dir = os.path.join(PROJECT_DIR, "rust-engine")
+    if rust_engine_dir not in sys.path:
+        sys.path.insert(0, rust_engine_dir)
+    import run_gui
+
+    monkeypatch.chdir(tmp_path)
+    executed_bounds: list[tuple[int, int]] = []
+
+    def fake_run_engine(self, release):
+        executed_bounds.append((self.bound_min, self.bound_max))
+        return True
+
+    def fake_draw_loop(self):
+        while self.running:
+            self._process_queue()
+
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_engine", fake_run_engine)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", fake_draw_loop)
+    monkeypatch.setattr(run_gui.LeanProofStatus, "scan", lambda self: None)
+
+    # Starting at 39..41 with raise_step=4 clamps the second run to 41..43 then stops
+    args = run_gui.parse_args(
+        [
+            "--headless",
+            "--skip-lean-build",
+            "--min",
+            str(run_gui._MAX_EXP - 4),
+            "--max",
+            str(run_gui._MAX_EXP - 2),
+            "--auto-raise",
+            "--raise-step",
+            "4",
+        ]
+    )
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+
+    assert executed_bounds == [
+        (run_gui._MAX_EXP - 4, run_gui._MAX_EXP - 2),
+        (run_gui._MAX_EXP - 2, run_gui._MAX_EXP),
+    ]
+    assert gui.bound_max == run_gui._MAX_EXP
+    logged_texts = [text for _, text, _ in gui.log_lines]
+    assert any(
+        f"manifest ceiling 10^{run_gui._MAX_EXP}" in text for text in logged_texts
+    )

@@ -111,8 +111,10 @@ To execute the computational framework natively:
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 # Compile and execute the engine natively scaling across cores
-# (`signing` is enabled by default for Ed25519 exhaustion certificates)
-cargo run --release
+# (`signing` is enabled by default for Ed25519 exhaustion certificates;
+# pass --signing-key-path <path> / UALBF_SIGNING_KEY_PATH for persistent keys
+# or --allow-ephemeral-signing-key for local testing)
+cargo run --release --features signing -- --allow-ephemeral-signing-key
 ```
 
 To run a minimal unsigned development build without the signing feature, pass the Cargo no-default-features flag together with the skip-cert flag (or set `UALBF_SKIP_CERT` to `1`):
@@ -137,7 +139,10 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
+- `src/cli.rs`
 - `src/startup.rs`
+- `src/standalone.rs`
+- `src/worker_receipt.rs`
 - `src/types.rs`
 - `src/sieve.rs`
 - `src/cdg.rs`
