@@ -528,3 +528,68 @@ def test_validate_axiomatic_bounds_manifest_detection(tmp_path):
 
 def test_verify_metadata_main():
     verify_metadata_main()
+
+
+def test_verify_module_readme_references_allows_new_files_and_flags_broken(tmp_path):
+    from verify_metadata import verify_module_readme_references
+
+    rust_dir = tmp_path / "rust-engine"
+    (rust_dir / "src").mkdir(parents=True)
+    (rust_dir / "src" / "main.rs").write_text("fn main() {}\n", encoding="utf-8")
+    # Unmentioned new file should NOT cause an error
+    (rust_dir / "src" / "brand_new_split.rs").write_text(
+        "pub fn helper() {}\n", encoding="utf-8"
+    )
+
+    readme = rust_dir / "README.md"
+    readme.write_text("- `src/main.rs`\n", encoding="utf-8")
+    assert verify_module_readme_references(str(readme), str(rust_dir), (".rs",)) == []
+
+    # Broken reference MUST be reported
+    readme.write_text("- `src/main.rs`\n- `src/deleted_module.rs`\n", encoding="utf-8")
+    errs = verify_module_readme_references(str(readme), str(rust_dir), (".rs",))
+    assert len(errs) == 1
+    assert "src/deleted_module.rs" in errs[0]
+
+
+def test_rust_readme_has_no_duplicate_worker_receipt():
+    from pathlib import Path
+
+    rust_readme = Path(__file__).resolve().parent.parent / "rust-engine" / "README.md"
+    content = rust_readme.read_text(encoding="utf-8")
+    assert content.count("`src/worker_receipt.rs`") == 1
+
+
+def test_doc_allowlist_json_and_dynamic_derivation(tmp_path):
+    import json
+    from pathlib import Path
+    from verify_metadata import build_dynamic_allowlist, load_static_doc_allowlist
+
+    allowlist_path = Path(__file__).resolve().parent.parent / "doc_allowlist.json"
+    raw = json.loads(allowlist_path.read_text(encoding="utf-8"))
+    assert isinstance(raw, list) and len(raw) > 0
+    assert raw == sorted(raw), "doc_allowlist.json must be sorted"
+
+    loaded = load_static_doc_allowlist(allowlist_path)
+    assert "rust" in loaded
+    assert "lean" in loaded
+
+    # Dynamic derivation picks up filenames, manifest keys, and Cargo deps
+    ualbf_dir = tmp_path / "ualbf-project"
+    (ualbf_dir / "rust-engine" / "src").mkdir(parents=True)
+    (ualbf_dir / "rust-engine" / "src" / "custom_mod.rs").write_text(
+        "", encoding="utf-8"
+    )
+    (ualbf_dir / "rust-engine" / "Cargo.toml").write_text(
+        '[package]\nname = "demo-crate"\n[dependencies]\nmy-cool-dep = "1.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "env_manifest.json").write_text(
+        json.dumps({"UALBF_CUSTOM_FLAG": {"status": "active"}}), encoding="utf-8"
+    )
+    dyn = build_dynamic_allowlist(tmp_path)
+    assert "custom_mod.rs" in dyn
+    assert "ualbf_custom_flag" in dyn
+    assert "my-cool-dep" in dyn
+    assert "my_cool_dep" in dyn
+    assert "demo-crate" in dyn
