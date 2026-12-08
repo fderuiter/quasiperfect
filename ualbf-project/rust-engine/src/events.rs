@@ -3,6 +3,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum SearchEvent {
+    SearchScope {
+        target_min_log10: u32,
+        target_max_log10: u32,
+        sieve_limit: usize,
+        max_exponent: u32,
+        exhaustive: bool,
+    },
     Phase {
         phase: u32,
         name: String,
@@ -60,6 +67,9 @@ pub enum SearchEvent {
         target_min_log10: u32,
         target_max_log10: u32,
         elapsed_ms: u64,
+        exhaustive: bool,
+        sieve_limit: usize,
+        max_exponent: u32,
     },
 }
 
@@ -183,12 +193,37 @@ mod tests {
     }
 
     #[test]
+    fn test_search_event_search_scope_roundtrip() {
+        let event = SearchEvent::SearchScope {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            sieve_limit: 250_000,
+            max_exponent: 4,
+            exhaustive: false,
+        };
+        let json = serde_json::to_string(&event).expect("Failed to serialize SearchScope");
+        assert!(json.contains("\"event\":\"search_scope\""));
+        assert!(json.contains("\"exhaustive\":false"));
+        assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"max_exponent\":4"));
+        assert_roundtrip(event);
+    }
+
+    #[test]
     fn test_search_event_done_roundtrip() {
         let event = SearchEvent::Done {
             target_min_log10: 37,
             target_max_log10: 43,
             elapsed_ms: 12345678,
+            exhaustive: false,
+            sieve_limit: 250_000,
+            max_exponent: 4,
         };
+        let json = serde_json::to_string(&event).expect("Failed to serialize Done");
+        assert!(json.contains("\"event\":\"done\""));
+        assert!(json.contains("\"exhaustive\":false"));
+        assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"max_exponent\":4"));
         assert_roundtrip(event);
     }
 }

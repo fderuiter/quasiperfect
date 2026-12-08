@@ -72,8 +72,10 @@ PHASE_ICONS = {
     "2": "🌳",  # DFS + Ray-Cast (fused)
 }
 
-# Prior verified baseline — no QPN exists below this bound
+# Literature baseline: Hagis & Cohen (1982) proved any QPN satisfies N > 10^35.
+HAGIS_COHEN_LOWER_BOUND_EXP = 35
 
+# Default search parameters loaded from bounds_manifest.json (not a proven non-existence bound).
 try:
     with open(
         os.path.join(
@@ -83,7 +85,7 @@ try:
         "r",
     ) as f:
         _bounds_manifest = json.load(f)
-    VERIFIED_BASELINE_EXP = _bounds_manifest["search_bounds"]["target_min_log10"][
+    MANIFEST_TARGET_MIN_EXP = _bounds_manifest["search_bounds"]["target_min_log10"][
         "value"
     ]
     _MAX_EXP = _bounds_manifest["search_bounds"]["target_max_log10"]["value"]
@@ -91,13 +93,15 @@ try:
     _MAX_EXPONENT = _bounds_manifest["search_bounds"]["max_exponent"]["value"]
     _PREFIX_STOP = _bounds_manifest["search_bounds"]["prefix_stop_threshold"]["value"]
 except Exception:
-    VERIFIED_BASELINE_EXP = 35
-    _MAX_EXP = 37
+    MANIFEST_TARGET_MIN_EXP = 37
+    _MAX_EXP = 43
     _SIEVE_LIMIT = 250000
     _MAX_EXPONENT = 4
     _PREFIX_STOP = 100000000000
 
-VERIFIED_BASELINE = f"10^{VERIFIED_BASELINE_EXP} (Manifest)"
+# Backward-compatible aliases for CLI default tests and callers
+VERIFIED_BASELINE_EXP = MANIFEST_TARGET_MIN_EXP
+VERIFIED_BASELINE = f"10^{HAGIS_COHEN_LOWER_BOUND_EXP} (Hagis & Cohen 1982)"
 
 LEAN_THEOREMS = []
 for _thm in cert_util.CORE_THEOREMS:
@@ -125,11 +129,15 @@ RE_PREFIXES = re.compile(r"Prefixes:\s*([\d,]+)")
 #  ASCII Header
 # ═══════════════════════════════════════════════════════════════════════════════
 
+_HEADER_SCOPE_TEXT = (
+    f"Target: 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP} "
+    "(Prototype — Non-Exhaustive)"
+)
 HEADER_ART = [
     "╔═══════════════════════════════════════════════════════════════╗",
     "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
-    "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust + Topological Engine  ║",
-    f"║   Established: No QPN exists below 10^{VERIFIED_BASELINE_EXP} (Manifest)            ║",
+    "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust Prototype Engine      ║",
+    f"║   {_HEADER_SCOPE_TEXT:<60s}║",
     "╚═══════════════════════════════════════════════════════════════╝",
 ]
 
@@ -385,7 +393,13 @@ class CursesGUI:
         self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
         self.target_bound_min = str(self.bound_min)
         self.target_bound_max = str(self.bound_max)
-        self.verified_floor = VERIFIED_BASELINE
+        self.search_exhaustive = False
+        self.scope_sieve_limit = self.sieve_limit
+        self.scope_max_exponent = self.max_exponent
+        self.scope_notice = self._format_scope_notice(
+            self.scope_sieve_limit, self.scope_max_exponent, self.search_exhaustive
+        )
+        self.search_scope_status = self._format_scope_summary()
         self.retained_comps = "—"
         self.pruned_comps = "—"
         self.qp_found = 0
@@ -474,7 +488,12 @@ class CursesGUI:
             result = "✓ Complete" if run_success else "✗ Failed/Aborted"
             self.bound_history.append((self.bound_min, self.bound_max, result, elapsed))
             if run_success:
-                self.verified_floor = f"10^{self.bound_max} (this session)"
+                scope_kind = (
+                    "exhaustive" if self.search_exhaustive else "non-exhaustive"
+                )
+                self.search_scope_status = (
+                    f"10^{self.bound_min}..10^{self.bound_max} ({scope_kind})"
+                )
 
             if not self.running:
                 break
@@ -503,6 +522,19 @@ class CursesGUI:
                     break
                 self._reset_engine_stats()
 
+    @staticmethod
+    def _format_scope_notice(sieve_limit, max_exponent, exhaustive):
+        if exhaustive:
+            return f"Search scope (exhaustive): p < {sieve_limit}, e <= {max_exponent}."
+        return (
+            f"Search scope (non-exhaustive): p < {sieve_limit}, e <= {max_exponent}. "
+            "This run is NOT an exhaustive search of the target interval."
+        )
+
+    def _format_scope_summary(self):
+        scope_kind = "exhaustive" if self.search_exhaustive else "non-exhaustive"
+        return f"p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} ({scope_kind})"
+
     def _reset_engine_stats(self):
         self.abundance_pruned = 0
         self.overflow_count = 0
@@ -511,6 +543,13 @@ class CursesGUI:
         self.throughput_hist = []
         self.retained_comps = "—"
         self.pruned_comps = "—"
+        self.search_exhaustive = False
+        self.scope_sieve_limit = self.sieve_limit
+        self.scope_max_exponent = self.max_exponent
+        self.scope_notice = self._format_scope_notice(
+            self.scope_sieve_limit, self.scope_max_exponent, self.search_exhaustive
+        )
+        self.search_scope_status = self._format_scope_summary()
         self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
 
     # ═══════════════════════════════════════════════════════════════════
@@ -538,6 +577,9 @@ class CursesGUI:
         sieve_diag = {}  # collects Sieve|DIAG messages for Phase 1 box
         phase1_start_time = None
         phase2_start_time = None
+        run_exhaustive = False
+        run_sieve_limit = self.sieve_limit
+        run_max_exponent = self.max_exponent
 
         log_file = None
         csv_file = None
@@ -714,11 +756,30 @@ class CursesGUI:
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|DONE|"):
+                elif line.startswith("PROGRESS|DONE|") or (
+                    parsed
+                    and parsed.get("type") == "json_progress"
+                    and self._normalize_json_event(parsed.get("event"))[0] == "Done"
+                ):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
+                    done_data = (
+                        self._normalize_json_event(parsed.get("event"))[1]
+                        if parsed and parsed.get("type") == "json_progress"
+                        else {}
+                    )
+                    if done_data:
+                        run_exhaustive = bool(
+                            done_data.get("exhaustive", run_exhaustive)
+                        )
+                        run_sieve_limit = int(
+                            done_data.get("sieve_limit", run_sieve_limit)
+                        )
+                        run_max_exponent = int(
+                            done_data.get("max_exponent", run_max_exponent)
+                        )
                     total_elapsed = now - run_start_time
                     phase1_dur = (
                         (phase2_start_time - phase1_start_time)
@@ -727,8 +788,34 @@ class CursesGUI:
                     )
                     phase2_dur = (now - phase2_start_time) if phase2_start_time else 0
                     self._trace_write_verification_result(
-                        log_file, ts_full, line, total_elapsed, phase1_dur, phase2_dur
+                        log_file,
+                        ts_full,
+                        line,
+                        total_elapsed,
+                        phase1_dur,
+                        phase2_dur,
+                        exhaustive=run_exhaustive,
+                        sieve_limit=run_sieve_limit,
+                        max_exponent=run_max_exponent,
                     )
+                    log_file.flush()
+                    last_log_time = now
+
+                elif (
+                    parsed
+                    and parsed.get("type") == "json_progress"
+                    and self._normalize_json_event(parsed.get("event"))[0]
+                    == "SearchScope"
+                ):
+                    scope_data = self._normalize_json_event(parsed.get("event"))[1]
+                    run_exhaustive = bool(scope_data.get("exhaustive", False))
+                    run_sieve_limit = int(
+                        scope_data.get("sieve_limit", run_sieve_limit)
+                    )
+                    run_max_exponent = int(
+                        scope_data.get("max_exponent", run_max_exponent)
+                    )
+                    log_file.write(f"{ts_full} {line}\n")
                     log_file.flush()
                     last_log_time = now
 
@@ -824,11 +911,23 @@ class CursesGUI:
 
     def _trace_write_file_header(self, f):
         """Write the one-time file header explaining the engine architecture."""
+        lit_line = (
+            f"LITERATURE BASELINE: Hagis & Cohen (1982) proved any QPN satisfies "
+            f"N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}."
+        )
+        manifest_line = (
+            f"MANIFEST SEARCH START: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP} "
+            "(configured search interval)."
+        )
+        scope_line = (
+            "SEARCH SCOPE: Prototype search engine (non-exhaustive); "
+            "no lower bound claimed."
+        )
         f.write(
             "╔══════════════════════════════════════════════════════════════════════════════════╗\n"
-            "║                        UALBF Engine — Execution Trace                          ║\n"
-            "║                 Quasiperfect Number (QPN) Non-Existence Engine                  ║\n"
-            "║                      Lean 4 + Rust Pipeline                                     ║\n"
+            "║                        UALBF Engine — Execution Trace                            ║\n"
+            "║                 Quasiperfect Number (QPN) Prototype Search Engine                ║\n"
+            "║                         Lean 4 + Rust Pipeline                                   ║\n"
             "╚══════════════════════════════════════════════════════════════════════════════════╝\n"
             "\n"
             "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
@@ -841,11 +940,13 @@ class CursesGUI:
             "│                                                                                 │\n"
             "│   σ(N_L) · σ(N_R²) = 2 · N_L · N_R² + 1                                      │\n"
             "│                                                                                 │\n"
-            "│ The engine constructs all feasible N_L prefixes via DFS, then for each          │\n"
-            "│ prefix, solves a modular congruence (ray-casting) to find candidate N_R         │\n"
-            "│ values and checks whether σ(z²) matches the required value.                    │\n"
+            "│ The engine constructs feasible N_L prefixes via DFS within configured prime     │\n"
+            "│ and exponent caps, then checks modular congruences (ray-casting) for N_R        │\n"
+            "│ candidates.  Coverage is incomplete unless a run explicitly reports exhaustive. │\n"
             "│                                                                                 │\n"
-            f"│ PRIOR RESULT: No QPN exists below 10^{VERIFIED_BASELINE_EXP} (Manifest).                 │\n"
+            f"│ {lit_line:<80s}│\n"
+            f"│ {manifest_line:<80s}│\n"
+            f"│ {scope_line:<80s}│\n"
             "│                                                                                 │\n"
             "│ SUBSYSTEMS:                                                                     │\n"
             "│   Phase 0 — Lean 4 Build & Formal Proof Verification                           │\n"
@@ -1057,12 +1158,68 @@ class CursesGUI:
         )
 
     def _trace_write_verification_result(
-        self, f, ts, done_line, total_elapsed, phase1_dur, phase2_dur
+        self,
+        f,
+        ts,
+        done_line,
+        total_elapsed,
+        phase1_dur,
+        phase2_dur,
+        exhaustive=None,
+        sieve_limit=None,
+        max_exponent=None,
     ):
-        """Write the final verification result and timing breakdown."""
-        # Parse the status message from PROGRESS|DONE|...|...|message
-        parts = done_line.split("|")
-        status_msg = parts[4] if len(parts) > 4 else "Complete"
+        """Write the final search summary and timing breakdown."""
+        parsed_done = {}
+        if isinstance(done_line, str) and done_line.lstrip().startswith("{"):
+            try:
+                raw_json = json.loads(done_line)
+                ev_type, ev_data = self._normalize_json_event(raw_json)
+                if ev_type == "Done" and isinstance(ev_data, dict):
+                    parsed_done = ev_data
+            except json.JSONDecodeError:
+                pass
+
+        if exhaustive is None:
+            if "exhaustive" in parsed_done:
+                exhaustive = bool(parsed_done["exhaustive"])
+            else:
+                exhaustive = getattr(self, "search_exhaustive", False)
+        if sieve_limit is None:
+            sieve_limit = int(
+                parsed_done.get(
+                    "sieve_limit",
+                    getattr(self, "scope_sieve_limit", self.sieve_limit),
+                )
+            )
+        if max_exponent is None:
+            max_exponent = int(
+                parsed_done.get(
+                    "max_exponent",
+                    getattr(self, "scope_max_exponent", self.max_exponent),
+                )
+            )
+
+        min_exp = parsed_done.get("target_min_log10", self.bound_min)
+        max_exp = parsed_done.get("target_max_log10", self.bound_max)
+
+        if done_line.startswith("PROGRESS|DONE|"):
+            parts = done_line.split("|")
+            status_msg = (
+                parts[4]
+                if len(parts) > 4
+                else (
+                    "Verification Complete"
+                    if exhaustive
+                    else "Search Complete (Non-Exhaustive)"
+                )
+            )
+        else:
+            status_msg = (
+                "Verification Complete"
+                if exhaustive
+                else "Search Complete (Non-Exhaustive)"
+            )
 
         total_str = time_utils.format_hhmmss(total_elapsed)
         p1_str = time_utils.format_hhmmss(phase1_dur) if phase1_dur > 0 else "N/A"
@@ -1078,35 +1235,50 @@ class CursesGUI:
             f"{(phase2_dur / total_elapsed * 100):.2f}%" if total_elapsed > 0 else "—"
         )
 
+        if exhaustive:
+            box_title = "VERIFICATION RESULT (EXHAUSTIVE)"
+            summary_lines = [
+                f"Exhaustive search completed for 10^{min_exp} < N < 10^{max_exp}.",
+                f"Active caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
+                f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
+            ]
+        else:
+            box_title = "SEARCH SUMMARY (NON-EXHAUSTIVE PROTOTYPE)"
+            summary_lines = [
+                "No quasiperfect number was found within the bounded search scope:",
+                f"  Interval: 10^{min_exp} < N < 10^{max_exp} | Caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                "This bounded run is non-exhaustive and establishes no new lower bound on N.",
+                f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
+                f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
+            ]
+
+        formatted_summary = "".join(f"│  {s:<79s}│\n" for s in summary_lines)
+
         f.write(
             "\n"
             "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
-            "│ VERIFICATION RESULT                                                             │\n"
+            f"│ {box_title:<80s}│\n"
             "│                                                                                 │\n"
-            f"│  ✓ {status_msg:<76s}│\n"
+            f"│  ✓ {status_msg:<77s}│\n"
             "│                                                                                 │\n"
-            f"│  Combined with the Hagis-Cohen 1982 baseline (N ≤ 10^{VERIFIED_BASELINE_EXP}), this establishes:"
-            f"{' ' * 10}│\n"
-            "│                                                                                 │\n"
-            f"│     No quasiperfect number exists below 10^{self.bound_max}."
-            f"{' ' * max(1, 35 - len(str(self.bound_max)))}│\n"
+            f"{formatted_summary}"
             "│                                                                                 │\n"
             "│  PROOF INTEGRITY:                                                               │\n"
             f"│    • Lean 4 proofs: {self.lean_status.sorry_count} sorry, "
             f"{self.lean_status.axiom_count} axioms"
             f"{' ' * max(1, 49 - len(str(self.lean_status.sorry_count)) - len(str(self.lean_status.axiom_count)))}│\n"
             "│    • Rust engine: exited cleanly (code 0)"
-            f"{' ' * 38}│\n"
-            f"{' ' * 7}│\n"
+            f"{' ' * 39}│\n"
             "│                                                                                 │\n"
             "│  TIMING BREAKDOWN:                                                              │\n"
             "│    Phase 0 (Init):        < 1s"
-            f"{' ' * 49}│\n"
+            f"{' ' * 50}│\n"
             f"│    Phase 1 (Sieve):       {p1_str:<12s} ({p1_pct} of total)"
-            f"{' ' * max(1, 30 - len(p1_str) - len(p1_pct))}│\n"
+            f"{' ' * max(1, 31 - len(p1_str) - len(p1_pct))}│\n"
             f"│    Phase 2 (DFS+Raycast): {p2_str:<12s} ({p2_pct} of total)"
-            f"{' ' * max(1, 30 - len(p2_str) - len(p2_pct))}│\n"
-            f"│    Total:                 {total_str:<55s}│\n"
+            f"{' ' * max(1, 31 - len(p2_str) - len(p2_pct))}│\n"
+            f"│    Total:                 {total_str:<54s}│\n"
             "└─────────────────────────────────────────────────────────────────────────────────┘\n"
             "\n"
             f"{ts} {done_line}\n"
@@ -1160,18 +1332,31 @@ class CursesGUI:
                 "ab_pruned": ab_pruned,
             }
 
-        if line.startswith("{") and (
-            "Phase" in line
-            or "StatusUpdate" in line
-            or "DFSComplete" in line
-            or "Done" in line
-        ):
-            import json
-
+        if line.startswith("{"):
             try:
-                return {"type": "json_progress", "event": json.loads(line)}
+                payload = json.loads(line)
             except json.JSONDecodeError:
-                pass
+                payload = None
+            if isinstance(payload, dict):
+                event_tag = payload.get("event")
+                if event_tag in {
+                    "search_scope",
+                    "phase",
+                    "status_update",
+                    "dfs_complete",
+                    "d_f_s_complete",
+                    "done",
+                } or any(
+                    k in payload
+                    for k in (
+                        "SearchScope",
+                        "Phase",
+                        "StatusUpdate",
+                        "DFSComplete",
+                        "Done",
+                    )
+                ):
+                    return {"type": "json_progress", "event": payload}
 
         if "=== UALBF Engine Initializing ===" in line:
             return {"type": "init"}
@@ -1302,13 +1487,52 @@ class CursesGUI:
             elif t == "overflow":
                 self.overflow_count += 1
             elif t == "unstructured":
-                self._log(msg["line"][:120], "info")
+                self._log(msg["line"], "info")
+
+    @staticmethod
+    def _normalize_json_event(event):
+        """Normalize snake_case tagged SearchEvent JSON and legacy externally-tagged dicts."""
+        if not isinstance(event, dict):
+            return None, None
+        if "event" in event:
+            tag_map = {
+                "search_scope": "SearchScope",
+                "phase": "Phase",
+                "status_update": "StatusUpdate",
+                "dfs_complete": "DFSComplete",
+                "d_f_s_complete": "DFSComplete",
+                "done": "Done",
+            }
+            return tag_map.get(event.get("event")), event
+        for key in ("SearchScope", "Phase", "StatusUpdate", "DFSComplete", "Done"):
+            if key in event and isinstance(event[key], dict):
+                return key, event[key]
+        return None, None
 
     def _handle_json_progress(self, event):
-        if "Phase" in event:
-            phase = event["Phase"]
-            self.phase_num = str(phase["phase"])
-            phase_desc = phase["name"]
+        event_type, data = self._normalize_json_event(event)
+        if not event_type or not isinstance(data, dict):
+            return
+
+        if event_type == "SearchScope":
+            self.target_bound_min = str(data.get("target_min_log10", self.bound_min))
+            self.target_bound_max = str(data.get("target_max_log10", self.bound_max))
+            self.target_bound = (
+                f"10^{self.target_bound_min} < N < 10^{self.target_bound_max}"
+            )
+            self.scope_sieve_limit = int(data.get("sieve_limit", self.sieve_limit))
+            self.scope_max_exponent = int(data.get("max_exponent", self.max_exponent))
+            self.search_exhaustive = bool(data.get("exhaustive", False))
+            self.scope_notice = self._format_scope_notice(
+                self.scope_sieve_limit,
+                self.scope_max_exponent,
+                self.search_exhaustive,
+            )
+            self.search_scope_status = self._format_scope_summary()
+            self._log(self.scope_notice, "phase")
+        elif event_type == "Phase":
+            self.phase_num = str(data["phase"])
+            phase_desc = data["name"]
             icon = PHASE_ICONS.get(self.phase_num, "⚙ ")
             self.phase_text = f"{icon} Phase {self.phase_num}: {phase_desc}"
             self.progress_pct = 0.0
@@ -1319,14 +1543,13 @@ class CursesGUI:
             self._log(f"▶ Started Phase {self.phase_num}: {phase_desc}", "phase")
             if "All work units completed" in phase_desc:
                 self.status_text = "Done"
-        elif "StatusUpdate" in event:
-            up = event["StatusUpdate"]
-            c = up["c"]
-            total_weight = up["total_weight_scaled"]
-            comp = up["comp"]
-            active_str = up["active_str"]
-            prefixes = up["prefixes"]
-            ap = up["ap"]
+        elif event_type == "StatusUpdate":
+            c = data["c"]
+            total_weight = data["total_weight_scaled"]
+            comp = data["comp"]
+            active_str = data["active_str"]
+            prefixes = data["prefixes"]
+            ap = data["ap"]
 
             self.status_text = (
                 f"P-Active: {active_str} | Prefixes: {prefixes} | AbPruned: {ap}"
@@ -1360,20 +1583,38 @@ class CursesGUI:
 
             if elapsed > 1.0 and c > 0:
                 self.rate_text = f"{c / elapsed:.0f} p/s"
-        elif "DFSComplete" in event:
-            d = event["DFSComplete"]
-            total_branches = d["total_branches"]
-            ap = d["ap"]
-            rp = d["rp"]
+        elif event_type == "DFSComplete":
+            total_branches = data["total_branches"]
+            ap = data["ap"]
+            rp = data["rp"]
             self.progress_pct = 100.0
             self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
             self.eta_text = "0s"
-        elif "Done" in event:
-            d = event["Done"]
+        elif event_type == "Done":
+            exhaustive = bool(data.get("exhaustive", False))
+            self.search_exhaustive = exhaustive
+            if "sieve_limit" in data:
+                self.scope_sieve_limit = int(data["sieve_limit"])
+            if "max_exponent" in data:
+                self.scope_max_exponent = int(data["max_exponent"])
+            self.scope_notice = self._format_scope_notice(
+                self.scope_sieve_limit,
+                self.scope_max_exponent,
+                self.search_exhaustive,
+            )
             self.progress_pct = 100.0
             self.phase_num = "4"
-            self.phase_text = "✓ Phase 4: Verification Complete"
-            self.status_text = f"10^{d['target_min_log10']} < N < 10^{d['target_max_log10']} Confirmed in {d['elapsed_ms']}ms"
+            if exhaustive:
+                self.phase_text = "✓ Phase 4: Verification Complete"
+                self.status_text = f"10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} Confirmed in {data['elapsed_ms']}ms"
+                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (exhaustive)"
+            else:
+                self.phase_text = "✓ Phase 4: Search Complete (Non-Exhaustive)"
+                self.status_text = (
+                    f"No QPN found in bounded scope 10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} "
+                    f"(p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent}) in {data['elapsed_ms']}ms"
+                )
+                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (non-exhaustive)"
             self.eta_text = "Done"
             self.is_indeterminate = False
             self.engine_done = True
@@ -1396,11 +1637,23 @@ class CursesGUI:
     def _export_telemetry(self):
         import json
 
+        sieve_limit = getattr(self, "scope_sieve_limit", self.sieve_limit)
+        max_exponent = getattr(self, "scope_max_exponent", self.max_exponent)
+        exhaustive = getattr(self, "search_exhaustive", False)
+
         telemetry = {
             "candidate_rate": getattr(self, "rate_text", "—"),
             "progress_percentage": getattr(self, "progress_pct", 0.0),
             "eta": getattr(self, "eta_text", "—"),
             "target_bounds": getattr(self, "target_bound", "—"),
+            "exhaustive": exhaustive,
+            "sieve_limit": sieve_limit,
+            "max_exponent": max_exponent,
+            "search_scope": {
+                "sieve_limit": sieve_limit,
+                "max_exponent": max_exponent,
+                "exhaustive": exhaustive,
+            },
             "lean_statuses": {
                 "sorry_count": (
                     self.lean_status.sorry_count if hasattr(self, "lean_status") else 0
@@ -1561,8 +1814,14 @@ class CursesGUI:
 
         col2 = panel_x + max(38, panel_w // 2)
         stat_row = y + 4
+        scope_color = self.C_GREEN if self.search_exhaustive else self.C_YELLOW
         self._label_value(
-            stat_row, col2, "Verified ≤", self.verified_floor, self.C_GREEN, panel_w
+            stat_row,
+            col2,
+            "Search Scope",
+            self.search_scope_status,
+            scope_color,
+            panel_w,
         )
         stat_row += 1
         self._label_value(
@@ -1613,6 +1872,19 @@ class CursesGUI:
         lean_sym = "✓" if self.lean_initialized else "…"
         lean_col = self.C_GREEN if self.lean_initialized else self.C_YELLOW
         safe_addstr(self.stdscr, row, panel_x + 2, f"Lean FFI [{lean_sym}]", lean_col)
+
+        row += 1
+        scope_line = (
+            f"Scope: p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} "
+            f"({'exhaustive' if self.search_exhaustive else 'non-exhaustive — no lower bound established'})"
+        )
+        safe_addstr(
+            self.stdscr,
+            row,
+            panel_x + 2,
+            scope_line[: panel_w - 4],
+            self.C_GREEN if self.search_exhaustive else self.C_YELLOW,
+        )
 
         # ── Progress Bar ───────────────────────────────────────────────
         y_bar = y + panel_h
