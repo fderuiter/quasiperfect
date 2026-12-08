@@ -501,3 +501,209 @@ def test_run_engine_structured_exit_codes_and_backtrace_env(monkeypatch, tmp_pat
     ok, gui = run_case(["run_gui.py", "--headless"], 0)
     assert ok is True
     assert gui.finished is True
+
+
+# ==============================================================================
+# 5. Lean Overlay Rendering, Clamping & Scrolling Unit Tests
+# ==============================================================================
+
+
+class _FakeWindow:
+    """Minimal curses window stub recording all addstr calls."""
+
+    def __init__(self, height: int, width: int):
+        self.height = height
+        self.width = width
+        self.writes: list[tuple[int, int, str, int]] = []
+        self.cleared = False
+        self.refreshed = False
+
+    def getmaxyx(self):
+        return (self.height, self.width)
+
+    def erase(self):
+        self.writes.clear()
+
+    def clear(self):
+        self.cleared = True
+
+    def refresh(self):
+        self.refreshed = True
+
+    def addstr(self, y: int, x: int, text: str, attr: int = 0):
+        self.writes.append((y, x, text, attr))
+
+
+def _make_gui_with_window(monkeypatch, height: int, width: int):
+    """Instantiate CursesGUI in headless mode and attach a fake curses window + color attrs."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+    win = _FakeWindow(height, width)
+    gui.stdscr = win
+    gui.C_GREEN = 1
+    gui.C_YELLOW = 2
+    gui.C_CYAN = 3
+    gui.C_MAGENTA = 4
+    gui.C_HEADER = 5
+    gui.C_RED = 6
+    gui.C_WHITE = 7
+    gui.C_LABEL = 8
+    gui.C_BOLD = 9
+    gui.C_BLUE = 10
+    return gui, win
+
+
+def test_lean_overlay_status_mapping_and_empty_manifest(monkeypatch):
+    """Verify proven, conjectural, verified, sorry, axiomatic, axiom, missing, and empty manifest rendering."""
+    import curses
+
+    sample_theorems = [
+        ("thm_proven", "Engine/Proven.lean"),
+        ("thm_conjectural", "Engine/Conjectural.lean"),
+        ("thm_verified", "Engine/Verified.lean"),
+        ("thm_sorry", "Engine/Sorry.lean"),
+        ("thm_axiomatic", "Engine/Axiomatic.lean"),
+        ("thm_axiom", "Engine/Axiom.lean"),
+        ("thm_missing", "Engine/Missing.lean"),
+    ]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", sample_theorems)
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.show_lean_overlay = True
+    gui.lean_status.build_ok = True
+    gui.lean_status.theorems = {
+        "thm_proven": "proven",
+        "thm_conjectural": "conjectural",
+        "thm_verified": "verified",
+        "thm_sorry": "sorry",
+        "thm_axiomatic": "axiomatic",
+        "thm_axiom": "axiom",
+        "thm_missing": "missing",
+    }
+
+    gui._render()
+
+    status_writes = {(text, attr) for (_, x, text, attr) in win.writes if x == 39}
+    assert ("✓ proven", gui.C_GREEN) in status_writes
+    assert ("✓ verified", gui.C_GREEN) in status_writes
+    assert ("◇ conjectural", gui.C_CYAN) in status_writes
+    assert ("⚠ sorry", gui.C_YELLOW | curses.A_BOLD) in status_writes
+    assert ("✓ axiom", gui.C_BLUE) in status_writes
+    assert ("△ axiom", gui.C_CYAN) in status_writes
+    assert ("✗ missing", gui.C_RED) in status_writes
+    assert all("unknown" not in text for (text, _) in status_writes)
+
+    # Empty manifest should render fallback labels without errors
+    gui.lean_status.theorems = {}
+    gui._render()
+    fallback_writes = [text for (_, x, text, _) in win.writes if x == 39]
+    assert len(fallback_writes) == len(sample_theorems)
+    assert all(text == "— unknown" for text in fallback_writes)
+
+
+def test_lean_overlay_height_clamping_70x24_and_100x40(monkeypatch):
+    """Verify overlay height clamping at 70x24 (compact) and 100x40 (standard)."""
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(40)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # Compact terminal: 70x24 -> overlay gets full body (24 - 6 - 1 = 17 rows -> 10 theorems),
+    # main dashboard is skipped, footer is rendered at row 23.
+    gui_compact, win_compact = _make_gui_with_window(monkeypatch, height=24, width=70)
+    gui_compact.show_lean_overlay = True
+    gui_compact.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_compact._render()
+
+    texts_compact = [text for (_, _, text, _) in win_compact.writes]
+    assert any("[1-10/40]" in t for t in texts_compact)
+    assert not any("Engine Dashboard" in t for t in texts_compact)
+    assert any("Scroll" in t for (y, _, t, _) in win_compact.writes if y == 23)
+    assert all(0 <= y < 24 for (y, _, _, _) in win_compact.writes)
+
+    # Standard terminal: 100x40 -> overlay reserves 14 rows for main dashboard
+    # (40 - 6 - 1 - 14 = 19 rows -> 12 theorems), main dashboard renders at row 25..38.
+    gui_std, win_std = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui_std.show_lean_overlay = True
+    gui_std.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
+    gui_std._render()
+
+    texts_std = [text for (_, _, text, _) in win_std.writes]
+    assert any("[1-12/40]" in t for t in texts_std)
+    dashboard_rows = [y for (y, _, t, _) in win_std.writes if "Engine Dashboard" in t]
+    assert dashboard_rows == [25]
+    assert any("Scroll" in t for (y, _, t, _) in win_std.writes if y == 39)
+    assert all(0 <= y < 40 for (y, _, _, _) in win_std.writes)
+
+
+def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
+    """Verify scroll keybindings, bounds clamping, toggle, resize, and empty theorem list."""
+    import curses
+
+    many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(30)]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
+
+    # At height=40, visible_rows = 12, max_offset = 30 - 12 = 18
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+
+    # Scroll keys are ignored while overlay is closed
+    gui._handle_key(curses.KEY_DOWN)
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 0
+
+    # Open overlay with 'l'
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is True
+    assert gui.lean_scroll_offset == 0
+
+    # Down / j / Up / k
+    gui._handle_key(curses.KEY_DOWN)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("j"))
+    assert gui.lean_scroll_offset == 2
+    gui._handle_key(curses.KEY_UP)
+    assert gui.lean_scroll_offset == 1
+    gui._handle_key(ord("k"))
+    assert gui.lean_scroll_offset == 0
+
+    # Clamp at 0 when scrolling above top
+    gui._handle_key(curses.KEY_UP)
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 0
+
+    # Page down and clamp at max_offset (18)
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 12
+    gui._handle_key(curses.KEY_NPAGE)
+    assert gui.lean_scroll_offset == 18
+
+    # Render at bottom shows [19-30/30]
+    gui._render()
+    assert any("[19-30/30]" in t for (_, _, t, _) in win.writes)
+
+    # Page up returns by 12
+    gui._handle_key(curses.KEY_PPAGE)
+    assert gui.lean_scroll_offset == 6
+
+    # Resize to taller terminal (height=50 -> visible_rows=22 -> max_offset=8)
+    # Set offset past new max and trigger KEY_RESIZE to verify re-clamping
+    gui.lean_scroll_offset = 18
+    win.height = 50
+    gui._handle_key(curses.KEY_RESIZE)
+    assert win.cleared is True
+    assert gui.lean_scroll_offset == 8
+
+    # Toggle off and on re-clamps if offset was out of range
+    gui.lean_scroll_offset = 999
+    gui._handle_key(ord("l"))
+    assert gui.show_lean_overlay is False
+    assert gui.lean_scroll_offset == 8
+
+    # Empty theorem list renders cleanly with [0/0]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", [])
+    gui.show_lean_overlay = True
+    gui._render()
+    assert gui.lean_scroll_offset == 0
+    assert any("[0/0]" in t for (_, _, t, _) in win.writes)

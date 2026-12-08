@@ -17,11 +17,11 @@ headers (z3.h). All local checks (including check-core and check-python targets)
 This suite has been thoroughly verified across all gating environments.
 """
 
-import json
 import os
 import re
 import sys
 
+import cli_util
 import lean_util
 
 
@@ -824,16 +824,14 @@ def extract_backticks_with_lines(file_path):
     return items
 
 
-def main():
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+def run_verification(base_dir: str | None = None) -> None:
+    if base_dir is None:
+        base_dir = os.path.dirname(os.path.abspath(__file__))
     manifest_path = os.path.join(base_dir, "metadata_manifest.json")
 
-    if not os.path.exists(manifest_path):
-        print(f"Error: {manifest_path} not found.")
-        sys.exit(1)
-
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        manifest = json.load(f)
+    manifest = cli_util.load_json_file(
+        manifest_path, description="metadata manifest", require_object=True
+    )
 
     errors = 0
 
@@ -935,8 +933,11 @@ def main():
                 errors += 1
                 continue
 
-            with open(source_file, "r", encoding="utf-8") as sf:
-                source_data = json.load(sf)
+            source_data = cli_util.load_json_file(
+                source_file,
+                description=f"metric source manifest '{check['source']}'",
+                require_object=True,
+            )
 
             expected_val = str(get_nested_value(source_data, check["json_path"]))
 
@@ -956,8 +957,9 @@ def main():
         print(f"Error: {bounds_manifest_path} not found.")
         errors += 1
     else:
-        with open(bounds_manifest_path, "r", encoding="utf-8") as f:
-            bounds_data = json.load(f)
+        bounds_data = cli_util.load_json_file(
+            bounds_manifest_path, description="bounds manifest", require_object=True
+        )
 
         errors += validate_axiomatic_bounds_manifest(base_dir, bounds_data)
 
@@ -1084,8 +1086,9 @@ def main():
             os.path.dirname(base_dir), "docs_manifest.json"
         )
         if os.path.exists(docs_manifest_path):
-            with open(docs_manifest_path, "r", encoding="utf-8") as f:
-                docs_manifest = json.load(f)
+            docs_manifest = cli_util.load_json_file(
+                docs_manifest_path, description="docs manifest", require_object=True
+            )
             for req_doc in [
                 "README.md",
                 "ualbf-project/lean4-proofs/README.md",
@@ -1098,7 +1101,17 @@ def main():
                     errors += 1
 
         # B. Mathematical Bounds Synchronization Check
-        target_max_log10 = bounds_data["search_bounds"]["target_max_log10"]["value"]
+        search_bounds = bounds_data.get("search_bounds")
+        if not isinstance(search_bounds, dict):
+            raise cli_util.CLIInputError(
+                f"ERROR: Missing or invalid key path 'search_bounds' in bounds manifest '{bounds_manifest_path}'."
+            )
+        target_max_entry = search_bounds.get("target_max_log10")
+        if not isinstance(target_max_entry, dict) or "value" not in target_max_entry:
+            raise cli_util.CLIInputError(
+                f"ERROR: Missing required key path 'search_bounds.target_max_log10.value' in bounds manifest '{bounds_manifest_path}'."
+            )
+        target_max_log10 = target_max_entry["value"]
         readme_path = os.path.join(os.path.dirname(base_dir), "README.md")
         if os.path.exists(readme_path):
             with open(readme_path, "r", encoding="utf-8") as f:
@@ -1196,6 +1209,10 @@ def main():
     if errors > 0:
         sys.exit(1)
     print("Metadata Verification Hub: All checks passed.")
+
+
+def main(base_dir: str | None = None) -> None:
+    cli_util.run_cli(lambda: run_verification(base_dir=base_dir))
 
 
 if __name__ == "__main__":
