@@ -1,10 +1,5 @@
-import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
-import {
-  makeRational,
-  compareRational,
-  formatRationalDecimal,
-  type Rational,
-} from '../../lib/bigintMath';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { compareRational, formatRationalDecimal, makeRational, type Rational } from '../../lib/bigintMath';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
 export interface BipartitionTreeProps {
@@ -256,9 +251,7 @@ export default function BipartitionTreeIsland({
   }, [isPlaying, reducedMotion, visibleNodes.length]);
 
   const toggleCollapse = (id: string) => {
-    setCollapsedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
+    setCollapsedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
   const focusNode = (idx: number) => {
@@ -340,8 +333,10 @@ export default function BipartitionTreeIsland({
         Expand or collapse DFS prefix branches to inspect exact <code>BigInt</code> rational abundancy checks against{' '}
         <code>bounds_manifest.json</code> (<code>omega(N) &ge; {prasadSunithaBound}</code> for{' '}
         <code>gcd(N, 15) = 1</code>, <code>omega(N) &ge; {hagis1982Bound}</code> unconditionally, Euler ceiling{' '}
-        <code>{eulerCeilingNum}/{eulerCeilingDen}</code>). Proven Lean rules are distinguished from unverified
-        prototype heuristics (CDG forced-cascade, Rule B).
+        <code>
+          {eulerCeilingNum}/{eulerCeilingDen}
+        </code>
+        ). Proven Lean rules are distinguished from unverified prototype heuristics (CDG forced-cascade, Rule B).
       </p>
 
       <div class="island-controls">
@@ -397,19 +392,13 @@ export default function BipartitionTreeIsland({
         onToggleReducedMotion={() => setReducedMotion((m) => !m)}
       />
 
-      <div class="svg-stage svg-aspect-dfs">
-        <svg
-          viewBox="0 0 820 314"
-          role="group"
-          aria-labelledby="dfs-svg-title dfs-svg-desc"
-        >
-          <title id="dfs-svg-title">
-            Phase 2 Prefix DFS Tree with Omega Lower Bounds and Verification Badges
-          </title>
+      <div class="svg-stage svg-aspect-dfs" tabIndex={0}>
+        <svg viewBox="0 0 820 314" role="group" aria-labelledby="dfs-svg-title dfs-svg-desc">
+          <title id="dfs-svg-title">Phase 2 Prefix DFS Tree with Omega Lower Bounds and Verification Badges</title>
           <desc id="dfs-svg-desc">
-            Interactive prefix tree grounded in bounds_manifest.json showing unconditional omega(N) &gt;= {hagis1982Bound},
-            coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceiling {eulerCeilingNum}/{eulerCeilingDen},
-            proven overflow/starvation prunes, unverified CDG/Rule B heuristics, and Phase 4 handoff.
+            Interactive prefix tree grounded in bounds_manifest.json showing unconditional omega(N) &gt;={' '}
+            {hagis1982Bound}, coprime-to-15 omega(N) &gt;= {prasadSunithaBound}, Euler ceiling {eulerCeilingNum}/
+            {eulerCeilingDen}, proven overflow/starvation prunes, unverified CDG/Rule B heuristics, and Phase 4 handoff.
           </desc>
 
           {/* Edges */}
@@ -441,11 +430,12 @@ export default function BipartitionTreeIsland({
             return (
               <g
                 key={node.id}
-                ref={(el) => { nodeRefs.current[idx] = el; }}
+                ref={(el) => {
+                  nodeRefs.current[idx] = el;
+                }}
                 class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
                 role="button"
-                tabindex={isSelected ? 0 : -1}
-                aria-label={`${node.title} (${node.badgeLabel}): ${node.subtitle}`}
+                tabIndex={isSelected ? 0 : -1}
                 aria-pressed={isSelected}
                 onClick={() => {
                   setSelectedIndex(idx);
@@ -484,12 +474,20 @@ export default function BipartitionTreeIsland({
                   stroke-dasharray={c.dash}
                 />
                 <text x={node.x} y={node.y - 12} text-anchor="middle" font-size="10" font-weight="700" fill={c.text}>
-                  {node.badgeLabel}{node.expandable ? (isCollapsed ? ' [+]' : ' [−]') : ''}
+                  {node.badgeLabel}
+                  {node.expandable ? (isCollapsed ? ' [+]' : ' [−]') : ''}
                 </text>
                 <text x={node.x} y={node.y + 4} text-anchor="middle" font-size="12" font-weight="700" fill={c.text}>
                   {node.title}
                 </text>
-                <text x={node.x} y={node.y + 20} text-anchor="middle" font-size="10.5" font-family="monospace" fill={c.text}>
+                <text
+                  x={node.x}
+                  y={node.y + 20}
+                  text-anchor="middle"
+                  font-size="10.5"
+                  font-family="monospace"
+                  fill={c.text}
+                >
                   {node.subtitle}
                 </text>
               </g>
@@ -499,7 +497,15 @@ export default function BipartitionTreeIsland({
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+          }}
+        >
           <strong>{selected.title}</strong>
           <span class={pillClassFor(selected.badge)}>{selected.badgeLabel}</span>
         </div>
@@ -579,7 +585,9 @@ export default function BipartitionTreeIsland({
                   <td>
                     <span class={pillClassFor(node.badge)}>{node.badgeLabel}</span>
                   </td>
-                  <td><code>{node.theoremOrStatus}</code></td>
+                  <td>
+                    <code>{node.theoremOrStatus}</code>
+                  </td>
                 </tr>
               );
             })}

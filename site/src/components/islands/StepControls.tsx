@@ -41,39 +41,16 @@ export default function StepControls({
   return (
     <div class="step-toolbar" role="toolbar" aria-label="Diagram step and motion controls">
       <div class="button-group">
-        <button
-          id={`${idPrefix}-play`}
-          type="button"
-          class="chip-btn"
-          aria-pressed={isPlaying}
-          onClick={onTogglePlay}
-        >
+        <button id={`${idPrefix}-play`} type="button" class="chip-btn" aria-pressed={isPlaying} onClick={onTogglePlay}>
           {isPlaying ? '⏸ Pause' : '▶ Play'}
         </button>
-        <button
-          id={`${idPrefix}-prev`}
-          type="button"
-          class="chip-btn"
-          onClick={onPrev}
-          aria-label="Previous step"
-        >
-          ← Prev
+        <button id={`${idPrefix}-prev`} type="button" class="chip-btn" onClick={onPrev}>
+          ← Previous
         </button>
-        <button
-          id={`${idPrefix}-next`}
-          type="button"
-          class="chip-btn"
-          onClick={onNext}
-          aria-label="Next step"
-        >
+        <button id={`${idPrefix}-next`} type="button" class="chip-btn" onClick={onNext}>
           Next →
         </button>
-        <button
-          id={`${idPrefix}-reset`}
-          type="button"
-          class="chip-btn"
-          onClick={onReset}
-        >
+        <button id={`${idPrefix}-reset`} type="button" class="chip-btn" onClick={onReset}>
           ↺ Reset
         </button>
       </div>

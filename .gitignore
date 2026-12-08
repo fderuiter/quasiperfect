@@ -79,8 +79,13 @@ result*
 lean-built
 ualbf-project/lean-built
 
-# Static Research Site (Astro)
+# Static Research Site (Astro) & Frontend Audit Artifacts
 site/node_modules/
 site/dist/
 site/.astro/
+site-audit/node_modules/
+site-audit/reports/
+site-audit/test-results/
+site-audit/.served/
+.lighthouseci/
 _site/

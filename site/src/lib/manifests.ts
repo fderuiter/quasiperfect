@@ -102,7 +102,7 @@ export const PROTOTYPE_CAVEATS = {
     'Target range 10^37 to 10^43 is an engineering target of the search engine, not an established lower bound on quasiperfect numbers.',
     'Search bounds are configured dynamically in bounds_manifest.json (sieve_limit = 0 and max_exponent = 0 derive bounds from the target range and prefix stop threshold), but the engine remains an engineering prototype.',
     'The CDG "forced cascade" pruning rule reads a Lean theorem about primes dividing sigma(N) as if it forced those primes into N.',
-    'Several pruning bounds only account for components present in the engine\'s own finite component list.',
+    "Several pruning bounds only account for components present in the engine's own finite component list.",
     'The exact ray-casting stage has never been run to completion; no lower bound on N is claimed by the UALBF engine.',
     'Bipartition lemma no_solution_no_qpn justifies discarding individual suffixes, but does not prove that the engine enumerates every admissible suffix.',
   ],
