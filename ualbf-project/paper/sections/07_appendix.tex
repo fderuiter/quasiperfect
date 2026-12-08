@@ -10,6 +10,8 @@ To transparently align the formal claims of this manuscript with the software's 
     \item \textbf{Inactive GPU Pipeline Status:} The highly parallelized batch-factorization GPU Pollard's Rho pipeline, implemented in Apple Metal, is completely bypassed in the active verified paths. High-performance execution relies entirely on sequential CPU loops, leaving the GPU pipelines unverified and unused in QPN search invariants.
 
     \item \textbf{Search Completeness Not Proven:} The Lean library proves individual pruning lemmas, but no theorem states that the search as a whole covers every candidate in its target range. The known coverage gaps are listed in \cref{subsec:bounds_achieved}.
+
+    \item \textbf{Verus Pocklington Primality Assumptions:} The Verus proof chain for \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{rust-engine/src/verus\_\allowbreak{}proofs.rs} currently relies on 8 unproved \texttt{assume(...)} calls covering classical number-theoretic facts (including Fermat's Little Theorem and multiplicative order existence) and the divisibility contradiction step inside \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} itself (detailed in \cref{app:subsec:miller_rabin}). These assumptions form part of the TCB until discharged mechanically.
 \end{enumerate}
 
 \section{Exhaustive Verification of Low-Level Computational Primitives}
@@ -20,9 +22,20 @@ This appendix provides exhaustive technical evidence of the formal verification 
 \subsection{Pocklington Primality Testing Verification}
 \label{app:subsec:miller_rabin}
 
-The computational engine heavily relies on deterministic primality testing for evaluating component feasibility, specifically via the \texttt{verified\_is\_prime} routine. This function performs a fully verified Pocklington primality test, completely eliminating unverified mathematical assumptions.
+The computational engine relies on deterministic primality testing for evaluating component feasibility, specifically via the \texttt{verified\_\allowbreak{}is\_\allowbreak{}prime} routine, which implements a Pocklington primality test structured around \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{rust-engine/src/verus\_\allowbreak{}proofs.rs}.
 
-To specify the theoretical framework, the engine mathematically links the Fermat condition and the GCD condition via \texttt{lemma\_pocklington\_certificate}. By establishing absolute mathematical certainty through automated, mechanical proofs in Verus, the overarching mathematical engine runs a zero-assumption primality pipeline. This formally proved pipeline reduces the TCB footprint for numbers under $2^{64}$ and beyond.
+In the current codebase, Verus mechanically checks the top-level algebraic assembly of \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} (such as the square-comparison contradiction and $f^2 > n - 1$), but the proof chain is \emph{not} zero-assumption: lines~196--340 of \texttt{verus\_\allowbreak{}proofs.rs} contain 8 unproved \texttt{assume(...)} calls that remain in the TCB (\cref{app:tcb}):
+\begin{enumerate}
+    \item \texttt{lemma\_\allowbreak{}composite\_\allowbreak{}has\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}le\_\allowbreak{}sqrt} (line~203): assumes that any composite $n > 1$ has a prime factor $p \le \sqrt{n}$.
+    \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}mod\_\allowbreak{}divisibility} (line~214): assumes that $a^m \equiv 1 \pmod{n}$ and $p \mid n$ imply $a^m \equiv 1 \pmod{p}$.
+    \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}add\_\allowbreak{}mul} (line~224): assumes modular exponentiation periodicity $a^{qd+r} \equiv a^r \pmod{p}$ when $a^d \equiv 1 \pmod{p}$.
+    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}exists} (line~235): assumes the existence of a multiplicative order $d$ of $a$ modulo~$p$ dividing~$m$.
+    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}prime\_\allowbreak{}factor} (line~246): assumes $f \mid d$ from $d \mid f r$ and $d \nmid (f r)/q$ for every prime $q \mid f$.
+    \item \texttt{lemma\_\allowbreak{}fermat\_\allowbreak{}little\_\allowbreak{}theorem} (line~268): assumes Fermat's Little Theorem, $a^{p-1} \equiv 1 \pmod{p}$ for prime~$p$ with $p \nmid a$.
+    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}le\_\allowbreak{}p\_\allowbreak{}minus\_\allowbreak{}1} (line~278): assumes $a \not\equiv 0 \pmod{p}$ before invoking Fermat's Little Theorem.
+    \item \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} (line~323): assumes the contradiction step $\forall q \text{ prime},\ q \mid f \implies d \nmid (n - 1)/q$ linking the GCD hypothesis to the order~$d$ modulo~$p$.
+\end{enumerate}
+Discharging these 8 assumptions is required before the Verus primality pipeline can be removed from the TCB.
 
 \subsection{RNS512 Arithmetic Models and GPU Execution}
 \label{app:subsec:rns512}
@@ -40,7 +53,7 @@ Given the challenges of deploying formally verified code directly to GPU environ
 
 This methodology stratifies the verification into two interdependent layers:
 \begin{enumerate}
-    \item \textbf{Verus Formal Proofs:} We employ Verus to formally verify the structural logic and algebraic properties of the CPU-bound reference implementations (such as the RNS512 models and the computational structure of the deterministic Pocklington primality tests, removing any reliance on unverified sufficiency assumptions). This provides a certified bedrock for the execution logic.
+    \item \textbf{Verus Formal Proofs:} We employ Verus to verify the structural logic and algebraic properties of the CPU-bound reference implementations (such as the RNS512 models and the certificate assembly of the deterministic Pocklington primality tests, subject to the 8 assumed number-theoretic lemmas documented in \cref{app:tcb} and \cref{app:subsec:miller_rabin}). This provides a mechanically checked structural layer for the execution logic.
     \item \textbf{Property-Based Testing:} To validate the conceptual models of GPU operations, we employ property-based testing (via \texttt{proptest}) entirely on the CPU side. By subjecting the placeholder Montgomery multiplication and GCD logic to 10,000 generated test cases asserting structural parity properties (e.g., \texttt{test\_mont\_mul\_parity\_property} and \texttt{test\_gcd\_parity\_property}), we establish foundational confidence in the logic intended for future GPU execution.
 \end{enumerate}
 
