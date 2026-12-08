@@ -6,7 +6,8 @@ export PYTHONUNBUFFERED=1
 #   make          — Build Lean proofs, then Rust engine
 #   make lean     — Build only Lean (requires mathlib)
 #   make rust     — Build only Rust (requires prior `make lean`)
-#   make clean    — Clean both Lean and Rust build artifacts
+#   make verification-lib — Build and stage the native verification_lib Python extension
+#   make clean    — Clean Lean, Rust, and verification_lib build artifacts
 #   make check    — Runs check-core, check-python, and check-paper targets
 #   make check-core — Runs Rust formatting and Clippy, and Lean formatting
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
@@ -23,7 +24,7 @@ all: verification-lib lean rust ## Build Lean proofs, then Rust engine
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
 
-audit: ## Run safety and proof audit checks
+audit: verification-lib ## Run safety and proof audit checks
 	python3 auditor.py
 
 check: check-core check-python check-paper ## Runs check-core, check-python, and check-paper targets
@@ -54,14 +55,30 @@ verify-sync: verification-lib ## Verify generated specifications alignment and w
 	fi
 
 
-verification-lib:
+verification-lib: ## Build and stage the native verification_lib Python extension
 	cd verification-lib && cargo build --release --features python,signing
-	@cp target/release/libverification_lib.so ./verification_lib.so 2>/dev/null || \
-	 cp ../target/release/libverification_lib.so ./verification_lib.so 2>/dev/null || \
-	 cp verification-lib/target/release/libverification_lib.so ./verification_lib.so 2>/dev/null || \
-	 cp target/release/libverification_lib.dylib ./verification_lib.so 2>/dev/null || \
-	 cp ../target/release/libverification_lib.dylib ./verification_lib.so 2>/dev/null || \
-	 cp verification-lib/target/release/libverification_lib.dylib ./verification_lib.so 2>/dev/null || true
+	@set -eu; \
+	src=""; \
+	for candidate in \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/libverification_lib.so}" \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/libverification_lib.dylib}" \
+		"target/release/libverification_lib.so" \
+		"target/release/libverification_lib.dylib" \
+		"verification-lib/target/release/libverification_lib.so" \
+		"verification-lib/target/release/libverification_lib.dylib" \
+		"../target/release/libverification_lib.so" \
+		"../target/release/libverification_lib.dylib"; do \
+		if [ -n "$$candidate" ] && [ -f "$$candidate" ]; then \
+			src="$$candidate"; \
+			break; \
+		fi; \
+	done; \
+	if [ -z "$$src" ]; then \
+		echo "Error: compiled verification_lib shared library not found after cargo build." >&2; \
+		exit 1; \
+	fi; \
+	cp -f "$$src" ./verification_lib.so; \
+	python3 -c "import os, sys; sys.path.insert(0, '.'); import verification_lib; expected = os.path.realpath('./verification_lib.so'); actual = os.path.realpath(getattr(verification_lib, '__file__', '')); assert actual == expected, f'Imported verification_lib from {actual}, expected {expected}'"
 
 lean: verification-lib ## Build only Lean (requires mathlib)
 	./scripts/export_lean_specs.py
@@ -74,6 +91,9 @@ rust: lean ## Build only Rust (requires prior `make lean`)
 	cd rust-engine && cargo build --release --features signing;
 
 
-clean: ## Clean both Lean and Rust build artifacts
-	cd lean4-proofs && lake clean
+clean: ## Clean Lean, Rust, and verification_lib build artifacts
+	@if command -v lake >/dev/null 2>&1; then (cd lean4-proofs && lake clean); fi
 	cd rust-engine && cargo clean
+	cd verification-lib && cargo clean
+	rm -rf verification-lib/target
+	rm -f ./verification_lib.so

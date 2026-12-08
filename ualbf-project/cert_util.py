@@ -1,4 +1,5 @@
 import hashlib
+import importlib
 import json
 import os
 import subprocess
@@ -161,26 +162,121 @@ def count_non_literal_braces_py(line: str) -> tuple[int, int]:
     return open_count, close_count
 
 
-def _missing_verification_lib(*args: Any, **kwargs: Any) -> Any:
+_VERIFICATION_LIB_RECOVERY_CMD = "make -C ualbf-project verification-lib"
+
+
+def require_verification_lib() -> Any:
+    """
+    Ensure the native verification_lib extension is loaded and return the module.
+    Distinguishes missing-module errors from ABI/symbol/load errors and reports
+    one accurate recovery command.
+    """
+    if _has_verification_lib and _verification_lib_module is not None:
+        return _verification_lib_module
+
+    if _verification_lib_load_error is not None and not _verification_lib_missing:
+        err_type = type(_verification_lib_load_error).__name__
+        raise ImportError(
+            f"Native verification_lib failed to load ({err_type}: {_verification_lib_load_error}). "
+            f"Rebuild it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
+        ) from _verification_lib_load_error
+
+    cause = (
+        f" ({_verification_lib_load_error})"
+        if _verification_lib_load_error is not None
+        else ""
+    )
     raise ImportError(
-        "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
+        f"Native verification_lib not found{cause}. "
+        f"Build it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
+    ) from _verification_lib_load_error
+
+
+def _missing_verification_lib(*args: Any, **kwargs: Any) -> Any:
+    require_verification_lib()
+    raise ImportError(
+        f"Native verification_lib not found. Build it with `{_VERIFICATION_LIB_RECOVERY_CMD}`."
     )
 
 
-_has_verification_lib = True
+_has_verification_lib: bool = True
+_verification_lib_missing: bool = False
+_verification_lib_load_error: BaseException | None = None
+_verification_lib_module: Any = None
 try:
     import verification_lib  # type: ignore
 
+    _verification_lib_module = verification_lib
     hash_tcb = verification_lib.hash_tcb
     hash_extension_tcb = verification_lib.hash_extension_tcb
     check_path_continuity = verification_lib.check_path_continuity
     compute_verus_hashes = verification_lib.compute_verus_hashes
-except Exception:
+except ModuleNotFoundError as exc:
     _has_verification_lib = False
+    _verification_lib_missing = exc.name == "verification_lib"
+    _verification_lib_load_error = exc
     hash_tcb = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
     compute_verus_hashes = _missing_verification_lib
+except (ImportError, OSError) as exc:
+    _has_verification_lib = False
+    _verification_lib_missing = False
+    _verification_lib_load_error = exc
+    hash_tcb = _missing_verification_lib
+    hash_extension_tcb = _missing_verification_lib
+    check_path_continuity = _missing_verification_lib
+    compute_verus_hashes = _missing_verification_lib
+
+
+def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
+    """
+    Attempt to import (or re-import) the native verification_lib extension,
+    optionally prepending search_dir to sys.path. Updates module-level bindings
+    and diagnostic error state.
+    """
+    global _has_verification_lib, _verification_lib_missing, _verification_lib_load_error
+    global _verification_lib_module, hash_tcb, hash_extension_tcb
+    global check_path_continuity, compute_verus_hashes
+
+    if search_dir is not None:
+        search_str = str(search_dir)
+        if search_str not in sys.path:
+            sys.path.insert(0, search_str)
+
+    importlib.invalidate_caches()
+    sys.modules.pop("verification_lib", None)
+    try:
+        mod = importlib.import_module("verification_lib")
+        _verification_lib_module = mod
+        hash_tcb = mod.hash_tcb
+        hash_extension_tcb = mod.hash_extension_tcb
+        check_path_continuity = mod.check_path_continuity
+        compute_verus_hashes = mod.compute_verus_hashes
+        _has_verification_lib = True
+        _verification_lib_missing = False
+        _verification_lib_load_error = None
+        return True
+    except ModuleNotFoundError as exc:
+        _verification_lib_module = None
+        _has_verification_lib = False
+        _verification_lib_missing = exc.name == "verification_lib"
+        _verification_lib_load_error = exc
+        hash_tcb = _missing_verification_lib
+        hash_extension_tcb = _missing_verification_lib
+        check_path_continuity = _missing_verification_lib
+        compute_verus_hashes = _missing_verification_lib
+        return False
+    except (ImportError, OSError) as exc:
+        _verification_lib_module = None
+        _has_verification_lib = False
+        _verification_lib_missing = False
+        _verification_lib_load_error = exc
+        hash_tcb = _missing_verification_lib
+        hash_extension_tcb = _missing_verification_lib
+        check_path_continuity = _missing_verification_lib
+        compute_verus_hashes = _missing_verification_lib
+        return False
 
 
 CertificateError = hash_util.CertificateError
@@ -469,10 +565,7 @@ def load_and_validate_cert(cert_path, trusted_public_key=None):
 
     validate_file_size(cert_path)
 
-    if not _has_verification_lib:
-        raise ImportError(
-            "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop`)."
-        )
+    native_lib = require_verification_lib()
 
     trusted_key = trusted_public_key or env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
     if not trusted_key or not trusted_key.strip():
@@ -492,7 +585,7 @@ def load_and_validate_cert(cert_path, trusted_public_key=None):
         env_util.check_deprecated_env_vars()
 
         # The native library validates the signature, key, and structure
-        cert = verification_lib.validate_certificate(cert_str, trusted_key.strip())
+        cert = native_lib.validate_certificate(cert_str, trusted_key.strip())
     except Exception as e:
         raise CertificateValidationError(f"Validation failed: {e}")
 
@@ -658,10 +751,7 @@ def get_verus_proof_hashes(rust_src_dir: str | Path) -> dict[str, str]:
     Scans Rust source files (verus_proofs.rs, lean_export.rs) in rust_src_dir
     and returns computed function digest maps.
     """
-    if not _has_verification_lib:
-        raise ImportError(
-            "Native verification_lib not found. Please build the verification-lib extension (e.g. `maturin develop` or `make verification-lib`)."
-        )
+    require_verification_lib()
     verus_hashes: dict[str, str] = {}
     rust_src_path = Path(rust_src_dir)
     loader = BoundedJSONLoader()
