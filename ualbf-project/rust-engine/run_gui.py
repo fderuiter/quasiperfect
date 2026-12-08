@@ -22,10 +22,12 @@ Usage:
     python3 run_gui.py --debug                  # run without --release
 
 Keybindings:
-    q / Q   — Quit the dashboard cleanly (terminating active process groups)
-    r / R   — Retry same bounds after failure, or raise bounds & re-run after completion
-    s / S   — Skip & raise bounds after failure
-    l / L   — Toggle Lean proof status overlay
+    q / Q         — Quit the dashboard cleanly (terminating active process groups)
+    p / P         — Pause / resume active engine subprocess (SIGSTOP / SIGCONT)
+    r / R         — Retry same bounds after failure, or raise bounds & re-run after completion
+    s / S / n / N — Skip & raise bounds after failure
+    l / L         — Toggle Lean proof status overlay
+    ↑/↓/j/k/PgUp/PgDn/End — Scroll Event Stream logs (or Lean overlay when open)
 """
 
 import curses
@@ -305,6 +307,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
 
         self.queue = queue.Queue()
         self.log_lines = []
+        self.log_scroll_offset = 0
+        self.auto_follow = True
 
         # ── Bounds ──────────────────────────────────────────────────────
         self.bound_min = args.min
@@ -360,6 +364,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             if getattr(args, "skip_lean_build", False)
             else RunState.RUNNING_LEAN
         )
+        self.last_run_success: Optional[bool] = None
+        self.paused = False
         self._prev_sigint_handler: Any = None
         self._prev_sigterm_handler: Any = None
         self._signals_installed = False
@@ -454,6 +460,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.stop_event.set()
         self.action_queue.put(PipelineAction.QUIT)
         self.process_runner.terminate_active(grace_seconds=grace_seconds)
+        self.paused = False
         if (
             hasattr(self, "_pipeline_thread")
             and self._pipeline_thread.is_alive()
@@ -491,6 +498,27 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         if self._prev_sigterm_handler is not None:
             signal.signal(signal.SIGTERM, self._prev_sigterm_handler)
         self._signals_installed = False
+
+    def toggle_pause(self) -> bool:
+        """Toggle SIGSTOP/SIGCONT pause on the active engine process group."""
+        if not hasattr(signal, "SIGSTOP") or not hasattr(signal, "SIGCONT"):
+            return False
+        if self.run_state != RunState.RUNNING_ENGINE:
+            return False
+        if not self.paused:
+            if self.process_runner.pause_active():
+                self.paused = True
+                self._log(
+                    "⏸ Engine paused (SIGSTOP) — press 'p' to resume",
+                    "phase",
+                )
+                return True
+            return False
+        resumed = self.process_runner.resume_active()
+        self.paused = False
+        if resumed:
+            self._log("▶ Engine resumed (SIGCONT)", "phase")
+        return resumed
 
     def _drain_pending_actions(self) -> bool:
         """Discard stale non-QUIT actions; return True if QUIT was seen."""
@@ -610,6 +638,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
                 break
 
+            self.last_run_success = run_success
             self.run_state = RunState.COMPLETED if run_success else failure_state
 
             # Auto-raise or wait for explicit user action
@@ -658,6 +687,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         return f"p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} ({scope_kind})"
 
     def _reset_engine_stats(self):
+        self.paused = False
         self.abundance_pruned = 0
         self.overflow_count = 0
         self.progress_pct = 0.0
@@ -1100,6 +1130,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     except Exception:
                         pass
                 self.process_runner.clear(process)
+            self.paused = False
             if log_file:
                 try:
                     log_file.close()
@@ -1133,6 +1164,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.log_lines.append((ts, text, level))
         if len(self.log_lines) > MAX_LOG_LINES:
             self.log_lines.pop(0)
+            if not self.auto_follow:
+                self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
 
     # ═══════════════════════════════════════════════════════════════════
     #  Rendering
@@ -1160,17 +1193,61 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.lean_scroll_offset = max(0, min(self.lean_scroll_offset, max_offset))
         return self.lean_scroll_offset
 
+    def _log_panel_visible_rows(self) -> int:
+        """Return the number of visible rows in the Event Stream panel for the current terminal size."""
+        if self.stdscr is None:
+            return 0
+        h, w = self.stdscr.getmaxyx()
+        if h < 24 or w < 70:
+            return 0
+        y = len(HEADER_ART) + 1
+        if self.show_lean_overlay:
+            return 0
+        y += 1  # compact Lean status line
+        panel_w = w - 2
+        panel_h = 14
+        footer_y = h - 1
+        y_bar = y + panel_h
+        bar_w = panel_w - 12
+        y_bar += 1  # sparkline row
+        if y_bar < footer_y and self.throughput_hist and bar_w > 10:
+            y_bar += 1
+        if y_bar < footer_y and self.bound_history:
+            y_bar += 1
+            if y_bar < footer_y:
+                y_bar += 1
+            for _ in self.bound_history[-3:]:
+                if y_bar >= footer_y:
+                    break
+                y_bar += 1
+        log_y = y_bar + 1
+        log_h = h - log_y - 1
+        return max(0, log_h - 2) if log_h >= 3 else 0
+
+    def _clamp_log_scroll(self, visible_rows: Optional[int] = None) -> int:
+        """Clamp log_scroll_offset to valid bounds for the Event Stream viewport."""
+        if visible_rows is None:
+            visible_rows = self._log_panel_visible_rows()
+        max_offset = max(0, len(self.log_lines) - visible_rows)
+        if self.auto_follow:
+            self.log_scroll_offset = max_offset
+        else:
+            self.log_scroll_offset = max(0, min(self.log_scroll_offset, max_offset))
+        return self.log_scroll_offset
+
     def handle_key(self, key: int) -> None:
         """Process a single keypress in interactive mode."""
         if key in (ord("q"), ord("Q")):
             self.request_shutdown()
+        elif key in (ord("p"), ord("P")):
+            self.toggle_pause()
         elif key in (ord("r"), ord("R")):
             state = self.run_state
             if state == RunState.COMPLETED:
                 self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
             elif state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
                 self.action_queue.put(PipelineAction.RETRY)
-        elif key in (ord("s"), ord("S")):
+        elif key in (ord("s"), ord("S"), ord("n"), ord("N")):
             if self.run_state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
                 self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
         elif key in (ord("l"), ord("L")):
@@ -1180,6 +1257,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             if self.stdscr is not None:
                 self.stdscr.clear()
             self._clamp_lean_scroll()
+            self._clamp_log_scroll()
         elif self.show_lean_overlay:
             visible_rows = 0
             if self.stdscr is not None:
@@ -1198,6 +1276,49 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             elif key == curses.KEY_NPAGE:
                 self.lean_scroll_offset += page_step
                 self._clamp_lean_scroll(visible_rows)
+        elif key in (
+            curses.KEY_UP,
+            curses.KEY_DOWN,
+            ord("k"),
+            ord("j"),
+            curses.KEY_PPAGE,
+            curses.KEY_NPAGE,
+            curses.KEY_END,
+        ):
+            visible_rows = self._log_panel_visible_rows()
+            max_offset = max(0, len(self.log_lines) - visible_rows)
+            page_step = max(1, visible_rows)
+            if key == curses.KEY_END:
+                self.auto_follow = True
+                self._clamp_log_scroll(visible_rows)
+            elif key in (curses.KEY_UP, ord("k")):
+                if self.auto_follow:
+                    self.log_scroll_offset = max_offset
+                self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
+                if self.log_scroll_offset < max_offset:
+                    self.auto_follow = False
+            elif key == curses.KEY_PPAGE:
+                if self.auto_follow:
+                    self.log_scroll_offset = max_offset
+                self.log_scroll_offset = max(0, self.log_scroll_offset - page_step)
+                if self.log_scroll_offset < max_offset:
+                    self.auto_follow = False
+            elif key in (curses.KEY_DOWN, ord("j")):
+                if not self.auto_follow:
+                    self.log_scroll_offset = min(max_offset, self.log_scroll_offset + 1)
+                    if self.log_scroll_offset >= max_offset:
+                        self.auto_follow = True
+                else:
+                    self.log_scroll_offset = max_offset
+            elif key == curses.KEY_NPAGE:
+                if not self.auto_follow:
+                    self.log_scroll_offset = min(
+                        max_offset, self.log_scroll_offset + page_step
+                    )
+                    if self.log_scroll_offset >= max_offset:
+                        self.auto_follow = True
+                else:
+                    self.log_scroll_offset = max_offset
 
     def _handle_key(self, c: int) -> None:
         """Backward-compatible alias for handle_key."""
@@ -1218,7 +1339,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
         if state == RunState.RUNNING_LEAN:
             return " Running Lean 4 build...  q=Quit  l=Lean "
-        return " q=Quit  l=Lean "
+        if self.paused:
+            return " [PAUSED]  p=Resume  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
+        return " p=Pause  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
 
     def _draw_loop(self):
         self._install_signal_handlers()
@@ -1318,12 +1441,15 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         panel_x = 1
         panel_w = w - 2
         panel_h = 14
+        dashboard_title = f"Engine Dashboard — Run #{self.current_run}"
+        if self.paused:
+            dashboard_title += " [PAUSED]"
         self._draw_box(
             y,
             panel_x,
             panel_w,
             panel_h,
-            f"Engine Dashboard — Run #{self.current_run}",
+            dashboard_title,
             self.C_CYAN,
         )
 
@@ -1522,10 +1648,27 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         log_w = w - 2
         log_h = h - log_y - 1
         if log_h >= 3:
-            self._draw_box(log_y, log_x, log_w, log_h, "Event Stream", self.C_MAGENTA)
+            max_visible = max(0, log_h - 2)
+            self._clamp_log_scroll(max_visible)
+            visible = (
+                self.log_lines[
+                    self.log_scroll_offset : self.log_scroll_offset + max_visible
+                ]
+                if max_visible > 0
+                else []
+            )
+            if self.auto_follow:
+                log_title = "Event Stream"
+            else:
+                total_logs = len(self.log_lines)
+                if total_logs > 0 and visible:
+                    start_idx = self.log_scroll_offset + 1
+                    end_idx = self.log_scroll_offset + len(visible)
+                    log_title = f"Event Stream [{start_idx}-{end_idx}/{total_logs}]"
+                else:
+                    log_title = f"Event Stream [0/{total_logs}]"
+            self._draw_box(log_y, log_x, log_w, log_h, log_title, self.C_MAGENTA)
 
-            max_visible = log_h - 2
-            visible = self.log_lines[-max_visible:] if max_visible > 0 else []
             for i, (ts, text, level) in enumerate(visible):
                 color = self.C_WHITE
                 if level == "error":

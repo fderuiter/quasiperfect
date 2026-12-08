@@ -38,11 +38,17 @@ class ProcessGroupRunner:
         self._stop_event = stop_event
         self._active_proc: Optional[subprocess.Popen[Any]] = None
         self._active_pgid: Optional[int] = None
+        self._paused: bool = False
 
     @property
     def active_process(self) -> Optional[subprocess.Popen[Any]]:
         with self._lock:
             return self._active_proc
+
+    @property
+    def paused(self) -> bool:
+        with self._lock:
+            return self._paused
 
     def start(
         self, cmd: list[str], **popen_kwargs: Any
@@ -54,6 +60,7 @@ class ProcessGroupRunner:
                 return None
             proc = subprocess.Popen(cmd, **popen_kwargs)
             self._active_proc = proc
+            self._paused = False
             try:
                 self._active_pgid = os.getpgid(proc.pid)
             except (ProcessLookupError, PermissionError, OSError):
@@ -66,6 +73,33 @@ class ProcessGroupRunner:
             if proc is None or self._active_proc is proc:
                 self._active_proc = None
                 self._active_pgid = None
+                self._paused = False
+
+    def pause_active(self) -> bool:
+        """Send SIGSTOP to the active process group. Return True if paused."""
+        if not hasattr(signal, "SIGSTOP"):
+            return False
+        with self._lock:
+            proc = self._active_proc
+            pgid = self._active_pgid
+            if proc is None or pgid is None or proc.poll() is not None or self._paused:
+                return False
+            if self._send_pgid_signal(pgid, signal.SIGSTOP):
+                self._paused = True
+                return True
+            return False
+
+    def resume_active(self) -> bool:
+        """Send SIGCONT to the active process group. Return True if resumed."""
+        if not hasattr(signal, "SIGCONT"):
+            return False
+        with self._lock:
+            proc = self._active_proc
+            pgid = self._active_pgid
+            self._paused = False
+            if proc is None or pgid is None:
+                return False
+            return self._send_pgid_signal(pgid, signal.SIGCONT)
 
     @staticmethod
     def _send_pgid_signal(pgid: int, sig: int) -> bool:
@@ -98,9 +132,14 @@ class ProcessGroupRunner:
         with self._lock:
             proc = self._active_proc
             pgid = self._active_pgid
+            was_paused = self._paused
+            self._paused = False
 
         if proc is None or pgid is None:
             return
+
+        if was_paused and hasattr(signal, "SIGCONT"):
+            self._send_pgid_signal(pgid, signal.SIGCONT)
 
         self._send_pgid_signal(pgid, signal.SIGTERM)
 
