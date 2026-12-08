@@ -959,9 +959,7 @@
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean",
         "lean4-proofs/UALBF/Engine/Mod3Bridge.lean"
       ],
-      "verus_identifiers": [
-        "ModularSieve"
-      ],
+      "verus_identifiers": [],
       "verus_files": [],
       "rust_functions": [
         "check_mod_3",
@@ -991,6 +989,6 @@
       }
     }
   ],
-  "verified_logic_hash": "7a6a546840d4c502f446cdd71db4367b6714225a8235e6d920bac3c6d955cc10",
+  "verified_logic_hash": "1a7b2587d53f787574b659cfec1deefc1d6c53a296a786f3e2881652c5eedd1a",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
