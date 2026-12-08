@@ -528,34 +528,31 @@ fn expand_work_units(
             let saved_state = curr.capture_state_and_intersect(row);
             if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
-                    let next_s_l = saved_state.s_l.checked_mul(comp.sigma).unwrap_or(Uint::MAX);
-                    curr.n_l = next_n_l;
-                    curr.s_l = next_s_l;
-                    curr.last_idx = i + 1;
-                    curr.factors.push(comp.p);
-                    curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
-                    for sf in &comp.sigma_factors {
-                        if *sf <= Uint::from_u128(u64::MAX as u128) {
-                            curr.sigma_factors_u64.push(sf.as_u64());
+                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
+                        curr.n_l = next_n_l;
+                        curr.s_l = next_s_l;
+                        curr.last_idx = i + 1;
+                        curr.factors.push(comp.p);
+                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
+                        for sf in &comp.sigma_factors {
+                            if *sf <= Uint::from_u128(u64::MAX as u128) {
+                                curr.sigma_factors_u64.push(sf.as_u64());
+                            }
                         }
-                    }
 
-                    expand_work_units(
-                        curr,
-                        components,
-                        target_bound,
-                        depth_limit,
-                        depth + 1,
-                        units,
-                        backbone,
-                    );
-                    curr.restore_state(&saved_state);
-                } else {
-                    curr.restore_state(&saved_state);
+                        expand_work_units(
+                            curr,
+                            components,
+                            target_bound,
+                            depth_limit,
+                            depth + 1,
+                            units,
+                            backbone,
+                        );
+                    }
                 }
-            } else {
-                curr.restore_state(&saved_state);
             }
+            curr.restore_state(&saved_state);
         }
     }
 }
@@ -3915,5 +3912,69 @@ mod tests {
             },
         ];
         assert!(verify_both_partitions_complete(&both).is_ok());
+    }
+
+    #[test]
+    fn test_expand_work_units_skips_sigma_overflow_and_restores_state() {
+        let comp_overflow = PrimePower {
+            p: 5,
+            two_e: 2,
+            val: Uint::from_u64(25),
+            sigma: Uint::from_u64(31),
+            sigma_factors: vec![Uint::from_u64(31)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        let comp_safe = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(1),
+            sigma_factors: vec![],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        let components = vec![comp_overflow, comp_safe];
+        let lazy_cache: crate::backbone::LazyFactorCache =
+            Arc::new(vec![std::sync::OnceLock::new(), std::sync::OnceLock::new()]);
+        let backbone = crate::backbone::SearchBackbone::new(&components, &lazy_cache);
+
+        let initial_s_l = Uint::MAX;
+        let mut curr = Prefix {
+            n_l: Uint::from_u64(9),
+            s_l: initial_s_l,
+            last_idx: 0,
+            factors: vec![3],
+            sigma_factors_u64: vec![13],
+            sigma_factors: vec![Uint::from_u64(13)],
+            active_mask: vec![!0u64].into(),
+            sigma_mod24: 13,
+        };
+        let target_bound = Uint::from_u128(u128::MAX);
+        let mut units = Vec::new();
+
+        expand_work_units(
+            &mut curr,
+            &components,
+            &target_bound,
+            1,
+            0,
+            &mut units,
+            &backbone,
+        );
+
+        // Overflowing branch (p=5, sigma=31) must be skipped; safe branch (p=7, sigma=1) succeeds.
+        assert_eq!(units.len(), 1);
+        assert_eq!(units[0].factors, vec![3, 7]);
+        assert_eq!(units[0].n_l, Uint::from_u64(9 * 49));
+        assert_eq!(units[0].s_l, initial_s_l);
+
+        // Parent Prefix state must be restored cleanly after expand_work_units returns.
+        assert_eq!(curr.n_l, Uint::from_u64(9));
+        assert_eq!(curr.s_l, initial_s_l);
+        assert_eq!(curr.last_idx, 0);
+        assert_eq!(curr.factors, vec![3]);
+        assert_eq!(curr.sigma_factors, vec![Uint::from_u64(13)]);
+        assert_eq!(curr.sigma_factors_u64, vec![13]);
     }
 }

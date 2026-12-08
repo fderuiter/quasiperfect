@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import json
 import re
 import sys
@@ -8,10 +9,10 @@ import struct
 import subprocess
 import sysconfig
 import hash_util
-import tempfile
 
 import cert_util
-import env_util
+from cert_util import VerifiedManifestContext
+import cli_util
 import lean_util
 from matrix_utils import (
     exact_det,
@@ -20,9 +21,9 @@ from matrix_utils import (
     compute_target_penalty,
 )
 
-# Pinned trusted signer public key (hex-encoded Ed25519 public key)
-# This must be set to the legitimate signer's public key to prevent forgery
-TRUSTED_PUBLIC_KEY = env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+# Pinned trusted signer public key (resolved at verification time via env_util,
+# kept as a module attribute for backwards-compatible test patching)
+TRUSTED_PUBLIC_KEY: str | None = None
 
 
 def _partition_sort_rank(partition):
@@ -882,11 +883,272 @@ def verify_lattice_witnesses(cert, manifest_path):
     )
 
 
+def build_verified_manifest_context(
+    manifest_path,
+    allow_missing_sources=False,
+    allow_logic_mismatch=False,
+    repo_root=None,
+) -> VerifiedManifestContext:
+    """
+    Executes all certificate-independent manifest, bounds, TCB, Lean proof source,
+    and theorem checksum/status checks once per verification run and returns an
+    immutable VerifiedManifestContext.
+
+    Never cache or share the returned context across separate runs.
+    """
+    if not os.path.exists(manifest_path):
+        print(f"Error: Manifest file '{manifest_path}' not found.")
+        sys.exit(1)
+
+    loader = cert_util.BoundedJSONLoader()
+    try:
+        raw_manifest_bytes = loader.read_file_bytes(manifest_path)
+        manifest = loader.loads(raw_manifest_bytes)
+    except Exception as e:
+        print(f"ERROR: Failed to parse manifest JSON: {e}")
+        sys.exit(1)
+
+    manifest_hash = hash_util.hash_bytes(raw_manifest_bytes)
+
+    if manifest.get("status") == "unverified":
+        print(
+            "ERROR: Manifest is tainted with 'unverified' status (Lean compiler was missing during generation)."
+        )
+        sys.exit(1)
+
+    for thm in manifest.get("theorems", []):
+        if thm.get("status") == "unverified":
+            print(f"ERROR: Theorem '{thm['name']}' is unverified in manifest.")
+            sys.exit(1)
+
+    allow_missing = allow_missing_sources or cli_util.get_env_var(
+        "UALBF_ALLOW_MISSING_SOURCES", False
+    )
+    if allow_missing:
+        print("\n" + "!" * 80)
+        print(
+            "! WARNING: SOURCE-LESS VERIFICATION OVERRIDE ACTIVE (--allow-missing-sources) !"
+        )
+        print("! Physical proof source files and tactic checks will be bypassed.")
+        print(
+            "! Zero-trust guarantees are degraded; relying on manifest metadata checksums."
+        )
+        print("!" * 80 + "\n")
+
+    bounds_manifest_hash = manifest.get("bounds_manifest_hash")
+    if not bounds_manifest_hash:
+        print("ERROR: Proof manifest does not contain bounds_manifest_hash")
+        sys.exit(1)
+
+    bounds_path = os.path.join(
+        os.path.dirname(manifest_path) if os.path.dirname(manifest_path) else ".",
+        "bounds_manifest.json",
+    )
+    if not os.path.exists(bounds_path):
+        print(
+            f"ERROR: Bounds manifest '{bounds_path}' not found but hash is specified in proof manifest."
+        )
+        sys.exit(1)
+
+    try:
+        computed_bounds_hash = hash_util.hash_file_bounded(bounds_path)
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    if computed_bounds_hash != bounds_manifest_hash:
+        print(
+            f"ERROR: Bounds manifest hash mismatch!\nExpected: {bounds_manifest_hash}\nGot:      {computed_bounds_hash}"
+        )
+        sys.exit(1)
+
+    print("✓ Bounds manifest cryptographically bound to proof manifest.")
+
+    # Compute core TCB logic hash once if rust-engine/src exists
+    if repo_root is not None:
+        rust_src_dir = os.path.join(repo_root, "rust-engine", "src")
+    else:
+        rust_src_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "rust-engine",
+            "src",
+        )
+        if not os.path.exists(rust_src_dir):
+            rust_src_dir = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)), "rust-engine", "src"
+            )
+
+    resolved_repo_root: str | None = None
+    computed_logic_hash: str | None = None
+    if os.path.exists(rust_src_dir):
+        resolved_repo_root = (
+            repo_root
+            if repo_root is not None
+            else os.path.dirname(os.path.dirname(rust_src_dir))
+        )
+        try:
+            computed_logic_hash = cert_util.hash_tcb(resolved_repo_root)
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"ERROR: Failed to compute logic hash: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    # Verify per-file checksums for all tracked proof files (1 read per file)
+    print("\n--- Verifying Proof File Checksums ---")
+    proof_files = manifest.get("proof_files", [])
+    if not proof_files:
+        print("ERROR: Manifest missing proof_files list.")
+        sys.exit(1)
+
+    has_physical_files = True
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    proof_dir = None
+    if manifest_path:
+        manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+        if os.path.exists(os.path.join(manifest_dir, "lean4-proofs")):
+            proof_dir = os.path.join(manifest_dir, "lean4-proofs")
+        elif any(
+            os.path.exists(os.path.join(manifest_dir, pf.get("file", "")))
+            for pf in proof_files
+        ):
+            proof_dir = manifest_dir
+    if not proof_dir or not os.path.exists(proof_dir):
+        proof_dir = os.path.join(base_dir, "lean4-proofs")
+
+    missing_proof_files = []
+    for pf in proof_files:
+        file_path = os.path.join(proof_dir, pf["file"])
+        if not os.path.exists(file_path):
+            has_physical_files = False
+            missing_proof_files.append(pf["file"])
+
+    file_hashes: dict[str, str] = {}
+    if not has_physical_files:
+        if not allow_missing:
+            print(
+                f"ERROR: Missing required proof source file(s): {', '.join(missing_proof_files)}"
+            )
+            print(
+                "ERROR: Cannot verify physical proof checksums. Use --allow-missing-sources to bypass."
+            )
+            sys.exit(1)
+        else:
+            print(
+                "INFO: Physical source files are missing; skipping physical proof file content checksum validation and tactic checks (--allow-missing-sources enabled)."
+            )
+    else:
+        # Check for unmanifested .lean proof files on disk
+        disk_files = {rel_p for _, rel_p in lean_util.iter_lean_proof_files(proof_dir)}
+
+        registered_files = {pf["file"] for pf in proof_files}
+        for df in sorted(disk_files):
+            if df not in registered_files:
+                print(f"ERROR: Unmanifested proof source file found on disk: {df}")
+                sys.exit(1)
+
+        for pf in proof_files:
+            file_path = os.path.join(proof_dir, pf["file"])
+            content = loader.read_file_bytes(file_path)
+            stripped_content = _strip_lean_comments(
+                content.decode("utf-8", errors="replace")
+            )
+            if re.search(r"\b(sorry|admit)\b", stripped_content):
+                print(
+                    f"ERROR: Unverified tactic ('sorry' or 'admit') detected in {pf['file']}"
+                )
+                sys.exit(1)
+            computed = hash_util.hash_bytes(content)
+            if computed != pf["checksum"]:
+                print(f"ERROR: Checksum mismatch for file '{pf['file']}'")
+                print(f"Expected: {pf['checksum']}")
+                print(f"Computed: {computed}")
+                sys.exit(1)
+            file_hashes[pf["file"]] = computed
+        print(f"✓ All {len(proof_files)} proof file checksums verified.")
+
+    # Verify per-theorem checksums using cached file hashes
+    print("\n--- Verifying Theorem Checksums ---")
+    theorems = manifest.get("theorems", [])
+    for thm in theorems:
+        if not cert_util.verify_theorem_checksum(
+            thm,
+            manifest_path,
+            allow_missing_sources=allow_missing,
+            file_hash_cache=file_hashes,
+        ):
+            print(
+                f"ERROR: Checksum mismatch for theorem '{thm['name']}' in {thm['file']}"
+            )
+            print(f"Expected: {thm.get('checksum')}")
+            computed_thm_checksum = cert_util.compute_theorem_checksum(
+                thm,
+                manifest_path=manifest_path,
+                allow_missing_sources=True,
+                file_hash_cache=file_hashes,
+            )
+            print(f"Computed: {computed_thm_checksum}")
+            sys.exit(1)
+    print(f"✓ All {len(theorems)} theorem checksums verified.")
+
+    allowed_axioms = cert_util.ALLOWED_AXIOMS
+    sorries = []
+    conjectural_count = 0
+    unconditional_proven_count = 0
+    for thm in theorems:
+        status = thm.get("status")
+        if status == "conjectural":
+            hyp = thm.get("hypothesis_dependency")
+            if not hyp or not str(hyp).strip():
+                sorries.append(thm)
+            else:
+                conjectural_count += 1
+        elif status == "proven":
+            unconditional_proven_count += 1
+        elif status == "axiom" and thm.get("name") in allowed_axioms:
+            unconditional_proven_count += 1
+        else:
+            sorries.append(thm)
+
+    print("\n--- Manifest Summary ---")
+    print(f"Total Theorems: {len(theorems)}")
+    print(f"Unconditional Proven Theorems: {unconditional_proven_count}")
+    print(f"Conjectural Theorems: {conjectural_count}")
+    print(f"Incomplete/Axioms: {len(sorries)}")
+
+    if sorries:
+        print(
+            "WARNING: The formal proof is incomplete! The following theorems contain 'sorry' or 'axiom' or 'unverified':"
+        )
+        for thm in sorries:
+            print(f"  - {thm['name']} in {thm['file']} (Status: {thm['status']})")
+        sys.exit(1)
+
+    return VerifiedManifestContext(
+        manifest_path=manifest_path,
+        manifest_hash=manifest_hash,
+        manifest=manifest,
+        bounds_manifest_hash=bounds_manifest_hash,
+        bounds_path=bounds_path,
+        repo_root=resolved_repo_root,
+        computed_logic_hash=computed_logic_hash,
+        file_hashes=file_hashes,
+        allow_missing_sources=bool(allow_missing),
+        has_physical_files=has_physical_files,
+        total_theorems=len(theorems),
+        unconditional_proven_count=unconditional_proven_count,
+        conjectural_count=conjectural_count,
+        proof_files_count=len(proof_files),
+    )
+
+
 def verify_certificate(
     cert_path,
     manifest_path,
     allow_missing_sources=False,
     allow_logic_mismatch=None,
+    manifest_ctx=None,
+    cert_data=None,
 ):
     """
     Verify a formal exhaustion certificate against its manifest and local source artifacts.
@@ -900,12 +1162,15 @@ def verify_certificate(
     `axiom` entries are present; and validates per-theorem checksums to detect tampering.
 
     Parameters:
-        cert_path (str): Path to the JSON certificate file.
+        cert_path (str | None): Path to the JSON certificate file (may be None if cert_data is provided).
         manifest_path (str): Path to the proof manifest file (JSON or raw text used to compute hash).
+        allow_missing_sources (bool): Whether to allow verification without physical Lean source files.
         allow_logic_mismatch (bool, optional): Whether to allow logic or extension hash mismatch.
+        manifest_ctx (VerifiedManifestContext, optional): Pre-built run-scoped manifest context.
+        cert_data (dict, optional): In-memory certificate dictionary to validate without disk I/O.
 
     Returns:
-        dict: The parsed certificate object loaded from `cert_path`.
+        dict: The parsed certificate object loaded from `cert_path` or `cert_data`.
 
     Notes:
         On any verification failure the function prints an error message and exits the
@@ -917,30 +1182,26 @@ def verify_certificate(
             "true",
             "yes",
         )
-    if not os.path.exists(manifest_path):
-        print(f"Error: Manifest file '{manifest_path}' not found.")
-        sys.exit(1)
 
-    try:
-        manifest_to_check = cert_util.BoundedJSONLoader().load_file(manifest_path)
-    except Exception as e:
-        print(f"ERROR: Failed to parse manifest JSON: {e}")
-        sys.exit(1)
-
-    if manifest_to_check.get("status") == "unverified":
-        print(
-            "ERROR: Manifest is tainted with 'unverified' status (Lean compiler was missing during generation)."
+    if manifest_ctx is None:
+        manifest_ctx = build_verified_manifest_context(
+            manifest_path,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
         )
-        sys.exit(1)
-
-    for thm in manifest_to_check.get("theorems", []):
-        if thm.get("status") == "unverified":
-            print(f"ERROR: Theorem '{thm['name']}' is unverified in manifest.")
-            sys.exit(1)
 
     try:
-        os.environ["UALBF_PROOF_MANIFEST"] = os.path.abspath(manifest_path)
-        cert = cert_util.load_and_validate_cert(cert_path)
+        if cert_data is not None:
+            cert_json_str = json.dumps(cert_data)
+            cert = cert_util.validate_cert_json(
+                cert_json_str,
+                expected_manifest_hash=manifest_ctx.manifest_hash,
+            )
+        else:
+            cert = cert_util.load_and_validate_cert(
+                cert_path,
+                expected_manifest_hash=manifest_ctx.manifest_hash,
+            )
     except (cert_util.CertificateError, ImportError) as e:
         print(f"ERROR: {e}")
         sys.exit(1)
@@ -961,34 +1222,21 @@ def verify_certificate(
         )
         print("!" * 80 + "\n")
 
-    allow_missing = allow_missing_sources or env_util.get_env_var(
-        "UALBF_ALLOW_MISSING_SOURCES", False
-    )
-    if allow_missing:
-        print("\n" + "!" * 80)
-        print(
-            "! WARNING: SOURCE-LESS VERIFICATION OVERRIDE ACTIVE (--allow-missing-sources) !"
-        )
-        print("! Physical proof source files and tactic checks will be bypassed.")
-        print(
-            "! Zero-trust guarantees are degraded; relying on manifest metadata checksums."
-        )
-        print("!" * 80 + "\n")
-
-    manifest_content = cert_util.BoundedJSONLoader().read_file_text(manifest_path)
-
-    bounds_path = os.path.join(
-        os.path.dirname(manifest_path) if os.path.dirname(manifest_path) else ".",
-        "bounds_manifest.json",
-    )
     try:
-        cert_util.verify_manifest_chain(cert, manifest_path, bounds_path)
+        cert_util.verify_manifest_chain(
+            cert,
+            manifest_path,
+            manifest_ctx.bounds_path,
+            precomputed_manifest_hash=manifest_ctx.manifest_hash,
+            manifest_data=manifest_ctx.manifest,
+            verify_bounds=False,
+        )
     except cert_util.CertificateError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
 
     # Verify the certificate's public key matches the pinned trusted key
-    trusted_public_key = env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+    trusted_public_key = cli_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY")
     if not trusted_public_key or not trusted_public_key.strip():
         print(
             "ERROR: No trusted public key is pinned (UALBF_TRUSTED_PUBLIC_KEY not set).",
@@ -1019,216 +1267,59 @@ def verify_certificate(
         sys.exit(1)
     assert coverage_gaps == 0, f"math_interruptions must be 0, got {coverage_gaps}"
 
-    # Verify logic hash if we have the rust-engine/src directory
-    rust_src_dir = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "rust-engine",
-        "src",
-    )
-    if not os.path.exists(rust_src_dir):
-        rust_src_dir = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)), "rust-engine", "src"
-        )
+    # Verify logic hash and optional extension hash against run-scoped context
+    if manifest_ctx.computed_logic_hash is not None:
+        computed_logic_hash = manifest_ctx.computed_logic_hash
+        if computed_logic_hash != cert.get("verified_logic_hash"):
+            if not allow_logic_mismatch:
+                print(
+                    f"ERROR: Manifest/Logic hash mismatch!\nExpected: {cert.get('verified_logic_hash')}\nGot:      {computed_logic_hash}",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            else:
+                print(
+                    "WARNING: Manifest/Logic hash mismatch! (code/logic may have changed since certificate was generated)"
+                )
+                print(f"Expected: {cert.get('verified_logic_hash')}")
+                print(f"Got:      {computed_logic_hash}")
 
-    if os.path.exists(rust_src_dir):
-        repo_root = os.path.dirname(os.path.dirname(rust_src_dir))
-
-        try:
-            computed_logic_hash = cert_util.hash_tcb(repo_root)
-            if computed_logic_hash != cert.get("verified_logic_hash"):
+        if cert.get("verified_extension_hash") is not None:
+            computed_ext_hash, ext_err = manifest_ctx.get_or_compute_extension_hash()
+            if ext_err is not None:
+                print(
+                    f"INFO: Skipping extension hash check (GPU files missing or inaccessible): {ext_err}"
+                )
+            elif computed_ext_hash is not None and computed_ext_hash != cert.get(
+                "verified_extension_hash"
+            ):
                 if not allow_logic_mismatch:
                     print(
-                        f"ERROR: Manifest/Logic hash mismatch!\nExpected: {cert.get('verified_logic_hash')}\nGot:      {computed_logic_hash}",
+                        f"ERROR: Extension hash mismatch! GPU files may have been modified locally.\nExpected: {cert.get('verified_extension_hash')}\nGot:      {computed_ext_hash}",
                         file=sys.stderr,
                     )
                     sys.exit(1)
                 else:
                     print(
-                        "WARNING: Manifest/Logic hash mismatch! (code/logic may have changed since certificate was generated)"
+                        "WARNING: Extension hash mismatch! GPU files may have been modified locally."
                     )
-                    print(f"Expected: {cert.get('verified_logic_hash')}")
-                    print(f"Got:      {computed_logic_hash}")
+                    print(f"Expected: {cert.get('verified_extension_hash')}")
+                    print(f"Got:      {computed_ext_hash}")
 
-            if cert.get("verified_extension_hash") is not None:
-                try:
-                    computed_ext_hash = cert_util.hash_extension_tcb(repo_root)
-                    if computed_ext_hash != cert.get("verified_extension_hash"):
-                        if not allow_logic_mismatch:
-                            print(
-                                f"ERROR: Extension hash mismatch! GPU files may have been modified locally.\nExpected: {cert.get('verified_extension_hash')}\nGot:      {computed_ext_hash}",
-                                file=sys.stderr,
-                            )
-                            sys.exit(1)
-                        else:
-                            print(
-                                "WARNING: Extension hash mismatch! GPU files may have been modified locally."
-                            )
-                            print(f"Expected: {cert.get('verified_extension_hash')}")
-                            print(f"Got:      {computed_ext_hash}")
-                except SystemExit:
-                    raise
-                except Exception as ext_e:
-                    print(
-                        f"INFO: Skipping extension hash check (GPU files missing or inaccessible): {ext_e}"
-                    )
-
-        except SystemExit:
-            raise
-        except Exception as e:
-            print(f"ERROR: Failed to compute logic hash: {e}", file=sys.stderr)
-            sys.exit(1)
-
-    manifest = cert_util.BoundedJSONLoader().loads(manifest_content)
-
-    if manifest.get("status") == "unverified":
-        print(
-            "ERROR: Manifest is tainted with 'unverified' status (Lean compiler was missing during generation)."
-        )
-        sys.exit(1)
-
-    bounds_manifest_hash = manifest.get("bounds_manifest_hash")
-    if bounds_manifest_hash:
-        print("✓ Bounds manifest cryptographically bound to proof manifest.")
-    else:
-        print("ERROR: Proof manifest does not contain bounds_manifest_hash")
-        sys.exit(1)
-
-    # Verify per-file checksums for all tracked proof files
-    print("\n--- Verifying Proof File Checksums ---")
-    proof_files = manifest.get("proof_files", [])
-    if not proof_files:
-        print("ERROR: Manifest missing proof_files list.")
-        sys.exit(1)
-
-    has_physical_files = True
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    proof_dir = None
-    if manifest_path:
-        manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
-        if os.path.exists(os.path.join(manifest_dir, "lean4-proofs")):
-            proof_dir = os.path.join(manifest_dir, "lean4-proofs")
-        elif any(
-            os.path.exists(os.path.join(manifest_dir, pf.get("file", "")))
-            for pf in proof_files
-        ):
-            proof_dir = manifest_dir
-    if not proof_dir or not os.path.exists(proof_dir):
-        proof_dir = os.path.join(base_dir, "lean4-proofs")
-
-    missing_proof_files = []
-    for pf in proof_files:
-        file_path = os.path.join(proof_dir, pf["file"])
-        if not os.path.exists(file_path):
-            has_physical_files = False
-            missing_proof_files.append(pf["file"])
-
-    if not has_physical_files:
-        if not allow_missing:
-            print(
-                f"ERROR: Missing required proof source file(s): {', '.join(missing_proof_files)}"
-            )
-            print(
-                "ERROR: Cannot verify physical proof checksums. Use --allow-missing-sources to bypass."
-            )
-            sys.exit(1)
-        else:
-            print(
-                "INFO: Physical source files are missing; skipping physical proof file content checksum validation and tactic checks (--allow-missing-sources enabled)."
-            )
-    else:
-        # Check for unmanifested .lean proof files on disk
-        disk_files = {rel_p for _, rel_p in lean_util.iter_lean_proof_files(proof_dir)}
-
-        registered_files = {pf["file"] for pf in proof_files}
-        for df in sorted(disk_files):
-            if df not in registered_files:
-                print(f"ERROR: Unmanifested proof source file found on disk: {df}")
-                sys.exit(1)
-
-        for pf in proof_files:
-            file_path = os.path.join(proof_dir, pf["file"])
-            content = cert_util.BoundedJSONLoader().read_file_bytes(file_path)
-            stripped_content = _strip_lean_comments(
-                content.decode("utf-8", errors="replace")
-            )
-            if re.search(r"\b(sorry|admit)\b", stripped_content):
-                print(
-                    f"ERROR: Unverified tactic ('sorry' or 'admit') detected in {pf['file']}"
-                )
-                sys.exit(1)
-            computed = hash_util.hash_file_bounded(file_path)
-            if computed != pf["checksum"]:
-                print(f"ERROR: Checksum mismatch for file '{pf['file']}'")
-                print(f"Expected: {pf['checksum']}")
-                print(f"Computed: {computed}")
-                sys.exit(1)
-        print(f"✓ All {len(proof_files)} proof file checksums verified.")
-
-    # Verify per-theorem checksums
-    print("\n--- Verifying Theorem Checksums ---")
-    for thm in manifest.get("theorems", []):
-        if not cert_util.verify_theorem_checksum(
-            thm, manifest_path, allow_missing_sources=allow_missing
-        ):
-            print(
-                f"ERROR: Checksum mismatch for theorem '{thm['name']}' in {thm['file']}"
-            )
-            print(f"Expected: {thm.get('checksum')}")
-            # Compute physical hash for display if possible, otherwise metadata hash
-            computed = cert_util.compute_theorem_checksum(
-                thm, manifest_path=manifest_path, allow_missing_sources=True
-            )
-            print(f"Computed: {computed}")
-            sys.exit(1)
-    print(f"✓ All {len(manifest.get('theorems', []))} theorem checksums verified.")
-
-    allowed_axioms = cert_util.ALLOWED_AXIOMS
-    sorries = []
-    conjectural_count = 0
-    unconditional_proven_count = 0
-    for thm in manifest.get("theorems", []):
-        status = thm.get("status")
-        if status == "conjectural":
-            hyp = thm.get("hypothesis_dependency")
-            if not hyp or not str(hyp).strip():
-                sorries.append(thm)
-            else:
-                conjectural_count += 1
-        elif status == "proven":
-            unconditional_proven_count += 1
-        elif status == "axiom" and thm.get("name") in allowed_axioms:
-            unconditional_proven_count += 1
-        else:
-            sorries.append(thm)
-
-    print("\n--- Manifest Summary ---")
-    print(f"Total Theorems: {len(manifest.get('theorems', []))}")
-    print(f"Unconditional Proven Theorems: {unconditional_proven_count}")
-    print(f"Conjectural Theorems: {conjectural_count}")
-    print(f"Incomplete/Axioms: {len(sorries)}")
-
-    if sorries:
-        print(
-            "WARNING: The formal proof is incomplete! The following theorems contain 'sorry' or 'axiom' or 'unverified':"
-        )
-        for thm in sorries:
-            print(f"  - {thm['name']} in {thm['file']} (Status: {thm['status']})")
-        sys.exit(1)
-    else:
-        print("\n✓ Manifest verified: 0 sorries, 0 axioms.")
-        # The engine only enumerates prime powers p^(2e) with p < sieve_limit and
-        # e <= max_exponent, so its run covers a restricted family of N, not every
-        # N in the target interval (#565). Report exactly that scope.
-        print(
-            f"✓ Search completed for 10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']}, "
-            f"restricted to N whose prime powers p^(2e) all have p < {tel.get('sieve_limit', '?')} "
-            f"and e <= {tel.get('max_exponent', '?')}."
-        )
-        print(
-            "! This is NOT an exhaustive lower bound on quasiperfect numbers: primes above the "
-            "sieve limit and larger exponents were never enumerated (see issue #565)."
-        )
-        print("✓ Telemetry matches execution reality.")
+    print("\n✓ Manifest verified: 0 sorries, 0 axioms.")
+    # The engine only enumerates prime powers p^(2e) with p < sieve_limit and
+    # e <= max_exponent, so its run covers a restricted family of N, not every
+    # N in the target interval (#565). Report exactly that scope.
+    print(
+        f"✓ Search completed for 10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']}, "
+        f"restricted to N whose prime powers p^(2e) all have p < {tel.get('sieve_limit', '?')} "
+        f"and e <= {tel.get('max_exponent', '?')}."
+    )
+    print(
+        "! This is NOT an exhaustive lower bound on quasiperfect numbers: primes above the "
+        "sieve limit and larger exponents were never enumerated (see issue #565)."
+    )
+    print("✓ Telemetry matches execution reality.")
 
     verify_lattice_witnesses(cert, manifest_path)
     verify_gpu_witnesses(cert)
@@ -1284,10 +1375,10 @@ def verify_telemetry_paths(certs_list: list) -> None:
         all_path_ranges.extend(path_ranges)
 
     # Pass to the Rust-backed validation core
-    if not cert_util._has_verification_lib:
-        print(
-            "ERROR: Native verification_lib not found. Cannot verify path continuity."
-        )
+    try:
+        cert_util.require_verification_lib()
+    except ImportError as e:
+        print(f"ERROR: {e}")
         sys.exit(1)
 
     try:
@@ -1368,6 +1459,7 @@ def verify_meta_certificate(
     max_depth=MAX_RECURSION_DEPTH,
     allow_missing_sources=False,
     allow_logic_mismatch=None,
+    manifest_ctx=None,
 ):
     """
     Recursively verifies a meta-certificate and its nested node certificates,
@@ -1381,10 +1473,14 @@ def verify_meta_certificate(
     if isinstance(meta_cert, str):
         try:
             cert_util.validate_file_size(meta_cert)
-            with open(meta_cert, "r", encoding="utf-8") as f:
-                meta_cert_data = json.load(f)
+            meta_cert_data = cli_util.load_json_file(
+                meta_cert, description="meta-certificate", require_object=True
+            )
         except cert_util.CertificateError as e:
-            print(f"ERROR: {e}")
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        except cli_util.CLIInputError as e:
+            print(str(e), file=sys.stderr)
             sys.exit(1)
     elif isinstance(meta_cert, dict):
         meta_cert_data = meta_cert
@@ -1393,20 +1489,29 @@ def verify_meta_certificate(
         print(msg, file=sys.stderr)
         raise cert_util.CertificateValidationError(msg)
 
+    if allow_logic_mismatch is None:
+        allow_logic_mismatch = os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
+
+    if manifest_ctx is None:
+        manifest_ctx = build_verified_manifest_context(
+            manifest_path,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
+        )
+
     if "node_certificates" not in meta_cert_data:
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_cert_path = os.path.join(
-                tmp_dir, f"tmp_cert_leaf_{id(meta_cert_data)}.json"
-            )
-            with open(tmp_cert_path, "w", encoding="utf-8") as tf:
-                json.dump(meta_cert_data, tf)
-            cert_util.validate_file_size(tmp_cert_path)
-            return verify_certificate(
-                tmp_cert_path,
-                manifest_path,
-                allow_missing_sources=allow_missing_sources,
-                allow_logic_mismatch=allow_logic_mismatch,
-            )
+        return verify_certificate(
+            None,
+            manifest_path,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
+            manifest_ctx=manifest_ctx,
+            cert_data=meta_cert_data,
+        )
 
     print(f"\n=== Verifying Meta-Certificate (Depth {current_depth}) ===")
     loaded_certs = meta_cert_data["node_certificates"]
@@ -1436,75 +1541,81 @@ def verify_meta_certificate(
         print("!" * 80 + "\n")
 
     verified_leaf_certs = []
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        for i, nc in enumerate(loaded_certs):
-            if isinstance(nc, dict) and "node_certificates" in nc:
+    for i, nc in enumerate(loaded_certs):
+        if isinstance(nc, dict) and "node_certificates" in nc:
+            res = verify_meta_certificate(
+                nc,
+                manifest_path,
+                current_depth=current_depth + 1,
+                max_depth=max_depth,
+                allow_missing_sources=allow_missing_sources,
+                allow_logic_mismatch=allow_logic_mismatch,
+                manifest_ctx=manifest_ctx,
+            )
+            if isinstance(res, list):
+                verified_leaf_certs.extend(res)
+            elif isinstance(res, dict):
+                verified_leaf_certs.append(res)
+        elif isinstance(nc, str):
+            try:
+                cert_util.validate_file_size(nc)
+                nc_data = cli_util.load_json_file(
+                    nc, description="node certificate", require_object=True
+                )
+            except cert_util.CertificateError as e:
+                print(f"ERROR: {e}", file=sys.stderr)
+                sys.exit(1)
+            except cli_util.CLIInputError as e:
+                print(str(e), file=sys.stderr)
+                sys.exit(1)
+            if isinstance(nc_data, dict) and "node_certificates" in nc_data:
                 res = verify_meta_certificate(
-                    nc,
+                    nc_data,
                     manifest_path,
                     current_depth=current_depth + 1,
                     max_depth=max_depth,
                     allow_missing_sources=allow_missing_sources,
                     allow_logic_mismatch=allow_logic_mismatch,
+                    manifest_ctx=manifest_ctx,
                 )
                 if isinstance(res, list):
                     verified_leaf_certs.extend(res)
                 elif isinstance(res, dict):
                     verified_leaf_certs.append(res)
-            elif isinstance(nc, str):
-                try:
-                    cert_util.validate_file_size(nc)
-                    with open(nc, "r", encoding="utf-8") as f:
-                        nc_data = json.load(f)
-                except cert_util.CertificateError as e:
-                    print(f"ERROR: {e}")
-                    sys.exit(1)
-                if isinstance(nc_data, dict) and "node_certificates" in nc_data:
-                    res = verify_meta_certificate(
-                        nc_data,
-                        manifest_path,
-                        current_depth=current_depth + 1,
-                        max_depth=max_depth,
-                        allow_missing_sources=allow_missing_sources,
-                        allow_logic_mismatch=allow_logic_mismatch,
-                    )
-                    if isinstance(res, list):
-                        verified_leaf_certs.extend(res)
-                    elif isinstance(res, dict):
-                        verified_leaf_certs.append(res)
-                else:
-                    verified_leaf = verify_certificate(
-                        nc,
-                        manifest_path,
-                        allow_missing_sources=allow_missing_sources,
-                        allow_logic_mismatch=allow_logic_mismatch,
-                    )
-                    verified_leaf_certs.append(verified_leaf)
-            elif isinstance(nc, dict):
-                tmp_cert_path = os.path.join(
-                    tmp_dir, f"tmp_cert_{current_depth}_{i}.json"
-                )
-                with open(tmp_cert_path, "w", encoding="utf-8") as tf:
-                    json.dump(nc, tf)
-                cert_util.validate_file_size(tmp_cert_path)
+            else:
                 verified_leaf = verify_certificate(
-                    tmp_cert_path,
+                    nc,
                     manifest_path,
                     allow_missing_sources=allow_missing_sources,
                     allow_logic_mismatch=allow_logic_mismatch,
+                    manifest_ctx=manifest_ctx,
+                    cert_data=nc_data,
                 )
                 verified_leaf_certs.append(verified_leaf)
-            else:
-                msg = f"ERROR: Invalid node certificate format at index {i}."
-                print(msg, file=sys.stderr)
-                raise cert_util.CertificateValidationError(msg)
+        elif isinstance(nc, dict):
+            verified_leaf = verify_certificate(
+                None,
+                manifest_path,
+                allow_missing_sources=allow_missing_sources,
+                allow_logic_mismatch=allow_logic_mismatch,
+                manifest_ctx=manifest_ctx,
+                cert_data=nc,
+            )
+            verified_leaf_certs.append(verified_leaf)
+        else:
+            msg = f"ERROR: Invalid node certificate format at index {i}."
+            print(msg, file=sys.stderr)
+            raise cert_util.CertificateValidationError(msg)
 
     if current_depth == 0 and verified_leaf_certs:
         check_continuity(verified_leaf_certs)
         verify_telemetry_paths(verified_leaf_certs)
 
     cert_util.verify_meta_certificate_envelope(
-        meta_cert_data, manifest_path, verified_leaf_certs
+        meta_cert_data,
+        manifest_path,
+        verified_leaf_certs,
+        precomputed_manifest_hash=manifest_ctx.manifest_hash,
     )
 
     print("✓ Meta-certificate signature (composite) verified.")
@@ -1549,11 +1660,14 @@ def discover_candidate_certificates(search_dir="."):
     return sorted(list(candidates))
 
 
-if __name__ == "__main__":
-    import argparse
-
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Verify UALBF Formal Exhaustion Certificate"
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s 0.1.0",
     )
     parser.add_argument(
         "--cert",
@@ -1616,9 +1730,9 @@ if __name__ == "__main__":
 
     min_rigor = args.min_rigor
     if min_rigor is None:
-        min_rigor = env_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
+        min_rigor = cli_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
 
-    allow_missing_sources = args.allow_missing_sources or env_util.get_env_var(
+    allow_missing_sources = args.allow_missing_sources or cli_util.get_env_var(
         "UALBF_ALLOW_MISSING_SOURCES", False
     )
 
@@ -1663,7 +1777,26 @@ if __name__ == "__main__":
     if len(certs) == 1 and not os.path.isdir(certs[0]):
         try:
             content_json = cert_util.BoundedJSONLoader().load_file(certs[0])
-            if "node_certificates" in content_json:
+        except cert_util.CertificateError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Failed to load certificate '{certs[0]}': {e}"
+            ) from e
+        except FileNotFoundError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Certificate file not found: '{certs[0]}'."
+            ) from e
+        except json.JSONDecodeError as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Malformed JSON in certificate '{certs[0]}' "
+                f"(line {e.lineno}, column {e.colno}): {e.msg}"
+            ) from e
+        except (OSError, UnicodeDecodeError) as e:
+            raise cli_util.CLIInputError(
+                f"ERROR: Failed to read certificate '{certs[0]}': {e}"
+            ) from e
+
+        if isinstance(content_json, dict) and "node_certificates" in content_json:
+            try:
                 verified_leaves = verify_meta_certificate(
                     content_json,
                     args.manifest,
@@ -1677,23 +1810,30 @@ if __name__ == "__main__":
                     allow_conditional_traces=args.allow_conditional_traces,
                 )
                 sys.exit(0)
-        except cert_util.CertificateError as e:
-            print(f"ERROR: {e}")
-            sys.exit(1)
-        except SystemExit:
-            raise
-        except Exception:
-            pass
+            except cert_util.CertificateError as e:
+                print(f"ERROR: {e}", file=sys.stderr)
+                sys.exit(1)
 
     # Normal individual cert verification or aggregation
     cert_files = []
     for c in certs:
         if os.path.isdir(c):
-            cert_files.extend(
-                [os.path.join(c, f) for f in os.listdir(c) if f.endswith(".json")]
-            )
+            dir_certs = [
+                os.path.join(c, f) for f in sorted(os.listdir(c)) if f.endswith(".json")
+            ]
+            if not dir_certs:
+                raise cli_util.CLIInputError(
+                    f"ERROR: No .json certificate files found in directory '{c}'.",
+                    hint="Provide a directory containing one or more *.json certificate files or pass a certificate file path directly.",
+                )
+            cert_files.extend(dir_certs)
         else:
             cert_files.append(c)
+
+    if not cert_files:
+        raise cli_util.CLIInputError(
+            "ERROR: No .json certificate files found to verify."
+        )
 
     if len(cert_files) == 1:
         cert = verify_certificate(
@@ -1708,6 +1848,11 @@ if __name__ == "__main__":
         print(
             f"\n--- Aggregating and Verifying {len(cert_files)} Node Certificates ---"
         )
+        manifest_ctx = build_verified_manifest_context(
+            args.manifest,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
+        )
         loaded_certs = []
         for cf in cert_files:
             loaded_certs.append(
@@ -1716,6 +1861,7 @@ if __name__ == "__main__":
                     args.manifest,
                     allow_missing_sources=allow_missing_sources,
                     allow_logic_mismatch=allow_logic_mismatch,
+                    manifest_ctx=manifest_ctx,
                 )
             )
 
@@ -1840,3 +1986,7 @@ if __name__ == "__main__":
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
         verify_proof_tree_file(proof_tree_path, validator_bin=args.validator_bin)
+
+
+if __name__ == "__main__":
+    cli_util.run_cli(main)

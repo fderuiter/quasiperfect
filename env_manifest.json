@@ -57,8 +57,8 @@
       "true",
       "false"
     ],
-    "status": "active",
-    "description": "Allows execution of unverified GPU sieve algorithms and inclusion of GPU witness data."
+    "status": "deprecated",
+    "description": "Deprecated legacy GPU sieve flag; unverified GPU paths have been removed and all calculations run on the CPU."
   },
   "UALBF_CERT_PATH": {
     "type": "path",
@@ -66,6 +66,27 @@
     "allowed_values": null,
     "status": "active",
     "description": "Custom path to the formal certificate JSON file for ingest and verification."
+  },
+  "UALBF_CLUSTER_TOKEN": {
+    "type": "string",
+    "default": "",
+    "allowed_values": null,
+    "status": "active",
+    "description": "Shared authentication token used for distributed controller and worker cluster RPCs."
+  },
+  "UALBF_CONTROLLER_ADDR": {
+    "type": "string",
+    "default": "127.0.0.1:8080",
+    "allowed_values": null,
+    "status": "active",
+    "description": "Network bind or target address for the distributed search controller."
+  },
+  "UALBF_DETERMINISTIC_SEED": {
+    "type": "integer",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Optional deterministic RNG seed for reproducible trace sampling."
   },
   "UALBF_DUMMY_PAPER_CI": {
     "type": "boolean",
@@ -78,6 +99,46 @@
     ],
     "status": "deprecated",
     "description": "Deprecated bypass flag for CI paper macro generation; execution is halted if detected."
+  },
+  "UALBF_ENABLE_DIAGNOSTICS": {
+    "type": "boolean",
+    "default": null,
+    "allowed_values": null,
+    "status": "deprecated",
+    "description": "Removed no-op diagnostics flag; rejected at engine startup if set."
+  },
+  "UALBF_ENABLE_TRACE": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Enables pruning trace recording to trace.jsonl in unsigned standalone builds."
+  },
+  "UALBF_FP_RATE": {
+    "type": "float",
+    "default": null,
+    "allowed_values": null,
+    "status": "deprecated",
+    "description": "Removed no-op false-positive rate flag; rejected at engine startup if set."
+  },
+  "UALBF_HEARTBEAT_INTERVAL_SEC": {
+    "type": "integer",
+    "default": 5,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Interval in seconds between distributed worker heartbeat messages."
+  },
+  "UALBF_HEARTBEAT_TIMEOUT_SEC": {
+    "type": "integer",
+    "default": 15,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Timeout in seconds before a silent distributed worker is considered lost."
   },
   "UALBF_IN_STAGING_WORKSPACE": {
     "type": "boolean",
@@ -110,6 +171,17 @@
     "status": "active",
     "description": "Minimum acceptable rigor level ratio required during certificate verification."
   },
+  "UALBF_MODE": {
+    "type": "string",
+    "default": "standalone",
+    "allowed_values": [
+      "standalone",
+      "controller",
+      "worker"
+    ],
+    "status": "active",
+    "description": "Execution mode for the Rust search engine (standalone, controller, or worker)."
+  },
   "UALBF_PREFIX_STOP_THRESHOLD": {
     "type": "integer",
     "default": 100000000000,
@@ -123,6 +195,30 @@
     "allowed_values": null,
     "status": "active",
     "description": "Custom path to the proof manifest JSON file containing theorem verification checksums."
+  },
+  "UALBF_PROOF_MODE": {
+    "type": "string",
+    "default": "axiomatic",
+    "allowed_values": [
+      "pure",
+      "axiomatic"
+    ],
+    "status": "active",
+    "description": "Proof enforcement mode for prime-factor lower bounds (pure or axiomatic)."
+  },
+  "UALBF_SAMPLING_RATE": {
+    "type": "float",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Optional sampling rate for probabilistic trace event recording."
+  },
+  "UALBF_SIDECAR_PATH": {
+    "type": "path",
+    "default": "overflow_sidecar.log",
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to the overflow sidecar log file hashed into the formal exhaustion certificate."
   },
   "UALBF_SIEVE_LIMIT": {
     "type": "integer",
@@ -147,14 +243,14 @@
   },
   "UALBF_TARGET_MAX_LOG10": {
     "type": "integer",
-    "default": 37,
+    "default": 43,
     "allowed_values": null,
     "status": "active",
     "description": "Upper bound log10 exponent for search space (N < 10^max)."
   },
   "UALBF_TARGET_MIN_LOG10": {
     "type": "integer",
-    "default": 35,
+    "default": 37,
     "allowed_values": null,
     "status": "active",
     "description": "Lower bound log10 exponent for search space (N > 10^min)."
@@ -172,5 +268,12 @@
     "allowed_values": null,
     "status": "active",
     "description": "Hex-encoded Ed25519 public key pinned for formal certificate signature verification."
+  },
+  "UALBF_VERIFY_SIDECAR": {
+    "type": "path",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to an existing overflow sidecar log file to verify offline before exiting."
   }
 }

@@ -421,7 +421,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 fn get_cofactors_to_factor(
     p: u64,
     two_e: u32,
-    _trial: &TrialSieve,
+    trial: &TrialSieve,
     ecm_calls: &AtomicUsize,
     trial_only: &AtomicUsize,
 ) -> Option<(bool, Vec<Uint>, Vec<Uint>)> {
@@ -433,7 +433,7 @@ fn get_cofactors_to_factor(
         }
     };
 
-    let factor_result = crate::math_utils::factor_sigma_cyclotomic(p, two_e);
+    let factor_result = crate::math_utils::factor_sigma_cyclotomic_with_sieve(p, two_e, trial);
     let factors = factor_result.factors();
 
     let filter = crate::obstruction::Mod8Obstruction;

@@ -1,0 +1,335 @@
+"""Negative CLI and unit tests for shared Python CLI error handling."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import cli_util
+import verify_cert
+import verify_metadata
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+
+
+def _run_script(
+    script_name: str,
+    args: list[str],
+    *,
+    env_overrides: dict[str, str] | None = None,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    if env_overrides:
+        env.update(env_overrides)
+    return subprocess.run(
+        [sys.executable, str(PROJECT_DIR / script_name), *args],
+        cwd=str(cwd or PROJECT_DIR),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class TestCliUtil:
+    def test_get_env_var_wraps_value_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("UALBF_MIN_RIGOR", "not-a-float")
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            cli_util.get_env_var("UALBF_MIN_RIGOR", 0.0)
+        message = str(exc_info.value)
+        assert "UALBF_MIN_RIGOR" in message
+        assert "not-a-float" in message
+
+    def test_load_json_file_missing_file(self, tmp_path: Path) -> None:
+        missing = tmp_path / "missing.json"
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            cli_util.load_json_file(missing, description="test manifest")
+        assert str(missing) in str(exc_info.value)
+        assert "not found" in str(exc_info.value)
+
+    def test_load_json_file_malformed_json(self, tmp_path: Path) -> None:
+        bad = tmp_path / "bad.json"
+        bad.write_text("{not valid json", encoding="utf-8")
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            cli_util.load_json_file(bad, description="test manifest")
+        message = str(exc_info.value)
+        assert str(bad) in message
+        assert "Malformed JSON" in message
+
+    def test_load_json_file_requires_object(self, tmp_path: Path) -> None:
+        arr = tmp_path / "array.json"
+        arr.write_text("[1, 2, 3]", encoding="utf-8")
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            cli_util.load_json_file(
+                arr, description="test manifest", require_object=True
+            )
+        assert "Expected a JSON object" in str(exc_info.value)
+
+    def test_run_cli_prints_stderr_and_exits_one(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def failing_main() -> None:
+            raise cli_util.CLIInputError("ERROR: bad input", hint="fix it")
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli_util.run_cli(failing_main)
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "ERROR: bad input" in captured.err
+        assert "Hint: fix it" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_run_cli_does_not_suppress_unexpected_bugs(self) -> None:
+        def buggy_main() -> None:
+            raise RuntimeError("internal bug")
+
+        with pytest.raises(RuntimeError, match="internal bug"):
+            cli_util.run_cli(buggy_main)
+
+
+class TestVerifyCertNegativeCli:
+    def test_help_succeeds_without_import_time_env_failure(self) -> None:
+        proc = _run_script(
+            "verify_cert.py",
+            ["--help"],
+            env_overrides={"UALBF_MIN_RIGOR": "abc"},
+        )
+        assert proc.returncode == 0
+        assert "Traceback" not in proc.stderr
+
+    def test_invalid_min_rigor_env_exits_cleanly(self, tmp_path: Path) -> None:
+        cert_path = tmp_path / "cert.json"
+        cert_path.write_text("{}", encoding="utf-8")
+        proc = _run_script(
+            "verify_cert.py",
+            ["--cert", str(cert_path)],
+            env_overrides={"UALBF_MIN_RIGOR": "abc"},
+        )
+        assert proc.returncode == 1
+        assert "UALBF_MIN_RIGOR" in proc.stderr
+        assert "abc" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_invalid_allow_missing_sources_env_exits_cleanly(
+        self, tmp_path: Path
+    ) -> None:
+        cert_path = tmp_path / "cert.json"
+        cert_path.write_text("{}", encoding="utf-8")
+        proc = _run_script(
+            "verify_cert.py",
+            ["--cert", str(cert_path)],
+            env_overrides={"UALBF_ALLOW_MISSING_SOURCES": "definitely-not-bool"},
+        )
+        assert proc.returncode == 1
+        assert "UALBF_ALLOW_MISSING_SOURCES" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_empty_cert_directory_rejected_cleanly(self, tmp_path: Path) -> None:
+        empty_dir = tmp_path / "empty_certs"
+        empty_dir.mkdir()
+        proc = _run_script("verify_cert.py", ["--cert", str(empty_dir)])
+        assert proc.returncode == 1
+        assert "No .json certificate files found" in proc.stderr
+        assert str(empty_dir) in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_malformed_meta_certificate_cli_exits_cleanly(self, tmp_path: Path) -> None:
+        bad_meta = tmp_path / "bad_meta_certificate.json"
+        bad_meta.write_text('{"node_certificates": [', encoding="utf-8")
+        proc = _run_script("verify_cert.py", ["--cert", str(bad_meta)])
+        assert proc.returncode == 1
+        assert str(bad_meta) in proc.stderr
+        assert "JSON" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_verify_meta_certificate_malformed_json_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        bad_meta = tmp_path / "broken_meta.json"
+        bad_meta.write_text("{broken", encoding="utf-8")
+        with pytest.raises(SystemExit) as exc_info:
+            verify_cert.verify_meta_certificate(
+                str(bad_meta), str(PROJECT_DIR / "proof_manifest.json")
+            )
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(bad_meta) in captured.err
+        assert "Malformed JSON" in captured.err
+
+    def test_verify_meta_certificate_malformed_nested_node_file(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        bad_node = tmp_path / "broken_node.json"
+        bad_node.write_text("{broken_node", encoding="utf-8")
+        with pytest.raises(SystemExit) as exc_info:
+            verify_cert.verify_meta_certificate(
+                {"node_certificates": [str(bad_node)]},
+                str(PROJECT_DIR / "proof_manifest.json"),
+            )
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(bad_node) in captured.err
+        assert "Malformed JSON" in captured.err
+
+
+def _make_minimal_metadata_workspace(tmp_path: Path) -> tuple[Path, Path]:
+    """Create a minimal repo_root/ualbf-project layout for verify_metadata tests."""
+    repo_root = tmp_path / "repo"
+    base_dir = repo_root / "ualbf-project"
+    base_dir.mkdir(parents=True)
+
+    (repo_root / "README.md").write_text("Search toward 10⁴⁵\n", encoding="utf-8")
+    (repo_root / "docs_manifest.json").write_text(
+        json.dumps(
+            {
+                "README.md": "authoritative",
+                "ualbf-project/lean4-proofs/README.md": "authoritative",
+                "ualbf-project/rust-engine/README.md": "authoritative",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (base_dir / "bounds_manifest.json").write_text(
+        json.dumps(
+            {
+                "search_bounds": {
+                    "target_max_log10": {"value": 45},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (base_dir / "metadata_manifest.json").write_text(
+        json.dumps(
+            {
+                "documents": [],
+                "hardcoded_metrics": [],
+                "parameter_mappings": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    return repo_root, base_dir
+
+
+class TestVerifyMetadataNegativeCli:
+    def test_malformed_metadata_manifest(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        manifest_path = base_dir / "metadata_manifest.json"
+        manifest_path.write_text("{invalid json", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(manifest_path) in captured.err
+        assert "Malformed JSON" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_malformed_metric_source_manifest(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        doc_path = base_dir / "doc.md"
+        doc_path.write_text("value=42\n", encoding="utf-8")
+        source_path = base_dir / "metric_source.json"
+        source_path.write_text("{bad metric json", encoding="utf-8")
+        (base_dir / "metadata_manifest.json").write_text(
+            json.dumps(
+                {
+                    "documents": [],
+                    "hardcoded_metrics": [
+                        {
+                            "file": "doc.md",
+                            "checks": [
+                                {
+                                    "regex": r"value=(\d+)",
+                                    "source": "metric_source.json",
+                                    "json_path": "metric.value",
+                                }
+                            ],
+                        }
+                    ],
+                    "parameter_mappings": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(source_path) in captured.err
+        assert "Malformed JSON" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_malformed_bounds_manifest(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        bounds_path = base_dir / "bounds_manifest.json"
+        bounds_path.write_text("{bad bounds", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(bounds_path) in captured.err
+        assert "Malformed JSON" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_malformed_docs_manifest(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        repo_root, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        docs_path = repo_root / "docs_manifest.json"
+        docs_path.write_text("{bad docs", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert str(docs_path) in captured.err
+        assert "Malformed JSON" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_missing_target_max_log10_key_reports_key_path(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        bounds_path = base_dir / "bounds_manifest.json"
+        bounds_path.write_text(json.dumps({"search_bounds": {}}), encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "search_bounds.target_max_log10.value" in captured.err
+        assert str(bounds_path) in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_missing_search_bounds_key_reports_key_path(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, base_dir = _make_minimal_metadata_workspace(tmp_path)
+        bounds_path = base_dir / "bounds_manifest.json"
+        bounds_path.write_text(json.dumps({}), encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_metadata.main(base_dir=str(base_dir))
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "search_bounds" in captured.err
+        assert str(bounds_path) in captured.err
+        assert "Traceback" not in captured.err
