@@ -12,13 +12,13 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
-_MANIFEST_CACHE: Optional[Dict[str, Any]] = None
-_SCHEMA_CACHE: Optional[Dict[str, Any]] = None
+_MANIFEST_CACHE: dict[str, Any] | None = None
+_SCHEMA_CACHE: dict[str, Any] | None = None
 
 
-def find_repo_root(start_dir: Optional[Path] = None) -> Path:
+def find_repo_root(start_dir: Path | None = None) -> Path:
     """Finds the repository root containing env_manifest.json or docs_manifest.json or proof_manifest.json."""
     if start_dir is None:
         try:
@@ -57,8 +57,8 @@ def find_repo_root(start_dir: Optional[Path] = None) -> Path:
 
 
 def load_manifest_and_schema(
-    manifest_path: Optional[str] = None, schema_path: Optional[str] = None
-) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    manifest_path: str | None = None, schema_path: str | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Loads and caches env_manifest.json and env_manifest.schema.json."""
     global _MANIFEST_CACHE, _SCHEMA_CACHE
 
@@ -71,11 +71,8 @@ def load_manifest_and_schema(
     if not manifest_path:
         possible_manifests = [
             Path.cwd() / "env_manifest.json",
-            Path.cwd() / "ualbf-project" / "env_manifest.json",
             repo_root / "env_manifest.json",
-            script_parent / "env_manifest.json",
             script_parent.parent / "env_manifest.json",
-            repo_root / "ualbf-project" / "env_manifest.json",
             repo_root.parent / "env_manifest.json",
             Path.cwd().parent / "env_manifest.json",
         ]
@@ -89,11 +86,8 @@ def load_manifest_and_schema(
     if not schema_path:
         possible_schemas = [
             Path.cwd() / "env_manifest.schema.json",
-            Path.cwd() / "ualbf-project" / "env_manifest.schema.json",
             repo_root / "env_manifest.schema.json",
-            script_parent / "env_manifest.schema.json",
             script_parent.parent / "env_manifest.schema.json",
-            repo_root / "ualbf-project" / "env_manifest.schema.json",
             repo_root.parent / "env_manifest.schema.json",
             Path.cwd().parent / "env_manifest.schema.json",
         ]
@@ -119,7 +113,7 @@ def load_manifest_and_schema(
     return manifest, schema
 
 
-def validate_manifest_schema(manifest: Dict[str, Any], schema: Dict[str, Any]) -> None:
+def validate_manifest_schema(manifest: dict[str, Any], schema: dict[str, Any]) -> None:
     """Validates the structure of env_manifest.json against env_manifest.schema.json rules."""
     if not isinstance(manifest, dict):
         raise ValueError("env_manifest.json root must be a JSON object.")

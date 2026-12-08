@@ -109,7 +109,6 @@ for _thm in cert_util.CORE_THEOREMS:
 
 # Compiled regular expressions for high-frequency logs parsing
 RE_TARGET_BOUND = re.compile(r"Target Bound:\s*10\^(\d+)\s*<\s*N\s*<\s*10\^(\d+)")
-RE_SIEVE = re.compile(r"^Sieve:")
 RE_RETAINED_PRUNED = re.compile(r"Retained:\s*([\d,]+),\s*Pruned:\s*([\d,]+)")
 RE_DFS_COMPLETE = re.compile(
     r"DFS complete\.\s*Abundance-pruned:\s*(\d+)\s*\|\s*Topological-pruned:\s*(\d+)\s*\|\s*Conflicts learned:\s*(\d+)"

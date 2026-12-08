@@ -1862,7 +1862,6 @@ def check_documentation(manifest, repo_root=None):
     try:
         possible_env_manifests = [
             os.path.join(manifest_dir, "env_manifest.json"),
-            os.path.join(manifest_dir, "ualbf-project", "env_manifest.json"),
             os.path.join(os.path.dirname(manifest_dir), "env_manifest.json"),
         ]
         env_manifest_path = next(

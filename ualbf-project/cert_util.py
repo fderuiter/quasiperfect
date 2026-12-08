@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any
 
 try:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # type: ignore
@@ -184,13 +184,6 @@ except Exception:
 
 
 CertificateError = hash_util.CertificateError
-
-
-class CertificateJSONError(CertificateError):
-    """Raised when a certificate file cannot be parsed as valid JSON."""
-
-    pass
-
 
 CertificateValidationError = hash_util.CertificateValidationError
 
@@ -449,7 +442,7 @@ def get_max_cert_size_bytes() -> int:
     return int(DEFAULT_MAX_CERT_SIZE_MB * 1024 * 1024)
 
 
-def validate_file_size(file_path: str, max_bytes: Optional[int] = None) -> None:
+def validate_file_size(file_path: str, max_bytes: int | None = None) -> None:
     """Validates that the given file size does not exceed max_bytes prior to reading."""
     if max_bytes is None:
         max_bytes = get_max_cert_size_bytes()
@@ -654,7 +647,7 @@ def verify_manifest_chain(manifest: dict, manifest_path: str, bounds_path: str) 
         )
 
 
-def get_verus_proof_hashes(rust_src_dir: Union[str, Path]) -> dict[str, str]:
+def get_verus_proof_hashes(rust_src_dir: str | Path) -> dict[str, str]:
     """
     Scans Rust source files (verus_proofs.rs, lean_export.rs) in rust_src_dir
     and returns computed function digest maps.
@@ -676,7 +669,7 @@ def get_verus_proof_hashes(rust_src_dir: Union[str, Path]) -> dict[str, str]:
 
 def verify_theorem_checksum(
     thm: dict,
-    manifest_path: Optional[str] = None,
+    manifest_path: str | None = None,
     allow_missing_sources: bool = False,
 ) -> bool:
     """
@@ -714,7 +707,7 @@ def verify_theorem_checksum(
 
 
 def _ed25519_generate_and_sign(
-    payload_bytes: bytes, secret_key: Optional[bytes] = None
+    payload_bytes: bytes, secret_key: bytes | None = None
 ) -> tuple[str, str]:
     """Pure Python RFC 8032 Ed25519 key generation and signing fallback."""
     if secret_key is None:
@@ -788,9 +781,9 @@ def _ed25519_generate_and_sign(
 
 def create_signed_test_cert(
     manifest_path: str,
-    bounds_path: Optional[str] = None,
-    extra_telemetry: Optional[dict] = None,
-    commit_hash: Optional[str] = None,
+    bounds_path: str | None = None,
+    extra_telemetry: dict | None = None,
+    commit_hash: str | None = None,
 ) -> tuple[dict, str]:
     """
     Creates an Ed25519-signed test certificate for testing and CI paper sync verification.

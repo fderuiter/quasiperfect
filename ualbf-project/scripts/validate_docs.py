@@ -529,13 +529,6 @@ def validate_env_manifest(repo_root: str) -> bool:
         real_root = env_util.find_repo_root()
         manifest_path = os.path.join(real_root, "env_manifest.json")
         schema_path = os.path.join(real_root, "env_manifest.schema.json")
-        if not os.path.exists(manifest_path):
-            manifest_path = os.path.join(
-                real_root, "ualbf-project", "env_manifest.json"
-            )
-            schema_path = os.path.join(
-                real_root, "ualbf-project", "env_manifest.schema.json"
-            )
 
     if not os.path.exists(manifest_path) or not os.path.exists(schema_path):
         return True
@@ -563,10 +556,6 @@ def validate_env_vars(repo_root: str) -> bool:
     if not os.path.exists(manifest_path):
         real_root = env_util.find_repo_root()
         manifest_path = os.path.join(real_root, "env_manifest.json")
-        if not os.path.exists(manifest_path):
-            manifest_path = os.path.join(
-                real_root, "ualbf-project", "env_manifest.json"
-            )
 
     if not os.path.exists(manifest_path):
         return True
@@ -666,10 +655,6 @@ def validate_env_docs_alignment(repo_root: str) -> bool:
     if not os.path.exists(manifest_path):
         real_root = env_util.find_repo_root()
         manifest_path = os.path.join(real_root, "env_manifest.json")
-        if not os.path.exists(manifest_path):
-            manifest_path = os.path.join(
-                real_root, "ualbf-project", "env_manifest.json"
-            )
 
     if not os.path.exists(manifest_path):
         return True
@@ -755,15 +740,60 @@ def validate_auditor_doc_checks(repo_root: str) -> bool:
         return False
 
 
+GENERATED_TEX_NAMES = {"telemetry.tex", "verification_manifest.tex"}
+
+
+def classify_pr_files(manifest: dict, pr_files_path: str) -> None:
+    """Classify modified PR files against docs_manifest.json for authoritative or unregistered docs."""
+    with open(pr_files_path, "r", encoding="utf-8") as fh:
+        pr_files = [line.strip() for line in fh if line.strip()]
+
+    authoritative_touched = False
+    for pr_file in pr_files:
+        manifest_key = None
+        if pr_file in manifest:
+            manifest_key = pr_file
+        elif f"ualbf-project/{pr_file}" in manifest:
+            manifest_key = f"ualbf-project/{pr_file}"
+        elif (
+            pr_file.startswith("ualbf-project/")
+            and pr_file[len("ualbf-project/") :] in manifest
+        ):
+            manifest_key = pr_file[len("ualbf-project/") :]
+
+        if manifest_key is not None:
+            if manifest[manifest_key] == "authoritative":
+                print(f"Authoritative document modified: {pr_file}")
+                authoritative_touched = True
+        elif pr_file.endswith(".md") or pr_file.endswith(".tex"):
+            if os.path.basename(pr_file) in GENERATED_TEX_NAMES:
+                continue
+            print(
+                f"Error: PR introduces a documentation file '{pr_file}' not registered in docs_manifest.json.",
+                file=sys.stderr,
+            )
+            print(
+                "Please add it to docs_manifest.json with its authority level.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    if authoritative_touched:
+        print("AUTHORITATIVE_TOUCHED=1")
+
+
 def main():
     args = sys.argv[1:]
     check_specs = False
+    classify_only = False
     pr_files_path = None
 
     filtered_args = []
     for arg in args:
         if arg == "--check-specs":
             check_specs = True
+        elif arg == "--classify-only":
+            classify_only = True
         else:
             filtered_args.append(arg)
 
@@ -793,6 +823,16 @@ def main():
         except json.JSONDecodeError as e:
             print(f"Error: Invalid JSON in docs_manifest.json - {e}", file=sys.stderr)
             sys.exit(1)
+
+    if classify_only:
+        if not pr_files_path or not os.path.exists(pr_files_path):
+            print(
+                "Error: --classify-only requires an existing PR files list path.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        classify_pr_files(manifest, pr_files_path)
+        return
 
     # Find all .md files in the repository, whitelisting .jules/skills/ and .agents/skills/ hidden directories
     exclude_exact = {
@@ -884,7 +924,6 @@ def main():
         for p in glob.glob(os.path.join(repo_root, "**", "*.tex"), recursive=True)
     ]
     filtered_tex_files = []
-    generated_tex_names = {"telemetry.tex", "verification_manifest.tex"}
     for tex_file in all_tex_files:
         parts = tex_file.split(os.sep)
         if not any(
@@ -895,7 +934,7 @@ def main():
             or part in exclude_exact
             for part in parts
         ):
-            if os.path.basename(tex_file) in generated_tex_names:
+            if os.path.basename(tex_file) in GENERATED_TEX_NAMES:
                 continue
             filtered_tex_files.append(tex_file.replace("\\", "/"))
 
@@ -968,41 +1007,7 @@ def main():
 
     # Check if a specific file list was provided (e.g. from PR)
     if pr_files_path and os.path.exists(pr_files_path):
-        with open(pr_files_path, "r", encoding="utf-8") as f:
-            pr_files = [line.strip() for line in f if line.strip()]
-
-        authoritative_touched = False
-        for f in pr_files:
-            manifest_key = None
-            if f in manifest:
-                manifest_key = f
-            elif f"ualbf-project/{f}" in manifest:
-                manifest_key = f"ualbf-project/{f}"
-            elif (
-                f.startswith("ualbf-project/")
-                and f[len("ualbf-project/") :] in manifest
-            ):
-                manifest_key = f[len("ualbf-project/") :]
-
-            if manifest_key is not None:
-                if manifest[manifest_key] == "authoritative":
-                    print(f"Authoritative document modified: {f}")
-                    authoritative_touched = True
-            elif f.endswith(".md") or f.endswith(".tex"):
-                if os.path.basename(f) in generated_tex_names:
-                    continue
-                print(
-                    f"Error: PR introduces a documentation file '{f}' not registered in docs_manifest.json.",
-                    file=sys.stderr,
-                )
-                print(
-                    "Please add it to docs_manifest.json with its authority level.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-
-        if authoritative_touched:
-            print("AUTHORITATIVE_TOUCHED=1")
+        classify_pr_files(manifest, pr_files_path)
 
 
 if __name__ == "__main__":
