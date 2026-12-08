@@ -67,6 +67,20 @@
     "status": "active",
     "description": "Custom path to the formal certificate JSON file for ingest and verification."
   },
+  "UALBF_CHECKPOINT_INTERVAL_SEC": {
+    "type": "integer",
+    "default": 30,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Periodic checkpoint flush interval in seconds during standalone execution."
+  },
+  "UALBF_CHECKPOINT_PATH": {
+    "type": "path",
+    "default": "checkpoint.json",
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume."
+  },
   "UALBF_CLUSTER_TOKEN": {
     "type": "string",
     "default": "",
@@ -181,6 +195,18 @@
     ],
     "status": "active",
     "description": "Execution mode for the Rust search engine (standalone, controller, or worker)."
+  },
+  "UALBF_NO_RESUME": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Disables automatic resume from an existing standalone checkpoint file and starts a fresh search."
   },
   "UALBF_PREFIX_STOP_THRESHOLD": {
     "type": "integer",

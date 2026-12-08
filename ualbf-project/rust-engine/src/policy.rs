@@ -31,6 +31,9 @@ pub struct EngineConfig {
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub allow_ephemeral_signing_key: bool,
     pub enable_trace: bool,
+    pub checkpoint_path: String,
+    pub checkpoint_interval_sec: u64,
+    pub no_resume: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -138,6 +141,8 @@ where
         "--heartbeat-interval-sec",
         "--verify-sidecar",
         "--signing-key-path",
+        "--checkpoint-path",
+        "--checkpoint-interval-sec",
     ];
 
     let harness_value_flags = [
@@ -206,7 +211,10 @@ where
                 | "--verify-sidecar"
                 | "--signing-key-path"
                 | "--allow-ephemeral-signing-key"
-                | "--enable-trace" => {
+                | "--enable-trace"
+                | "--checkpoint-path"
+                | "--checkpoint-interval-sec"
+                | "--no-resume" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -423,6 +431,28 @@ pub fn build_config_from_maps(
         })
         .unwrap_or(false);
 
+    let checkpoint_path = get_opt("--checkpoint-path", "UALBF_CHECKPOINT_PATH")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "checkpoint.json".to_string());
+
+    let checkpoint_interval_sec = match get_opt(
+        "--checkpoint-interval-sec",
+        "UALBF_CHECKPOINT_INTERVAL_SEC",
+    ) {
+        Some(v) => v.parse::<u64>().expect(
+            "FATAL: UALBF_CHECKPOINT_INTERVAL_SEC / --checkpoint-interval-sec must be a valid u64",
+        ),
+        None => 30,
+    };
+
+    let no_resume = get_opt("--no-resume", "UALBF_NO_RESUME")
+        .map(|v| {
+            let trimmed = v.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -445,6 +475,9 @@ pub fn build_config_from_maps(
         signing_key_path,
         allow_ephemeral_signing_key,
         enable_trace,
+        checkpoint_path,
+        checkpoint_interval_sec,
+        no_resume,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -948,5 +981,63 @@ mod tests {
             vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
         );
         assert!(cli_overrides_env_true.enable_trace);
+    }
+
+    #[test]
+    fn test_standalone_checkpoint_flags_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        assert_eq!(default_cfg.checkpoint_path, "checkpoint.json");
+        assert_eq!(default_cfg.checkpoint_interval_sec, 30);
+        assert!(!default_cfg.no_resume);
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![
+                (
+                    "UALBF_CHECKPOINT_PATH".to_string(),
+                    "/tmp/env_ckpt.json".to_string(),
+                ),
+                (
+                    "UALBF_CHECKPOINT_INTERVAL_SEC".to_string(),
+                    "12".to_string(),
+                ),
+                ("UALBF_NO_RESUME".to_string(), "1".to_string()),
+            ],
+        );
+        assert_eq!(env_cfg.checkpoint_path, "/tmp/env_ckpt.json");
+        assert_eq!(env_cfg.checkpoint_interval_sec, 12);
+        assert!(env_cfg.no_resume);
+
+        let cli_override_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--checkpoint-path".to_string(),
+                "/tmp/cli_ckpt.json".to_string(),
+                "--checkpoint-interval-sec=5".to_string(),
+                "--no-resume=false".to_string(),
+            ],
+            vec![
+                (
+                    "UALBF_CHECKPOINT_PATH".to_string(),
+                    "/tmp/env_ckpt.json".to_string(),
+                ),
+                (
+                    "UALBF_CHECKPOINT_INTERVAL_SEC".to_string(),
+                    "99".to_string(),
+                ),
+                ("UALBF_NO_RESUME".to_string(), "true".to_string()),
+            ],
+        );
+        assert_eq!(cli_override_cfg.checkpoint_path, "/tmp/cli_ckpt.json");
+        assert_eq!(cli_override_cfg.checkpoint_interval_sec, 5);
+        assert!(!cli_override_cfg.no_resume);
+
+        let cli_flag_no_resume = parse_config_from(
+            vec!["engine".to_string(), "--no-resume".to_string()],
+            vec![],
+        );
+        assert!(cli_flag_no_resume.no_resume);
     }
 }

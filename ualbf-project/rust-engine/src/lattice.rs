@@ -20,6 +20,38 @@ pub struct LatticeWitness {
 
 static LATTICE_WITNESSES: Mutex<Vec<LatticeWitness>> = Mutex::new(Vec::new());
 
+thread_local! {
+    static SCOPED_LATTICE_WITNESSES: std::cell::RefCell<Option<Vec<LatticeWitness>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub struct ScopedLatticeWitnessGuard;
+
+impl ScopedLatticeWitnessGuard {
+    pub fn begin() -> Self {
+        SCOPED_LATTICE_WITNESSES.with(|slot| {
+            *slot.borrow_mut() = Some(Vec::new());
+        });
+        Self
+    }
+
+    pub fn take(self) -> Vec<LatticeWitness> {
+        let taken = SCOPED_LATTICE_WITNESSES
+            .with(|slot| slot.borrow_mut().take())
+            .unwrap_or_default();
+        std::mem::forget(self);
+        taken
+    }
+}
+
+impl Drop for ScopedLatticeWitnessGuard {
+    fn drop(&mut self) {
+        SCOPED_LATTICE_WITNESSES.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    }
+}
+
 pub fn clear_lattice_witnesses() {
     if let Ok(mut lock) = LATTICE_WITNESSES.lock() {
         lock.clear();
@@ -35,8 +67,18 @@ pub fn get_lattice_witnesses() -> Vec<LatticeWitness> {
 }
 
 pub fn add_lattice_witness(witness: LatticeWitness) {
-    if let Ok(mut lock) = LATTICE_WITNESSES.lock() {
-        lock.push(witness);
+    let captured_locally = SCOPED_LATTICE_WITNESSES.with(|slot| {
+        if let Some(ref mut local_vec) = *slot.borrow_mut() {
+            local_vec.push(witness.clone());
+            true
+        } else {
+            false
+        }
+    });
+    if !captured_locally {
+        if let Ok(mut lock) = LATTICE_WITNESSES.lock() {
+            lock.push(witness);
+        }
     }
 }
 

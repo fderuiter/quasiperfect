@@ -687,3 +687,75 @@ run_gui.CursesGUI(None, args)
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2.0)
+
+
+def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
+    tmp_path, monkeypatch
+):
+    """run_gui.py parses and forwards checkpoint env vars and waits for graceful flush on SIGTERM."""
+    ckpt_path = tmp_path / "dash_checkpoint.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_gui.py",
+            "--headless",
+            "--skip-lean-build",
+            "--checkpoint-path",
+            str(ckpt_path),
+            "--checkpoint-interval-sec",
+            "7",
+            "--no-resume",
+        ],
+    )
+    parsed = run_gui.parse_args()
+    assert parsed.checkpoint_path == str(ckpt_path)
+    assert parsed.checkpoint_interval_sec == 7
+    assert parsed.no_resume is True
+
+    # Verify ProcessGroupRunner gives a SIGTERM-trapping engine time to flush checkpoint.json
+    ready_file = tmp_path / "engine_ready"
+    script = (
+        "import json, os, signal, sys, time\n"
+        "from pathlib import Path\n"
+        f"ckpt = Path(os.environ['UALBF_CHECKPOINT_PATH'])\n"
+        "def _handle_term(_signum, _frame):\n"
+        "    tmp = Path(str(ckpt) + '.tmp')\n"
+        "    tmp.write_text(json.dumps({'flushed': True, 'interval': os.environ['UALBF_CHECKPOINT_INTERVAL_SEC'], 'no_resume': os.environ['UALBF_NO_RESUME']}), encoding='utf-8')\n"
+        "    os.replace(tmp, ckpt)\n"
+        "    sys.exit(130)\n"
+        "signal.signal(signal.SIGTERM, _handle_term)\n"
+        f"Path({str(ready_file)!r}).write_text('ready', encoding='utf-8')\n"
+        "while True:\n"
+        "    time.sleep(0.05)\n"
+    )
+
+    env = os.environ.copy()
+    env["UALBF_CHECKPOINT_PATH"] = str(ckpt_path)
+    env["UALBF_CHECKPOINT_INTERVAL_SEC"] = str(parsed.checkpoint_interval_sec)
+    env["UALBF_NO_RESUME"] = "1" if parsed.no_resume else "0"
+
+    runner = run_gui.ProcessGroupRunner()
+    proc = runner.start(
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        env=env,
+    )
+    assert proc is not None
+
+    deadline = time.monotonic() + 5.0
+    while not ready_file.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert ready_file.exists(), "Simulated engine did not reach ready state"
+
+    runner.terminate_active(grace_seconds=run_gui.SHUTDOWN_GRACE_SEC)
+
+    assert ckpt_path.exists(), "Engine must flush checkpoint.json before exit on SIGTERM"
+    import json
+
+    saved = json.loads(ckpt_path.read_text(encoding="utf-8"))
+    assert saved["flushed"] is True
+    assert saved["interval"] == "7"
+    assert saved["no_resume"] == "1"
+

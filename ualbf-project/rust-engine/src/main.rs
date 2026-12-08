@@ -35,6 +35,7 @@ mod raycast;
 #[allow(dead_code, unused_imports, clippy::clone_on_copy)]
 mod schema_generated;
 mod sieve;
+mod standalone;
 pub mod state;
 mod types;
 // Proc-macro generates multi-argument pruning bound functions from bounds_manifest.json.
@@ -427,6 +428,18 @@ struct EngineCli {
     #[arg(long = "allow-ephemeral-signing-key")]
     allow_ephemeral_signing_key: bool,
 
+    /// Path to atomic JSON checkpoint file (env: UALBF_CHECKPOINT_PATH)
+    #[arg(long = "checkpoint-path")]
+    checkpoint_path: Option<String>,
+
+    /// Periodic checkpoint flush interval in seconds (env: UALBF_CHECKPOINT_INTERVAL_SEC)
+    #[arg(long = "checkpoint-interval-sec")]
+    checkpoint_interval_sec: Option<u64>,
+
+    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
+    #[arg(long = "no-resume")]
+    no_resume: bool,
+
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
     #[arg(long = "allow-unverified-gpu")]
     allow_unverified_gpu: bool,
@@ -511,6 +524,15 @@ impl EngineCli {
                 "--allow-ephemeral-signing-key".to_string(),
                 "true".to_string(),
             );
+        }
+        if let Some(v) = self.checkpoint_path {
+            map.insert("--checkpoint-path".to_string(), v);
+        }
+        if let Some(v) = self.checkpoint_interval_sec {
+            map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
+        }
+        if self.no_resume {
+            map.insert("--no-resume".to_string(), "true".to_string());
         }
         map
     }
@@ -946,7 +968,7 @@ fn main() {
     crate::math_utils::clear_compositeness_witnesses();
 
     let phase2_start = std::time::Instant::now();
-    let mut explored_ranges_out = Vec::new();
+    let explored_ranges_out;
     let telemetry_data;
     let mut controller_is_complete = true;
 
@@ -983,7 +1005,7 @@ fn main() {
         match distributed::run_controller_with_config(
             &addr,
             work_units,
-            "checkpoint.json",
+            &config.checkpoint_path,
             &handshake_cfg,
             &config.cluster_token,
         ) {
@@ -1070,7 +1092,28 @@ fn main() {
         telemetry_data = tel;
         explored_ranges_out = ranges;
     } else {
-        telemetry_data = dfs_tree::phase2_and_4_fused(
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let trace_enabled = cfg!(feature = "signing") || config.enable_trace;
+        let standalone_ckpt_cfg = standalone::StandaloneCheckpointConfig {
+            checkpoint_path: config.checkpoint_path.clone(),
+            checkpoint_interval_sec: config.checkpoint_interval_sec,
+            no_resume: config.no_resume,
+            trace_enabled,
+        };
+
+        match standalone::run_standalone_with_checkpoint(
             &valid_components,
             &threshold,
             &target_min,
@@ -1079,11 +1122,74 @@ fn main() {
             &suffix_abundance,
             &sigma_cache,
             stdout_reporter.as_ref().map(|(tx, _)| tx),
-        );
-        explored_ranges_out.push(crate::distributed::RangeWorkUnit {
-            start_bound: vec![],
-            end_bound: vec![],
-        });
+            &standalone_ckpt_cfg,
+            &handshake_cfg,
+            &shutdown_flag,
+        ) {
+            Ok(standalone_out) => {
+                if standalone_out.interrupted_by_signal || !standalone_out.is_complete {
+                    if let Some((tx, handle)) = stdout_reporter.take() {
+                        drop(tx);
+                        let _ = handle.join();
+                    }
+                    sieve::finalize_sidecar_logger();
+                    if standalone_out.interrupted_by_signal {
+                        eprintln!(
+                            "Standalone search interrupted by signal. Saved checkpoint ({}/{} work units completed) to '{}'. Re-run with the same parameters to resume.",
+                            standalone_out.completed_work_units,
+                            standalone_out.total_work_units,
+                            config.checkpoint_path
+                        );
+                        std::process::exit(130);
+                    } else {
+                        eprintln!(
+                            "FATAL: Standalone search ended incomplete ({}/{} work units completed, {} math interruption(s)). Checkpoint preserved at '{}'; refusing to sign partial certificate.",
+                            standalone_out.completed_work_units,
+                            standalone_out.total_work_units,
+                            standalone_out.telemetry.math_interruptions,
+                            config.checkpoint_path
+                        );
+                        std::process::exit(1);
+                    }
+                }
+
+                if trace_enabled {
+                    if let Err(e) = distributed::merge_committed_traces(
+                        &standalone_out.committed_trace_paths,
+                        "trace.jsonl",
+                    ) {
+                        eprintln!(
+                            "FATAL: Failed to merge committed standalone traces into trace.jsonl: {}",
+                            e
+                        );
+                        std::process::exit(1);
+                    }
+                }
+
+                distributed::cleanup_staging_dir(&standalone_out.staging_dir);
+                if std::path::Path::new(&config.checkpoint_path).exists() {
+                    let _ = fs::remove_file(&config.checkpoint_path);
+                }
+
+                telemetry_data = standalone_out.telemetry;
+                explored_ranges_out = standalone_out.completed_ranges;
+                #[cfg(feature = "signing")]
+                {
+                    distributed_lattice_witnesses = Some(standalone_out.lattice_witnesses);
+                    distributed_compositeness_witnesses =
+                        Some(standalone_out.compositeness_witnesses);
+                }
+            }
+            Err(e) => {
+                if let Some((tx, handle)) = stdout_reporter.take() {
+                    drop(tx);
+                    let _ = handle.join();
+                }
+                sieve::finalize_sidecar_logger();
+                eprintln!("FATAL: Standalone checkpointed search failed: {}", e);
+                std::process::exit(1);
+            }
+        }
     }
     if let Some((tx, handle)) = stdout_reporter.take() {
         drop(tx);
