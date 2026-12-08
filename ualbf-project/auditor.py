@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import ast
 import subprocess
 import json
@@ -34,6 +35,7 @@ def get_repo_root():
 CORE_THEOREMS = cert_util.CORE_THEOREMS
 CONJECTURAL_THEOREMS = getattr(cert_util, "CONJECTURAL_THEOREMS", [])
 ALLOWED_AXIOMS = cert_util.ALLOWED_AXIOMS
+__version__ = "0.1.0"
 
 TOP_LEVEL_MANIFESTS = (
     "env_manifest.json",
@@ -274,7 +276,7 @@ def ensure_verification_lib():
                 "build",
                 "--release",
                 "--features",
-                "python,signing",
+                "python,signing,cli",
                 "-p",
                 "verification-lib",
                 "--manifest-path",
@@ -1379,7 +1381,7 @@ def _generate_manifest_impl():
                     "run",
                     "--release",
                     "--features",
-                    "signing",
+                    "signing,cli",
                     "--manifest-path",
                     os.path.join(repo_root, "Cargo.toml"),
                     "-p",
@@ -1423,7 +1425,7 @@ def _generate_manifest_impl():
                     "run",
                     "--release",
                     "--features",
-                    "signing",
+                    "signing,cli",
                     "--manifest-path",
                     os.path.join(
                         repo_root,
@@ -2110,7 +2112,27 @@ def check_imports(repo_root):
     return True
 
 
-if __name__ == "__main__":
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit UALBF Lean 4 proofs, Verus specifications, and bounds manifests. "
+            "By default, runs the full audit and regenerates proof_manifest.json in-place."
+        )
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser
+
+
+def parse_args(argv=None):
+    return build_arg_parser().parse_args(argv)
+
+
+def main(argv=None):
+    parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     if not (
         os.path.exists("proof_manifest.json")
@@ -2120,3 +2142,7 @@ if __name__ == "__main__":
         if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
             os.chdir(script_dir)
     generate_manifest()
+
+
+if __name__ == "__main__":
+    main()

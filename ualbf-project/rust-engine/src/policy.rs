@@ -30,6 +30,7 @@ pub struct EngineConfig {
     pub signing_key_path: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub allow_ephemeral_signing_key: bool,
+    pub enable_trace: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -83,6 +84,17 @@ pub fn get_safe_config() -> &'static EngineConfig {
     CONFIG.get_or_init(parse_config)
 }
 
+pub fn init_config_from_cli_map<IVars>(
+    cli_map: HashMap<String, String>,
+    vars: IVars,
+) -> &'static EngineConfig
+where
+    IVars: IntoIterator<Item = (String, String)>,
+{
+    let vars_map: HashMap<String, String> = vars.into_iter().collect();
+    CONFIG.get_or_init(|| build_config_from_maps(&cli_map, &vars_map))
+}
+
 pub fn parse_config() -> EngineConfig {
     parse_config_from(env::args(), env::vars())
 }
@@ -95,7 +107,7 @@ where
     let args_vec: Vec<String> = args.into_iter().collect();
     let vars_map: HashMap<String, String> = vars.into_iter().collect();
 
-    // Check for deprecated GPU-related CLI arguments or environment variables
+    // Check for deprecated GPU-related CLI arguments
     for arg in args_vec.iter().skip(1) {
         if arg.contains("gpu") || arg.contains("GPU") {
             eprintln!(
@@ -104,26 +116,10 @@ where
             );
         }
     }
-    for key in vars_map.keys() {
-        if key.contains("GPU") {
-            eprintln!(
-                "WARNING: Environment variable '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
-                key
-            );
-        }
-    }
-    for removed_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
-        if vars_map.contains_key(removed_var) {
-            panic!(
-                "FATAL: Environment variable '{}' has been removed and is no longer supported.",
-                removed_var
-            );
-        }
-    }
 
     let mut cli_map: HashMap<String, String> = HashMap::new();
 
-    let value_flags = [
+    let engine_value_flags = [
         "--target-min-log10",
         "--target-max-log10",
         "--sieve-limit",
@@ -142,6 +138,9 @@ where
         "--heartbeat-interval-sec",
         "--verify-sidecar",
         "--signing-key-path",
+    ];
+
+    let harness_value_flags = [
         "--test-threads",
         "--format",
         "--color",
@@ -160,14 +159,26 @@ where
                 let key = &arg[..eq_pos];
                 let val = &arg[eq_pos + 1..];
                 (key.to_string(), val.to_string())
-            } else if value_flags.contains(&arg.as_str()) {
+            } else if engine_value_flags.contains(&arg.as_str()) {
                 if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
                     let key = arg.to_string();
                     let val = args_vec[i + 1].to_string();
                     i += 1;
                     (key, val)
                 } else {
-                    (arg.to_string(), "true".to_string())
+                    panic!(
+                        "FATAL: Missing required value for command-line flag '{}'. Initialization aborted.",
+                        arg
+                    );
+                }
+            } else if harness_value_flags.contains(&arg.as_str()) {
+                if i + 1 < args_vec.len() && !args_vec[i + 1].starts_with('-') {
+                    let key = arg.to_string();
+                    let val = args_vec[i + 1].to_string();
+                    i += 1;
+                    (key, val)
+                } else {
+                    (arg.to_string(), String::new())
                 }
             } else if arg == "--pure-proofs" {
                 ("--proof-mode".to_string(), "pure".to_string())
@@ -194,7 +205,8 @@ where
                 | "--heartbeat-interval-sec"
                 | "--verify-sidecar"
                 | "--signing-key-path"
-                | "--allow-ephemeral-signing-key" => {
+                | "--allow-ephemeral-signing-key"
+                | "--enable-trace" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -253,6 +265,30 @@ where
             }
         }
         i += 1;
+    }
+
+    build_config_from_maps(&cli_map, &vars_map)
+}
+
+pub fn build_config_from_maps(
+    cli_map: &HashMap<String, String>,
+    vars_map: &HashMap<String, String>,
+) -> EngineConfig {
+    for key in vars_map.keys() {
+        if key.contains("GPU") {
+            eprintln!(
+                "WARNING: Environment variable '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
+                key
+            );
+        }
+    }
+    for removed_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
+        if vars_map.contains_key(removed_var) {
+            panic!(
+                "FATAL: Environment variable '{}' has been removed and is no longer supported.",
+                removed_var
+            );
+        }
     }
 
     let get_opt = |cli_key: &str, env_key: &str| -> Option<String> {
@@ -380,6 +416,13 @@ where
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
 
+    let enable_trace = get_opt("--enable-trace", "UALBF_ENABLE_TRACE")
+        .map(|v| {
+            let trimmed = v.trim();
+            trimmed == "1" || trimmed.eq_ignore_ascii_case("true")
+        })
+        .unwrap_or(false);
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -401,6 +444,7 @@ where
         verify_sidecar,
         signing_key_path,
         allow_ephemeral_signing_key,
+        enable_trace,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -713,6 +757,73 @@ mod tests {
     }
 
     #[test]
+    fn test_omitted_value_flag_rejected() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let missing_numeric = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--sieve-limit".to_string()],
+                vec![],
+            )
+        });
+        assert!(
+            missing_numeric.is_err(),
+            "Expected --sieve-limit without value to be rejected"
+        );
+
+        let missing_string = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--sidecar-path".to_string()],
+                vec![],
+            )
+        });
+        assert!(
+            missing_string.is_err(),
+            "Expected --sidecar-path without value to be rejected instead of mapping to 'true'"
+        );
+
+        let followed_by_flag = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec![
+                    "engine".to_string(),
+                    "--sieve-limit".to_string(),
+                    "--mode".to_string(),
+                    "standalone".to_string(),
+                ],
+                vec![],
+            )
+        });
+        assert!(
+            followed_by_flag.is_err(),
+            "Expected --sieve-limit followed by another flag to be rejected"
+        );
+    }
+
+    #[test]
+    fn test_build_config_from_maps_precedence() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        let mut cli_map = HashMap::new();
+        cli_map.insert("--proof-mode".to_string(), "pure".to_string());
+        cli_map.insert(
+            "--sidecar-path".to_string(),
+            "/tmp/cli_sidecar.log".to_string(),
+        );
+
+        let mut vars_map = HashMap::new();
+        vars_map.insert("UALBF_PROOF_MODE".to_string(), "axiomatic".to_string());
+        vars_map.insert(
+            "UALBF_SIDECAR_PATH".to_string(),
+            "/tmp/env_sidecar.log".to_string(),
+        );
+        vars_map.insert("UALBF_MODE".to_string(), "worker".to_string());
+
+        let cfg = build_config_from_maps(&cli_map, &vars_map);
+        assert_eq!(cfg.proof_mode, "pure");
+        assert_eq!(cfg.sidecar_path, "/tmp/cli_sidecar.log");
+        assert_eq!(cfg.mode, "worker");
+    }
+
+    #[test]
     fn test_removed_noop_flags_and_env_vars_are_rejected() {
         let _guard = TEST_MUTEX.lock().unwrap();
 
@@ -761,5 +872,61 @@ mod tests {
             )],
         );
         assert_eq!(cfg.sidecar_path, "/tmp/custom_sidecar.log");
+    }
+
+    #[test]
+    fn test_enable_trace_flag_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        assert!(!default_cfg.enable_trace);
+
+        let cli_flag_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace".to_string()],
+            vec![],
+        );
+        assert!(cli_flag_cfg.enable_trace);
+
+        let cli_eq_true_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=true".to_string()],
+            vec![],
+        );
+        assert!(cli_eq_true_cfg.enable_trace);
+
+        let cli_eq_one_cfg = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=1".to_string()],
+            vec![],
+        );
+        assert!(cli_eq_one_cfg.enable_trace);
+
+        let env_one_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "1".to_string())],
+        );
+        assert!(env_one_cfg.enable_trace);
+
+        let env_true_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "true".to_string())],
+        );
+        assert!(env_true_cfg.enable_trace);
+
+        let env_zero_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
+        );
+        assert!(!env_zero_cfg.enable_trace);
+
+        let cli_overrides_env_false = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace=false".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "1".to_string())],
+        );
+        assert!(!cli_overrides_env_false.enable_trace);
+
+        let cli_overrides_env_true = parse_config_from(
+            vec!["engine".to_string(), "--enable-trace".to_string()],
+            vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
+        );
+        assert!(cli_overrides_env_true.enable_trace);
     }
 }

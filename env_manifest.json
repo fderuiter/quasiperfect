@@ -107,6 +107,18 @@
     "status": "deprecated",
     "description": "Removed no-op diagnostics flag; rejected at engine startup if set."
   },
+  "UALBF_ENABLE_TRACE": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Enables pruning trace recording to trace.jsonl in unsigned standalone builds."
+  },
   "UALBF_FP_RATE": {
     "type": "float",
     "default": null,
