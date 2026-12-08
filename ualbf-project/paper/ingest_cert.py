@@ -502,6 +502,56 @@ def write_telemetry_tex(
             f"\\newcommand{{\\TelemetryPrasadSunithaBound}}{{{ps_bound}}}\n",
         ]
 
+        verified_bounds_cfg = bounds.get("verified_bounds", {})
+        milestones = (
+            verified_bounds_cfg.get("milestones", [])
+            if isinstance(verified_bounds_cfg, dict)
+            else []
+        )
+        verified_milestones = [
+            m
+            for m in milestones
+            if isinstance(m, dict)
+            and str(m.get("status", "")).strip().lower() == "verified"
+            and isinstance(m.get("bound_log10"), int)
+        ]
+        if verified_milestones:
+            highest_verified = max(
+                verified_milestones, key=lambda m: int(m["bound_log10"])
+            )
+            vb_status = "verified"
+            vb_max_log = str(highest_verified["bound_log10"])
+            vb_bundle_sha = str(highest_verified.get("bundle_sha256") or "none")
+            vb_root_sha = str(highest_verified.get("root_sha256") or "none")
+        else:
+            vb_status = "pending"
+            vb_max_log = "pending"
+            vb_bundle_sha = "pending"
+            vb_root_sha = "pending"
+
+        m1 = (
+            milestones[0]
+            if len(milestones) > 0 and isinstance(milestones[0], dict)
+            else {}
+        )
+        m2 = (
+            milestones[1]
+            if len(milestones) > 1 and isinstance(milestones[1], dict)
+            else {}
+        )
+        telemetry_lines.extend(
+            [
+                f"\\newcommand{{\\VerifiedBoundStatus}}{{{vb_status}}}\n",
+                f"\\newcommand{{\\VerifiedBoundMaxLog}}{{{vb_max_log}}}\n",
+                f"\\newcommand{{\\VerifiedBundleSha}}{{{vb_bundle_sha}}}\n",
+                f"\\newcommand{{\\VerifiedRootSha}}{{{vb_root_sha}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneOneLog}}{{{m1.get('bound_log10', 35)}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneOneStatus}}{{{m1.get('status', 'pending')}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneTwoLog}}{{{m2.get('bound_log10', 45)}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneTwoStatus}}{{{m2.get('status', 'pending')}}}\n",
+            ]
+        )
+
         all_thms = manifest_data_macros.get("theorems", [])
         for thm in all_thms:
             name = thm["name"]

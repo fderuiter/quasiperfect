@@ -393,6 +393,21 @@ cd ualbf-project
 python3 verify_cert.py --proof-tree target/proof_tree_1000.json
 ```
 
+**Sharded proof-tree bundles (parallel, resumable, U512-capable up to 10^45):**
+
+For large bounds, emit a SHA-256-indexed sharded bundle via **make proof-tree-bundle** or directly with **--emit-proof-tree-bundle** and verify it across parallel workers with optional resumable checkpointing via **--proof-tree-bundle**:
+
+```bash
+cd ualbf-project
+make proof-tree-bundle PROOF_TREE_BOUND=10000 PROOF_TREE_SHARD_DEPTH=2
+
+# Or invoke the producer and parallel verifier directly:
+./target/release/ualbf_engine --emit-proof-tree-bundle 10000 target/bundle_10000 --shard-depth 2
+python3 verify_cert.py --proof-tree-bundle target/bundle_10000 --workers 4 --checkpoint target/bundle_10000.ckpt.json
+```
+
+Staged verification milestones (Hagis & Cohen 1982 at 10^35 and Alekseyev 2026 at 10^45) are tracked in `bounds_manifest.json` under the verified bounds manifest section and exported to `site-data/verified_claims.json`.
+
 ---
 
 ## Running

@@ -490,3 +490,168 @@ class TestProofTreeWrapperCertificateModes:
         with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
             verify_cert.main()
         assert called == [str(tree_file)]
+
+
+class TestProofTreeBundleVerification:
+    """Unit tests for sharded proof-tree bundle verification, parallelism, and checkpointing."""
+
+    def _write_fake_bundle(self, bundle_dir):
+        shards_dir = bundle_dir / "shards"
+        shards_dir.mkdir(parents=True)
+        root_file = bundle_dir / "root.json"
+        root_file.write_text('{"bound": 100, "tree": {}}\n', encoding="utf-8")
+        s0 = shards_dir / "shard_0000.json"
+        s1 = shards_dir / "shard_0001.json"
+        s0.write_text('{"shard_id": "shard_0000"}\n', encoding="utf-8")
+        s1.write_text('{"shard_id": "shard_0001"}\n', encoding="utf-8")
+        manifest = {
+            "bound": "100",
+            "root_file": "root.json",
+            "root_sha256": "a" * 64,
+            "shards": [
+                {
+                    "shard_id": "shard_0000",
+                    "file": "shards/shard_0000.json",
+                    "sha256": "b" * 64,
+                    "ctx": {},
+                },
+                {
+                    "shard_id": "shard_0001",
+                    "file": "shards/shard_0001.json",
+                    "sha256": "c" * 64,
+                    "ctx": {},
+                },
+            ],
+        }
+        manifest_path = bundle_dir / "bundle_manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        return manifest_path
+
+    def test_bundle_parallel_and_resumable_checkpoint(self, tmp_path, monkeypatch):
+        bundle_dir = tmp_path / "bundle"
+        self._write_fake_bundle(bundle_dir)
+        fake_bin = tmp_path / "validator"
+        fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_bin.chmod(0o755)
+        ckpt_path = tmp_path / "ckpt.json"
+
+        calls: list[list[str]] = []
+
+        class _Proc:
+            returncode = 0
+            stdout = "ok"
+            stderr = ""
+
+        def _fake_run(cmd, env=None, capture_output=True, text=True, timeout=None):
+            assert timeout is None
+            calls.append(list(cmd))
+            return _Proc()
+
+        monkeypatch.setattr(verify_cert.subprocess, "run", _fake_run)
+
+        summary1 = verify_cert.verify_proof_tree_bundle(
+            str(bundle_dir),
+            validator_bin=str(fake_bin),
+            workers=2,
+            checkpoint_path=str(ckpt_path),
+        )
+        assert summary1["total_shards"] == 2
+        assert summary1["verified_shards"] == 2
+        assert summary1["skipped_shards"] == 0
+        assert len(calls) == 3  # 1 skeleton + 2 shards
+
+        calls.clear()
+        summary2 = verify_cert.verify_proof_tree_bundle(
+            str(bundle_dir),
+            validator_bin=str(fake_bin),
+            workers=2,
+            checkpoint_path=str(ckpt_path),
+        )
+        assert summary2["verified_shards"] == 0
+        assert summary2["skipped_shards"] == 2
+        assert calls == []
+
+    def test_bundle_rejects_failed_shard_and_preserves_checkpoint_of_succeeded(
+        self, tmp_path, monkeypatch
+    ):
+        bundle_dir = tmp_path / "bundle"
+        self._write_fake_bundle(bundle_dir)
+        fake_bin = tmp_path / "validator"
+        fake_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        fake_bin.chmod(0o755)
+        ckpt_path = tmp_path / "ckpt.json"
+
+        class _Proc:
+            def __init__(self, rc, stderr=""):
+                self.returncode = rc
+                self.stdout = ""
+                self.stderr = stderr
+
+        def _fake_run(cmd, env=None, capture_output=True, text=True, timeout=None):
+            if "--proof-tree-shard" in cmd and "shard_0001" in cmd:
+                return _Proc(1, "ERROR: SHA-256 mismatch")
+            return _Proc(0)
+
+        monkeypatch.setattr(verify_cert.subprocess, "run", _fake_run)
+
+        with pytest.raises(cli_util.CLIInputError, match="rejected shard 'shard_0001'"):
+            verify_cert.verify_proof_tree_bundle(
+                str(bundle_dir),
+                validator_bin=str(fake_bin),
+                workers=1,
+                checkpoint_path=str(ckpt_path),
+            )
+
+        ckpt = json.loads(ckpt_path.read_text(encoding="utf-8"))
+        assert ckpt["skeleton_verified"] is True
+        assert "shard_0000" in ckpt["verified_shards"]
+        assert "shard_0001" not in ckpt["verified_shards"]
+
+    def test_cli_proof_tree_bundle_routes_flags(self, tmp_path, monkeypatch):
+        bundle_dir = tmp_path / "bundle"
+        bundle_dir.mkdir()
+        captured: dict = {}
+
+        def _fake_bundle(
+            path,
+            validator_bin=None,
+            workers=None,
+            checkpoint_path=None,
+            timeout=None,
+        ):
+            captured.update(
+                {
+                    "path": path,
+                    "validator_bin": validator_bin,
+                    "workers": workers,
+                    "checkpoint_path": checkpoint_path,
+                    "timeout": timeout,
+                }
+            )
+            return {"total_shards": 0, "verified_shards": 0, "skipped_shards": 0}
+
+        monkeypatch.setattr(verify_cert, "verify_proof_tree_bundle", _fake_bundle)
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "verify_cert.py",
+                "--proof-tree-bundle",
+                str(bundle_dir),
+                "--workers",
+                "4",
+                "--checkpoint",
+                str(tmp_path / "c.json"),
+            ],
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            verify_cert.main()
+        assert exc.value.code == 0
+        assert captured == {
+            "path": str(bundle_dir),
+            "validator_bin": None,
+            "workers": 4,
+            "checkpoint_path": str(tmp_path / "c.json"),
+            "timeout": None,
+        }

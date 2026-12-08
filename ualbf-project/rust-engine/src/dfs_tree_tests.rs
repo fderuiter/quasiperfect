@@ -2113,17 +2113,17 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
 }
 
 #[test]
-fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
+fn test_forced_div_overflow_returns_none_and_terminates_at_u512_max() {
     use crate::trace::{CertLeafReason, CertTreeNode};
 
-    // 3^82 > u128::MAX, so checked_pow overflows and forced_div returns None.
+    // 3^324 > U512::MAX, so checked_pow overflows and forced_div returns None.
     let mut overflow_pow_state = CertBranchState::root();
-    overflow_pow_state.higher_divs.push((3, 82));
+    overflow_pow_state.higher_divs.push((3, 324));
     assert_eq!(overflow_pow_state.forced_div(), None);
 
-    // Even when bound == u128::MAX, build_proof_tree_node terminates immediately with TargetBound.
+    // Even when bound == Uint::MAX, build_proof_tree_node terminates immediately with TargetBound.
     let mut ctx = ProofTreeBuildCtx::new(None, false);
-    let node = build_proof_tree_node(&overflow_pow_state, u128::MAX, &mut ctx).unwrap();
+    let node = build_proof_tree_node(&overflow_pow_state, Uint::MAX, &mut ctx).unwrap();
     assert_eq!(
         node,
         CertTreeNode::Leaf {
@@ -2133,10 +2133,10 @@ fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
 
     // Multiplication overflow in forced_div also returns None and terminates with TargetBound.
     let mut overflow_mul_state = CertBranchState::root();
-    overflow_mul_state.prefix_prod = u128::MAX / 2;
+    overflow_mul_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
     overflow_mul_state.higher_divs.push((3, 2));
     assert_eq!(overflow_mul_state.forced_div(), None);
-    let node_mul = build_proof_tree_node(&overflow_mul_state, u128::MAX, &mut ctx).unwrap();
+    let node_mul = build_proof_tree_node(&overflow_mul_state, Uint::MAX, &mut ctx).unwrap();
     assert_eq!(
         node_mul,
         CertTreeNode::Leaf {
@@ -2149,28 +2149,24 @@ fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
 fn test_with_exact_and_bipartition_checked_arithmetic_no_panic_or_wrap() {
     // with_exact returns structured ArithmeticOverflow when prefix_prod * p^(2e) overflows.
     let mut large_state = CertBranchState::root();
-    large_state.prefix_prod = u128::MAX / 2;
+    large_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
     let err = large_state.with_exact(3, 1).unwrap_err();
     assert!(matches!(err, ProofTreeError::ArithmeticOverflow { .. }));
     assert!(err.to_string().contains("overflow"));
 
     // Bipartition: 2 * z^2 * prefix_prod + 1 overflow returns ArithmeticOverflow.
-    let err_two_n = cert_bipartition_leaf_reason(3, u128::MAX / 4, 13).unwrap_err();
+    let err_two_n =
+        cert_bipartition_leaf_reason(3, Uint::MAX / Uint::from_u64(4), Uint::from_u64(13))
+            .unwrap_err();
     assert!(matches!(
         err_two_n,
         ProofTreeError::ArithmeticOverflow { .. }
     ));
 
     // Bipartition: sigma_prefix * sigma(z^2) overflow returns ArithmeticOverflow.
-    // Choose prefix_prod = 1, z = 3 (z_sq = 9, 2*9*1 + 1 = 19), sigma_prefix = u128::MAX / 2
-    // Wait: to enter the `else` branch, 2*z^2*prefix_prod + 1 must be a multiple of sigma_prefix.
-    // Use z = 3 (z_sq = 9, sigma(9) = 13), prefix_prod = 1, and a sigma_prefix that divides 2*z^2*prefix_prod + 1
-    // while sigma_prefix * 13 overflows u128:
-    // Pick prefix_prod = (u128::MAX / 18) - 1, then two_n_plus_one = 18 * prefix_prod + 1 <= u128::MAX.
-    // Set sigma_prefix = two_n_plus_one, so two_n_plus_one.is_multiple_of(sigma_prefix) is true,
-    // and sigma_prefix * sigma(9) = two_n_plus_one * 13 > u128::MAX!
-    let prefix_prod = (u128::MAX / 18) - 1;
-    let sigma_prefix = 18u128 * prefix_prod + 1;
+    let eighteen = Uint::from_u64(18);
+    let prefix_prod = (Uint::MAX / eighteen) - Uint::one();
+    let sigma_prefix = eighteen * prefix_prod + Uint::one();
     let err_sigma = cert_bipartition_leaf_reason(3, prefix_prod, sigma_prefix).unwrap_err();
     assert!(matches!(
         err_sigma,
@@ -2178,6 +2174,57 @@ fn test_with_exact_and_bipartition_checked_arithmetic_no_panic_or_wrap() {
             context: "bipartition sigma_prefix * sigma(z^2)"
         }
     ));
+}
+
+#[test]
+fn test_u512_isqrt_and_bundle_max_bound_10_45() {
+    let b35 = Uint::from_u64(10).pow(35);
+    let b45 = proof_tree_bundle_max_bound();
+    assert_eq!(b45.to_string(), format!("1{}", "0".repeat(45)));
+    let r35 = cert_isqrt_uint(b35);
+    assert!(r35 * r35 <= b35);
+    assert!((r35 + Uint::one()) * (r35 + Uint::one()) > b35);
+    let r45 = cert_isqrt_uint(b45);
+    assert!(r45 * r45 <= b45);
+    assert!((r45 + Uint::one()) * (r45 + Uint::one()) > b45);
+}
+
+#[test]
+fn test_emit_sharded_proof_tree_bundle_deterministic_and_digests_match() {
+    use sha2::{Digest, Sha256};
+
+    let tmp_base =
+        std::env::temp_dir().join(format!("ualbf_sharded_bundle_test_{}", std::process::id()));
+    let dir1 = tmp_base.join("run1");
+    let dir2 = tmp_base.join("run2");
+    let _ = std::fs::remove_dir_all(&tmp_base);
+
+    let s1 = emit_sharded_proof_tree_bundle(Uint::from_u64(10_000), &dir1, 2, None, false).unwrap();
+    let s2 = emit_sharded_proof_tree_bundle(Uint::from_u64(10_000), &dir2, 2, None, false).unwrap();
+    assert_eq!(s1, s2, "Sharded bundle emission must be deterministic");
+    assert!(s1.shard_count >= 1, "Expected at least one shard");
+
+    let manifest_bytes = std::fs::read(dir1.join("bundle_manifest.json")).unwrap();
+    let manifest_sha = hex::encode(Sha256::digest(&manifest_bytes));
+    assert_eq!(manifest_sha, s1.manifest_sha256);
+
+    let manifest: crate::trace::CertBundleManifest =
+        serde_json::from_slice(&manifest_bytes).unwrap();
+    assert_eq!(manifest.bound, "10000");
+    assert_eq!(manifest.shards.len(), s1.shard_count);
+
+    let root_bytes = std::fs::read(dir1.join(&manifest.root_file)).unwrap();
+    assert_eq!(
+        hex::encode(Sha256::digest(&root_bytes)),
+        manifest.root_sha256
+    );
+
+    for shard in &manifest.shards {
+        let shard_bytes = std::fs::read(dir1.join(&shard.file)).unwrap();
+        assert_eq!(hex::encode(Sha256::digest(&shard_bytes)), shard.sha256);
+    }
+
+    let _ = std::fs::remove_dir_all(&tmp_base);
 }
 
 #[test]

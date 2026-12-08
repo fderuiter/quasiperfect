@@ -115,3 +115,26 @@ This shows that the prototype executed without crashing; it does not
 show that the search covered every candidate below
 $10^{\TelemetryMaxLog}$, for the reasons listed in
 \cref{subsec:bounds_achieved}.
+
+%% -------------------------------------------------------------------
+\subsection{Sharded Proof-Tree Verification and Staged Milestones}
+\label{subsec:sharded_proof_trees}
+
+To establish formally verified lower bounds without trusting the Rust
+search engine or the Lean-to-Rust FFI bridge, the repository implements
+a sharded proof-tree certificate pipeline backed by the Lean~4 theorem
+\texttt{UALBF.Certificate.Soundness.checkShardedCert\_\allowbreak{}sound}.
+An untrusted \texttt{U512} Rust producer splits top-level prime-power
+branches into bounded shard files indexed by a SHA-256 manifest, and the
+compiled Lean~4 validator checks both the root skeleton and every shard
+in parallel with resumable checkpointing.
+
+Lean-verified bounds are tracked in \texttt{bounds\_\allowbreak{}manifest.json}
+separately from the legacy prototype telemetry reported in
+\cref{tab:hardware_specs,tab:pruning_stats}.  At present, the overall
+verified-bound milestone status is \texttt{\VerifiedBoundStatus}:
+Milestone~1 ($N \le 10^{\VerifiedMilestoneOneLog}$, Hagis and
+Cohen~\cite{hagis1982}) has status \texttt{\VerifiedMilestoneOneStatus},
+and Milestone~2 ($N \le 10^{\VerifiedMilestoneTwoLog}$,
+Alekseyev~\cite{alekseyev2026}) has status
+\texttt{\VerifiedMilestoneTwoStatus}.

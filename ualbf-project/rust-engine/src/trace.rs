@@ -540,12 +540,27 @@ pub struct CertBipartitionChild {
     pub tree: CertTreeNode,
 }
 
+/// Branch context serialized in sharded bundle manifests and shard files,
+/// matching `UALBF.Certificate.BranchCtx` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertBranchCtx {
+    pub exact_vals: Vec<(u64, u32)>,
+    pub prefix_prod: String,
+    pub sigma_prefix: String,
+    pub excluded: Vec<u64>,
+    pub higher_divs: Vec<(u64, u32)>,
+    pub fixed_suffix: Option<u64>,
+}
+
 /// Inductive proof-tree node matching `UALBF.Certificate.CertTree` in Lean 4.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(tag = "node", rename_all = "snake_case")]
 pub enum CertTreeNode {
     Leaf {
         reason: CertLeafReason,
+    },
+    ShardRef {
+        shard_id: String,
     },
     SplitPrimePower {
         p: u64,
@@ -565,6 +580,75 @@ pub enum CertTreeNode {
 pub struct ProofTreeCertificate {
     pub bound: String,
     pub tree: CertTreeNode,
+}
+
+/// Manifest entry for a single proof-tree shard matching `UALBF.Certificate.ShardSpec`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertShardSpec {
+    pub shard_id: String,
+    pub file: String,
+    pub sha256: String,
+    pub ctx: CertBranchCtx,
+}
+
+/// Merkle-indexed sharded proof-tree bundle manifest matching `UALBF.Certificate.BundleManifest`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertBundleManifest {
+    pub bound: String,
+    pub root_file: String,
+    pub root_sha256: String,
+    pub shards: Vec<CertShardSpec>,
+}
+
+/// Standalone shard certificate file matching `UALBF.Certificate.ShardFile`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertShardFile {
+    pub shard_id: String,
+    pub bound: String,
+    pub ctx: CertBranchCtx,
+    pub tree: CertTreeNode,
+}
+
+/// Atomically writes any serializable JSON payload to `target_path` using a sibling
+/// temporary file, `sync_all`, and `std::fs::rename`, returning the lowercase hex SHA-256
+/// digest of the written bytes.
+pub fn write_json_atomic_with_sha256<T: Serialize>(
+    target_path: &Path,
+    value: &T,
+) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+
+    let target_str = target_path.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "target path is not valid UTF-8",
+        )
+    })?;
+    let (path, parent, filename) = resolve_proof_tree_output_target(target_str)?;
+    let mut json = serde_json::to_string_pretty(value)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    json.push('\n');
+    let bytes = json.as_bytes();
+    let digest = hex::encode(Sha256::digest(bytes));
+
+    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
+    let mut guard = ProofTreeTempFileGuard {
+        path: temp_path.clone(),
+        committed: false,
+    };
+
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+
+    std::fs::rename(&temp_path, path)?;
+    guard.committed = true;
+    Ok(digest)
 }
 
 static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);

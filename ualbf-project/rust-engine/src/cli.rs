@@ -172,6 +172,20 @@ pub struct EngineCli {
         exclusive = true
     )]
     pub emit_proof_tree: Option<Vec<String>>,
+
+    /// Emit a sharded proof-tree certificate bundle for N <= BOUND into OUT_DIR and exit.
+    /// BOUND must be a non-negative base-10 integer in 0..=10^45.
+    #[arg(
+        long = "emit-proof-tree-bundle",
+        num_args = 2,
+        value_names = ["BOUND", "OUT_DIR"],
+        conflicts_with = "emit_proof_tree"
+    )]
+    pub emit_proof_tree_bundle: Option<Vec<String>>,
+
+    /// Frontier split depth for `--emit-proof-tree-bundle` (default: 3).
+    #[arg(long = "shard-depth", default_value_t = 3)]
+    pub shard_depth: usize,
 }
 
 impl EngineCli {

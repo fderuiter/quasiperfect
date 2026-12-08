@@ -861,6 +861,8 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
   match tree with
   | .leaf reason =>
     exact checkLeaf_sound hcheck hctx hN_le h_qpn
+  | .shardRef _ =>
+    simp [checkNode] at hcheck
   | .splitPrimePower p e notDiv exact higher =>
     unfold checkNode at hcheck
     split at hcheck
@@ -1014,6 +1016,232 @@ theorem checkCert_sound (tree : CertTree) (bound : Nat)
   intro N hN_le h_qpn
   exact checkNode_sound tree BranchCtx.root bound N h (ctxHolds_root N) hN_le h_qpn
 
+/-! ## Sharded Proof-Tree Soundness Theorem -/
+
+private lemma checkSkeletonChildren_mem {shards : List ShardSpec}
+    {children : List (Nat × CertTree)} {ctx : BranchCtx} {bound z : Nat}
+    (hch : checkSkeletonNode.checkSkeletonChildren shards children ctx bound = true)
+    (hz : z ∈ children.map Prod.fst) :
+    ∃ child, sizeOf child < sizeOf children ∧
+      checkSkeletonNode shards child (ctx.withFixedSuffix z) bound = true := by
+  induction children with
+  | nil => simp at hz
+  | cons p rest ih =>
+    rcases p with ⟨z', t⟩
+    simp only [checkSkeletonNode.checkSkeletonChildren, Bool.and_eq_true] at hch
+    simp only [List.map_cons, List.mem_cons] at hz
+    rcases hz with rfl | hmem
+    · refine ⟨t, ?_, hch.1⟩
+      simp +arith
+    · rcases ih hch.2 hmem with ⟨child, hsz, hok⟩
+      refine ⟨child, ?_, hok⟩
+      simp only [List.cons.sizeOf_spec]
+      omega
+
+private lemma branchCtx_beq_eq {a b : BranchCtx} (h : (a == b) = true) : a = b := by
+  cases a with
+  | mk a1 a2 a3 a4 a5 a6 =>
+    cases b with
+    | mk b1 b2 b3 b4 b5 b6 =>
+      simp only [BEq.beq, instBEqBranchCtx.beq, Bool.and_eq_true, decide_eq_true_eq] at h
+      rcases h with ⟨h1, h2, h3, h4, h5, h6⟩
+      have h1' : a1 = b1 := beq_iff_eq.mp (show (a1 == b1) = true from h1)
+      have h4' : a4 = b4 := beq_iff_eq.mp (show (a4 == b4) = true from h4)
+      have h5' : a5 = b5 := beq_iff_eq.mp (show (a5 == b5) = true from h5)
+      have h6' : a6 = b6 := beq_iff_eq.mp (show (a6 == b6) = true from h6)
+      subst h1' h2 h3 h4' h5' h6'
+      rfl
+
+/-- Structural soundness of `checkSkeletonNode` given that every declared shard
+    in `shards` has a valid checked subtree at its declared `BranchCtx`. -/
+theorem checkSkeletonNode_sound (shards : List ShardSpec) (tree : CertTree)
+    (ctx : BranchCtx) (bound N : Nat)
+    (hshards : ∀ s ∈ shards, ∃ t, checkShardTree t s.ctx bound = true)
+    (hcheck : checkSkeletonNode shards tree ctx bound = true)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    False := by
+  match tree with
+  | .leaf reason =>
+    exact checkLeaf_sound hcheck hctx hN_le h_qpn
+  | .shardRef sid =>
+    unfold checkSkeletonNode at hcheck
+    rw [List.any_eq_true] at hcheck
+    rcases hcheck with ⟨s, hs_mem, hmatch⟩
+    simp only [Bool.and_eq_true] at hmatch
+    have hctx_eq : s.ctx = ctx := branchCtx_beq_eq hmatch.2
+    rcases hshards s hs_mem with ⟨t, ht_ok⟩
+    rw [hctx_eq] at ht_ok
+    exact checkNode_sound t ctx bound N ht_ok hctx hN_le h_qpn
+  | .splitPrimePower p e notDiv exact higher =>
+    unfold checkSkeletonNode at hcheck
+    split at hcheck
+    · simp at hcheck
+    · rename_i hcond
+      simp only [Bool.not_eq_true'] at hcond
+      have hpre : isPrimeBool p = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
+          ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
+        by_contra hneg
+        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (e ≥ 1) &&
+            !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
+          cases h1 : isPrimeBool p <;> cases h2 : (p % 2 == 1) <;>
+            cases h3 : decide (e ≥ 1) <;> cases h4 : ctx.hasExactPrime p <;>
+            cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
+        simp [hfalse] at hcond
+      rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
+      have hp_prime : p.Prime := isPrimeBool_sound hp_prime_b
+      split at hcheck
+      · rename_i heq1
+        simp only [beq_iff_eq] at heq1
+        subst heq1
+        split at hcheck
+        · simp at hcheck
+        · simp only [Bool.and_eq_true] at hcheck
+          rcases hcheck with ⟨⟨h_nd, h_ex⟩, h_hi⟩
+          rcases qpn_prime_power_trichotomy h_qpn hp_prime with h1 | h2 | h3
+          · exact checkSkeletonNode_sound shards notDiv (ctx.withExcluded p) bound N hshards h_nd
+              (ctxHolds_withExcluded hctx h1) hN_le h_qpn
+          · exact checkSkeletonNode_sound shards exact (ctx.withExact p 1) bound N hshards h_ex
+              (ctxHolds_withExact hctx hp_prime hp_odd (by omega) hp_not_exact h2) hN_le h_qpn
+          · exact checkSkeletonNode_sound shards higher (ctx.withHigher p 1) bound N hshards h_hi
+              (ctxHolds_withHigher hctx hp_prime hp_not_exact h3) hN_le h_qpn
+      · split at hcheck
+        · simp at hcheck
+        · rename_i hhas_hi
+          have hhas_hi_true : ctx.hasHigherDiv p (2 * e) = true := by
+            cases h : ctx.hasHigherDiv p (2 * e)
+            · simp [h] at hhas_hi
+            · rfl
+          simp only [Bool.and_eq_true] at hcheck
+          rcases hcheck with ⟨h_ex, h_hi⟩
+          have hp2e_dvd : p ^ (2 * e) ∣ N := by
+            unfold BranchCtx.hasHigherDiv at hhas_hi_true
+            rw [List.any_eq_true] at hhas_hi_true
+            rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
+            simp only [Bool.and_eq_true, beq_iff_eq] at hpk
+            rcases hpk with ⟨hp_eq, hk_eq⟩
+            rw [← hp_eq, ← hk_eq]
+            exact (hctx.higher_valid p' k' hmem).2.2.1
+          rcases qpn_prime_power_step h_qpn hp_prime hp2e_dvd with h_exact | h_higher
+          · exact checkSkeletonNode_sound shards exact (ctx.withExact p e) bound N hshards h_ex
+              (ctxHolds_withExact hctx hp_prime hp_odd he1 hp_not_exact h_exact) hN_le h_qpn
+          · exact checkSkeletonNode_sound shards higher (ctx.withHigher p e) bound N hshards h_hi
+              (ctxHolds_withHigher hctx hp_prime hp_not_exact h_higher) hN_le h_qpn
+  | .splitBipartition zMax children =>
+    unfold checkSkeletonNode at hcheck
+    split at hcheck
+    · simp at hcheck
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
+      rcases hcheck with ⟨⟨hzmax_ok, hall_adm⟩, hch_ok⟩
+      rcases qpn_is_odd_square h_qpn with ⟨hodd_N, m, hm⟩
+      rcases hctx.prefix_sq with ⟨a, ha⟩
+      have ha2_dvd_m2 : a ^ 2 ∣ m ^ 2 := by
+        rw [← ha, ← hm]
+        exact hctx.prefix_dvd
+      have ha_dvd_m : a ∣ m := (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp ha2_dvd_m2
+      rcases ha_dvd_m with ⟨z, hz⟩
+      have hNz : N = ctx.prefixProd * (z * z) := by
+        rw [hm, hz, ha]
+        ring
+      have hz_pos : 1 ≤ z := by
+        by_contra h0
+        have : z = 0 := by omega
+        rw [this] at hNz
+        simp at hNz
+        have := h_qpn.1
+        omega
+      have hz_odd : z % 2 = 1 := by
+        rcases hodd_N with ⟨k, hk⟩
+        by_contra hne
+        have hev : 2 ∣ z := by omega
+        rcases hev with ⟨r, hr⟩
+        have h2N : 2 ∣ N := ⟨ctx.prefixProd * (r * (2 * r)), by rw [hNz, hr]; ring⟩
+        rcases h2N with ⟨j, hj⟩
+        omega
+      have hz_exact : ctx.exactVals.all (fun pe => z % pe.1 != 0) = true := by
+        rw [List.all_eq_true]
+        intro ⟨p, e⟩ hmem
+        simp only [bne_iff_ne]
+        intro hmod0
+        have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
+        have hp_prime : p.Prime := (hctx.exact_valid p e hmem).1
+        have hp_dvd_pref : p ∣ ctx.prefixProd := (hctx.prefix_prime_dvd p hp_prime).mpr ⟨e, hmem⟩
+        have hdiv_eq : N / ctx.prefixProd = z * z := by
+          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+        have hp_dvd_NR : p ∣ N / ctx.prefixProd := by
+          rw [hdiv_eq]
+          exact dvd_mul_of_dvd_left hp_dvd_z z
+        have hgcd : p ∣ Nat.gcd ctx.prefixProd (N / ctx.prefixProd) :=
+          Nat.dvd_gcd hp_dvd_pref hp_dvd_NR
+        rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+        exact hp_prime.not_dvd_one hgcd
+      have hz_excl : ctx.excluded.all (fun p => z % p != 0) = true := by
+        rw [List.all_eq_true]
+        intro p hmem
+        simp only [bne_iff_ne]
+        intro hmod0
+        have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
+        have hp_dvd_N : p ∣ N := by
+          rw [hNz]
+          exact dvd_mul_of_dvd_right (dvd_mul_of_dvd_left hp_dvd_z z) _
+        exact hctx.excluded_not_dvd p hmem hp_dvd_N
+      have hz_adm : isAdmissibleSuffixRoot ctx z = true := by
+        unfold isAdmissibleSuffixRoot
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+        exact ⟨⟨⟨hz_pos, hz_odd⟩, hz_exact⟩, hz_excl⟩
+      have hz_le : z ≤ zMax := by
+        have h1 : ctx.prefixProd * (z * z) ≤ bound := by rw [← hNz]; exact hN_le
+        have h2 : z * z ≤ bound / ctx.prefixProd :=
+          (Nat.le_div_iff_mul_le hctx.prefix_pos).mpr (by rw [Nat.mul_comm]; exact h1)
+        by_contra hgt
+        have h3 : zMax + 1 ≤ z := by omega
+        have h4 : (zMax + 1) * (zMax + 1) ≤ z * z := Nat.mul_le_mul h3 h3
+        omega
+      unfold allAdmissiblePresent at hall_adm
+      rw [List.all_eq_true] at hall_adm
+      have hz_in := hall_adm z (List.mem_range.mpr (by omega))
+      simp only [hz_adm, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hz_in
+      rcases hz_in with ⟨z', hz'mem, rfl⟩
+      rcases checkSkeletonChildren_mem hch_ok hz'mem with ⟨child, hsz, hchild_ok⟩
+      have hctx_z : CtxHolds (ctx.withFixedSuffix z') N :=
+        { hctx with
+          fixed_suffix := by
+            intro z0 hz0
+            simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
+            subst hz0
+            exact hNz }
+      exact checkSkeletonNode_sound shards child (ctx.withFixedSuffix z') bound N hshards hchild_ok hctx_z hN_le h_qpn
+termination_by sizeOf tree
+decreasing_by
+  all_goals simp_wf
+  all_goals try omega
+
+/--
+  Global Soundness Theorem for the Sharded UALBF Proof-Tree Certificate Checker.
+  If `checkShardedCert manifest rootTree shardTrees = true`, then no quasiperfect
+  number `N ≤ manifest.bound` exists.
+-/
+theorem checkShardedCert_sound (manifest : BundleManifest) (rootTree : CertTree)
+    (shardTrees : List (String × CertTree))
+    (h : checkShardedCert manifest rootTree shardTrees = true) :
+    ∀ N ≤ manifest.bound, ¬ IsQuasiperfect N := by
+  unfold checkShardedCert at h
+  simp only [Bool.and_eq_true] at h
+  rcases h with ⟨hskel, hshards_all⟩
+  rw [List.all_eq_true] at hshards_all
+  have hshards : ∀ s ∈ manifest.shards, ∃ t, checkShardTree t s.ctx manifest.bound = true := by
+    intro s hs_mem
+    have hs := hshards_all s hs_mem
+    cases hfind : shardTrees.find? (fun p => p.1 == s.shardId) with
+    | none => simp [hfind] at hs
+    | some pair =>
+      simp [hfind] at hs
+      exact ⟨pair.2, hs⟩
+  intro N hN_le h_qpn
+  exact checkSkeletonNode_sound manifest.shards rootTree BranchCtx.root manifest.bound N
+    hshards hskel (ctxHolds_root N) hN_le h_qpn
+
 /-! ## Kernel Self-Tests (Positive & Negative) -/
 
 /-- Positive kernel check: `N ≤ 100` ruled out by prime-power splits and sound leaves. -/
@@ -1056,6 +1284,69 @@ theorem negative_cdg_forced_cascade_rejected :
 /-- Negative test: emitting unverified `ruleB_pruning` causes rejection. -/
 theorem negative_ruleB_pruning_rejected :
     checkCert (.leaf (.unsound "ruleB_pruning")) 100 = false := by
+  decide
+
+/-- Positive sharded kernel check: `N ≤ 100` partitioned into 3 independent shards. -/
+private def sampleShardedManifest100 : BundleManifest :=
+  { bound := 100
+    rootFile := "root.json"
+    rootSha256 := ""
+    shards :=
+      [ { shardId := "shard_0000", ctx := BranchCtx.root.withExcluded 3, sha256 := "" }
+      , { shardId := "shard_0001", ctx := BranchCtx.root.withExact 3 1, sha256 := "" }
+      , { shardId := "shard_0002", ctx := BranchCtx.root.withHigher 3 1, sha256 := "" } ] }
+
+private def sampleShardedRoot100 : CertTree :=
+  .splitPrimePower 3 1
+    (.shardRef "shard_0000")
+    (.shardRef "shard_0001")
+    (.shardRef "shard_0002")
+
+private def sampleShardedTrees100 : List (String × CertTree) :=
+  [ ("shard_0000", .splitPrimePower 5 1
+      (.leaf (.prasadSunitha 10 [7]))
+      (.leaf (.sieveMod8 5 1 31))
+      (.leaf .targetBound))
+  , ("shard_0001", .splitBipartition 3 [(1, .leaf .touchardMod24)])
+  , ("shard_0002", .splitPrimePower 3 2
+      (.leaf .targetBound)
+      (.splitBipartition 1 [(1, .leaf .touchardMod24)])
+      (.leaf .targetBound)) ]
+
+theorem sampleSharded100_passes :
+    checkShardedCert sampleShardedManifest100 sampleShardedRoot100 sampleShardedTrees100 = true := by
+  decide
+
+theorem no_qpn_le_100_sharded : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkShardedCert_sound sampleShardedManifest100 sampleShardedRoot100 sampleShardedTrees100
+    sampleSharded100_passes
+
+/-- Negative sharded test: missing a declared shard causes rejection. -/
+theorem negative_sharded_missing_shard_rejected :
+    checkShardedCert sampleShardedManifest100 sampleShardedRoot100
+      (sampleShardedTrees100.take 2) = false := by
+  decide
+
+/-- Negative sharded test: mismatched shard context causes rejection. -/
+theorem negative_sharded_ctx_mismatch_rejected :
+    checkShardedCert
+      { sampleShardedManifest100 with
+        shards :=
+          [ { shardId := "shard_0000", ctx := BranchCtx.root, sha256 := "" }
+          , { shardId := "shard_0001", ctx := BranchCtx.root.withExact 3 1, sha256 := "" }
+          , { shardId := "shard_0002", ctx := BranchCtx.root.withHigher 3 1, sha256 := "" } ] }
+      sampleShardedRoot100 sampleShardedTrees100 = false := by
+  decide
+
+/-- Negative sharded test: unsound leaf inside a shard causes rejection. -/
+theorem negative_sharded_unsound_leaf_rejected :
+    checkShardedCert sampleShardedManifest100 sampleShardedRoot100
+      [ ("shard_0000", .leaf (.unsound "cdg_forced_cascade"))
+      , ("shard_0001", .splitBipartition 3 [(1, .leaf .touchardMod24)])
+      , ("shard_0002", .splitPrimePower 3 2
+          (.leaf .targetBound)
+          (.splitBipartition 1 [(1, .leaf .touchardMod24)])
+          (.leaf .targetBound)) ] = false := by
   decide
 
 end UALBF.Certificate.Soundness

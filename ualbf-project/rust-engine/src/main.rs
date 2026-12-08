@@ -236,6 +236,9 @@ fn spawn_stdout_reporter() -> (
 const PROOF_TREE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree <BOUND> <OUT_PATH> (example: ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json)";
 
+const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
+    "Usage: ualbf_engine --emit-proof-tree-bundle <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-proof-tree-bundle 1000 target/proof_tree_bundle_1000)";
+
 fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
@@ -259,8 +262,93 @@ fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     Ok(bound)
 }
 
+fn parse_proof_tree_bundle_bound(raw: &str) -> Result<crate::types::Uint, String> {
+    use crate::types::Uint;
+    let max_bound = dfs_tree::proof_tree_bundle_max_bound();
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
+        ));
+    }
+    let bound = Uint::from_str_radix(raw, 10).map_err(|_| {
+        format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported safe bound of 10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
+        )
+    })?;
+    if bound > max_bound {
+        return Err(format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported safe bound of 10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
+        ));
+    }
+    Ok(bound)
+}
+
 fn main() {
     let cli = EngineCli::parse();
+    if let Some(bundle_args) = cli.emit_proof_tree_bundle {
+        let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
+            eprintln!("ERROR: {}", msg);
+            std::process::exit(EXIT_CONFIG_ERROR);
+        });
+        let out_dir = std::path::Path::new(&bundle_args[1]);
+        let shard_depth = cli.shard_depth;
+
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let summary = match dfs_tree::emit_sharded_proof_tree_bundle(
+            bound,
+            out_dir,
+            shard_depth,
+            Some(&shutdown_flag),
+            true,
+        ) {
+            Ok(summary) => summary,
+            Err(dfs_tree::ProofTreeError::Interrupted {
+                nodes_visited,
+                leaves_pruned,
+            }) => {
+                eprintln!(
+                    "Sharded proof-tree bundle emission interrupted by signal (nodes_visited={}, leaves_pruned={}).",
+                    nodes_visited, leaves_pruned
+                );
+                std::process::exit(130);
+            }
+            Err(err) => {
+                eprintln!("ERROR: Sharded proof-tree bundle emission failed: {}", err);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+
+        println!(
+            "Emitted sharded proof-tree bundle for N <= {} to {} ({} shard(s), root_sha256={}, manifest_sha256={})",
+            summary.bound,
+            out_dir.display(),
+            summary.shard_count,
+            summary.root_sha256,
+            summary.manifest_sha256
+        );
+        std::process::exit(EXIT_SUCCESS);
+    }
     if let Some(proof_tree_args) = cli.emit_proof_tree {
         let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
             eprintln!("ERROR: {}", msg);
@@ -1869,6 +1957,30 @@ mod tests {
                 err
             );
         }
+    }
+
+    #[test]
+    fn test_parse_proof_tree_bundle_bound_accepts_up_to_10_45() {
+        use crate::types::{Uint, UintExt};
+
+        assert_eq!(parse_proof_tree_bundle_bound("0").unwrap(), Uint::zero());
+        assert_eq!(
+            parse_proof_tree_bundle_bound("1000").unwrap(),
+            Uint::from_u64(1000)
+        );
+        let b35 = format!("1{}", "0".repeat(35));
+        assert_eq!(
+            parse_proof_tree_bundle_bound(&b35).unwrap(),
+            Uint::from_u64(10).pow(35)
+        );
+        let b45 = format!("1{}", "0".repeat(45));
+        assert_eq!(
+            parse_proof_tree_bundle_bound(&b45).unwrap(),
+            dfs_tree::proof_tree_bundle_max_bound()
+        );
+        let above_b45 = (dfs_tree::proof_tree_bundle_max_bound() + Uint::one()).to_string();
+        assert!(parse_proof_tree_bundle_bound(&above_b45).is_err());
+        assert!(parse_proof_tree_bundle_bound("not_a_number").is_err());
     }
 
     #[test]

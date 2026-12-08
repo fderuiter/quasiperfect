@@ -9,7 +9,7 @@ To transparently align the formal claims of this manuscript with the software's 
     
     \item \textbf{Inactive GPU Pipeline Status:} The highly parallelized batch-factorization GPU Pollard's Rho pipeline, implemented in Apple Metal, is completely bypassed in the active verified paths. High-performance execution relies entirely on sequential CPU loops, leaving the GPU pipelines unverified and unused in QPN search invariants.
 
-    \item \textbf{Search Completeness Not Proven:} The Lean library proves individual pruning lemmas, but no theorem states that the search as a whole covers every candidate in its target range. The known coverage gaps are listed in \cref{subsec:bounds_achieved}.
+    \item \textbf{Search Completeness Not Proven for Legacy Telemetry:} The Lean library proves individual pruning lemmas, but no theorem states that the legacy live-search engine as a whole covers every candidate in its target range. The known coverage gaps are listed in \cref{subsec:bounds_achieved}. By contrast, standalone and sharded proof-tree certificates verified by \texttt{UALBF.Certificate.Soundness.checkCert\_\allowbreak{}sound} and \texttt{UALBF.Certificate.Soundness.checkShardedCert\_\allowbreak{}sound} remove the Rust engine, the FFI bridge, and Ed25519 telemetry plumbing from the TCB; their residual TCB consists solely of the Lean~4 kernel, the Lean~4 compiler and C runtime, and the JSON/manifest decoder with pure-Lean SHA-256 digest verification in \texttt{Validator.lean}.
 \end{enumerate}
 
 \section{Exhaustive Verification of Low-Level Computational Primitives}

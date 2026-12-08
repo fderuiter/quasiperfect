@@ -71,13 +71,13 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     """Verify exported bundle fields, theorem counts, bounds, U512, Nix checks, and provenance."""
     bundle = export_site_data.build_site_data_bundle(MONOREPO_ROOT)
 
-    # Theorems: 93 total (91 proven, 2 conjectural), conjectural excluded from verified_count
+    # Theorems: 94 total (92 proven, 2 conjectural), conjectural excluded from verified_count
     summary = bundle["theorems"]["summary"]
-    assert summary["total_count"] == 93
-    assert summary["proven_count"] == 91
-    assert summary["verified_count"] == 91
+    assert summary["total_count"] == 94
+    assert summary["proven_count"] == 92
+    assert summary["verified_count"] == 92
     assert summary["conjectural_count"] == 2
-    assert len(bundle["theorems"]["proven"]) == 91
+    assert len(bundle["theorems"]["proven"]) == 92
     assert len(bundle["theorems"]["conjectural"]) == 2
 
     conjectural_by_name = {t["name"]: t for t in bundle["theorems"]["conjectural"]}
@@ -100,6 +100,11 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     assert bundle["search_bounds"]["max_exponent"] == 0
     assert bundle["conjectural_bounds"]["active"] is False
     assert bundle["conjectural_bounds"]["conjecture_name"] == "ABC Conjecture"
+    assert (
+        bundle["verified_bounds"]["checker_theorem"]
+        == "UALBF.Certificate.Soundness.checkShardedCert_sound"
+    )
+    assert len(bundle["verified_bounds"]["milestones"]) == 2
 
     # Arithmetic width from types.rs
     assert bundle["arithmetic"]["uint_type"] == "U512"
@@ -213,7 +218,9 @@ def test_schema_validation_rejects_malformed_bundles() -> None:
 
     # 3. Conjectural theorem leaked into verified_count
     bad_count = copy.deepcopy(valid_bundle)
-    bad_count["theorems"]["summary"]["verified_count"] = 92
+    bad_count["theorems"]["summary"]["verified_count"] = (
+        bad_count["theorems"]["summary"]["proven_count"] + 1
+    )
     with pytest.raises(export_site_data.SchemaValidationError, match="verified_count"):
         export_site_data.validate_bundle(bad_count, schema)
 

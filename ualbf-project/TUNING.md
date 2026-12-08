@@ -130,6 +130,12 @@ In addition to user-tunable performance configurations, the engine depends on ve
 - **lattice_target_penalty_base**
   - **Description**: Base scaling penalty factor for target matrix columns in dynamic lattice reduction.
 
+- **verified_bounds.checker_theorem**
+  - **Description**: Fully qualified Lean 4 soundness theorem backing sharded proof-tree certificate verification (`UALBF.Certificate.Soundness.checkShardedCert_sound`).
+
+- **verified_bounds.milestones**
+  - **Description**: Ordered list of staged Lean-verified lower-bound milestones (such as Hagis & Cohen 1982 at 10^35 and Alekseyev 2026 at 10^45), recording status ("pending" or "verified"), artifact URL, bundle and root SHA-256 digests, shard count, and citation metadata separately from legacy prototype telemetry.
+
 ## Auto-Instantiation & Fallback Defaults
 
 When `load_profile()` executes, configuration files are managed automatically:

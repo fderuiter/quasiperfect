@@ -112,6 +112,18 @@ In this paper, we present the following core contributions:
     We describe a prototype Lean/Rust search engine and list the
     reasons its coverage is incomplete (\cref{sec:results}).  The search
     does not establish a lower bound on quasiperfect numbers.
+
+  \item \textbf{Sharded Proof-Tree Certificate Verification:}
+    We formalize a compositional boolean checker
+    (\texttt{checkShardedCert}, proved sound by
+    \texttt{UALBF.Certificate.Soundness.checkShardedCert\_\allowbreak{}sound})
+    that verifies SHA-256-indexed sharded proof-tree bundles directly in
+    Lean~4, removing the Rust search engine and the Lean-to-Rust FFI
+    bridge from the TCB for certified bounds.  Staged verification
+    milestones at $10^{\VerifiedMilestoneOneLog}$
+    (\VerifiedMilestoneOneStatus) and $10^{\VerifiedMilestoneTwoLog}$
+    (\VerifiedMilestoneTwoStatus) are tracked in the bounds manifest
+    separately from prototype telemetry (\cref{sec:results}).
 \end{itemize}
 
 

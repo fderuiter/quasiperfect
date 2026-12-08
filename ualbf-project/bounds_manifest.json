@@ -385,5 +385,42 @@
     }
   },
   "lattice_target_penalty_base": 1000000000.0,
-  "lattice_precision_tolerance": 1e-09
+  "lattice_precision_tolerance": 1e-09,
+  "verified_bounds": {
+    "checker_theorem": "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "milestones": [
+      {
+        "id": "hagis_cohen_1982",
+        "label": "Hagis & Cohen (1982) baseline reproduction",
+        "bound_log10": 35,
+        "status": "pending",
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "root_sha256": null,
+        "shard_count": null,
+        "citation": {
+          "author": "Hagis & Cohen",
+          "year": "1982",
+          "title": "Some results concerning quasiperfect numbers",
+          "identifier": "10.1017/S1446788700018401"
+        }
+      },
+      {
+        "id": "alekseyev_2026_extension",
+        "label": "Alekseyev (2026) extension target",
+        "bound_log10": 45,
+        "status": "pending",
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "root_sha256": null,
+        "shard_count": null,
+        "citation": {
+          "author": "Alekseyev, Max A.",
+          "year": "2026",
+          "title": "On quasiperfect numbers",
+          "identifier": "arXiv:2602.07577"
+        }
+      }
+    ]
+  }
 }

@@ -24,7 +24,10 @@ from verifier_lib.meta import (
     discover_candidate_certificates,
     verify_meta_certificate,
 )
-from verifier_lib.proof_tree import verify_proof_tree_file
+from verifier_lib.proof_tree import (
+    verify_proof_tree_bundle,
+    verify_proof_tree_file,
+)
 from verifier_lib.trace import (
     verify_meta_certificate_traces,
     verify_sidecar_file,
@@ -84,6 +87,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--proof-tree",
         default=None,
         help="Path to a proof-tree certificate JSON to verify via the Lean 4 checker",
+    )
+    parser.add_argument(
+        "--proof-tree-bundle",
+        default=None,
+        help="Path to a sharded proof-tree bundle directory or bundle_manifest.json to verify via the Lean 4 checker",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Number of parallel worker processes for --proof-tree-bundle verification (default: CPU count)",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        default=None,
+        help="Optional resumable checkpoint JSON path for --proof-tree-bundle verification",
+    )
+    parser.add_argument(
+        "--proof-tree-timeout",
+        type=float,
+        default=None,
+        help="Optional per-invocation timeout in seconds for proof-tree verification (<= 0 disables timeout; default: 300s for --proof-tree, unlimited for --proof-tree-bundle)",
     )
     parser.add_argument(
         "--validator-bin",
@@ -244,10 +269,40 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
     verify_proof_tree_fn = resolve_verify_cert_attr(
         "verify_proof_tree_file", verify_proof_tree_file
     )
+    verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
+        "verify_proof_tree_bundle", verify_proof_tree_bundle
+    )
+    single_timeout = (
+        None
+        if (args.proof_tree_timeout is not None and args.proof_tree_timeout <= 0)
+        else (args.proof_tree_timeout if args.proof_tree_timeout is not None else 300)
+    )
+    bundle_timeout = (
+        None
+        if (args.proof_tree_timeout is None or args.proof_tree_timeout <= 0)
+        else args.proof_tree_timeout
+    )
+    if args.proof_tree_bundle and args.cert is None:
+        run_state["mode"] = "proof_tree_bundle"
+        summary["proof_tree_bundle_path"] = args.proof_tree_bundle
+        bundle_summary = verify_proof_tree_bundle_fn(
+            args.proof_tree_bundle,
+            validator_bin=args.validator_bin,
+            workers=args.workers,
+            checkpoint_path=args.checkpoint,
+            timeout=bundle_timeout,
+        )
+        if isinstance(bundle_summary, dict):
+            summary["bundle_verification"] = bundle_summary
+        sys.exit(0)
     if args.proof_tree and args.cert is None:
         run_state["mode"] = "proof_tree"
         summary["proof_tree_path"] = args.proof_tree
-        verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
+        verify_proof_tree_fn(
+            args.proof_tree,
+            validator_bin=args.validator_bin,
+            timeout=single_timeout,
+        )
         sys.exit(0)
 
     allow_logic_mismatch = args.allow_logic_mismatch or (
@@ -353,16 +408,36 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
         summary["proof_tree_path"] = proof_tree_path
-        verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+        verify_proof_tree_fn(
+            proof_tree_path,
+            validator_bin=args.validator_bin,
+            timeout=single_timeout,
+        )
+
+    if args.proof_tree_bundle:
+        summary["proof_tree_bundle_path"] = args.proof_tree_bundle
+        bundle_summary = verify_proof_tree_bundle_fn(
+            args.proof_tree_bundle,
+            validator_bin=args.validator_bin,
+            workers=args.workers,
+            checkpoint_path=args.checkpoint,
+            timeout=bundle_timeout,
+        )
+        if isinstance(bundle_summary, dict):
+            summary["bundle_verification"] = bundle_summary
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     run_state: dict = {
         "mode": (
-            "proof_tree"
-            if (args.proof_tree and args.cert is None)
-            else "single_certificate"
+            "proof_tree_bundle"
+            if (args.proof_tree_bundle and args.cert is None)
+            else (
+                "proof_tree"
+                if (args.proof_tree and args.cert is None)
+                else "single_certificate"
+            )
         ),
         "summary": {
             "manifest_path": args.manifest,
@@ -371,6 +446,7 @@ def main(argv: list[str] | None = None) -> None:
             ),
             "sidecar_path": args.sidecar,
             "proof_tree_path": args.proof_tree,
+            "proof_tree_bundle_path": args.proof_tree_bundle,
         },
     }
 

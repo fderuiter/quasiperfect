@@ -404,8 +404,8 @@
     "sources": {
       "env_manifest.json": "110d5e77768dfbf6b523d8b5704912b32e7619b2bd5976dea86e1d21c466e5fc",
       "flake.nix": "68e6aac4d0caf5421ac1280dfe69e0d9e62b20989a0f9b9b7628ca3198adcb47",
-      "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
-      "ualbf-project/proof_manifest.json": "c7b0e05cfd5831ece47ab4d88ef9d6ab371dd220f1ce08aa455ba08ea022aa22",
+      "ualbf-project/bounds_manifest.json": "a637759d2ef0335ae96eb368e6295e8c132efe4bfefbf21ba2900d8c7b04eca4",
+      "ualbf-project/proof_manifest.json": "1369f8d9d04a3e15894ce1d3b859ce0ce6a30456062eb39e8ace86f96211304a",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -451,9 +451,15 @@
     ],
     "proven": [
       {
-        "checksum": "8f54150203a23e864c05a28209f154c4b32e96a76e1dfc8e5eef0749a9d62a81",
+        "checksum": "9c8cd8a385c229031ff59f4ef953d9b619073c7e5bbb24e18683ae87d8910c84",
         "file": "UALBF/Certificate/Soundness.lean",
         "name": "UALBF.Certificate.Soundness.checkCert_sound",
+        "status": "proven"
+      },
+      {
+        "checksum": "9c8cd8a385c229031ff59f4ef953d9b619073c7e5bbb24e18683ae87d8910c84",
+        "file": "UALBF/Certificate/Soundness.lean",
+        "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
         "status": "proven"
       },
       {
@@ -999,9 +1005,48 @@
     ],
     "summary": {
       "conjectural_count": 2,
-      "proven_count": 91,
-      "total_count": 93,
-      "verified_count": 91
+      "proven_count": 92,
+      "total_count": 94,
+      "verified_count": 92
     }
+  },
+  "verified_bounds": {
+    "checker_theorem": "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "highest_verified_log10": null,
+    "milestones": [
+      {
+        "artifact_url": null,
+        "bound_log10": 35,
+        "bundle_sha256": null,
+        "citation": {
+          "author": "Hagis & Cohen",
+          "identifier": "10.1017/S1446788700018401",
+          "title": "Some results concerning quasiperfect numbers",
+          "year": "1982"
+        },
+        "id": "hagis_cohen_1982",
+        "label": "Hagis & Cohen (1982) baseline reproduction",
+        "root_sha256": null,
+        "shard_count": null,
+        "status": "pending"
+      },
+      {
+        "artifact_url": null,
+        "bound_log10": 45,
+        "bundle_sha256": null,
+        "citation": {
+          "author": "Alekseyev, Max A.",
+          "identifier": "arXiv:2602.07577",
+          "title": "On quasiperfect numbers",
+          "year": "2026"
+        },
+        "id": "alekseyev_2026_extension",
+        "label": "Alekseyev (2026) extension target",
+        "root_sha256": null,
+        "shard_count": null,
+        "status": "pending"
+      }
+    ],
+    "verified_count": 0
   }
 }

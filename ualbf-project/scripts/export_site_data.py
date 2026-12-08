@@ -279,8 +279,8 @@ def extract_theorems(proof_manifest: dict[str, Any]) -> dict[str, Any]:
 
 def extract_bounds(
     bounds_manifest: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Extract omega_bounds, search_bounds, and conjectural_bounds from bounds_manifest.json."""
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Extract omega_bounds, search_bounds, conjectural_bounds, and verified_bounds from bounds_manifest.json."""
     omega_bounds = bounds_manifest.get("omega_bounds")
     if not isinstance(omega_bounds, dict):
         raise ValueError("bounds_manifest.json is missing 'omega_bounds' object.")
@@ -322,7 +322,45 @@ def extract_bounds(
         "target_max_log10_ceiling": raw_conjectural["target_max_log10_ceiling"],
     }
 
-    return omega_bounds, search_bounds, conjectural_bounds
+    raw_verified = bounds_manifest.get("verified_bounds")
+    if not isinstance(raw_verified, dict):
+        raise ValueError("bounds_manifest.json is missing 'verified_bounds' object.")
+
+    raw_milestones = raw_verified.get("milestones")
+    if not isinstance(raw_milestones, list):
+        raise ValueError(
+            "bounds_manifest.json 'verified_bounds.milestones' must be a list."
+        )
+
+    milestones = []
+    for item in raw_milestones:
+        milestones.append(
+            {
+                "id": item["id"],
+                "label": item["label"],
+                "bound_log10": item["bound_log10"],
+                "status": item["status"],
+                "artifact_url": item.get("artifact_url"),
+                "bundle_sha256": item.get("bundle_sha256"),
+                "root_sha256": item.get("root_sha256"),
+                "shard_count": item.get("shard_count"),
+                "citation": item["citation"],
+            }
+        )
+
+    verified_only = [m for m in milestones if m["status"] == "verified"]
+    highest_verified_log10 = (
+        max(m["bound_log10"] for m in verified_only) if verified_only else None
+    )
+
+    verified_bounds = {
+        "checker_theorem": raw_verified["checker_theorem"],
+        "highest_verified_log10": highest_verified_log10,
+        "verified_count": len(verified_only),
+        "milestones": milestones,
+    }
+
+    return omega_bounds, search_bounds, conjectural_bounds, verified_bounds
 
 
 def extract_environment(env_manifest: dict[str, Any]) -> dict[str, Any]:
@@ -528,7 +566,9 @@ def build_site_data_bundle(
         for rel_path in sorted(SOURCE_REL_PATHS)
     }
 
-    omega_bounds, search_bounds, conjectural_bounds = extract_bounds(bounds_manifest)
+    omega_bounds, search_bounds, conjectural_bounds, verified_bounds = extract_bounds(
+        bounds_manifest
+    )
 
     bundle: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -540,6 +580,7 @@ def build_site_data_bundle(
         "omega_bounds": omega_bounds,
         "search_bounds": search_bounds,
         "conjectural_bounds": conjectural_bounds,
+        "verified_bounds": verified_bounds,
         "arithmetic": parse_rust_arithmetic_types(types_rs_path),
         "nix_checks": parse_flake_checks(flake_nix_path),
         "environment": extract_environment(env_manifest),
