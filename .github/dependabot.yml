@@ -10,3 +10,8 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  - package-ecosystem: "cargo"
+    directory: "/ualbf-project"
+    schedule:
+      interval: "monthly"
