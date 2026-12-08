@@ -301,7 +301,7 @@ def test_ffi_safety_layer_null_and_panic():
     )
     assert cert_res is None or cert_res == 0
     assert not is_valid_out.value
-    assert b"Failed to parse JSON" in buf.value
+    assert b"Failed to parse certificate JSON" in buf.value
 
 
 def test_ffi_multi_line_and_modifiers():
