@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeanModuleNode } from '../../lib/leanGraph';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
@@ -16,13 +16,7 @@ export interface ProofGraphProps {
 const COL_X = [86, 260, 444, 628, 822];
 const ROW_Y = [78, 144, 210, 276, 342];
 const NODE_HALF_W = 76;
-const LAYER_HEADERS = [
-  'Layer 0: Basic',
-  'Layer 1: Pure/',
-  'Layer 2: QPN/',
-  'Layer 3: Engine/',
-  'Cert & FFI Boundary',
-];
+const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure/', 'Layer 2: QPN/', 'Layer 3: Engine/', 'Cert & FFI Boundary'];
 
 const CERT_TREE_CONSTRUCTORS = [
   {
@@ -86,9 +80,7 @@ export default function ProofGraphIsland({
 
   const { upstream, downstream } = useMemo(() => {
     const up = new Set<string>(selected.imports);
-    const down = new Set<string>(
-      nodes.filter((n) => n.imports.includes(selected.id)).map((n) => n.id),
-    );
+    const down = new Set<string>(nodes.filter((n) => n.imports.includes(selected.id)).map((n) => n.id));
     return { upstream: up, downstream: down };
   }, [nodes, selected]);
 
@@ -127,10 +119,10 @@ export default function ProofGraphIsland({
       </div>
 
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
-        Toggle between <strong>Proof-Tree Certificate Mode</strong> and <strong>Legacy FFI Mode</strong> to audit
-        which components belong to the Trusted Computing Base (TCB). In Proof-Tree mode,{' '}
-        <code>checkCert</code> (<code>Checker.lean</code>) and{' '}
-        <code>{checkCertTheoremName}</code> remove the Rust engine and C-FFI from certified bounds.
+        Toggle between <strong>Proof-Tree Certificate Mode</strong> and <strong>Legacy FFI Mode</strong> to audit which
+        components belong to the Trusted Computing Base (TCB). In Proof-Tree mode, <code>checkCert</code> (
+        <code>Checker.lean</code>) and <code>{checkCertTheoremName}</code> remove the Rust engine and C-FFI from
+        certified bounds.
       </p>
 
       <div class="island-controls">
@@ -212,19 +204,19 @@ export default function ProofGraphIsland({
         onToggleReducedMotion={() => setReducedMotion((m) => !m)}
       />
 
-      <div class="svg-stage svg-aspect-proof">
-        <svg
-          viewBox="0 0 920 432"
-          role="group"
-          aria-labelledby="proof-svg-title proof-svg-desc"
-        >
+      <div class="svg-stage svg-aspect-proof" tabIndex={0}>
+        <svg viewBox="0 0 920 432" role="group" aria-labelledby="proof-svg-title proof-svg-desc">
           <title id="proof-svg-title">
-            Lean 4 Four-Layer Proof Architecture and TCB Boundary ({mode === 'proof-tree' ? 'Proof-Tree Certificate Mode' : 'Legacy FFI Mode'})
+            Lean 4 Four-Layer Proof Architecture and TCB Boundary (
+            {mode === 'proof-tree' ? 'Proof-Tree Certificate Mode' : 'Legacy FFI Mode'})
           </title>
           <desc id="proof-svg-desc">
             Interactive dependency graph of the four Lean 4 layers (Basic.lean, Pure/, QPN/, Engine/) plus FFI and
             Certificate.Soundness (checkCert), highlighting Trusted Computing Base boundaries in{' '}
-            {mode === 'proof-tree' ? 'Proof-Tree Certificate mode (Rust engine untrusted)' : 'Legacy FFI mode (Rust engine and FFI inside TCB)'}.
+            {mode === 'proof-tree'
+              ? 'Proof-Tree Certificate mode (Rust engine untrusted)'
+              : 'Legacy FFI mode (Rust engine and FFI inside TCB)'}
+            .
           </desc>
 
           {/* TCB Boundary Highlight Box */}
@@ -276,16 +268,7 @@ export default function ProofGraphIsland({
               <text x="18" y="24" font-size="11.5" font-weight="700" fill="#78350f">
                 ⚠ LEGACY FFI MODE: Expanded TCB includes Lean 4 + C-FFI Boundary + Rust Search Engine + Hash Primitives
               </text>
-              <rect
-                x="18"
-                y="384"
-                width="884"
-                height="32"
-                rx="7"
-                fill="#fef3c7"
-                stroke="#b45309"
-                stroke-width="1.5"
-              />
+              <rect x="18" y="384" width="884" height="32" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
               <text x="460" y="404" text-anchor="middle" font-size="11.5" font-weight="700" fill="#78350f">
                 ⚠ INSIDE TCB: Rust Search Engine · Lean-to-Rust C-FFI (@[export]) · SHA-256 / FNV-1a Hash Primitives
               </text>
@@ -294,15 +277,7 @@ export default function ProofGraphIsland({
 
           {/* Layer headers */}
           {LAYER_HEADERS.map((hdr, idx) => (
-            <text
-              key={hdr}
-              x={COL_X[idx]}
-              y="50"
-              text-anchor="middle"
-              font-size="11"
-              font-weight="700"
-              fill="#334155"
-            >
+            <text key={hdr} x={COL_X[idx]} y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">
               {hdr}
             </text>
           ))}
@@ -347,7 +322,7 @@ export default function ProofGraphIsland({
             let fill = '#ffffff';
             let stroke = '#64748b';
             let textColor = '#0f172a';
-            let dash: string | undefined = undefined;
+            let dash: string | undefined;
 
             if (isConjectural) {
               fill = '#f3e8ff';
@@ -389,11 +364,12 @@ export default function ProofGraphIsland({
             return (
               <g
                 key={node.id}
-                ref={(el) => { nodeRefs.current[idx] = el; }}
+                ref={(el) => {
+                  nodeRefs.current[idx] = el;
+                }}
                 class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
                 role="button"
-                tabindex={isSelected ? 0 : -1}
-                aria-label={`${node.label}, ${node.layer}, ${node.theorems.length} manifest theorems, ${nodeInTcb ? 'in TCB' : 'outside TCB'}`}
+                tabIndex={isSelected ? 0 : -1}
                 aria-pressed={isSelected}
                 onClick={() => {
                   setSelectedIndex(idx);
@@ -445,14 +421,31 @@ export default function ProofGraphIsland({
 
       {/* CertTree Schema & checkCert Soundness Summary Strip */}
       <div class="cert-schema-strip">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center', marginBottom: '0.5rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+            marginBottom: '0.5rem',
+          }}
+        >
           <strong>
             <code>CertTree</code> Schema &amp; <code>checkCert</code> Boundary
           </strong>
           <span style={{ fontSize: '0.84rem' }}>
-            <a href={schemaUrl} rel="noopener noreferrer"><code>Schema.lean</code></a> ·{' '}
-            <a href={checkerUrl} rel="noopener noreferrer"><code>Checker.lean</code></a> ·{' '}
-            <a href={checkCertUrl} rel="noopener noreferrer"><code>{checkCertTheoremName}</code></a>{' '}
+            <a href={schemaUrl} rel="noopener noreferrer">
+              <code>Schema.lean</code>
+            </a>{' '}
+            ·{' '}
+            <a href={checkerUrl} rel="noopener noreferrer">
+              <code>Checker.lean</code>
+            </a>{' '}
+            ·{' '}
+            <a href={checkCertUrl} rel="noopener noreferrer">
+              <code>{checkCertTheoremName}</code>
+            </a>{' '}
             (<span class="hash">{checkCertChecksum.slice(0, 12)}…</span>)
           </span>
         </div>
@@ -465,16 +458,22 @@ export default function ProofGraphIsland({
                   {item.status === 'accepted' ? '✓ CHECKED' : '✕ REJECTED'}
                 </span>
               </div>
-              <p style={{ margin: '0.35rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                {item.detail}
-              </p>
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>{item.detail}</p>
             </div>
           ))}
         </div>
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+          }}
+        >
           <div>
             <strong>{selected.label}</strong>{' '}
             <a href={selected.sourceUrl} rel="noopener noreferrer">
@@ -548,8 +547,12 @@ export default function ProofGraphIsland({
                       {node.label}
                     </button>
                   </td>
-                  <td><code>{node.layer}</code></td>
-                  <td><code>{node.theorems.length}</code></td>
+                  <td>
+                    <code>{node.layer}</code>
+                  </td>
+                  <td>
+                    <code>{node.theorems.length}</code>
+                  </td>
                   <td>
                     {isConjectural ? (
                       <span class="pill pill-conjectural">◆ CONJECTURAL (DISABLED)</span>

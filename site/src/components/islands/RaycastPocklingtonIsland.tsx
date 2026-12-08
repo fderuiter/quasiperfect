@@ -1,9 +1,9 @@
-import { useState, useMemo, useEffect, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
-  TWO_POW_64,
   computeBipartitionCongruence,
-  verifyPocklingtonCertificate,
   isProbablePrimeBigInt,
+  TWO_POW_64,
+  verifyPocklingtonCertificate,
 } from '../../lib/bigintMath';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
@@ -161,15 +161,11 @@ export default function RaycastPocklingtonIsland({
   const prefix = PREFIX_PRESETS.find((p) => p.id === prefixId) ?? PREFIX_PRESETS[0];
   const candidate = PRIMALITY_PRESETS.find((c) => c.id === candidateId) ?? PRIMALITY_PRESETS[2];
 
-  const congruence = useMemo(
-    () => computeBipartitionCongruence(prefix.nL, prefix.sigmaNL),
-    [prefix],
-  );
+  const congruence = useMemo(() => computeBipartitionCongruence(prefix.nL, prefix.sigmaNL), [prefix]);
 
   const sampleNR = prefix.sampleZ * prefix.sampleZ;
   const sampleLHS = (sampleNR * congruence.twoNL) % congruence.sigmaNL;
-  const sampleMatches =
-    congruence.targetResidue !== null && sampleNR % congruence.sigmaNL === congruence.targetResidue;
+  const sampleMatches = congruence.targetResidue !== null && sampleNR % congruence.sigmaNL === congruence.targetResidue;
 
   const isAboveThreshold = candidate.n >= TWO_POW_64;
   const mrPasses = useMemo(() => isProbablePrimeBigInt(candidate.n), [candidate.n]);
@@ -248,7 +244,7 @@ export default function RaycastPocklingtonIsland({
         ? pocklington?.certified
           ? `Certified prime (base a=${pocklington.base}, F^2 > n-1, all gcd=1)`
           : 'Certificate check failed'
-        : candidate.compositenessWitness ?? 'Verified prime below 2^64 (no compositeness witness)',
+        : (candidate.compositenessWitness ?? 'Verified prime below 2^64 (no compositeness witness)'),
       badge: isAboveThreshold
         ? pocklington?.certified
           ? '✓ POCKLINGTON CERTIFIED'
@@ -277,9 +273,9 @@ export default function RaycastPocklingtonIsland({
       </div>
 
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
-        Trace how surviving prefixes (<code>N_L &ge; {prefixStopThreshold.toLocaleString()}</code> in production)
-        solve <code>N_R · 2N_L ≡ −1 (mod σ(N_L))</code> and route candidate primes through the hybrid{' '}
-        <code>2^64</code> primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L851</code>) and{' '}
+        Trace how surviving prefixes (<code>N_L &ge; {prefixStopThreshold.toLocaleString()}</code> in production) solve{' '}
+        <code>N_R · 2N_L ≡ −1 (mod σ(N_L))</code> and route candidate primes through the hybrid <code>2^64</code>{' '}
+        primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L851</code>) and{' '}
         <code>generate_and_verify_pocklington</code> (<code>factorization.rs:L709</code>).
       </p>
 
@@ -353,19 +349,15 @@ export default function RaycastPocklingtonIsland({
         onToggleReducedMotion={() => setReducedMotion((m) => !m)}
       />
 
-      <div class="svg-stage svg-aspect-raycast">
-        <svg
-          viewBox="0 0 820 270"
-          role="group"
-          aria-labelledby="raycast-svg-title raycast-svg-desc"
-        >
+      <div class="svg-stage svg-aspect-raycast" tabIndex={0}>
+        <svg viewBox="0 0 820 270" role="group" aria-labelledby="raycast-svg-title raycast-svg-desc">
           <title id="raycast-svg-title">
             Phase 4 Exact Ray-Casting Congruence and Hybrid 2^64 Pocklington Primality Pipeline
           </title>
           <desc id="raycast-svg-desc">
-            Interactive SVG showing bipartition congruence N_R times 2 N_L congruent to -1 modulo sigma(N_L),
-            branching at the 2^64 threshold in verified_is_prime between explicit compositeness witnesses below 2^64
-            and non-binding 20-base Miller-Rabin plus mandatory generate_and_verify_pocklington at or above 2^64.
+            Interactive SVG showing bipartition congruence N_R times 2 N_L congruent to -1 modulo sigma(N_L), branching
+            at the 2^64 threshold in verified_is_prime between explicit compositeness witnesses below 2^64 and
+            non-binding 20-base Miller-Rabin plus mandatory generate_and_verify_pocklington at or above 2^64.
           </desc>
           <defs>
             <marker id="arrow-ray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
@@ -375,13 +367,17 @@ export default function RaycastPocklingtonIsland({
 
           {/* Step 1: Bipartition Congruence */}
           <g
-            ref={(el) => { stageRefs.current[0] = el; }}
+            ref={(el) => {
+              stageRefs.current[0] = el;
+            }}
             class={`svg-node ${stepIndex === 0 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 0 ? 0 : -1}
-            aria-label={`Step 1: Bipartition congruence for ${prefix.label}`}
             aria-pressed={stepIndex === 0}
-            onClick={() => { setStepIndex(0); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(0);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 0)}
           >
             <rect
@@ -397,13 +393,29 @@ export default function RaycastPocklingtonIsland({
             <text x="103" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1e3a8a">
               STEP 1 · CONGRUENCE
             </text>
-            <text x="103" y="118" text-anchor="middle" font-size="12" font-family="monospace" font-weight="700" fill="#0f172a">
+            <text
+              x="103"
+              y="118"
+              text-anchor="middle"
+              font-size="12"
+              font-family="monospace"
+              font-weight="700"
+              fill="#0f172a"
+            >
               {prefix.label}
             </text>
             <text x="103" y="138" text-anchor="middle" font-size="11" font-family="monospace" fill="#1e3a8a">
               σ(N_L) = {prefix.sigmaNL.toString()}
             </text>
-            <text x="103" y="158" text-anchor="middle" font-size="11" font-family="monospace" font-weight="700" fill="#0f172a">
+            <text
+              x="103"
+              y="158"
+              text-anchor="middle"
+              font-size="11"
+              font-family="monospace"
+              font-weight="700"
+              fill="#0f172a"
+            >
               N_R ≡ {congruence.targetResidue?.toString() ?? 'none'} (mod σ)
             </text>
             <text x="103" y="180" text-anchor="middle" font-size="10" fill="#334155">
@@ -415,13 +427,17 @@ export default function RaycastPocklingtonIsland({
 
           {/* Step 2: 2^64 Hybrid Primality Gate */}
           <g
-            ref={(el) => { stageRefs.current[1] = el; }}
+            ref={(el) => {
+              stageRefs.current[1] = el;
+            }}
             class={`svg-node ${stepIndex === 1 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 1 ? 0 : -1}
-            aria-label={`Step 2: verified_is_prime 2^64 threshold check. Candidate is ${isAboveThreshold ? 'at or above' : 'below'} 2^64.`}
             aria-pressed={stepIndex === 1}
-            onClick={() => { setStepIndex(1); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(1);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 1)}
             opacity={stepIndex >= 1 ? 1 : 0.55}
           >
@@ -438,13 +454,29 @@ export default function RaycastPocklingtonIsland({
             <text x="317" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#334155">
               STEP 2 · 2^64 GATE
             </text>
-            <text x="317" y="118" text-anchor="middle" font-size="12" font-family="monospace" font-weight="700" fill="#0f172a">
+            <text
+              x="317"
+              y="118"
+              text-anchor="middle"
+              font-size="12"
+              font-family="monospace"
+              font-weight="700"
+              fill="#0f172a"
+            >
               verified_is_prime
             </text>
             <text x="317" y="138" text-anchor="middle" font-size="11" fill="#334155">
               factorization.rs:L851
             </text>
-            <text x="317" y="162" text-anchor="middle" font-size="11.5" font-family="monospace" font-weight="700" fill={isAboveThreshold ? '#1e40af' : '#14532d'}>
+            <text
+              x="317"
+              y="162"
+              text-anchor="middle"
+              font-size="11.5"
+              font-family="monospace"
+              font-weight="700"
+              fill={isAboveThreshold ? '#1e40af' : '#14532d'}
+            >
               {isAboveThreshold ? 'n ≥ 2^64 (UPPER)' : 'n < 2^64 (LOWER)'}
             </text>
             <text x="317" y="182" text-anchor="middle" font-size="10" fill="#475569">
@@ -477,9 +509,7 @@ export default function RaycastPocklingtonIsland({
           </text>
 
           {/* Top-right: < 2^64 Compositeness Witness Path */}
-          <g
-            opacity={!isAboveThreshold ? 1 : 0.45}
-          >
+          <g opacity={!isAboveThreshold ? 1 : 0.45}>
             <rect
               x="466"
               y="22"
@@ -507,13 +537,17 @@ export default function RaycastPocklingtonIsland({
 
           {/* Step 3: Non-binding 20-base Miller-Rabin Pre-filter */}
           <g
-            ref={(el) => { stageRefs.current[2] = el; }}
+            ref={(el) => {
+              stageRefs.current[2] = el;
+            }}
             class={`svg-node ${stepIndex === 2 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 2 ? 0 : -1}
-            aria-label="Step 3: Non-binding 20-base Miller-Rabin pre-filter"
             aria-pressed={stepIndex === 2}
-            onClick={() => { setStepIndex(2); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(2);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 2)}
             opacity={isAboveThreshold && stepIndex >= 2 ? 1 : 0.5}
           >
@@ -554,13 +588,17 @@ export default function RaycastPocklingtonIsland({
 
           {/* Step 4: Pocklington Certificate Verification */}
           <g
-            ref={(el) => { stageRefs.current[3] = el; }}
+            ref={(el) => {
+              stageRefs.current[3] = el;
+            }}
             class={`svg-node ${stepIndex === 3 ? 'svg-node-active' : ''}`}
             role="button"
             tabindex={stepIndex === 3 ? 0 : -1}
-            aria-label={`Step 4: Pocklington certificate verification ${pocklington?.certified ? 'certified' : 'standby'}`}
             aria-pressed={stepIndex === 3}
-            onClick={() => { setStepIndex(3); setIsPlaying(false); }}
+            onClick={() => {
+              setStepIndex(3);
+              setIsPlaying(false);
+            }}
             onKeyDown={(e) => handleStageKeyDown(e as unknown as KeyboardEvent, 3)}
             opacity={isAboveThreshold && stepIndex >= 3 ? 1 : 0.5}
           >
@@ -591,7 +629,15 @@ export default function RaycastPocklingtonIsland({
       </div>
 
       <div class="detail-box" aria-live="polite">
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'center' }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            gap: '0.5rem',
+            alignItems: 'center',
+          }}
+        >
           <strong>{activeStep.label}</strong>
           <span class={isAboveThreshold ? 'pill pill-proven' : mrPasses ? 'pill pill-proven' : 'pill pill-pruned'}>
             {isAboveThreshold
@@ -685,9 +731,15 @@ export default function RaycastPocklingtonIsland({
                     {row.stage}
                   </button>
                 </td>
-                <td><code>{row.codeRef}</code></td>
-                <td><code>{row.value}</code></td>
-                <td><span class={row.badgeClass}>{row.badge}</span></td>
+                <td>
+                  <code>{row.codeRef}</code>
+                </td>
+                <td>
+                  <code>{row.value}</code>
+                </td>
+                <td>
+                  <span class={row.badgeClass}>{row.badge}</span>
+                </td>
               </tr>
             ))}
           </tbody>

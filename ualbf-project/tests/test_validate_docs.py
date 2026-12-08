@@ -986,6 +986,70 @@ def test_validate_doc_drift_passes_on_clean_and_real_repo(tmp_path):
     assert validate_docs.validate_doc_drift(real_repo_root) is True
 
 
+def test_validate_docs_rejects_unregistered_web_content_and_classify_only(tmp_path):
+    """validate_docs.py rejects unregistered .astro web content files in full and --classify-only modes."""
+    import subprocess
+
+    manifest = {"README.md": "authoritative"}
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "README.md").write_text("# README\n", encoding="utf-8")
+
+    unregistered_page = repo_root / "site" / "src" / "pages" / "unregistered.astro"
+    unregistered_page.parent.mkdir(parents=True, exist_ok=True)
+    unregistered_page.write_text("<h1>Unregistered</h1>\n", encoding="utf-8")
+
+    # Full mode rejects unregistered web content
+    res_full = subprocess.run(
+        [sys.executable, str(mock_script)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_full.returncode == 1
+    assert "site/src/pages/unregistered.astro" in res_full.stderr
+
+    # --classify-only mode rejects unregistered web content
+    pr_file = repo_root / "pr_files.txt"
+    pr_file.write_text("site/src/pages/unregistered.astro\n", encoding="utf-8")
+    res_classify = subprocess.run(
+        [sys.executable, str(mock_script), "--classify-only", str(pr_file)],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+    )
+    assert res_classify.returncode == 1
+    assert "site/src/pages/unregistered.astro" in res_classify.stderr
+
+
+def test_validate_site_internal_links_detects_broken_and_accepts_valid(
+    tmp_path, capsys
+):
+    """validate_site_internal_links rejects broken withBase/href routes and passes on real repo."""
+    pages_dir = tmp_path / "site" / "src" / "pages"
+    pages_dir.mkdir(parents=True, exist_ok=True)
+    (pages_dir / "index.astro").write_text(
+        '<a href={withBase("/bounds/")}>Bounds</a>\n'
+        '<a href={withBase("/missing-route/")}>Broken</a>\n',
+        encoding="utf-8",
+    )
+    (pages_dir / "bounds.astro").write_text("<h1>Bounds</h1>\n", encoding="utf-8")
+
+    assert validate_docs.validate_site_internal_links(str(tmp_path)) is False
+    captured = capsys.readouterr()
+    assert "/missing-route/" in captured.err
+
+    # Fix broken link and verify pass
+    (pages_dir / "index.astro").write_text(
+        '<a href={withBase("/bounds/")}>Bounds</a>\n'
+        '<a href={withBase("/main.pdf")}>Paper</a>\n',
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_site_internal_links(str(tmp_path)) is True
+
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_site_internal_links(real_repo_root) is True
+
+
 def test_prefix_rules_allow_skills_and_reject_unregistered_md(tmp_path, monkeypatch):
     """docs_manifest.json prefix_rules cover new .jules/skills/*.md while failing closed on other unregistered .md files."""
     manifest = {
