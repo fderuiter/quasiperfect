@@ -14,7 +14,7 @@ use std::fs;
 
 mod dfs_tree;
 mod lean_ffi;
-// Constants shared with Verus proofs and bounds_manifest.json.
+// Constants shared with Lean 4 proofs and bounds_manifest.json.
 #[allow(dead_code)]
 mod manifest_constants;
 pub mod math;
@@ -22,9 +22,6 @@ mod profile;
 pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
-// vstd::prelude::* is required by Verus ghost verification.
-#[allow(unused_imports)]
-pub mod verus_proofs;
 
 mod distributed;
 mod math_utils;
@@ -61,7 +58,6 @@ struct GhostBinding {
 #[derive(Deserialize, Debug)]
 struct Manifest {
     theorems: Vec<Theorem>,
-    verus_hashes: std::collections::HashMap<String, String>,
     ghost_pruning_bindings: Option<std::collections::HashMap<String, GhostBinding>>,
     bounds_manifest_hash: String,
 }
@@ -407,24 +403,11 @@ fn main() {
         println!();
     }
 
-    // Hash the verified search logic (Verus proofs + core logic)
+    // Hash the verified core search logic (TCB files + manifests)
     let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
     println!("Verified core search logic hash: {}", verified_logic_hash);
 
     let verified_extension_hash: Option<String> = None;
-
-    // --- Runtime Audit: Verus Specification Hashes ---
-    let verus_content = include_str!("verus_proofs.rs");
-    let lean_export_content = include_str!("lean_export.rs");
-    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
-    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
-
-    if runtime_verus_hashes != manifest.verus_hashes {
-        println!("ERROR: Runtime Verus specification hashes do not match the proof manifest!");
-        println!("Manifest hashes: {:?}", manifest.verus_hashes);
-        println!("Runtime hashes: {:?}", runtime_verus_hashes);
-        panic!("FATAL: Epistemological severance detected: Logic version mismatch.");
-    }
 
     if manifest.bounds_manifest_hash != crate::manifest_constants::MANIFEST_HASH {
         println!("ERROR: Configuration hash does not match the proven execution certificate!");

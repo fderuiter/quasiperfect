@@ -1,5 +1,7 @@
 #![allow(clippy::unnecessary_cast)]
-use crate::types::{Int, IntExt, Uint, UintExt};
+#[cfg(unverified_build)]
+use crate::types::{Int, IntExt};
+use crate::types::{Uint, UintExt};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -700,25 +702,34 @@ pub fn compute_sigma_checked(p: u64, pow: u32) -> Option<Uint> {
         let opt_obj = ualbf_compute_sigma(p, pow as u64);
         if !is_none(opt_obj) {
             let obj = get_some(opt_obj);
+            #[cfg(not(unverified_build))]
+            let w = *get_u512_ptr(obj).unwrap_or_else(|| {
+                rs_lean_dec(opt_obj);
+                panic!("FATAL: ualbf_compute_sigma returned malformed U512 object");
+            });
+            #[cfg(unverified_build)]
             let w = get_u512_ptr(obj).copied().unwrap_or(ZERO_U512);
             rs_lean_dec(opt_obj);
             let b = words_to_bytes::<8, 64>(&w);
             Some(Uint::from_le_slice(&b).unwrap())
         } else {
-            let mut sum = Uint::one();
-            let mut current = Uint::one();
-            let p_uint = Uint::from_u64(p);
-            for _ in 1..=pow {
-                {
+            #[cfg(unverified_build)]
+            {
+                let mut sum = Uint::one();
+                let mut current = Uint::one();
+                let p_uint = Uint::from_u64(p);
+                for _ in 1..=pow {
                     let next = current.checked_mul(p_uint)?;
                     current = next;
-                    {
-                        let next_sum = sum.checked_add(current)?;
-                        sum = next_sum;
-                    }
+                    let next_sum = sum.checked_add(current)?;
+                    sum = next_sum;
                 }
+                Some(sum)
             }
-            Some(sum)
+            #[cfg(not(unverified_build))]
+            {
+                None
+            }
         }
     }
 }
@@ -739,42 +750,49 @@ pub fn compute_mod_inverse(a_abs: &Uint, a_neg: bool, m: &Uint) -> Option<Uint> 
             let b = words_to_bytes::<8, 64>(&out_words);
             Some(Uint::from_le_slice(&b).unwrap())
         } else {
-            if m <= &Uint::one() {
-                return None;
-            }
-            let m_int = m.as_int();
-            let mut a_int = a_abs.as_int();
-            if a_neg {
-                a_int = -a_int;
-            }
-            a_int = ((a_int % m_int) + m_int) % m_int;
-            if a_int == Int::zero() {
-                return None;
-            }
+            #[cfg(unverified_build)]
+            {
+                if m <= &Uint::one() {
+                    return None;
+                }
+                let m_int = m.as_int();
+                let mut a_int = a_abs.as_int();
+                if a_neg {
+                    a_int = -a_int;
+                }
+                a_int = ((a_int % m_int) + m_int) % m_int;
+                if a_int == Int::zero() {
+                    return None;
+                }
 
-            let mut t = Int::zero();
-            let mut new_t = Int::one();
-            let mut r = m_int;
-            let mut new_r = a_int;
+                let mut t = Int::zero();
+                let mut new_t = Int::one();
+                let mut r = m_int;
+                let mut new_r = a_int;
 
-            while new_r != Int::zero() {
-                let quotient = r / new_r;
-                let temp_t = t - quotient * new_t;
-                t = new_t;
-                new_t = temp_t;
+                while new_r != Int::zero() {
+                    let quotient = r / new_r;
+                    let temp_t = t - quotient * new_t;
+                    t = new_t;
+                    new_t = temp_t;
 
-                let temp_r = r - quotient * new_r;
-                r = new_r;
-                new_r = temp_r;
-            }
+                    let temp_r = r - quotient * new_r;
+                    r = new_r;
+                    new_r = temp_r;
+                }
 
-            if r > Int::one() {
-                return None;
+                if r > Int::one() {
+                    return None;
+                }
+                if t < Int::zero() {
+                    t += m_int;
+                }
+                Some(t.as_uint())
             }
-            if t < Int::zero() {
-                t += m_int;
+            #[cfg(not(unverified_build))]
+            {
+                None
             }
-            Some(t.as_uint())
         }
     }
 }
@@ -968,9 +986,75 @@ pub fn run_obstruction_differential_fuzzing() {
     );
 }
 
-#[cfg(test)]
+#[allow(dead_code)]
 pub fn cyclotomic_eval(n: u32, p: Uint) -> Option<Uint> {
-    native_cyclotomic_eval(n, &p)
+    #[cfg(not(unverified_build))]
+    {
+        initialize_lean_runtime();
+        unsafe {
+            let p_obj = p.to_lean();
+            let opt_obj = ualbf_cyclotomic_eval_pub(n, p_obj.into_raw());
+            if !is_none(opt_obj) {
+                let obj = get_some(opt_obj);
+                let w = *get_u512_ptr(obj).unwrap_or_else(|| {
+                    rs_lean_dec(opt_obj);
+                    panic!("FATAL: ualbf_cyclotomic_eval_pub returned malformed U512 object");
+                });
+                rs_lean_dec(opt_obj);
+                let b = words_to_bytes::<8, 64>(&w);
+                Some(Uint::from_le_slice(&b).unwrap())
+            } else {
+                None
+            }
+        }
+    }
+    #[cfg(unverified_build)]
+    {
+        native_cyclotomic_eval(n, &p)
+    }
+}
+
+#[allow(dead_code)]
+pub fn check_starvation_kill_lean(s_l: u128, n_l: u128, best_num: u128, best_den: u128) -> bool {
+    initialize_lean_runtime();
+    unsafe {
+        ualbf_check_starvation_kill(
+            s_l as u64,
+            (s_l >> 64) as u64,
+            n_l as u64,
+            (n_l >> 64) as u64,
+            best_num as u64,
+            (best_num >> 64) as u64,
+            best_den as u64,
+            (best_den >> 64) as u64,
+        ) != 0
+    }
+}
+
+#[allow(dead_code)]
+pub fn check_cdg_forced_kill_lean(
+    s_l: u128,
+    n_l: u128,
+    forced_num: u128,
+    forced_den: u128,
+    target_num: u64,
+    target_den: u64,
+) -> bool {
+    initialize_lean_runtime();
+    unsafe {
+        ualbf_check_cdg_forced_kill(
+            s_l as u64,
+            (s_l >> 64) as u64,
+            n_l as u64,
+            (n_l >> 64) as u64,
+            forced_num as u64,
+            (forced_num >> 64) as u64,
+            forced_den as u64,
+            (forced_den >> 64) as u64,
+            target_num,
+            target_den,
+        ) != 0
+    }
 }
 
 #[cfg(test)]
@@ -1458,6 +1542,76 @@ mod tests {
         assert_eq!(rust_u512_get_w5(valid_obj), 60);
         assert_eq!(rust_u512_get_w6(valid_obj), 70);
         assert_eq!(rust_u512_get_w7(valid_obj), 80);
+    }
+
+    #[test]
+    fn test_target_abundance_constants_separate_from_euler_ceiling() {
+        setup();
+        assert_eq!(get_target_abundance_num(), 2);
+        assert_eq!(get_target_abundance_den(), 1);
+        let (euler_num, euler_den) = get_euler_ceiling();
+        assert_eq!(
+            euler_num,
+            Uint::from_u64(crate::manifest_constants::EULER_CEILING_NUM)
+        );
+        assert_eq!(
+            euler_den,
+            Uint::from_u64(crate::manifest_constants::EULER_CEILING_DEN)
+        );
+        assert_ne!(
+            (
+                Uint::from_u64(get_target_abundance_num()),
+                Uint::from_u64(get_target_abundance_den()),
+            ),
+            (euler_num, euler_den)
+        );
+    }
+
+    #[test]
+    fn test_pruning_checks_differential_parity_with_lean() {
+        setup();
+        let starvation_cases = [
+            (10u128, 10u128, 1u128 << 63, 1u128 << 63),
+            (10, 10, 3 << 63, 1 << 63),
+            (10, 10, 2 << 63, 1 << 63),
+            (13, 9, 1000, 700),
+            (31, 25, 5000, 3000),
+            (1 << 40, 1 << 40, (1 << 40) + 1, 1 << 39),
+        ];
+        for (sl, nl, bnum, bden) in starvation_cases {
+            let rust_res = crate::pruning_dispatch::check_starvation_kill(sl, nl, bnum, bden);
+            let lean_res = check_starvation_kill_lean(sl, nl, bnum, bden);
+            assert_eq!(
+                rust_res, lean_res,
+                "Starvation parity mismatch for ({}, {}, {}, {})",
+                sl, nl, bnum, bden
+            );
+        }
+
+        let cdg_cases = [
+            (10u128, 10u128, 3u128, 1u128, 2u64, 1u64),
+            (10, 10, 2, 1, 2, 1),
+            (10, 10, 1, 1, 2, 1),
+            (13, 9, 31, 25, 2, 1),
+            (57, 49, 13, 9, 20442, 10000),
+            (1 << 40, 1 << 40, 20443, 10000, 20442, 10000),
+        ];
+        for (sl, nl, fnum, fden, tnum, tden) in cdg_cases {
+            let rust_res = crate::pruning_dispatch::check_cdg_forced_kill(
+                sl,
+                nl,
+                fnum,
+                fden,
+                tnum as u128,
+                tden as u128,
+            );
+            let lean_res = check_cdg_forced_kill_lean(sl, nl, fnum, fden, tnum, tden);
+            assert_eq!(
+                rust_res, lean_res,
+                "CDG forced pruning parity mismatch for ({}, {}, {}, {}, {}, {})",
+                sl, nl, fnum, fden, tnum, tden
+            );
+        }
     }
 }
 

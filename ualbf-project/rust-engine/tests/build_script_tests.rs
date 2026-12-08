@@ -4,7 +4,6 @@
 mod build_script;
 
 use build_script::*;
-use std::collections::HashMap;
 
 fn sample_valid_bounds_manifest_json() -> &'static str {
     r#"{
@@ -102,7 +101,6 @@ fn sample_valid_proof_manifest_json(bounds_hash: &str) -> String {
             "theorems": [ {} ],
             "verified_logic_hash": "0000000000000000000000000000000000000000000000000000000000000000",
             "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            "verus_hashes": {{}},
             "ghost_pruning_bindings": {{ {} }},
             "proof_files": [],
             "bounds_manifest_hash": "{}"
@@ -380,57 +378,6 @@ fn test_count_non_literal_braces() {
     assert_eq!(close2, 0);
 }
 
-#[test]
-fn test_compute_verus_hashes_single_line() {
-    let code = "pub spec fn test_spec() {}\n";
-    let hashes = compute_verus_hashes(code);
-    assert_eq!(hashes.len(), 1);
-    assert!(hashes.contains_key("test_spec"));
-}
-
-#[test]
-fn test_compute_verus_hashes_multi_line() {
-    let code = r#"
-        pub open spec fn multi_line_spec(a: u64, b: u64) -> bool {
-            let sum = a + b;
-            sum > 100
-        }
-    "#;
-    let hashes = compute_verus_hashes(code);
-    assert_eq!(hashes.len(), 1);
-    assert!(hashes.contains_key("multi_line_spec"));
-}
-
-#[test]
-fn test_compute_verus_hashes_nested_modules() {
-    let code = r#"
-        pub mod outer {
-            mod inner {
-                pub fn my_func() {
-                    let x = 1;
-                }
-            }
-        }
-    "#;
-    let hashes = compute_verus_hashes(code);
-    assert_eq!(hashes.len(), 1);
-    assert!(hashes.contains_key("outer::inner::my_func"));
-}
-
-#[test]
-fn test_compute_verus_hashes_comments_and_string_braces() {
-    let code = r#"
-        // Comment with pub fn fake_fn() {
-        pub fn real_fn() {
-            let msg = "Hello {world}"; // {
-        }
-    "#;
-    let hashes = compute_verus_hashes(code);
-    assert_eq!(hashes.len(), 1);
-    assert!(hashes.contains_key("real_fn"));
-    assert!(!hashes.contains_key("fake_fn"));
-}
-
 // =========================================================================
 // Constant & Spec Equivalence and Hash Synchronization Tests
 // =========================================================================
@@ -506,17 +453,21 @@ fn test_validate_constant_spec_equivalence_mismatch() {
 }
 
 #[test]
-fn test_validate_verus_hashes() {
-    let mut map_a = HashMap::new();
-    map_a.insert("fn1".to_string(), "hash1".to_string());
+fn test_audit_nm_symbol_table_detects_shadowing_and_missing() {
+    let mut valid_nm = String::from("FFI.o:\n");
+    for sym in REQUIRED_LEAN_SYMBOLS {
+        valid_nm.push_str(&format!("0000000000000000 T {}\n", sym));
+    }
+    valid_nm.push_str("c_shims.o:\n0000000000000000 T rs_lean_dec\n");
+    assert!(audit_nm_symbol_table(&valid_nm).is_ok());
 
-    let mut map_b = HashMap::new();
-    map_b.insert("fn1".to_string(), "hash1".to_string());
+    let shadowed_nm = format!("{}\n0000000000000000 T ualbf_compute_sigma\n", valid_nm);
+    let err = audit_nm_symbol_table(&shadowed_nm).expect_err("Should reject c_shims shadowing");
+    assert!(err.contains("shadowed by C shim"));
 
-    assert!(validate_verus_hashes(&map_a, &map_b).is_ok());
-
-    map_b.insert("fn1".to_string(), "hash2".to_string());
-    assert!(validate_verus_hashes(&map_a, &map_b).is_err());
+    let missing_nm = "FFI.o:\n0000000000000000 T ualbf_compute_sigma\n";
+    let err = audit_nm_symbol_table(missing_nm).expect_err("Should reject missing symbols");
+    assert!(err.contains("missing from linked archive"));
 }
 
 // =========================================================================

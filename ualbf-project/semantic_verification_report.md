@@ -1,24 +1,22 @@
 # Semantic Verification Report
 
-This report explicitly links implemented Rust functions to their corresponding Lean theorem proofs.
+This report explicitly links implemented Rust functions to their corresponding Lean 4 theorem proofs.
 
 ## 1. Pruning Starvation Logic
-- **Lean Theorem:** `abundancy_starvation` in `lean4-proofs/UALBF/QPN/AbundancyBound.lean`
-- **Verus Specification:** `lean_abundancy_starvation_theorem` in `rust-engine/src/verus_proofs.rs`
-- **Rust Implementation:** `check_starvation_kill` in `rust-engine/src/verus_proofs.rs`
+- **Lean Theorem:** `abundancy_starvation` and `is_starved_bound` in `lean4-proofs/UALBF/QPN/AbundancyBound.lean`
+- **Lean FFI:** `ualbf_check_starvation_kill` in `lean4-proofs/UALBF/FFI.lean`
+- **Rust Implementation:** `check_starvation_kill` in `rust-engine/src/pruning_dispatch.rs`
 
 ## 2. Fixed-Point Scaling Logic
 - **Lean Theorem:** `scaleBoundCeil_conservative` in `lean4-proofs/UALBF/Pure/Fixed64.lean` (Provides the mathematical bridge proving that fixed-point integer rounding acts as a conservative upper bound for abstract rational multipliers)
-- **Verus Specification:** `scale_bound_spec` in `rust-engine/src/verus_proofs.rs`
-- **Verified Implementation:** `scale_bound_ceil` in `rust-engine/src/verus_proofs.rs`
-- **Runtime Gateway Function:** `try_scale_bound_ceil` in `rust-engine/src/lean_ffi.rs`
+- **Lean FFI:** `ualbf_static_suffix_bound_w0` and `ualbf_static_suffix_bound_w1` in `lean4-proofs/UALBF/FFI.lean`
+- **Runtime Gateway Function:** `get_static_suffix_bound` in `rust-engine/src/lean_ffi.rs`
 
 ## 3. Epistemological Memory Boundary
-- **Lean FFI:** `verified_ualbf_compute_sigma` and `verified_ualbf_cyclotomic_eval`
-- **Verus Specification:** `verified_ualbf_compute_sigma` in `rust-engine/src/verus_proofs.rs`
-- **Data Integrity:** Guarantees no null-pointer dereferences or unsentinel reads across the Lean/Rust FFI.
+- **Lean FFI:** `ualbf_compute_sigma` and `ualbf_cyclotomic_eval_pub` in `lean4-proofs/UALBF/FFI.lean`
+- **Rust Implementation:** `compute_sigma_checked` and `cyclotomic_eval` in `rust-engine/src/lean_ffi.rs`
+- **Data Integrity:** Fail-closed Lean 4 FFI boundary with build-time symbol auditing and zero silent fallback loops on verified builds.
 
 ## 4. Abbott-Aull Mod-5 Obstruction
 - **Lean Theorem:** `rust_sieve_soundness_mod_5` in `lean4-proofs/UALBF/Engine/SieveSoundness.lean` and `ualbf_check_mod_5_soundness_ffi` in `lean4-proofs/UALBF/Engine/Mod5Bridge.lean`
-- **Verus Specification:** Implemented as a component in the `ModularSieve` framework.
 - **Rust Implementation:** `check_mod_5` in `rust-engine/src/lean_ffi.rs` via `Mod5Obstruction` in `rust-engine/src/obstruction.rs`

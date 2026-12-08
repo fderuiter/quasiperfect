@@ -5,62 +5,46 @@
 To transparently align the formal claims of this manuscript with the software's actual state, we explicitly define the Trusted Computing Base (TCB) boundaries below. The following components are treated as unverified mathematical assumptions or trust boundaries within the codebase, rather than completed proofs:
 
 \begin{enumerate}
-    \item \textbf{Unverified FFI Boundary:} The Foreign Function Interface (FFI) boundary between the Lean 4 formalization and the Rust execution engine is unverified. While the Rust engine trusts the semantics exported via Lean's \texttt{@[export]} pragmas (such as the C-compatible data serialization), the bridging logic itself is not mechanically checked and forms a boundary in the TCB.
+    \item \textbf{Unverified FFI Boundary and Hot-Path Rust Arithmetic:} The Foreign Function Interface (FFI) boundary between the Lean~4 formalization and the Rust execution engine is unverified. Verified builds enforce fail-closed FFI execution (zero silent Rust fallback loops on verified builds) and perform a build-time linker symbol audit to confirm that Lean~4 exports (\texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma}, \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse\_\allowbreak{}ok\_\allowbreak{}limbs}, modular obstruction checks, \texttt{ualbf\_\allowbreak{}cyclotomic\_\allowbreak{}eval\_\allowbreak{}pub}, and \texttt{ualbf\_\allowbreak{}target\_\allowbreak{}abundance\_\allowbreak{}num}) resolve to real Lean~4 compiled objects rather than C stubs. To preserve search throughput, the 128-bit hot-path pruning predicates \texttt{check\_\allowbreak{}starvation\_\allowbreak{}kill} and \texttt{check\_\allowbreak{}cdg\_\allowbreak{}forced\_\allowbreak{}kill} in \texttt{rust-engine/src/pruning\_\allowbreak{}dispatch.rs} execute directly in Rust as part of the TCB and are differentially cross-checked against their Lean~4 FFI counterparts (\texttt{ualbf\_\allowbreak{}check\_\allowbreak{}starvation\_\allowbreak{}kill} and \texttt{ualbf\_\allowbreak{}check\_\allowbreak{}cdg\_\allowbreak{}forced\_\allowbreak{}kill}).
     
     \item \textbf{Inactive GPU Pipeline Status:} The highly parallelized batch-factorization GPU Pollard's Rho pipeline, implemented in Apple Metal, is completely bypassed in the active verified paths. High-performance execution relies entirely on sequential CPU loops, leaving the GPU pipelines unverified and unused in QPN search invariants.
 
     \item \textbf{Search Completeness Not Proven:} The Lean library proves individual pruning lemmas, but no theorem states that the search as a whole covers every candidate in its target range. The known coverage gaps are listed in \cref{subsec:bounds_achieved}.
-
-    \item \textbf{Verus Pocklington Primality Assumptions:} The Verus proof chain for \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{rust-engine/src/verus\_\allowbreak{}proofs.rs} currently relies on 8 unproved \texttt{assume(...)} calls covering classical number-theoretic facts (including Fermat's Little Theorem and multiplicative order existence) and the divisibility contradiction step inside \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} itself (detailed in \cref{app:subsec:miller_rabin}). These assumptions form part of the TCB until discharged mechanically.
 \end{enumerate}
 
 \section{Exhaustive Verification of Low-Level Computational Primitives}
 \label{app:verification}
 
-This appendix provides exhaustive technical evidence of the formal verification methodologies applied to the low-level execution invariants of the computational engine. In alignment with the stratified architecture defined in Section~2, our goal is to bridge abstract Lean~4 proofs with high-performance execution without compromising mathematical rigor.
+This appendix provides technical evidence of the formal verification methodology applied to the low-level execution invariants of the computational engine. In alignment with the stratified architecture defined in Section~2, Lean~4 with Mathlib serves as the sole formal verification authority, bridging machine-checked proofs with high-performance Rust execution through compiled C-IR exports and differential parity testing.
 
 \subsection{Pocklington Primality Testing Verification}
 \label{app:subsec:miller_rabin}
 
-The computational engine relies on deterministic primality testing for evaluating component feasibility, specifically via the \texttt{verified\_\allowbreak{}is\_\allowbreak{}prime} routine, which implements a Pocklington primality test structured around \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{rust-engine/src/verus\_\allowbreak{}proofs.rs}.
-
-In the current codebase, Verus mechanically checks the top-level algebraic assembly of \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} (such as the square-comparison contradiction and $f^2 > n - 1$), but the proof chain is \emph{not} zero-assumption: lines~196--340 of \texttt{verus\_\allowbreak{}proofs.rs} contain 8 unproved \texttt{assume(...)} calls that remain in the TCB (\cref{app:tcb}):
+Deterministic primality certification is formally verified in Lean~4 + Mathlib without \texttt{sorry} or unwhitelisted axioms via \texttt{UALBF.Pure.Arithmetic.lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} in \texttt{lean4-proofs/UALBF/Pure/Arithmetic.lean}. Every supporting number-theoretic step is mechanically discharged in Mathlib:
 \begin{enumerate}
-    \item \texttt{lemma\_\allowbreak{}composite\_\allowbreak{}has\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}le\_\allowbreak{}sqrt} (line~203): assumes that any composite $n > 1$ has a prime factor $p \le \sqrt{n}$.
-    \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}mod\_\allowbreak{}divisibility} (line~214): assumes that $a^m \equiv 1 \pmod{n}$ and $p \mid n$ imply $a^m \equiv 1 \pmod{p}$.
-    \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}add\_\allowbreak{}mul} (line~224): assumes modular exponentiation periodicity $a^{qd+r} \equiv a^r \pmod{p}$ when $a^d \equiv 1 \pmod{p}$.
-    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}exists} (line~235): assumes the existence of a multiplicative order $d$ of $a$ modulo~$p$ dividing~$m$.
-    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}prime\_\allowbreak{}factor} (line~246): assumes $f \mid d$ from $d \mid f r$ and $d \nmid (f r)/q$ for every prime $q \mid f$.
-    \item \texttt{lemma\_\allowbreak{}fermat\_\allowbreak{}little\_\allowbreak{}theorem} (line~268): assumes Fermat's Little Theorem, $a^{p-1} \equiv 1 \pmod{p}$ for prime~$p$ with $p \nmid a$.
-    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}le\_\allowbreak{}p\_\allowbreak{}minus\_\allowbreak{}1} (line~278): assumes $a \not\equiv 0 \pmod{p}$ before invoking Fermat's Little Theorem.
-    \item \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate} (line~323): assumes the contradiction step $\forall q \text{ prime},\ q \mid f \implies d \nmid (n - 1)/q$ linking the GCD hypothesis to the order~$d$ modulo~$p$.
+    \item \texttt{lemma\_\allowbreak{}composite\_\allowbreak{}has\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}le\_\allowbreak{}sqrt}: every composite $n > 1$ has a prime factor $p \le \sqrt{n}$ via \texttt{Nat.minFac\_sq\_le\_self}.
+    \item \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}mod\_\allowbreak{}divisibility} and \texttt{lemma\_\allowbreak{}modpow\_\allowbreak{}add\_\allowbreak{}mul}: modular exponentiation reduction across divisors and periodicity modulo~$p$.
+    \item \texttt{lemma\_\allowbreak{}order\_\allowbreak{}exists} and \texttt{lemma\_\allowbreak{}order\_\allowbreak{}prime\_\allowbreak{}factor}: existence of the least multiplicative order $d \mid m$ and proof that $f \mid d$ whenever $d \mid fr$ and $d \nmid (fr)/q$ for all primes $q \mid f$.
+    \item \texttt{lemma\_\allowbreak{}fermat\_\allowbreak{}little\_\allowbreak{}theorem} and \texttt{lemma\_\allowbreak{}order\_\allowbreak{}le\_\allowbreak{}p\_\allowbreak{}minus\_\allowbreak{}1}: Fermat's Little Theorem via \texttt{Nat.ModEq.pow\_totient}, establishing $d \le p - 1$.
+    \item \texttt{lemma\_\allowbreak{}pocklington\_\allowbreak{}certificate}: combines the GCD hypothesis $\gcd(a^{(n-1)/q} - 1, n) = 1$ with the order lower bound $f \le d \le p - 1$ and $f^2 > n - 1 \ge p^2 - 1$ to derive a contradiction for any composite~$n$.
 \end{enumerate}
-Discharging these 8 assumptions is required before the Verus primality pipeline can be removed from the TCB.
 
 \subsection{RNS512 Arithmetic Models and GPU Execution}
 \label{app:subsec:rns512}
 
-For deeper search horizons requiring 512-bit arithmetic (such as Pollard's rho factorization and raycast sieving), the engine employs a Residue Number System (RNS) architecture, specifically \texttt{Rns512}, represented as an 8-channel array of 64-bit integers.
-
-Safely executing 512-bit arithmetic on Highly Parallel GPU architectures introduces significant complexity. To secure this layer, we specify formal models for the core RNS512 operations---specifically Montgomery multiplication and Greatest Common Divisor (GCD) algorithms. 
-
-The Montgomery multiplication specification mathematically models the invariants of the multi-precision reduction sequence, guaranteeing that intermediate modular additions and subtractions preserve congruence without silent overflow across the 64-bit boundaries. Similarly, the GCD specification formalizes the termination and correctness of the Euclidean steps applied to the \texttt{Rns512} channels.
+For deeper search horizons requiring 512-bit arithmetic (such as Pollard's rho factorization and raycast sieving), the engine employs a Residue Number System (RNS) architecture, specifically \texttt{Rns512}, represented as an 8-channel array of 64-bit integers. GPU Pollard's Rho acceleration remains inactive and out of scope for formal verification.
 
 \subsection{Verification Methodology}
 \label{app:subsec:hybrid_verification}
 
-Given the challenges of deploying formally verified code directly to GPU environments (e.g., Metal kernels), and because Pollard's Rho GPU acceleration is currently categorized as \textbf{Inactive} (and restricted strictly to macOS/Metal environments), the framework adopts a CPU-bound testing methodology to ensure the safety and correctness of the underlying computational logic.
-
-This methodology stratifies the verification into two interdependent layers:
+Because GPU acceleration is inactive and restricted to unverified prototypes, the active CPU search engine relies on a unified verification architecture centered on Lean~4:
 \begin{enumerate}
-    \item \textbf{Verus Formal Proofs:} We employ Verus to verify the structural logic and algebraic properties of the CPU-bound reference implementations (such as the RNS512 models and the certificate assembly of the deterministic Pocklington primality tests, subject to the 8 assumed number-theoretic lemmas documented in \cref{app:tcb} and \cref{app:subsec:miller_rabin}). This provides a mechanically checked structural layer for the execution logic.
-    \item \textbf{Property-Based Testing:} To validate the conceptual models of GPU operations, we employ property-based testing (via \texttt{proptest}) entirely on the CPU side. By subjecting the placeholder Montgomery multiplication and GCD logic to 10,000 generated test cases asserting structural parity properties (e.g., \texttt{test\_mont\_mul\_parity\_property} and \texttt{test\_gcd\_parity\_property}), we establish foundational confidence in the logic intended for future GPU execution.
+    \item \textbf{Lean~4 + Mathlib Formal Proofs:} All mathematical theorems---including Pocklington primality certification, starvation pruning (\texttt{UALBF.QPN.AbundancyBound.abundancy\_\allowbreak{}starvation} and \texttt{is\_\allowbreak{}starved\_\allowbreak{}bound}), CDG forced inclusion (\texttt{UALBF.Engine.CyclotomicGraph.forced\_\allowbreak{}inclusion}), and modular obstruction filters---are machine-checked in Lean~4 with zero \texttt{sorry} and zero unwhitelisted axioms. Executable wrappers are exported via \texttt{@[export]} in \texttt{UALBF/FFI.lean} and linked directly into verified Rust binaries.
+    \item \textbf{Fail-Closed FFI and Differential Parity Testing:} Verified builds audit linked archives at build time to guarantee zero C-stub shadowing and fail closed if an unexpected FFI error occurs. Pure arithmetic hot-path checks retained in Rust for throughput (\texttt{check\_\allowbreak{}starvation\_\allowbreak{}kill}, \texttt{check\_\allowbreak{}cdg\_\allowbreak{}forced\_\allowbreak{}kill}, and native modular obstruction fast paths) are documented in the TCB (\cref{app:tcb}) and differentially cross-checked against compiled Lean~4 exports, complemented by CPU property-based tests (\texttt{proptest}) for RNS512 Montgomery multiplication and GCD routines.
 \end{enumerate}
-
-This strategy tightly couples rigorous formal verification with practical fuzzing, delivering exhaustive mathematical confidence and empirical runtime correctness for the active CPU search engine.
 
 \subsection{Formal Verification Manifest}
 \label{app:subsec:verification_manifest}
-This section dynamically lists the extracted semantic hashes from Lean theorems and Rust implementation functions, confirming the cryptographically verifiable linkage between the mathematical formalisms and high-performance execution.
+This section dynamically lists the extracted semantic hashes from verified Lean~4 theorems, confirming the cryptographically verifiable linkage between the formal proofs and the proof manifest.
 
 \input{verification_manifest.tex}

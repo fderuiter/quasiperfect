@@ -473,7 +473,6 @@ nix build .#checks.${NIX_ARCH}.formatting
 nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
-nix build .#checks.${NIX_ARCH}.verus-proofs
 ```
 
 The test suite covers:
@@ -578,7 +577,7 @@ Contributions to UALBF are welcome. Enter `nix develop` (which activates the `.p
 - Fast pre-commit hooks pass (run pre-commit across all files via `.pre-commit-config.yaml`)
 - Lean 4 proofs compile cleanly (`lake build`) and Rust workspace release tests pass (`cargo test`)
 - Makefile quality gates pass (check-core, `make check-python`, check-paper, and `make verify-sync`)
-- Nix flake checks pass (formatting, warnings, rust-literals, latex-paper, and verus-proofs)
+- Nix flake checks pass (formatting, warnings, rust-literals, and latex-paper)
 
 ---
 

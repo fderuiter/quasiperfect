@@ -1,7 +1,30 @@
 use crate::types::{Uint, UintExt};
 
+/// Hot-path 128-bit starvation pruning predicate (TCB; differentially cross-checked against
+/// Lean 4 export `ualbf_check_starvation_kill` and `UALBF.QPN.AbundancyBound.is_starved_bound`).
+pub fn check_starvation_kill(s_l: u128, n_l: u128, best_num: u128, best_den: u128) -> bool {
+    let lhs = s_l * best_num;
+    let rhs = 2 * n_l * best_den;
+    lhs < rhs
+}
+
+/// Hot-path 128-bit CDG forced pruning predicate (TCB; differentially cross-checked against
+/// Lean 4 export `ualbf_check_cdg_forced_kill` and `UALBF.Engine.CyclotomicGraph.forced_inclusion`).
+pub fn check_cdg_forced_kill(
+    s_l: u128,
+    n_l: u128,
+    forced_num: u128,
+    forced_den: u128,
+    target_num: u128,
+    target_den: u128,
+) -> bool {
+    let lhs = (s_l * forced_num) * target_den;
+    let rhs = (n_l * forced_den) * target_num;
+    lhs > rhs
+}
+
 /// Centralized modular dispatch wrapper for starvation checks.
-/// Automatically executes Verus-verified 128-bit fast paths when values safely fit,
+/// Executes overflow-guarded 128-bit fast paths when values safely fit,
 /// and falls back to exact 512-bit mathematical checks to prevent silent skipped evaluations.
 pub fn dispatch_starvation_check(
     s_l: Uint,
@@ -27,9 +50,7 @@ pub fn dispatch_starvation_check(
                     && n_l_128 <= u128::MAX / 2
                     && (n_l_128 * 2) <= u128::MAX / best_den
                 {
-                    return crate::verus_proofs::check_starvation_kill(
-                        s_l_128, n_l_128, best_num, best_den,
-                    );
+                    return check_starvation_kill(s_l_128, n_l_128, best_num, best_den);
                 }
             }
         }
@@ -53,7 +74,7 @@ pub fn dispatch_starvation_check(
 }
 
 /// Centralized modular dispatch wrapper for CDG forced pruning checks.
-/// Automatically executes Verus-verified 128-bit fast paths when values safely fit,
+/// Executes overflow-guarded 128-bit fast paths when values safely fit,
 /// and falls back to exact 512-bit mathematical checks to prevent silent skipped evaluations.
 pub fn dispatch_cdg_forced_check(
     s_l: Uint,
@@ -85,7 +106,7 @@ pub fn dispatch_cdg_forced_check(
                 .is_some();
 
             if lhs_ok && rhs_ok {
-                let pruned = crate::verus_proofs::check_cdg_forced_kill(
+                let pruned = check_cdg_forced_kill(
                     s_l_128, n_l_128, f_num_128, f_den_128, t_num_val, t_den_val,
                 );
                 if pruned {
