@@ -295,6 +295,7 @@ def test_curses_gui_headless_queue_processing(monkeypatch, tmp_path):
     args = run_gui.parse_args()
 
     gui = run_gui.CursesGUI(stdscr=None, args=args)
+    gui.script_dir = str(tmp_path)
 
     # Inject messages into queue in logical pipeline execution order
     gui.queue.put({"type": "init"})
@@ -1158,3 +1159,207 @@ def test_pause_resume_handles_missing_sigstop_and_process_lookup_error(monkeypat
     monkeypatch.delattr(signal, "SIGSTOP", raising=False)
     assert gui.toggle_pause() is False
     assert gui.process_runner.pause_active() is False
+
+
+# ==============================================================================
+# 7. Hardened Exit Codes, Anchored Paths, and Manifest Error Surfacing Tests
+# ==============================================================================
+
+
+def test_headless_main_exit_codes_for_success_lean_and_engine_failures(
+    monkeypatch, tmp_path
+):
+    """Verify main() in --headless mode propagates 0, 1 (Lean), 2, 3, and crash exit codes."""
+
+    def run_headless_scenario(
+        lean_ok: bool, engine_code: int | None, raise_in_pipeline: bool = False
+    ):
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "run_gui.py",
+                "--headless",
+                "--allow-ephemeral-signing-key",
+            ],
+        )
+
+        def fake_lake_build(self, _lean_project_dir, q):
+            if raise_in_pipeline:
+                raise RuntimeError("boom in pipeline")
+            self.build_ok = lean_ok
+            q.put(
+                {"type": "lean_build", "sub": "OK"}
+                if lean_ok
+                else {"type": "lean_build", "sub": "FAIL", "reason": "1"}
+            )
+
+        def fake_scan(self):
+            self.sorry_count = 0
+            self.axiom_count = 0
+            self.theorems = {"qpn_is_odd_square": "verified"}
+            self.scan_ok = True
+            self.scan_error = None
+
+        def fake_run_engine(self, _release):
+            self.last_engine_exit_code = engine_code
+            return engine_code == 0
+
+        monkeypatch.setattr(run_gui.LeanProofStatus, "run_lake_build", fake_lake_build)
+        monkeypatch.setattr(run_gui.LeanProofStatus, "scan", fake_scan)
+        monkeypatch.setattr(run_gui.CursesGUI, "_run_engine", fake_run_engine)
+        monkeypatch.setattr(
+            run_gui.CursesGUI,
+            "_export_telemetry",
+            lambda self: None,
+        )
+
+        try:
+            run_gui.main()
+            return 0
+        except SystemExit as exc:
+            return exc.code
+
+    assert run_headless_scenario(lean_ok=True, engine_code=0) == 0
+    assert run_headless_scenario(lean_ok=False, engine_code=None) == 1
+    assert run_headless_scenario(lean_ok=True, engine_code=2) == 2
+    assert run_headless_scenario(lean_ok=True, engine_code=3) == 3
+    assert run_headless_scenario(lean_ok=True, engine_code=101) == 101
+    assert run_headless_scenario(lean_ok=True, engine_code=-11) == 139
+    assert (
+        run_headless_scenario(lean_ok=True, engine_code=None, raise_in_pipeline=True)
+        == 1
+    )
+
+    # Interactive mode still exits cleanly (returns None / code 0) even after a failed run
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--allow-ephemeral-signing-key"])
+    monkeypatch.setattr(run_gui.curses, "wrapper", lambda fn: None)
+    assert run_gui.main() is None
+
+
+def test_lean_proof_status_scan_anchored_from_repo_root_and_relative_env(
+    monkeypatch, tmp_path
+):
+    """LeanProofStatus.scan() loads ualbf-project/proof_manifest.json from repo root and honors relative UALBF_PROOF_MANIFEST."""
+    repo_root = Path(__file__).parent.parent.parent
+    monkeypatch.delenv("UALBF_PROOF_MANIFEST", raising=False)
+    monkeypatch.chdir(repo_root)
+
+    lps = run_gui.LeanProofStatus(str(repo_root / "ualbf-project" / "lean4-proofs"))
+    lps.scan()
+    assert lps.scan_ok is True
+    assert lps.scan_error is None
+    assert len(lps.theorems) > 0
+
+    # Relative UALBF_PROOF_MANIFEST override remains functional
+    sub = tmp_path / "custom"
+    sub.mkdir()
+    rel_manifest = sub / "my_manifest.json"
+    rel_manifest.write_text(
+        json.dumps(
+            {
+                "verified_logic_hash": "deadbeef",
+                "theorems": [
+                    {"name": "UALBF.QPN.demo_thm", "status": "proven", "checksum": "1"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("UALBF_PROOF_MANIFEST", "custom/my_manifest.json")
+    lps_rel = run_gui.LeanProofStatus(str(tmp_path))
+    lps_rel.scan()
+    assert lps_rel.scan_ok is True
+    assert lps_rel.scan_error is None
+    assert lps_rel.theorems == {"demo_thm": "proven"}
+
+
+def test_lean_scan_failure_surfaces_in_queue_telemetry_and_ui(monkeypatch, tmp_path):
+    """Invalid UALBF_PROOF_MANIFEST sets scan_ok=False, logs error, exports to telemetry.json, and renders in UI."""
+    missing_manifest = tmp_path / "does_not_exist.json"
+    monkeypatch.setenv("UALBF_PROOF_MANIFEST", str(missing_manifest))
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.script_dir = str(tmp_path)
+    gui.lean_status.build_ok = True
+    gui.lean_status.scan()
+
+    assert gui.lean_status.scan_ok is False
+    assert gui.lean_status.scan_error is not None
+    assert "does_not_exist.json" in gui.lean_status.scan_error
+
+    # Queue processing logs an error instead of a false-green check
+    gui.queue.put(
+        {
+            "type": "lean_scan",
+            "sorry": gui.lean_status.sorry_count,
+            "axiom": gui.lean_status.axiom_count,
+            "scan_ok": gui.lean_status.scan_ok,
+            "scan_error": gui.lean_status.scan_error,
+        }
+    )
+    gui._process_queue()
+    assert any(
+        level == "error" and "Lean scan failed" in text
+        for _, text, level in gui.log_lines
+    )
+    assert not any(
+        level == "success" and "Lean scan" in text for _, text, level in gui.log_lines
+    )
+
+    # Telemetry export includes scan_ok and scan_error
+    gui._export_telemetry()
+    telemetry_data = json.loads(
+        (tmp_path / "telemetry.json").read_text(encoding="utf-8")
+    )
+    assert telemetry_data["lean_statuses"]["scan_ok"] is False
+    assert "does_not_exist.json" in telemetry_data["lean_statuses"]["scan_error"]
+
+    # Compact Lean status line surfaces manifest error in red
+    gui.show_lean_overlay = False
+    gui._render()
+    compact_lines = [
+        (text, attr) for (_, _, text, attr) in win.writes if "Lean [" in text
+    ]
+    assert any(
+        "manifest error:" in text and attr == gui.C_RED for text, attr in compact_lines
+    )
+
+    # Lean overlay surfaces manifest error instead of silent unknown
+    gui.show_lean_overlay = True
+    gui._render()
+    overlay_texts = [text for (_, _, text, _) in win.writes]
+    assert any("Manifest Error" in t for t in overlay_texts)
+    assert any("✗ load error" in t for t in overlay_texts)
+
+
+def test_profile_json_and_telemetry_export_anchored_to_script_dir(
+    monkeypatch, tmp_path
+):
+    """get_dashboard_telemetry_interval() and _export_telemetry() anchor to script_dir regardless of CWD."""
+    fake_script_dir = tmp_path / "engine_dir"
+    fake_script_dir.mkdir()
+    other_cwd = tmp_path / "elsewhere"
+    other_cwd.mkdir()
+
+    (fake_script_dir / "profile.json").write_text(
+        json.dumps({"dashboard_telemetry_interval_ms": 125}), encoding="utf-8"
+    )
+    (other_cwd / "profile.json").write_text(
+        json.dumps({"dashboard_telemetry_interval_ms": 999}), encoding="utf-8"
+    )
+
+    monkeypatch.chdir(other_cwd)
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(fake_script_dir))
+    assert run_gui.get_dashboard_telemetry_interval() == 125
+
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    args = run_gui.parse_args(["--headless"])
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+    gui.script_dir = str(fake_script_dir)
+    gui._export_telemetry()
+
+    assert (fake_script_dir / "telemetry.json").exists()
+    assert not (other_cwd / "telemetry.json").exists()

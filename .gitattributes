@@ -1,19 +1,30 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
-# Improve hunk header and 3-way merge context boundaries for recurring Rust/Python/Markdown hotspots
+# Improve hunk header and 3-way merge context boundaries for recurring hotspots
 *.rs diff=rust
 *.py diff=python
 *.md diff=markdown
+*.tex diff=tex
+*.bib diff=bibtex
+*.sh diff=bash
+*.c diff=cpp
+*.h diff=cpp
 
-# Mark generated manifests and telemetry artifacts to reduce PR diff noise
+# Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
 ualbf-project/proof_manifest.json linguist-generated=true
 ualbf-project/paper/telemetry.tex linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/Engine/SearchState.lean linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/FFI_generated.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/ManifestConstants.lean linguist-generated=true
+ualbf-project/lean4-proofs/include/verification_lib.h linguist-generated=true
+ualbf-project/lean4-proofs/schema_generated.h linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.h linguist-generated=true
 ualbf-project/rust-engine/src/lean_export.rs linguist-generated=true
 ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
 ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
+site-data/verified_claims.json linguist-generated=true
+site/package-lock.json linguist-generated=true
 

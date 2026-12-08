@@ -22,6 +22,8 @@ SKIP_VERIFICATION_LIB ?= 0
 #   make check-core — Runs Rust formatting and Clippy, and Lean formatting
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
 #   make check-paper — Verifies paper unit tests and LaTeX macro synchronization
+#   make export-site-data — Export deterministic site-data/verified_claims.json bundle
+#   make verify-site-data — Verify site-data/verified_claims.json matches authoritative manifests
 #   make verify-sync — Verify generated specifications alignment and workspace cleanliness
 #   make site-build — Build the Astro Islands static research site in ../site
 #   make site-dev   — Run the Astro local development server for ../site
@@ -30,10 +32,10 @@ SKIP_VERIFICATION_LIB ?= 0
 # IMPORTANT: Lean must be built BEFORE Rust, as the Rust engine
 # links against the Lean C-IR static library produced by `lake build`.
 
-.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper site-build site-dev site-check help
-
+.PHONY: all
 all: verification-lib lean rust ## Build Lean proofs, then Rust engine
 
+.PHONY: proof-tree
 proof-tree: all ## Emit a bounded proof-tree certificate and verify it with the Lean 4 validator
 	@set -eu; \
 	engine=""; \
@@ -55,14 +57,18 @@ proof-tree: all ## Emit a bounded proof-tree certificate and verify it with the 
 	"$$engine" --emit-proof-tree "$(PROOF_TREE_BOUND)" "$(PROOF_TREE_OUT)"; \
 	python3 verify_cert.py --proof-tree "$(PROOF_TREE_OUT)"
 
+.PHONY: help
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
 
+.PHONY: audit
 audit: verification-lib ## Run safety and proof audit checks
 	python3 auditor.py
 
+.PHONY: check
 check: check-core check-python check-paper ## Runs check-core, check-python, and check-paper targets
 
+.PHONY: check-core
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
 	cargo clippy --workspace -- -D warnings
@@ -76,6 +82,7 @@ else
 endif
 	./scripts/check-code-quality.sh
 
+.PHONY: check-python
 check-python: verification-lib ## Runs Python style checks, type-checking, doc validation, and unit tests
 ifeq ($(SKIP_LITERALS_CHECK),1)
 	python3 scripts/check_python_quality.py --skip-literals
@@ -83,25 +90,38 @@ else
 	python3 scripts/check_python_quality.py
 endif
 
+.PHONY: check-paper
 check-paper: verification-lib ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
 
+.PHONY: export-site-data
+export-site-data: ## Export deterministic site-data/verified_claims.json bundle
+	python3 scripts/export_site_data.py
+
+.PHONY: verify-site-data
+verify-site-data: ## Verify site-data/verified_claims.json matches authoritative manifests
+	python3 scripts/export_site_data.py --check
+
+.PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
 	npm run build
 
+.PHONY: site-dev
 site-dev: ## Run the Astro local development server for ../site
 	@set -eu; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
 	npm run dev
 
+.PHONY: site-check
 site-check: site-build ## Validate static site links, manifests, KaTeX, and accessibility
 	cd ../site && npm run check
 
 VERIFY_SYNC_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),,verification-lib)
+.PHONY: verify-sync
 verify-sync: $(VERIFY_SYNC_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 ifeq ($(SKIP_VERIFICATION_LIB),1)
 	@echo "Skipping verification-lib build (SKIP_VERIFICATION_LIB=1)"
@@ -122,6 +142,7 @@ endif
 	fi
 
 
+.PHONY: verification-lib
 verification-lib: ## Build and stage the native verification_lib Python extension
 	cd verification-lib && cargo build --release --features python,signing
 	@set -eu; \
@@ -147,10 +168,12 @@ verification-lib: ## Build and stage the native verification_lib Python extensio
 	cp -f "$$src" ./verification_lib.so; \
 	python3 -c "import os, sys; sys.path.insert(0, '.'); import verification_lib; expected = os.path.realpath('./verification_lib.so'); actual = os.path.realpath(getattr(verification_lib, '__file__', '')); assert actual == expected, f'Imported verification_lib from {actual}, expected {expected}'"
 
+.PHONY: lean
 lean: verification-lib ## Build only Lean (requires mathlib)
 	./scripts/export_lean_specs.py
 	cd lean4-proofs && lake build UALBF validator
 
+.PHONY: rust
 rust: lean ## Build only Rust (requires prior `make lean`)
 	./scripts/export_lean_specs.py
 	python3 auditor.py
@@ -158,6 +181,7 @@ rust: lean ## Build only Rust (requires prior `make lean`)
 	cd rust-engine && cargo build --release --features signing;
 
 
+.PHONY: clean
 clean: ## Clean Lean, Rust, and verification_lib build artifacts
 	@if command -v lake >/dev/null 2>&1; then (cd lean4-proofs && lake clean); fi
 	cd rust-engine && cargo clean

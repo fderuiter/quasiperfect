@@ -6,7 +6,7 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## What is established
 
-- The Lean library builds with warnings as errors. Every theorem registered in `proof_manifest.json` is proven, and no axioms are whitelisted (see `TCB.md` §4a).
+- The Lean library builds with warnings as errors. Of the 92 theorems registered in `proof_manifest.json`, 90 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/Pure/ABCConjecture.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
 - Proven results about a quasiperfect number N include:
   - N is an odd perfect square.
   - N satisfies the mod-8 and mod-24 (Touchard) residue constraints on σ(N).
@@ -16,7 +16,7 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## What is not established
 
-- **No lower bound on N.** The search engine is a prototype. It only considers primes below 250,000 with exponent 2e ≤ 8 (#565). Its CDG "forced cascade" prune is unsound (#566). Several pruning rules rest on assumptions that are not proven, and trace events label each prune with the theorem behind it or the assumption it makes.
+- **No lower bound on N.** The search engine is a prototype. Although `bounds_manifest.json` configures dynamic defaults (`sieve_limit: 0` and `max_exponent: 0`), several pruning rules rest on assumptions that are not proven, and trace events label each prune with the theorem behind it or the assumption it makes.
 - The current literature bounds are N > 10⁴⁵ (Alekseyev 2026) and ω(N) ≥ 7 (Hagis & Cohen 1982). An ω(N) ≥ 8 claim (Toyohara–Tao–Yao 2026) is still conditional.
 
 ## Direction

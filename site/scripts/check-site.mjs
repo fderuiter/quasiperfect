@@ -87,8 +87,8 @@ for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']
   if (!html.includes('does not establish any lower bound on N')) {
     fail(`Prototype caveat summary missing from ${page}`);
   }
-  if (!html.includes('250,000')) {
-    fail(`Prototype prime bound caveat missing from ${page}`);
+  if (!html.includes('sieve_limit = 0 and max_exponent = 0')) {
+    fail(`Prototype dynamic bounds caveat missing from ${page}`);
   }
 }
 
