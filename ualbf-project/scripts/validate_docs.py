@@ -410,6 +410,7 @@ STANDARD_ENV_VARS = {
     "TMPDIR",
     "TEMP",
     "TMP",
+    "CI",
     "GITHUB_ACTIONS",
     "GITHUB_REPOSITORY",
     "GITHUB_EVENT_PATH",

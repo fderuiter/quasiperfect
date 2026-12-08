@@ -6,25 +6,49 @@ UALBF Centralized Python Quality Verification Wrapper
 Orchestrates Python code quality, style, typing, and verification passes:
 1. Mandatory code literal checks (scripts/check_literals.py)
 2. Mandatory metadata verification (verify_metadata.py)
-3. Optional linter passes (black, flake8, mypy) using importlib.util.find_spec
-   and python3 -m execution.
+3. Linter passes (black, flake8, mypy) resolved via importlib.util.find_spec
+   with fallback to standalone binaries on PATH via shutil.which.
 4. Mandatory documentation specification checks (scripts/validate_docs.py --check-specs)
 5. Mandatory tuning guide validation (scripts/validate_tuning_guide.py)
-6. Mandatory unit test execution (pytest tests paper)
+6. Mandatory unit test execution with coverage enforcement (pytest tests paper)
 
-If an optional linter module (black, flake8, mypy) is absent from the Python
-environment, a diagnostic warning is emitted detailing installation instructions,
-and the pass is safely skipped without aborting check-python. If an installed
-linter reports violations, or if any mandatory check fails, the process exits
-with code 1.
+By default, missing linters (black, flake8, mypy) or missing pytest_cov fail
+closed with exit code 1 and remediation instructions on stderr. Outside CI,
+passing --allow-missing-tools skips missing linters or coverage enforcement
+with warnings while preserving test_verify_cert.py exclusions.
 """
 
+import argparse
 import importlib.util
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+CI_TRUTHY_VALUES = frozenset({"1", "true", "yes"})
+
+
+def is_ci_environment() -> bool:
+    """Return True when the CI environment variable is set to a truthy value."""
+    return os.environ.get("CI", "").strip().lower() in CI_TRUTHY_VALUES
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Run UALBF Python quality, lint, type, doc, and unit test checks."
+    )
+    parser.add_argument(
+        "--allow-missing-tools",
+        action="store_true",
+        default=False,
+        help=(
+            "Local development escape hatch: warn and skip missing linters or "
+            "pytest_cov instead of failing. Forbidden when CI is set."
+        ),
+    )
+    return parser.parse_args(argv)
 
 
 def resolve_project_root() -> Path:
@@ -49,29 +73,54 @@ def run_mandatory_script(cmd: list[str], description: str, cwd: Path) -> bool:
     return True
 
 
-def run_optional_linter(module_name: str, args: list[str], cwd: Path) -> bool:
+def run_optional_linter(
+    module_name: str,
+    args: list[str],
+    cwd: Path,
+    allow_missing_tools: bool = False,
+) -> bool:
     """
-    Check if optional linter module is installed via importlib.util.find_spec.
-    If present, run via python3 -m <module_name> <args>.
-    If missing, display a warning with installation instructions and skip.
-    Return False if installed linter reports violations (non-zero exit), True otherwise.
+    Resolve a linter via importlib.util.find_spec first, falling back to shutil.which.
+    If present, run it and return False on non-zero exit code.
+    If missing, fail closed with an [ERROR] on stderr unless allow_missing_tools is True,
+    in which case emit a [WARNING] and return True.
     """
     spec = importlib.util.find_spec(module_name)
-    if spec is None:
-        print(
-            f"[WARNING] Optional linter module '{module_name}' is not installed in the active Python environment."
-        )
-        print(
-            f"          Skipping '{module_name}' check. To install: pip install {module_name}"
-        )
-        return True
+    if spec is not None:
+        cmd = [sys.executable, "-m", module_name] + args
+    else:
+        tool_bin = shutil.which(module_name)
+        if tool_bin is not None:
+            cmd = [tool_bin] + args
+        elif allow_missing_tools:
+            print(
+                f"[WARNING] Linter '{module_name}' is not installed in the active Python environment or on PATH."
+            )
+            print(
+                f"          Skipping '{module_name}' check because --allow-missing-tools was specified. "
+                f"To install: pip install {module_name}"
+            )
+            return True
+        else:
+            print(
+                f"[ERROR] Required linter '{module_name}' is not installed in the active Python environment or on PATH.",
+                file=sys.stderr,
+            )
+            print(
+                f"        To install: pip install {module_name} (or run inside 'nix develop').",
+                file=sys.stderr,
+            )
+            print(
+                "        For local development without linters, pass --allow-missing-tools (not permitted in CI).",
+                file=sys.stderr,
+            )
+            return False
 
-    cmd = [sys.executable, "-m", module_name] + args
-    print(f"==> [OPTIONAL LINTER] Running {module_name}: {' '.join(cmd)}")
+    print(f"==> [LINTER] Running {module_name}: {' '.join(cmd)}")
     res = subprocess.run(cmd, cwd=cwd)
     if res.returncode != 0:
         print(
-            f"[ERROR] Optional linter '{module_name}' reported violations (exit code {res.returncode}).",
+            f"[ERROR] Linter '{module_name}' reported violations (exit code {res.returncode}).",
             file=sys.stderr,
         )
         return False
@@ -79,15 +128,15 @@ def run_optional_linter(module_name: str, args: list[str], cwd: Path) -> bool:
     return True
 
 
-def run_unit_tests(cwd: Path) -> bool:
-    """Run mandatory unit test suite via pytest."""
+def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
+    """Run mandatory unit test suite via pytest with coverage enforcement."""
     description = "pytest unit test suite"
     print(f"==> [MANDATORY] Running {description}")
 
     pytest_spec = importlib.util.find_spec("pytest")
     pytest_cov_spec = importlib.util.find_spec("pytest_cov")
 
-    cmd = []
+    cmd: list[str] = []
     if pytest_spec is not None:
         cmd = [sys.executable, "-m", "pytest"]
     else:
@@ -103,7 +152,33 @@ def run_unit_tests(cwd: Path) -> bool:
             return False
 
     if pytest_cov_spec is None:
-        cmd.extend(["-o", "addopts="])
+        if not allow_missing_tools:
+            print(
+                "[ERROR] Required coverage plugin 'pytest_cov' (pytest-cov) is not installed in the active Python environment.",
+                file=sys.stderr,
+            )
+            print(
+                "        To install: pip install pytest-cov (or run inside 'nix develop').",
+                file=sys.stderr,
+            )
+            print(
+                "        For local development without coverage enforcement, pass --allow-missing-tools (not permitted in CI).",
+                file=sys.stderr,
+            )
+            return False
+
+        print(
+            "[WARNING] Coverage plugin 'pytest_cov' (pytest-cov) is not installed; "
+            "skipping coverage enforcement because --allow-missing-tools was specified."
+        )
+        cmd.extend(
+            [
+                "-o",
+                "addopts=",
+                "--ignore=ualbf-project/tests/test_verify_cert.py",
+                "--ignore=tests/test_verify_cert.py",
+            ]
+        )
 
     cmd.extend(["tests", "paper"])
 
@@ -119,7 +194,17 @@ def run_unit_tests(cwd: Path) -> bool:
     return True
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+
+    if args.allow_missing_tools and is_ci_environment():
+        print(
+            "[ERROR] '--allow-missing-tools' is forbidden when running in CI "
+            "(CI environment variable is set).",
+            file=sys.stderr,
+        )
+        return 1
+
     project_root = resolve_project_root()
 
     # Ensure PATH contains ~/.local/bin if present
@@ -143,15 +228,20 @@ def main() -> int:
     ):
         failures += 1
 
-    # 3. Optional Linters: black, flake8, mypy
-    optional_linters = [
+    # 3. Linters: black, flake8, mypy
+    linters = [
         ("black", ["--check", "."]),
         ("flake8", ["."]),
         ("mypy", ["."]),
     ]
 
-    for module_name, linter_args in optional_linters:
-        if not run_optional_linter(module_name, linter_args, project_root):
+    for module_name, linter_args in linters:
+        if not run_optional_linter(
+            module_name,
+            linter_args,
+            project_root,
+            allow_missing_tools=args.allow_missing_tools,
+        ):
             failures += 1
 
     # 4. Mandatory: Validate docs & specs
@@ -171,7 +261,7 @@ def main() -> int:
         failures += 1
 
     # 6. Mandatory: Run unit tests
-    if not run_unit_tests(project_root):
+    if not run_unit_tests(project_root, allow_missing_tools=args.allow_missing_tools):
         failures += 1
 
     if failures > 0:
