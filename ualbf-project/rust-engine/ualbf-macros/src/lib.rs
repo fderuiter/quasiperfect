@@ -77,7 +77,7 @@ pub fn universal_pruning_bounds(_input: TokenStream) -> TokenStream {
             let num = crate::types::Uint::from_u64(target_num);
             let den = crate::types::Uint::from_u64(target_den);
             let lhs = s_l.checked_mul(den);
-            let rhs = n_l.checked_mul(num);
+            let rhs = n_l.checked_mul(num).and_then(|v| v.checked_add(den));
             match (lhs, rhs) {
                 (Some(l), Some(r)) => l > r,
                 _ => false,
