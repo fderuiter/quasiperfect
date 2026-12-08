@@ -72,7 +72,10 @@ lean4-proofs/
 
 
 - **`UALBF/QPN/PrasadSunitha.lean`**
-  An extensive proof establishing the Prasad-Sunitha bound, specifically establishing that any QPN un-divisible by 3 and 5 ($\gcd(N, 15) = 1$) must possess a minimum of $\omega(N) \ge 15$ distinct prime factors.
+  An extensive proof establishing the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the coprime-to-3 bound ($\omega(N) \ge 7$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
+
+- **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**
+  Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) via a pure-kernel certificate verifier and 8 independently kernel-checked certificate chunks (zero axioms, zero sorry, zero native_decide).
 
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
@@ -111,6 +114,18 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/ABCConjecture.lean`
 - `UALBF/QPN/BasicProperties.lean`
+- `UALBF/QPN/HagisCohen.lean`
+- `UALBF/QPN/HagisCohenCore.lean`
+- `UALBF/QPN/HagisCohenVerifier.lean`
+- `UALBF/QPN/HagisCohenCert.lean`
+- `UALBF/QPN/HagisCohenCert1.lean`
+- `UALBF/QPN/HagisCohenCert2.lean`
+- `UALBF/QPN/HagisCohenCert3.lean`
+- `UALBF/QPN/HagisCohenCert4.lean`
+- `UALBF/QPN/HagisCohenCert5.lean`
+- `UALBF/QPN/HagisCohenCert6.lean`
+- `UALBF/QPN/HagisCohenCert7.lean`
+- `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`

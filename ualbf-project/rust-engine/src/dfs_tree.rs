@@ -875,18 +875,27 @@ pub fn check_and_evaluate_node(
     let pad = remaining_components.saturating_sub(hypothetical.len() - curr.factors.len());
     // arbitrary non-3/5 prime to simulate maximum possible length
     hypothetical.resize(hypothetical.len() + pad, 7);
-    let baseline_min = if factor_3_starved && factor_5_starved {
-        prasad_sunitha_bound
+    let (baseline_min, min_factors_status) = if factor_3_starved && factor_5_starved {
+        (
+            prasad_sunitha_bound,
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn",
+        )
     } else if factor_3_starved {
-        div_5_coprime_3_bound
+        (
+            div_5_coprime_3_bound,
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3",
+        )
     } else {
-        baseline_min_val
+        (
+            baseline_min_val,
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_hagis1982",
+        )
     };
 
     let has_3 = hypothetical.contains(&3);
     let has_5 = hypothetical.contains(&5);
     let ps_satisfied = if !has_3 && !has_5 {
-        hypothetical.len() >= 15
+        hypothetical.len() >= prasad_sunitha_bound
     } else {
         hypothetical.len() >= baseline_min
     };
@@ -909,7 +918,7 @@ pub fn check_and_evaluate_node(
                         curr_factors: curr.factors.len(),
                         remaining_components,
                     },
-                    verification_status: "lean: UALBF.Engine.prasad_sunitha_component_bound",
+                    verification_status: min_factors_status,
                 },
             );
         }
@@ -2930,6 +2939,10 @@ mod tests {
                                     crate::manifest_constants::DIV_5_COPRIME_3_BOUND as usize,
                                     "Expected the div-5/coprime-3 manifest bound when factor 3 is starved"
                                 );
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 1: Pruned by TargetBound")
@@ -2997,6 +3010,10 @@ mod tests {
                                 ..
                             } => {
                                 assert_eq!(dynamic_min_factors, 15, "Expected Prasad-Sunitha bound of 15 when both factor 3 and 5 are starved");
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 2: Pruned by TargetBound")
@@ -3065,6 +3082,10 @@ mod tests {
                             } => {
                                 let expected_baseline = get_min_prime_factors();
                                 assert_eq!(dynamic_min_factors, expected_baseline, "Expected baseline bound of {} when neither factor 3 nor 5 is starved", expected_baseline);
+                                assert_eq!(
+                                    event.verification_status,
+                                    "lean: UALBF.Engine.prasad_sunitha_component_bound_hagis1982"
+                                );
                             }
                             crate::trace::PruneReason::TargetBound => {
                                 panic!("Case 3: Pruned by TargetBound")

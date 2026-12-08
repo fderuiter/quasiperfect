@@ -402,25 +402,27 @@ theorem abundancy_overflow_kill_sound (b : UALBF.Bipartition) (target_num target
   have h_NR_pos : (b.N_R : ℚ) > 0 := Nat.cast_pos.mpr b.h_pos.2
   have h_tden_pos : (target_den : ℚ) > 0 := Nat.cast_pos.mpr h_den_pos
   have h_sigma_NR : (sigma b.N_R : ℚ) ≥ (b.N_R : ℚ) := by
-    have h_mem : b.N_R ∈ b.N_R.divisors := Nat.mem_divisors_self.mpr (by omega)
-    have h_sum : b.N_R ≤ ∑ d ∈ b.N_R.divisors, d := Finset.single_le_sum (fun _ _ => Nat.zero_le _) h_mem
-    exact_mod_cast h_sum
+    have h_mem : b.N_R ∈ b.N_R.divisors := Nat.mem_divisors_self b.N_R (by have := b.h_pos.2; omega)
+    have h_sum : b.N_R ≤ sigma b.N_R :=
+      Finset.single_le_sum (f := fun d => d) (fun _ _ => Nat.zero_le _) h_mem
+    exact Nat.cast_le.mpr h_sum
   have h_abund_NR : abundancy_index b.N_R ≥ 1 := by
     unfold abundancy_index
     rw [ge_iff_le, one_le_div₀ h_NR_pos]
     exact h_sigma_NR
   have h_abund_NL : abundancy_index b.N_L > (target_num : ℚ) / (target_den : ℚ) := by
     unfold abundancy_index
-    rw [div_lt_div_iff₀ h_NL_pos h_tden_pos]
-    exact_mod_cast h_overflow
-  have h_mul : abundancy_index b.N = abundancy_index b.N_L * abundancy_index b.N_R :=
-    abundancy_index_mul b.h_coprime
-  have h_pos_NL : abundancy_index b.N_L > 0 := by
-    unfold abundancy_index
-    positivity
+    rw [gt_iff_lt, div_lt_div_iff₀ h_tden_pos h_NL_pos]
+    linarith
+  have h_mul : abundancy_index b.N = abundancy_index b.N_L * abundancy_index b.N_R := by
+    have h_mul_idx := abundancy_index_mul b.h_coprime
+    rw [← b.h_mul] at h_mul_idx
+    exact h_mul_idx
+  have h_nonneg_NL : 0 ≤ abundancy_index b.N_L :=
+    le_trans (div_nonneg (Nat.cast_nonneg _) (le_of_lt h_tden_pos)) (le_of_lt h_abund_NL)
   calc abundancy_index b.N
     _ = abundancy_index b.N_L * abundancy_index b.N_R := h_mul
-    _ ≥ abundancy_index b.N_L * 1 := by nlinarith
+    _ ≥ abundancy_index b.N_L * 1 := mul_le_mul_of_nonneg_left h_abund_NR h_nonneg_NL
     _ = abundancy_index b.N_L := mul_one _
     _ > (target_num : ℚ) / (target_den : ℚ) := h_abund_NL
 

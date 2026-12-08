@@ -27,7 +27,7 @@
     "hagis1982": {
       "proof_bound": 7,
       "engine_justified_gap": 0,
-      "justification": "Baseline min prime factors.",
+      "justification": "Unconditional Hagis & Cohen (1982) 7-factor lower bound proved in Lean 4 for all quasiperfect numbers, including 3-divisible cases (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound).",
       "is_axiomatic": false,
       "citation": {
         "author": "Hagis & Cohen",

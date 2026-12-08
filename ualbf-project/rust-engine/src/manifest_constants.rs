@@ -58,7 +58,7 @@ pub const LATTICE_PRECISION_TOLERANCE: f64 = 1e-09;
 #[cfg(not(verus_keep_ghost))]
 pub const LATTICE_TARGET_PENALTY_BASE: f64 = 1000000000.0;
 #[cfg(not(verus_keep_ghost))]
-pub const MANIFEST_HASH: &str = "f6d7058bacf4ab4e4cb8c93dc725f34d085c52f0ab6c29be68f97547887c5903";
+pub const MANIFEST_HASH: &str = "0de6f3bad2dbbf9445798413c27320d6c92ba30f1e26d8128dd93aaa88b070e2";
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -89,5 +89,5 @@ verus! {
     pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = 30;
     pub const TOUCHARD_MOD_24_MODULUS: u32 = 24;
     pub const CRT_MODULUS_PRODUCT: u32 = 1155;
-    pub const MANIFEST_HASH: &'static str = "f6d7058bacf4ab4e4cb8c93dc725f34d085c52f0ab6c29be68f97547887c5903";
+    pub const MANIFEST_HASH: &'static str = "0de6f3bad2dbbf9445798413c27320d6c92ba30f1e26d8128dd93aaa88b070e2";
 }
