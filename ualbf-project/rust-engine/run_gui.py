@@ -22,12 +22,15 @@ Usage:
     python3 run_gui.py --debug                  # run without --release
 
 Keybindings:
-    q / Q   — Quit the dashboard
-    r       — Raise bounds and re-run (after completion)
-    l       — Toggle Lean proof status overlay
+    q / Q   — Quit the dashboard cleanly (terminating active process groups)
+    r / R   — Retry same bounds after failure, or raise bounds & re-run after completion
+    s / S   — Skip & raise bounds after failure
+    l / L   — Toggle Lean proof status overlay
 """
 
 import curses
+from enum import Enum
+import signal
 import subprocess
 import threading
 import queue
@@ -36,6 +39,7 @@ import time
 import os
 import re
 import argparse
+from typing import Any, Optional
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cert_util
@@ -217,6 +221,125 @@ def safe_addstr(win, y, x, text, attr=0):
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+#  Run State Machine & Process-Group Manager
+# ═══════════════════════════════════════════════════════════════════════════════
+
+SHUTDOWN_GRACE_SEC = 3.0
+
+
+class RunState(Enum):
+    """Explicit lifecycle state for the dashboard pipeline."""
+
+    RUNNING_LEAN = "running_lean"
+    RUNNING_ENGINE = "running_engine"
+    COMPLETED = "completed"
+    FAILED_LEAN = "failed_lean"
+    FAILED_ENGINE = "failed_engine"
+    SHUTTING_DOWN = "shutting_down"
+
+
+class PipelineAction(Enum):
+    """Thread-safe commands sent from the UI loop to the pipeline worker."""
+
+    RETRY = "retry"
+    RAISE_AND_RERUN = "raise_and_rerun"
+    QUIT = "quit"
+
+
+class ProcessGroupRunner:
+    """Launch and tear down child subprocesses in isolated POSIX process groups."""
+
+    def __init__(self, stop_event: Optional[threading.Event] = None):
+        self._lock = threading.Lock()
+        self._stop_event = stop_event
+        self._active_proc: Optional[subprocess.Popen[Any]] = None
+        self._active_pgid: Optional[int] = None
+
+    @property
+    def active_process(self) -> Optional[subprocess.Popen[Any]]:
+        with self._lock:
+            return self._active_proc
+
+    def start(
+        self, cmd: list[str], **popen_kwargs: Any
+    ) -> Optional[subprocess.Popen[Any]]:
+        """Spawn *cmd* in its own POSIX session/process group and track it."""
+        popen_kwargs["start_new_session"] = True
+        with self._lock:
+            if self._stop_event is not None and self._stop_event.is_set():
+                return None
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+            self._active_proc = proc
+            try:
+                self._active_pgid = os.getpgid(proc.pid)
+            except (ProcessLookupError, PermissionError, OSError):
+                self._active_pgid = proc.pid
+            return proc
+
+    def clear(self, proc: Optional[subprocess.Popen[Any]] = None) -> None:
+        """Stop tracking *proc* (or whatever is active if *proc* is None)."""
+        with self._lock:
+            if proc is None or self._active_proc is proc:
+                self._active_proc = None
+                self._active_pgid = None
+
+    @staticmethod
+    def _send_pgid_signal(pgid: int, sig: int) -> bool:
+        """Send *sig* to process group *pgid*. Return False if group no longer exists."""
+        try:
+            os.killpg(pgid, sig)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return False
+        except OSError:
+            return False
+
+    @staticmethod
+    def _group_alive(pgid: int) -> bool:
+        """Return True if at least one process in *pgid* still exists."""
+        try:
+            os.killpg(pgid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+
+    def terminate_active(self, grace_seconds: float = SHUTDOWN_GRACE_SEC) -> None:
+        """Send SIGTERM to the active process group, escalating to SIGKILL after *grace_seconds*."""
+        with self._lock:
+            proc = self._active_proc
+            pgid = self._active_pgid
+
+        if proc is None or pgid is None:
+            return
+
+        self._send_pgid_signal(pgid, signal.SIGTERM)
+
+        deadline = time.monotonic() + max(0.0, grace_seconds)
+        while time.monotonic() < deadline:
+            proc.poll()
+            if proc.returncode is not None and not self._group_alive(pgid):
+                self.clear(proc)
+                return
+            time.sleep(0.05)
+
+        proc.poll()
+        if proc.returncode is None or self._group_alive(pgid):
+            self._send_pgid_signal(pgid, signal.SIGKILL)
+            try:
+                proc.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                pass
+
+        self.clear(proc)
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 #  Lean 4 Proof Scanner
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -224,14 +347,23 @@ def safe_addstr(win, y, x, text, attr=0):
 class LeanProofStatus:
     """Scans Lean 4 source files for theorem status (sorry/axiom/verified)."""
 
-    def __init__(self, lean_project_dir):
+    def __init__(
+        self,
+        lean_project_dir,
+        runner: Optional[ProcessGroupRunner] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
         self.lean_dir = os.path.join(lean_project_dir, "UALBF")
-        self.theorems = {}  # name → ("verified"|"sorry"|"axiom"|"missing")
+        self.runner = runner or ProcessGroupRunner(stop_event=stop_event)
+        self.stop_event = stop_event
+        self.theorems: dict[str, str] = (
+            {}
+        )  # name → ("verified"|"sorry"|"axiom"|"missing")
         self.sorry_count = 0
         self.axiom_count = 0
-        self.build_ok = None  # None=not run, True=success, False=failed
-        self.build_errors = []
-        self.build_warnings = []
+        self.build_ok: Optional[bool] = None  # None=not run, True=success, False=failed
+        self.build_errors: list[str] = []
+        self.build_warnings: list[str] = []
 
     def scan(self):
         """Read theorem status from the root manifest."""
@@ -269,11 +401,25 @@ class LeanProofStatus:
         except Exception:
             pass
 
-    def run_lake_build(self, lean_project_dir, q: queue.Queue):
-        """Run `lake build` and report progress via the queue."""
+    def run_lake_build(
+        self,
+        lean_project_dir,
+        q: queue.Queue,
+        runner: Optional[ProcessGroupRunner] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
+        """Run `lake build` in its own process group and poll output with select."""
+        active_runner = runner or self.runner
+        active_stop = stop_event if stop_event is not None else self.stop_event
+
+        if active_stop is not None and active_stop.is_set():
+            self.build_ok = False
+            return
+
         q.put({"type": "lean_build", "sub": "START"})
+        proc: Optional[subprocess.Popen[Any]] = None
         try:
-            proc = subprocess.Popen(
+            proc = active_runner.start(
                 ["lake", "build"],
                 cwd=lean_project_dir,
                 stdout=subprocess.PIPE,
@@ -281,12 +427,44 @@ class LeanProofStatus:
                 text=True,
                 bufsize=1,
             )
+            if proc is None:
+                self.build_ok = False
+                return
+
             assert proc.stdout is not None
-            for line in iter(proc.stdout.readline, ""):
-                line = line.strip()
-                if line:
-                    q.put({"type": "lean_log", "text": line})
-            proc.wait()
+            while True:
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+
+                rlist, _, _ = select.select([proc.stdout], [], [], 0.1)
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+
+                if rlist:
+                    raw_line = proc.stdout.readline()
+                    if not raw_line:
+                        break
+                    line = raw_line.strip()
+                    if line:
+                        q.put({"type": "lean_log", "text": line})
+                elif proc.poll() is not None:
+                    break
+
+            while proc.poll() is None:
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+                time.sleep(0.05)
+
+            if active_stop is not None and active_stop.is_set():
+                self.build_ok = False
+                return
+
             if proc.returncode == 0:
                 self.build_ok = True
                 q.put({"type": "lean_build", "sub": "OK"})
@@ -310,6 +488,14 @@ class LeanProofStatus:
             self.build_ok = False
             self.build_errors.append(str(e))
             q.put({"type": "lean_build", "sub": "FAIL", "reason": str(e)})
+        finally:
+            if proc is not None:
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
+                active_runner.clear(proc)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -394,12 +580,30 @@ class CursesGUI:
         self.abundance_pruned = 0
         self.overflow_count = 0
 
+        # Lifecycle, state machine & process-group control
+        self._state_lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.action_queue: queue.Queue[PipelineAction] = queue.Queue()
+        self.process_runner = ProcessGroupRunner(stop_event=self.stop_event)
+        self._run_state = (
+            RunState.RUNNING_ENGINE
+            if getattr(args, "skip_lean_build", False)
+            else RunState.RUNNING_LEAN
+        )
+        self._prev_sigint_handler: Any = None
+        self._prev_sigterm_handler: Any = None
+        self._signals_installed = False
+
         # Lean
         self.script_dir = os.path.dirname(os.path.abspath(__file__))
         self.lean_project = os.path.normpath(
             os.path.join(self.script_dir, "..", "lean4-proofs")
         )
-        self.lean_status = LeanProofStatus(self.lean_project)
+        self.lean_status = LeanProofStatus(
+            self.lean_project,
+            runner=self.process_runner,
+            stop_event=self.stop_event,
+        )
         self.lean_initialized = False
         self.show_lean_overlay = False
 
@@ -413,13 +617,144 @@ class CursesGUI:
         self.last_processed_n = 0
 
         self.is_indeterminate = False
-        self.finished = False
-        self.running = True
-        self.awaiting_rerun = False
 
         # ── Launch ──────────────────────────────────────────────────────
-        threading.Thread(target=self._run_pipeline, daemon=True).start()
+        self._pipeline_thread = threading.Thread(
+            target=self._run_pipeline, daemon=False
+        )
+        self._pipeline_thread.start()
         self._draw_loop()
+        if self._pipeline_thread.is_alive():
+            self._pipeline_thread.join(timeout=SHUTDOWN_GRACE_SEC + 2.0)
+
+    # ═══════════════════════════════════════════════════════════════════
+    #  RunState properties & shutdown coordination
+    # ═══════════════════════════════════════════════════════════════════
+
+    @property
+    def run_state(self) -> RunState:
+        with self._state_lock:
+            return self._run_state
+
+    @run_state.setter
+    def run_state(self, state: RunState) -> None:
+        with self._state_lock:
+            self._run_state = state
+
+    @property
+    def running(self) -> bool:
+        return not self.stop_event.is_set() and self.run_state != RunState.SHUTTING_DOWN
+
+    @running.setter
+    def running(self, value: bool) -> None:
+        if not value:
+            self.request_shutdown()
+
+    @property
+    def finished(self) -> bool:
+        return self.run_state == RunState.COMPLETED
+
+    @finished.setter
+    def finished(self, value: bool) -> None:
+        if value and self.run_state != RunState.SHUTTING_DOWN:
+            self.run_state = RunState.COMPLETED
+
+    @property
+    def awaiting_rerun(self) -> bool:
+        return self.run_state in (
+            RunState.COMPLETED,
+            RunState.FAILED_LEAN,
+            RunState.FAILED_ENGINE,
+        )
+
+    def request_shutdown(self, reason: str = "") -> None:
+        """Signal the dashboard and pipeline worker to shut down cleanly."""
+        self.run_state = RunState.SHUTTING_DOWN
+        self.status_text = (
+            f"Shutting down ({reason})..." if reason else "Shutting down..."
+        )
+        self.stop_event.set()
+        self.action_queue.put(PipelineAction.QUIT)
+
+    def shutdown(self, grace_seconds: float = SHUTDOWN_GRACE_SEC) -> None:
+        """Terminate any active process group and join the pipeline worker thread."""
+        if self.run_state in (RunState.RUNNING_LEAN, RunState.RUNNING_ENGINE):
+            self.run_state = RunState.SHUTTING_DOWN
+        self.stop_event.set()
+        self.action_queue.put(PipelineAction.QUIT)
+        self.process_runner.terminate_active(grace_seconds=grace_seconds)
+        if (
+            hasattr(self, "_pipeline_thread")
+            and self._pipeline_thread.is_alive()
+            and threading.current_thread() is not self._pipeline_thread
+        ):
+            self._pipeline_thread.join(timeout=grace_seconds + 2.0)
+
+    def _install_signal_handlers(self) -> None:
+        """Register SIGINT and SIGTERM handlers on the main thread."""
+        if threading.current_thread() is not threading.main_thread():
+            return
+
+        def _handle_signal(signum: int, _frame: Any) -> None:
+            try:
+                sig_name = signal.Signals(signum).name
+            except ValueError:
+                sig_name = str(signum)
+            self.request_shutdown(reason=sig_name)
+
+        self._prev_sigint_handler = signal.getsignal(signal.SIGINT)
+        self._prev_sigterm_handler = signal.getsignal(signal.SIGTERM)
+        signal.signal(signal.SIGINT, _handle_signal)
+        signal.signal(signal.SIGTERM, _handle_signal)
+        self._signals_installed = True
+
+    def _restore_signal_handlers(self) -> None:
+        """Restore previously registered SIGINT and SIGTERM handlers."""
+        if (
+            not self._signals_installed
+            or threading.current_thread() is not threading.main_thread()
+        ):
+            return
+        if self._prev_sigint_handler is not None:
+            signal.signal(signal.SIGINT, self._prev_sigint_handler)
+        if self._prev_sigterm_handler is not None:
+            signal.signal(signal.SIGTERM, self._prev_sigterm_handler)
+        self._signals_installed = False
+
+    def _drain_pending_actions(self) -> bool:
+        """Discard stale non-QUIT actions; return True if QUIT was seen."""
+        saw_quit = False
+        while True:
+            try:
+                action = self.action_queue.get_nowait()
+            except queue.Empty:
+                break
+            if action == PipelineAction.QUIT:
+                saw_quit = True
+        return saw_quit
+
+    def apply_action(self, action: PipelineAction) -> bool:
+        """Apply a post-run user action. Return True to start the next run, False to exit."""
+        if action == PipelineAction.QUIT:
+            self.request_shutdown()
+            return False
+        if action == PipelineAction.RETRY:
+            self._log(
+                f"↻ Retrying bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
+                "phase",
+            )
+            self._reset_engine_stats()
+            return True
+        if action == PipelineAction.RAISE_AND_RERUN:
+            self.bound_min = self.bound_max
+            self.bound_max += self.args.raise_step
+            self._log(
+                f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
+                "phase",
+            )
+            self._reset_engine_stats()
+            return True
+        return False
 
     # ═══════════════════════════════════════════════════════════════════
     #  Full pipeline: Lean build → Lean scan → Rust engine
@@ -427,14 +762,17 @@ class CursesGUI:
 
     def _run_pipeline(self):
         """Orchestrate the full Lean+Rust pipeline."""
-        while self.running:
-            self.finished = False
-            self.awaiting_rerun = False
+        while not self.stop_event.is_set():
+            if self._drain_pending_actions():
+                self.request_shutdown()
+                break
+
             self.current_run += 1
             run_start = time.time()
 
             # Phase 0a: Lean Build
             if not self.args.skip_lean_build:
+                self.run_state = RunState.RUNNING_LEAN
                 self.queue.put(
                     {
                         "type": "json_progress",
@@ -448,6 +786,13 @@ class CursesGUI:
                 self.lean_status.build_ok = True
                 self.queue.put({"type": "lean_build", "sub": "SKIPPED"})
 
+            if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
+                elapsed = time.time() - run_start
+                self.bound_history.append(
+                    (self.bound_min, self.bound_max, "⏹ Aborted", elapsed)
+                )
+                break
+
             # Phase 0b: Scan Lean proofs
             self.lean_status.scan()
             self.queue.put(
@@ -460,7 +805,9 @@ class CursesGUI:
 
             # Phase 1-4: Rust engine
             if self.lean_status.build_ok is not False:
+                self.run_state = RunState.RUNNING_ENGINE
                 run_success = self._run_engine(not self.args.debug)
+                failure_state = RunState.FAILED_ENGINE
             else:
                 self.queue.put(
                     {
@@ -469,17 +816,24 @@ class CursesGUI:
                     }
                 )
                 run_success = False
+                failure_state = RunState.FAILED_LEAN
 
             elapsed = time.time() - run_start
-            result = "✓ Complete" if run_success else "✗ Failed/Aborted"
-            self.bound_history.append((self.bound_min, self.bound_max, result, elapsed))
             if run_success:
+                result = "✓ Complete"
                 self.verified_floor = f"10^{self.bound_max} (this session)"
+            elif self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
+                result = "⏹ Aborted"
+            else:
+                result = "✗ Failed"
+            self.bound_history.append((self.bound_min, self.bound_max, result, elapsed))
 
-            if not self.running:
+            if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
                 break
 
-            # Auto-raise or wait
+            self.run_state = RunState.COMPLETED if run_success else failure_state
+
+            # Auto-raise or wait for explicit user action
             if self.args.auto_raise and run_success:
                 self.bound_min = self.bound_max
                 self.bound_max += self.args.raise_step
@@ -488,20 +842,28 @@ class CursesGUI:
                     f"▲ Auto-raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                     "phase",
                 )
-                # Reset stats for next run
                 self._reset_engine_stats()
                 continue
-            else:
-                if getattr(self, "is_headless", False):
-                    self.running = False
-                    break
-                self.awaiting_rerun = True
-                # Block until user presses 'r' or 'q'
-                while self.running and self.awaiting_rerun:
-                    time.sleep(0.1)
-                if not self.running:
-                    break
-                self._reset_engine_stats()
+
+            if getattr(self, "is_headless", False):
+                self.stop_event.set()
+                break
+
+            if self._drain_pending_actions():
+                self.request_shutdown()
+                break
+
+            should_continue = False
+            while not self.stop_event.is_set():
+                try:
+                    action = self.action_queue.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                should_continue = self.apply_action(action)
+                break
+
+            if not should_continue or self.stop_event.is_set():
+                break
 
     def _reset_engine_stats(self):
         self.abundance_pruned = 0
@@ -543,8 +905,12 @@ class CursesGUI:
         csv_file = None
         exec_results_file = None
         run_output_file = None
+        process: Optional[subprocess.Popen[Any]] = None
 
         try:
+            if self.stop_event.is_set():
+                return False
+
             # Check if we need to write the file header (first run ever)
             write_header = (
                 not os.path.exists(log_path) or os.path.getsize(log_path) == 0
@@ -576,7 +942,7 @@ class CursesGUI:
             env["UALBF_MAX_EXPONENT"] = str(self.max_exponent)
             env["UALBF_PREFIX_STOP_THRESHOLD"] = str(self.prefix_stop)
 
-            process = subprocess.Popen(
+            process = self.process_runner.start(
                 cmd,
                 cwd=self.script_dir,
                 stdout=subprocess.PIPE,
@@ -585,12 +951,14 @@ class CursesGUI:
                 bufsize=1,
                 env=env,
             )
+            if process is None:
+                return False
 
-            while self.running:
+            while not self.stop_event.is_set():
                 assert process.stdout is not None
                 rlist, _, _ = select.select([process.stdout], [], [], 0.1)
-                if not self.running:
-                    process.terminate()
+                if self.stop_event.is_set():
+                    self.process_runner.terminate_active()
                     break
 
                 if rlist:
@@ -765,12 +1133,18 @@ class CursesGUI:
                             log_file.flush()
                         last_log_time = now
 
-            process.wait()
+            if self.stop_event.is_set():
+                self.process_runner.terminate_active()
+            else:
+                process.wait()
 
             if log_buffer:
                 summary = self._summarize_buffer(log_buffer)
                 ts = time_utils.get_current_timestamp("[%H:%M:%S]")
                 log_file.write(f"{ts} [BATCH] {summary}\n")
+
+            if self.stop_event.is_set():
+                return False
 
             if process.returncode == 0:
                 self.queue.put({"type": "success_exit"})
@@ -797,6 +1171,13 @@ class CursesGUI:
             return False
 
         finally:
+            if process is not None:
+                if process.stdout is not None:
+                    try:
+                        process.stdout.close()
+                    except Exception:
+                        pass
+                self.process_runner.clear(process)
             if log_file:
                 try:
                     log_file.close()
@@ -1222,11 +1603,14 @@ class CursesGUI:
 
             if t == "success_exit":
                 self._log("✓ Engine process exited gracefully.", "success")
-                self.finished = True
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.COMPLETED
             elif t == "crash_exit":
                 code = msg.get("code", "unknown")
                 self._log(f"✗ Engine CRASHED — exit code {code}", "error")
                 self.status_text = f"CRASHED (exit code {code})"
+                if self.run_state != RunState.SHUTTING_DOWN:
+                    self.run_state = RunState.FAILED_ENGINE
             elif t == "error":
                 self._log(f"✗ {msg.get('msg', '')}", "error")
             elif t == "lean_build":
@@ -1246,6 +1630,9 @@ class CursesGUI:
                 elif sub == "FAIL":
                     reason = msg.get("reason", "unknown")
                     self._log(f"✗ Lean build FAILED: {reason}", "error")
+                    self.status_text = f"Lean build FAILED ({reason})"
+                    if self.run_state != RunState.SHUTTING_DOWN:
+                        self.run_state = RunState.FAILED_LEAN
             elif t == "lean_log":
                 text_log = msg.get("text", "")
                 self.status_text = text_log[:120]
@@ -1419,36 +1806,74 @@ class CursesGUI:
         except Exception:
             pass
 
+    def handle_key(self, key: int) -> None:
+        """Process a single keypress in interactive mode."""
+        if key in (ord("q"), ord("Q")):
+            self.request_shutdown()
+        elif key in (ord("r"), ord("R")):
+            state = self.run_state
+            if state == RunState.COMPLETED:
+                self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+            elif state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
+                self.action_queue.put(PipelineAction.RETRY)
+        elif key in (ord("s"), ord("S")):
+            if self.run_state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
+                self.action_queue.put(PipelineAction.RAISE_AND_RERUN)
+        elif key in (ord("l"), ord("L")):
+            self.show_lean_overlay = not self.show_lean_overlay
+        elif key == curses.KEY_RESIZE:
+            if self.stdscr is not None:
+                self.stdscr.clear()
+
+    def get_footer_text(self) -> str:
+        """Return the state-specific footer text for the current RunState."""
+        state = self.run_state
+        if state == RunState.COMPLETED:
+            return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
+        if state == RunState.FAILED_LEAN:
+            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+        if state == RunState.FAILED_ENGINE:
+            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+        if state == RunState.SHUTTING_DOWN:
+            return " Shutting down... terminating active processes... "
+        if state == RunState.RUNNING_LEAN:
+            return " Running Lean 4 build...  q=Quit  l=Lean "
+        return " q=Quit  l=Lean "
+
     def _draw_loop(self):
-        if getattr(self, "is_headless", False):
-            while self.running:
+        self._install_signal_handlers()
+        try:
+            if getattr(self, "is_headless", False):
+                while not self.stop_event.is_set():
+                    self._process_queue()
+                    self._export_telemetry()
+                    self.stop_event.wait(1.0 / REFRESH_HZ)
                 self._process_queue()
                 self._export_telemetry()
-                time.sleep(1.0 / REFRESH_HZ)
-            return
+                return
 
-        while self.running:
-            self._process_queue()
-            self._render()
-            try:
-                c = self.stdscr.getch()
-                if c == ord("q") or c == ord("Q"):
-                    self.running = False
-                elif c == ord("r") or c == ord("R"):
-                    if self.awaiting_rerun:
-                        self.bound_min = self.bound_max
-                        self.bound_max += self.args.raise_step
-                        self._log(
-                            f"▲ Raising bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
-                            "phase",
-                        )
-                        self.awaiting_rerun = False
-                elif c == ord("l") or c == ord("L"):
-                    self.show_lean_overlay = not self.show_lean_overlay
-                elif c == curses.KEY_RESIZE:
-                    self.stdscr.clear()
-            except curses.error:
-                pass
+            while not self.stop_event.is_set():
+                self._process_queue()
+                self._render()
+                try:
+                    c = self.stdscr.getch()
+                    if c != -1:
+                        self.handle_key(c)
+                except curses.error:
+                    pass
+                except KeyboardInterrupt:
+                    self.request_shutdown(reason="SIGINT")
+
+            if self.stdscr is not None:
+                try:
+                    self._render()
+                except Exception:
+                    pass
+        except KeyboardInterrupt:
+            self.request_shutdown(reason="SIGINT")
+        finally:
+            self.shutdown()
+            self._restore_signal_handlers()
 
     def _render(self):
         self.stdscr.erase()
@@ -1524,7 +1949,7 @@ class CursesGUI:
         row += 1
         status_color = (
             self.C_RED | curses.A_BOLD
-            if "CRASH" in self.status_text
+            if ("CRASH" in self.status_text or "FAIL" in self.status_text)
             else self.C_YELLOW | curses.A_BOLD
         )
         self._label_value(
@@ -1669,7 +2094,11 @@ class CursesGUI:
             for bmin, bmax, result, elapsed in self.bound_history[-3:]:
                 elapsed_str = time_utils.format_hhmmss(elapsed)
                 entry = f"  10^{bmin}..10^{bmax}: {result} ({elapsed_str})"
-                color = self.C_GREEN if "✓" in result else self.C_RED
+                color = (
+                    self.C_GREEN
+                    if "✓" in result
+                    else (self.C_YELLOW if "⏹" in result else self.C_RED)
+                )
                 safe_addstr(
                     self.stdscr, y_bar, panel_x + 2, entry[: panel_w - 4], color
                 )
@@ -1704,14 +2133,7 @@ class CursesGUI:
 
         # ── Footer ─────────────────────────────────────────────────────
         footer_y = h - 1
-        if self.awaiting_rerun:
-            footer = (
-                " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
-            )
-        elif self.finished:
-            footer = " Search complete. Press 'q' to exit. "
-        else:
-            footer = " q=Quit  l=Lean  r=Raise "
+        footer = self.get_footer_text()
         safe_addstr(self.stdscr, footer_y, 0, footer, self.C_HEADER)
         ts_str = time_utils.get_current_timestamp(" %H:%M:%S ")
         safe_addstr(
@@ -1825,9 +2247,14 @@ class CursesGUI:
 #  Entry point
 # ═══════════════════════════════════════════════════════════════════════════════
 
-if __name__ == "__main__":
+
+def main() -> None:
     args = parse_args()
     if getattr(args, "headless", False):
         CursesGUI(None, args)
     else:
         curses.wrapper(lambda stdscr: CursesGUI(stdscr, args))
+
+
+if __name__ == "__main__":
+    main()
