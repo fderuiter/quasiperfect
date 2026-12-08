@@ -98,6 +98,8 @@ class RenderMixin:
     pruned_comps: str
     qp_found: int
     abundance_pruned: int
+    raycast_pruned: int
+    boundary_pruned: int
     active_primes_cnt: int
     active_primes_str: str
     lean_initialized: bool
@@ -127,6 +129,7 @@ class RenderMixin:
         def shutdown(self, grace_seconds: float = ...) -> None: ...
         def _process_queue(self, max_items: Optional[int] = None) -> int: ...
         def _export_telemetry(self) -> None: ...
+        def export_diagnostic_snapshot(self) -> Optional[str]: ...
 
     def _get_lean_theorems(self) -> list[tuple[str, str]]:
         """Return the theorem list displayed in the Lean proof overlay."""
@@ -249,6 +252,8 @@ class RenderMixin:
                         f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
                         "phase",
                     )
+        elif key in (ord("e"), ord("E")):
+            self.export_diagnostic_snapshot()
         elif key in (ord("l"), ord("L")):
             self.show_lean_overlay = not self.show_lean_overlay
             self._clamp_lean_scroll()
@@ -611,6 +616,8 @@ class RenderMixin:
 
         prune_strs = [
             f"AbundancePrune: {self.abundance_pruned:,}",
+            f"RaycastPrune: {getattr(self, 'raycast_pruned', 0):,}",
+            f"BoundaryPrune: {getattr(self, 'boundary_pruned', 0):,}",
         ]
         prune_line = "  │  ".join(prune_strs)
         safe_addstr(
@@ -702,11 +709,16 @@ class RenderMixin:
 
         # ── Bound History (if any previous runs) ──────────────────────
         if layout.bound_history_header_y is not None and self.bound_history:
+            history_title = (
+                f"─── Bound History (last {layout.bound_history_rows} of {len(self.bound_history)}) ───"
+                if len(self.bound_history) > layout.bound_history_rows
+                else "─── Bound History ───"
+            )
             safe_addstr(
                 self.stdscr,
                 layout.bound_history_header_y,
                 main.left_col_x,
-                "─── Bound History ───",
+                history_title[: main.w - 4],
                 self.C_MAGENTA | curses.A_BOLD,
             )
             entries = self.bound_history[-layout.bound_history_rows :]

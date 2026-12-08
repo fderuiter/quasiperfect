@@ -579,69 +579,77 @@ class TestLinkValidation(unittest.TestCase):
             self.assertTrue(valid)
 
 
-class TestSpecSyncValidation(unittest.TestCase):
+class TestSpecSyncValidation:
     def test_validate_spec_sync_pass(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
         # Run validate_spec_sync on clean repo root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
     def test_validate_spec_sync_from_ualbf_project_dir(self):
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         # Run validate_spec_sync when ualbf-project subdirectory is passed as repo_root
         result = validate_docs.validate_spec_sync(repo_root)
-        self.assertTrue(result)
+        assert result is True
 
-    def test_validate_spec_sync_detects_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        bounds_path = os.path.join(repo_root, "ualbf-project", "bounds_manifest.json")
-        spec_full = os.path.join(
-            repo_root, "ualbf-project", "rust-engine", "src", "ffi_generated.rs"
+    def test_validate_spec_sync_detects_mismatch(self, isolated_workspace):
+        repo_root = str(isolated_workspace.root)
+        bounds_path = isolated_workspace.project_dir / "bounds_manifest.json"
+        spec_full = isolated_workspace.project_dir / "rust-engine/src/ffi_generated.rs"
+
+        original_bounds = bounds_path.read_text(encoding="utf-8")
+        original_spec = spec_full.read_text(encoding="utf-8")
+
+        # Modify bounds manifest content inside isolated_workspace
+        data = json.loads(original_bounds)
+        data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
+        bounds_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch without modifying generated spec files
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated spec file content was never modified
+        assert spec_full.read_text(encoding="utf-8") == original_spec
+
+    def test_validate_spec_sync_detects_verification_lib_h_mismatch(
+        self, isolated_workspace
+    ):
+        repo_root = str(isolated_workspace.root)
+        lib_rs_path = isolated_workspace.project_dir / "verification-lib/src/lib.rs"
+        header_path = (
+            isolated_workspace.project_dir / "lean4-proofs/include/verification_lib.h"
         )
+        original_lib_rs = lib_rs_path.read_text(encoding="utf-8")
+        original_header = header_path.read_text(encoding="utf-8")
 
-        original_bounds = Path(bounds_path).read_text(encoding="utf-8")
-        original_spec = Path(spec_full).read_text(encoding="utf-8")
+        # Modify verification-lib/src/lib.rs inside isolated_workspace to trigger new function signature export
+        dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
+        lib_rs_path.write_text(original_lib_rs + dummy_fn, encoding="utf-8")
+
+        # validate_spec_sync should detect mismatch in verification_lib.h without modifying it
+        result = validate_docs.validate_spec_sync(repo_root)
+        assert result is False
+
+        # Confirm original generated header content was never modified
+        assert header_path.read_text(encoding="utf-8") == original_header
+
+    def test_validate_spec_sync_read_only_workspace(self, isolated_workspace):
+        ws_root = isolated_workspace.root
+        # Make all files and directories in the isolated workspace read-only
+        all_paths = list(ws_root.rglob("*")) + [ws_root]
         try:
-            # Modify bounds manifest content
-            data = json.loads(original_bounds)
-            data["omega_bounds"]["prasad_sunitha"]["proof_bound"] = 99
-            Path(bounds_path).write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch and restore original generated spec files
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated spec file content was preserved
-            restored_spec = Path(spec_full).read_text(encoding="utf-8")
-            self.assertEqual(restored_spec, original_spec)
+            for p in all_paths:
+                if not p.is_symlink():
+                    mode = p.stat().st_mode
+                    p.chmod(mode & ~0o222)
+            result = validate_docs.validate_spec_sync(str(ws_root))
+            assert result is True
         finally:
-            Path(bounds_path).write_text(original_bounds, encoding="utf-8")
-
-    def test_validate_spec_sync_detects_verification_lib_h_mismatch(self):
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        lib_rs_path = os.path.join(
-            repo_root, "ualbf-project", "verification-lib", "src", "lib.rs"
-        )
-        header_path = os.path.join(
-            repo_root, "ualbf-project", "lean4-proofs", "include", "verification_lib.h"
-        )
-        original_lib_rs = Path(lib_rs_path).read_text(encoding="utf-8")
-        original_header = Path(header_path).read_text(encoding="utf-8")
-        try:
-            # Modify verification-lib/src/lib.rs to trigger new function signature export
-            dummy_fn = '\n#[no_mangle]\npub extern "C" fn ualbf_dummy_test_spec_fn() -> bool { true }\n'
-            Path(lib_rs_path).write_text(original_lib_rs + dummy_fn, encoding="utf-8")
-
-            # validate_spec_sync should detect mismatch in verification_lib.h and restore original generated header
-            result = validate_docs.validate_spec_sync(repo_root)
-            self.assertFalse(result)
-
-            # Confirm original generated header content was preserved
-            restored_header = Path(header_path).read_text(encoding="utf-8")
-            self.assertEqual(restored_header, original_header)
-        finally:
-            Path(lib_rs_path).write_text(original_lib_rs, encoding="utf-8")
-            Path(header_path).write_text(original_header, encoding="utf-8")
+            for p in reversed(all_paths):
+                if not p.is_symlink() and p.exists():
+                    mode = p.stat().st_mode
+                    p.chmod(mode | 0o200)
 
 
 class TestToolchainSyncValidation(unittest.TestCase):

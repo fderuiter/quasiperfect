@@ -43,6 +43,7 @@ from dashboard.lifecycle import (
     ProcessGroupRunner,
     RunState,
 )
+from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
     HEADER_ART,
@@ -67,9 +68,11 @@ __all__ = [
     "LeanProofStatus",
     "LogPanelLayout",
     "MANIFEST_TARGET_MIN_EXP",
+    "MAX_BOUND_HISTORY",
     "MAX_LOG_LINES",
     "MainPanelLayout",
     "PHASE_ICONS",
+    "PersistenceMixin",
     "PipelineAction",
     "PipelineMixin",
     "ProcessGroupRunner",

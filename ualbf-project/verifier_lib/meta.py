@@ -315,7 +315,10 @@ def _aggregate_node_certs(
     ]
 
     check_cont_fn(loaded_certs)
-    verify_paths_fn(loaded_certs)
+    if getattr(args, "recovery_output", None) is not None:
+        verify_paths_fn(loaded_certs, recovery_output_path=args.recovery_output)
+    else:
+        verify_paths_fn(loaded_certs)
 
     agg_tel = loaded_certs[0]["telemetry"].copy()
     all_path_ranges: list = []

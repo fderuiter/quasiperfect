@@ -11,6 +11,7 @@ from dashboard.layout import (
     MIN_HEIGHT,
     MIN_LOG_PANEL_HEIGHT,
     MIN_WIDTH,
+    NARROW_FOOTER_WIDTH_THRESHOLD,
     compute_dashboard_layout,
     compute_footer_layout,
     compute_footer_text,
@@ -172,7 +173,10 @@ def test_footer_layout_never_collides_with_timestamp(
     assert fl.text_x + len(fl.text) <= fl.max_text_w
     assert fl.text_x + len(fl.text) < fl.timestamp_x
     if state != RunState.SHUTTING_DOWN:
-        if width < 85 or not (state == RunState.COMPLETED and can_raise):
+        assert "e=Export" in fl.text
+        if width < NARROW_FOOTER_WIDTH_THRESHOLD or not (
+            state == RunState.COMPLETED and can_raise
+        ):
             assert "q=Quit" in fl.text
         else:
             assert "'q' to quit" in fl.text

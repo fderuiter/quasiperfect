@@ -11,7 +11,7 @@ MIN_WIDTH = 70
 MIN_HEIGHT = 24
 COMPACT_HEADER_HEIGHT_THRESHOLD = 28
 LEAN_OVERLAY_SPLIT_HEIGHT_THRESHOLD = 30
-NARROW_FOOTER_WIDTH_THRESHOLD = 85
+NARROW_FOOTER_WIDTH_THRESHOLD = 95
 FULL_HEADER_LINES = 5
 MAIN_PANEL_HEIGHT = 15
 LEAN_OVERLAY_CHROME_ROWS = 7
@@ -361,34 +361,37 @@ def compute_footer_text(
     if run_state == RunState.COMPLETED:
         if can_raise_bounds:
             if narrow:
-                return " Search complete.  r=Raise & rerun  q=Quit "
-            return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
+                return " Search complete.  r=Raise  e=Export  q=Quit "
+            return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit.  e=Export "
         if narrow:
-            return f" Complete (10^{max_exp} ceiling).  q=Quit "
-        return f" Search complete (10^{max_exp} ceiling reached).  q=Quit "
+            return f" Complete (10^{max_exp} ceiling).  e=Export  q=Quit "
+        return f" Search complete (10^{max_exp} ceiling reached).  e=Export  q=Quit "
     if run_state == RunState.FAILED_LEAN:
         if can_raise_bounds:
             if narrow:
-                return " Lean failed. r=Retry  s=Skip  q=Quit "
-            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+                return " Lean failed. r=Retry  s=Skip  e=Export  q=Quit "
+            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
         if narrow:
-            return " Lean failed. r=Retry  q=Quit "
-        return " Lean build failed. r=Retry same bounds  q=Quit "
+            return " Lean failed. r=Retry  e=Export  q=Quit "
+        return " Lean build failed. r=Retry same bounds  e=Export  q=Quit "
     if run_state == RunState.FAILED_ENGINE:
         if can_raise_bounds:
             if narrow:
-                return " Engine failed. r=Retry  s=Skip  q=Quit "
-            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
+                return " Engine failed. r=Retry  s=Skip  e=Export  q=Quit "
+            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
         if narrow:
-            return " Engine failed. r=Retry  q=Quit "
-        return " Engine failed. r=Retry same bounds  q=Quit "
+            return " Engine failed. r=Retry  e=Export  q=Quit "
+        return " Engine failed. r=Retry same bounds  e=Export  q=Quit "
     if run_state == RunState.RUNNING_LEAN:
-        return " Running Lean 4 build...  q=Quit  l=Lean "
+        return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
 
     scroll_hint = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
     if paused:
-        return f" [PAUSED]  p=Resume  q=Quit  l=Lean{scroll_hint} "
-    return f" p=Pause  q=Quit  l=Lean{scroll_hint} "
+        if narrow:
+            compact_scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            return f" [PAUSED] p=Resume e=Export q=Quit l=Lean{compact_scroll} "
+        return f" [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean{scroll_hint} "
+    return f" p=Pause  e=Export  q=Quit  l=Lean{scroll_hint} "
 
 
 def compute_footer_layout(
