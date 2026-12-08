@@ -5286,8 +5286,15 @@ mod tests {
                 let req: Message = recv_message(&mut stream).unwrap();
                 assert!(matches!(req, Message::RequestWork));
                 // Confirm stale witness was cleared before requesting new work.
+                // Check specifically for our injected sentinel witness rather than
+                // global store emptiness, because parallel unit tests in the same
+                // process may concurrently record compositeness witnesses.
                 assert!(
-                    crate::math_utils::get_compositeness_witnesses().is_empty(),
+                    !crate::math_utils::get_compositeness_witnesses()
+                        .iter()
+                        .any(|w| {
+                            w.witness_type == "stale_test" && w.candidate == 15 && w.witness == 3
+                        }),
                     "stale compositeness witnesses must be cleared before requesting new work"
                 );
 
