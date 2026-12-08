@@ -88,6 +88,7 @@ struct SerializableTraceEvent<'a> {
     n_l: String,
     s_l: String,
     reason: &'static str,
+    event_kind: &'static str,
     verification_status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_allowed: Option<usize>,
@@ -139,11 +140,20 @@ impl PruneReason {
     pub fn is_critical(&self) -> bool {
         matches!(self, PruneReason::OverflowKill { .. })
     }
+
+    pub fn event_kind(&self) -> &'static str {
+        match self {
+            PruneReason::EulerCeiling { .. } | PruneReason::Raycast => "diagnostic",
+            _ => "prune",
+        }
+    }
 }
 
 impl TraceEvent {
     pub fn is_critical(&self) -> bool {
-        !self.verification_status.starts_with("lean: ") || self.reason.is_critical()
+        (!self.verification_status.starts_with("lean: ")
+            && !self.verification_status.starts_with("diagnostic: "))
+            || self.reason.is_critical()
     }
 }
 
@@ -170,6 +180,7 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         n_l: event.n_l.to_string(),
         s_l: event.s_l.to_string(),
         reason: "",
+        event_kind: event.reason.event_kind(),
         verification_status: event.verification_status,
         max_allowed: None,
         static_best_remaining: None,
@@ -611,5 +622,64 @@ mod tests {
         let decoded: ProofTreeCertificate = serde_json::from_str(&raw).unwrap();
         assert_eq!(cert, decoded);
         let _ = std::fs::remove_file(path_str);
+    }
+
+    #[test]
+    fn test_event_kind_distinguishes_diagnostic_from_prune() {
+        let euler_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 1,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::EulerCeiling {
+                num: Uint::from_u64(3),
+                den: Uint::from_u64(2),
+                euler_num: Uint::from_u64(2),
+                euler_den: Uint::from_u64(1),
+            },
+            verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
+        };
+        assert!(!euler_event.is_critical());
+        let euler_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&euler_event).unwrap())
+                .unwrap();
+        assert_eq!(euler_json["event_kind"], "diagnostic");
+
+        let raycast_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 2,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::Raycast,
+            verification_status: "diagnostic: handed off to ray casting (non-pruning)",
+        };
+        assert!(!raycast_event.is_critical());
+        let raycast_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&raycast_event).unwrap())
+                .unwrap();
+        assert_eq!(raycast_json["event_kind"], "diagnostic");
+
+        let overflow_event = TraceEvent {
+            work_unit_id: 0,
+            step_index: 3,
+            factors: SmallVec::new(),
+            n_l: Uint::from_u64(9),
+            s_l: Uint::from_u64(13),
+            reason: PruneReason::OverflowKill {
+                s_l_mul: Uint::from_u64(26),
+                n_l_mul: Uint::from_u64(18),
+            },
+            verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+        };
+        let overflow_json: serde_json::Value =
+            serde_json::from_str(&serialize_trace_event_to_json_line(&overflow_event).unwrap())
+                .unwrap();
+        assert_eq!(overflow_json["event_kind"], "prune");
+        assert!(overflow_json["verification_status"]
+            .as_str()
+            .unwrap()
+            .starts_with("lean: "));
     }
 }
