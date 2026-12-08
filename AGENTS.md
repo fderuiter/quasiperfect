@@ -30,7 +30,7 @@ The commit hooks run fast static checks:
 - **Lean formatting** (`lean-fmt`): runs `ualbf-project/scripts/check_lean_fmt.sh` on staged Lean files.
 - **Lean code quality** (`lean-quality`): runs `ualbf-project/scripts/check-code-quality.sh` on staged Lean files.
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
-- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (respecting exclusions in `pyproject.toml`).
+- **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
 
@@ -112,7 +112,7 @@ nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
 ```
 
-In `flake.nix`, `packages.lean` builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases `packages.lean` so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
+In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
 
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
 

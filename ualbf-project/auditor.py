@@ -435,8 +435,8 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         except Exception:
                             shutil.copy2(h_f, s_f)
 
-    # Copy parent root files and skill guide directories (docs_manifest.json, README.md, env_manifest.json, env_manifest.schema.json, .jules, .agents) if present and not in staging_dir
-    for parent_item in TOP_LEVEL_MANIFESTS + (".jules", ".agents"):
+    # Copy parent root files and skill guide directories (docs_manifest.json, README.md, env_manifest.json, env_manifest.schema.json, .jules) if present and not in staging_dir
+    for parent_item in TOP_LEVEL_MANIFESTS + (".jules",):
         parent_path = _find_root_file(host_dir, parent_item)
         staging_target = os.path.join(staging_dir, parent_item)
         if os.path.exists(parent_path):
