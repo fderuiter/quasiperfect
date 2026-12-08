@@ -387,19 +387,6 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
 
     lines = ["// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT."]
     for name, rust_type, value_expr, _, _ in const_table:
-        lines.append("#[cfg(not(verus_keep_ghost))]")
         lines.append(f"pub const {name}: {rust_type} = {value_expr};")
-
-    lines.append("")
-    lines.append("#[cfg(verus_keep_ghost)]")
-    lines.append("use vstd::prelude::*;")
-    lines.append("")
-    lines.append("#[cfg(verus_keep_ghost)]")
-    lines.append("verus! {")
-    for name, rust_type, value_expr, include_in_verus, verus_type in const_table:
-        if include_in_verus:
-            v_type = verus_type if verus_type is not None else rust_type
-            lines.append(f"    pub const {name}: {v_type} = {value_expr};")
-    lines.append("}")
     lines.append("")
     return "\n".join(lines)

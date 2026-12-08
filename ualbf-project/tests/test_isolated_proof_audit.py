@@ -266,8 +266,7 @@ def test_cross_language_bindings_broken_lean_symbol_fails(tmp_path):
     fake_report.write_text(
         "## 1. Test Section\n"
         "- **Lean Theorem:** `nonexistent_lean_theorem_xyz_999` in `lean4-proofs/UALBF/QPN/AbundancyBound.lean`\n"
-        "- **Verus Specification:** `scale_bound_spec` in `rust-engine/src/verus_proofs.rs`\n"
-        "- **Rust Implementation:** `check_starvation_kill` in `rust-engine/src/verus_proofs.rs`\n"
+        "- **Rust Implementation:** `check_starvation_kill` in `rust-engine/src/pruning_dispatch.rs`\n"
     )
 
     project_dir = Path(__file__).parent.parent.resolve()
@@ -276,27 +275,6 @@ def test_cross_language_bindings_broken_lean_symbol_fails(tmp_path):
             str(fake_report), manifest={}, repo_root=str(project_dir)
         )
     assert "nonexistent_lean_theorem_xyz_999" in str(excinfo.value)
-
-
-def test_cross_language_bindings_broken_verus_identifier_fails(tmp_path):
-    """
-    Verify that an unrecognized Verus identifier in semantic_verification_report.md
-    causes verify_cross_language_bindings to raise ValueError.
-    """
-    fake_report = tmp_path / "semantic_verification_report.md"
-    fake_report.write_text(
-        "## 1. Test Section\n"
-        "- **Lean Theorem:** `abundancy_starvation` in `lean4-proofs/UALBF/QPN/AbundancyBound.lean`\n"
-        "- **Verus Specification:** `nonexistent_verus_identifier_xyz_999` in `rust-engine/src/verus_proofs.rs`\n"
-        "- **Rust Implementation:** `check_starvation_kill` in `rust-engine/src/verus_proofs.rs`\n"
-    )
-
-    project_dir = Path(__file__).parent.parent.resolve()
-    with pytest.raises(ValueError) as excinfo:
-        auditor.parse_semantic_verification_report(
-            str(fake_report), manifest={}, repo_root=str(project_dir)
-        )
-    assert "nonexistent_verus_identifier_xyz_999" in str(excinfo.value)
 
 
 def test_cross_language_bindings_broken_rust_function_fails(tmp_path):
@@ -308,8 +286,7 @@ def test_cross_language_bindings_broken_rust_function_fails(tmp_path):
     fake_report.write_text(
         "## 1. Test Section\n"
         "- **Lean Theorem:** `abundancy_starvation` in `lean4-proofs/UALBF/QPN/AbundancyBound.lean`\n"
-        "- **Verus Specification:** `scale_bound_spec` in `rust-engine/src/verus_proofs.rs`\n"
-        "- **Rust Implementation:** `nonexistent_rust_function_xyz_999` in `rust-engine/src/verus_proofs.rs`\n"
+        "- **Rust Implementation:** `nonexistent_rust_function_xyz_999` in `rust-engine/src/pruning_dispatch.rs`\n"
     )
 
     project_dir = Path(__file__).parent.parent.resolve()

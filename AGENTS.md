@@ -32,7 +32,7 @@ The commit hooks run fast static checks:
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
 - **Python formatting and linting** (`python-lint`): runs `python3 -m black --check` and `python3 -m flake8` on staged Python files (respecting exclusions in `pyproject.toml`).
 
-Heavier gates (full Lean builds, Verus proofs, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
+Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
 
 ## 3. Local CI-Parity Verification (Pre-Push)
 
@@ -85,7 +85,7 @@ cd ualbf-project
 cargo test --workspace --release
 ```
 
-### Nix Flake Checks (`ci.yml: core-gating` and `verify-verus`)
+### Nix Flake Checks (`ci.yml: core-gating`)
 
 Run from the repository root (replace `x86_64-linux` with your system architecture if different):
 
@@ -96,7 +96,6 @@ nix build .#checks.${NIX_ARCH}.formatting
 nix build .#checks.${NIX_ARCH}.warnings
 nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
-nix build .#checks.${NIX_ARCH}.verus-proofs
 ```
 
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:

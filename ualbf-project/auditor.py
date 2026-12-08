@@ -1250,13 +1250,7 @@ def _generate_manifest_impl():
             if has_lean and ax_name not in ALLOWED_AXIOMS:
                 has_error = True
 
-    # Add Verus-verified Rust component hashes
-    rust_engine_dir = os.path.join(repo_root, "rust-engine")
-    rust_src_dir = os.path.join(rust_engine_dir, "src")
-
-    manifest["verus_hashes"] = cert_util.get_verus_proof_hashes(rust_src_dir)
-
-    # Scan and hash all 23 proof files
+    # Scan and hash all proof files
     proof_dir = os.path.join(repo_root, "lean4-proofs")
     proof_files = [
         {"file": rel_path, "checksum": hash_util.hash_file_bounded(full_path)}

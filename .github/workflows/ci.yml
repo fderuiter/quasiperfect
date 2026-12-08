@@ -72,28 +72,11 @@ jobs:
           path: main.pdf
           if-no-files-found: error
 
-  verify-verus:
-    name: Verus Semantic Verification
-    runs-on: ubuntu-latest
-    needs: core-gating
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Setup Nix & Cache
-        uses: ./.github/actions/setup-nix
-        with:
-          cache-role: verify-verus
-          gc-max-store-size-linux: 2G
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Run Verus Semantic Verification via Nix
-        run: nix build .#checks.${NIX_ARCH}.verus-proofs
-
   # Stage 2: Parallel Quality Verification (Rust, Lean, and Python)
   verify-and-build:
     name: Build and Verify
     runs-on: ubuntu-latest
-    needs: [core-gating, verify-verus]
+    needs: [core-gating]
     env:
       SSL_CERT_FILE: "/etc/ssl/certs/ca-certificates.crt"
       GIT_SSL_CAINFO: "/etc/ssl/certs/ca-certificates.crt"
@@ -167,7 +150,7 @@ jobs:
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
-    needs: [core-gating, verify-verus]
+    needs: [core-gating]
     steps:
       - uses: actions/checkout@v7
 

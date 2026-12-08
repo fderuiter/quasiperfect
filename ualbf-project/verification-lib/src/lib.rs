@@ -11,7 +11,6 @@ pub const CORE_TCB_FILES: &[&str] = &[
     "dfs_tree.rs",
     "pruning_dispatch.rs",
     "sieve.rs",
-    "verus_proofs.rs",
     "manifest_constants.rs",
     "lean_ffi.rs",
     "biguint_verify.rs",
@@ -63,7 +62,6 @@ macro_rules! compute_core_tcb_hash_at_compile_time {
         logic_hasher.update(include_bytes!("dfs_tree.rs"));
         logic_hasher.update(include_bytes!("pruning_dispatch.rs"));
         logic_hasher.update(include_bytes!("sieve.rs"));
-        logic_hasher.update(include_bytes!("verus_proofs.rs"));
         logic_hasher.update(include_bytes!("manifest_constants.rs"));
         logic_hasher.update(include_bytes!("lean_ffi.rs"));
         logic_hasher.update(include_bytes!("biguint_verify.rs"));

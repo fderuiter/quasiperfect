@@ -650,3 +650,55 @@ def ualbf_conjectural_active_impl : UInt32 :=
 def ualbf_conjectural_max_log10_ceiling_impl : UInt32 :=
   ((1 : UInt32) <<< 31) ||| UALBF.Manifest.CONJECTURAL_MAX_LOG10_CEILING.toUInt32
 
+/-! ### Verified Starvation & CDG Forced Pruning Checks -/
+
+/-- Reconstruct an exact unsigned 128-bit integer from low and high 64-bit limbs. -/
+private def u128FromLimbs (lo hi : UInt64) : Nat :=
+  lo.toNat + hi.toNat * 2 ^ 64
+
+/--
+  Executable starvation pruning predicate exported to Rust for differential parity
+  checking against `pruning_dispatch::check_starvation_kill`.
+  Evaluates `s_l * best_num < 2 * n_l * best_den` in exact arbitrary-precision `Nat`.
+-/
+@[export ualbf_check_starvation_kill]
+def ualbf_check_starvation_kill_impl
+    (sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi : UInt64) : Bool :=
+  let sl := u128FromLimbs sl_lo sl_hi
+  let nl := u128FromLimbs nl_lo nl_hi
+  let bnum := u128FromLimbs bnum_lo bnum_hi
+  let bden := u128FromLimbs bden_lo bden_hi
+  decide (sl * bnum < 2 * nl * bden)
+
+theorem ualbf_check_starvation_kill_iff
+    (sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi : UInt64) :
+    ualbf_check_starvation_kill_impl sl_lo sl_hi nl_lo nl_hi bnum_lo bnum_hi bden_lo bden_hi = true ↔
+      u128FromLimbs sl_lo sl_hi * u128FromLimbs bnum_lo bnum_hi <
+        2 * u128FromLimbs nl_lo nl_hi * u128FromLimbs bden_lo bden_hi := by
+  unfold ualbf_check_starvation_kill_impl
+  simp [decide_eq_true_eq]
+
+/--
+  Executable CDG forced-pruning predicate exported to Rust for differential parity
+  checking against `pruning_dispatch::check_cdg_forced_kill`.
+  Evaluates `(s_l * forced_num) * target_den > (n_l * forced_den) * target_num`
+  in exact arbitrary-precision `Nat`.
+-/
+@[export ualbf_check_cdg_forced_kill]
+def ualbf_check_cdg_forced_kill_impl
+    (sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden : UInt64) : Bool :=
+  let sl := u128FromLimbs sl_lo sl_hi
+  let nl := u128FromLimbs nl_lo nl_hi
+  let fnum := u128FromLimbs fnum_lo fnum_hi
+  let fden := u128FromLimbs fden_lo fden_hi
+  decide ((sl * fnum) * tden.toNat > (nl * fden) * tnum.toNat)
+
+theorem ualbf_check_cdg_forced_kill_iff
+    (sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden : UInt64) :
+    ualbf_check_cdg_forced_kill_impl sl_lo sl_hi nl_lo nl_hi fnum_lo fnum_hi fden_lo fden_hi tnum tden = true ↔
+      (u128FromLimbs sl_lo sl_hi * u128FromLimbs fnum_lo fnum_hi) * tden.toNat >
+        (u128FromLimbs nl_lo nl_hi * u128FromLimbs fden_lo fden_hi) * tnum.toNat := by
+  unfold ualbf_check_cdg_forced_kill_impl
+  simp [decide_eq_true_eq]
+
+

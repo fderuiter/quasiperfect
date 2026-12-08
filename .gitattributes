@@ -5,3 +5,10 @@
 *.rs diff=rust
 *.py diff=python
 
+# Mark generated manifests and telemetry artifacts to reduce PR diff noise
+# (intentionally keep standard 3-way merge so stale hashes are never silently merged)
+ualbf-project/proof_manifest.json linguist-generated=true
+ualbf-project/paper/telemetry.tex linguist-generated=true
+ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
+ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
+

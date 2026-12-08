@@ -17,7 +17,7 @@ use std::fs;
 
 mod dfs_tree;
 mod lean_ffi;
-// Constants shared with Verus proofs and bounds_manifest.json.
+// Constants shared with Lean 4 proofs and bounds_manifest.json.
 #[allow(dead_code)]
 mod manifest_constants;
 pub mod math;
@@ -25,9 +25,6 @@ mod profile;
 pub mod pruning_dispatch;
 pub mod residue;
 pub mod trace;
-// vstd::prelude::* is required by Verus ghost verification.
-#[allow(unused_imports)]
-pub mod verus_proofs;
 
 mod distributed;
 mod math_utils;
@@ -548,28 +545,19 @@ fn main() {
     // ── Formal Certification Initialization ──
     let manifest_path = config.proof_manifest.clone();
 
-    // Hash the verified search logic (Verus proofs + core logic)
+    // Hash the verified core search logic (TCB files + manifests)
     let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
     let verified_extension_hash: Option<String> = None;
 
-    // --- Runtime Audit: Verus Specification Hashes ---
-    let verus_content = include_str!("verus_proofs.rs");
-    let lean_export_content = include_str!("lean_export.rs");
-    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
-    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
-
-    let (_manifest, manifest_hash) = match load_and_verify_manifest(
-        &manifest_path,
-        &runtime_verus_hashes,
-        crate::manifest_constants::MANIFEST_HASH,
-    ) {
-        Ok(result) => result,
-        Err(err) => {
-            eprintln!("{}", err);
-            sieve::finalize_sidecar_logger();
-            std::process::exit(err.exit_code());
-        }
-    };
+    let (_manifest, manifest_hash) =
+        match load_and_verify_manifest(&manifest_path, crate::manifest_constants::MANIFEST_HASH) {
+            Ok(result) => result,
+            Err(err) => {
+                eprintln!("{}", err);
+                sieve::finalize_sidecar_logger();
+                std::process::exit(err.exit_code());
+            }
+        };
 
     #[cfg(feature = "signing")]
     let is_verified_build = true;

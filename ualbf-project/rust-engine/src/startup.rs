@@ -26,7 +26,6 @@ pub struct GhostBinding {
 #[derive(Deserialize, Debug)]
 pub struct Manifest {
     pub theorems: Vec<Theorem>,
-    pub verus_hashes: HashMap<String, String>,
     pub ghost_pruning_bindings: Option<HashMap<String, GhostBinding>>,
     pub bounds_manifest_hash: String,
 }
@@ -83,10 +82,6 @@ pub enum StartupError {
         path: String,
         source: serde_json::Error,
     },
-    VerusHashMismatch {
-        manifest_hashes: HashMap<String, String>,
-        runtime_hashes: HashMap<String, String>,
-    },
     BoundsHashMismatch {
         manifest_hash: String,
         runtime_hash: String,
@@ -125,7 +120,6 @@ impl StartupError {
             StartupError::SigningUnavailable => EXIT_CONFIG_ERROR,
             StartupError::ManifestRead { .. }
             | StartupError::ManifestParse { .. }
-            | StartupError::VerusHashMismatch { .. }
             | StartupError::BoundsHashMismatch { .. }
             | StartupError::TheoremChecksumMismatch { .. }
             | StartupError::IncompleteProofs { .. }
@@ -158,17 +152,6 @@ impl std::fmt::Display for StartupError {
                 "ERROR: Failed to parse proof manifest JSON at '{}': {}.\n\
                  Hint: Verify '{}' is valid JSON or regenerate it via `cd ualbf-project && ./scripts/export_lean_specs.py`.",
                 path, source, path
-            ),
-            StartupError::VerusHashMismatch {
-                manifest_hashes,
-                runtime_hashes,
-            } => write!(
-                f,
-                "ERROR: Runtime Verus specification hashes do not match the proof manifest (logic version mismatch).\n\
-                 Manifest hashes: {:?}\n\
-                 Runtime hashes: {:?}\n\
-                 Hint: Regenerate proof_manifest.json and rebuild the engine via `cd ualbf-project && make verify-sync && make rust`.",
-                manifest_hashes, runtime_hashes
             ),
             StartupError::BoundsHashMismatch {
                 manifest_hash,
@@ -315,7 +298,6 @@ pub fn check_signing_preflight(
 
 pub fn load_and_verify_manifest(
     manifest_path: &str,
-    runtime_verus_hashes: &HashMap<String, String>,
     runtime_bounds_hash: &str,
 ) -> Result<(Manifest, String), StartupError> {
     let manifest_content =
@@ -334,13 +316,6 @@ pub fn load_and_verify_manifest(
         hasher.update(&manifest_content);
         hex::encode(hasher.finalize())
     };
-
-    if runtime_verus_hashes != &manifest.verus_hashes {
-        return Err(StartupError::VerusHashMismatch {
-            manifest_hashes: manifest.verus_hashes.clone(),
-            runtime_hashes: runtime_verus_hashes.clone(),
-        });
-    }
 
     if manifest.bounds_manifest_hash != runtime_bounds_hash {
         return Err(StartupError::BoundsHashMismatch {
@@ -457,10 +432,7 @@ mod tests {
         assert!(check_signing_preflight(false, false, false, "worker").is_ok());
     }
 
-    fn build_valid_test_manifest_json(
-        verus_hashes: &HashMap<String, String>,
-        bounds_hash: &str,
-    ) -> serde_json::Value {
+    fn build_valid_test_manifest_json(bounds_hash: &str) -> serde_json::Value {
         let thm_name = "UALBF.Test.proven_theorem";
         let thm_file = "nonexistent_test_file.lean";
         let thm_status = "proven";
@@ -486,7 +458,6 @@ mod tests {
                 "status": thm_status,
                 "checksum": thm_checksum,
             }],
-            "verus_hashes": verus_hashes,
             "ghost_pruning_bindings": bindings,
             "bounds_manifest_hash": bounds_hash,
         })
@@ -498,15 +469,12 @@ mod tests {
             std::env::temp_dir().join(format!("ualbf_test_manifest_errors_{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
 
-        let mut verus_hashes = HashMap::new();
-        verus_hashes.insert("fn_a".to_string(), "hash_a".to_string());
         let bounds_hash = "bounds_hash_123";
 
         // 1. Missing manifest file -> ManifestRead (exit code 3)
         let missing_path = dir.join("missing.json");
         let err =
-            load_and_verify_manifest(missing_path.to_str().unwrap(), &verus_hashes, bounds_hash)
-                .unwrap_err();
+            load_and_verify_manifest(missing_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::ManifestRead { .. }));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 
@@ -514,43 +482,29 @@ mod tests {
         let bad_json_path = dir.join("bad.json");
         fs::write(&bad_json_path, "{ not valid json").unwrap();
         let err =
-            load_and_verify_manifest(bad_json_path.to_str().unwrap(), &verus_hashes, bounds_hash)
-                .unwrap_err();
+            load_and_verify_manifest(bad_json_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::ManifestParse { .. }));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 
         // 3. Valid manifest succeeds
         let valid_path = dir.join("valid.json");
-        let valid_val = build_valid_test_manifest_json(&verus_hashes, bounds_hash);
+        let valid_val = build_valid_test_manifest_json(bounds_hash);
         fs::write(
             &valid_path,
             serde_json::to_string_pretty(&valid_val).unwrap(),
         )
         .unwrap();
-        let (_m, hash) =
-            load_and_verify_manifest(valid_path.to_str().unwrap(), &verus_hashes, bounds_hash)
-                .expect("valid manifest should verify");
+        let (_m, hash) = load_and_verify_manifest(valid_path.to_str().unwrap(), bounds_hash)
+            .expect("valid manifest should verify");
         assert_eq!(hash.len(), 64);
 
-        // 4. Verus hash mismatch -> VerusHashMismatch (exit code 3)
-        let mut wrong_verus = verus_hashes.clone();
-        wrong_verus.insert("fn_a".to_string(), "different".to_string());
-        let err = load_and_verify_manifest(valid_path.to_str().unwrap(), &wrong_verus, bounds_hash)
+        // 4. Bounds hash mismatch -> BoundsHashMismatch (exit code 3)
+        let err = load_and_verify_manifest(valid_path.to_str().unwrap(), "different_bounds_hash")
             .unwrap_err();
-        assert!(matches!(err, StartupError::VerusHashMismatch { .. }));
-        assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
-
-        // 5. Bounds hash mismatch -> BoundsHashMismatch (exit code 3)
-        let err = load_and_verify_manifest(
-            valid_path.to_str().unwrap(),
-            &verus_hashes,
-            "different_bounds_hash",
-        )
-        .unwrap_err();
         assert!(matches!(err, StartupError::BoundsHashMismatch { .. }));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 
-        // 6. Theorem checksum mismatch -> TheoremChecksumMismatch (exit code 3)
+        // 5. Theorem checksum mismatch -> TheoremChecksumMismatch (exit code 3)
         let mut bad_checksum = valid_val.clone();
         bad_checksum["theorems"][0]["checksum"] = serde_json::json!("tampered_checksum");
         let bad_checksum_path = dir.join("bad_checksum.json");
@@ -559,16 +513,12 @@ mod tests {
             serde_json::to_string_pretty(&bad_checksum).unwrap(),
         )
         .unwrap();
-        let err = load_and_verify_manifest(
-            bad_checksum_path.to_str().unwrap(),
-            &verus_hashes,
-            bounds_hash,
-        )
-        .unwrap_err();
+        let err =
+            load_and_verify_manifest(bad_checksum_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::TheoremChecksumMismatch { .. }));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 
-        // 7. Incomplete proof (sorry) -> IncompleteProofs (exit code 3)
+        // 6. Incomplete proof (sorry) -> IncompleteProofs (exit code 3)
         let mut sorry_val = valid_val.clone();
         sorry_val["theorems"][0]["status"] = serde_json::json!("sorry");
         let mut hasher = Sha256::new();
@@ -580,13 +530,11 @@ mod tests {
             serde_json::to_string_pretty(&sorry_val).unwrap(),
         )
         .unwrap();
-        let err =
-            load_and_verify_manifest(sorry_path.to_str().unwrap(), &verus_hashes, bounds_hash)
-                .unwrap_err();
+        let err = load_and_verify_manifest(sorry_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::IncompleteProofs { .. }));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 
-        // 8. Missing ghost_pruning_bindings -> MissingGhostPruningBindings (exit code 3)
+        // 7. Missing ghost_pruning_bindings -> MissingGhostPruningBindings (exit code 3)
         let mut no_ghost = valid_val.clone();
         no_ghost
             .as_object_mut()
@@ -599,8 +547,7 @@ mod tests {
         )
         .unwrap();
         let err =
-            load_and_verify_manifest(no_ghost_path.to_str().unwrap(), &verus_hashes, bounds_hash)
-                .unwrap_err();
+            load_and_verify_manifest(no_ghost_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::MissingGhostPruningBindings));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
 

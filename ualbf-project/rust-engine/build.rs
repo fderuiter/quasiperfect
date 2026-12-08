@@ -7,7 +7,23 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-pub use verification_lib::{clean_source, compute_verus_hashes, count_non_literal_braces};
+pub use verification_lib::{clean_source, count_non_literal_braces};
+
+pub const REQUIRED_LEAN_SYMBOLS: &[&str] = &[
+    "ualbf_compute_sigma",
+    "ualbf_mod_inverse_ok_limbs",
+    "ualbf_check_mod_3",
+    "ualbf_check_mod_5",
+    "ualbf_check_mod_8",
+    "ualbf_check_mod_9",
+    "ualbf_check_crt_1155_limbs",
+    "ualbf_check_touchard",
+    "ualbf_cyclotomic_eval_pub",
+    "ualbf_target_abundance_num",
+    "ualbf_target_abundance_den",
+    "ualbf_check_starvation_kill",
+    "ualbf_check_cdg_forced_kill",
+];
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct Theorem {
@@ -30,7 +46,6 @@ pub struct ProofManifest {
     pub theorems: Vec<Theorem>,
     pub verified_logic_hash: String,
     pub verified_extension_hash: String,
-    pub verus_hashes: HashMap<String, String>,
     pub ghost_pruning_bindings: Option<HashMap<String, GhostBinding>>,
     pub proof_files: Vec<serde_json::Value>,
     pub bounds_manifest_hash: String,
@@ -563,17 +578,85 @@ pub fn validate_constant_spec_equivalence(
     Ok(())
 }
 
-pub fn validate_verus_hashes(
-    runtime_hashes: &HashMap<String, String>,
-    manifest_hashes: &HashMap<String, String>,
-) -> Result<(), String> {
-    if runtime_hashes != manifest_hashes {
-        Err(
-            "FATAL: Runtime Verus specification hashes do not match the proof manifest!"
-                .to_string(),
-        )
-    } else {
-        Ok(())
+pub fn audit_nm_symbol_table(nm_output: &str) -> Result<(), String> {
+    let mut lean_defined = std::collections::HashSet::new();
+    let mut current_obj = String::new();
+
+    for raw_line in nm_output.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.ends_with(':') {
+            current_obj = line.trim_end_matches(':').to_string();
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        let (sym_type, raw_name) = match parts.as_slice() {
+            [_, ty, name, ..] => (*ty, *name),
+            [ty, name] => (*ty, *name),
+            _ => continue,
+        };
+        if sym_type == "U" || sym_type == "u" {
+            continue;
+        }
+        let name = raw_name.strip_prefix('_').unwrap_or(raw_name);
+        let is_defined = matches!(sym_type, "T" | "D" | "R" | "B" | "S" | "W" | "C" | "G");
+        if !is_defined {
+            continue;
+        }
+        let in_c_shims = current_obj.contains("c_shims");
+        if in_c_shims && REQUIRED_LEAN_SYMBOLS.contains(&name) {
+            return Err(format!(
+                "FATAL: Lean export '{}' is shadowed by C shim object '{}'!",
+                name, current_obj
+            ));
+        }
+        if !in_c_shims {
+            lean_defined.insert(name.to_string());
+        }
+    }
+
+    let missing: Vec<&str> = REQUIRED_LEAN_SYMBOLS
+        .iter()
+        .copied()
+        .filter(|sym| !lean_defined.contains(*sym))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "FATAL: Required Lean 4 compiled exports missing from linked archive: {:?}",
+            missing
+        ));
+    }
+
+    Ok(())
+}
+
+fn verify_compiled_lean_symbols(archives: &[PathBuf]) {
+    let mut combined_nm = String::new();
+    for archive in archives {
+        let output = Command::new("nm")
+            .args(["-g", archive.to_str().unwrap_or_default()])
+            .output()
+            .unwrap_or_else(|e| {
+                panic!(
+                    "FATAL: Failed to run `nm -g` on '{}' for Lean symbol audit: {}",
+                    archive.display(),
+                    e
+                )
+            });
+        if !output.status.success() {
+            panic!(
+                "FATAL: `nm -g` failed on '{}': {}",
+                archive.display(),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        combined_nm.push_str(&String::from_utf8_lossy(&output.stdout));
+        combined_nm.push('\n');
+    }
+    if let Err(e) = audit_nm_symbol_table(&combined_nm) {
+        panic!("{}", e);
     }
 }
 
@@ -736,28 +819,6 @@ fn main() {
         panic!("{}", e);
     }
 
-    // --- Runtime Verus Hash Verification ---
-    let mut runtime_verus_hashes = HashMap::new();
-    for verus_file in ["src/verus_proofs.rs", "src/lean_export.rs"] {
-        let path = PathBuf::from(&manifest_dir).join(verus_file);
-        if path.exists() {
-            let verus_content = fs::read_to_string(&path).expect("Failed to read verus file");
-            if verus_content
-                .split("verus! {")
-                .nth(1)
-                .is_some_and(|s| s.contains("#[cfg("))
-            {
-                panic!("FATAL: Bypass macros are not allowed inside verus! blocks");
-            }
-            runtime_verus_hashes.extend(compute_verus_hashes(&verus_content));
-        }
-    }
-
-    if let Err(e) = validate_verus_hashes(&runtime_verus_hashes, &proof_manifest.verus_hashes) {
-        panic!("{}", e);
-    }
-
-    println!("cargo:rustc-check-cfg=cfg(verus_keep_ghost)");
     println!("cargo:rustc-check-cfg=cfg(unverified_build)");
     println!("cargo:rerun-if-changed=../bounds_manifest.json");
 
@@ -1081,6 +1142,15 @@ fn main() {
     builder.file("src/c_shims.c");
     println!("cargo:rerun-if-changed=src/c_shims.c");
     builder.compile("ualbf_shims");
+
+    // --- Build-time Lean symbol audit (fail closed if any export is missing or shadowed) ---
+    if !is_mock {
+        let mut audit_archives = vec![PathBuf::from(&out_dir).join("libualbf_shims.a")];
+        if has_prebuilt {
+            audit_archives.push(lean_project.join(PREBUILT_LEAN_LIB_FILE));
+        }
+        verify_compiled_lean_symbols(&audit_archives);
+    }
 
     // --- 3. Link the Lean runtime ---
     let lean_lib_dir = lean_project.join(".lake/build/lib");
