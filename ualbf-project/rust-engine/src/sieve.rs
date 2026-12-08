@@ -588,7 +588,7 @@ fn get_cofactors_to_factor(
 pub static SIDECAR_ERROR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 struct LoggerState {
-    sender: Option<crossbeam_channel::Sender<(Uint, u32)>>,
+    sender: Option<crossbeam_channel::Sender<crate::events::SearchEvent>>,
     join_handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -604,14 +604,10 @@ pub fn init_sidecar_logger(path: &str) -> std::io::Result<()> {
 
     let file = File::create(path)?;
     let mut writer = BufWriter::new(file);
-    let (tx, rx) = crossbeam_channel::unbounded::<(Uint, u32)>();
+    let (tx, rx) = crossbeam_channel::unbounded::<crate::events::SearchEvent>();
 
     let handle = std::thread::spawn(move || {
-        for (p, pow) in rx {
-            let event = crate::events::SearchEvent::Overflow {
-                p: p.to_string(),
-                pow,
-            };
+        for event in rx {
             let json = match serde_json::to_string(&event) {
                 Ok(j) => j,
                 Err(e) => {
@@ -636,7 +632,7 @@ pub fn init_sidecar_logger(path: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn log_overflow(p: Uint, pow: u32) {
+fn log_sidecar_event(event: crate::events::SearchEvent) {
     if SIDECAR_ERROR.load(std::sync::atomic::Ordering::SeqCst) {
         panic!("FATAL: Sidecar logging has failed previously. Halting execution to prevent unlogged overflows.");
     }
@@ -645,11 +641,27 @@ pub fn log_overflow(p: Uint, pow: u32) {
         state.sender.clone()
     };
     if let Some(sender) = sender {
-        if sender.send((p, pow)).is_err() {
+        if sender.send(event).is_err() {
             eprintln!("FATAL: Sidecar logger channel disconnected.");
             SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
+}
+
+pub fn log_overflow(p: Uint, pow: u32) {
+    log_sidecar_event(crate::events::SearchEvent::Overflow {
+        p: p.to_string(),
+        pow,
+    });
+}
+
+pub fn log_unresolved_candidate(n_l: &str, z: &str, required_s_r: &str, reason: &str) {
+    log_sidecar_event(crate::events::SearchEvent::UnresolvedCandidate {
+        n_l: n_l.to_string(),
+        z: z.to_string(),
+        required_s_r: required_s_r.to_string(),
+        reason: reason.to_string(),
+    });
 }
 
 pub fn finalize_sidecar_logger() {
@@ -697,6 +709,29 @@ pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::e
 
         let (p_str, pow_val) = match event {
             crate::events::SearchEvent::Overflow { p, pow } => (p, pow),
+            crate::events::SearchEvent::UnresolvedCandidate {
+                n_l,
+                z,
+                required_s_r,
+                reason,
+            } => {
+                count += 1;
+                let rec = crate::sidecar_resolver::UnresolvedCandidateRecord {
+                    n_l,
+                    z,
+                    required_s_r,
+                    reason,
+                };
+                let outcome = crate::sidecar_resolver::resolve_candidate(
+                    &rec,
+                    crate::sidecar_resolver::SidecarResolutionBudget::from_env(),
+                );
+                println!(
+                    "Audit Unresolved Candidate #{}: outcome = {:?}",
+                    count, outcome
+                );
+                continue;
+            }
             _ => return Err(format!("Unexpected event in sidecar log line: {}", trimmed).into()),
         };
 

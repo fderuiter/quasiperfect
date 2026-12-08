@@ -1,0 +1,256 @@
+//! Command-line argument schema for `ualbf_engine`.
+//!
+//! Extracted from `main.rs` so adding or updating CLI flags does not collide
+//! with orchestration changes in `main.rs`.
+
+use clap::{Parser, ValueEnum};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum EngineModeArg {
+    Standalone,
+    Controller,
+    Worker,
+}
+
+impl EngineModeArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Standalone => "standalone",
+            Self::Controller => "controller",
+            Self::Worker => "worker",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ProofModeArg {
+    Axiomatic,
+    Pure,
+}
+
+impl ProofModeArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Axiomatic => "axiomatic",
+            Self::Pure => "pure",
+        }
+    }
+}
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "ualbf_engine",
+    version,
+    about = "UALBF quasiperfect number search and formal certification engine"
+)]
+pub struct EngineCli {
+    /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
+    #[arg(long = "target-min-log10")]
+    pub target_min_log10: Option<u32>,
+
+    /// Upper bound log10 exponent for N (env: UALBF_TARGET_MAX_LOG10)
+    #[arg(long = "target-max-log10")]
+    pub target_max_log10: Option<u32>,
+
+    /// Number of primes evaluated in Phase 1 sieve (env: UALBF_SIEVE_LIMIT)
+    #[arg(long = "sieve-limit")]
+    pub sieve_limit: Option<usize>,
+
+    /// Maximum prime-power exponent considered (env: UALBF_MAX_EXPONENT)
+    #[arg(long = "max-exponent")]
+    pub max_exponent: Option<u32>,
+
+    /// Prefix stop threshold for Phase 2 DFS (env: UALBF_PREFIX_STOP_THRESHOLD)
+    #[arg(long = "prefix-stop")]
+    pub prefix_stop: Option<u64>,
+
+    /// Path to proof_manifest.json (env: UALBF_PROOF_MANIFEST)
+    #[arg(long = "proof-manifest")]
+    pub proof_manifest: Option<String>,
+
+    /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
+    #[arg(long = "mode", value_enum, ignore_case = true)]
+    pub mode: Option<EngineModeArg>,
+
+    /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
+    #[arg(long = "controller-addr")]
+    pub controller_addr: Option<String>,
+
+    /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
+    #[arg(long = "cluster-token")]
+    pub cluster_token: Option<String>,
+
+    /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
+    #[arg(long = "sampling-rate")]
+    pub sampling_rate: Option<f64>,
+
+    /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
+    #[arg(long = "deterministic-seed")]
+    pub deterministic_seed: Option<u64>,
+
+    /// Trial division prime cutoff (env: UALBF_TRIAL_DIVISION_LIMIT)
+    #[arg(long = "trial-division-limit")]
+    pub trial_division_limit: Option<usize>,
+
+    /// Proof mode: axiomatic or pure (env: UALBF_PROOF_MODE)
+    #[arg(long = "proof-mode", value_enum, ignore_case = true)]
+    pub proof_mode: Option<ProofModeArg>,
+
+    /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
+    #[arg(long = "pure-proofs")]
+    pub pure_proofs: bool,
+
+    /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
+    #[arg(long = "sidecar-path")]
+    pub sidecar_path: Option<String>,
+
+    /// Worker heartbeat timeout in seconds (env: UALBF_HEARTBEAT_TIMEOUT_SEC)
+    #[arg(long = "heartbeat-timeout-sec")]
+    pub heartbeat_timeout_sec: Option<u64>,
+
+    /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
+    #[arg(long = "heartbeat-interval-sec")]
+    pub heartbeat_interval_sec: Option<u64>,
+
+    /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
+    #[arg(long = "verify-sidecar")]
+    pub verify_sidecar: Option<String>,
+
+    /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
+    #[arg(long = "signing-key-path")]
+    pub signing_key_path: Option<String>,
+
+    /// Allow generating an ephemeral Ed25519 signing key for local testing
+    #[arg(long = "allow-ephemeral-signing-key")]
+    pub allow_ephemeral_signing_key: bool,
+
+    /// Opt out of Ed25519 certificate generation for unsigned development runs (env: UALBF_SKIP_CERT)
+    #[arg(long = "skip-cert", num_args = 0..=1, default_missing_value = "true")]
+    pub skip_cert: Option<bool>,
+
+    /// Enable DFS trace emission (env: UALBF_ENABLE_TRACE)
+    #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
+    pub enable_trace: Option<bool>,
+
+    /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
+    #[arg(long = "threads")]
+    pub threads: Option<usize>,
+
+    /// Path to atomic JSON checkpoint file (env: UALBF_CHECKPOINT_PATH)
+    #[arg(long = "checkpoint-path")]
+    pub checkpoint_path: Option<String>,
+
+    /// Periodic checkpoint flush interval in seconds (env: UALBF_CHECKPOINT_INTERVAL_SEC)
+    #[arg(long = "checkpoint-interval-sec")]
+    pub checkpoint_interval_sec: Option<u64>,
+
+    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
+    #[arg(long = "no-resume")]
+    pub no_resume: bool,
+
+    /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
+    #[arg(long = "allow-unverified-gpu")]
+    pub allow_unverified_gpu: bool,
+
+    /// Emit a bounded proof-tree certificate for N <= BOUND to OUT_PATH and exit
+    #[arg(
+        long = "emit-proof-tree",
+        num_args = 2,
+        value_names = ["BOUND", "OUT_PATH"],
+        exclusive = true
+    )]
+    pub emit_proof_tree: Option<Vec<String>>,
+}
+
+impl EngineCli {
+    pub fn into_cli_map(self) -> std::collections::HashMap<String, String> {
+        if self.allow_unverified_gpu {
+            eprintln!(
+                "WARNING: Runtime flag '--allow-unverified-gpu' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU."
+            );
+        }
+
+        let mut map = std::collections::HashMap::new();
+        if let Some(v) = self.target_min_log10 {
+            map.insert("--target-min-log10".to_string(), v.to_string());
+        }
+        if let Some(v) = self.target_max_log10 {
+            map.insert("--target-max-log10".to_string(), v.to_string());
+        }
+        if let Some(v) = self.sieve_limit {
+            map.insert("--sieve-limit".to_string(), v.to_string());
+        }
+        if let Some(v) = self.max_exponent {
+            map.insert("--max-exponent".to_string(), v.to_string());
+        }
+        if let Some(v) = self.prefix_stop {
+            map.insert("--prefix-stop".to_string(), v.to_string());
+        }
+        if let Some(v) = self.proof_manifest {
+            map.insert("--proof-manifest".to_string(), v);
+        }
+        if let Some(v) = self.mode {
+            map.insert("--mode".to_string(), v.as_str().to_string());
+        }
+        if let Some(v) = self.controller_addr {
+            map.insert("--controller-addr".to_string(), v);
+        }
+        if let Some(v) = self.cluster_token {
+            map.insert("--cluster-token".to_string(), v);
+        }
+        if let Some(v) = self.sampling_rate {
+            map.insert("--sampling-rate".to_string(), v.to_string());
+        }
+        if let Some(v) = self.deterministic_seed {
+            map.insert("--deterministic-seed".to_string(), v.to_string());
+        }
+        if let Some(v) = self.trial_division_limit {
+            map.insert("--trial-division-limit".to_string(), v.to_string());
+        }
+        if self.pure_proofs {
+            map.insert("--proof-mode".to_string(), "pure".to_string());
+        } else if let Some(v) = self.proof_mode {
+            map.insert("--proof-mode".to_string(), v.as_str().to_string());
+        }
+        if let Some(v) = self.sidecar_path {
+            map.insert("--sidecar-path".to_string(), v);
+        }
+        if let Some(v) = self.heartbeat_timeout_sec {
+            map.insert("--heartbeat-timeout-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.heartbeat_interval_sec {
+            map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.verify_sidecar {
+            map.insert("--verify-sidecar".to_string(), v);
+        }
+        if let Some(v) = self.signing_key_path {
+            map.insert("--signing-key-path".to_string(), v);
+        }
+        if self.allow_ephemeral_signing_key {
+            map.insert(
+                "--allow-ephemeral-signing-key".to_string(),
+                "true".to_string(),
+            );
+        }
+        if let Some(v) = self.skip_cert {
+            map.insert("--skip-cert".to_string(), v.to_string());
+        }
+        if let Some(v) = self.enable_trace {
+            map.insert("--enable-trace".to_string(), v.to_string());
+        }
+        if let Some(v) = self.threads {
+            map.insert("--threads".to_string(), v.to_string());
+        }
+        if let Some(v) = self.checkpoint_path {
+            map.insert("--checkpoint-path".to_string(), v);
+        }
+        if let Some(v) = self.checkpoint_interval_sec {
+            map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
+        }
+        if self.no_resume {
+            map.insert("--no-resume".to_string(), "true".to_string());
+        }
+        map
+    }
+}

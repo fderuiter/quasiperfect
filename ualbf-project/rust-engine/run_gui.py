@@ -153,7 +153,7 @@ HEADER_ART = [
 # ═══════════════════════════════════════════════════════════════════════════════
 
 
-def parse_args():
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description="UALBF Engine Dashboard — Lean4 + Rust")
     p.add_argument(
         "--min",
@@ -226,7 +226,16 @@ def parse_args():
         action="store_true",
         help="Disable automatic resume from an existing checkpoint and start fresh",
     )
-    return p.parse_args()
+    p.add_argument(
+        "--threads",
+        type=int,
+        default=None,
+        help="Maximum number of Rayon worker threads (default: all available cores)",
+    )
+    args = p.parse_args(argv)
+    if args.threads is not None and args.threads < 1:
+        p.error("--threads must be at least 1")
+    return args
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -306,6 +315,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         self.checkpoint_path = getattr(args, "checkpoint_path", "checkpoint.json")
         self.checkpoint_interval_sec = getattr(args, "checkpoint_interval_sec", 30)
         self.no_resume = getattr(args, "no_resume", False)
+        self.threads = getattr(args, "threads", None)
         self.bound_history = []  # list of (min, max, result_str, elapsed)
         self.current_run = 0
 
@@ -727,7 +737,10 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 )
 
             env = os.environ.copy()
-            env["RUST_BACKTRACE"] = "1"
+            if self.args.debug:
+                env["RUST_BACKTRACE"] = "1"
+            else:
+                env.pop("RUST_BACKTRACE", None)
             env["UALBF_TARGET_MIN_LOG10"] = str(self.bound_min)
             env["UALBF_TARGET_MAX_LOG10"] = str(self.bound_max)
             env["UALBF_SIEVE_LIMIT"] = str(self.sieve_limit)
@@ -736,6 +749,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
             env["UALBF_CHECKPOINT_PATH"] = str(self.checkpoint_path)
             env["UALBF_CHECKPOINT_INTERVAL_SEC"] = str(self.checkpoint_interval_sec)
             env["UALBF_NO_RESUME"] = "1" if self.no_resume else "0"
+            if self.threads is not None:
+                env["UALBF_THREADS"] = str(self.threads)
 
             process = self.process_runner.start(
                 cmd,
@@ -976,7 +991,7 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     log_file.flush()
                     last_log_time = now
 
-                elif "Error" in line or "panic" in line.lower():
+                elif "Error" in line or "ERROR:" in line or "panic" in line.lower():
                     log_file.write(f"\n{ts_full} ✗ ERROR: {line}\n\n")
                     log_file.flush()
                     last_log_time = now
@@ -1024,6 +1039,36 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                     f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✓ Engine exited cleanly (code 0)\n"
                 )
                 return True
+            elif process.returncode == 2:
+                self.queue.put(
+                    {"type": "config_error_exit", "code": str(process.returncode)}
+                )
+                total_elapsed = time.time() - run_start_time
+                log_file.write(
+                    f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✗ Engine configuration/CLI error (exit code {process.returncode})\n"
+                )
+                log_file.write(
+                    f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
+                )
+                log_file.write(
+                    "           Check CLI arguments, environment variables, or signing configuration in run_output.log.\n\n"
+                )
+                return False
+            elif process.returncode == 3:
+                self.queue.put(
+                    {"type": "manifest_error_exit", "code": str(process.returncode)}
+                )
+                total_elapsed = time.time() - run_start_time
+                log_file.write(
+                    f"\n[{time_utils.get_current_timestamp('%H:%M:%S')}] ✗ Engine proof manifest/verification error (exit code {process.returncode})\n"
+                )
+                log_file.write(
+                    f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
+                )
+                log_file.write(
+                    "           Check proof_manifest.json and verification hashes in run_output.log.\n\n"
+                )
+                return False
             else:
                 self.queue.put({"type": "crash_exit", "code": str(process.returncode)})
                 total_elapsed = time.time() - run_start_time
@@ -1033,9 +1078,14 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
                 log_file.write(
                     f"           Total elapsed: {time_utils.format_hhmmss(total_elapsed)}\n"
                 )
-                log_file.write(
-                    "           RUST_BACKTRACE=1 was set — check stderr for stack trace.\n\n"
-                )
+                if self.args.debug:
+                    log_file.write(
+                        "           RUST_BACKTRACE=1 was set — check stderr for stack trace.\n\n"
+                    )
+                else:
+                    log_file.write(
+                        "           Re-run with --debug to enable RUST_BACKTRACE=1 for a stack trace.\n\n"
+                    )
                 return False
 
         except Exception as e:
@@ -1284,7 +1334,11 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin):
         row += 1
         status_color = (
             self.C_RED | curses.A_BOLD
-            if ("CRASH" in self.status_text or "FAIL" in self.status_text)
+            if (
+                "CRASH" in self.status_text
+                or "ERROR" in self.status_text
+                or "FAIL" in self.status_text
+            )
             else self.C_YELLOW | curses.A_BOLD
         )
         self._label_value(

@@ -751,11 +751,12 @@ def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
 
     runner.terminate_active(grace_seconds=run_gui.SHUTDOWN_GRACE_SEC)
 
-    assert ckpt_path.exists(), "Engine must flush checkpoint.json before exit on SIGTERM"
+    assert (
+        ckpt_path.exists()
+    ), "Engine must flush checkpoint.json before exit on SIGTERM"
     import json
 
     saved = json.loads(ckpt_path.read_text(encoding="utf-8"))
     assert saved["flushed"] is True
     assert saved["interval"] == "7"
     assert saved["no_resume"] == "1"
-

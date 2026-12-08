@@ -1,10 +1,12 @@
 pub mod backbone;
+pub mod biguint_verify;
 pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 use crate::types::UintExt;
-use clap::{Parser, ValueEnum};
+use clap::Parser;
 pub mod obstruction;
+pub mod sidecar_resolver;
 #[cfg(feature = "signing")]
 use ed25519_dalek::{Signer, SigningKey};
 #[cfg(feature = "signing")]
@@ -27,6 +29,7 @@ pub mod trace;
 #[allow(unused_imports)]
 pub mod verus_proofs;
 
+mod cli;
 mod distributed;
 mod math_utils;
 mod policy;
@@ -36,6 +39,7 @@ mod raycast;
 mod schema_generated;
 mod sieve;
 mod standalone;
+mod startup;
 pub mod state;
 mod types;
 // Proc-macro generates multi-argument pruning bound functions from bounds_manifest.json.
@@ -44,29 +48,14 @@ mod universal_bounds;
 
 #[cfg(feature = "lattice")]
 pub mod lattice;
+use crate::cli::EngineCli;
+#[cfg(not(feature = "signing"))]
+use crate::startup::StartupError;
+use crate::startup::{
+    check_signing_preflight, is_custom_bounds, load_and_verify_manifest, EXIT_CONFIG_ERROR,
+    EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS,
+};
 use crate::types::Uint;
-
-#[derive(Deserialize, Debug)]
-struct Theorem {
-    name: String,
-    file: String,
-    status: String,
-    checksum: String,
-}
-
-#[derive(Deserialize, Debug)]
-struct GhostBinding {
-    lean_theorem: String,
-    theorem_hash: String,
-}
-
-#[derive(Deserialize, Debug)]
-struct Manifest {
-    theorems: Vec<Theorem>,
-    verus_hashes: std::collections::HashMap<String, String>,
-    ghost_pruning_bindings: Option<std::collections::HashMap<String, GhostBinding>>,
-    bounds_manifest_hash: String,
-}
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct VerificationProfile {
@@ -242,54 +231,6 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
 /// // working directory:
 /// // UALBF_PROOF_MANIFEST=proof_manifest.json UALBF_MODE=standalone ./ualbf_engine
 /// ```
-fn find_lean_file(thm_file: &str, manifest_path: &str) -> Option<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-
-    let candidates = [
-        Path::new("lean4-proofs").join(thm_file),
-        PathBuf::from(thm_file),
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join("lean4-proofs").join(thm_file)
-        } else {
-            PathBuf::new()
-        },
-        if let Some(parent) = Path::new(manifest_path).parent() {
-            parent.join(thm_file)
-        } else {
-            PathBuf::new()
-        },
-        Path::new("../lean4-proofs").join(thm_file),
-    ];
-
-    for cand in candidates {
-        if cand.as_os_str().is_empty() {
-            continue;
-        }
-        if cand.exists() && cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
-}
-
-fn sha256_digest_file(path: &std::path::Path) -> std::io::Result<String> {
-    use sha2::{Digest, Sha256};
-    use std::fs::File;
-    use std::io::Read;
-
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 4096];
-    loop {
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hasher.update(&buffer[..count]);
-    }
-    Ok(hex::encode(hasher.finalize()))
-}
-
 fn spawn_stdout_reporter() -> (
     crossbeam_channel::Sender<crate::events::SearchEvent>,
     std::thread::JoinHandle<()>,
@@ -309,241 +250,12 @@ fn spawn_stdout_reporter() -> (
     (tx, handle)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum EngineModeArg {
-    Standalone,
-    Controller,
-    Worker,
-}
-
-impl EngineModeArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Standalone => "standalone",
-            Self::Controller => "controller",
-            Self::Worker => "worker",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-enum ProofModeArg {
-    Axiomatic,
-    Pure,
-}
-
-impl ProofModeArg {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Axiomatic => "axiomatic",
-            Self::Pure => "pure",
-        }
-    }
-}
-
-#[derive(Parser, Debug)]
-#[command(
-    name = "ualbf_engine",
-    version,
-    about = "UALBF quasiperfect number search and formal certification engine"
-)]
-struct EngineCli {
-    /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
-    #[arg(long = "target-min-log10")]
-    target_min_log10: Option<u32>,
-
-    /// Upper bound log10 exponent for N (env: UALBF_TARGET_MAX_LOG10)
-    #[arg(long = "target-max-log10")]
-    target_max_log10: Option<u32>,
-
-    /// Number of primes evaluated in Phase 1 sieve (env: UALBF_SIEVE_LIMIT)
-    #[arg(long = "sieve-limit")]
-    sieve_limit: Option<usize>,
-
-    /// Maximum prime-power exponent considered (env: UALBF_MAX_EXPONENT)
-    #[arg(long = "max-exponent")]
-    max_exponent: Option<u32>,
-
-    /// Prefix stop threshold for Phase 2 DFS (env: UALBF_PREFIX_STOP_THRESHOLD)
-    #[arg(long = "prefix-stop")]
-    prefix_stop: Option<u64>,
-
-    /// Path to proof_manifest.json (env: UALBF_PROOF_MANIFEST)
-    #[arg(long = "proof-manifest")]
-    proof_manifest: Option<String>,
-
-    /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
-    #[arg(long = "mode", value_enum, ignore_case = true)]
-    mode: Option<EngineModeArg>,
-
-    /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
-    #[arg(long = "controller-addr")]
-    controller_addr: Option<String>,
-
-    /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
-    #[arg(long = "cluster-token")]
-    cluster_token: Option<String>,
-
-    /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
-    #[arg(long = "sampling-rate")]
-    sampling_rate: Option<f64>,
-
-    /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
-    #[arg(long = "deterministic-seed")]
-    deterministic_seed: Option<u64>,
-
-    /// Trial division prime cutoff (env: UALBF_TRIAL_DIVISION_LIMIT)
-    #[arg(long = "trial-division-limit")]
-    trial_division_limit: Option<usize>,
-
-    /// Proof mode: axiomatic or pure (env: UALBF_PROOF_MODE)
-    #[arg(long = "proof-mode", value_enum, ignore_case = true)]
-    proof_mode: Option<ProofModeArg>,
-
-    /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
-    #[arg(long = "pure-proofs")]
-    pure_proofs: bool,
-
-    /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
-    #[arg(long = "sidecar-path")]
-    sidecar_path: Option<String>,
-
-    /// Worker heartbeat timeout in seconds (env: UALBF_HEARTBEAT_TIMEOUT_SEC)
-    #[arg(long = "heartbeat-timeout-sec")]
-    heartbeat_timeout_sec: Option<u64>,
-
-    /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
-    #[arg(long = "heartbeat-interval-sec")]
-    heartbeat_interval_sec: Option<u64>,
-
-    /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
-    #[arg(long = "verify-sidecar")]
-    verify_sidecar: Option<String>,
-
-    /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
-    #[arg(long = "signing-key-path")]
-    signing_key_path: Option<String>,
-
-    /// Allow generating an ephemeral Ed25519 signing key for local testing
-    #[arg(long = "allow-ephemeral-signing-key")]
-    allow_ephemeral_signing_key: bool,
-
-    /// Path to atomic JSON checkpoint file (env: UALBF_CHECKPOINT_PATH)
-    #[arg(long = "checkpoint-path")]
-    checkpoint_path: Option<String>,
-
-    /// Periodic checkpoint flush interval in seconds (env: UALBF_CHECKPOINT_INTERVAL_SEC)
-    #[arg(long = "checkpoint-interval-sec")]
-    checkpoint_interval_sec: Option<u64>,
-
-    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
-    #[arg(long = "no-resume")]
-    no_resume: bool,
-
-    /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
-    #[arg(long = "allow-unverified-gpu")]
-    allow_unverified_gpu: bool,
-
-    /// Emit a bounded proof-tree certificate for N <= BOUND to OUT_PATH and exit
-    #[arg(
-        long = "emit-proof-tree",
-        num_args = 2,
-        value_names = ["BOUND", "OUT_PATH"],
-        exclusive = true
-    )]
-    emit_proof_tree: Option<Vec<String>>,
-}
-
-impl EngineCli {
-    fn into_cli_map(self) -> std::collections::HashMap<String, String> {
-        if self.allow_unverified_gpu {
-            eprintln!(
-                "WARNING: Runtime flag '--allow-unverified-gpu' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU."
-            );
-        }
-
-        let mut map = std::collections::HashMap::new();
-        if let Some(v) = self.target_min_log10 {
-            map.insert("--target-min-log10".to_string(), v.to_string());
-        }
-        if let Some(v) = self.target_max_log10 {
-            map.insert("--target-max-log10".to_string(), v.to_string());
-        }
-        if let Some(v) = self.sieve_limit {
-            map.insert("--sieve-limit".to_string(), v.to_string());
-        }
-        if let Some(v) = self.max_exponent {
-            map.insert("--max-exponent".to_string(), v.to_string());
-        }
-        if let Some(v) = self.prefix_stop {
-            map.insert("--prefix-stop".to_string(), v.to_string());
-        }
-        if let Some(v) = self.proof_manifest {
-            map.insert("--proof-manifest".to_string(), v);
-        }
-        if let Some(v) = self.mode {
-            map.insert("--mode".to_string(), v.as_str().to_string());
-        }
-        if let Some(v) = self.controller_addr {
-            map.insert("--controller-addr".to_string(), v);
-        }
-        if let Some(v) = self.cluster_token {
-            map.insert("--cluster-token".to_string(), v);
-        }
-        if let Some(v) = self.sampling_rate {
-            map.insert("--sampling-rate".to_string(), v.to_string());
-        }
-        if let Some(v) = self.deterministic_seed {
-            map.insert("--deterministic-seed".to_string(), v.to_string());
-        }
-        if let Some(v) = self.trial_division_limit {
-            map.insert("--trial-division-limit".to_string(), v.to_string());
-        }
-        if self.pure_proofs {
-            map.insert("--proof-mode".to_string(), "pure".to_string());
-        } else if let Some(v) = self.proof_mode {
-            map.insert("--proof-mode".to_string(), v.as_str().to_string());
-        }
-        if let Some(v) = self.sidecar_path {
-            map.insert("--sidecar-path".to_string(), v);
-        }
-        if let Some(v) = self.heartbeat_timeout_sec {
-            map.insert("--heartbeat-timeout-sec".to_string(), v.to_string());
-        }
-        if let Some(v) = self.heartbeat_interval_sec {
-            map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
-        }
-        if let Some(v) = self.verify_sidecar {
-            map.insert("--verify-sidecar".to_string(), v);
-        }
-        if let Some(v) = self.signing_key_path {
-            map.insert("--signing-key-path".to_string(), v);
-        }
-        if self.allow_ephemeral_signing_key {
-            map.insert(
-                "--allow-ephemeral-signing-key".to_string(),
-                "true".to_string(),
-            );
-        }
-        if let Some(v) = self.checkpoint_path {
-            map.insert("--checkpoint-path".to_string(), v);
-        }
-        if let Some(v) = self.checkpoint_interval_sec {
-            map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
-        }
-        if self.no_resume {
-            map.insert("--no-resume".to_string(), "true".to_string());
-        }
-        map
-    }
-}
-
 fn main() {
     let cli = EngineCli::parse();
     if let Some(proof_tree_args) = cli.emit_proof_tree {
         let bound: u128 = proof_tree_args[0].parse().unwrap_or_else(|e| {
             eprintln!("ERROR: Invalid bound '{}': {}", proof_tree_args[0], e);
-            std::process::exit(1);
+            std::process::exit(EXIT_CONFIG_ERROR);
         });
         let out_path = &proof_tree_args[1];
         let cert = dfs_tree::emit_bounded_proof_tree(bound);
@@ -552,52 +264,85 @@ fn main() {
                 "ERROR: Failed to write proof-tree certificate to '{}': {}",
                 out_path, e
             );
-            std::process::exit(1);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
         println!(
             "Emitted proof-tree certificate for N <= {} to {}",
             bound, out_path
         );
-        std::process::exit(0);
+        std::process::exit(EXIT_SUCCESS);
     }
 
-    let config = policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars());
+    let config = match policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars()) {
+        Ok(cfg) => cfg,
+        Err(err) => {
+            eprintln!("{}", err);
+            std::process::exit(EXIT_CONFIG_ERROR);
+        }
+    };
 
     if let Some(path) = &config.verify_sidecar {
         if let Err(e) = sieve::run_offline_verification(path) {
             eprintln!("Verification failed: {}", e);
-            std::process::exit(1);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
-        std::process::exit(0);
+        std::process::exit(EXIT_SUCCESS);
     }
 
     let total_start = std::time::Instant::now();
     crate::lean_ffi::initialize_lean_runtime();
 
+    let custom_bounds = is_custom_bounds(
+        config.target_min_log10,
+        config.target_max_log10,
+        crate::lean_ffi::get_target_min_log10(),
+        crate::lean_ffi::get_target_max_log10(),
+    );
+
+    if let Err(err) = check_signing_preflight(
+        cfg!(feature = "signing"),
+        config.skip_cert,
+        custom_bounds,
+        &config.mode,
+    ) {
+        eprintln!("{}", err);
+        std::process::exit(err.exit_code());
+    }
+
     // Initialize sidecar logger
     let sidecar_path = &config.sidecar_path;
     if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
         eprintln!(
-            "FATAL: Failed to initialize sidecar logger at {}: {}",
+            "ERROR: Failed to initialize sidecar logger at {}: {}",
             sidecar_path, e
         );
-        std::process::exit(1);
+        std::process::exit(EXIT_RUNTIME_IO_ERROR);
     }
 
     // ── Formal Certification Initialization ──
     let manifest_path = config.proof_manifest.clone();
 
-    let manifest_content = fs::read_to_string(&manifest_path).expect(
-        "Failed to read proof manifest. Engine must ingest a machine-readable manifest at startup.",
-    );
-    let manifest: Manifest =
-        serde_json::from_str(&manifest_content).expect("Failed to parse proof manifest");
+    // Hash the verified search logic (Verus proofs + core logic)
+    let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
+    let verified_extension_hash: Option<String> = None;
 
-    // Hash the manifest for the certificate
-    let manifest_hash = {
-        let mut hasher = Sha256::new();
-        hasher.update(&manifest_content);
-        hex::encode(hasher.finalize())
+    // --- Runtime Audit: Verus Specification Hashes ---
+    let verus_content = include_str!("verus_proofs.rs");
+    let lean_export_content = include_str!("lean_export.rs");
+    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
+    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
+
+    let (_manifest, manifest_hash) = match load_and_verify_manifest(
+        &manifest_path,
+        &runtime_verus_hashes,
+        crate::manifest_constants::MANIFEST_HASH,
+    ) {
+        Ok(result) => result,
+        Err(err) => {
+            eprintln!("{}", err);
+            sieve::finalize_sidecar_logger();
+            std::process::exit(err.exit_code());
+        }
     };
 
     #[cfg(feature = "signing")]
@@ -657,158 +402,8 @@ fn main() {
         println!();
     }
 
-    // Hash the verified search logic (Verus proofs + core logic)
-    let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
     println!("Verified core search logic hash: {}", verified_logic_hash);
-
-    let verified_extension_hash: Option<String> = None;
-
-    // --- Runtime Audit: Verus Specification Hashes ---
-    let verus_content = include_str!("verus_proofs.rs");
-    let lean_export_content = include_str!("lean_export.rs");
-    let mut runtime_verus_hashes = verification_lib::compute_verus_hashes(verus_content);
-    runtime_verus_hashes.extend(verification_lib::compute_verus_hashes(lean_export_content));
-
-    if runtime_verus_hashes != manifest.verus_hashes {
-        println!("ERROR: Runtime Verus specification hashes do not match the proof manifest!");
-        println!("Manifest hashes: {:?}", manifest.verus_hashes);
-        println!("Runtime hashes: {:?}", runtime_verus_hashes);
-        panic!("FATAL: Epistemological severance detected: Logic version mismatch.");
-    }
-
-    if manifest.bounds_manifest_hash != crate::manifest_constants::MANIFEST_HASH {
-        println!("ERROR: Configuration hash does not match the proven execution certificate!");
-        println!("Manifest hash: {}", manifest.bounds_manifest_hash);
-        println!("Runtime hash: {}", crate::manifest_constants::MANIFEST_HASH);
-        panic!("FATAL: Configuration mismatch. The execution certificate bounds do not match the binary bounds.");
-    }
-
     println!("Epistemological Linkage Verified.");
-    let mut proof_incomplete = false;
-    for thm in &manifest.theorems {
-        let mut matched = false;
-        if let Some(file_path) = find_lean_file(&thm.file, &manifest_path) {
-            if let Ok(file_hash) = sha256_digest_file(&file_path) {
-                if file_hash == thm.checksum {
-                    matched = true;
-                }
-            }
-        }
-
-        if !matched {
-            let expected_payload = format!("{}|{}|{}", thm.name, thm.file, thm.status);
-            let mut hasher = sha2::Sha256::new();
-            sha2::Digest::update(&mut hasher, expected_payload.as_bytes());
-            let computed_checksum = hex::encode(hasher.finalize());
-            if computed_checksum == thm.checksum {
-                matched = true;
-            }
-        }
-
-        if !matched {
-            panic!("FATAL: Checksum mismatch for theorem {}. The proof manifest has been tampered with.", thm.name);
-        }
-
-        // No Lean axioms are whitelisted, so an axiom is as incomplete as a sorry.
-        if thm.status == "sorry" || thm.status == "unverified" || thm.status == "axiom" {
-            println!(
-                "ERROR: Theorem '{}' in '{}' is incomplete (status: {}).",
-                thm.name, thm.file, thm.status
-            );
-            proof_incomplete = true;
-        }
-    }
-    if proof_incomplete {
-        panic!("FATAL: The verification process refuses to start/sign the certificate because 'sorry' or 'axiom' was detected in the formal proof manifest.");
-    }
-
-    // --- Ghost Pruning Assumption Binding Validation ---
-    let required_ghost_functions = [
-        "ruleA_safe",
-        "ruleB_safe",
-        "ruleA_pruning",
-        "ruleB_pruning",
-        "check_starvation_kill",
-        "check_abundancy_overflow",
-        "check_cdg_forced_kill",
-        "lean_abundancy_starvation_theorem",
-        "verify_starvation_pruning",
-        "is_starved",
-        "is_cdg_forced_pruned",
-        "lemma_sigma_multiplicative",
-        "lemma_coprime_implies_multiplicative_nonlinear",
-        "lemma_coprime_implies_multiplicative",
-        "lemma_disjoint_by_construction",
-        "prasad_sunitha_bound_satisfied",
-        "verify_prasad_sunitha",
-        "screen_mod_8",
-        "reachability_soundness",
-        "is_valid_mod_8",
-        "passes_raycast_sieve_spec",
-        "verified_passes_raycast_sieve",
-        "zsigmondy_preconditions_satisfied",
-        "proof_verify_zsigmondy_preconditions",
-        "lemma_composite_has_prime_factor_le_sqrt",
-        "lemma_smallest_factor_is_prime",
-        "lemma_modpow_mod_divisibility",
-        "lemma_modpow_add_mul",
-        "lemma_order_exists",
-        "lemma_order_prime_factor",
-        "lemma_divisibility_bounds",
-        "lemma_fermat_little_theorem",
-        "lemma_order_le_p_minus_1",
-        "lemma_square_comparison_contradiction",
-        "lemma_f_squared_gt_n_minus_1",
-        "lemma_pocklington_certificate",
-        "lemma_divisibility_transitive",
-        "scale_bound_ceil",
-    ];
-
-    if let Some(ref bindings) = manifest.ghost_pruning_bindings {
-        let thm_map: std::collections::HashMap<String, &Theorem> = manifest
-            .theorems
-            .iter()
-            .map(|t| (t.name.clone(), t))
-            .collect();
-
-        for fn_name in &required_ghost_functions {
-            let binding = match bindings.get(*fn_name) {
-                Some(b) => b,
-                None => {
-                    panic!(
-                        "FATAL: Search pruning assumption '{}' lacks a matching Lean 4 manifest entry in ghost_pruning_bindings!",
-                        fn_name
-                    );
-                }
-            };
-
-            let target_thm = match thm_map.get(&binding.lean_theorem) {
-                Some(t) => t,
-                None => {
-                    panic!(
-                        "FATAL: Search pruning assumption '{}' references unknown Lean theorem '{}'!",
-                        fn_name, binding.lean_theorem
-                    );
-                }
-            };
-
-            if target_thm.status != "proven" {
-                panic!(
-                    "FATAL: Lean theorem '{}' bound to pruning assumption '{}' is incomplete (status: {}).",
-                    target_thm.name, fn_name, target_thm.status
-                );
-            }
-
-            if target_thm.checksum != binding.theorem_hash {
-                panic!(
-                    "FATAL: SHA-256 hash mismatch for Lean theorem '{}' bound to pruning assumption '{}'! Expected: '{}', Found in binding: '{}'",
-                    target_thm.name, fn_name, target_thm.checksum, binding.theorem_hash
-                );
-            }
-        }
-    } else {
-        panic!("FATAL: proof_manifest.json is missing required 'ghost_pruning_bindings' field!");
-    }
 
     // Initialize the Lean 4 runtime before any FFI calls
     lean_ffi::initialize_lean_runtime();
@@ -829,10 +424,12 @@ fn main() {
     dfs_tree::init_bounds();
 
     // Force Rayon to initialize Lean's memory allocator on all worker threads
-    rayon::ThreadPoolBuilder::new()
-        .start_handler(|_| lean_ffi::initialize_lean_worker_thread())
-        .build_global()
-        .unwrap();
+    let mut pool_builder = rayon::ThreadPoolBuilder::new()
+        .start_handler(|_| lean_ffi::initialize_lean_worker_thread());
+    if let Some(num_threads) = config.threads {
+        pool_builder = pool_builder.num_threads(num_threads);
+    }
+    pool_builder.build_global().unwrap();
 
     // ── Read configurable parameters via Policy Registry ──
     let target_min_log10 = config.target_min_log10;
@@ -848,6 +445,7 @@ fn main() {
         sieve::compute_effective_sieve_limit(sieve_limit, threshold, target_bound);
 
     println!("=== UALBF Engine Initializing ===");
+    println!("Worker Threads: {}", rayon::current_num_threads());
     println!(
         "Target Bound: 10^{} < N < 10^{}",
         target_min_log10, target_max_log10
@@ -874,7 +472,12 @@ fn main() {
         euler_num, euler_den
     );
 
-    let mut skip_cert = false;
+    let mut skip_cert = config.skip_cert;
+    if config.skip_cert {
+        println!(
+            "Notice: Certificate generation explicitly disabled via --skip-cert / UALBF_SKIP_CERT."
+        );
+    }
     if sieve_limit > 0 || max_exponent > 0 {
         println!(
             "WARNING: Fixed sieve_limit ({}) or max_exponent ({}) truncates the prime-power universe. \
@@ -889,9 +492,7 @@ fn main() {
             target_min_log10, target_max_log10, effective_sieve_limit
         );
     }
-    if !(target_max_log10 == crate::lean_ffi::get_target_max_log10()
-        && target_min_log10 == crate::lean_ffi::get_target_min_log10())
-    {
+    if custom_bounds {
         println!("WARNING: Immutable Bounds constraint violated. The engine prohibits the generation of a 'Formal' certificate if custom, non-standard search bounds are used. The bound must be 10^{} < N < 10^{}. Certificate generation will be skipped.", crate::lean_ffi::get_target_min_log10(), crate::lean_ffi::get_target_max_log10());
         skip_cert = true;
     }
@@ -969,7 +570,7 @@ fn main() {
 
     let phase2_start = std::time::Instant::now();
     let explored_ranges_out;
-    let telemetry_data;
+    let mut telemetry_data;
     let mut controller_is_complete = true;
 
     let mut controller_state: Option<crate::distributed::ControllerExecutionState> = None;
@@ -1197,8 +798,34 @@ fn main() {
     }
     let phase2_elapsed = phase2_start.elapsed();
 
-    // Finalize sidecar logger so all log writes finish before certificate signature generation
+    // Finalize sidecar logger so all log writes finish before sidecar post-pass and hashing
     sieve::finalize_sidecar_logger();
+
+    // Execute deterministic sidecar resolution post-pass and compute sidecar SHA-256 digest
+    if mode != "controller" {
+        let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
+        match sidecar_resolver::run_sidecar_post_pass(&config.sidecar_path, budget, None) {
+            Ok(summary) => {
+                if summary.total_candidates > 0 {
+                    println!(
+                        "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                        summary.total_candidates,
+                        summary.resolved_non_matches,
+                        summary.matches_found,
+                        summary.unresolved_count
+                    );
+                }
+                telemetry_data.math_interruptions = telemetry_data
+                    .math_interruptions
+                    .saturating_add(summary.unresolved_count);
+            }
+            Err(e) => {
+                eprintln!("ERROR: Sidecar post-pass failed: {}", e);
+                telemetry_data.math_interruptions =
+                    telemetry_data.math_interruptions.saturating_add(1);
+            }
+        }
+    }
 
     // Compute sidecar log SHA-256 digest from the configured sidecar path
     let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
@@ -1236,13 +863,25 @@ fn main() {
             phase2_execution_time_ms: phase2_elapsed.as_millis(),
             explored_ranges: explored_ranges_out,
         };
-        let receipt_json = serde_json::to_string_pretty(&receipt)
-            .expect("Failed to serialize worker task receipt");
+        let receipt_json = match serde_json::to_string_pretty(&receipt) {
+            Ok(json) => json,
+            Err(e) => {
+                eprintln!("ERROR: Failed to serialize worker task receipt: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
         let receipt_path = format!("worker_receipt_{}.json", pid);
-        fs::write(&receipt_path, &receipt_json)
-            .expect("Failed to write node-scoped worker receipt");
-        fs::write("worker_receipt.json", &receipt_json)
-            .expect("Failed to write default worker receipt");
+        if let Err(e) = fs::write(&receipt_path, &receipt_json) {
+            eprintln!(
+                "ERROR: Failed to write node-scoped worker receipt '{}': {}",
+                receipt_path, e
+            );
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        if let Err(e) = fs::write("worker_receipt.json", &receipt_json) {
+            eprintln!("ERROR: Failed to write default worker receipt: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
         println!("=== Worker Task Receipt Generated: {} ===", receipt_path);
         return;
     }
@@ -1255,16 +894,23 @@ fn main() {
             "ERROR: Refusing to generate certificate: Controller execution state is not Completed (state: {:?})",
             controller_state
         );
-        std::process::exit(1);
+        std::process::exit(EXIT_RUNTIME_IO_ERROR);
     }
 
-    if let Err(e) = validate_certificate_eligibility(telemetry_data.math_interruptions, false) {
-        eprintln!("ERROR: {}", e);
+    let bounds_exceeded = telemetry_data.math_interruptions > 0;
+    if let Err(reason) =
+        validate_certificate_readiness(telemetry_data.math_interruptions, bounds_exceeded)
+    {
+        eprintln!("ERROR: {}", reason);
         std::process::exit(1);
     }
 
     if skip_cert {
-        println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
+        if config.skip_cert {
+            println!("=== Certificate Generation Skipped (--skip-cert / UALBF_SKIP_CERT) ===");
+        } else {
+            println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");
+        }
         return;
     }
 
@@ -1283,9 +929,8 @@ fn main() {
             &manifest_hash,
             &verified_logic_hash,
         );
-        panic!(
-            "ERROR: Refusing to generate certificate. Certificate generation requires the 'signing' feature flag."
-        );
+        eprintln!("{}", StartupError::SigningUnavailable);
+        std::process::exit(EXIT_CONFIG_ERROR);
     }
 
     #[cfg(feature = "signing")]
@@ -1331,6 +976,8 @@ fn main() {
                 serde_json::to_value(&explored_ranges_out).ok(),
                 Some(&config.proof_mode),
                 Some(&sidecar_hash),
+                Some(telemetry_data.math_interruptions as u64),
+                Some(bounds_exceeded),
             );
             let signature = signing_key.sign(payload_to_sign.as_bytes());
             (
@@ -1363,7 +1010,7 @@ fn main() {
             trace_hash: trace_hash.clone(),
             sidecar_hash: sidecar_hash.clone(),
             factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
-            bounds_exceeded: false,
+            bounds_exceeded,
             explored_ranges: explored_ranges_out,
             verification_profile: config.sampling_rate.map(|rate| VerificationProfile {
                 sampling_rate: rate,
@@ -1460,14 +1107,39 @@ fn main() {
             compositeness_witnesses,
         };
 
-        let cert_json =
-            serde_json::to_string_pretty(&cert).expect("Failed to serialize certificate");
-        fs::write("formal_certificate.json", &cert_json).expect("Failed to write certificate");
-        fs::write("certificate.json", &cert_json).expect("Failed to write certificate");
+        let cert_json = match serde_json::to_string_pretty(&cert) {
+            Ok(json) => json,
+            Err(e) => {
+                eprintln!("ERROR: Failed to serialize certificate: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+        if let Err(e) = fs::write("formal_certificate.json", &cert_json) {
+            eprintln!("ERROR: Failed to write formal_certificate.json: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+        if let Err(e) = fs::write("certificate.json", &cert_json) {
+            eprintln!("ERROR: Failed to write certificate.json: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
         println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
     }
 }
 
+pub fn validate_certificate_readiness(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 || bounds_exceeded {
+        return Err(format!(
+            "Refusing to sign exhaustion certificate: math_interruptions={}, bounds_exceeded={}.",
+            math_interruptions, bounds_exceeded
+        ));
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 fn validate_certificate_eligibility(
     math_interruptions: usize,
     bounds_exceeded: bool,
@@ -1615,6 +1287,14 @@ mod tests {
     }
 
     /// SearchTelemetry must serialise the new baseline_min_prime_factors field.
+    #[test]
+    fn test_validate_certificate_readiness_fail_closed() {
+        assert!(validate_certificate_readiness(0, false).is_ok());
+        assert!(validate_certificate_readiness(1, false).is_err());
+        assert!(validate_certificate_readiness(0, true).is_err());
+        assert!(validate_certificate_readiness(3, true).is_err());
+    }
+
     #[test]
     fn test_telemetry_serialises_baseline_min_prime_factors() {
         let tel = sample_telemetry(
@@ -1964,9 +1644,12 @@ mod tests {
             "--pure-proofs",
             "--allow-unverified-gpu",
             "--allow-ephemeral-signing-key",
+            "--threads",
+            "4",
         ])
         .unwrap();
         assert!(cli.allow_unverified_gpu);
+        assert_eq!(cli.threads, Some(4));
         let map = cli.into_cli_map();
         assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));
         assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
@@ -1974,6 +1657,7 @@ mod tests {
             map.get("--allow-ephemeral-signing-key").map(String::as_str),
             Some("true")
         );
+        assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
     }
 
     #[test]
@@ -1999,7 +1683,8 @@ mod tests {
                 "UALBF_SIDECAR_PATH".to_string(),
                 "/tmp/ignored_env_sidecar.log".to_string(),
             )],
-        );
+        )
+        .unwrap();
         assert_eq!(config.sidecar_path, custom_path.display().to_string());
 
         let actual_hash = compute_sidecar_hash(&config.sidecar_path);
