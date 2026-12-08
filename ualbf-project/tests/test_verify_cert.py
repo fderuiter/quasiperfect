@@ -24,7 +24,12 @@ pytest.importorskip("cryptography")
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # type: ignore
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # type: ignore
 
-from verify_cert import verify_certificate, check_continuity, verify_telemetry_paths
+from verify_cert import (
+    verify_certificate,
+    check_continuity,
+    verify_telemetry_paths,
+    canonicalize_trace,
+)
 import cert_util
 from cert_util import (
     load_and_validate_cert,
@@ -3707,3 +3712,174 @@ class TestCompleteIntervalBipartitionGating:
             )
         finally:
             os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+
+class TestVerifyCertJsonMode:
+    """Tests for verify_cert.py --json mode, clean stdout separation, and typed exit codes."""
+
+    def _prepare_signed_fixture(self, tmp_path):
+        trace_line = (
+            json.dumps(
+                {
+                    "partition": "divisible_by_3",
+                    "work_unit_id": 0,
+                    "step_index": 0,
+                    "reason": "ruleA_pruning",
+                    "verification_status": "lean:UALBF.Pure.Arithmetic.foo",
+                }
+            )
+            + "\n"
+        )
+        trace_path = tmp_path / "trace.jsonl"
+        trace_path.write_text(trace_line, encoding="utf-8")
+        canonical_trace = canonicalize_trace(str(trace_path))
+        trace_hash = hashlib.sha256(canonical_trace.encode("utf-8")).hexdigest()
+
+        manifest = make_manifest()
+        cert = build_cert("placeholder", target_min_log10=35, target_max_log10=45)
+        cert["telemetry"]["trace_hash"] = trace_hash
+        cert_path, manifest_path = write_files(manifest, cert)
+
+        env = os.environ.copy()
+        env["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        return cert_path, manifest_path, str(trace_path), env
+
+    def test_json_mode_success_emits_single_json_envelope(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        cert_path, manifest_path, trace_path, env = self._prepare_signed_fixture(
+            tmp_path
+        )
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--cert",
+                str(cert_path),
+                "--manifest",
+                str(manifest_path),
+                "--trace",
+                str(trace_path),
+                "--allow-logic-mismatch",
+                "--json",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 0, f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "ok"
+        assert payload["tool"] == "verify_cert"
+        assert payload["mode"] == "single_certificate"
+        assert payload["exit_code"] == 0
+        assert isinstance(payload["summary"], dict)
+        assert payload["summary"]["target_min_log10"] == 35
+        assert payload["summary"]["target_max_log10"] == 45
+        assert all(not d.lower().startswith("error:") for d in payload["diagnostics"])
+
+    def test_json_mode_trace_missing_exits_1(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        cert_path, manifest_path, _, env = self._prepare_signed_fixture(tmp_path)
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--cert",
+                str(cert_path),
+                "--manifest",
+                str(manifest_path),
+                "--trace",
+                str(tmp_path / "missing_trace.jsonl"),
+                "--allow-logic-mismatch",
+                "--json",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 1
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "verify_cert"
+        assert payload["mode"] == "single_certificate"
+        assert payload["exit_code"] == 1
+        assert any("Trace file" in d for d in payload["diagnostics"])
+
+    def test_json_mode_manifest_mismatch_exits_3(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        cert_path, manifest_path, trace_path, env = self._prepare_signed_fixture(
+            tmp_path
+        )
+        # Tamper bounds_manifest.json to trigger bounds manifest hash mismatch
+        bounds_file = os.path.join(
+            os.path.dirname(manifest_path), "bounds_manifest.json"
+        )
+        with open(bounds_file, "wb") as bf:
+            bf.write(b'{"tampered": true}')
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--cert",
+                str(cert_path),
+                "--manifest",
+                str(manifest_path),
+                "--trace",
+                str(trace_path),
+                "--allow-logic-mismatch",
+                "--json",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc.returncode == 3
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "verify_cert"
+        assert payload["exit_code"] == 3
+        assert any("Bounds manifest hash mismatch" in d for d in payload["diagnostics"])
+
+    def test_json_mode_config_error_exits_2(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        empty_dir = tmp_path / "empty_certs"
+        empty_dir.mkdir()
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--cert",
+                str(empty_dir),
+                "--json",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 2
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "verify_cert"
+        assert payload["exit_code"] == 2
+        assert any(
+            "No .json certificate files found" in d for d in payload["diagnostics"]
+        )

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
+import io
 import json
 import re
 import sys
@@ -477,11 +479,15 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
         )
     except subprocess.TimeoutExpired as exc:
         raise cli_util.CLIInputError(
-            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying '{proof_tree_path}'."
+            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying '{proof_tree_path}'.",
+            error_code="proof_tree_timeout",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         ) from exc
     except OSError as exc:
         raise cli_util.CLIInputError(
-            f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}"
+            f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}",
+            error_code="proof_tree_exec_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         ) from exc
 
     if proc.stdout:
@@ -490,7 +496,9 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
         if proc.stderr:
             print(proc.stderr.rstrip(), file=sys.stderr)
         raise cli_util.CLIInputError(
-            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode})."
+            f"ERROR: Lean 4 proof-tree checker rejected '{proof_tree_path}' (exit code {proc.returncode}).",
+            error_code="proof_tree_rejected",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
     return True
 
@@ -1695,7 +1703,7 @@ def discover_candidate_certificates(search_dir="."):
     return sorted(list(candidates))
 
 
-def main() -> None:
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify UALBF Formal Exhaustion Certificate"
     )
@@ -1753,9 +1761,107 @@ def main() -> None:
         default=None,
         help="Optional path to the compiled Lean 4 validator executable",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        default=False,
+        help="Emit a machine-readable JSON result envelope on stdout and exit with typed exit codes",
+    )
+    return parser
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    return build_arg_parser().parse_args(argv)
+
+
+def _extract_diagnostics(
+    stdout_text: str,
+    stderr_text: str,
+    exc: BaseException | None = None,
+) -> list[str]:
+    diagnostics: list[str] = []
+    seen: set[str] = set()
+
+    def _add(line: str) -> None:
+        cleaned = line.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            diagnostics.append(cleaned)
+
+    for raw_line in stderr_text.splitlines():
+        _add(raw_line)
+
+    for raw_line in stdout_text.splitlines():
+        stripped = raw_line.strip()
+        lower = stripped.lower()
+        if lower.startswith(("error:", "warning:")) or (
+            "mismatch" in lower and not stripped.startswith("✓")
+        ):
+            _add(stripped)
+
+    if isinstance(exc, cli_util.CLIInputError):
+        _add(exc.message)
+        if exc.hint:
+            _add(f"Hint: {exc.hint}")
+
+    return diagnostics
+
+
+def _classify_verify_cert_exit_code(
+    diagnostics: list[str],
+    exc: BaseException | None = None,
+) -> int:
+    if isinstance(exc, cli_util.CLIInputError):
+        return exc.exit_code
+
+    error_lines = [d for d in diagnostics if not d.lower().startswith("warning:")]
+    target_lines = error_lines if error_lines else diagnostics
+    joined = "\n".join(target_lines).lower()
+
+    manifest_markers = (
+        "manifest/logic hash mismatch",
+        "extension hash mismatch",
+        "bounds manifest hash mismatch",
+        "manifest hash mismatch",
+        "manifest_hash mismatch",
+        "manifest file",
+        "failed to parse manifest json",
+        "manifest is tainted",
+        "is unverified in manifest",
+        "does not contain bounds_manifest_hash",
+        "bounds manifest",
+        "manifest missing proof_files",
+        "missing required proof source file",
+        "unmanifested proof source file",
+        "unverified tactic ('sorry' or 'admit')",
+        "checksum mismatch for file",
+        "checksum mismatch for theorem",
+        "the formal proof is incomplete",
+    )
+    if any(marker in joined for marker in manifest_markers):
+        return cli_util.EXIT_MANIFEST_ERROR
+
+    config_markers = (
+        "no trusted public key is pinned",
+        "ualbf_trusted_public_key",
+        "default certificate",
+        "expected exactly one --trace file",
+        "no .json certificate files found",
+        "malformed json in certificate",
+        "certificate file not found",
+    )
+    if any(marker in joined for marker in config_markers):
+        return cli_util.EXIT_CONFIG_ERROR
+
+    return cli_util.EXIT_RUNTIME_IO_ERROR
+
+
+def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
+    summary = run_state["summary"]
 
     if args.proof_tree and args.cert is None:
+        run_state["mode"] = "proof_tree"
+        summary["proof_tree_path"] = args.proof_tree
         verify_proof_tree_file(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
@@ -1770,6 +1876,10 @@ def main() -> None:
     allow_missing_sources = args.allow_missing_sources or cli_util.get_env_var(
         "UALBF_ALLOW_MISSING_SOURCES", False
     )
+
+    summary["allow_logic_mismatch"] = bool(allow_logic_mismatch)
+    summary["allow_missing_sources"] = bool(allow_missing_sources)
+    summary["min_rigor"] = min_rigor
 
     if args.cert is None:
         default_cert = "formal_certificate.json"
@@ -1808,6 +1918,8 @@ def main() -> None:
     else:
         certs = args.cert if isinstance(args.cert, list) else [args.cert]
 
+    summary["cert_paths"] = list(certs)
+
     # If the user passed a single meta-certificate
     if len(certs) == 1 and not os.path.isdir(certs[0]):
         try:
@@ -1831,6 +1943,7 @@ def main() -> None:
             ) from e
 
         if isinstance(content_json, dict) and "node_certificates" in content_json:
+            run_state["mode"] = "meta_certificate"
             try:
                 verified_leaves = verify_meta_certificate(
                     content_json,
@@ -1839,6 +1952,7 @@ def main() -> None:
                     allow_missing_sources=allow_missing_sources,
                     allow_logic_mismatch=allow_logic_mismatch,
                 )
+                summary["verified_leaves"] = len(verified_leaves)
                 verify_meta_certificate_traces(
                     verified_leaves,
                     args.trace,
@@ -1846,6 +1960,7 @@ def main() -> None:
                 )
                 proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
                 if proof_tree_path:
+                    summary["proof_tree_path"] = proof_tree_path
                     verify_proof_tree_file(
                         proof_tree_path, validator_bin=args.validator_bin
                     )
@@ -1875,7 +1990,10 @@ def main() -> None:
             "ERROR: No .json certificate files found to verify."
         )
 
+    summary["cert_paths"] = list(cert_files)
+
     if len(cert_files) == 1:
+        run_state["mode"] = "single_certificate"
         cert = verify_certificate(
             cert_files[0],
             args.manifest,
@@ -1884,7 +2002,10 @@ def main() -> None:
         )
         verify_telemetry_paths([cert])
         tel = cert.get("telemetry", {})
+        summary["target_min_log10"] = tel.get("target_min_log10")
+        summary["target_max_log10"] = tel.get("target_max_log10")
     else:
+        run_state["mode"] = "aggregate"
         print(
             f"\n--- Aggregating and Verifying {len(cert_files)} Node Certificates ---"
         )
@@ -1990,7 +2111,12 @@ def main() -> None:
         with open("meta_certificate.json", "w", encoding="utf-8") as f:
             json.dump(master_cert, f, indent=4)
         print("=== Master Meta-Certificate Generated: meta_certificate.json ===")
+        summary["total_nodes"] = len(loaded_certs)
+        summary["target_min_log10"] = agg_tel["target_min_log10"]
+        summary["target_max_log10"] = agg_tel["target_max_log10"]
+        summary["output_path"] = "meta_certificate.json"
         if args.proof_tree:
+            summary["proof_tree_path"] = args.proof_tree
             verify_proof_tree_file(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
@@ -2000,6 +2126,7 @@ def main() -> None:
         seed = profile.get("deterministic_seed", "N/A")
         confidence = sampling_rate * 100.0
         risk = (1.0 - sampling_rate) * 100.0
+        summary["sampling_rate"] = sampling_rate
         print("\n--- Statistical Verification Profile ---")
         print(f"Sampling Rate: {sampling_rate:.4f} ({confidence:.2f}% Coverage)")
         print(f"Sampling Risk: {risk:.2f}%")
@@ -2020,6 +2147,7 @@ def main() -> None:
             sys.exit(1)
 
     trace_paths = args.trace if isinstance(args.trace, list) else [args.trace]
+    summary["trace_paths"] = list(trace_paths)
     if len(trace_paths) != 1:
         print(
             f"ERROR: Expected exactly one --trace file for a single certificate, got {len(trace_paths)}."
@@ -2036,7 +2164,71 @@ def main() -> None:
 
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
+        summary["proof_tree_path"] = proof_tree_path
         verify_proof_tree_file(proof_tree_path, validator_bin=args.validator_bin)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    run_state: dict = {
+        "mode": (
+            "proof_tree"
+            if (args.proof_tree and args.cert is None)
+            else "single_certificate"
+        ),
+        "summary": {
+            "manifest_path": args.manifest,
+            "trace_paths": (
+                list(args.trace) if isinstance(args.trace, list) else [args.trace]
+            ),
+            "sidecar_path": args.sidecar,
+            "proof_tree_path": args.proof_tree,
+        },
+    }
+
+    if not args.json:
+        _execute_verify_cli(args, run_state)
+        return
+
+    json_out = sys.stdout
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    exit_code = cli_util.EXIT_SUCCESS
+    caught_exc: BaseException | None = None
+
+    with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
+        try:
+            _execute_verify_cli(args, run_state)
+        except SystemExit as exc:
+            if exc.code in (None, 0):
+                exit_code = cli_util.EXIT_SUCCESS
+            else:
+                caught_exc = exc
+                diagnostics = _extract_diagnostics(
+                    stdout_buf.getvalue(), stderr_buf.getvalue()
+                )
+                exit_code = _classify_verify_cert_exit_code(diagnostics)
+        except cli_util.CLIInputError as exc:
+            caught_exc = exc
+            diagnostics = _extract_diagnostics(
+                stdout_buf.getvalue(), stderr_buf.getvalue(), exc
+            )
+            exit_code = _classify_verify_cert_exit_code(diagnostics, exc)
+
+    diagnostics = _extract_diagnostics(
+        stdout_buf.getvalue(), stderr_buf.getvalue(), caught_exc
+    )
+    payload = {
+        "status": "ok" if exit_code == cli_util.EXIT_SUCCESS else "error",
+        "tool": "verify_cert",
+        "mode": run_state["mode"],
+        "exit_code": exit_code,
+        "summary": run_state["summary"],
+        "diagnostics": diagnostics,
+    }
+    cli_util.emit_json_result(payload, stream=json_out)
+    if exit_code != cli_util.EXIT_SUCCESS:
+        sys.exit(exit_code)
 
 
 if __name__ == "__main__":
