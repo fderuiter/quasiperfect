@@ -4,12 +4,7 @@ from pathlib import Path
 
 import pytest
 
-# Add ualbf-project/scripts to sys.path so auto_merge_policy can be imported
-_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
-if str(_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS_DIR))
-
-import auto_merge_policy  # noqa: E402
+import auto_merge_policy
 
 
 def _repo_root() -> Path:

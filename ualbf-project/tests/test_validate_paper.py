@@ -12,12 +12,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-# Ensure scripts directory is on sys.path
-scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
+import validate_paper
 
-import validate_paper  # noqa: E402
+scripts_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 
 class TestValidatePaperUnit(unittest.TestCase):

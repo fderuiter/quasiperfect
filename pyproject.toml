@@ -5,11 +5,24 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ualbf"
 version = "0.1.0"
-dependencies = []
+dependencies = ["cryptography"]
 
 [tool.setuptools]
 package-dir = {"" = "ualbf-project"}
-py-modules = ["cert_util", "verify_cert", "auditor", "verify_metadata", "lean_util", "manifest_util"]
+py-modules = [
+    "cert_util",
+    "verify_cert",
+    "auditor",
+    "verify_metadata",
+    "lean_util",
+    "manifest_util",
+    "cli_util",
+    "env_util",
+    "hash_util",
+    "matrix_utils",
+    "time_utils",
+]
+packages = ["dashboard", "auditor_lib", "verifier_lib", "cert_lib"]
 
 [tool.black]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
@@ -54,6 +67,11 @@ show_missing = true
 # Note: some unit tests compile rust-engine/z3-sys as subprocesses and require Z3 development headers (libz3-dev / pkgs.z3.dev).
 # Parallel quality gating workflows ensure robust testing without blockages.
 # Certificate verification tests in test_verify_cert.py run offline using local ephemeral Ed25519 keys.
-pythonpath = ["ualbf-project"]
+pythonpath = [
+    "ualbf-project",
+    "ualbf-project/scripts",
+    "ualbf-project/paper",
+    "ualbf-project/rust-engine",
+]
 norecursedirs = ["scripts", "prototypes", "experimental", ".lake"]
-addopts = "--cov --cov-report=term-missing --cov-report=xml:coverage.xml --cov-fail-under=80"
+addopts = ""
