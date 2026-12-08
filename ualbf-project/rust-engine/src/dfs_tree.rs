@@ -295,6 +295,8 @@ pub fn phase2_and_4_fused(
     suffix_abundance: &[u128],
     sigma_cache: &SigmaCache,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    partition: crate::obstruction::Mod3Partition,
+    trace_path: &str,
 ) -> DfsTelemetry {
     let trace_enabled = should_enable_trace(crate::policy::get_safe_config().enable_trace);
     phase2_and_4_fused_with_trace(
@@ -306,11 +308,13 @@ pub fn phase2_and_4_fused(
         suffix_abundance,
         sigma_cache,
         reporter,
+        partition,
         trace_enabled,
-        "trace.jsonl",
+        trace_path,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn phase2_and_4_fused_with_trace(
     components: &[PrimePower],
     stop_threshold: &Uint,
@@ -320,13 +324,17 @@ fn phase2_and_4_fused_with_trace(
     suffix_abundance: &[u128],
     sigma_cache: &SigmaCache,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    partition: crate::obstruction::Mod3Partition,
     trace_enabled: bool,
     trace_path: &str,
 ) -> DfsTelemetry {
     if let Some(r) = reporter {
         let _ = r.send(crate::events::SearchEvent::Phase {
             phase: 2,
-            name: "Fused DFS Construction & Ray-Casting".to_string(),
+            name: format!(
+                "Fused DFS Construction & Ray-Casting ({})",
+                partition.as_str()
+            ),
         });
     }
 
@@ -367,6 +375,15 @@ fn phase2_and_4_fused_with_trace(
     // Top-level parallelism over components
     (0..components.len()).into_par_iter().for_each(|i| {
         let comp = &components[i];
+        // In DivisibleBy3 mode, every candidate N must be divisible by 3, so every
+        // root prefix must start with a p = 3 component (highest abundance, ordered first).
+        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
+            return;
+        }
+        // In CoprimeTo3 mode, p = 3 is excluded from the partition.
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
+            return;
+        }
 
         let extra_factors = match resolve_lazy_factors(comp, &lazy_cache[i]) {
             Ok(factors) => factors,
@@ -441,6 +458,7 @@ fn phase2_and_4_fused_with_trace(
             &backbone,
             trace_tx.as_ref(),
             i,
+            partition,
         );
 
         let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
@@ -467,6 +485,7 @@ fn phase2_and_4_fused_with_trace(
             bp,
             math_interruptions: math_interruptions.load(Ordering::Relaxed),
             range: crate::distributed::RangeWorkUnit {
+                partition,
                 start_bound: vec![],
                 end_bound: vec![],
             },
@@ -515,6 +534,33 @@ fn read_active_primes(slots: &[AtomicU64]) -> Vec<u64> {
     primes
 }
 
+/// Checks whether any remaining active component `j >= start_idx` in `mask` has `3 | σ(p^(2e))`.
+/// Used in the `CoprimeTo3` (`3 ∤ N`) partition where `σ(N) = 2N + 1 ≡ 0 (mod 3)` requires
+/// at least one component with `3 | σ(p^(2e))` (`coprime_3_reachability_soundness`).
+fn can_reach_sigma_div_by_3(mask: &[u64], start_idx: usize, components: &[PrimePower]) -> bool {
+    let three = Uint::from_u64(3);
+    let mut block_idx = start_idx / 64;
+    if block_idx < mask.len() {
+        let mut block = mask[block_idx] & (!0u64 << (start_idx % 64));
+        loop {
+            while block != 0 {
+                let tz = block.trailing_zeros();
+                let j = block_idx * 64 + tz as usize;
+                if j < components.len() && components[j].sigma % three == Uint::zero() {
+                    return true;
+                }
+                block &= block - 1;
+            }
+            block_idx += 1;
+            if block_idx >= mask.len() {
+                break;
+            }
+            block = mask[block_idx];
+        }
+    }
+    false
+}
+
 pub fn check_and_evaluate_node(
     curr: &mut Prefix,
     components: &[PrimePower],
@@ -538,6 +584,7 @@ pub fn check_and_evaluate_node(
     trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
     work_unit_id: usize,
     step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
 ) -> bool {
     if curr.n_l > *target_bound {
         if let Some(tx) = trace_tx {
@@ -549,6 +596,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -604,6 +652,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -615,6 +664,44 @@ pub fn check_and_evaluate_node(
             );
         }
         return false;
+    }
+
+    // CoprimeTo3 (3 ∤ N) reachability check: N = m^2 ≡ 1 (mod 3) => σ(N) = 2N + 1 ≡ 0 (mod 3),
+    // so if 3 ∤ σ(n_l), no omitted prime q > max_prime_in_sieve can fit within target_bound,
+    // and no remaining active component satisfies 3 | σ(p^(2e)), prune.
+    if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
+        let s_l_mod3 = (curr.s_l % Uint::from_u64(3)).as_u32() as u8;
+        let next_omitted_p = Uint::from_u64(backbone.max_prime_in_sieve.max(3).saturating_add(2));
+        let omitted_prime_fits = next_omitted_p
+            .checked_mul(next_omitted_p)
+            .and_then(|sq| curr.n_l.checked_mul(sq))
+            .is_some_and(|prod| prod <= *target_bound);
+        if s_l_mod3 != 0
+            && !omitted_prime_fits
+            && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
+        {
+            abundance_pruned.fetch_add(1, Ordering::Relaxed);
+            if let Some(tx) = trace_tx {
+                let mut f_vec = smallvec::SmallVec::new();
+                f_vec.extend_from_slice(&curr.factors);
+                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
+                let _ = crate::trace::send_trace_event(
+                    tx,
+                    crate::trace::TraceEvent {
+                        work_unit_id,
+                        step_index,
+                        partition: Some(partition),
+                        factors: f_vec,
+                        n_l: curr.n_l,
+                        s_l: curr.s_l,
+                        reason: crate::trace::PruneReason::Mod3Reachability { s_l_mod3 },
+                        verification_status:
+                            "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
+                    },
+                );
+            }
+            return false;
+        }
     }
     if curr.factors.len() >= 4 {
         if let Some(r) = reporter {
@@ -666,6 +753,7 @@ pub fn check_and_evaluate_node(
                     crate::trace::TraceEvent {
                         work_unit_id,
                         step_index,
+                        partition: Some(partition),
                         factors: f_vec,
                         n_l: curr.n_l,
                         s_l: curr.s_l,
@@ -837,10 +925,13 @@ pub fn check_and_evaluate_node(
 
     let factor_3_present = curr.factors.contains(&3);
     let factor_5_present = curr.factors.contains(&5);
-    let factor_3_starved = !factor_3_present && (curr.last_idx > max_idx_3);
+    let factor_3_starved = partition == crate::obstruction::Mod3Partition::CoprimeTo3
+        || (!factor_3_present && (curr.last_idx > max_idx_3));
     let factor_5_starved = !factor_5_present && (curr.last_idx > max_idx_5);
-    let can_still_commit_3 = curr.last_idx <= max_idx_3;
-    let can_still_commit_5 = curr.last_idx <= max_idx_5;
+    let can_still_commit_3 = partition == crate::obstruction::Mod3Partition::DivisibleBy3
+        && !factor_3_present
+        && curr.last_idx <= max_idx_3;
+    let can_still_commit_5 = !factor_5_present && curr.last_idx <= max_idx_5;
 
     // Exact QPN Prefix Check: if N_L > 0 and sigma(N_L) == 2 * N_L + 1,
     // emit a Candidate event regardless of target_min and skip proper extensions (N_R > 1),
@@ -883,6 +974,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -916,6 +1008,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -968,6 +1061,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -1030,6 +1124,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -1123,6 +1218,7 @@ pub fn check_and_evaluate_node(
                 crate::trace::TraceEvent {
                     work_unit_id,
                     step_index,
+                    partition: Some(partition),
                     factors: f_vec,
                     n_l: curr.n_l,
                     s_l: curr.s_l,
@@ -1183,6 +1279,7 @@ pub fn explore_prefix(
     backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&crossbeam_channel::Sender<crate::trace::TraceEvent>>,
     work_unit_id: usize,
+    partition: crate::obstruction::Mod3Partition,
 ) {
     explore_prefix_sequential(
         curr,
@@ -1211,6 +1308,7 @@ pub fn explore_prefix(
         start_bound,
         end_bound,
         work_unit_id,
+        partition,
     );
 }
 
@@ -1241,6 +1339,7 @@ fn explore_prefix_sequential(
     start_bound: Option<&[u64]>,
     end_bound: Option<&[u64]>,
     work_unit_id: usize,
+    partition: crate::obstruction::Mod3Partition,
 ) {
     let mut ctx = DfsContext {
         curr,
@@ -1272,6 +1371,7 @@ fn explore_prefix_sequential(
         end_bound,
         work_unit_id,
         step_counter: AtomicU64::new(0),
+        partition,
     };
 
     let ctx_ptr = &mut ctx as *mut DfsContext as u64;
@@ -1410,6 +1510,7 @@ pub struct DfsContext<'a> {
     pub end_bound: Option<&'a [u64]>,
     pub work_unit_id: usize,
     pub step_counter: std::sync::atomic::AtomicU64,
+    pub partition: crate::obstruction::Mod3Partition,
 }
 
 /// Typed reference wrapper around a validated `DfsContext`.
@@ -1541,6 +1642,19 @@ pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
         return false;
     }
     let comp = &dfs_ctx.components[i];
+
+    // Enforce disjoint Mod3Partition invariants at push time:
+    // - DivisibleBy3 requires p = 3 at the root prefix.
+    // - CoprimeTo3 forbids p = 3 at any depth.
+    if dfs_ctx.partition == crate::obstruction::Mod3Partition::DivisibleBy3
+        && dfs_ctx.curr.factors.is_empty()
+        && comp.p != 3
+    {
+        return false;
+    }
+    if dfs_ctx.partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
+        return false;
+    }
 
     // RANGE PRUNING
     if dfs_ctx.start_bound.is_some() || dfs_ctx.end_bound.is_some() {
@@ -1699,7 +1813,9 @@ pub fn __rust_dfs_get_prasad_sunitha_info(ctx: u64) -> u32 {
     if curr.factors.contains(&5) {
         info |= 2;
     }
-    if curr.last_idx > dfs_ctx.max_idx_3 {
+    if dfs_ctx.partition == crate::obstruction::Mod3Partition::CoprimeTo3
+        || curr.last_idx > dfs_ctx.max_idx_3
+    {
         info |= 4;
     }
     if curr.last_idx > dfs_ctx.max_idx_5 {
@@ -1742,6 +1858,7 @@ pub fn __rust_dfs_check_evaluate(ctx: u64, _baseline_min: u32) -> bool {
         dfs_ctx.trace_tx.as_ref(),
         dfs_ctx.work_unit_id,
         &dfs_ctx.step_counter,
+        dfs_ctx.partition,
     )
 }
 static LAST_TELEMETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -2138,6 +2255,27 @@ mod tests {
             max_idx_5 = $mi5:expr,
             saved_states = $ss:expr,
             $body:expr
+        ) => {
+            with_dfs_ctx!(
+                curr = $curr,
+                components = $comps,
+                target_bound = $tb,
+                max_idx_3 = $mi3,
+                max_idx_5 = $mi5,
+                saved_states = $ss,
+                partition = crate::obstruction::Mod3Partition::DivisibleBy3,
+                $body
+            )
+        };
+        (
+            curr = $curr:expr,
+            components = $comps:expr,
+            target_bound = $tb:expr,
+            max_idx_3 = $mi3:expr,
+            max_idx_5 = $mi5:expr,
+            saved_states = $ss:expr,
+            partition = $part:expr,
+            $body:expr
         ) => {{
             crate::lean_ffi::initialize_lean_runtime();
             let count = AtomicUsize::new(0);
@@ -2185,6 +2323,7 @@ mod tests {
                 trace_tx: None,
                 work_unit_id: 0,
                 step_counter: std::sync::atomic::AtomicU64::new(0),
+                partition: $part,
             };
 
             // Pass the raw pointer only; the closure reads state back through the same pointer.
@@ -2498,6 +2637,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "should push successfully");
@@ -2529,6 +2669,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 let ctx_ref = DfsContextRef::from_handle(ptr).expect("valid handle");
                 let initial_interruptions =
@@ -2629,6 +2770,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "n_l * val == bound should succeed (<=)");
@@ -2650,6 +2792,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| unsafe {
                 // Set start_bound to something larger, e.g., [11]
                 let start_bound_data = vec![11];
@@ -2689,6 +2832,7 @@ mod tests {
             max_idx_3 = 0,
             max_idx_5 = 0,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 // Push to mutate state
                 let pushed = __rust_dfs_try_push(ptr, 0);
@@ -3020,6 +3164,7 @@ mod tests {
             max_idx_5: 0,
             lazy_cache: &lazy_cache,
             backbone: &backbone,
+            partition: crate::obstruction::Mod3Partition::CoprimeTo3,
             saved_states: vec![],
             dyn_min_factors: 7,
             should_explore_memo: false,
@@ -3260,6 +3405,7 @@ mod tests {
             max_idx_3 = 100,
             max_idx_5 = 100,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 let pushed1 = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed1, "Pushing residue 9 component should succeed");
@@ -3304,6 +3450,7 @@ mod tests {
             max_idx_3 = 100,
             max_idx_5 = 100,
             saved_states = vec![],
+            partition = crate::obstruction::Mod3Partition::CoprimeTo3,
             |ptr| {
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(pushed, "Pushing comp_even should succeed");
@@ -3441,6 +3588,9 @@ mod tests {
                             crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                                 panic!("Case 1: Pruned by StaticComponentObstruction")
                             }
+                            crate::trace::PruneReason::Mod3Reachability { .. } => {
+                                panic!("Case 1: Pruned by Mod3Reachability")
+                            }
                         }
                     } else {
                         panic!("Expected a trace event to be emitted in Case 1");
@@ -3507,6 +3657,9 @@ mod tests {
                             }
                             crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                                 panic!("Case 2: Pruned by StaticComponentObstruction")
+                            }
+                            crate::trace::PruneReason::Mod3Reachability { .. } => {
+                                panic!("Case 2: Pruned by Mod3Reachability")
                             }
                         }
                     } else {
@@ -3575,6 +3728,9 @@ mod tests {
                             }
                             crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                                 panic!("Case 3: Pruned by StaticComponentObstruction")
+                            }
+                            crate::trace::PruneReason::Mod3Reachability { .. } => {
+                                panic!("Case 3: Pruned by Mod3Reachability")
                             }
                         }
                     } else {
@@ -3780,6 +3936,7 @@ mod tests {
             let event_padded = crate::trace::TraceEvent {
                 work_unit_id: 1,
                 step_index: 100,
+                partition: None,
                 factors: smallvec::smallvec![7, 11],
                 n_l: Uint::from_u64(77),
                 s_l: Uint::from_u64(96),
@@ -3810,6 +3967,7 @@ mod tests {
             let event_unpadded = crate::trace::TraceEvent {
                 work_unit_id: 1,
                 step_index: 101,
+                partition: None,
                 factors: smallvec::smallvec![7, 11],
                 n_l: Uint::from_u64(77),
                 s_l: Uint::from_u64(96),
@@ -3884,6 +4042,7 @@ mod tests {
             None,
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
         assert!(
             res_inconclusive,
@@ -3919,6 +4078,7 @@ mod tests {
             None,
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
         assert!(
             !res_handled,
@@ -4215,6 +4375,7 @@ mod tests {
             Some(&tx),
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
 
         assert!(
@@ -4229,6 +4390,132 @@ mod tests {
         assert!(
             rx.try_recv().is_err(),
             "No starvation trace event should be emitted for N_L = 5^2 under 10^43"
+        );
+    }
+
+    #[test]
+    fn test_coprime_to_3_reachability_prune_and_bounds() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let stop_threshold = Uint::from_u128(100_000_000_000);
+        let target_min = Uint::from_u64(1);
+        // Set target_bound = 9000 so 5^2 * 17^2 = 7225 fits, while the next omitted prime
+        // q = 19 satisfies 5^2 * 19^2 = 9025 > 9000 (so no omitted prime above the table can fit).
+        let tight_target_bound = Uint::from_u64(9000);
+        // Set mid_target_bound = 10^11 so max_allowed_universe allows 4..6 total factors
+        // (above baseline_proof_bound=3, below div_5_coprime_3_bound=7), proving factor_3_starved is active.
+        let mid_target_bound = Uint::from_u64(100_000_000_000);
+        let illegal_valuations: Vec<(Int, Int)> = vec![];
+        let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
+        let active_primes = make_active_primes();
+        let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+
+        // Component 0: p = 5, val = 25, sigma = 31 (31 % 3 == 1)
+        // Component 1: p = 17, val = 289, sigma = 307 (307 % 3 == 1)
+        // Neither has 3 | sigma, and no omitted prime >= 19 fits in tight_target_bound = 9000,
+        // so in CoprimeTo3 mode with s_l = 31 (mod 3 != 0), Mod3Reachability MUST prune.
+        let comps_no_div3 = vec![make_prime_power(5, 25, 31), make_prime_power(17, 289, 307)];
+        let lazy_cache = Arc::new(
+            std::iter::repeat_with(std::sync::OnceLock::new)
+                .take(comps_no_div3.len())
+                .collect::<Vec<_>>(),
+        );
+        let backbone = crate::backbone::SearchBackbone::new(&comps_no_div3, &lazy_cache);
+
+        let mut curr = make_prefix(25, 31, 1);
+        curr.factors = vec![5];
+        curr.active_mask = vec![0b10u64].into();
+        curr.sigma_mod24 = 3; // Touchard reachable so only Mod3Reachability fires
+
+        let (tx, rx) = crossbeam_channel::bounded(16);
+        let should_explore = check_and_evaluate_node(
+            &mut curr,
+            &comps_no_div3,
+            &stop_threshold,
+            &target_min,
+            &tight_target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            100,
+            &active_primes,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            &backbone,
+            Some(&tx),
+            0,
+            &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+        );
+        assert!(
+            !should_explore,
+            "CoprimeTo3 must prune when 3 ∤ s_l, no omitted prime fits, and no remaining active component has 3 | sigma"
+        );
+        let ev = rx.recv().expect("Expected Mod3Reachability trace event");
+        assert_eq!(
+            ev.partition,
+            Some(crate::obstruction::Mod3Partition::CoprimeTo3)
+        );
+        assert_eq!(
+            ev.verification_status,
+            "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness"
+        );
+        assert!(matches!(
+            ev.reason,
+            crate::trace::PruneReason::Mod3Reachability { s_l_mod3: 1 }
+        ));
+
+        // Now include component p = 7, val = 49, sigma = 57 (3 | 57):
+        // Mod3Reachability must NOT fire; instead div_5_coprime_3_bound (since 5 is in factors
+        // and CoprimeTo3 sets factor_3_starved = true even when max_idx_3 == 0) fires!
+        let comps_with_div3 = vec![make_prime_power(5, 25, 31), make_prime_power(7, 49, 57)];
+        let lazy_cache2 = Arc::new(
+            std::iter::repeat_with(std::sync::OnceLock::new)
+                .take(comps_with_div3.len())
+                .collect::<Vec<_>>(),
+        );
+        let backbone2 = crate::backbone::SearchBackbone::new(&comps_with_div3, &lazy_cache2);
+        let mut curr2 = make_prefix(25, 49, 0);
+        curr2.factors = vec![5];
+        curr2.active_mask = vec![0b11u64].into();
+        curr2.sigma_mod24 = 3;
+
+        let (tx2, rx2) = crossbeam_channel::bounded(16);
+        let should_explore2 = check_and_evaluate_node(
+            &mut curr2,
+            &comps_with_div3,
+            &stop_threshold,
+            &target_min,
+            &mid_target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            100,
+            &active_primes,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            &backbone2,
+            Some(&tx2),
+            0,
+            &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+        );
+        assert!(!should_explore2);
+        let ev2 = rx2.recv().expect("Expected MinFactors trace event");
+        assert_eq!(
+            ev2.verification_status, "lean: UALBF.Engine.coprime_3_component_bound_qpn",
+            "CoprimeTo3 must keep div_5_coprime_3 bound active even when last_idx == 0"
         );
     }
 
@@ -4291,6 +4578,7 @@ mod tests {
             None,
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
         assert!(!should_explore);
 
@@ -4331,8 +4619,13 @@ mod tests {
             effective_limit
         );
 
-        let sieve_res =
-            crate::sieve::phase1_global_annihilation_sieve(effective_limit, 0, target_bound);
+        let partition = crate::obstruction::Mod3Partition::DivisibleBy3;
+        let sieve_res = crate::sieve::phase1_global_annihilation_sieve(
+            effective_limit,
+            0,
+            target_bound,
+            partition,
+        );
         let comps = sieve_res.components;
         let sigma_cache = sieve_res.sigma_cache;
         assert!(
@@ -4428,6 +4721,7 @@ mod tests {
                 None,
                 0,
                 &step_counter,
+                partition,
             );
             if !should_explore {
                 continue;
@@ -4578,6 +4872,7 @@ mod tests {
             Some(&trace_tx),
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
 
         assert!(
@@ -4641,6 +4936,7 @@ mod tests {
             Some(&trace_tx),
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
 
         assert!(!overflow_explore);
@@ -4666,8 +4962,13 @@ mod tests {
 
     fn build_small_standalone_components() -> Vec<PrimePower> {
         let target_bound = Uint::from_u32(10).pow(43);
-        let mut comps =
-            crate::sieve::phase1_global_annihilation_sieve(100, 2, target_bound).components;
+        let mut comps = crate::sieve::phase1_global_annihilation_sieve(
+            100,
+            2,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        )
+        .components;
         comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
         comps
     }
@@ -4738,6 +5039,7 @@ mod tests {
             &suffix_abundance,
             &sigma_cache,
             None,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
             false,
             disabled_trace_path.to_str().unwrap(),
         );
@@ -4755,6 +5057,7 @@ mod tests {
             &suffix_abundance,
             &sigma_cache,
             None,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
             true,
             enabled_trace_path.to_str().unwrap(),
         );
@@ -4833,6 +5136,7 @@ mod tests {
             None,
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
 
         let direct_trace_path = tmp_dir.path().join("direct_trace.jsonl");
@@ -4863,6 +5167,7 @@ mod tests {
             Some(&tx),
             0,
             &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
         );
         drop(tx);
         let _ = tw.finish();
@@ -4912,10 +5217,10 @@ mod tests {
             &suffix_abundance,
             &sigma_cache,
             None,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
             expected_trace,
             trace_file.to_str().expect("valid utf-8 trace path"),
         );
-
         assert_eq!(
             trace_file.exists(),
             expected_trace,

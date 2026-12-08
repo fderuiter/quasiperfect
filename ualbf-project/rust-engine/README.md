@@ -163,5 +163,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/trace.rs`
 - `src/distributed.rs`
 - `src/lean_export.rs`
+- `src/biguint_verify.rs`
+- `src/sidecar_resolver.rs`
 - `src/math/mod.rs`
 
