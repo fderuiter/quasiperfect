@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 ualbf-macros = { path = "ualbf-macros" }
+clap = { version = "4", features = ["derive"] }
 num-bigint = "0.4"
 num-traits = "0.2"
 rayon = "1.8"

@@ -182,7 +182,7 @@ class TestAuditorEnsureVerificationLib:
         cmd, kwargs = recorded_calls[0]
         assert "--features" in cmd
         feat_idx = cmd.index("--features")
-        assert cmd[feat_idx + 1] == "python,signing"
+        assert cmd[feat_idx + 1] == "python,signing,cli"
         assert kwargs.get("check") is True
 
         staged_so = tmp_path / "verification_lib.so"

@@ -529,6 +529,7 @@ The Rust engine and verification scripts read the following environment variable
 | `UALBF_CLUSTER_TOKEN` | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
 | `UALBF_CONTROLLER_ADDR` | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
 | `UALBF_DETERMINISTIC_SEED` | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
+| `UALBF_ENABLE_TRACE` | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
 | `UALBF_IN_STAGING_WORKSPACE` | `null` | Active | Flag indicating execution within a staging workspace for audit checks |

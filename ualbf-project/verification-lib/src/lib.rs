@@ -315,6 +315,7 @@ struct VerifiedCertificate {
 fn verify_certificate_core(
     cert_json_str: &str,
     trusted_key_str: &str,
+    expected_manifest_hash: Option<&str>,
 ) -> Result<VerifiedCertificate, CertificateValidationError> {
     // Parse the JSON string
     let cert: serde_json::Value = serde_json::from_str(cert_json_str).map_err(|e| {
@@ -387,12 +388,15 @@ fn verify_certificate_core(
         )));
     }
 
-    let actual_manifest_hash = get_manifest_hash_at_runtime().map_err(|e| {
-        CertificateValidationError::Runtime(format!(
-            "Failed to retrieve runtime manifest hash: {}",
-            e
-        ))
-    })?;
+    let actual_manifest_hash = match expected_manifest_hash {
+        Some(expected) => expected.to_string(),
+        None => get_manifest_hash_at_runtime().map_err(|e| {
+            CertificateValidationError::Runtime(format!(
+                "Failed to retrieve runtime manifest hash: {}",
+                e
+            ))
+        })?,
+    };
     if manifest_hash != actual_manifest_hash {
         return Err(CertificateValidationError::Runtime(
             "Manifest hash mismatch in core verification engine!".to_string(),
@@ -555,11 +559,12 @@ use pyo3::types::{PyDict, PyList};
 
 #[cfg(feature = "python")]
 #[pyfunction]
-#[pyo3(signature = (cert_json_str, trusted_public_key=None))]
+#[pyo3(signature = (cert_json_str, trusted_public_key=None, expected_manifest_hash=None))]
 pub fn validate_certificate<'py>(
     py: Python<'py>,
     cert_json_str: &str,
     trusted_public_key: Option<&str>,
+    expected_manifest_hash: Option<&str>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use pyo3::exceptions::{PyException, PyValueError};
 
@@ -584,8 +589,8 @@ pub fn validate_certificate<'py>(
         },
     };
 
-    let verified =
-        verify_certificate_core(cert_json_str, trusted_key_str).map_err(|e| match e {
+    let verified = verify_certificate_core(cert_json_str, trusted_key_str, expected_manifest_hash)
+        .map_err(|e| match e {
             CertificateValidationError::Input(msg) => PyValueError::new_err(msg),
             CertificateValidationError::Runtime(msg) => PyException::new_err(msg),
         })?;
@@ -1062,7 +1067,7 @@ pub extern "C" fn verify_certificate(
         let cert_json_str = cert_json_c.to_string_lossy();
         let expected_pub_key = pub_key_c.to_string_lossy();
 
-        let verified = match verify_certificate_core(&cert_json_str, &expected_pub_key) {
+        let verified = match verify_certificate_core(&cert_json_str, &expected_pub_key, None) {
             Ok(v) => v,
             Err(e) => {
                 write_error(e.message());
@@ -1436,7 +1441,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_manifest_cert, "00").unwrap_err();
+        let err = verify_certificate_core(&empty_manifest_cert, "00", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing manifest_hash");
 
@@ -1448,7 +1453,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_pubkey_cert, "").unwrap_err();
+        let err = verify_certificate_core(&empty_pubkey_cert, "", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing public_key");
 
@@ -1460,7 +1465,7 @@ mod tests {
             "telemetry": base_telemetry
         })
         .to_string();
-        let err = verify_certificate_core(&empty_sig_cert, "00").unwrap_err();
+        let err = verify_certificate_core(&empty_sig_cert, "00", None).unwrap_err();
         assert!(matches!(err, CertificateValidationError::Input(_)));
         assert_eq!(err.message(), "Missing signature");
 
@@ -1522,7 +1527,7 @@ mod tests {
         })
         .to_string();
 
-        let verified = verify_certificate_core(&valid_cert_json, &pub_hex)
+        let verified = verify_certificate_core(&valid_cert_json, &pub_hex, None)
             .expect("Valid signed certificate should pass core validator");
         assert_eq!(verified.manifest_hash, manifest_hash);
 
@@ -1550,5 +1555,65 @@ mod tests {
             None => std::env::remove_var("UALBF_PROOF_MANIFEST"),
         }
         let _ = std::fs::remove_file(&temp_manifest);
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let base_telemetry = serde_json::json!({
+            "total_branches_searched": 42,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0
+        });
+
+        let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let verified_logic_hash = "deadbeef";
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let payload = format_payload(
+            manifest_hash,
+            verified_logic_hash,
+            None,
+            42,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
+        let valid_cert_json = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": verified_logic_hash,
+            "public_key": pub_hex,
+            "signature": sig_hex,
+            "telemetry": base_telemetry
+        })
+        .to_string();
+
+        // manifest_hash is synthetic and matches no file on disk; succeeding with Some(...)
+        // proves verify_certificate_core uses the pre-verified digest instead of reading disk.
+        let verified = verify_certificate_core(&valid_cert_json, &pub_hex, Some(manifest_hash))
+            .expect("Pre-verified manifest digest should bypass runtime disk read");
+        assert_eq!(verified.manifest_hash, manifest_hash);
+
+        let err = verify_certificate_core(&valid_cert_json, &pub_hex, Some("wrong_manifest_hash"))
+            .unwrap_err();
+        assert!(matches!(err, CertificateValidationError::Runtime(_)));
+        assert_eq!(
+            err.message(),
+            "Manifest hash mismatch in core verification engine!"
+        );
     }
 }
