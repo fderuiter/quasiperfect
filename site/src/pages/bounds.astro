@@ -1,0 +1,177 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Math from '../components/Math.astro';
+import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import { loadBoundsManifest, loadProofManifest } from '../lib/manifests';
+import { withBase } from '../lib/url';
+
+const bounds = loadBoundsManifest();
+const proofManifest = loadProofManifest();
+
+const omegaRows = Object.entries(bounds.omega_bounds).map(([key, val]) => ({
+  key,
+  ...val,
+}));
+
+const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold.den).toFixed(6);
+---
+
+<BaseLayout
+  title="Bounds & Search Status"
+  description="Manifest-driven verified bounds from ualbf-project/bounds_manifest.json alongside prototype Rust search scope disclosures."
+  currentPath="/bounds/"
+>
+  <section class="hero" aria-labelledby="bounds-heading">
+    <p class="eyebrow">Authoritative Bounds &amp; Engine Scope</p>
+    <h1 id="bounds-heading">Verified Bounds &amp; Prototype Search Status</h1>
+    <p class="lead">
+      Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code>{' '}
+      (SHA-256: <span class="hash">{proofManifest.bounds_manifest_hash.slice(0, 16)}…</span>).
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
+      <a class="btn btn-secondary" href={withBase('/proofs/')}>View Linked Lean 4 Proofs</a>
+    </div>
+  </section>
+
+  <PrototypeCaveats />
+
+  <section aria-labelledby="omega-heading">
+    <h2 id="omega-heading">Verified Prime-Factor Lower Bounds (<Math tex={String.raw`\omega(N)`} />)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Case Key</th>
+            <th scope="col">Proof Bound</th>
+            <th scope="col">Engine Gap</th>
+            <th scope="col">Axiomatic?</th>
+            <th scope="col">Citation &amp; Justification</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            omegaRows.map((row) => (
+              <tr>
+                <td><code>{row.key}</code></td>
+                <td><strong>&omega;(N) &ge; {row.proof_bound}</strong></td>
+                <td>{row.engine_justified_gap}</td>
+                <td>
+                  <span class={row.is_axiomatic ? 'pill pill-conjectural' : 'pill pill-proven'}>
+                    {row.is_axiomatic ? 'axiomatic' : 'verified'}
+                  </span>
+                </td>
+                <td>
+                  <div>{row.justification}</div>
+                  <div class="hash" style={{ marginTop: '0.25rem' }}>
+                    {row.citation.author} ({row.citation.year}), <em>{row.citation.title}</em> — {row.citation.identifier}
+                  </div>
+                </td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="algebraic-bounds-heading">
+    <h2 id="algebraic-bounds-heading">Verified Algebraic &amp; Modular Thresholds</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Manifest Entry</th>
+            <th scope="col">Exact Value</th>
+            <th scope="col">Status</th>
+            <th scope="col">Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>euler_ceiling</code></td>
+            <td><code>{bounds.euler_ceiling.num} / {bounds.euler_ceiling.den}</code> ({eulerRatio})</td>
+            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>Upper bound on <Math tex={String.raw`N / \varphi(N)`} /> for coprime-to-15 quasiperfect numbers.</td>
+          </tr>
+          <tr>
+            <td><code>overflow_threshold</code></td>
+            <td><code>{bounds.overflow_threshold.num} / {bounds.overflow_threshold.den}</code> ({overflowRatio})</td>
+            <td><span class="pill pill-proven">{bounds.overflow_threshold.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>Conservative abundancy overflow kill threshold in prefix DFS.</td>
+          </tr>
+          <tr>
+            <td><code>crt_obstruction</code></td>
+            <td>Moduli <code>[{bounds.crt_obstruction.moduli.join(', ')}]</code>, product <code>{bounds.crt_obstruction.modulus_product}</code></td>
+            <td><span class="pill pill-proven">{bounds.crt_obstruction.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>Combined CRT modular obstruction checked via Lean FFI bridge.</td>
+          </tr>
+          <tr>
+            <td><code>touchard_mod_24</code></td>
+            <td><Math tex={String.raw`\sigma(N) \equiv`} /> <code>{bounds.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{bounds.touchard_mod_24.modulus}</code>)</td>
+            <td><span class="pill pill-proven">{bounds.touchard_mod_24.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>{bounds.touchard_mod_24.justification} ({bounds.touchard_mod_24.citation.author}, {bounds.touchard_mod_24.citation.year}).</td>
+          </tr>
+          <tr>
+            <td><code>conjectural_bounds</code></td>
+            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <Math tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
+            <td>
+              <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
+                active: {String(bounds.conjectural_bounds.active)}
+              </span>
+            </td>
+            <td>Disabled by default; never used for unconditional claims.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="engine-config-heading">
+    <h2 id="engine-config-heading">Prototype Search Engine Configuration (Not a Proven Lower Bound)</h2>
+    <p>
+      The parameters below configure the Rust prototype search engine in <code>bounds_manifest.json</code>. They define
+      engineering search targets and resource thresholds only; they do <strong>not</strong> constitute a proved lower
+      bound on quasiperfect numbers.
+    </p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Parameter</th>
+            <th scope="col">Configured Value</th>
+            <th scope="col">Role</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>target_min_log10</code> .. <code>target_max_log10</code></td>
+            <td><Math tex={`10^{${bounds.search_bounds.target_min_log10.value}}`} /> to <Math tex={`10^{${bounds.search_bounds.target_max_log10.value}}`} /></td>
+            <td>Prototype search window (not an established exclusion result).</td>
+          </tr>
+          <tr>
+            <td><code>prefix_stop_threshold</code></td>
+            <td><code>{bounds.search_bounds.prefix_stop_threshold.value.toLocaleString()}</code></td>
+            <td>Prefix cutoff where Phase 2 DFS hands off to Phase 4 ray-casting.</td>
+          </tr>
+          <tr>
+            <td><code>prime_split_threshold</code></td>
+            <td><code>{bounds.search_bounds.prime_split_threshold.value}</code></td>
+            <td>Prime split cutoff for prefix vs. suffix partitioning.</td>
+          </tr>
+          <tr>
+            <td><code>trial_division_limit</code></td>
+            <td><code>{bounds.search_bounds.trial_division_limit.value.toLocaleString()}</code></td>
+            <td>Small prime trial-division limit during branch expansion.</td>
+          </tr>
+          <tr>
+            <td><code>prime_factor_list</code> / <code>static_suffix_bounds</code></td>
+            <td>{bounds.prime_factor_list.length} primes ({bounds.prime_factor_list[0]}..{bounds.prime_factor_list[bounds.prime_factor_list.length - 1]})</td>
+            <td>Fixed64 suffix upper-bound table ({bounds.static_suffix_bounds.length} entries).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</BaseLayout>

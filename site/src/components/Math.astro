@@ -1,0 +1,24 @@
+---
+import katex from 'katex';
+
+interface Props {
+  tex: string;
+  display?: boolean;
+  label?: string;
+}
+
+const { tex, display = false, label } = Astro.props;
+const html = katex.renderToString(tex, {
+  displayMode: display,
+  throwOnError: true,
+  strict: 'warn',
+});
+---
+
+{
+  display ? (
+    <div class="math-block" role="math" aria-label={label ?? tex} set:html={html} />
+  ) : (
+    <span class="math-inline" set:html={html} />
+  )
+}

@@ -354,9 +354,10 @@
       "formatting",
       "latex-paper",
       "rust-literals",
+      "site",
       "warnings"
     ],
-    "count": 4,
+    "count": 5,
     "source_file": "flake.nix"
   },
   "omega_bounds": {
@@ -401,7 +402,7 @@
     "hash_algorithm": "sha256",
     "sources": {
       "env_manifest.json": "110d5e77768dfbf6b523d8b5704912b32e7619b2bd5976dea86e1d21c466e5fc",
-      "flake.nix": "39c09ee9060fe882bb8f4807ba185013ed72ef2482860bb0cceac73dab43d14a",
+      "flake.nix": "37bc32b12e833cb626735a90dc98912e1b291c7332e7655bcdfde79242b0a7e3",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
       "ualbf-project/proof_manifest.json": "53414e3f6c6e33c02ecb1d58fe2b60fd40e2ce4f5b206b7661a45f24d44c8311",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"

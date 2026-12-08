@@ -280,6 +280,39 @@
           '';
         };
 
+        sitePkg = pkgs.buildNpmPackage {
+          pname = "ualbf-quasiperfect-site";
+          version = "1.0.0";
+          src = pkgs.lib.cleanSourceWith {
+            src = ./site;
+            filter = path: type:
+              let
+                base = baseNameOf path;
+              in
+                !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
+          };
+
+          npmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+
+          ASTRO_TELEMETRY_DISABLED = "1";
+          UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
+          UALBF_BOUNDS_MANIFEST_PATH = ./ualbf-project/bounds_manifest.json;
+
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            npm run check
+            runHook postCheck
+          '';
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p $out
+            cp -r dist/. $out/
+            runHook postInstall
+          '';
+        };
+
       in
       {
         packages = {
@@ -287,6 +320,7 @@
           engine = ualbfEngine;
           leanDeps = leanDeps;
           lean = leanPkg;
+          site = sitePkg;
         };
 
         checks = {
@@ -418,6 +452,7 @@ with open("pubkey.txt", "w") as f:
           };
 
           warnings = leanPkg;
+          site = sitePkg;
         };
 
         devShells.default = pkgs.mkShell {
@@ -429,6 +464,7 @@ with open("pubkey.txt", "w") as f:
           ];
           buildInputs = [
             pkgs.lean4
+            pkgs.nodejs
             (pkgs.python3.withPackages (ps: with ps; [
               black
               flake8

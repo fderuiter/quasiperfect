@@ -269,7 +269,7 @@ Requires Python 3 (standard library only).
 
 ### Research Paper (LaTeX)
 
-Located in `ualbf-project/paper/`. The PDF is not committed, so it cannot fall out of date with the sources. The Core Nix Verification Gating job in CI builds it from the current sources and uploads it as the compiled-paper artifact of each run.
+Located in `ualbf-project/paper/`. The PDF is not committed, so it cannot fall out of date with the sources. The Core Nix Verification Gating job in CI builds it from the current sources and uploads it as the compiled-paper artifact of each run. On pushes to the main branch, the GitHub Pages workflow also publishes the interactive Astro research site and compiled paper PDF at [https://fderuiter.github.io/quasiperfect/](https://fderuiter.github.io/quasiperfect/) (direct PDF: [https://fderuiter.github.io/quasiperfect/main.pdf](https://fderuiter.github.io/quasiperfect/main.pdf)).
 
 | Section | Content |
 |---|---|

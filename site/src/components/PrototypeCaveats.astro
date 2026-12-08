@@ -1,0 +1,22 @@
+---
+import { PROTOTYPE_CAVEATS } from '../lib/manifests';
+
+interface Props {
+  compact?: boolean;
+}
+
+const { compact = false } = Astro.props;
+---
+
+<aside class:list={['caveat-banner', { 'caveat-compact': compact }]} aria-labelledby="prototype-caveats-heading">
+  <div class="caveat-header">
+    <span class="caveat-badge" aria-hidden="true">SCOPE NOTICE</span>
+    <h2 id="prototype-caveats-heading" class="caveat-title">
+      Verified Lean Proofs vs. Prototype Rust Search Scope
+    </h2>
+  </div>
+  <p class="caveat-summary">{PROTOTYPE_CAVEATS.summary}</p>
+  <ul class="caveat-list">
+    {PROTOTYPE_CAVEATS.items.map((item) => <li>{item}</li>)}
+  </ul>
+</aside>

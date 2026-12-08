@@ -1,0 +1,89 @@
+---
+import 'katex/dist/katex.min.css';
+import '../styles/global.css';
+import { REPO_BASE_URL, loadProofManifest } from '../lib/manifests';
+import { withBase } from '../lib/url';
+
+interface Props {
+  title: string;
+  description: string;
+  currentPath: string;
+}
+
+const { title, description, currentPath } = Astro.props;
+const proofManifest = loadProofManifest();
+
+const navItems = [
+  { href: withBase('/'), label: 'Overview', key: '/' },
+  { href: withBase('/foundations/'), label: 'Foundations & Diagrams', key: '/foundations/' },
+  { href: withBase('/proofs/'), label: 'Lean 4 Proofs', key: '/proofs/' },
+  { href: withBase('/bounds/'), label: 'Bounds & Search Status', key: '/bounds/' },
+];
+
+const pdfHref = withBase('/main.pdf');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} — UALBF Quasiperfect Research</title>
+    <meta name="description" content={description} />
+    <meta name="color-scheme" content="light" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href={withBase('/')}>
+          <span>UALBF Quasiperfect</span>
+          <span class="brand-tag">Lean 4 + Rust</span>
+        </a>
+        <nav aria-label="Primary navigation">
+          <ul class="nav-list">
+            {
+              navItems.map((item) => (
+                <li>
+                  <a
+                    class="nav-link"
+                    href={item.href}
+                    aria-current={currentPath === item.key ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))
+            }
+            <li>
+              <a class="nav-link nav-pdf" href={pdfHref}>Paper (PDF)</a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content" tabindex="-1">
+      <div class="container">
+        <slot />
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>UALBF</strong> — Unified Algebraic-Lattice Bipartition Framework for the quasiperfect number problem.
+          Built statically with Astro Islands &amp; Nix.
+        </div>
+        <div>
+          Manifest hash: <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>
+          {' · '}
+          <a href={REPO_BASE_URL} rel="noopener noreferrer">GitHub Repository</a>
+          {' · '}
+          <a href={pdfHref}>Compiled Paper (main.pdf)</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
