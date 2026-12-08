@@ -114,6 +114,15 @@ nix build .#checks.${NIX_ARCH}.latex-paper
 
 In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
 
+For local paper build parity with `checks.${NIX_ARCH}.latex-paper` (producing `ualbf-project/paper/main.pdf`):
+
+```bash
+cd ualbf-project/paper
+make all
+```
+
+`make all` runs strict three-pass `pdflatex -shell-escape -interaction=nonstopmode -halt-on-error` and BibTeX without error suppression (`|| true`), followed by `ualbf-project/scripts/parse_latex_log.py` on main.log and the generated BibTeX log (main.blg). Any fatal LaTeX error on any pass, any BibTeX error or warning, any unresolved reference or citation, or a missing BibTeX log fails the build immediately with a non-zero exit code.
+
 The `core-gating` job also dry-run evaluates macOS targets to catch flake evaluation regressions:
 
 ```bash
