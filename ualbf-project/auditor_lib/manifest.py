@@ -231,10 +231,7 @@ def _run_verification_cli_hash(repo_root, cli_path, extra_args):
     return result
 
 
-def _compute_tcb_hashes(manifest, repo_root):
-    if not os.path.exists(os.path.join(repo_root, "Cargo.toml")):
-        return
-
+def _find_verification_cli_path(repo_root):
     candidate_cli_paths = [
         os.path.join(repo_root, "target", "release", "verification_cli"),
         os.path.join(
@@ -244,7 +241,41 @@ def _compute_tcb_hashes(manifest, repo_root):
             repo_root, "verification-lib", "target", "release", "verification_cli"
         ),
     ]
-    cli_path = next((c for c in candidate_cli_paths if os.path.exists(c)), None)
+    return next((c for c in candidate_cli_paths if os.path.exists(c)), None)
+
+
+def _populate_tcb_files(manifest, repo_root):
+    if not os.path.exists(os.path.join(repo_root, "Cargo.toml")):
+        return
+
+    cli_path = _find_verification_cli_path(repo_root)
+    result = _run_verification_cli_hash(repo_root, cli_path, ["--list-files"])
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"Failed to compute verified_logic_hash (TCB file enumeration): {result.stderr}"
+        )
+
+    raw_output = result.stdout.strip()
+    if not raw_output:
+        return
+
+    try:
+        parsed = json.loads(raw_output)
+    except json.JSONDecodeError:
+        return
+
+    if isinstance(parsed, list) and all(
+        isinstance(item, dict) and "file" in item and "checksum" in item
+        for item in parsed
+    ):
+        manifest["tcb_files"] = sorted(parsed, key=lambda x: x["file"])
+
+
+def _compute_tcb_hashes(manifest, repo_root):
+    if not os.path.exists(os.path.join(repo_root, "Cargo.toml")):
+        return
+
+    cli_path = _find_verification_cli_path(repo_root)
 
     _emit_stage("Stage: Computing verified_logic_hash via verification_cli...")
     result = _run_verification_cli_hash(repo_root, cli_path, [])
@@ -252,7 +283,7 @@ def _compute_tcb_hashes(manifest, repo_root):
         raise RuntimeError(f"Failed to compute verified_logic_hash: {result.stderr}")
 
     if not cli_path:
-        cli_path = next((c for c in candidate_cli_paths if os.path.exists(c)), None)
+        cli_path = _find_verification_cli_path(repo_root)
     manifest["verified_logic_hash"] = result.stdout.strip()
 
     _emit_stage("Stage: Computing verified_extension_hash via verification_cli...")
@@ -420,13 +451,15 @@ def _generate_manifest_body(
     _validate_bounds_manifest(manifest, repo_root)
     _populate_bindings(manifest, repo_root, cwd, record_failure)
 
+    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+    _populate_tcb_files(manifest, repo_root)
+
     manifest["verified_logic_hash"] = "0" * 64
     manifest["verified_extension_hash"] = "0" * 64
     with open("proof_manifest.json", "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
     _compute_tcb_hashes(manifest, repo_root)
 
     with open("proof_manifest.json", "w", encoding="utf-8") as f:

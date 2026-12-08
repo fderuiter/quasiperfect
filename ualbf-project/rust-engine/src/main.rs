@@ -396,8 +396,12 @@ fn main() {
     // ── Formal Certification Initialization ──
     let manifest_path = config.proof_manifest.clone();
 
-    // Hash the verified core search logic (TCB files + manifests)
-    let verified_logic_hash = verification_lib::compute_core_tcb_hash_at_compile_time!();
+    // Hash the verified core search logic (generated at compile time by build.rs)
+    #[cfg(feature = "signing")]
+    let verified_logic_hash =
+        include_str!(concat!(env!("OUT_DIR"), "/verified_logic_hash.txt")).to_string();
+    #[cfg(not(feature = "signing"))]
+    let verified_logic_hash = "unverified_logic_hash".to_string();
     let verified_extension_hash: Option<String> = None;
 
     let (_manifest, manifest_hash) =

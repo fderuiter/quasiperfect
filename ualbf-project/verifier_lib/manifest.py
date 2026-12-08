@@ -182,6 +182,128 @@ def _verify_proof_files(manifest, manifest_path, allow_missing, loader):
     return proof_files, has_physical_files, file_hashes
 
 
+def _resolve_local_file_hash(
+    rel_file, base_dir, file_hashes, bounds_manifest_hash, checked_hashes
+):
+    """Return the local SHA-256 digest for rel_file if present, reusing cached hashes."""
+    if rel_file in checked_hashes:
+        return checked_hashes[rel_file]
+
+    if rel_file == "bounds_manifest.json" and bounds_manifest_hash:
+        checked_hashes[rel_file] = bounds_manifest_hash
+        return bounds_manifest_hash
+
+    if rel_file.startswith("lean4-proofs/"):
+        lean_rel = rel_file[len("lean4-proofs/") :]
+        if lean_rel in file_hashes:
+            checked_hashes[rel_file] = file_hashes[lean_rel]
+            return file_hashes[lean_rel]
+
+    full_path = os.path.join(base_dir, rel_file)
+    if not os.path.exists(full_path):
+        return None
+
+    computed = hash_util.hash_file_bounded(full_path)
+    checked_hashes[rel_file] = computed
+    return computed
+
+
+def _verify_tcb_and_cross_language_files(
+    manifest,
+    manifest_path,
+    resolved_repo_root,
+    file_hashes,
+    bounds_manifest_hash,
+    allow_logic_mismatch,
+):
+    """Verify cross_language_bindings file_checksums and tcb_files digests when local sources exist."""
+    effective_allow_logic_mismatch = bool(allow_logic_mismatch) or os.getenv(
+        "UALBF_ALLOW_LOGIC_MISMATCH", ""
+    ).lower() in ("1", "true", "yes")
+
+    base_dir = resolved_repo_root
+    if base_dir is None and manifest_path:
+        base_dir = os.path.dirname(os.path.abspath(manifest_path))
+    if not base_dir or not os.path.isdir(base_dir):
+        return
+
+    checked_hashes: dict[str, str] = {}
+
+    bindings = manifest.get("cross_language_bindings", [])
+    verified_binding_files = 0
+    for binding in bindings:
+        if not isinstance(binding, dict):
+            continue
+        file_checksums = binding.get("file_checksums", {})
+        if not isinstance(file_checksums, dict):
+            continue
+        for rel_file, expected_checksum in file_checksums.items():
+            computed = _resolve_local_file_hash(
+                rel_file,
+                base_dir,
+                file_hashes,
+                bounds_manifest_hash,
+                checked_hashes,
+            )
+            if computed is None:
+                continue
+            verified_binding_files += 1
+            if computed != expected_checksum:
+                msg = (
+                    f"Cross-language binding file checksum mismatch for '{rel_file}'!\n"
+                    f"Expected: {expected_checksum}\n"
+                    f"Computed: {computed}"
+                )
+                if not effective_allow_logic_mismatch:
+                    print(f"ERROR: {msg}", file=sys.stderr)
+                    sys.exit(1)
+                print(f"WARNING: {msg}")
+
+    if verified_binding_files > 0:
+        print(
+            f"✓ Verified {verified_binding_files} cross-language binding file checksum(s)."
+        )
+
+    tcb_files = manifest.get("tcb_files", [])
+    verified_tcb_files = 0
+    for entry in tcb_files:
+        if not isinstance(entry, dict):
+            continue
+        rel_file = entry.get("file")
+        expected_checksum = entry.get("checksum")
+        if not rel_file or not expected_checksum:
+            continue
+        computed = _resolve_local_file_hash(
+            rel_file,
+            base_dir,
+            file_hashes,
+            bounds_manifest_hash,
+            checked_hashes,
+        )
+        if computed is None:
+            if resolved_repo_root is not None:
+                msg = f"TCB source file '{rel_file}' listed in manifest is missing on disk!"
+                if not effective_allow_logic_mismatch:
+                    print(f"ERROR: {msg}", file=sys.stderr)
+                    sys.exit(1)
+                print(f"WARNING: {msg}")
+            continue
+        verified_tcb_files += 1
+        if computed != expected_checksum:
+            msg = (
+                f"TCB file checksum mismatch for '{rel_file}'!\n"
+                f"Expected: {expected_checksum}\n"
+                f"Computed: {computed}"
+            )
+            if not effective_allow_logic_mismatch:
+                print(f"ERROR: {msg}", file=sys.stderr)
+                sys.exit(1)
+            print(f"WARNING: {msg}")
+
+    if verified_tcb_files > 0:
+        print(f"✓ Verified {verified_tcb_files} TCB manifest file checksum(s).")
+
+
 def _verify_theorem_checksums_and_summary(
     manifest, manifest_path, allow_missing, file_hashes
 ):
@@ -279,6 +401,14 @@ def build_verified_manifest_context(
     resolved_repo_root, computed_logic_hash = _compute_logic_hash(repo_root)
     proof_files, has_physical_files, file_hashes = _verify_proof_files(
         manifest, manifest_path, allow_missing, loader
+    )
+    _verify_tcb_and_cross_language_files(
+        manifest,
+        manifest_path,
+        resolved_repo_root,
+        file_hashes,
+        bounds_manifest_hash,
+        allow_logic_mismatch,
     )
     total_theorems, unconditional_proven_count, conjectural_count = (
         _verify_theorem_checksums_and_summary(

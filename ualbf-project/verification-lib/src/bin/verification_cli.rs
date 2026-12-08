@@ -3,8 +3,8 @@ use std::fmt::Display;
 use std::path::PathBuf;
 use std::str::FromStr;
 use verification_lib::{
-    compute_verified_core_hash_runtime, compute_verified_extension_hash_runtime, format_payload,
-    verify_signature,
+    compute_core_tcb_file_digests, compute_verified_core_hash_runtime,
+    compute_verified_extension_hash_runtime, format_payload, verify_signature,
 };
 
 const FORMAT_PAYLOAD_USAGE: &str = "Usage: verification_cli format-payload <manifest_hash> <logic_hash> <extension_hash_or_none> <branches> <min_log10> <max_log10> <trace_hash> <factorization_depth> [sampling_rate] [deterministic_seed]";
@@ -32,6 +32,9 @@ enum Commands {
         /// Hash the extension TCB files
         #[arg(long, conflicts_with = "core")]
         extension: bool,
+        /// Output sorted JSON list of core TCB files and per-file SHA-256 checksums
+        #[arg(long, conflicts_with = "extension")]
+        list_files: bool,
     },
     /// Format a canonical certificate signing payload
     FormatPayload {
@@ -107,19 +110,32 @@ fn run_with_cli(cli: VerificationCli) -> Result<(), String> {
             repo_root,
             core: _,
             extension,
+            list_files,
         } => {
-            let hash_res = if extension {
-                compute_verified_extension_hash_runtime(&repo_root)
-            } else {
-                compute_verified_core_hash_runtime(&repo_root)
-            };
-
-            match hash_res {
-                Ok(hash) => {
-                    println!("{}", hash);
-                    Ok(())
+            if list_files {
+                match compute_core_tcb_file_digests(&repo_root) {
+                    Ok(digests) => {
+                        let json = serde_json::to_string(&digests)
+                            .map_err(|e| format!("Error serializing TCB file digests: {}", e))?;
+                        println!("{}", json);
+                        Ok(())
+                    }
+                    Err(e) => Err(format!("Error listing TCB files: {}", e)),
                 }
-                Err(e) => Err(format!("Error computing TCB hash: {}", e)),
+            } else {
+                let hash_res = if extension {
+                    compute_verified_extension_hash_runtime(&repo_root)
+                } else {
+                    compute_verified_core_hash_runtime(&repo_root)
+                };
+
+                match hash_res {
+                    Ok(hash) => {
+                        println!("{}", hash);
+                        Ok(())
+                    }
+                    Err(e) => Err(format!("Error computing TCB hash: {}", e)),
+                }
             }
         }
         Commands::FormatPayload {
@@ -262,11 +278,25 @@ mod tests {
                 repo_root,
                 core,
                 extension,
+                list_files,
             } => {
                 assert_eq!(repo_root, PathBuf::from("/tmp/repo"));
                 assert!(!core);
                 assert!(!extension);
+                assert!(!list_files);
             }
+            _ => panic!("Expected HashTcb subcommand"),
+        }
+
+        let list_cmd = VerificationCli::try_parse_from([
+            "verification_cli",
+            "hash-tcb",
+            "/tmp/repo",
+            "--list-files",
+        ])
+        .unwrap();
+        match list_cmd.command {
+            Commands::HashTcb { list_files, .. } => assert!(list_files),
             _ => panic!("Expected HashTcb subcommand"),
         }
 
