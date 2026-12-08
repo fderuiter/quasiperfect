@@ -12,7 +12,7 @@ use crate::schema_generated::Prefix;
 /// // floor(sqrt(15)) == 3
 /// assert_eq!(isqrt_uint(Uint::from_u32(15)), Uint::from_u32(3));
 /// ```
-fn isqrt_uint(n: Uint) -> Uint {
+pub(crate) fn isqrt_uint(n: Uint) -> Uint {
     if n == Uint::zero() {
         return Uint::zero();
     }
@@ -470,7 +470,14 @@ pub fn generate_illegal_z_valuations(limit: u64, max_e: u32) -> Vec<(Int, Int)> 
 ///
 /// NOTE: The unsound cofactor bounds fallback logic has been fully removed
 /// to ensure absolute correctness and strict mathematical soundness.
-fn verify_candidate_cpu_only(z_tiered: Uint, required_s_r: Uint, sigma_cache: &SigmaCache) -> bool {
+/// Verifies a candidate `z_tiered` against `required_s_r`.
+/// Returns `Ok(true)` if `sigma(z_tiered^2) == required_s_r`, `Ok(false)` if provably not equal,
+/// or `Err(())` if factorization was incomplete or arithmetic overflowed (requiring a math interruption).
+fn verify_candidate_cpu_only(
+    z_tiered: Uint,
+    required_s_r: Uint,
+    sigma_cache: &SigmaCache,
+) -> Result<bool, ()> {
     let z_fact = crate::math_utils::quick_factor_u256(z_tiered);
     let z_factors = z_fact.factors();
     // In debug builds, verify the pre-sorted invariant required for direct slice traversal and
@@ -485,12 +492,11 @@ fn verify_candidate_cpu_only(z_tiered: Uint, required_s_r: Uint, sigma_cache: &S
         _ => None,
     };
     if z_factors.is_empty() && cofactor_opt.is_none() {
-        return false;
+        return Ok(false);
     }
     let mut s_r = Uint::from_u128(1_u128);
     let mut current_p = Uint::zero();
     let mut count: u32 = 0;
-    let mut s_r_overflowed = false;
 
     for &f in z_factors {
         if f == current_p {
@@ -500,87 +506,70 @@ fn verify_candidate_cpu_only(z_tiered: Uint, required_s_r: Uint, sigma_cache: &S
                 let sig = sigma_cached(sigma_cache, current_p, 2 * count);
                 match s_r.checked_mul(sig) {
                     Some(v) => s_r = v,
-                    None => {
-                        s_r_overflowed = true;
-                        break;
-                    }
+                    None => return Err(()),
                 }
             }
             current_p = f;
             count = 1;
         }
     }
-    if s_r_overflowed {
-        return false;
-    }
     if current_p != Uint::zero() {
         let sig = sigma_cached(sigma_cache, current_p, 2 * count);
         match s_r.checked_mul(sig) {
             Some(v) => s_r = v,
-            None => {
-                return false;
-            }
+            None => return Err(()),
         }
     }
 
     if let Some(cofactor) = cofactor_opt {
-        let rem8 = (cofactor % Uint::from_u32(8)).as_u32();
-        if rem8 == 5 || rem8 == 7 {
-            return false;
-        }
-
         if required_s_r % s_r != Uint::zero() {
-            return false;
+            return Ok(false);
         }
         let required_cofactor_s_r = required_s_r / s_r;
 
         if let Some((base, exp)) = perfect_power(cofactor) {
-            if let Some(sig) = sigma_power(base, 2 * exp) {
-                if sig != required_cofactor_s_r {
-                    return false;
-                }
-                if let Some(new_s_r) = s_r.checked_mul(sig) {
-                    s_r = new_s_r;
+            if crate::math_utils::verified_is_prime(base) {
+                if let Some(sig) = sigma_power(base, 2 * exp) {
+                    if sig != required_cofactor_s_r {
+                        return Ok(false);
+                    }
+                    match s_r.checked_mul(sig) {
+                        Some(new_s_r) => s_r = new_s_r,
+                        None => return Err(()),
+                    }
                 } else {
-                    return false;
+                    return Err(());
                 }
             } else {
-                return false;
-            }
-        } else {
-            let mut prime_verified = false;
-            let q = cofactor;
-            let prime_sigma_opt = q
-                .checked_mul(q)
-                .and_then(|q2| q2.checked_add(q))
-                .and_then(|q2_plus_q| q2_plus_q.checked_add(Uint::one()));
-
-            if let Some(prime_sigma) = prime_sigma_opt {
-                if prime_sigma == required_cofactor_s_r {
-                    if crate::math_utils::verified_is_prime(cofactor) {
-                        s_r = required_s_r;
-                        prime_verified = true;
-                    } else {
-                        eprintln!(
-                            "WARNING: verify_candidate_cpu_only factorization bounds exceeded or unverified prime cofactor for z_tiered = {}, cofactor = {}",
-                            z_tiered, cofactor
-                        );
-                        return false;
-                    }
-                }
-            }
-
-            if !prime_verified {
                 eprintln!(
-                    "WARNING: verify_candidate_cpu_only factorization bounds exceeded or incomplete factorization for z_tiered = {}, cofactor = {}",
+                    "WARNING: verify_candidate_cpu_only composite perfect-power cofactor for z_tiered = {}, cofactor = {}",
                     z_tiered, cofactor
                 );
-                return false;
+                return Err(());
             }
+        } else if crate::math_utils::verified_is_prime(cofactor) {
+            let q = cofactor;
+            let prime_sigma = q
+                .checked_mul(q)
+                .and_then(|q2| q2.checked_add(q))
+                .and_then(|q2_plus_q| q2_plus_q.checked_add(Uint::one()))
+                .ok_or(())?;
+
+            if prime_sigma == required_cofactor_s_r {
+                s_r = required_s_r;
+            } else {
+                return Ok(false);
+            }
+        } else {
+            eprintln!(
+                "WARNING: verify_candidate_cpu_only factorization bounds exceeded or incomplete factorization for z_tiered = {}, cofactor = {}",
+                z_tiered, cofactor
+            );
+            return Err(());
         }
     }
 
-    s_r == required_s_r
+    Ok(s_r == required_s_r)
 }
 
 /// Status returned by exact ray casting indicating whether the exact check completed
@@ -680,14 +669,15 @@ pub fn phase4_exact_ray_casting(
         let z_min = z_min_big.as_int();
 
         let c_max_val = z_max / s_l_int;
-        let c_max = if c_max_val > Int::from_u64(usize::MAX as u64) {
-            usize::MAX
-        } else {
-            c_max_val.as_usize()
-        };
+        if c_max_val > Int::from_u64(usize::MAX as u64) {
+            math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            return RaycastOutcome::Inconclusive;
+        }
+        let c_max = c_max_val.as_usize();
 
         let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
         let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size();
+        let mut encountered_interruption = false;
 
         STRIDE_ENTRIES_POOL.with(|stride_cell| {
             FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
@@ -701,17 +691,17 @@ pub fn phase4_exact_ray_casting(
                     }
 
                     let c_hi_val = (z_max - r_i) / s_l_int;
-                    let c_hi = if c_hi_val > Int::from_u64(usize::MAX as u64) {
-                        usize::MAX
-                    } else {
-                        c_hi_val.as_usize()
-                    };
-                    let c_hi = c_hi.min(c_max);
+                    if c_hi_val > Int::from_u64(usize::MAX as u64) {
+                        math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        encountered_interruption = true;
+                        break;
+                    }
+                    let c_hi = c_hi_val.as_usize().min(c_max);
 
                     let c_min = if z_min > r_i {
                         let c_min_val = (z_min - r_i + s_l_int - Int::one()) / s_l_int;
                         if c_min_val > Int::from_u64(usize::MAX as u64) {
-                            usize::MAX
+                            continue;
                         } else {
                             c_min_val.as_usize()
                         }
@@ -822,11 +812,19 @@ pub fn phase4_exact_ray_casting(
 
                                         let n_r = match z_tiered.checked_mul(z_tiered) {
                                             Some(v) => v,
-                                            None => continue,
+                                            None => {
+                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
+                                                encountered_interruption = true;
+                                                continue;
+                                            }
                                         };
                                         let total_n = match n_l_tiered.checked_mul(n_r) {
                                             Some(v) => v,
-                                            None => continue,
+                                            None => {
+                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
+                                                encountered_interruption = true;
+                                                continue;
+                                            }
                                         };
 
                                         let two_n_plus_one = match total_n
@@ -834,7 +832,11 @@ pub fn phase4_exact_ray_casting(
                                             .and_then(|v| v.checked_add(Uint::one()))
                                         {
                                             Some(v) => v,
-                                            None => continue,
+                                            None => {
+                                                math_interruptions.fetch_add(1, Ordering::Relaxed);
+                                                encountered_interruption = true;
+                                                continue;
+                                            }
                                         };
 
                                         if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
@@ -867,19 +869,28 @@ pub fn phase4_exact_ray_casting(
                                         for &(_c, z_tiered, required_s_r) in
                                             candidates_to_factor.iter()
                                         {
-                                            if verify_candidate_cpu_only(
+                                            match verify_candidate_cpu_only(
                                                 z_tiered,
                                                 required_s_r,
                                                 sigma_cache,
                                             ) {
-                                                let total_n = prefix.n_l * z_tiered * z_tiered;
-                                                let event = crate::events::SearchEvent::Candidate {
-                                                    len: 0,
-                                                    factors_str: total_n.to_string(),
-                                                    rem_str: "".to_string(),
-                                                };
-                                                if let Some(r) = reporter {
-                                                    let _ = r.send(event);
+                                                Ok(true) => {
+                                                    let total_n = prefix.n_l * z_tiered * z_tiered;
+                                                    let event =
+                                                        crate::events::SearchEvent::Candidate {
+                                                            len: 0,
+                                                            factors_str: total_n.to_string(),
+                                                            rem_str: "".to_string(),
+                                                        };
+                                                    if let Some(r) = reporter {
+                                                        let _ = r.send(event);
+                                                    }
+                                                }
+                                                Ok(false) => {}
+                                                Err(()) => {
+                                                    math_interruptions
+                                                        .fetch_add(1, Ordering::Relaxed);
+                                                    encountered_interruption = true;
                                                 }
                                             }
                                         }
@@ -896,6 +907,10 @@ pub fn phase4_exact_ray_casting(
                 }
             });
         });
+
+        if encountered_interruption {
+            return RaycastOutcome::Inconclusive;
+        }
     }
 
     RaycastOutcome::Handled
@@ -1095,7 +1110,7 @@ mod additional_tests {
         crate::lean_ffi::initialize_lean_runtime();
         let sigma_cache = std::collections::HashMap::new();
         let res = verify_candidate_cpu_only(Uint::from_u32(5), Uint::from_u32(31), &sigma_cache);
-        assert!(res);
+        assert_eq!(res, Ok(true));
     }
 
     #[test]
@@ -1106,7 +1121,7 @@ mod additional_tests {
         // sigma(3^2) * sigma(5^2) * sigma(7^2) = 13 * 31 * 57 = 22971.
         let res =
             verify_candidate_cpu_only(Uint::from_u32(105), Uint::from_u32(22971), &sigma_cache);
-        assert!(res);
+        assert_eq!(res, Ok(true));
     }
 
     #[test]
@@ -1116,7 +1131,7 @@ mod additional_tests {
         // z_tiered = 3 * 3 * 5 = 45.
         // sigma(3^4) * sigma(5^2) = 121 * 31 = 3751.
         let res = verify_candidate_cpu_only(Uint::from_u32(45), Uint::from_u32(3751), &sigma_cache);
-        assert!(res);
+        assert_eq!(res, Ok(true));
     }
 
     #[test]
@@ -1132,8 +1147,9 @@ mod additional_tests {
         let z_tiered = Uint::from_u128(100160063);
         let required_s_r = Uint::from_u128(10034043324485187);
         let res = verify_candidate_cpu_only(z_tiered, required_s_r, &sigma_cache);
-        assert!(
+        assert_eq!(
             res,
+            Ok(true),
             "verify_candidate_cpu_only must succeed when composite remainder >= 10^8 is factored"
         );
     }
@@ -1147,9 +1163,10 @@ mod additional_tests {
         // Incorrect required_s_r
         let incorrect_s_r = Uint::from_u128(99999999);
         let res = verify_candidate_cpu_only(z_tiered, incorrect_s_r, &sigma_cache);
-        assert!(
-            !res,
-            "verify_candidate_cpu_only must return false on mismatched sigma requirement"
+        assert_eq!(
+            res,
+            Ok(false),
+            "verify_candidate_cpu_only must return Ok(false) on mismatched sigma requirement"
         );
     }
 

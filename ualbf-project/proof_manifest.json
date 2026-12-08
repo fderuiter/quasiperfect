@@ -528,7 +528,7 @@
     "lean_hagis1982_combined": "d799a3d05070ab9ea82be983f68620938998316dedece75959a8265099e7b7a6",
     "lean_hagis1982_min_prime_factors": "18297ea9a15a657c0138c5be6ea319919ebf2ed3c73bc875b83c0e8aad5619b3",
     "lean_hagis1982_offset": "766118cdb995c2fd5e5adfcb581b586e43b9494bab3d533f617a38d29c9e94f6",
-    "lean_max_exponent": "90f8882992d3c1df4148d039141f0fd1d77cde9c7a46424688a4e0b35e24d4d9",
+    "lean_max_exponent": "62184bbb605089ea75641c5c569c006e609d8b082b2ba6bbc552df5e37437d6d",
     "lean_miller_rabin_20_base_sufficiency": "1ac089edc418d75c955d64c01db144353552261e617c5e9959ed72ce09d40ff0",
     "lean_overflow_threshold_den": "16bbefdf025ac1858c60781b7d42fe70b4699681d11e08edc9668b9a62576f29",
     "lean_overflow_threshold_num": "21b1ceb0bc445c1ee792e0bbea96786306768805cbbef3bc204e4d0f05398feb",
@@ -543,7 +543,7 @@
     "lean_qpn_totient_bound_num": "9e215c746fefba6057f18a1f9047b3391b35a17fe6fe321b51663ea498097685",
     "lean_raycast_chunk_size": "28d2c3963d17ca81804e9dbd05cb824e022f811da8a7ee93b05e814fa6a321ce",
     "lean_raycast_gpu_threshold": "3817ab7c3e029a5dcb458d278e651908c23ab2d3c67f5f66afb77c187eb8059b",
-    "lean_sieve_limit": "d8e81b91dd484458558f59b3404ef888ec701a2ddb92210d9757892bd1af6bd4",
+    "lean_sieve_limit": "a933922b467c3949ca178d19ba2055abbad288eb45e4a1debe9e62c746049537",
     "lean_target_max_log10": "938dc08d46d78e63e0b91559a735070ddf157e3ff4c944c92afc8d48694fa113",
     "lean_target_min_log10": "4d471ee6e66fe3c30f3313d9bcc0f562df401aac051912a88658feb6f1d43344",
     "lean_trial_division_limit": "48212906b2df9199981ff04a4a298ceaba35bf1c9205be786f2290b5a9f422ad",
@@ -689,7 +689,7 @@
     },
     {
       "file": "UALBF/ManifestConstants.lean",
-      "checksum": "a21d0cca73e2be043ca6cf80becd119419197e2bc989a28d172437ad809b1358"
+      "checksum": "10e424af28f7220aa67202285d83c975f4ed30325d4057d4b19a6930090507ee"
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
@@ -744,7 +744,7 @@
       "checksum": "9cc566426952947f41130b267e82abef3dd8d539ca1a1e477c0c6a0239230a25"
     }
   ],
-  "bounds_manifest_hash": "05055dbb8d79bc17d160eaef6a7a2511b83a93d995a1ebb9f135dbe364b342ac",
+  "bounds_manifest_hash": "5c8c9bf0f04299b98c90470091083f1fe5676e67490c9e83c34582e9f4067449",
   "ghost_pruning_bindings": {
     "ruleA_safe": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
@@ -1022,6 +1022,6 @@
       }
     }
   ],
-  "verified_logic_hash": "043dfad307c0739bd5f85b02fd40c4ff37e15cbe398340a2860f4400692b521d",
+  "verified_logic_hash": "7c669a53fba12cb2ff62bd55cf8c1e8cb449ecca3c159fc45cc13e579d74db46",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

@@ -56,6 +56,8 @@ fn prefix_products_until_overflow(sorted_vals: &BTreeSet<(Uint, u64)>) -> Vec<Ui
 pub struct SearchBackbone {
     pub compatibility_matrix: Vec<Vec<u64>>,
     pub min_n_product: Vec<Vec<Uint>>,
+    pub tail_min_n_product: Vec<Uint>,
+    pub max_prime_in_sieve: u64,
     pub num_components: usize,
     pub disjunctive_clauses: Vec<Vec<Vec<usize>>>,
     pub forced_candidates: Vec<Vec<usize>>,
@@ -117,14 +119,15 @@ impl SearchBackbone {
         // Compute order-independent minimum per-prime prefix products for every suffix
         // components[i..n], extended with consecutive odd prime squares q^2 (q > max_p_in_sieve)
         // up to Uint overflow so max_allowed_factors remains sound and aligns with tail_padded.
+        let max_p_in_sieve = components.iter().map(|c| c.p).max().unwrap_or(0);
+        let tail_prime_squares = generate_tail_prime_squares(max_p_in_sieve);
+        let tail_sorted_mins: BTreeSet<(Uint, u64)> = tail_prime_squares.into_iter().collect();
+        let tail_min_n_product = prefix_products_until_overflow(&tail_sorted_mins);
+
         let mut min_n_product: Vec<Vec<Uint>> = vec![Vec::new(); n];
         if n > 0 {
-            let max_p_in_sieve = components.iter().map(|c| c.p).max().unwrap_or(0);
-            let tail_prime_squares = generate_tail_prime_squares(max_p_in_sieve);
-
             let mut min_val_by_prime: HashMap<u64, Uint> = HashMap::new();
-            let mut all_sorted_mins: BTreeSet<(Uint, u64)> =
-                tail_prime_squares.into_iter().collect();
+            let mut all_sorted_mins: BTreeSet<(Uint, u64)> = tail_sorted_mins;
             let mut comp_sorted_mins: BTreeSet<(Uint, u64)> = BTreeSet::new();
 
             for i in (0..n).rev() {
@@ -199,6 +202,8 @@ impl SearchBackbone {
         Self {
             compatibility_matrix,
             min_n_product,
+            tail_min_n_product,
+            max_prime_in_sieve: max_p_in_sieve,
             num_components: n,
             disjunctive_clauses: cdg.disjunctive_clauses,
             forced_candidates: cdg.forced_candidates,
@@ -214,10 +219,11 @@ impl SearchBackbone {
         current_n: Uint,
         target_bound: Uint,
     ) -> usize {
-        if start_idx >= self.num_components {
-            return 0;
-        }
-        let products = &self.min_n_product[start_idx];
+        let products = if start_idx < self.num_components {
+            &self.min_n_product[start_idx]
+        } else {
+            &self.tail_min_n_product
+        };
         let mut max_allowed = 0;
         for (i, &p) in products.iter().enumerate() {
             if let Some(next_n) = current_n.checked_mul(p) {
@@ -250,13 +256,15 @@ mod tests {
         assert!(backbone.compatibility_matrix.is_empty());
         assert!(backbone.min_n_product.is_empty());
 
+        // Analytic universe bound over all odd prime squares:
+        // 3^2 * 5^2 = 225 <= 1000 < 3^2 * 5^2 * 7^2 = 11025 => 2 factors.
         assert_eq!(
             backbone.max_allowed_factors(0, Uint::one(), Uint::from_u64(1000)),
-            0
+            2
         );
         assert_eq!(
             backbone.max_allowed_factors(5, Uint::one(), Uint::from_u64(1000)),
-            0
+            2
         );
     }
 
@@ -384,10 +392,11 @@ mod tests {
             1
         );
 
-        // start_idx out of bounds
+        // start_idx past components.len() uses analytic tail prime squares q > max_p_in_sieve (= 7):
+        // 11^2 = 121 <= 1000 < 11^2 * 13^2 = 20449 => 1 factor.
         assert_eq!(
             backbone.max_allowed_factors(3, Uint::one(), Uint::from_u64(1000)),
-            0
+            1
         );
 
         // Overflow boundary condition: current_n large enough to cause overflow

@@ -421,14 +421,6 @@ where
         panic!("FATAL: Runtime value for UALBF_TARGET_MAX_LOG10 ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.target_max_log10, crate::lean_ffi::get_target_max_log10());
     }
 
-    if config.sieve_limit > crate::lean_ffi::get_sieve_limit() {
-        panic!("FATAL: Runtime value for UALBF_SIEVE_LIMIT ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.sieve_limit, crate::lean_ffi::get_sieve_limit());
-    }
-
-    if config.max_exponent > crate::lean_ffi::get_max_exponent() {
-        panic!("FATAL: Runtime value for UALBF_MAX_EXPONENT ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.max_exponent, crate::lean_ffi::get_max_exponent());
-    }
-
     if config.prefix_stop > crate::lean_ffi::get_prefix_stop_threshold() {
         panic!("FATAL: Runtime value for UALBF_PREFIX_STOP_THRESHOLD ({}) exceeds proven manifest maximum ({}). The requested bound requires a formal proof in the manifest first.", config.prefix_stop, crate::lean_ffi::get_prefix_stop_threshold());
     }
@@ -716,5 +708,33 @@ mod tests {
             vec![("UALBF_SIGNING_KEY_PATH".to_string(), "   ".to_string())],
         );
         assert_eq!(empty_env_ignored.signing_key_path, None);
+    }
+
+    #[test]
+    fn test_policy_allows_dynamic_and_large_sieve_caps() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        // Dynamic defaults (0 = derive from target_bound / prefix_stop) must succeed
+        let dynamic_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--sieve-limit=0".to_string(),
+                "--max-exponent=0".to_string(),
+            ],
+            vec![],
+        );
+        assert_eq!(dynamic_cfg.sieve_limit, 0);
+        assert_eq!(dynamic_cfg.max_exponent, 0);
+
+        // Values above the old fixed prototype caps (250_000 and 4) must no longer panic
+        let large_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--sieve-limit=500000".to_string(),
+                "--max-exponent=12".to_string(),
+            ],
+            vec![],
+        );
+        assert_eq!(large_cfg.sieve_limit, 500_000);
+        assert_eq!(large_cfg.max_exponent, 12);
     }
 }

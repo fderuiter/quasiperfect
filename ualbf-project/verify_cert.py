@@ -968,6 +968,13 @@ def verify_certificate(
         sys.exit(1)
     assert coverage_gaps == 0, f"math_interruptions must be 0, got {coverage_gaps}"
 
+    if tel.get("bounds_exceeded", False):
+        print(
+            "ERROR: Search coverage is incomplete: telemetry reports bounds_exceeded == true.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     # Verify logic hash if we have the rust-engine/src directory
     rust_src_dir = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -1165,18 +1172,24 @@ def verify_certificate(
         sys.exit(1)
     else:
         print("\n✓ Manifest verified: 0 sorries, 0 axioms.")
-        # The engine only enumerates prime powers p^(2e) with p < sieve_limit and
-        # e <= max_exponent, so its run covers a restricted family of N, not every
-        # N in the target interval (#565). Report exactly that scope.
-        print(
-            f"✓ Search completed for 10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']}, "
-            f"restricted to N whose prime powers p^(2e) all have p < {tel.get('sieve_limit', '?')} "
-            f"and e <= {tel.get('max_exponent', '?')}."
-        )
-        print(
-            "! This is NOT an exhaustive lower bound on quasiperfect numbers: primes above the "
-            "sieve limit and larger exponents were never enumerated (see issue #565)."
-        )
+        sieve_limit = tel.get("sieve_limit")
+        max_exponent = tel.get("max_exponent")
+        if sieve_limit == 0 and max_exponent == 0:
+            print(
+                f"✓ Complete interval bipartition search verified for "
+                f"10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']} "
+                "(dynamic prime-power exponents and exact ray-casting)."
+            )
+        else:
+            print(
+                f"✓ Search completed for 10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']}, "
+                f"restricted to N whose prime powers p^(2e) all have p < {sieve_limit if sieve_limit is not None else '?'} "
+                f"and e <= {max_exponent if max_exponent is not None else '?'}."
+            )
+            print(
+                "! This is NOT an exhaustive lower bound on quasiperfect numbers: fixed sieve/exponent "
+                "caps restricted the enumerated prime powers."
+            )
         print("✓ Telemetry matches execution reality.")
 
     verify_lattice_witnesses(cert, manifest_path)
@@ -1207,6 +1220,12 @@ def verify_telemetry_paths(certs_list: list) -> None:
         assert (
             math_interruptions == 0
         ), f"math_interruptions must be 0 in certificate {i}, got {math_interruptions}"
+        if tel.get("bounds_exceeded", False):
+            print(
+                f"ERROR: Search coverage is incomplete: certificate {i} reports bounds_exceeded == true.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         if (
             "path_ranges" not in tel
             and "inner_paths" not in tel
@@ -1710,6 +1729,15 @@ if __name__ == "__main__":
         assert (
             agg_tel["math_interruptions"] == 0
         ), f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+        agg_tel["bounds_exceeded"] = any(
+            c["telemetry"].get("bounds_exceeded", False) for c in loaded_certs
+        )
+        if agg_tel["bounds_exceeded"]:
+            print(
+                "ERROR: Aggregated certificate set contains bounds_exceeded == true. Rejecting master certificate aggregation.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
         agg_sigs = [c["signature"] for c in loaded_certs]
 
