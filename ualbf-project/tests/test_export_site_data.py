@@ -71,13 +71,13 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     """Verify exported bundle fields, theorem counts, bounds, U512, Nix checks, and provenance."""
     bundle = export_site_data.build_site_data_bundle(MONOREPO_ROOT)
 
-    # Theorems: 92 total (90 proven, 2 conjectural), conjectural excluded from verified_count
+    # Theorems: 93 total (91 proven, 2 conjectural), conjectural excluded from verified_count
     summary = bundle["theorems"]["summary"]
-    assert summary["total_count"] == 92
-    assert summary["proven_count"] == 90
-    assert summary["verified_count"] == 90
+    assert summary["total_count"] == 93
+    assert summary["proven_count"] == 91
+    assert summary["verified_count"] == 91
     assert summary["conjectural_count"] == 2
-    assert len(bundle["theorems"]["proven"]) == 90
+    assert len(bundle["theorems"]["proven"]) == 91
     assert len(bundle["theorems"]["conjectural"]) == 2
 
     conjectural_by_name = {t["name"]: t for t in bundle["theorems"]["conjectural"]}
@@ -106,10 +106,11 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     assert bundle["arithmetic"]["int_type"] == "I512"
     assert bundle["arithmetic"]["bit_width"] == 512
 
-    # Active Nix flake checks (5 checks including site, no verus-proofs)
-    assert bundle["nix_checks"]["count"] == 5
+    # Active Nix flake checks (6 checks including frontend-static and site, no verus-proofs)
+    assert bundle["nix_checks"]["count"] == 6
     assert bundle["nix_checks"]["checks"] == [
         "formatting",
+        "frontend-static",
         "latex-paper",
         "rust-literals",
         "site",

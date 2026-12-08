@@ -76,7 +76,6 @@ def test_core_and_omitted_critical_files_are_blocked():
 def test_informal_docs_and_scratch_prototypes_are_allowed():
     allowed_paths = [
         "ualbf-project/TODO.md",
-        "ualbf-project/paper/telemetry.tex",
         ".jules/skills/tdd/SKILL.md",
         "ualbf-project/prototypes/pyproject.toml",
         "ualbf-project/prototypes/sample_proto.py",

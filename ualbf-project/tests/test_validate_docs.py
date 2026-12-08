@@ -854,6 +854,45 @@ def test_classify_only_rejects_unregistered_md_and_tex(tmp_path):
         assert unregistered_path in res.stderr
 
 
+def test_validate_docs_fresh_checkout_and_generated_telemetry_tex(
+    tmp_path, monkeypatch
+):
+    """validate_docs passes without telemetry.tex on disk and ignores locally generated telemetry.tex."""
+    manifest = {
+        "README.md": "authoritative",
+        "ualbf-project/paper/main.tex": "authoritative",
+    }
+    repo_root, mock_script = _setup_mock_repo(tmp_path, manifest_data=manifest)
+    (repo_root / "README.md").write_text("# README\n", encoding="utf-8")
+
+    paper_dir = repo_root / "ualbf-project" / "paper"
+    paper_dir.mkdir(parents=True, exist_ok=True)
+    (paper_dir / "main.tex").write_text("\\input{telemetry.tex}\n", encoding="utf-8")
+
+    monkeypatch.setattr(sys, "argv", [str(mock_script)])
+    monkeypatch.setattr(validate_docs, "__file__", str(mock_script))
+    monkeypatch.setattr(validate_docs, "validate_spec_sync", lambda _root: True)
+    monkeypatch.setattr(validate_docs, "validate_toolchain_sync", lambda _root: True)
+    monkeypatch.setattr(validate_docs, "validate_env_manifest", lambda _root: True)
+    monkeypatch.setattr(
+        validate_docs, "validate_env_bounds_alignment", lambda _root: True
+    )
+    monkeypatch.setattr(validate_docs, "validate_env_vars", lambda _root: True)
+    monkeypatch.setattr(
+        validate_docs, "validate_env_docs_alignment", lambda _root: True
+    )
+    monkeypatch.setattr(validate_docs, "validate_doc_drift", lambda _root: True)
+
+    # Fresh checkout: no telemetry.tex on disk
+    validate_docs.main()
+
+    # Local build artifact present: telemetry.tex is not flagged as unregistered
+    (paper_dir / "telemetry.tex").write_text(
+        "\\newcommand{\\TelemetryMaxLog}{37}\n", encoding="utf-8"
+    )
+    validate_docs.main()
+
+
 def test_classify_only_allows_generated_tex_and_requires_pr_file(tmp_path):
     """--classify-only allows generated .tex files and fails closed if pr_files path is missing."""
     import subprocess

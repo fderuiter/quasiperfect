@@ -145,13 +145,17 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/worker_receipt.rs`
 - `src/types.rs`
 - `src/sieve.rs`
+- `src/sieve_tests.rs`
 - `src/cdg.rs`
 - `src/dfs_tree.rs`
+- `src/dfs_tree_tests.rs`
 - `src/pruning_dispatch.rs`
+- `src/pruning_dispatch_tests.rs`
 - `src/lattice.rs`
 - `src/raycast.rs`
 - `src/math_utils.rs`
 - `src/lean_ffi.rs`
+- `src/lean_ffi_tests.rs`
 - `src/ffi_boundary.rs`
 - `src/obstruction.rs`
 - `src/ffi_generated.rs`
@@ -168,6 +172,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed.rs`
 - `src/lean_export.rs`
 - `src/biguint_verify.rs`
+- `src/biguint_verify_tests.rs`
 - `src/sidecar_resolver.rs`
+- `src/sidecar_resolver_tests.rs`
 - `src/math/mod.rs`
 
