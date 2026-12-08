@@ -10,9 +10,17 @@ import select
 import sys
 from pathlib import Path
 
+import pytest
 import run_gui
 
 rust_engine_dir = Path(__file__).parent.parent / "rust-engine"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_dashboard_script_dir(monkeypatch, tmp_path):
+    """Isolate run_gui._SCRIPT_DIR so persisted logs/bound_history.json never leaks between tests."""
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
+
 
 # ==============================================================================
 # 1. CLI Argument Parsing Unit Tests
@@ -788,30 +796,30 @@ def test_lean_overlay_height_clamping_70x24_and_100x40(monkeypatch):
     many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(40)]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
 
-    # Compact terminal: 70x24 -> overlay gets full body (24 - 6 - 1 = 17 rows -> 10 theorems),
-    # main dashboard is skipped, footer is rendered at row 23.
+    # Compact terminal: 70x24 -> compact 1-line header leaves 22 rows for overlay
+    # (24 - 1 - 1 = 22 rows -> 15 theorems), main dashboard is skipped, footer at row 23.
     gui_compact, win_compact = _make_gui_with_window(monkeypatch, height=24, width=70)
     gui_compact.show_lean_overlay = True
     gui_compact.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
     gui_compact._render()
 
     texts_compact = [text for (_, _, text, _) in win_compact.writes]
-    assert any("[1-10/40]" in t for t in texts_compact)
+    assert any("[1-15/40]" in t for t in texts_compact)
     assert not any("Engine Dashboard" in t for t in texts_compact)
     assert any("Scroll" in t for (y, _, t, _) in win_compact.writes if y == 23)
     assert all(0 <= y < 24 for (y, _, _, _) in win_compact.writes)
 
-    # Standard terminal: 100x40 -> overlay reserves 14 rows for main dashboard
-    # (40 - 6 - 1 - 14 = 19 rows -> 12 theorems), main dashboard renders at row 25..38.
+    # Standard terminal: 100x40 -> overlay reserves 15 rows for main dashboard
+    # (40 - 6 - 1 - 15 = 18 rows -> 11 theorems), main dashboard renders at row 24..38.
     gui_std, win_std = _make_gui_with_window(monkeypatch, height=40, width=100)
     gui_std.show_lean_overlay = True
     gui_std.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
     gui_std._render()
 
     texts_std = [text for (_, _, text, _) in win_std.writes]
-    assert any("[1-12/40]" in t for t in texts_std)
+    assert any("[1-11/40]" in t for t in texts_std)
     dashboard_rows = [y for (y, _, t, _) in win_std.writes if "Engine Dashboard" in t]
-    assert dashboard_rows == [25]
+    assert dashboard_rows == [24]
     assert any("Scroll" in t for (y, _, t, _) in win_std.writes if y == 39)
     assert all(0 <= y < 40 for (y, _, _, _) in win_std.writes)
 
@@ -823,7 +831,7 @@ def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
     many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(30)]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
 
-    # At height=40, visible_rows = 12, max_offset = 30 - 12 = 18
+    # At height=40, visible_rows = 11, max_offset = 30 - 11 = 19
     gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
 
     # Scroll keys are ignored while overlay is closed
@@ -851,33 +859,33 @@ def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
     gui._handle_key(curses.KEY_PPAGE)
     assert gui.lean_scroll_offset == 0
 
-    # Page down and clamp at max_offset (18)
+    # Page down and clamp at max_offset (19)
     gui._handle_key(curses.KEY_NPAGE)
-    assert gui.lean_scroll_offset == 12
+    assert gui.lean_scroll_offset == 11
     gui._handle_key(curses.KEY_NPAGE)
-    assert gui.lean_scroll_offset == 18
+    assert gui.lean_scroll_offset == 19
 
-    # Render at bottom shows [19-30/30]
+    # Render at bottom shows [20-30/30]
     gui._render()
-    assert any("[19-30/30]" in t for (_, _, t, _) in win.writes)
+    assert any("[20-30/30]" in t for (_, _, t, _) in win.writes)
 
-    # Page up returns by 12
+    # Page up returns by 11
     gui._handle_key(curses.KEY_PPAGE)
-    assert gui.lean_scroll_offset == 6
+    assert gui.lean_scroll_offset == 8
 
-    # Resize to taller terminal (height=50 -> visible_rows=22 -> max_offset=8)
+    # Resize to taller terminal (height=50 -> visible_rows=21 -> max_offset=9)
     # Set offset past new max and trigger KEY_RESIZE to verify re-clamping
-    gui.lean_scroll_offset = 18
+    gui.lean_scroll_offset = 19
     win.height = 50
     gui._handle_key(curses.KEY_RESIZE)
     assert win.cleared is True
-    assert gui.lean_scroll_offset == 8
+    assert gui.lean_scroll_offset == 9
 
     # Toggle off and on re-clamps if offset was out of range
     gui.lean_scroll_offset = 999
     gui._handle_key(ord("l"))
     assert gui.show_lean_overlay is False
-    assert gui.lean_scroll_offset == 8
+    assert gui.lean_scroll_offset == 9
 
     # Empty theorem list renders cleanly with [0/0]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", [])
