@@ -181,33 +181,48 @@ def test_parse_line_for_ui_patterns():
     assert res_update_no_total["active_cnt"] == 4
     assert res_update_no_total["ab_pruned"] == 200
 
-    # JSON progress events
-    line_json_phase = '{"Phase": {"phase": 1, "name": "Legendre-Cattaneo Sieve"}}'
+    # JSON progress events (internally-tagged snake_case SearchEvent NDJSON)
+    line_json_phase = '{"event":"phase","phase":1,"name":"Legendre-Cattaneo Sieve"}'
     res_json_phase = run_gui.CursesGUI._parse_line_for_ui(None, line_json_phase)
     assert res_json_phase["type"] == "json_progress"
-    assert res_json_phase["event"]["Phase"]["phase"] == 1
+    assert res_json_phase["event"]["event"] == "phase"
+    assert res_json_phase["event"]["phase"] == 1
 
-    line_json_status = '{"StatusUpdate": {"c": 100, "total_weight_scaled": 1000, "comp": 50, "active_str": "3, 5", "prefixes": 10, "ap": 5}}'
+    line_json_sieve = '{"event":"sieve_progress","current_count":128,"total_primes":1000,"prime":719,"rate":2560.5,"trial_only":120,"ecm_calls":8,"factor_time_ms":42}'
+    res_json_sieve = run_gui.CursesGUI._parse_line_for_ui(None, line_json_sieve)
+    assert res_json_sieve["type"] == "json_progress"
+    assert res_json_sieve["event"]["event"] == "sieve_progress"
+    assert res_json_sieve["event"]["current_count"] == 128
+
+    line_json_status = '{"event":"status_update","c":100,"total_weight_scaled":1000,"comp":50,"pr":12,"active_str":"3, 5","prefixes":10,"ap":5}'
     res_json_status = run_gui.CursesGUI._parse_line_for_ui(None, line_json_status)
     assert res_json_status["type"] == "json_progress"
-    assert res_json_status["event"]["StatusUpdate"]["c"] == 100
+    assert res_json_status["event"]["event"] == "status_update"
+    assert res_json_status["event"]["c"] == 100
 
-    line_json_dfs = '{"DFSComplete": {"total_branches": 200, "ap": 150, "rp": 20}}'
+    line_json_dfs = '{"event":"dfs_complete","total_branches":200,"ap":150,"rp":20,"bp":3,"math_interruptions":0,"range":{"start_bound":[],"end_bound":[]}}'
     res_json_dfs = run_gui.CursesGUI._parse_line_for_ui(None, line_json_dfs)
     assert res_json_dfs["type"] == "json_progress"
-    assert res_json_dfs["event"]["DFSComplete"]["total_branches"] == 200
+    assert res_json_dfs["event"]["event"] == "dfs_complete"
+    assert res_json_dfs["event"]["total_branches"] == 200
 
     line_json_done = (
-        '{"Done": {"target_min_log10": 35, "target_max_log10": 37, "elapsed_ms": 1234}}'
+        '{"event":"done","target_min_log10":35,"target_max_log10":37,"elapsed_ms":1234}'
     )
     res_json_done = run_gui.CursesGUI._parse_line_for_ui(None, line_json_done)
     assert res_json_done["type"] == "json_progress"
-    assert res_json_done["event"]["Done"]["target_min_log10"] == 35
+    assert res_json_done["event"]["event"] == "done"
+    assert res_json_done["event"]["target_min_log10"] == 35
 
-    # Corrupted JSON starting with {
-    line_json_corrupt = '{"Phase": invalid_json_syntax'
+    # Corrupted JSON starting with { falls back gracefully to unstructured
+    line_json_corrupt = '{"event":"phase", invalid_json_syntax'
     res_json_corrupt = run_gui.CursesGUI._parse_line_for_ui(None, line_json_corrupt)
     assert res_json_corrupt["type"] == "unstructured"
+
+    # Valid JSON without string "event" key falls back to unstructured
+    line_json_non_event = '{"foo":"bar"}'
+    res_json_non_event = run_gui.CursesGUI._parse_line_for_ui(None, line_json_non_event)
+    assert res_json_non_event["type"] == "unstructured"
 
     # Init marker
     res_init = run_gui.CursesGUI._parse_line_for_ui(
@@ -289,39 +304,123 @@ def test_curses_gui_headless_queue_processing(monkeypatch, tmp_path):
     gui.queue.put({"type": "lean_scan", "sorry": 0, "axiom": 0})
     gui.queue.put({"type": "target_bound", "min": "35", "max": "37"})
     gui.queue.put({"type": "retained_pruned", "retained": "120", "pruned": "880"})
+    # Phase 1: Legendre-Cattaneo Sieve
     gui.queue.put(
         {
             "type": "json_progress",
-            "event": {"Phase": {"phase": 2, "name": "DFS Construction"}},
+            "event": {
+                "event": "phase",
+                "phase": 1,
+                "name": "Legendre-Cattaneo Sieve",
+            },
         }
     )
     gui.queue.put(
         {
             "type": "json_progress",
             "event": {
-                "StatusUpdate": {
-                    "c": 50,
-                    "total_weight_scaled": 100,
-                    "comp": 50,
-                    "active_str": "3, 5, 7",
-                    "prefixes": 5,
-                    "ap": 2,
-                }
+                "event": "sieve_progress",
+                "current_count": 250,
+                "total_primes": 1000,
+                "prime": 1583,
+                "rate": 500.0,
+                "trial_only": 240,
+                "ecm_calls": 10,
+                "factor_time_ms": 12,
             },
         }
     )
-    gui.queue.put({"type": "dfs_complete", "ab_pruned": 15, "z3": 8, "conflicts": 3})
+    gui._process_queue()
+
+    assert gui.phase_num == "1"
+    assert "Legendre-Cattaneo Sieve" in gui.phase_text
+    assert gui.progress_pct == 25.0
+    assert gui.processed_text == "250 / 1,000"
+    assert gui.rate_text == "500 p/s"
+    assert gui.eta_text not in ("—", "Calculating...")
+    assert gui.active_primes_str == "1583"
+    assert gui.active_primes_cnt == 1
+    assert gui.throughput_hist == [500.0]
+
+    # Export telemetry during Phase 1 and verify live updates
+    gui._export_telemetry()
+    telemetry_file = tmp_path / "telemetry.json"
+    assert telemetry_file.exists()
+    phase1_telemetry = json.loads(telemetry_file.read_text(encoding="utf-8"))
+    assert phase1_telemetry["progress_percentage"] == 25.0
+    assert phase1_telemetry["candidate_rate"] == "500 p/s"
+    assert phase1_telemetry["eta"] == gui.eta_text
+
+    # Phase 2: Fused DFS Construction & Ray-Casting
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "phase",
+                "phase": 2,
+                "name": "Fused DFS Construction & Ray-Casting",
+            },
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "status_update",
+                "c": 50,
+                "total_weight_scaled": 100,
+                "comp": 50,
+                "pr": 10,
+                "active_str": "3, 5, 7",
+                "prefixes": 5,
+                "ap": 2,
+            },
+        }
+    )
+    gui._process_queue()
+
+    assert gui.phase_num == "2"
+    assert gui.progress_pct == 50.0
+    assert gui.processed_text == "50"
+    assert gui.rate_text.endswith("p/s")
+    assert gui.eta_text not in ("—", "Calculating...")
+    assert gui.abundance_pruned == 2
+    assert gui.active_primes_str == "3, 5, 7"
+    assert gui.active_primes_cnt == 3
+    assert len(gui.throughput_hist) == 2
+
+    # Export telemetry during Phase 2 and verify live updates
+    gui._export_telemetry()
+    phase2_telemetry = json.loads(telemetry_file.read_text(encoding="utf-8"))
+    assert phase2_telemetry["progress_percentage"] == 50.0
+    assert phase2_telemetry["candidate_rate"].endswith("p/s")
+    assert phase2_telemetry["eta"] == gui.eta_text
+
+    # Completion sequence: dfs_complete -> overflow -> qp_found -> done -> success_exit
+    gui.queue.put(
+        {
+            "type": "json_progress",
+            "event": {
+                "event": "dfs_complete",
+                "total_branches": 200,
+                "ap": 15,
+                "rp": 8,
+                "bp": 3,
+                "math_interruptions": 0,
+                "range": {"start_bound": [], "end_bound": []},
+            },
+        }
+    )
     gui.queue.put({"type": "overflow"})
     gui.queue.put({"type": "qp_found", "line": "QUASIPERFECT NUMBER FOUND N=100"})
     gui.queue.put(
         {
             "type": "json_progress",
             "event": {
-                "Done": {
-                    "target_min_log10": 35,
-                    "target_max_log10": 37,
-                    "elapsed_ms": 50,
-                }
+                "event": "done",
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "elapsed_ms": 50,
             },
         }
     )
@@ -334,17 +433,20 @@ def test_curses_gui_headless_queue_processing(monkeypatch, tmp_path):
     assert gui.retained_comps == "120"
     assert gui.pruned_comps == "880"
     assert gui.abundance_pruned == 15
+    assert gui.processed_text == "200"
     assert gui.overflow_count == 1
     assert gui.qp_found == 1
     assert gui.phase_num == "4"
+    assert gui.progress_pct == 100.0
+    assert gui.eta_text == "Done"
     assert gui.finished is True
 
-    # Test export telemetry
+    # Test final export telemetry
     gui._export_telemetry()
-    telemetry_file = tmp_path / "telemetry.json"
     assert telemetry_file.exists()
     telemetry_data = json.loads(telemetry_file.read_text(encoding="utf-8"))
-    assert "progress_percentage" in telemetry_data
+    assert telemetry_data["progress_percentage"] == 100.0
+    assert telemetry_data["eta"] == "Done"
     assert "target_bounds" in telemetry_data
     assert "lean_statuses" in telemetry_data
 
@@ -363,11 +465,10 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
                 {
                     "type": "json_progress",
                     "event": {
-                        "Done": {
-                            "target_min_log10": self.bound_min,
-                            "target_max_log10": self.bound_max,
-                            "elapsed_ms": 20,
-                        }
+                        "event": "done",
+                        "target_min_log10": self.bound_min,
+                        "target_max_log10": self.bound_max,
+                        "elapsed_ms": 20,
                     },
                 }
             )
@@ -379,11 +480,10 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
                 {
                     "type": "json_progress",
                     "event": {
-                        "Done": {
-                            "target_min_log10": self.bound_min,
-                            "target_max_log10": self.bound_max,
-                            "elapsed_ms": 20,
-                        }
+                        "event": "done",
+                        "target_min_log10": self.bound_min,
+                        "target_max_log10": self.bound_max,
+                        "elapsed_ms": 20,
                     },
                 }
             )
@@ -437,3 +537,72 @@ def test_curses_gui_headless_pipeline_auto_raise(monkeypatch, tmp_path):
     assert gui.bound_history[0][1] == 37
     assert gui.bound_history[1][0] == 37
     assert gui.bound_history[1][1] == 39
+
+
+def test_throughput_hist_is_bounded(monkeypatch, tmp_path):
+    """Ensure throughput_hist is capped at MAX_THROUGHPUT_HIST on long runs."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+
+    total_ticks = run_gui.MAX_THROUGHPUT_HIST + 50
+    for i in range(1, total_ticks + 1):
+        gui._handle_json_progress(
+            {
+                "event": "sieve_progress",
+                "current_count": i,
+                "total_primes": total_ticks,
+                "prime": i * 2 + 1,
+                "rate": float(i),
+                "trial_only": i,
+                "ecm_calls": 0,
+                "factor_time_ms": 1,
+            }
+        )
+
+    assert len(gui.throughput_hist) == run_gui.MAX_THROUGHPUT_HIST
+    assert gui.throughput_hist[0] == 51.0
+    assert gui.throughput_hist[-1] == float(total_ticks)
+
+
+def test_trace_helpers_handle_ndjson_search_events(monkeypatch, tmp_path):
+    """Verify _summarize_buffer and _trace_write_verification_result handle SearchEvent NDJSON."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["run_gui.py", "--headless"])
+    args = run_gui.parse_args()
+    gui = run_gui.CursesGUI(stdscr=None, args=args)
+
+    sieve_summary = run_gui.CursesGUI._summarize_buffer(
+        [
+            '{"event":"sieve_progress","current_count":128,"total_primes":1000,"prime":719,"rate":1200.0,"trial_only":120,"ecm_calls":8,"factor_time_ms":10}'
+        ]
+    )
+    assert "1 progress ticks" in sieve_summary
+    assert "sieve=128/1000" in sieve_summary
+    assert "p=719" in sieve_summary
+
+    dfs_summary = run_gui.CursesGUI._summarize_buffer(
+        [
+            '{"event":"status_update","c":1024,"total_weight_scaled":5000,"comp":500,"pr":10,"active_str":"3, 5","prefixes":1024,"ap":42}'
+        ]
+    )
+    assert "1 progress ticks" in dfs_summary
+    assert "prefixes=1024" in dfs_summary
+    assert "ap=42" in dfs_summary
+
+    import io
+
+    buf = io.StringIO()
+    done_line = (
+        '{"event":"done","target_min_log10":35,"target_max_log10":37,"elapsed_ms":321}'
+    )
+    gui._trace_write_verification_result(
+        buf, "[2026-01-01 00:00:00]", done_line, 1.5, 0.5, 1.0
+    )
+    output = buf.getvalue()
+    assert "10^35 < N < 10^37 Confirmed in 321ms" in output

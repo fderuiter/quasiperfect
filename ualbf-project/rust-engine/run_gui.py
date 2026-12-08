@@ -65,6 +65,7 @@ REFRESH_HZ = (
 )  # UI refresh rate (frames per second)
 LOG_THROTTLE_SEC = 5.0  # minimum interval between log file writes
 MAX_LOG_LINES = 300  # scrollback buffer for the live event stream
+MAX_THROUGHPUT_HIST = 200  # cap sparkline history to bound memory on long runs
 
 PHASE_ICONS = {
     "0": "📐",  # Lean Build
@@ -439,7 +440,9 @@ class CursesGUI:
                     {
                         "type": "json_progress",
                         "event": {
-                            "Phase": {"phase": 0, "name": "Lean 4 Build & Verification"}
+                            "event": "phase",
+                            "phase": 0,
+                            "name": "Lean 4 Build & Verification",
                         },
                     }
                 )
@@ -644,6 +647,14 @@ class CursesGUI:
                 # ── Structured trace routing ───────────────────────────
                 # Route engine messages to the appropriate trace writer
                 # instead of dumping raw output.
+                json_event = (
+                    parsed["event"]
+                    if parsed and parsed.get("type") == "json_progress"
+                    else None
+                )
+                json_event_name = (
+                    json_event.get("event") if isinstance(json_event, dict) else None
+                )
 
                 if "=== UALBF Engine Initializing ===" in line:
                     self._trace_write_init_block(log_file, ts_full)
@@ -656,7 +667,11 @@ class CursesGUI:
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|PHASE|1|"):
+                elif (
+                    json_event is not None
+                    and json_event_name == "phase"
+                    and json_event.get("phase") == 1
+                ) or line.startswith("PROGRESS|PHASE|1|"):
                     phase1_start_time = now
                     # Flush any pending buffer
                     if log_buffer:
@@ -692,7 +707,11 @@ class CursesGUI:
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|PHASE|2|"):
+                elif (
+                    json_event is not None
+                    and json_event_name == "phase"
+                    and json_event.get("phase") == 2
+                ) or line.startswith("PROGRESS|PHASE|2|"):
                     phase2_start_time = now
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
@@ -702,19 +721,28 @@ class CursesGUI:
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("DFS complete"):
+                elif json_event_name in (
+                    "dfs_complete",
+                    "d_f_s_complete",
+                ) or line.startswith("DFS complete"):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
                     phase2_elapsed = now - phase2_start_time if phase2_start_time else 0
+                    dfs_trace_line = (
+                        f"DFS complete. Evaluated Branches: {json_event.get('total_branches', 0)} | "
+                        f"Abundance-pruned: {json_event.get('ap', 0)}"
+                        if json_event
+                        else line
+                    )
                     self._trace_write_dfs_results(
-                        log_file, ts_full, line, phase2_elapsed
+                        log_file, ts_full, dfs_trace_line, phase2_elapsed
                     )
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|DONE|"):
+                elif json_event_name == "done" or line.startswith("PROGRESS|DONE|"):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
@@ -744,7 +772,10 @@ class CursesGUI:
                     log_file.flush()
                     last_log_time = now
 
-                elif line.startswith("PROGRESS|UPDATE|"):
+                elif json_event_name in (
+                    "sieve_progress",
+                    "status_update",
+                ) or line.startswith("PROGRESS|UPDATE|"):
                     # Throttled batch logging for progress ticks
                     log_buffer.append(line)
                     if now - last_log_time >= LOG_THROTTLE_SEC:
@@ -1060,9 +1091,22 @@ class CursesGUI:
         self, f, ts, done_line, total_elapsed, phase1_dur, phase2_dur
     ):
         """Write the final verification result and timing breakdown."""
-        # Parse the status message from PROGRESS|DONE|...|...|message
-        parts = done_line.split("|")
-        status_msg = parts[4] if len(parts) > 4 else "Complete"
+        # Parse the status message from JSON SearchEvent::Done or legacy PROGRESS|DONE|
+        status_msg = "Complete"
+        if done_line.startswith("{"):
+            try:
+                done_ev = json.loads(done_line)
+                if isinstance(done_ev, dict) and done_ev.get("event") == "done":
+                    status_msg = (
+                        f"10^{done_ev.get('target_min_log10', self.bound_min)} < N < "
+                        f"10^{done_ev.get('target_max_log10', self.bound_max)} "
+                        f"Confirmed in {done_ev.get('elapsed_ms', 0)}ms"
+                    )
+            except json.JSONDecodeError:
+                pass
+        else:
+            parts = done_line.split("|")
+            status_msg = parts[4] if len(parts) > 4 else "Complete"
 
         total_str = time_utils.format_hhmmss(total_elapsed)
         p1_str = time_utils.format_hhmmss(phase1_dur) if phase1_dur > 0 else "N/A"
@@ -1115,18 +1159,46 @@ class CursesGUI:
     @staticmethod
     def _summarize_buffer(buf):
         n = len(buf)
-        updates = [l for l in buf if l.startswith("PROGRESS|UPDATE|")]
-        others = [l for l in buf if not l.startswith("PROGRESS|UPDATE|")]
+        updates = []
+        others = []
+        for l in buf:
+            if l.startswith("PROGRESS|UPDATE|"):
+                updates.append((l, None))
+            elif l.startswith("{"):
+                try:
+                    ev = json.loads(l)
+                    if isinstance(ev, dict) and ev.get("event") in (
+                        "sieve_progress",
+                        "status_update",
+                    ):
+                        updates.append((l, ev))
+                    else:
+                        others.append(l)
+                except json.JSONDecodeError:
+                    others.append(l)
+            else:
+                others.append(l)
         parts = []
         if updates:
-            last = updates[-1]
+            last_line, last_ev = updates[-1]
             parts.append(f"{len(updates)} progress ticks")
-            m = RE_PREFIXES.search(last)
-            if m:
-                parts.append(f"prefixes={m.group(1)}")
-            m = RE_AB_PRUNED.search(last)
-            if m:
-                parts.append(f"z3={m.group(1)}")
+            if isinstance(last_ev, dict):
+                ev_name = last_ev.get("event")
+                if ev_name == "sieve_progress":
+                    parts.append(
+                        f"sieve={last_ev.get('current_count', 0)}/{last_ev.get('total_primes', 0)}"
+                    )
+                    parts.append(f"p={last_ev.get('prime', 0)}")
+                elif ev_name == "status_update":
+                    parts.append(f"prefixes={last_ev.get('prefixes', 0)}")
+                    parts.append(f"ap={last_ev.get('ap', 0)}")
+            else:
+                m = RE_PREFIXES.search(last_line)
+                if m:
+                    parts.append(f"prefixes={m.group(1)}")
+                m = RE_AB_PRUNED.search(last_line)
+                if m:
+                    parts.append(f"z3={m.group(1)}")
         if others:
             for o in others[:3]:
                 parts.append(o[:80])
@@ -1160,16 +1232,13 @@ class CursesGUI:
                 "ab_pruned": ab_pruned,
             }
 
-        if line.startswith("{") and (
-            "Phase" in line
-            or "StatusUpdate" in line
-            or "DFSComplete" in line
-            or "Done" in line
-        ):
-            import json
-
+        if line.startswith("{"):
             try:
-                return {"type": "json_progress", "event": json.loads(line)}
+                parsed_json = json.loads(line)
+                if isinstance(parsed_json, dict) and isinstance(
+                    parsed_json.get("event"), str
+                ):
+                    return {"type": "json_progress", "event": parsed_json}
             except json.JSONDecodeError:
                 pass
 
@@ -1304,35 +1373,74 @@ class CursesGUI:
             elif t == "unstructured":
                 self._log(msg["line"][:120], "info")
 
+    def _record_throughput(self, rate: float):
+        if rate >= 0:
+            self.throughput_hist.append(rate)
+            if len(self.throughput_hist) > MAX_THROUGHPUT_HIST:
+                del self.throughput_hist[:-MAX_THROUGHPUT_HIST]
+
     def _handle_json_progress(self, event):
-        if "Phase" in event:
-            phase = event["Phase"]
-            self.phase_num = str(phase["phase"])
-            phase_desc = phase["name"]
+        if not isinstance(event, dict):
+            return
+        event_name = event.get("event")
+        if event_name == "phase":
+            self.phase_num = str(event.get("phase", "0"))
+            phase_desc = str(event.get("name", ""))
             icon = PHASE_ICONS.get(self.phase_num, "⚙ ")
             self.phase_text = f"{icon} Phase {self.phase_num}: {phase_desc}"
             self.progress_pct = 0.0
             self.phase_start = time.time()
             self.eta_text = "Calculating..."
             self.rate_text = "—"
+            self.processed_text = "0"
             self.is_indeterminate = False
             self._log(f"▶ Started Phase {self.phase_num}: {phase_desc}", "phase")
             if "All work units completed" in phase_desc:
                 self.status_text = "Done"
-        elif "StatusUpdate" in event:
-            up = event["StatusUpdate"]
-            c = up["c"]
-            total_weight = up["total_weight_scaled"]
-            comp = up["comp"]
-            active_str = up["active_str"]
-            prefixes = up["prefixes"]
-            ap = up["ap"]
+        elif event_name == "sieve_progress":
+            current_count = int(event.get("current_count", 0))
+            total_primes = int(event.get("total_primes", 0))
+            prime = int(event.get("prime", 0))
+            rate = float(event.get("rate", 0.0))
+            trial_only = int(event.get("trial_only", 0))
+            ecm_calls = int(event.get("ecm_calls", 0))
+            factor_time_ms = int(event.get("factor_time_ms", 0))
+
+            if total_primes > 0:
+                self.processed_text = f"{current_count:,} / {total_primes:,}"
+                self.progress_pct = min(100.0, (current_count / total_primes) * 100.0)
+            else:
+                self.processed_text = f"{current_count:,}"
+
+            if rate > 0.0:
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
+                if total_primes > current_count:
+                    eta_secs = (total_primes - current_count) / rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                elif total_primes > 0 and current_count >= total_primes:
+                    self.eta_text = "0s"
 
             self.status_text = (
-                f"P-Active: {active_str} | Prefixes: {prefixes} | AbPruned: {ap}"
+                f"p={prime:,} | trial={trial_only:,} ecm={ecm_calls:,} | "
+                f"factor={factor_time_ms:,}ms"
             )
+            self.active_primes_str = str(prime) if prime > 0 else "—"
+            self.active_primes_cnt = 1 if prime > 0 else 0
+        elif event_name == "status_update":
+            c = int(event.get("c", 0))
+            total_weight = int(event.get("total_weight_scaled", 0))
+            comp = int(event.get("comp", 0))
+            active_str = str(event.get("active_str", ""))
+            prefixes = int(event.get("prefixes", c))
+            ap = int(event.get("ap", 0))
 
-            self.active_primes_str = active_str
+            self.status_text = (
+                f"P-Active: {active_str} | Prefixes: {prefixes:,} | AbPruned: {ap:,}"
+            )
+            self.processed_text = f"{c:,}"
+            self.abundance_pruned = ap
+            self.active_primes_str = active_str if active_str else "—"
             if active_str:
                 cnt = RE_P_ACTIVE_TOTAL.search(active_str)
                 self.active_primes_cnt = (
@@ -1343,40 +1451,44 @@ class CursesGUI:
             else:
                 self.active_primes_cnt = 0
 
-            elapsed = time.time() - self.phase_start
-            if self.phase_num == "2":
-                completed_weight = comp
-                if total_weight > 0:
-                    self.progress_pct = (completed_weight / total_weight) * 100
-                    if completed_weight > 0 and elapsed > 2.0:
-                        rate = completed_weight / elapsed
-                        rem = total_weight - completed_weight
-                        eta_secs = rem / rate
-                        self.eta_text = cert_util.format_duration(
-                            eta_secs, style="short"
-                        )
-                    else:
-                        self.eta_text = "Calculating..."
+            elapsed = max(time.time() - self.phase_start, 1e-6)
+            if self.phase_num == "2" and total_weight > 0:
+                self.progress_pct = min(100.0, (comp / total_weight) * 100.0)
+                if comp > 0:
+                    weight_rate = comp / elapsed
+                    rem = max(0, total_weight - comp)
+                    eta_secs = rem / weight_rate
+                    self.eta_text = cert_util.format_duration(eta_secs, style="short")
+                else:
+                    self.eta_text = "Calculating..."
 
-            if elapsed > 1.0 and c > 0:
-                self.rate_text = f"{c / elapsed:.0f} p/s"
-        elif "DFSComplete" in event:
-            d = event["DFSComplete"]
-            total_branches = d["total_branches"]
-            ap = d["ap"]
-            rp = d["rp"]
+            if c > 0:
+                rate = c / elapsed
+                self.rate_text = f"{rate:,.0f} p/s"
+                self._record_throughput(rate)
+        elif event_name in ("dfs_complete", "d_f_s_complete"):
+            total_branches = int(event.get("total_branches", 0))
+            ap = int(event.get("ap", 0))
+            rp = int(event.get("rp", 0))
             self.progress_pct = 100.0
+            self.processed_text = f"{total_branches:,}"
+            self.abundance_pruned = ap
             self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
             self.eta_text = "0s"
-        elif "Done" in event:
-            d = event["Done"]
+            self._log(
+                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} raycast_pruned={rp:,}",
+                "success",
+            )
+        elif event_name == "done":
             self.progress_pct = 100.0
             self.phase_num = "4"
             self.phase_text = "✓ Phase 4: Verification Complete"
-            self.status_text = f"10^{d['target_min_log10']} < N < 10^{d['target_max_log10']} Confirmed in {d['elapsed_ms']}ms"
+            self.status_text = f"10^{event['target_min_log10']} < N < 10^{event['target_max_log10']} Confirmed in {event['elapsed_ms']}ms"
             self.eta_text = "Done"
             self.is_indeterminate = False
             self.engine_done = True
+        elif event_name == "overflow":
+            self.overflow_count += 1
 
     def _log(self, text, level="info"):
         ts = time_utils.get_current_timestamp("%H:%M:%S")
