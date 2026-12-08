@@ -14,6 +14,8 @@ pub const CORE_TCB_FILES: &[&str] = &[
     "verus_proofs.rs",
     "manifest_constants.rs",
     "lean_ffi.rs",
+    "biguint_verify.rs",
+    "sidecar_resolver.rs",
     "../../proof_manifest.json",
     "../build.rs",
     "../../bounds_manifest.json",
@@ -64,6 +66,8 @@ macro_rules! compute_core_tcb_hash_at_compile_time {
         logic_hasher.update(include_bytes!("verus_proofs.rs"));
         logic_hasher.update(include_bytes!("manifest_constants.rs"));
         logic_hasher.update(include_bytes!("lean_ffi.rs"));
+        logic_hasher.update(include_bytes!("biguint_verify.rs"));
+        logic_hasher.update(include_bytes!("sidecar_resolver.rs"));
 
         let manifest_bytes = include_bytes!("../../proof_manifest.json");
         let manifest_str = String::from_utf8_lossy(manifest_bytes);
@@ -146,6 +150,8 @@ pub fn format_payload(
     path_ranges: Option<serde_json::Value>,
     verification_mode: Option<&str>,
     sidecar_hash: Option<&str>,
+    math_interruptions: Option<u64>,
+    bounds_exceeded: Option<bool>,
 ) -> String {
     let mut map = std::collections::BTreeMap::new();
     map.insert(
@@ -180,6 +186,15 @@ pub fn format_payload(
     );
     if let Some(sh) = sidecar_hash {
         map.insert("sidecar_hash", serde_json::Value::String(sh.to_string()));
+    }
+    if let Some(mi) = math_interruptions {
+        map.insert(
+            "math_interruptions",
+            serde_json::Value::Number(serde_json::Number::from(mi)),
+        );
+    }
+    if let Some(be) = bounds_exceeded {
+        map.insert("bounds_exceeded", serde_json::Value::Bool(be));
     }
     map.insert(
         "factorization_depth",
@@ -338,15 +353,22 @@ fn verify_certificate_core(
         CertificateValidationError::Input("Invalid 'telemetry' object".to_string())
     })?;
 
-    let math_interruptions = telemetry
+    let math_interruptions_opt = telemetry
         .get("math_interruptions")
-        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)))
-        .unwrap_or(0);
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)));
+    let math_interruptions = math_interruptions_opt.unwrap_or(0);
     if math_interruptions > 0 {
         return Err(CertificateValidationError::Input(format!(
             "ERROR: Certificate contains non-zero math_interruptions ({})",
             math_interruptions
         )));
+    }
+
+    let bounds_exceeded_opt = telemetry.get("bounds_exceeded").and_then(|v| v.as_bool());
+    if bounds_exceeded_opt == Some(true) {
+        return Err(CertificateValidationError::Input(
+            "ERROR: Certificate has bounds_exceeded set to true".to_string(),
+        ));
     }
 
     // Extract signed fields
@@ -471,6 +493,8 @@ fn verify_certificate_core(
         path_ranges,
         verification_mode,
         sidecar_hash,
+        math_interruptions_opt,
+        bounds_exceeded_opt,
     );
 
     // Verify signature strictly against the verified trusted key
@@ -1511,6 +1535,8 @@ mod tests {
             None,
             None,
             None,
+            Some(0),
+            None,
         );
         let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
         let valid_cert_json = serde_json::json!({
@@ -1544,6 +1570,127 @@ mod tests {
             .unwrap();
         assert_eq!(out_hash, manifest_hash);
         free_certificate(cert_ptr);
+
+        match prev_env {
+            Some(v) => std::env::set_var("UALBF_PROOF_MANIFEST", v),
+            None => std::env::remove_var("UALBF_PROOF_MANIFEST"),
+        }
+        let _ = std::fs::remove_file(&temp_manifest);
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+
+        assert!(CORE_TCB_FILES.contains(&"biguint_verify.rs"));
+        assert!(CORE_TCB_FILES.contains(&"sidecar_resolver.rs"));
+
+        let temp_manifest =
+            std::env::temp_dir().join("ualbf_verify_cert_bounds_exceeded_manifest.json");
+        let manifest_content = br#"{"theorems":[],"proof_files":[]}"#;
+        std::fs::write(&temp_manifest, manifest_content).unwrap();
+        let manifest_hash = hex::encode(Sha256::digest(manifest_content));
+
+        let prev_env = std::env::var("UALBF_PROOF_MANIFEST").ok();
+        std::env::set_var("UALBF_PROOF_MANIFEST", &temp_manifest);
+
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let sidecar_hash = "ab".repeat(32);
+
+        // 1. bounds_exceeded = true must be rejected even with valid signature
+        let bad_payload = format_payload(
+            &manifest_hash,
+            "logic_hash",
+            None,
+            10,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&sidecar_hash),
+            Some(0),
+            Some(true),
+        );
+        let bad_sig = hex::encode(signing_key.sign(bad_payload.as_bytes()).to_bytes());
+        let bad_cert = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": "logic_hash",
+            "public_key": pub_hex,
+            "signature": bad_sig,
+            "telemetry": {
+                "total_branches_searched": 10,
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "trace_hash": "",
+                "factorization_depth": 0,
+                "sidecar_hash": sidecar_hash,
+                "math_interruptions": 0,
+                "bounds_exceeded": true
+            }
+        })
+        .to_string();
+        let err = verify_certificate_core(&bad_cert, &pub_hex).unwrap_err();
+        assert!(err.message().contains("bounds_exceeded"));
+
+        // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash bound
+        let good_payload = format_payload(
+            &manifest_hash,
+            "logic_hash",
+            None,
+            10,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&sidecar_hash),
+            Some(0),
+            Some(false),
+        );
+        assert!(good_payload.contains("\"math_interruptions\":0"));
+        assert!(good_payload.contains("\"bounds_exceeded\":false"));
+        assert!(good_payload.contains(&sidecar_hash));
+
+        let good_sig = hex::encode(signing_key.sign(good_payload.as_bytes()).to_bytes());
+        let good_cert = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": "logic_hash",
+            "public_key": pub_hex,
+            "signature": good_sig,
+            "telemetry": {
+                "total_branches_searched": 10,
+                "target_min_log10": 35,
+                "target_max_log10": 37,
+                "trace_hash": "",
+                "factorization_depth": 0,
+                "sidecar_hash": sidecar_hash,
+                "math_interruptions": 0,
+                "bounds_exceeded": false
+            }
+        })
+        .to_string();
+        assert!(verify_certificate_core(&good_cert, &pub_hex).is_ok());
+
+        // 3. Tampering sidecar_hash invalidates signature
+        let tampered_cert = good_cert.replace(&sidecar_hash, &"cd".repeat(32));
+        let tamper_err = verify_certificate_core(&tampered_cert, &pub_hex).unwrap_err();
+        assert!(tamper_err
+            .message()
+            .contains("Invalid cryptographic signature"));
 
         match prev_env {
             Some(v) => std::env::set_var("UALBF_PROOF_MANIFEST", v),

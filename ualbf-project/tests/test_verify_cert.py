@@ -257,6 +257,10 @@ def write_files(manifest: dict, cert: dict) -> tuple[str, str]:
         map_obj["path_ranges"] = tel["path_ranges"]
     elif "inner_paths" in tel:
         map_obj["path_ranges"] = tel["inner_paths"]
+    if "math_interruptions" in tel:
+        map_obj["math_interruptions"] = tel["math_interruptions"]
+    if "bounds_exceeded" in tel:
+        map_obj["bounds_exceeded"] = tel["bounds_exceeded"]
     payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
     pub_hex, sig_hex = sign_payload(payload)
     cert["signature"] = sig_hex

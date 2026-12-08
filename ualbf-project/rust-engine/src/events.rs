@@ -56,6 +56,12 @@ pub enum SearchEvent {
         p: String,
         pow: u32,
     },
+    UnresolvedCandidate {
+        n_l: String,
+        z: String,
+        required_s_r: String,
+        reason: String,
+    },
     Done {
         target_min_log10: u32,
         target_max_log10: u32,
