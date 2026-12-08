@@ -204,6 +204,20 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
             file=sys.stderr,
         )
         return False
+
+    if pytest_cov_spec is not None:
+        if not run_mandatory_script(
+            [
+                sys.executable,
+                "scripts/check_coverage_gates.py",
+                "--python-xml",
+                "coverage.xml",
+            ],
+            "Tiered Python Coverage Gate",
+            cwd,
+        ):
+            return False
+
     print(f"[PASS] {description}")
     return True
 

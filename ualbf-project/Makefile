@@ -68,13 +68,22 @@ audit: verification-lib ## Run safety and proof audit checks
 .PHONY: check
 check: check-core check-python check-paper ## Runs check-core, check-python, and check-paper targets
 
+RUST_COV_IGNORE_REGEX := (ffi_generated|schema_generated)\.rs$$
+
 .PHONY: check-core
 check-core: ## Runs Rust formatting and Clippy, and Lean formatting
 	cargo fmt --check
 	cargo clippy --workspace -- -D warnings
 	cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings
 	cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings
-	cargo llvm-cov --workspace --fail-under-functions 80 --summary-only --cobertura --output-path coverage.xml --ignore-filename-regex "(generated|verification_cli|distributed|main\.rs)"
+	cargo llvm-cov clean --profraw-only
+	cargo llvm-cov --no-report --workspace
+	cargo llvm-cov --no-report -p verification-lib --features cli,signing
+	cargo llvm-cov report --summary-only --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	cargo llvm-cov report --cobertura --output-path coverage.xml --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	mkdir -p target
+	cargo llvm-cov report --json --summary-only --output-path target/rust-coverage-summary.json --ignore-filename-regex "$(RUST_COV_IGNORE_REGEX)"
+	python3 scripts/check_coverage_gates.py --rust-summary target/rust-coverage-summary.json
 ifeq ($(SKIP_LEAN_FMT),1)
 	@echo "Skipping ./scripts/check_lean_fmt.sh (SKIP_LEAN_FMT=1)"
 else
