@@ -1,6 +1,5 @@
 static LAST_TELEMETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use crate::math_utils::{SigmaCache, TrialSieve};
-use crate::obstruction::Obstruction;
 use crate::trace::{PruneReason, TraceEvent};
 use crate::types::UintExt;
 use crate::types::{PrimePower, Uint};
@@ -16,9 +15,13 @@ use std::sync::Mutex;
 pub struct SieveResult {
     pub components: Vec<PrimePower>,
     pub sigma_cache: SigmaCache,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub pruned: usize,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub ecm_fallback: usize,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub trial_only: usize,
+    #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub execution_time_ms: u128,
 }
 
@@ -51,7 +54,7 @@ pub(crate) fn compute_asymptotic_abundance(p_u128: u128) -> u128 {
         let den = p_u128 - 1;
         let base = 1u128 << 64;
         let mut val = base + (base / den);
-        if base % den != 0 {
+        if !base.is_multiple_of(den) {
             val += 1;
         }
         val
@@ -166,8 +169,8 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                 let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
                 let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
                 let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-                if current_count % 128 == 0 && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms {
-                    if LAST_TELEMETRY.compare_exchange(last, now_ms, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed).is_ok() {
+                if current_count.is_multiple_of(128) && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms
+                    && LAST_TELEMETRY.compare_exchange(last, now_ms, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed).is_ok() {
                     let elapsed = phase1_start.elapsed().as_secs_f64();
                     let rate = current_count as f64 / elapsed;
                     let ecm_n = ecm_calls.load(Ordering::Relaxed);
@@ -178,7 +181,6 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                         current_count, total_primes, p, rate, trial_n, ecm_n, factor_ms
                     );
                     }
-                }
                 let p_bu = Uint::from_usize(p);
 
                 for e in 1..=max_e {
@@ -347,7 +349,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     );
 
     // Sort by abundance ratio descending (small primes first — they have highest σ/val ratios)
-    valid_components.sort_by(|a, b| b.abundance_fp.cmp(&a.abundance_fp));
+    valid_components.sort_by_key(|a| std::cmp::Reverse(a.abundance_fp));
     println!(
         "Retained: {}, Pruned: {}",
         valid_components.len(),
@@ -379,40 +381,243 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Two-pass mod-8 screening
-// ---------------------------------------------------------------------------
-
-/// Screen σ(p^{2e}) for mod-8 obstructions by examining cyclotomic factors.
+/// Gather mod‑8 screening results and cofactor information for the cyclotomic divisors of sigma(p^(2e)).
 ///
-/// For each proper divisor `d` of `2e+1` this function verifies that every prime
-/// factor of the cyclotomic value Φ_d(p) is not congruent to 5 or 7 modulo 8.
-/// It uses a Bloom filter to skip unlikely candidates, trial-divides with
-/// `trial`'s small primes, applies a Miller–Rabin primality check for large
-/// cofactors, and falls back to rho/ECM-style factoring when a composite
-/// cofactor cannot be resolved by trial division. The function updates the
-/// provided atomic counters: `ecm_calls` is incremented when heavyweight
-/// factoring is performed; `trial_only` is incremented when no such factoring
-/// was necessary.
+/// For each proper divisor d of 2e + 1 this function:
+/// - requires (p, d) to be present in the Bloom filter (otherwise it immediately rejects),
+/// - evaluates the cyclotomic value phi_d(p) when available or factors the full sigma on overflow,
+/// - trial‑divides phi_d(p) by small primes and checks every extracted prime against the mod‑8 obstruction,
+/// - records any remaining composite cofactors that need heavier factoring (ECM/rho) instead of factoring them here.
 ///
-/// Returns `ScreenResult::Rejected` if any examined prime factor is congruent
-/// to 5 or 7 modulo 8; otherwise returns `ScreenResult::Accepted(factors)`
-/// where `factors` is the sorted list of prime factors collected (including
-/// primes found via fallback factoring).
+/// # Returns
+///
+/// A tuple `(rejected, factors, needs_rho)`:
+/// - `rejected`: `true` if any Bloom‑filter miss or detected prime factor triggers the mod‑8 obstruction; `false` otherwise.
+/// - `factors`: collected prime factors (as `Uint`) obtained by trial division or light factoring of cyclotomic values.
+/// - `needs_rho`: composite cofactors (as `Uint`) that were not fully resolved and must be factored by heavier methods.
 ///
 /// # Examples
 ///
 /// ```
-/// // Types and constructors assumed available in the crate.
-/// let trial = TrialSieve::new(10_000);
+/// let trial = TrialSieve::new(100);
 /// let ecm_calls = std::sync::atomic::AtomicUsize::new(0);
 /// let trial_only = std::sync::atomic::AtomicUsize::new(0);
-///
-/// match screen_mod8_cyclotomic(3, 2, &trial, &ecm_calls, &trial_only) {
-///     ScreenResult::Rejected => println!("Rejected by mod-8 obstruction"),
-///     ScreenResult::Accepted(factors) => println!("Accepted with {} factors", factors.len()),
-/// }
+/// let (rejected, factors, needs_rho) = get_cofactors_to_factor(3, 4, &trial, &ecm_calls, &trial_only);
+/// // `rejected` indicates a mod-8 obstruction; otherwise `factors` and `needs_rho` describe collected cofactors.
 /// ```
+fn get_cofactors_to_factor(
+    p: u64,
+    two_e: u32,
+    _trial: &TrialSieve,
+    ecm_calls: &AtomicUsize,
+    trial_only: &AtomicUsize,
+) -> Option<(bool, Vec<Uint>, Vec<Uint>)> {
+    let _full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
+        Some(s) => s,
+        None => {
+            log_overflow(Uint::from_u64(p), two_e);
+            return Some((false, vec![], vec![]));
+        }
+    };
+
+    let factor_result = crate::math_utils::factor_sigma_cyclotomic(p, two_e);
+    let factors = factor_result.factors();
+
+    let filter = crate::obstruction::Mod8Obstruction;
+    use crate::obstruction::Obstruction;
+
+    for &q in factors {
+        if filter.check_prime_factor(&q) {
+            return Some((true, vec![], vec![]));
+        }
+    }
+
+    let mut needs_rho = vec![];
+    match factor_result {
+        crate::math_utils::FactorizationResult::Complete(_) => {
+            trial_only.fetch_add(1, Ordering::Relaxed);
+        }
+        crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
+            needs_rho.push(remaining);
+            ecm_calls.fetch_add(1, Ordering::Relaxed);
+        }
+        crate::math_utils::FactorizationResult::Failure(u) => {
+            needs_rho.push(u);
+            ecm_calls.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    Some((false, factors.to_vec(), needs_rho))
+}
+
+// ---------------------------------------------------------------------------
+// Non-blocking / Highly Buffered Sidecar Logging & Offline Verification
+// ---------------------------------------------------------------------------
+
+pub static SIDECAR_ERROR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+struct LoggerState {
+    sender: Option<crossbeam_channel::Sender<(Uint, u32)>>,
+    join_handle: Option<std::thread::JoinHandle<()>>,
+}
+
+static LOGGER: std::sync::Mutex<LoggerState> = std::sync::Mutex::new(LoggerState {
+    sender: None,
+    join_handle: None,
+});
+
+pub fn init_sidecar_logger(path: &str) -> std::io::Result<()> {
+    use std::fs::File;
+    use std::io::BufWriter;
+    use std::io::Write;
+
+    let file = File::create(path)?;
+    let mut writer = BufWriter::new(file);
+    let (tx, rx) = crossbeam_channel::unbounded::<(Uint, u32)>();
+
+    let handle = std::thread::spawn(move || {
+        for (p, pow) in rx {
+            let event = crate::events::SearchEvent::Overflow {
+                p: p.to_string(),
+                pow,
+            };
+            let json = match serde_json::to_string(&event) {
+                Ok(j) => j,
+                Err(e) => {
+                    eprintln!("FATAL: Failed to serialize sidecar SearchEvent: {}", e);
+                    SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
+                    break;
+                }
+            };
+            if let Err(e) = writeln!(writer, "{}", json) {
+                eprintln!("FATAL: Failed to write to sidecar log: {}", e);
+                SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
+                break;
+            }
+        }
+        let _ = writer.flush();
+    });
+
+    let mut state = LOGGER.lock().unwrap();
+    state.sender = Some(tx);
+    state.join_handle = Some(handle);
+
+    Ok(())
+}
+
+pub fn log_overflow(p: Uint, pow: u32) {
+    if SIDECAR_ERROR.load(std::sync::atomic::Ordering::SeqCst) {
+        panic!("FATAL: Sidecar logging has failed previously. Halting execution to prevent unlogged overflows.");
+    }
+    let sender = {
+        let state = LOGGER.lock().unwrap();
+        state.sender.clone()
+    };
+    if let Some(sender) = sender {
+        if sender.send((p, pow)).is_err() {
+            eprintln!("FATAL: Sidecar logger channel disconnected.");
+            SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+pub fn finalize_sidecar_logger() {
+    let (sender, handle) = {
+        let mut state = LOGGER.lock().unwrap();
+        (state.sender.take(), state.join_handle.take())
+    };
+
+    drop(sender);
+
+    if let Some(h) = handle {
+        let _ = h.join();
+    }
+
+    if SIDECAR_ERROR.load(std::sync::atomic::Ordering::SeqCst) {
+        panic!("FATAL: Sidecar log encountered an error during execution. Results may be incomplete or corrupted.");
+    }
+}
+
+pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use num_bigint::BigUint;
+    use num_traits::One;
+    use std::fs::File;
+    use std::io::BufRead;
+
+    println!("=== Offline Sidecar Audit Utility ===");
+    println!("Loading sidecar log from: {}", sidecar_path);
+    let file = File::open(sidecar_path)?;
+    let reader = std::io::BufReader::new(file);
+    let mut count = 0;
+
+    let target_max_log10 = crate::policy::get_safe_config().target_max_log10;
+    let threshold_bound = BigUint::from(10u32).pow(target_max_log10);
+
+    for line in reader.lines() {
+        let line = line?;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let event: crate::events::SearchEvent = match serde_json::from_str(trimmed) {
+            Ok(ev) => ev,
+            Err(e) => return Err(format!("Invalid JSON in sidecar log line: {}", e).into()),
+        };
+
+        let (p_str, pow_val) = match event {
+            crate::events::SearchEvent::Overflow { p, pow } => (p, pow),
+            _ => return Err(format!("Unexpected event in sidecar log line: {}", trimmed).into()),
+        };
+
+        let p: BigUint = match p_str.parse() {
+            Ok(val) => val,
+            Err(e) => return Err(format!("Invalid prime value in sidecar log: {}", e).into()),
+        };
+
+        if p <= BigUint::one() {
+            return Err(format!("Invalid prime value in sidecar log: {}", p).into());
+        }
+
+        let p_pow = p.pow(pow_val);
+        let p_pow_plus_1 = p.pow(pow_val + 1);
+        let numerator = p_pow_plus_1 - BigUint::one();
+        let denominator = &p - BigUint::one();
+        let sigma = numerator / denominator;
+
+        count += 1;
+        println!("Audit Candidate #{}: p = {}, pow = {}", count, p, pow_val);
+        println!(
+            "  - p^pow size: {} bits ({} decimal digits)",
+            p_pow.bits(),
+            p_pow.to_str_radix(10).len()
+        );
+        println!("  - sigma(p^pow) size: {} bits", sigma.bits());
+
+        let exceeds_512 = p_pow.bits() >= 512 || sigma.bits() >= 512;
+        println!("  - 512-bit Limit Overflow Checked: {}", exceeds_512);
+
+        let exceeds_bound = p_pow > threshold_bound;
+        println!(
+            "  - Exceeds target_bound (10^{}): {}",
+            target_max_log10, exceeds_bound
+        );
+
+        if !exceeds_512 && !exceeds_bound {
+            println!(
+                "  - WARNING: Candidate did not trigger overflow/bound conditions as expected."
+            );
+        } else {
+            println!("  - Status: MATHEMATICALLY AUDITED & VALIDATED (Pruned due to out-of-bounds/overflow)");
+        }
+    }
+
+    println!("=== Audit Complete: {} candidates verified ===", count);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Two-pass mod-8 screening (implemented in math::factorization::screen_mod8_cyclotomic)
+// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
@@ -528,28 +733,19 @@ mod tests {
 
         // Verify conservative fallback behavior for stage 2 exponent filtering:
         // Only Some(false) prunes candidates; None (overflow/out-of-bounds) and Some(true) do NOT prune.
-        let is_pruned_overflow = match check_sieve_bit(&bitset, usize::MAX, 10, 1) {
-            Some(false) => true,
-            _ => false,
-        };
+        let is_pruned_overflow = matches!(check_sieve_bit(&bitset, usize::MAX, 10, 1), Some(false));
         assert!(
             !is_pruned_overflow,
             "None on index overflow must not prune candidates (conservative fallback)"
         );
 
-        let is_pruned_obstructed = match check_sieve_bit(&bitset, 0, 1, 1) {
-            Some(false) => true,
-            _ => false,
-        };
+        let is_pruned_obstructed = matches!(check_sieve_bit(&bitset, 0, 1, 1), Some(false));
         assert!(
             is_pruned_obstructed,
             "Some(false) must prune explicitly obstructed candidates"
         );
 
-        let is_pruned_allowed = match check_sieve_bit(&bitset_mut, 0, 1, 1) {
-            Some(false) => true,
-            _ => false,
-        };
+        let is_pruned_allowed = matches!(check_sieve_bit(&bitset_mut, 0, 1, 1), Some(false));
         assert!(
             !is_pruned_allowed,
             "Some(true) must retain allowed candidates"
@@ -712,11 +908,8 @@ mod tests {
             }
 
             // Assert conservative non-pruning behavior across wide parameter ranges
-            let is_pruned = match bit_res {
-                Some(false) => true,
-                _ => false,
-            };
-            if bit_res == None {
+            let is_pruned = matches!(bit_res, Some(false));
+            if bit_res.is_none() {
                 prop_assert!(!is_pruned, "Lookup overflow (None) must yield is_pruned = false for conservative fallback");
             }
         }
@@ -739,238 +932,4 @@ mod tests {
             }
         }
     }
-}
-
-/// Gather mod‑8 screening results and cofactor information for the cyclotomic divisors of sigma(p^(2e)).
-///
-/// For each proper divisor d of 2e + 1 this function:
-/// - requires (p, d) to be present in the Bloom filter (otherwise it immediately rejects),
-/// - evaluates the cyclotomic value phi_d(p) when available or factors the full sigma on overflow,
-/// - trial‑divides phi_d(p) by small primes and checks every extracted prime against the mod‑8 obstruction,
-/// - records any remaining composite cofactors that need heavier factoring (ECM/rho) instead of factoring them here.
-///
-/// # Returns
-///
-/// A tuple `(rejected, factors, needs_rho)`:
-/// - `rejected`: `true` if any Bloom‑filter miss or detected prime factor triggers the mod‑8 obstruction; `false` otherwise.
-/// - `factors`: collected prime factors (as `Uint`) obtained by trial division or light factoring of cyclotomic values.
-/// - `needs_rho`: composite cofactors (as `Uint`) that were not fully resolved and must be factored by heavier methods.
-///
-/// # Examples
-///
-/// ```
-/// let trial = TrialSieve::new(100);
-/// let ecm_calls = std::sync::atomic::AtomicUsize::new(0);
-/// let trial_only = std::sync::atomic::AtomicUsize::new(0);
-/// let (rejected, factors, needs_rho) = get_cofactors_to_factor(3, 4, &trial, &ecm_calls, &trial_only);
-/// // `rejected` indicates a mod-8 obstruction; otherwise `factors` and `needs_rho` describe collected cofactors.
-/// ```
-fn get_cofactors_to_factor(
-    p: u64,
-    two_e: u32,
-    _trial: &TrialSieve,
-    ecm_calls: &AtomicUsize,
-    trial_only: &AtomicUsize,
-) -> Option<(bool, Vec<Uint>, Vec<Uint>)> {
-    let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
-        Some(s) => s,
-        None => {
-            log_overflow(Uint::from_u64(p), two_e);
-            return Some((false, vec![], vec![]));
-        }
-    };
-
-    let factor_result = crate::math_utils::factor_sigma_cyclotomic(p, two_e);
-    let factors = factor_result.factors();
-
-    let filter = crate::obstruction::Mod8Obstruction;
-    use crate::obstruction::Obstruction;
-
-    for &q in factors {
-        if filter.check_prime_factor(&q) {
-            return Some((true, vec![], vec![]));
-        }
-    }
-
-    let mut needs_rho = vec![];
-    match factor_result {
-        crate::math_utils::FactorizationResult::Complete(_) => {
-            trial_only.fetch_add(1, Ordering::Relaxed);
-        }
-        crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
-            needs_rho.push(remaining);
-            ecm_calls.fetch_add(1, Ordering::Relaxed);
-        }
-        crate::math_utils::FactorizationResult::Failure(u) => {
-            needs_rho.push(u);
-            ecm_calls.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    Some((false, factors.to_vec(), needs_rho))
-}
-
-// ---------------------------------------------------------------------------
-// Non-blocking / Highly Buffered Sidecar Logging & Offline Verification
-// ---------------------------------------------------------------------------
-
-pub static SIDECAR_ERROR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-struct LoggerState {
-    sender: Option<crossbeam_channel::Sender<(Uint, u32)>>,
-    join_handle: Option<std::thread::JoinHandle<()>>,
-}
-
-static LOGGER: std::sync::Mutex<LoggerState> = std::sync::Mutex::new(LoggerState {
-    sender: None,
-    join_handle: None,
-});
-
-pub fn init_sidecar_logger(path: &str) -> std::io::Result<()> {
-    use std::fs::File;
-    use std::io::BufWriter;
-    use std::io::Write;
-
-    let file = File::create(path)?;
-    let mut writer = BufWriter::new(file);
-    let (tx, rx) = crossbeam_channel::unbounded::<(Uint, u32)>();
-
-    let handle = std::thread::spawn(move || {
-        for (p, pow) in rx {
-            let event = crate::events::SearchEvent::Overflow {
-                p: p.to_string(),
-                pow,
-            };
-            let json = match serde_json::to_string(&event) {
-                Ok(j) => j,
-                Err(e) => {
-                    eprintln!("FATAL: Failed to serialize sidecar SearchEvent: {}", e);
-                    SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
-                    break;
-                }
-            };
-            if let Err(e) = writeln!(writer, "{}", json) {
-                eprintln!("FATAL: Failed to write to sidecar log: {}", e);
-                SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
-                break;
-            }
-        }
-        let _ = writer.flush();
-    });
-
-    let mut state = LOGGER.lock().unwrap();
-    state.sender = Some(tx);
-    state.join_handle = Some(handle);
-
-    Ok(())
-}
-
-pub fn log_overflow(p: Uint, pow: u32) {
-    if SIDECAR_ERROR.load(std::sync::atomic::Ordering::SeqCst) {
-        panic!("FATAL: Sidecar logging has failed previously. Halting execution to prevent unlogged overflows.");
-    }
-    let sender = {
-        let state = LOGGER.lock().unwrap();
-        state.sender.clone()
-    };
-    if let Some(sender) = sender {
-        if let Err(_) = sender.send((p, pow)) {
-            eprintln!("FATAL: Sidecar logger channel disconnected.");
-            SIDECAR_ERROR.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-}
-
-pub fn finalize_sidecar_logger() {
-    let (sender, handle) = {
-        let mut state = LOGGER.lock().unwrap();
-        (state.sender.take(), state.join_handle.take())
-    };
-
-    drop(sender);
-
-    if let Some(h) = handle {
-        let _ = h.join();
-    }
-
-    if SIDECAR_ERROR.load(std::sync::atomic::Ordering::SeqCst) {
-        panic!("FATAL: Sidecar log encountered an error during execution. Results may be incomplete or corrupted.");
-    }
-}
-
-pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    use num_bigint::BigUint;
-    use num_traits::One;
-    use std::fs::File;
-    use std::io::BufRead;
-
-    println!("=== Offline Sidecar Audit Utility ===");
-    println!("Loading sidecar log from: {}", sidecar_path);
-    let file = File::open(sidecar_path)?;
-    let reader = std::io::BufReader::new(file);
-    let mut count = 0;
-
-    let target_max_log10 = crate::policy::get_safe_config().target_max_log10;
-    let threshold_bound = BigUint::from(10u32).pow(target_max_log10);
-
-    for line in reader.lines() {
-        let line = line?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let event: crate::events::SearchEvent = match serde_json::from_str(trimmed) {
-            Ok(ev) => ev,
-            Err(e) => return Err(format!("Invalid JSON in sidecar log line: {}", e).into()),
-        };
-
-        let (p_str, pow_val) = match event {
-            crate::events::SearchEvent::Overflow { p, pow } => (p, pow),
-            _ => return Err(format!("Unexpected event in sidecar log line: {}", trimmed).into()),
-        };
-
-        let p: BigUint = match p_str.parse() {
-            Ok(val) => val,
-            Err(e) => return Err(format!("Invalid prime value in sidecar log: {}", e).into()),
-        };
-
-        if p <= BigUint::one() {
-            return Err(format!("Invalid prime value in sidecar log: {}", p).into());
-        }
-
-        let p_pow = p.pow(pow_val);
-        let p_pow_plus_1 = p.pow(pow_val + 1);
-        let numerator = p_pow_plus_1 - BigUint::one();
-        let denominator = &p - BigUint::one();
-        let sigma = numerator / denominator;
-
-        count += 1;
-        println!("Audit Candidate #{}: p = {}, pow = {}", count, p, pow_val);
-        println!(
-            "  - p^pow size: {} bits ({} decimal digits)",
-            p_pow.bits(),
-            p_pow.to_str_radix(10).len()
-        );
-        println!("  - sigma(p^pow) size: {} bits", sigma.bits());
-
-        let exceeds_512 = p_pow.bits() >= 512 || sigma.bits() >= 512;
-        println!("  - 512-bit Limit Overflow Checked: {}", exceeds_512);
-
-        let exceeds_bound = p_pow > threshold_bound;
-        println!(
-            "  - Exceeds target_bound (10^{}): {}",
-            target_max_log10, exceeds_bound
-        );
-
-        if !exceeds_512 && !exceeds_bound {
-            println!(
-                "  - WARNING: Candidate did not trigger overflow/bound conditions as expected."
-            );
-        } else {
-            println!("  - Status: MATHEMATICALLY AUDITED & VALIDATED (Pruned due to out-of-bounds/overflow)");
-        }
-    }
-
-    println!("=== Audit Complete: {} candidates verified ===", count);
-    Ok(())
 }

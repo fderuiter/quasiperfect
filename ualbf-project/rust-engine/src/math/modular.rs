@@ -308,15 +308,14 @@ pub fn hensels_lift(root: Int, n: Int, p: Int, k: u32) -> Option<Int> {
 
         let two_r = (Int::from_u128((2u32) as u128) * current_r) % current_mod;
 
-        if let Some(inv_two_r) = mod_inverse_big(two_r, current_mod) {
+        {
+            let inv_two_r = mod_inverse_big(two_r, current_mod)?;
             let adjustment =
                 mul_mod_u256(diff.as_uint(), inv_two_r.as_uint(), current_mod.as_uint()).as_int();
             current_r = (current_r - adjustment) % current_mod;
             if current_r < Int::zero() {
                 current_r += current_mod;
             }
-        } else {
-            return None;
         }
     }
     Some(current_r)
@@ -393,19 +392,17 @@ pub fn solve_mod_2_k(n: Int, k: u32) -> Vec<Int> {
     }
 
     if n_u256 % Uint::from_u128((8u32) as u128) != Uint::one() {
-        if n_u256 % Uint::from_u128((2u32) as u128) == Uint::zero() {
-            if k <= 12 {
-                let mut roots = vec![];
-                let mod_k = Uint::one() << k;
-                let mut i = Uint::zero();
-                while i < mod_k {
-                    if mul_mod_u256(i, i, mod_k) == n_u256 {
-                        roots.push(i.as_int());
-                    }
-                    i += Uint::one();
+        if n_u256 % Uint::from_u128((2u32) as u128) == Uint::zero() && k <= 12 {
+            let mut roots = vec![];
+            let mod_k = Uint::one() << k;
+            let mut i = Uint::zero();
+            while i < mod_k {
+                if mul_mod_u256(i, i, mod_k) == n_u256 {
+                    roots.push(i.as_int());
                 }
-                return roots;
+                i += Uint::one();
             }
+            return roots;
         }
         return vec![];
     }

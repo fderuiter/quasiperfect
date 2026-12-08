@@ -19,15 +19,17 @@ pub fn dispatch_starvation_check(
             let best_den_opt = (1u128 << 63).checked_mul(target_num as u128);
 
             if let (Some(best_num), Some(best_den)) = (best_num_opt, best_den_opt) {
-                if s_l_128 > 0 && n_l_128 > 0 && best_num > 0 && best_den > 0 {
-                    if s_l_128 <= u128::MAX / best_num
-                        && n_l_128 <= u128::MAX / 2
-                        && (n_l_128 * 2) <= u128::MAX / best_den
-                    {
-                        return crate::verus_proofs::check_starvation_kill(
-                            s_l_128, n_l_128, best_num, best_den,
-                        );
-                    }
+                if s_l_128 > 0
+                    && n_l_128 > 0
+                    && best_num > 0
+                    && best_den > 0
+                    && s_l_128 <= u128::MAX / best_num
+                    && n_l_128 <= u128::MAX / 2
+                    && (n_l_128 * 2) <= u128::MAX / best_den
+                {
+                    return crate::verus_proofs::check_starvation_kill(
+                        s_l_128, n_l_128, best_num, best_den,
+                    );
                 }
             }
         }

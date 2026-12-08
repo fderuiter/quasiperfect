@@ -122,6 +122,7 @@ impl Prefix {
     }
 
     /// Captures the current state of the prefix into a lightweight snapshot without mutating bitset.
+    #[cfg(test)]
     pub fn capture_state(&self) -> PrefixStateSnapshot {
         PrefixStateSnapshot {
             n_l: self.n_l,
@@ -243,7 +244,7 @@ mod tests {
         assert!(bs_empty.is_empty());
         assert_eq!(bs_empty.len(), 0);
 
-        let mut bs_cap = BitSet::with_capacity(16);
+        let bs_cap = BitSet::with_capacity(16);
         assert!(bs_cap.is_empty());
         assert_eq!(bs_cap.len(), 0);
 

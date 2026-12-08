@@ -1,3 +1,5 @@
+// build.rs exposes build-time helpers and main() not all invoked by integration tests.
+#[allow(dead_code)]
 #[path = "../build.rs"]
 mod build_script;
 

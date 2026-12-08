@@ -911,7 +911,7 @@
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Pure/Fixed64.lean": "c01161d7f14eb9d953a6908cb77497a53c2ae55d54f48a7271545bfd4a497ece",
-        "rust-engine/src/lean_ffi.rs": "20f9c43c23864ea3b1a1d3eb9ee52485f22b4feba00f85c04992e8e03aaf28ea",
+        "rust-engine/src/lean_ffi.rs": "9fb2f5641eb9a6e0418bc81d9d3701b1f6529fb5f54f4d2b03240e55fa832229",
         "rust-engine/src/verus_proofs.rs": "34be8c1e2992f917d26c4903acb2d6427a98eebd8389c6c882f345b92c56d794"
       }
     },
@@ -962,17 +962,17 @@
       "component_hashes": {
         "rust_sieve_soundness_mod_5": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
         "ualbf_check_mod_5_soundness_ffi": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
-        "check_mod_5": "20f9c43c23864ea3b1a1d3eb9ee52485f22b4feba00f85c04992e8e03aaf28ea",
-        "Mod5Obstruction": "20f9c43c23864ea3b1a1d3eb9ee52485f22b4feba00f85c04992e8e03aaf28ea"
+        "check_mod_5": "9fb2f5641eb9a6e0418bc81d9d3701b1f6529fb5f54f4d2b03240e55fa832229",
+        "Mod5Obstruction": "9fb2f5641eb9a6e0418bc81d9d3701b1f6529fb5f54f4d2b03240e55fa832229"
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod5Bridge.lean": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "rust-engine/src/lean_ffi.rs": "20f9c43c23864ea3b1a1d3eb9ee52485f22b4feba00f85c04992e8e03aaf28ea",
-        "rust-engine/src/obstruction.rs": "f66706f79f7c87e4aad25195aadf3bfcba4c247f2684a8bf5f50ca5af66f8b49"
+        "rust-engine/src/lean_ffi.rs": "9fb2f5641eb9a6e0418bc81d9d3701b1f6529fb5f54f4d2b03240e55fa832229",
+        "rust-engine/src/obstruction.rs": "44cc17c0d0fbf138a800b24de4522672af643ef2b1d33a85e11b0d2f48994fcd"
       }
     }
   ],
-  "verified_logic_hash": "a7f7d4cc5bc910c7c8b1fa1777dc568aa3caec180124bd2122aeb5bd6788c76f",
+  "verified_logic_hash": "279a810341d48a1f5b847c763c0db320aefd6a4dc28645f3fb74d0ce621e6d15",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

@@ -2,6 +2,8 @@ pub type Uint = bnum::types::U512;
 pub type Int = bnum::types::I512;
 // No longer using ethnum types.
 
+// Complete numeric conversion trait surface for U512.
+#[allow(dead_code)]
 pub trait UintExt {
     fn from_u64(v: u64) -> Self;
     fn from_u32(v: u32) -> Self;
@@ -72,6 +74,8 @@ impl UintExt for Uint {
     }
 }
 
+// Complete numeric conversion trait surface for I512.
+#[allow(dead_code)]
 pub trait IntExt {
     fn from_u64(v: u64) -> Self;
     fn from_u32(v: u32) -> Self;

@@ -106,6 +106,7 @@ fn sigma_power(base: Uint, two_e: u32) -> Option<Uint> {
     Some(sum)
 }
 
+#[cfg(test)]
 fn isqrt(n: Int) -> Option<Int> {
     if n < Int::zero() {
         return None;
@@ -131,9 +132,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 thread_local! {
     /// Thread-local buffer for chunk candidate indices, reused across search chunks.
-    static CHUNK_CANDIDATES_POOL: RefCell<Vec<usize>> = RefCell::new(Vec::new());
+    static CHUNK_CANDIDATES_POOL: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for candidates passing initial sieving to be factored, reused across search chunks.
-    static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(usize, Uint, Uint)>> = RefCell::new(Vec::new());
+    static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(usize, Uint, Uint)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Precomputes primes whose squares yield sigma ≡ 5 or 7 mod 8
@@ -220,7 +221,7 @@ fn verify_candidate_cpu_only(z_tiered: Uint, required_s_r: Uint, sigma_cache: &S
     if z_factors.is_empty() && cofactor_opt.is_none() {
         return false;
     }
-    let mut s_r = Uint::from_u128(1 as u128);
+    let mut s_r = Uint::from_u128(1_u128);
     let mut current_p = Uint::zero();
     let mut count: u32 = 0;
     let mut s_r_overflowed = false;
@@ -262,7 +263,7 @@ fn verify_candidate_cpu_only(z_tiered: Uint, required_s_r: Uint, sigma_cache: &S
             return false;
         }
 
-        if required_s_r % &s_r != Uint::zero() {
+        if required_s_r % s_r != Uint::zero() {
             return false;
         }
         let required_cofactor_s_r = required_s_r / s_r;
@@ -335,6 +336,7 @@ pub enum RaycastOutcome {
 /// missing prime component $q$ to satisfy $\sigma(N) = 2N + 1$. It then checks if $q$ is
 /// an integer and a prime. This exact modular check acts as the final, rigorous filter,
 /// complementing the early-pruning heuristic to ensure no false positives slip through.
+#[allow(clippy::too_many_arguments)]
 pub fn phase4_exact_ray_casting(
     prefix: &Prefix,
     target_min: &Uint,
@@ -344,9 +346,9 @@ pub fn phase4_exact_ray_casting(
     math_interruptions: &std::sync::atomic::AtomicUsize,
     sigma_cache: &SigmaCache,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
-    max_idx_3: usize,
-    max_idx_5: usize,
-    components_len: usize,
+    _max_idx_3: usize,
+    _max_idx_5: usize,
+    _components_len: usize,
 ) -> RaycastOutcome {
     let _config = crate::policy::get_safe_config();
 
@@ -515,10 +517,10 @@ pub fn phase4_exact_ray_casting(
                                 None => continue,
                             };
 
-                            if &two_n_plus_one % &s_l_tiered != Uint::from_u128(0 as u128) {
+                            if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
                                 continue;
                             }
-                            let required_s_r = &two_n_plus_one / &s_l_tiered;
+                            let required_s_r = two_n_plus_one / s_l_tiered;
 
                             if required_s_r <= n_r {
                                 continue;
@@ -538,7 +540,7 @@ pub fn phase4_exact_ray_casting(
                         }
 
                         if !candidates_to_factor.is_empty() {
-                            for &(c, z_tiered, required_s_r) in candidates_to_factor.iter() {
+                            for &(_c, z_tiered, required_s_r) in candidates_to_factor.iter() {
                                 if verify_candidate_cpu_only(z_tiered, required_s_r, sigma_cache) {
                                     let total_n = prefix.n_l * z_tiered * z_tiered;
                                     let event = crate::events::SearchEvent::Candidate {
@@ -621,7 +623,7 @@ mod tests {
 #[cfg(test)]
 mod additional_tests {
     use super::*;
-    use num_traits::Bounded;
+
     use proptest::prelude::*;
 
     #[test]

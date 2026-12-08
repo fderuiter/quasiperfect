@@ -147,6 +147,8 @@ impl TraceEvent {
     }
 }
 
+// Crossbeam SendError returns the unsent TraceEvent payload by value.
+#[allow(clippy::result_large_err)]
 pub fn send_trace_event(
     tx: &Sender<TraceEvent>,
     event: TraceEvent,

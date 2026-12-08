@@ -103,7 +103,7 @@ mod tests {
         assert!(!(u128::MAX - 2).is_valid_mod_8()); // % 8 == 5
 
         // High bit shift tests
-        let high_val = (1u128 << 100);
+        let high_val = 1u128 << 100;
         assert!((high_val + 1).is_valid_mod_8());
         assert!((high_val + 3).is_valid_mod_8());
         assert!(!(high_val + 5).is_valid_mod_8());
