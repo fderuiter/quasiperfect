@@ -133,7 +133,6 @@ class TestIngestCertMissingFile(unittest.TestCase):
             missing_path = os.path.join(tmp_dir, "no_cert.json")
 
             orig_env = os.environ.get("UALBF_CERT_PATH")
-            orig_cwd = os.getcwd()
 
             # Mock verification_lib
             mock_verif = types.ModuleType("verification_lib")
@@ -146,7 +145,6 @@ class TestIngestCertMissingFile(unittest.TestCase):
             sys.modules["verification_lib"] = mock_verif
             try:
                 os.environ["UALBF_CERT_PATH"] = missing_path
-                os.chdir(tmp_dir)
 
                 with self.assertRaises(SystemExit) as cm:
                     ingest_cert.main(cert_path=missing_path, output_dir=tmp_dir)
@@ -160,7 +158,6 @@ class TestIngestCertMissingFile(unittest.TestCase):
                         importlib.import_module("verification_lib")
                     except ImportError:
                         pass
-                os.chdir(orig_cwd)
                 if orig_env is None:
                     os.environ.pop("UALBF_CERT_PATH", None)
                 else:
@@ -219,7 +216,6 @@ class TestCollisionDetection(unittest.TestCase):
                 json.dump(_minimal_cert(), f)
 
             orig_env = os.environ.get("UALBF_CERT_PATH")
-            orig_cwd = os.getcwd()
 
             mock_verif = types.ModuleType("verification_lib")
             mock_verif.validate_certificate = lambda x: x
@@ -233,7 +229,6 @@ class TestCollisionDetection(unittest.TestCase):
 
             try:
                 os.environ["UALBF_CERT_PATH"] = cert_path
-                os.chdir(paper_dir)
 
                 captured_err = io.StringIO()
                 sys.stderr = captured_err
@@ -270,7 +265,6 @@ class TestCollisionDetection(unittest.TestCase):
                         importlib.import_module("verification_lib")
                     except ImportError:
                         pass
-                os.chdir(orig_cwd)
                 if orig_env is None:
                     os.environ.pop("UALBF_CERT_PATH", None)
                 else:
@@ -297,7 +291,6 @@ class TestManifestStatusGate(unittest.TestCase):
                 json.dump(_minimal_cert(manifest_hash=mhash), f)
 
         orig_env = os.environ.copy()
-        orig_cwd = os.getcwd()
 
         mock_verif = types.ModuleType("verification_lib")
         mock_verif.validate_certificate = lambda x: json.loads(x)
@@ -313,8 +306,6 @@ class TestManifestStatusGate(unittest.TestCase):
             os.environ["UALBF_CERT_PATH"] = cert_path
             if env_vars:
                 os.environ.update(env_vars)
-
-            os.chdir(paper_dir)
 
             captured_err = io.StringIO()
             sys.stderr = captured_err
@@ -344,7 +335,6 @@ class TestManifestStatusGate(unittest.TestCase):
                     pass
             if root_dir in sys.path:
                 sys.path.remove(root_dir)
-            os.chdir(orig_cwd)
             os.environ.clear()
             os.environ.update(orig_env)
 

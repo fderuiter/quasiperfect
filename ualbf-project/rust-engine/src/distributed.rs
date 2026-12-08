@@ -2835,6 +2835,54 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// Panic-safe RAII temporary directory for distributed tests.
+    /// Automatically removes the directory and all nested checkpoint/trace/staging artifacts on Drop.
+    struct TempTestDir {
+        path: PathBuf,
+    }
+
+    impl TempTestDir {
+        fn new(prefix: &str) -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let pid = std::process::id();
+            let path =
+                std::env::temp_dir().join(format!("ualbf_distributed_{}_{}_{}", prefix, pid, id));
+            fs::create_dir_all(&path).expect("failed to create temporary test directory");
+            Self { path }
+        }
+
+        fn path_str(&self, name: &str) -> String {
+            self.path.join(name).to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn test_temp_test_dir_cleans_up_on_panic() {
+        let created_path = Arc::new(Mutex::new(None::<PathBuf>));
+        let path_slot = Arc::clone(&created_path);
+        let result = std::panic::catch_unwind(move || {
+            let tmp = TempTestDir::new("panic_cleanup");
+            let file_path = tmp.path_str("checkpoint.json");
+            fs::write(&file_path, "{}").unwrap();
+            assert!(Path::new(&file_path).exists());
+            *path_slot.lock().unwrap() = Some(tmp.path.clone());
+            panic!("simulated test failure");
+        });
+        assert!(result.is_err());
+        let dir_path = created_path.lock().unwrap().clone().unwrap();
+        assert!(
+            !dir_path.exists(),
+            "TempTestDir must remove its directory even when a test panics"
+        );
+    }
+
     fn test_handshake_config() -> HandshakeConfig {
         HandshakeConfig::default_from_policy()
     }
@@ -2853,8 +2901,8 @@ mod tests {
 
     #[test]
     fn test_save_and_load_checkpoint_unified() {
-        let temp_path = "test_checkpoint_unified.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("unified");
+        let temp_path = tmp.path_str("test_checkpoint_unified.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2884,12 +2932,12 @@ mod tests {
         };
 
         let json = serde_json::to_string(&schema).unwrap();
-        fs::write(temp_path, json).unwrap();
+        fs::write(&temp_path, json).unwrap();
 
         // Load it back
         let default_units = vec![];
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(ok);
         assert!(completed.is_empty());
         // It should have: pending + active.
@@ -2898,14 +2946,12 @@ mod tests {
         assert_eq!(loaded[0].start_bound, vec![1, 2]);
         assert_eq!(loaded[1].start_bound, vec![5, 6]);
         assert_eq!(loaded[2].start_bound, vec![9, 10]); // Recovered active task priority!
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_load_checkpoint_legacy_fallback() {
-        let temp_path = "test_checkpoint_legacy.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("legacy");
+        let temp_path = tmp.path_str("test_checkpoint_legacy.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2920,27 +2966,25 @@ mod tests {
 
         let legacy_data = vec![p1, p2];
         let json = serde_json::to_string(&legacy_data).unwrap();
-        fs::write(temp_path, json).unwrap();
+        fs::write(&temp_path, json).unwrap();
 
         // Load it back
         let default_units = vec![];
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(ok);
         assert!(completed.is_empty());
         assert_eq!(loaded.len(), 2);
         assert_eq!(loaded[0].start_bound, vec![1, 2]);
         assert_eq!(loaded[1].start_bound, vec![5, 6]);
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_load_checkpoint_corrupt_fallback() {
-        let temp_path = "test_checkpoint_corrupt.json";
-        let _ = fs::remove_file(temp_path);
+        let tmp = TempTestDir::new("corrupt");
+        let temp_path = tmp.path_str("test_checkpoint_corrupt.json");
 
-        fs::write(temp_path, "{invalid_json: true").unwrap();
+        fs::write(&temp_path, "{invalid_json: true").unwrap();
 
         let p_default = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -2950,21 +2994,17 @@ mod tests {
         let default_units = vec![p_default.clone()];
 
         let (loaded, completed, _retries, ok) =
-            load_checkpoint_or_fallback(temp_path, default_units);
+            load_checkpoint_or_fallback(&temp_path, default_units);
         assert!(!ok); // Rejected corrupt JSON
         assert!(completed.is_empty());
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].start_bound, vec![99]);
-
-        let _ = fs::remove_file(temp_path);
     }
 
     #[test]
     fn test_save_checkpoint_atomic() {
-        let temp_path = "test_checkpoint_atomic.json";
-        let _ = fs::remove_file(temp_path);
-        let temp_tmp_path = "test_checkpoint_atomic.json.tmp";
-        let _ = fs::remove_file(temp_tmp_path);
+        let tmp = TempTestDir::new("atomic");
+        let temp_path = tmp.path_str("test_checkpoint_atomic.json");
 
         let p1 = RangeWorkUnit {
             partition: crate::obstruction::Mod3Partition::DivisibleBy3,
@@ -3001,7 +3041,7 @@ mod tests {
         retries.insert(c1, 1);
 
         save_checkpoint(
-            temp_path,
+            &temp_path,
             &queue,
             &active_workers,
             &completed_set,
@@ -3011,8 +3051,8 @@ mod tests {
         );
 
         // Verify test_checkpoint_atomic.json exists and contains correct content
-        assert!(std::path::Path::new(temp_path).exists());
-        let content = fs::read_to_string(temp_path).unwrap();
+        assert!(std::path::Path::new(&temp_path).exists());
+        let content = fs::read_to_string(&temp_path).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.pending.len(), 1);
         assert_eq!(schema.active.len(), 1);
@@ -3020,10 +3060,6 @@ mod tests {
         assert_eq!(schema.pending[0].start_bound, vec![1, 2]);
         assert_eq!(schema.active[0].start_bound, vec![5, 6]);
         assert_eq!(schema.completed[0].start_bound, vec![9, 10]);
-
-        // Clean up
-        let _ = fs::remove_file(temp_path);
-        let _ = fs::remove_file(temp_tmp_path);
     }
 
     #[test]
@@ -3235,8 +3271,8 @@ mod tests {
 
     #[test]
     fn test_run_controller_telemetry_and_ranges() {
-        let checkpoint = "checkpoint_test_telemetry.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("telemetry");
+        let checkpoint = _tmp.path_str("checkpoint_test_telemetry.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3253,8 +3289,9 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3352,13 +3389,12 @@ mod tests {
         assert_eq!(telemetry.boundary_pruned, 3);
         assert_eq!(telemetry.math_interruptions, 0);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_duplicate_work_request_requeues_task() {
-        let checkpoint = "checkpoint_test_duplicate.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("duplicate");
+        let checkpoint = _tmp.path_str("checkpoint_test_duplicate.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3375,8 +3411,9 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1, unit2], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3439,13 +3476,12 @@ mod tests {
         assert!(is_complete);
         assert_eq!(telemetry.total_branches, 100);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_lagging_worker_event_rejection() {
-        let checkpoint = "checkpoint_test_lagging.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("lagging");
+        let checkpoint = _tmp.path_str("checkpoint_test_lagging.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3458,8 +3494,9 @@ mod tests {
 
         let addr_clone = addr.clone();
         let unit1_clone = unit1.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![unit1_clone], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![unit1_clone], &checkpoint_clone)
         });
 
         thread::sleep(Duration::from_millis(50));
@@ -3515,13 +3552,12 @@ mod tests {
         assert_eq!(telemetry.total_branches, 100);
         assert_eq!(ranges.len(), 1);
         assert_eq!(ranges[0], unit1);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_requeued_task_completion_deduplication() {
-        let checkpoint = "checkpoint_test_dedup.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("dedup");
+        let checkpoint = _tmp.path_str("checkpoint_test_dedup.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3538,11 +3574,12 @@ mod tests {
         };
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
             run_controller_with_checkpoint(
                 &addr_clone,
                 vec![unit1.clone(), unit2.clone()],
-                checkpoint,
+                &checkpoint_clone,
             )
         });
 
@@ -3617,13 +3654,12 @@ mod tests {
         assert!(is_complete);
         assert_eq!(telemetry.total_branches, 400);
         assert_eq!(ranges.len(), 2);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_bounded_task_requeue_on_dfs_interrupted() {
-        let checkpoint = "checkpoint_test_interrupted.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("interrupted");
+        let checkpoint = _tmp.path_str("checkpoint_test_interrupted.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3636,8 +3672,9 @@ mod tests {
         let work_units = vec![u1.clone()];
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, work_units, checkpoint)
+            run_controller_with_checkpoint(&addr_clone, work_units, &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3699,13 +3736,12 @@ mod tests {
         assert_eq!(telemetry.abundance_pruned, 2);
         assert_eq!(telemetry.math_interruptions, 0);
         assert_eq!(ranges.len(), 1);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_bounded_task_requeue_exceed_max_retries() {
-        let checkpoint = "checkpoint_test_exceed.json";
-        let _ = fs::remove_file(checkpoint);
+        let _tmp = TempTestDir::new("exceed");
+        let checkpoint = _tmp.path_str("checkpoint_test_exceed.json");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
@@ -3718,8 +3754,9 @@ mod tests {
         let work_units = vec![u1.clone()];
 
         let addr_clone = addr.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, work_units, checkpoint)
+            run_controller_with_checkpoint(&addr_clone, work_units, &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3757,20 +3794,20 @@ mod tests {
         assert!(!is_complete);
         assert_eq!(telemetry.math_interruptions, 4);
         assert!(ranges.is_empty()); // Range was NOT completed
-        let _ = fs::remove_file(checkpoint);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
     }
 
     #[test]
     fn test_run_controller_incomplete_run_returns_false() {
-        let _ = fs::remove_file("checkpoint.json");
+        let tmp = TempTestDir::new("incomplete");
+        let checkpoint = tmp.path_str("checkpoint.json");
 
         // 1. Test total_units == 0 returns is_complete == false
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
         drop(listener);
 
-        let (_, _, is_complete_empty) = run_controller(&addr, vec![]).unwrap();
+        let (_, _, is_complete_empty) =
+            run_controller_with_checkpoint(&addr, vec![], &checkpoint).unwrap();
         assert!(!is_complete_empty);
 
         // 2. Test invalid bind address returns error
@@ -3779,7 +3816,8 @@ mod tests {
             start_bound: vec![1],
             end_bound: vec![2],
         };
-        let bind_res = run_controller("invalid_address:99999", vec![unit1]);
+        let bind_res =
+            run_controller_with_checkpoint("invalid_address:99999", vec![unit1], &checkpoint);
         assert!(bind_res.is_err());
 
         // 3. Test partial checkpoint resumption returns error on invalid address
@@ -3794,7 +3832,7 @@ mod tests {
             end_bound: vec![30],
         };
         save_checkpoint(
-            "checkpoint.json",
+            &checkpoint,
             std::slice::from_ref(&unit_pending),
             &HashMap::new(),
             &HashSet::from([unit_done.clone()]),
@@ -3803,19 +3841,20 @@ mod tests {
             1,
         );
 
-        let res_partial = run_controller("invalid_address:99999", vec![]);
+        let res_partial =
+            run_controller_with_checkpoint("invalid_address:99999", vec![], &checkpoint);
         assert!(res_partial.is_err());
-        assert!(fs::metadata("checkpoint.json").is_ok());
-
-        let _ = fs::remove_file("checkpoint.json");
+        assert!(fs::metadata(&checkpoint).is_ok());
     }
 
     #[test]
     fn test_run_controller_socket_bind_error() {
+        let tmp = TempTestDir::new("bind_error");
+        let checkpoint = tmp.path_str("checkpoint.json");
         let bound_listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = bound_listener.local_addr().unwrap().to_string();
 
-        let res = run_controller(&addr, vec![]);
+        let res = run_controller_with_checkpoint(&addr, vec![], &checkpoint);
         assert!(res.is_err());
         match res {
             Err(ControllerError::BindError { addr: err_addr, .. }) => {
@@ -3842,9 +3881,8 @@ mod tests {
 
     #[test]
     fn test_handshake_rejection_invalid_token_and_config_mismatch() {
-        let checkpoint = "checkpoint_test_handshake_reject.json";
-        let _ = fs::remove_file(checkpoint);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let _tmp = TempTestDir::new("handshake_reject");
+        let checkpoint = _tmp.path_str("checkpoint_test_handshake_reject.json");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -3870,8 +3908,9 @@ mod tests {
 
         let addr_clone = addr.clone();
         let ctrl_cfg = base_cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![unit], checkpoint, &ctrl_cfg, token)
+            run_controller_with_config(&addr_clone, vec![unit], &checkpoint_clone, &ctrl_cfg, token)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -3965,16 +4004,13 @@ mod tests {
         assert_eq!(out.telemetry.total_branches, 42);
         assert_eq!(out.telemetry.math_interruptions, 0);
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_trace_assembly_and_witness_transactional_commits_across_retries() {
-        let checkpoint = "checkpoint_test_trace_witness.json";
-        let merged_trace = "test_merged_distributed_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("trace_witness");
+        let checkpoint = tmp.path_str("checkpoint_test_trace_witness.json");
+        let merged_trace = tmp.path_str("test_merged_distributed_trace.jsonl");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -3995,11 +4031,12 @@ mod tests {
 
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
             run_controller_with_config(
                 &addr_clone,
                 vec![u0.clone(), u1.clone()],
-                checkpoint,
+                &checkpoint_clone,
                 &ctrl_cfg,
                 token,
             )
@@ -4126,8 +4163,8 @@ mod tests {
         assert_eq!(out.compositeness_witnesses[1].candidate, 16);
 
         // Merge traces and verify canonical order and absence of stale lines
-        merge_committed_traces(&out.committed_trace_paths, merged_trace).unwrap();
-        let merged_content = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&out.committed_trace_paths, &merged_trace).unwrap();
+        let merged_content = fs::read_to_string(&merged_trace).unwrap();
         let lines: Vec<&str> = merged_content.lines().collect();
         assert_eq!(lines.len(), 2);
         assert!(!merged_content.contains("stale_attempt"));
@@ -4135,19 +4172,15 @@ mod tests {
         assert!(lines[1].contains(r#""work_unit_id":1"#));
 
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
     fn test_checkpoint_restart_preserves_committed_telemetry_and_artifacts() {
-        let checkpoint = "checkpoint_test_restart_accounting.json";
-        let merged_trace = "test_restart_merged_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("restart_accounting");
+        let checkpoint = tmp.path_str("checkpoint_test_restart_accounting.json");
+        let merged_trace = tmp.path_str("test_restart_merged_trace.jsonl");
 
-        let staging_dir = staging_dir_for_checkpoint(checkpoint);
+        let staging_dir = staging_dir_for_checkpoint(&checkpoint);
         fs::create_dir_all(&staging_dir).unwrap();
 
         let u0 = RangeWorkUnit {
@@ -4200,7 +4233,7 @@ mod tests {
             next_attempt_id: 5,
             handshake_config: None,
         };
-        fs::write(checkpoint, serde_json::to_string(&schema).unwrap()).unwrap();
+        fs::write(&checkpoint, serde_json::to_string(&schema).unwrap()).unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -4210,8 +4243,15 @@ mod tests {
         let token = "restart-token";
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_config(&addr_clone, vec![u0, u1], checkpoint, &ctrl_cfg, token)
+            run_controller_with_config(
+                &addr_clone,
+                vec![u0, u1],
+                &checkpoint_clone,
+                &ctrl_cfg,
+                token,
+            )
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4259,14 +4299,12 @@ mod tests {
         assert_eq!(out.lattice_witnesses.len(), 1);
         assert_eq!(out.compositeness_witnesses.len(), 1);
 
-        merge_committed_traces(&out.committed_trace_paths, merged_trace).unwrap();
-        let merged = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&out.committed_trace_paths, &merged_trace).unwrap();
+        let merged = fs::read_to_string(&merged_trace).unwrap();
         assert!(merged.contains("pre_restart"));
         assert!(merged.contains("post_restart"));
 
         cleanup_staging_dir(&out.staging_dir);
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
@@ -4335,17 +4373,16 @@ mod tests {
         drop(listener);
         let addr = format!("127.0.0.1:{}", port);
 
-        let checkpoint = "test_e2e_two_workers_checkpoint.json";
-        let merged_trace = "test_e2e_two_workers_trace.jsonl";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(merged_trace);
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("e2e_two_workers");
+        let checkpoint = tmp.path_str("test_e2e_two_workers_checkpoint.json");
+        let merged_trace = tmp.path_str("test_e2e_two_workers_trace.jsonl");
 
         let ctrl_addr = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
-            run_controller_with_config(&ctrl_addr, ctrl_units, checkpoint, &ctrl_cfg, token)
+            run_controller_with_config(&ctrl_addr, ctrl_units, &checkpoint_clone, &ctrl_cfg, token)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4407,8 +4444,8 @@ mod tests {
         verification_lib::compute_path_continuity(&ranges_json).expect("path continuity must hold");
 
         // Merge committed traces into canonical trace.jsonl and verify JSONL validity
-        merge_committed_traces(&ctrl_out.committed_trace_paths, merged_trace).unwrap();
-        let merged = fs::read_to_string(merged_trace).unwrap();
+        merge_committed_traces(&ctrl_out.committed_trace_paths, &merged_trace).unwrap();
+        let merged = fs::read_to_string(&merged_trace).unwrap();
         let lines: Vec<&str> = merged.lines().filter(|l| !l.trim().is_empty()).collect();
         if !cfg!(feature = "allow-unverified-stub-fallback") {
             assert!(!lines.is_empty(), "merged trace.jsonl must be non-empty");
@@ -4425,8 +4462,6 @@ mod tests {
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
         assert!(!ctrl_out.staging_dir.exists());
-        let _ = fs::remove_file(merged_trace);
-        let _ = fs::remove_file(checkpoint);
     }
 
     #[test]
@@ -4530,10 +4565,8 @@ mod tests {
 
     #[test]
     fn test_heartbeat_and_request_work_nonblocking_during_checkpoint_io() {
-        let checkpoint = "/tmp/test_checkpoint_nonblocking_io.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("nonblocking_io");
+        let checkpoint = tmp.path_str("test_checkpoint_nonblocking_io.json");
 
         let num_units = 16usize;
         let units: Vec<RangeWorkUnit> = (0..num_units)
@@ -4570,11 +4603,12 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &checkpoint_clone,
                 &ctrl_cfg,
                 token,
                 Some(hook),
@@ -4679,7 +4713,7 @@ mod tests {
         assert_eq!(ctrl_out.completed_ranges.len(), num_units);
 
         // Verify clean-exit flush wrote the complete final state to disk.
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.completed.len(), num_units);
         assert!(schema.pending.is_empty());
@@ -4695,16 +4729,12 @@ mod tests {
         );
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     #[test]
     fn test_clean_exit_flushes_final_checkpoint_on_retry_exhaustion() {
-        let checkpoint = "/tmp/test_checkpoint_flush_retry_exhaustion.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("flush_retry_exhaustion");
+        let checkpoint = tmp.path_str("test_checkpoint_flush_retry_exhaustion.json");
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -4717,8 +4747,9 @@ mod tests {
         };
         let addr_clone = addr.clone();
         let u1_clone = u1.clone();
+        let checkpoint_clone = checkpoint.clone();
         let controller_handle = thread::spawn(move || {
-            run_controller_with_checkpoint(&addr_clone, vec![u1_clone], checkpoint)
+            run_controller_with_checkpoint(&addr_clone, vec![u1_clone], &checkpoint_clone)
         });
         thread::sleep(Duration::from_millis(50));
 
@@ -4749,24 +4780,18 @@ mod tests {
         assert!(ranges.is_empty());
 
         // Immediately inspect checkpoint on disk with no extra sleep: clean exit must have flushed it.
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.pending, vec![u1.clone()]);
         assert!(schema.active.is_empty());
         assert!(schema.completed.is_empty());
         assert_eq!(schema.retries, vec![(u1, DEFAULT_MAX_RETRIES + 1)]);
-
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     #[test]
     fn test_concurrent_multi_worker_checkpoint_coalescing() {
-        let checkpoint = "/tmp/bench_checkpoint_throughput.json";
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
-        cleanup_staging_dir(&staging_dir_for_checkpoint(checkpoint));
+        let tmp = TempTestDir::new("checkpoint_coalescing");
+        let checkpoint = tmp.path_str("bench_checkpoint_throughput.json");
 
         let num_units = 400usize;
         let num_workers = 8usize;
@@ -4793,11 +4818,12 @@ mod tests {
         let addr_clone = addr.clone();
         let ctrl_cfg = cfg.clone();
         let ctrl_units = units.clone();
+        let checkpoint_clone = checkpoint.clone();
         let ctrl_handle = thread::spawn(move || {
             run_controller_with_config_impl(
                 &addr_clone,
                 ctrl_units,
-                checkpoint,
+                &checkpoint_clone,
                 &ctrl_cfg,
                 token,
                 Some(hook),
@@ -4862,7 +4888,7 @@ mod tests {
             sync_calls
         );
 
-        let content = fs::read_to_string(checkpoint).unwrap();
+        let content = fs::read_to_string(&checkpoint).unwrap();
         let schema: CheckpointSchema = serde_json::from_str(&content).unwrap();
         assert_eq!(schema.completed.len(), num_units);
         assert!(schema.pending.is_empty());
@@ -4881,8 +4907,6 @@ mod tests {
         );
 
         cleanup_staging_dir(&ctrl_out.staging_dir);
-        let _ = fs::remove_file(checkpoint);
-        let _ = fs::remove_file(format!("{}.tmp", checkpoint));
     }
 
     struct MinimalWorkerFixture {

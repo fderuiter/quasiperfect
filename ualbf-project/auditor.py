@@ -4,6 +4,7 @@ import ast
 import cli_util
 import contextlib
 import difflib
+import inspect
 import json
 import os
 import re
@@ -341,8 +342,8 @@ def _find_compiled_verification_lib(search_dirs):
     return None
 
 
-def ensure_verification_lib():
-    repo_root = get_repo_root()
+def ensure_verification_lib(repo_root: str | None = None):
+    repo_root = os.path.abspath(repo_root) if repo_root is not None else get_repo_root()
     verif_lib_dir = os.path.join(repo_root, "verification-lib")
     rel_target = os.path.join(repo_root, "target", "release")
     verif_target = os.path.join(verif_lib_dir, "target", "release")
@@ -383,6 +384,7 @@ def ensure_verification_lib():
                 "--manifest-path",
                 manifest_path,
             ],
+            cwd=repo_root,
             check=True,
         )
 
@@ -415,8 +417,8 @@ def ensure_verification_lib():
             cert_util.reload_verification_lib(repo_root)
 
 
-def fetch_proofwidgets_assets(cwd=None, env=None):
-    repo_root = get_repo_root()
+def fetch_proofwidgets_assets(cwd=None, env=None, repo_root=None):
+    repo_root = os.path.abspath(repo_root) if repo_root is not None else get_repo_root()
     script_path = os.path.join(repo_root, "scripts", "fetch_proofwidgets_assets.sh")
     if not os.path.isfile(script_path):
         script_path = os.path.join(
@@ -604,24 +606,26 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         pass
 
 
-def generate_manifest(check: bool = False):
+def generate_manifest(check: bool = False, repo_root: str | None = None):
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
-        return _generate_manifest_impl(check_mode=check)
+        return _generate_manifest_impl(check_mode=check, repo_root=repo_root)
 
-    host_dir = get_repo_root()
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if not (
-        os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
-        or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
-        or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
-    ):
-        if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
-            host_dir = script_dir
+    if repo_root is not None:
+        host_dir = os.path.abspath(repo_root)
+    else:
+        host_dir = get_repo_root()
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        if not (
+            os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
+            or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
+            or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
+        ):
+            if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
+                host_dir = script_dir
 
     audit_id = uuid.uuid4().hex
     staging_dir = f"/tmp/ualbf_audit_{audit_id}"
 
-    old_cwd = os.getcwd()
     old_env_staging = os.environ.get("UALBF_IN_STAGING_WORKSPACE")
     host_manifest = os.path.join(host_dir, "proof_manifest.json")
     commit_state = {"finalized": False}
@@ -630,13 +634,13 @@ def generate_manifest(check: bool = False):
         _setup_staging_workspace(host_dir, staging_dir)
 
         os.environ["UALBF_IN_STAGING_WORKSPACE"] = "1"
-        os.chdir(staging_dir)
 
         try:
             return _generate_manifest_impl(
                 check_mode=check,
                 host_manifest_path=host_manifest,
                 commit_state=commit_state,
+                repo_root=staging_dir,
             )
         finally:
             staging_manifest = os.path.join(staging_dir, "proof_manifest.json")
@@ -647,7 +651,6 @@ def generate_manifest(check: bool = False):
             ):
                 _atomic_copy_file(staging_manifest, host_manifest)
     finally:
-        os.chdir(old_cwd)
         if old_env_staging is None:
             os.environ.pop("UALBF_IN_STAGING_WORKSPACE", None)
         else:
@@ -894,6 +897,7 @@ def _generate_manifest_impl(
     check_mode=False,
     host_manifest_path=None,
     commit_state=None,
+    repo_root=None,
 ):
     failure_categories = {}
 
@@ -907,12 +911,8 @@ def _generate_manifest_impl(
         record_failure("missing_lean")
     manifest = {"theorems": []}
 
-    repo_root = get_repo_root()
-    cwd = (
-        "lean4-proofs"
-        if os.path.exists("lean4-proofs")
-        else os.path.join(repo_root, "lean4-proofs")
-    )
+    repo_root = os.path.abspath(repo_root) if repo_root is not None else get_repo_root()
+    cwd = os.path.join(repo_root, "lean4-proofs")
 
     # Load existing manifest to preserve statuses if Lean is missing and perform unmanifested file gate check
     old_manifest = {}
@@ -920,7 +920,7 @@ def _generate_manifest_impl(
     existing_entries = {}
     existing_manifest_status = None
     existing_registered_files = set()
-    manifest_path = "proof_manifest.json"
+    manifest_path = os.path.join(repo_root, "proof_manifest.json")
     if os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
@@ -1007,7 +1007,10 @@ def _generate_manifest_impl(
                         pass
 
     # Always build and stage verification_lib before Lean/Verus steps (even without Lean)
-    ensure_verification_lib()
+    if "repo_root" in inspect.signature(ensure_verification_lib).parameters:
+        ensure_verification_lib(repo_root=repo_root)
+    else:
+        ensure_verification_lib()
     # Pre-build the isolated target to avoid full environment checks and repeated builds
     if has_lean:
         env = os.environ.copy()
@@ -1016,7 +1019,7 @@ def _generate_manifest_impl(
             env["LEAN_SYSROOT"] = lean_sysroot
             env["PATH"] = f"{os.path.join(lean_sysroot, 'bin')}:{env.get('PATH', '')}"
         # Pre-fetch ProofWidgets JS assets before running Lake builds
-        fetch_proofwidgets_assets(cwd, env)
+        fetch_proofwidgets_assets(cwd, env, repo_root=repo_root)
 
         # Skip redundant Mathlib cache fetching and Lean rebuilding under GHA or when .lake/build already exists
         is_gha = os.environ.get("GITHUB_ACTIONS") == "true"
@@ -1111,11 +1114,9 @@ def _generate_manifest_impl(
                     lean_path_dirs.append(entry)
         env["LEAN_PATH"] = ":".join(lean_path_dirs)
 
-        repo_root = get_repo_root()
-        cur_root = os.getcwd()
         cwd_parent = os.path.dirname(os.path.abspath(cwd))
 
-        project_roots = [cur_root, repo_root, cwd_parent]
+        project_roots = [repo_root, cwd_parent]
         dynlib_scan_dirs = []
         for pr in project_roots:
             for sub in [
@@ -1479,12 +1480,11 @@ def _generate_manifest_impl(
     # To avoid cyclic hashing (hash changing every time it is injected), we must compute the hash on a deterministic version of the file.
     manifest["verified_logic_hash"] = "0" * 64
     manifest["verified_extension_hash"] = "0" * 64
-    with open("proof_manifest.json", "w", encoding="utf-8") as f:
+    with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
     # Use verification-cli to compute the unified verified_logic_hash
-    repo_root = get_repo_root()
     if os.path.exists(os.path.join(repo_root, "Cargo.toml")):
         candidate_cli_paths = [
             os.path.join(repo_root, "target", "release", "verification_cli"),
@@ -1506,7 +1506,10 @@ def _generate_manifest_impl(
         result = None
         if cli_path and os.path.exists(cli_path):
             result = subprocess.run(
-                [cli_path, "hash-tcb", repo_root], capture_output=True, text=True
+                [cli_path, "hash-tcb", repo_root],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
             )
         if not result or result.returncode != 0:
             # Note: the constraints mention not requiring rust toolchain during *verification*,
@@ -1528,6 +1531,7 @@ def _generate_manifest_impl(
                     "hash-tcb",
                     repo_root,
                 ],
+                cwd=repo_root,
                 capture_output=True,
                 text=True,
             )
@@ -1552,6 +1556,7 @@ def _generate_manifest_impl(
         if cli_path and os.path.exists(cli_path):
             result_ext = subprocess.run(
                 [cli_path, "hash-tcb", repo_root, "--extension"],
+                cwd=repo_root,
                 capture_output=True,
                 text=True,
             )
@@ -1577,6 +1582,7 @@ def _generate_manifest_impl(
                     repo_root,
                     "--extension",
                 ],
+                cwd=repo_root,
                 capture_output=True,
                 text=True,
             )
@@ -1589,14 +1595,14 @@ def _generate_manifest_impl(
         ext_hash = result_ext.stdout.strip()
         manifest["verified_extension_hash"] = ext_hash
 
-    with open("proof_manifest.json", "w", encoding="utf-8") as f:
+    with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
     if commit_state is not None:
         commit_state["finalized"] = True
 
-    doc_check_passed = check_documentation(manifest)
+    doc_check_passed = check_documentation(manifest, repo_root=repo_root)
     if not doc_check_passed:
         record_failure("documentation")
 
@@ -1605,7 +1611,7 @@ def _generate_manifest_impl(
         record_failure("imports")
 
     if check_mode and host_manifest_path is not None:
-        if not _compare_manifests(host_manifest_path, "proof_manifest.json"):
+        if not _compare_manifests(host_manifest_path, manifest_path):
             record_failure("manifest_drift")
 
     if failure_categories:
@@ -2298,6 +2304,11 @@ def build_arg_parser():
         ),
     )
     parser.add_argument(
+        "--repo-root",
+        default=None,
+        help="Optional path to the ualbf-project directory to audit.",
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
@@ -2317,16 +2328,18 @@ def _format_cli_command(cmd) -> str:
 
 def _run_audit_cli(argv=None) -> int:
     args = parse_args(argv)
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if not (
-        os.path.exists("proof_manifest.json")
-        or os.path.exists("bounds_manifest.json")
-        or os.path.exists("lean4-proofs")
-    ):
-        if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
-            os.chdir(script_dir)
+    target_root = args.repo_root
+    if target_root is None:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        if not (
+            os.path.exists("proof_manifest.json")
+            or os.path.exists("bounds_manifest.json")
+            or os.path.exists("lean4-proofs")
+        ):
+            if os.path.exists(os.path.join(script_dir, "proof_manifest.json")):
+                target_root = script_dir
     try:
-        generate_manifest(check=args.check)
+        generate_manifest(check=args.check, repo_root=target_root)
     except subprocess.CalledProcessError as exc:
         cmd_str = _format_cli_command(exc.cmd)
         detail = f" ({exc.stderr.strip()})" if getattr(exc, "stderr", None) else ""

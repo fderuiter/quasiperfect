@@ -1357,7 +1357,9 @@ def verify_certificate(
     return cert
 
 
-def verify_telemetry_paths(certs_list: list) -> None:
+def verify_telemetry_paths(
+    certs_list: list, recovery_output_path: str | None = None
+) -> None:
     """
     Passes certificate telemetry arrays containing inner path ranges to the Rust-backed validation core,
     asserts lexicographical continuity across all path boundaries, identifies missing intervals,
@@ -1442,8 +1444,11 @@ def verify_telemetry_paths(certs_list: list) -> None:
                 )
 
             # Write recovery file
-            recovery_file = "recovery_work_units.json"
+            recovery_file = recovery_output_path or "recovery_work_units.json"
             try:
+                recovery_parent = os.path.dirname(recovery_file)
+                if recovery_parent:
+                    os.makedirs(recovery_parent, exist_ok=True)
                 with open(recovery_file, "w", encoding="utf-8") as f:
                     json.dump(gaps, f, indent=4)
                 print(f"✓ Formatted recovery file written to: {recovery_file}")
@@ -1753,6 +1758,11 @@ def main() -> None:
         default=None,
         help="Optional path to the compiled Lean 4 validator executable",
     )
+    parser.add_argument(
+        "--recovery-output",
+        default=None,
+        help="Optional output path for recovery_work_units.json when telemetry path gaps are detected",
+    )
     args = parser.parse_args()
 
     if args.proof_tree and args.cert is None:
@@ -1882,7 +1892,7 @@ def main() -> None:
             allow_missing_sources=allow_missing_sources,
             allow_logic_mismatch=allow_logic_mismatch,
         )
-        verify_telemetry_paths([cert])
+        verify_telemetry_paths([cert], recovery_output_path=args.recovery_output)
         tel = cert.get("telemetry", {})
     else:
         print(
@@ -1906,7 +1916,7 @@ def main() -> None:
             )
 
         check_continuity(loaded_certs)
-        verify_telemetry_paths(loaded_certs)
+        verify_telemetry_paths(loaded_certs, recovery_output_path=args.recovery_output)
 
         agg_tel = loaded_certs[0]["telemetry"].copy()
 
