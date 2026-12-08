@@ -240,15 +240,13 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                     f"{manifest_name} should not be a broken symlink",
                 )
 
-            old_cwd = os.getcwd()
-            try:
-                os.chdir(temp_dir)
-                with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
-                    manifest, schema = env_util.load_manifest_and_schema()
-                    self.assertIsInstance(manifest, dict)
-                    self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
-            finally:
-                os.chdir(old_cwd)
+            with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
+                manifest, schema = env_util.load_manifest_and_schema(
+                    manifest_path=os.path.join(temp_dir, "env_manifest.json"),
+                    schema_path=os.path.join(temp_dir, "env_manifest.schema.json"),
+                )
+                self.assertIsInstance(manifest, dict)
+                self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 

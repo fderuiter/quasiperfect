@@ -87,6 +87,8 @@ class RenderMixin:
     pruned_comps: str
     qp_found: int
     abundance_pruned: int
+    raycast_pruned: int
+    boundary_pruned: int
     active_primes_cnt: int
     active_primes_str: str
     lean_initialized: bool
@@ -116,6 +118,7 @@ class RenderMixin:
         def shutdown(self, grace_seconds: float = ...) -> None: ...
         def _process_queue(self, max_items: int | None = None) -> int: ...
         def _export_telemetry(self) -> None: ...
+        def export_diagnostic_snapshot(self) -> str | None: ...
 
     def _get_lean_theorems(self) -> list[tuple[str, str]]:
         """Return the theorem list displayed in the Lean proof overlay."""
@@ -242,6 +245,8 @@ class RenderMixin:
                         f"■ Cannot raise bounds: upper bound already reached manifest ceiling 10^{_MAX_EXP}.",
                         "phase",
                     )
+        elif key in (ord("e"), ord("E")):
+            self.export_diagnostic_snapshot()
         elif key in (ord("l"), ord("L")):
             self.show_lean_overlay = not self.show_lean_overlay
             self._clamp_lean_scroll()
@@ -325,21 +330,23 @@ class RenderMixin:
             return " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
         if state == RunState.COMPLETED:
             if self.can_raise_bounds:
-                return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit. "
-            return f" Search complete (10^{_MAX_EXP} ceiling reached).  q=Quit "
+                return " Search complete. Press 'r' to raise bounds & re-run, 'q' to quit.  e=Export "
+            return (
+                f" Search complete (10^{_MAX_EXP} ceiling reached).  e=Export  q=Quit "
+            )
         if state == RunState.FAILED_LEAN:
             if self.can_raise_bounds:
-                return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
-            return " Lean build failed. r=Retry same bounds  q=Quit "
+                return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            return " Lean build failed. r=Retry same bounds  e=Export  q=Quit "
         if state == RunState.FAILED_ENGINE:
             if self.can_raise_bounds:
-                return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  q=Quit "
-            return " Engine failed. r=Retry same bounds  q=Quit "
+                return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            return " Engine failed. r=Retry same bounds  e=Export  q=Quit "
         if state == RunState.RUNNING_LEAN:
-            return " Running Lean 4 build...  q=Quit  l=Lean "
+            return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
         if self.paused:
-            return " [PAUSED]  p=Resume  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
-        return " p=Pause  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
+            return " [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
+        return " p=Pause  e=Export  q=Quit  l=Lean  ↑/↓/j/k=Scroll "
 
     def _draw_loop(self):
         self._install_signal_handlers()
@@ -558,6 +565,8 @@ class RenderMixin:
         row += 1
         prune_strs = [
             f"AbundancePrune: {self.abundance_pruned:,}",
+            f"RaycastPrune: {getattr(self, 'raycast_pruned', 0):,}",
+            f"BoundaryPrune: {getattr(self, 'boundary_pruned', 0):,}",
         ]
         prune_line = "  │  ".join(prune_strs)
         safe_addstr(
@@ -636,11 +645,16 @@ class RenderMixin:
         if y_bar < footer_y and self.bound_history:
             y_bar += 1
             if y_bar < footer_y:
+                history_title = (
+                    f"─── Bound History (last 3 of {len(self.bound_history)}) ───"
+                    if len(self.bound_history) > 3
+                    else "─── Bound History ───"
+                )
                 safe_addstr(
                     self.stdscr,
                     y_bar,
                     panel_x + 2,
-                    "─── Bound History ───",
+                    history_title[: panel_w - 4],
                     self.C_MAGENTA | curses.A_BOLD,
                 )
                 y_bar += 1

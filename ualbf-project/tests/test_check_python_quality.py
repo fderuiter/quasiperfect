@@ -173,21 +173,39 @@ def test_run_unit_tests_with_pytest_cov_keeps_addopts():
     ):
         result = check_python_quality.run_unit_tests(project_root)
         assert result is True
-        mock_run.assert_called_once()
-        cmd = mock_run.call_args[0][0]
-        assert cmd == [
+        assert mock_run.call_count == 2
+        pytest_cmd = mock_run.call_args_list[0][0][0]
+        assert pytest_cmd == [
             sys.executable,
             "-m",
             "pytest",
             "--cov",
             "--cov-report=term-missing",
             "--cov-report=xml:coverage.xml",
-            "--cov-fail-under=80",
             f"--cov-config={expected_cov_config}",
             "tests",
             "paper",
         ]
-        assert "addopts=" not in cmd
+        assert "--cov-fail-under=80" not in pytest_cmd
+        assert "addopts=" not in pytest_cmd
+        gate_cmd = mock_run.call_args_list[1][0][0]
+        assert gate_cmd == [
+            sys.executable,
+            "scripts/check_coverage_gates.py",
+            "--python-xml",
+            "coverage.xml",
+        ]
+
+
+def test_run_unit_tests_with_pytest_cov_fails_when_tiered_gate_fails():
+    pytest_ok = MagicMock(returncode=0)
+    gate_fail = MagicMock(returncode=1)
+    with (
+        patch("importlib.util.find_spec", return_value=MagicMock()),
+        patch("subprocess.run", side_effect=[pytest_ok, gate_fail]),
+    ):
+        result = check_python_quality.run_unit_tests(project_root)
+        assert result is False
 
 
 def test_pyproject_coverage_config_includes_production_and_omits_non_production(
@@ -226,9 +244,25 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
     ]
     assert len(production_modules) == 18
 
-    for rel_path in production_modules:
+    active_ratchet_modules = [
+        "rust-engine/run_gui.py",
+        "scripts/auto_merge_policy.py",
+        "scripts/check_action_pins.py",
+        "scripts/check_coverage_gates.py",
+        "scripts/check_literals.py",
+        "scripts/check_python_quality.py",
+        "scripts/export_lean_specs.py",
+        "scripts/export_site_data.py",
+        "scripts/parse_latex_log.py",
+        "scripts/validate_docs.py",
+        "scripts/validate_paper.py",
+        "scripts/validate_tuning_guide.py",
+        "scripts/verify_paper_sync.py",
+    ]
+
+    for rel_path in production_modules + active_ratchet_modules:
         abs_path = (project_root / rel_path).resolve()
-        assert abs_path.exists(), f"Expected production module missing: {rel_path}"
+        assert abs_path.exists(), f"Expected module missing: {rel_path}"
         disp = inorout.should_trace(str(abs_path))
         assert disp.trace is True, (
             f"Expected {rel_path} to be included in coverage (reason={disp.reason!r})"
@@ -236,10 +270,8 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
 
     omitted_paths = [
         "tests/test_check_python_quality.py",
-        "scripts/check_python_quality.py",
         "prototypes/example_proto.py",
         "experimental/example_exp.py",
-        "rust-engine/run_gui.py",
         "paper/test_ingest_cert.py",
     ]
     for rel_path in omitted_paths:

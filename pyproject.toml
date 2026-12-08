@@ -21,6 +21,7 @@ py-modules = [
     "hash_util",
     "matrix_utils",
     "time_utils",
+    "reference_search",
 ]
 packages = ["dashboard", "auditor_lib", "verifier_lib", "cert_lib"]
 
@@ -84,15 +85,14 @@ ignore_missing_imports = true
 source = [".", "paper"]
 omit = [
     "*/tests/*",
-    "*/scripts/*",
     "*/prototypes/*",
     "*/experimental/*",
-    "*/run_gui.py",
     "*/test_*.py",
 ]
 
 [tool.coverage.report]
-fail_under = 80
+# Tiered thresholds (80% core floor + active-module ratchet floors in ualbf-project/coverage_ratchet.json)
+# are enforced by ualbf-project/scripts/check_python_quality.py via scripts/check_coverage_gates.py.
 show_missing = true
 
 [tool.pytest.ini_options]

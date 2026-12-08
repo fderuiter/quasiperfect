@@ -54,8 +54,15 @@ def _populate_manifest_theorems(
     conjectural_theorems,
     allowed_axioms,
     record_failure,
+    repo_root=None,
 ):
     checksum_fn = resolve_auditor_attr("theorem_checksum", theorem_checksum)
+
+    def _compute_checksum(name, rel_file, status):
+        if checksum_fn is theorem_checksum and repo_root is not None:
+            return checksum_fn(name, rel_file, status, repo_root=repo_root)
+        return checksum_fn(name, rel_file, status)
+
     for thm in core_theorems:
         rel_file = lean_util.resolve_theorem_file(
             thm, cwd, proof_dir, disk_proof_files, "UALBF.lean"
@@ -65,7 +72,7 @@ def _populate_manifest_theorems(
             if not has_lean
             else theorem_statuses.get(thm, "error")
         )
-        checksum = checksum_fn(thm, rel_file, status)
+        checksum = _compute_checksum(thm, rel_file, status)
         manifest["theorems"].append(
             {"name": thm, "file": rel_file, "status": status, "checksum": checksum}
         )
@@ -77,7 +84,7 @@ def _populate_manifest_theorems(
         status = "conjectural"
         existing_entry = existing_entries.get(thm, {})
         hyp = existing_entry.get("hypothesis_dependency", "ABCConjectureStatement")
-        checksum = checksum_fn(thm, rel_file, status)
+        checksum = _compute_checksum(thm, rel_file, status)
         manifest["theorems"].append(
             {
                 "name": thm,
@@ -102,7 +109,7 @@ def _populate_manifest_theorems(
         )
         if not existing:
             status = "axiom" if has_lean else existing_statuses.get(ax_name, "axiom")
-            checksum = checksum_fn(ax_name, ax_file, status)
+            checksum = _compute_checksum(ax_name, ax_file, status)
             manifest["theorems"].append(
                 {
                     "name": ax_name,
@@ -271,6 +278,7 @@ def _generate_manifest_impl(
     host_manifest_path=None,
     commit_state=None,
     json_mode=False,
+    repo_root=None,
 ):
     json_out = sys.stdout
     stdout_ctx = (
@@ -285,6 +293,7 @@ def _generate_manifest_impl(
             commit_state=commit_state,
             json_mode=json_mode,
             json_out=json_out,
+            repo_root=repo_root,
         )
 
 
@@ -329,6 +338,7 @@ def _generate_manifest_body(
     commit_state=None,
     json_mode=False,
     json_out=None,
+    repo_root=None,
 ):
     failure_categories: dict[str, list[str]] = {}
 
@@ -342,12 +352,17 @@ def _generate_manifest_body(
         record_failure("missing_lean")
     manifest: dict[str, Any] = {"theorems": []}
 
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+    explicit_repo_root = repo_root is not None
+    if explicit_repo_root:
+        resolved_root = os.path.abspath(repo_root)
+    else:
+        resolved_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
     cwd = (
         "lean4-proofs"
-        if os.path.exists("lean4-proofs")
-        else os.path.join(repo_root, "lean4-proofs")
+        if not explicit_repo_root and os.path.exists("lean4-proofs")
+        else os.path.join(resolved_root, "lean4-proofs")
     )
+    manifest_path = os.path.join(resolved_root, "proof_manifest.json")
 
     (
         old_manifest,
@@ -355,9 +370,9 @@ def _generate_manifest_body(
         existing_entries,
         existing_manifest_status,
         existing_registered_files,
-    ) = _load_existing_manifest("proof_manifest.json")
+    ) = _load_existing_manifest(manifest_path)
 
-    proof_dir = os.path.join(repo_root, "lean4-proofs")
+    proof_dir = os.path.join(resolved_root, "lean4-proofs")
     disk_proof_files = [
         rel_path for _, rel_path in lean_util.iter_lean_proof_files(proof_dir)
     ]
@@ -382,7 +397,11 @@ def _generate_manifest_body(
         past = lean_util.get_lake_artifact_past_mtime(cwd, walk_dir)
         _touch_lean_sources(cwd, past)
 
-    resolve_auditor_attr("ensure_verification_lib", ensure_verification_lib)()
+    ensure_fn = resolve_auditor_attr("ensure_verification_lib", ensure_verification_lib)
+    if ensure_fn is ensure_verification_lib:
+        ensure_fn(repo_root=resolved_root)
+    else:
+        ensure_fn()
 
     core_theorems = resolve_auditor_attr("CORE_THEOREMS", CORE_THEOREMS)
     conjectural_theorems = resolve_auditor_attr(
@@ -392,7 +411,12 @@ def _generate_manifest_body(
 
     theorem_statuses = (
         _run_lean_verification_stage(
-            cwd, past, core_theorems, allowed_axioms, record_failure
+            cwd,
+            past,
+            core_theorems,
+            allowed_axioms,
+            record_failure,
+            repo_root=resolved_root,
         )
         if has_lean
         else {}
@@ -411,6 +435,7 @@ def _generate_manifest_body(
         conjectural_theorems,
         allowed_axioms,
         record_failure,
+        repo_root=resolved_root,
     )
 
     proof_files = [
@@ -419,34 +444,37 @@ def _generate_manifest_body(
     ]
     manifest["proof_files"] = sorted(proof_files, key=lambda x: x["file"])
 
-    _validate_bounds_manifest(manifest, repo_root)
-    _populate_bindings(manifest, repo_root, cwd, record_failure)
+    _validate_bounds_manifest(manifest, resolved_root)
+    _populate_bindings(manifest, resolved_root, cwd, record_failure)
 
     manifest["verified_logic_hash"] = "0" * 64
     manifest["verified_extension_hash"] = "0" * 64
-    with open("proof_manifest.json", "w", encoding="utf-8") as f:
+    with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
-    _compute_tcb_hashes(manifest, repo_root)
+    if not explicit_repo_root:
+        resolved_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+    _compute_tcb_hashes(manifest, resolved_root)
 
-    with open("proof_manifest.json", "w", encoding="utf-8") as f:
+    with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
         f.write("\n")
 
     if commit_state is not None:
         commit_state["finalized"] = True
 
-    if not resolve_auditor_attr("check_documentation", check_documentation)(manifest):
+    if not resolve_auditor_attr("check_documentation", check_documentation)(
+        manifest, repo_root=resolved_root
+    ):
         record_failure("documentation")
 
-    if not resolve_auditor_attr("check_imports", check_imports)(repo_root):
+    if not resolve_auditor_attr("check_imports", check_imports)(resolved_root):
         record_failure("imports")
 
     if check_mode and host_manifest_path is not None:
         compare_fn = resolve_auditor_attr("_compare_manifests", _compare_manifests)
-        if not compare_fn(host_manifest_path, "proof_manifest.json"):
+        if not compare_fn(host_manifest_path, manifest_path):
             record_failure("manifest_drift")
 
     if failure_categories:

@@ -1,8 +1,10 @@
 """Engine telemetry parsing, queue dispatch, and JSON telemetry export."""
 
+import contextlib
 import json
 import os
 import queue
+import tempfile
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -417,13 +419,20 @@ class TelemetryMixin:
             total_branches = int(data.get("total_branches", 0))
             ap = int(data.get("ap", 0))
             rp = int(data.get("rp", 0))
+            bp = int(data.get("bp", 0))
             self.progress_pct = 100.0
             self.processed_text = f"{total_branches:,}"
             self.abundance_pruned = ap
-            self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
+            self.raycast_pruned = rp
+            self.boundary_pruned = bp
+            self.status_text = (
+                f"DFS complete. Evaluated Branches: {total_branches} | "
+                f"AbPruned: {ap} | RaycastPruned: {rp} | BoundaryPruned: {bp}"
+            )
             self.eta_text = "0s"
             self._log(
-                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} raycast_pruned={rp:,}",
+                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} "
+                f"raycast_pruned={rp:,} boundary_pruned={bp:,}",
                 "success",
             )
         elif event_type == "Done":
@@ -475,6 +484,12 @@ class TelemetryMixin:
                 "max_exponent": max_exponent,
                 "exhaustive": exhaustive,
             },
+            "pruning": {
+                "abundance_pruned": getattr(self, "abundance_pruned", 0),
+                "raycast_pruned": getattr(self, "raycast_pruned", 0),
+                "boundary_pruned": getattr(self, "boundary_pruned", 0),
+                "overflow_count": getattr(self, "overflow_count", 0),
+            },
             "lean_statuses": {
                 "sorry_count": (
                     self.lean_status.sorry_count if hasattr(self, "lean_status") else 0
@@ -503,8 +518,25 @@ class TelemetryMixin:
             if output_dir
             else "telemetry.json"
         )
+        tmp_path = None
         try:
-            with open(telemetry_path, "w", encoding="utf-8") as f:
-                json.dump(telemetry, f, indent=2)
+            telemetry_abs = os.path.abspath(telemetry_path)
+            telemetry_dir = os.path.dirname(telemetry_abs)
+            os.makedirs(telemetry_dir, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=telemetry_dir,
+                prefix=".telemetry.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = tmp_file.name
+                json.dump(telemetry, tmp_file, indent=2)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(tmp_path, telemetry_abs)
         except Exception:
-            pass
+            if tmp_path and os.path.exists(tmp_path):
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)

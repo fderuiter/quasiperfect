@@ -14,10 +14,17 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 import run_gui
 
 project_dir = Path(__file__).parent.parent
 rust_engine_dir = project_dir / "rust-engine"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_dashboard_script_dir(monkeypatch, tmp_path):
+    """Isolate run_gui._SCRIPT_DIR so persisted logs/bound_history.json never leaks between tests."""
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
 
 
 def _pid_alive(pid: int) -> bool:

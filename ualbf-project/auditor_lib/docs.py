@@ -48,6 +48,10 @@ def _resolve_target_path(
         return True
     if os.path.exists(os.path.join(manifest_dir, target.lstrip("/"))):
         return True
+    if target.lstrip("/") == "ualbf-project" and os.path.exists(
+        os.path.join(manifest_dir, "proof_manifest.json")
+    ):
+        return True
     if target.lstrip("/").startswith("ualbf-project/"):
         target_stripped = target.lstrip("/")[len("ualbf-project/") :]
         if os.path.exists(os.path.join(manifest_dir, target_stripped)):

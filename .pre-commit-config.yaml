@@ -70,7 +70,7 @@ repos:
         name: Site data bundle check (export_site_data.py --check)
         entry: python3 ualbf-project/scripts/export_site_data.py --check
         language: system
-        files: (site-data/verified_claims\.json$|bounds_manifest\.json$|proof_manifest\.json$|docs_manifest\.json$|export_site_data\.py$)
+        files: (site-data/verified_claims\.json$|bounds_manifest\.json$|proof_manifest\.json$|docs_manifest\.json$|env_manifest\.json$|lean-toolchain$|flake\.nix$|export_site_data\.py$)
         pass_filenames: false
 
       - id: rust-clippy

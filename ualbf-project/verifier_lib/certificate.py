@@ -208,7 +208,9 @@ def verify_certificate(
     return cert
 
 
-def verify_telemetry_paths(certs_list: list) -> None:
+def verify_telemetry_paths(
+    certs_list: list, recovery_output_path: str | None = None
+) -> None:
     """
     Passes certificate telemetry arrays containing inner path ranges to the Rust-backed validation core,
     asserts lexicographical continuity across all path boundaries, identifies missing intervals,
@@ -293,7 +295,10 @@ def verify_telemetry_paths(certs_list: list) -> None:
                 )
 
             # Write recovery file
-            recovery_file = "recovery_work_units.json"
+            recovery_file = recovery_output_path or "recovery_work_units.json"
+            recovery_parent = os.path.dirname(recovery_file)
+            if recovery_parent:
+                os.makedirs(recovery_parent, exist_ok=True)
             try:
                 with open(recovery_file, "w", encoding="utf-8") as f:
                     json.dump(gaps, f, indent=4)

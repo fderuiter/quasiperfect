@@ -197,7 +197,6 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
                 "--cov",
                 "--cov-report=term-missing",
                 "--cov-report=xml:coverage.xml",
-                "--cov-fail-under=80",
                 f"--cov-config={cov_config}",
             ]
         )
@@ -212,6 +211,19 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
             file=sys.stderr,
         )
         return False
+
+    if pytest_cov_spec is not None and not run_mandatory_script(
+        [
+            sys.executable,
+            "scripts/check_coverage_gates.py",
+            "--python-xml",
+            "coverage.xml",
+        ],
+        "Tiered Python Coverage Gate",
+        cwd,
+    ):
+        return False
+
     print(f"[PASS] {description}")
     return True
 
