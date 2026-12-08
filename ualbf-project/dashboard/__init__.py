@@ -24,6 +24,7 @@ from dashboard.config import (
     VERIFIED_BASELINE,
     VERIFIED_BASELINE_EXP,
 )
+from dashboard.input_handler import InputMixin
 from dashboard.layout import (
     DashboardLayout,
     FooterLayout,
@@ -62,6 +63,7 @@ __all__ = [
     "FooterLayout",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
     "HEADER_ART",
+    "InputMixin",
     "LEAN_THEOREMS",
     "LOG_THROTTLE_SEC",
     "LeanOverlayLayout",
