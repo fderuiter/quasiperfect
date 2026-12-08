@@ -77,46 +77,71 @@ impl SearchBackbone {
                     Err(LazyFactorError::Mod8Obstruction) => return None,
                     Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
                 };
-                let mut sigma = comp.sigma_factors.clone();
-                sigma.extend_from_slice(&lazy);
-                Some(
-                    sigma
-                        .iter()
-                        .filter_map(|x| {
-                            if *x <= Uint::from_u64(u64::MAX) {
-                                Some(x.as_u64())
-                            } else {
-                                None
-                            }
-                        })
-                        .collect(),
-                )
+                let mut factors: Vec<u64> = comp
+                    .sigma_factors
+                    .iter()
+                    .chain(lazy.iter())
+                    .filter_map(UintExt::try_as_u64)
+                    .collect();
+                factors.sort_unstable();
+                factors.dedup();
+                Some(factors)
             })
             .collect();
+
+        let mut valid_mask = vec![0u64; num_u64];
+        let mut indices_by_prime: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, factors_opt) in pre_resolved_factors.iter().enumerate() {
+            if factors_opt.is_some() {
+                valid_mask[i / 64] |= 1u64 << (i % 64);
+                indices_by_prime.entry(components[i].p).or_default().push(i);
+            }
+        }
+
+        let mut conflict_sources_for_prime: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (i, factors_opt) in pre_resolved_factors.iter().enumerate() {
+            let Some(factors) = factors_opt.as_ref() else {
+                continue;
+            };
+            for &f in factors {
+                if indices_by_prime.contains_key(&f) {
+                    conflict_sources_for_prime.entry(f).or_default().push(i);
+                }
+            }
+        }
 
         let compatibility_matrix: Vec<Vec<u64>> = (0..n)
             .into_par_iter()
             .map(|i| {
-                let mut row = vec![0u64; num_u64];
                 let Some(sigma_i_u64) = pre_resolved_factors[i].as_ref() else {
-                    return row;
+                    return vec![0u64; num_u64];
                 };
-                let comp_i = &components[i];
+                let mut row = valid_mask.clone();
+                let comp_i_p = components[i].p;
 
-                for j in 0..n {
-                    let Some(sigma_j_u64) = pre_resolved_factors[j].as_ref() else {
-                        continue;
-                    };
-                    let comp_j = &components[j];
-
-                    let compatible = comp_i.p != comp_j.p
-                        && !sigma_i_u64.contains(&comp_j.p)
-                        && !sigma_j_u64.contains(&comp_i.p);
-
-                    if compatible {
-                        row[j / 64] |= 1 << (j % 64);
+                // Clear same-prime conflicts (including self-compatibility bit i).
+                if let Some(same_prime_indices) = indices_by_prime.get(&comp_i_p) {
+                    for &j in same_prime_indices {
+                        row[j / 64] &= !(1u64 << (j % 64));
                     }
                 }
+
+                // Clear forward-sigma conflicts: comp_j.p divides sigma(comp_i).
+                for &f in sigma_i_u64 {
+                    if let Some(target_indices) = indices_by_prime.get(&f) {
+                        for &j in target_indices {
+                            row[j / 64] &= !(1u64 << (j % 64));
+                        }
+                    }
+                }
+
+                // Clear reverse-sigma conflicts: comp_i.p divides sigma(comp_j).
+                if let Some(conflict_sources) = conflict_sources_for_prime.get(&comp_i_p) {
+                    for &j in conflict_sources {
+                        row[j / 64] &= !(1u64 << (j % 64));
+                    }
+                }
+
                 row
             })
             .collect();
@@ -133,6 +158,7 @@ impl SearchBackbone {
         if n > 0 {
             let mut min_val_by_prime: HashMap<u64, Uint> = HashMap::new();
             let mut all_sorted_mins: BTreeSet<(Uint, u64)> = tail_sorted_mins;
+            #[cfg(debug_assertions)]
             let mut comp_sorted_mins: BTreeSet<(Uint, u64)> = BTreeSet::new();
 
             for i in (0..n).rev() {
@@ -146,14 +172,18 @@ impl SearchBackbone {
                             *existing_min = comp.val;
                             all_sorted_mins.remove(&(old_val, comp.p));
                             all_sorted_mins.insert((comp.val, comp.p));
-                            comp_sorted_mins.remove(&(old_val, comp.p));
-                            comp_sorted_mins.insert((comp.val, comp.p));
+                            #[cfg(debug_assertions)]
+                            {
+                                comp_sorted_mins.remove(&(old_val, comp.p));
+                                comp_sorted_mins.insert((comp.val, comp.p));
+                            }
                             changed = true;
                         }
                     }
                     None => {
                         min_val_by_prime.insert(comp.p, comp.val);
                         all_sorted_mins.insert((comp.val, comp.p));
+                        #[cfg(debug_assertions)]
                         comp_sorted_mins.insert((comp.val, comp.p));
                         changed = true;
                     }
@@ -167,36 +197,39 @@ impl SearchBackbone {
 
                 // Invariant check: each entry min_n_product[i][k-1] must not exceed the
                 // minimum possible product of any k distinct prime powers from components[i..n].
-                assert!(
-                    !min_n_product[i].is_empty() && min_n_product[i][0] <= comp.val,
-                    "Backbone invariant violated at index {}: min_n_product[0] exceeds comp.val",
-                    i
-                );
-                let mut comp_prod = Uint::one();
-                for (k, &(val, _p)) in comp_sorted_mins.iter().enumerate() {
-                    if let Some(next_comp_prod) = comp_prod.checked_mul(val) {
-                        comp_prod = next_comp_prod;
-                        assert!(
-                            k < min_n_product[i].len() && min_n_product[i][k] <= comp_prod,
-                            "Backbone invariant violated at index {} for k={}: min_n_product exceeds distinct-prime product from components[{}..n]",
-                            i,
-                            k + 1,
-                            i
-                        );
-                    } else {
-                        break;
+                #[cfg(debug_assertions)]
+                {
+                    assert!(
+                        !min_n_product[i].is_empty() && min_n_product[i][0] <= comp.val,
+                        "Backbone invariant violated at index {}: min_n_product[0] exceeds comp.val",
+                        i
+                    );
+                    let mut comp_prod = Uint::one();
+                    for (k, &(val, _p)) in comp_sorted_mins.iter().enumerate() {
+                        if let Some(next_comp_prod) = comp_prod.checked_mul(val) {
+                            comp_prod = next_comp_prod;
+                            assert!(
+                                k < min_n_product[i].len() && min_n_product[i][k] <= comp_prod,
+                                "Backbone invariant violated at index {} for k={}: min_n_product exceeds distinct-prime product from components[{}..n]",
+                                i,
+                                k + 1,
+                                i
+                            );
+                        } else {
+                            break;
+                        }
                     }
-                }
-                if i + 1 < n {
-                    let shared_len = min_n_product[i].len().min(min_n_product[i + 1].len());
-                    for k in 0..shared_len {
-                        assert!(
-                            min_n_product[i][k] <= min_n_product[i + 1][k],
-                            "Backbone monotonicity invariant violated between indices {} and {} at k={}",
-                            i,
-                            i + 1,
-                            k + 1
-                        );
+                    if i + 1 < n {
+                        let shared_len = min_n_product[i].len().min(min_n_product[i + 1].len());
+                        for k in 0..shared_len {
+                            assert!(
+                                min_n_product[i][k] <= min_n_product[i + 1][k],
+                                "Backbone monotonicity invariant violated between indices {} and {} at k={}",
+                                i,
+                                i + 1,
+                                k + 1
+                            );
+                        }
                     }
                 }
             }
@@ -658,6 +691,209 @@ mod tests {
         assert_eq!(
             backbone.min_n_product[299][0],
             backbone.tail_min_n_product[0]
+        );
+    }
+
+    fn naive_compatibility_matrix(
+        components: &[PrimePower],
+        lazy_cache: &LazyFactorCache,
+    ) -> Vec<Vec<u64>> {
+        let n = components.len();
+        let num_u64 = n.div_ceil(64);
+        let pre_resolved: Vec<Option<Vec<u64>>> = (0..n)
+            .map(|i| {
+                let comp = &components[i];
+                let lazy = match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
+                    Ok(factors) => factors,
+                    Err(LazyFactorError::Mod8Obstruction) => return None,
+                    Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
+                };
+                let mut sigma = comp.sigma_factors.clone();
+                sigma.extend_from_slice(&lazy);
+                Some(
+                    sigma
+                        .iter()
+                        .filter_map(|x| {
+                            if *x <= Uint::from_u64(u64::MAX) {
+                                Some(x.as_u64())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+
+        (0..n)
+            .map(|i| {
+                let mut row = vec![0u64; num_u64];
+                let Some(sigma_i) = pre_resolved[i].as_ref() else {
+                    return row;
+                };
+                let comp_i = &components[i];
+                for j in 0..n {
+                    let Some(sigma_j) = pre_resolved[j].as_ref() else {
+                        continue;
+                    };
+                    let comp_j = &components[j];
+                    let compatible = comp_i.p != comp_j.p
+                        && !sigma_i.contains(&comp_j.p)
+                        && !sigma_j.contains(&comp_i.p);
+                    if compatible {
+                        row[j / 64] |= 1u64 << (j % 64);
+                    }
+                }
+                row
+            })
+            .collect()
+    }
+
+    #[test]
+    fn test_backbone_matches_naive_reference_all_edge_cases() {
+        // 165 components spans 3 u64 words (64 + 64 + 37), leaving 27 trailing padding bits.
+        let mut primes = Vec::new();
+        let mut q = 3u64;
+        while primes.len() < 60 {
+            if primal::is_prime(q) {
+                primes.push(q);
+            }
+            q += 2;
+        }
+
+        let mut components: Vec<PrimePower> = Vec::with_capacity(165);
+        let mut cache_vec: Vec<OnceLock<Result<Vec<Uint>, LazyFactorError>>> =
+            Vec::with_capacity(165);
+
+        let half = (Uint::one() << 128) + Uint::from_u64(1);
+        let unresolved_composite = half * half;
+        let over_u64_max_1 = Uint::from_u64(u64::MAX) + Uint::one();
+        let over_u64_max_2 = (Uint::one() << 80) + Uint::from_u64(17);
+
+        for (p_idx, &p) in primes.iter().enumerate() {
+            let exponents: &[u32] = if p_idx < 45 { &[2, 4, 6] } else { &[2, 4] };
+            for &two_e in exponents {
+                if components.len() == 165 {
+                    break;
+                }
+                let idx = components.len();
+                let mut comp = make_test_prime_power(p, two_e);
+
+                let f1 = primes[(p_idx * 5 + 3) % primes.len()];
+                let f2 = primes[(p_idx * 11 + 7) % primes.len()];
+                let f3 = primes[(p_idx * 17 + 13) % primes.len()];
+
+                // Include duplicate factors within sigma_factors, across lazy factors,
+                // external primes not in components, and > u64::MAX factors.
+                comp.sigma_factors = vec![
+                    Uint::from_u64(f1),
+                    Uint::from_u64(f1),        // duplicate within sigma_factors
+                    Uint::from_u64(1_000_003), // external prime not in sieve
+                    over_u64_max_1,
+                ];
+
+                let lock = OnceLock::new();
+                match idx % 23 {
+                    // Pre-populated Mod8Obstruction
+                    1 => {
+                        let _ = lock.set(Err(LazyFactorError::Mod8Obstruction));
+                    }
+                    // Uncached Mod8Obstruction via needs_rho (5 mod 8)
+                    2 => {
+                        comp.needs_rho = vec![Uint::from_u64(5)];
+                    }
+                    // Pre-populated FactorizationIncomplete (keeps known sigma_factors active)
+                    3 => {
+                        let _ = lock.set(Err(LazyFactorError::FactorizationIncomplete));
+                    }
+                    // Uncached FactorizationIncomplete via >256-bit composite in needs_rho
+                    4 => {
+                        comp.needs_rho = vec![unresolved_composite];
+                    }
+                    // Valid component with duplicate & > u64::MAX lazy factors
+                    _ => {
+                        let _ = lock.set(Ok(vec![
+                            Uint::from_u64(f1), // overlaps with sigma_factors
+                            Uint::from_u64(f2),
+                            Uint::from_u64(f2), // duplicate within lazy
+                            Uint::from_u64(f3),
+                            over_u64_max_2,
+                        ]));
+                    }
+                }
+
+                components.push(comp);
+                cache_vec.push(lock);
+            }
+        }
+        assert_eq!(components.len(), 165);
+
+        let lazy_cache: LazyFactorCache = Arc::new(cache_vec);
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+        let expected = naive_compatibility_matrix(&components, &lazy_cache);
+
+        assert_eq!(backbone.compatibility_matrix, expected);
+
+        // Verify trailing padding bits (>= n) in the final u64 word are all zero.
+        let n = components.len();
+        let last_word_idx = n / 64;
+        let trailing_mask = !((1u64 << (n % 64)) - 1);
+        for (i, row) in backbone.compatibility_matrix.iter().enumerate() {
+            assert_eq!(
+                row[last_word_idx] & trailing_mask,
+                0,
+                "Trailing padding bits must be zero in row {}",
+                i
+            );
+        }
+
+        // Verify Mod8Obstruction components (idx % 23 == 1 or 2) are all-zero in their own
+        // rows and zero in every other row.
+        for idx in [1usize, 2, 24, 25] {
+            assert!(backbone.compatibility_matrix[idx].iter().all(|&w| w == 0));
+            for row in &backbone.compatibility_matrix {
+                assert_eq!(row[idx / 64] & (1u64 << (idx % 64)), 0);
+            }
+        }
+
+        // Verify FactorizationIncomplete components (idx % 23 == 3 or 4) remain marked valid
+        // and compatible with at least one other component.
+        for idx in [3usize, 4, 26, 27] {
+            assert!(backbone.compatibility_matrix[idx].iter().any(|&w| w != 0));
+        }
+    }
+
+    #[test]
+    fn test_backbone_regression_no_quadratic_scan_or_release_invariants() {
+        let src = include_str!("backbone.rs");
+        let prod_src = src
+            .split("#[cfg(test)]")
+            .next()
+            .expect("backbone.rs must contain #[cfg(test)]");
+
+        // Guard against reintroducing O(N^2 * f) Vec::contains pairwise scans.
+        assert!(
+            !prod_src.contains(".contains(&comp_j.p)")
+                && !prod_src.contains(".contains(&comp_i.p)"),
+            "SearchBackbone::new must not regress to O(N^2 * f) Vec::contains pairwise scans"
+        );
+        assert!(
+            prod_src.contains("valid_mask")
+                && prod_src.contains("indices_by_prime")
+                && prod_src.contains("conflict_sources_for_prime"),
+            "SearchBackbone::new must build compatibility_matrix via bitmask and prime index maps"
+        );
+
+        // Guard against reintroducing unconditional release-mode comp_sorted_mins invariant work.
+        let debug_cfg_count = prod_src.matches("#[cfg(debug_assertions)]").count();
+        assert!(
+            debug_cfg_count >= 4,
+            "comp_sorted_mins and invariant assert loops in SearchBackbone::new must be gated with #[cfg(debug_assertions)] (found {} gates)",
+            debug_cfg_count
+        );
+        assert!(
+            prod_src.contains("#[cfg(debug_assertions)]\n            let mut comp_sorted_mins"),
+            "comp_sorted_mins declaration must be gated behind #[cfg(debug_assertions)]"
         );
     }
 }
