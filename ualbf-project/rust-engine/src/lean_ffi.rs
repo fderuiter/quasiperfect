@@ -269,33 +269,52 @@ pub fn get_logic_hash() -> String {
         .clone()
 }
 
+#[cfg(test)]
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn run_runtime_parity_check() {
     let mode = crate::policy::get_proof_mode();
+    let baseline_proof_val = get_baseline_min_prime_factors_proof_bound() as u32;
     let baseline_val = get_baseline_min_prime_factors() as u32;
     let prasad_sunitha = get_prasad_sunitha_bound() as u32;
     let div_5_coprime_3 = get_div_5_coprime_3_bound() as u32;
 
+    let ffi_baseline_combined = unsafe {
+        let val = ualbf_baseline_min_prime_factors;
+        if let Err(e) = check_verified_bit(val as u64, 63, "get_baseline_min_prime_factors") {
+            handle_verified_bit_err(e);
+        }
+        (val & !(1 << 63)) as u32
+    };
+    let ffi_div_5_bound = unsafe {
+        let val = ualbf_div_5_coprime_3_bound;
+        if let Err(e) = check_verified_bit(val as u64, 63, "get_div_5_coprime_3_bound") {
+            handle_verified_bit_err(e);
+        }
+        (val & !(1 << 63)) as u32
+    };
+
+    if div_5_coprime_3 != ffi_div_5_bound {
+        panic!(
+            "FATAL: div_5_coprime_3 bound ({}) must equal Lean-proved FFI bound ({}).",
+            div_5_coprime_3, ffi_div_5_bound
+        );
+    }
+
     if mode == "pure" {
-        // In pure mode, the div_5_coprime_3 bound must dynamically fall back to the proven baseline bound.
-        if div_5_coprime_3 != baseline_val {
+        // In pure mode, the baseline bound must fall back to the Lean-proved 3-factor bound.
+        if baseline_val != baseline_proof_val {
             panic!(
-                "FATAL: In pure mode, div_5_coprime_3 bound ({}) must equal the proven baseline bound ({}).",
-                div_5_coprime_3, baseline_val
+                "FATAL: In pure mode, baseline bound ({}) must equal the Lean-proved baseline bound ({}).",
+                baseline_val, baseline_proof_val
             );
         }
     } else {
-        // In axiomatic mode, the div_5_coprime_3 bound must equal the unmasked Hagis-Cohen bound from FFI.
-        let ffi_div_5_bound = unsafe {
-            let val = ualbf_div_5_coprime_3_bound;
-            if let Err(e) = check_verified_bit(val as u64, 63, "get_div_5_coprime_3_bound") {
-                handle_verified_bit_err(e);
-            }
-            (val & !(1 << 63)) as u32
-        };
-        if div_5_coprime_3 != ffi_div_5_bound as u32 {
+        // In axiomatic mode, the baseline bound must equal the combined Hagis-Cohen bound from FFI.
+        if baseline_val != ffi_baseline_combined {
             panic!(
-                "FATAL: In axiomatic mode, div_5_coprime_3 bound ({}) must equal FFI bound ({}).",
-                div_5_coprime_3, ffi_div_5_bound
+                "FATAL: In axiomatic mode, baseline bound ({}) must equal FFI bound ({}).",
+                baseline_val, ffi_baseline_combined
             );
         }
     }
@@ -307,14 +326,14 @@ pub fn run_runtime_parity_check() {
         let s5 = ((i >> 3) & 1) as u8;
 
         let ffi_res = unsafe { ualbf_evaluate_baseline_min_ffi(c3, c5, s3, s5) };
-        // Determine the expected FFI result regardless of our runtime overrides
+        // Determine the expected FFI result from the manifest bounds
         let ffi_expected = if (i & 3) == 0 && (i & 12) == 12 {
             prasad_sunitha
-        } else if (i & 1) == 0 && (i & 2) != 0 && (i & 4) != 0 {
-            // Under axiomatic mode, this is the Hagis-Cohen bound (11)
-            unsafe { (ualbf_div_5_coprime_3_bound & !(1 << 63)) as u32 }
+        } else if (i & 1) == 0 && (i & 4) != 0 {
+            // Coprime to 3: Lean-proved 7-factor bound
+            ffi_div_5_bound
         } else {
-            baseline_val
+            ffi_baseline_combined
         };
 
         if ffi_res != ffi_expected {
@@ -626,10 +645,17 @@ macro_rules! define_verified_getter {
 }
 
 define_verified_getter!(
+    get_baseline_min_prime_factors_proof_bound,
+    ualbf_baseline_min_prime_factors_proof_bound,
+    bit: 63,
+    usize
+);
+define_verified_getter!(
     get_baseline_min_prime_factors,
     ualbf_baseline_min_prime_factors,
     bit: 63,
-    usize
+    usize,
+    pure_fallback: get_baseline_min_prime_factors_proof_bound()
 );
 define_verified_getter!(
     get_prasad_sunitha_bound,
@@ -641,8 +667,7 @@ define_verified_getter!(
     get_div_5_coprime_3_bound,
     ualbf_div_5_coprime_3_bound,
     bit: 63,
-    usize,
-    pure_fallback: get_baseline_min_prime_factors()
+    usize
 );
 define_verified_getter!(
     get_target_abundance_num,
@@ -1059,12 +1084,14 @@ mod tests {
     }
 
     /// Verify the dummy stub value for baseline_min_prime_factors.
-    /// When Lean is not present, dummy_ffi.c provides the return value 7.
+    /// When Lean is not present, dummy_ffi.c provides the return value 7 in axiomatic mode.
     #[test]
     fn test_dummy_baseline_min_prime_factors_value() {
+        let _guard = ENV_LOCK.lock().unwrap();
         setup();
+        std::env::remove_var("UALBF_PROOF_MODE");
         let value = get_baseline_min_prime_factors();
-        // The dummy stub (dummy_ffi.c) returns 7. The real Lean proof also exports 7.
+        // The dummy stub (dummy_ffi.c) returns 7 in axiomatic mode. The real Lean proof also exports 7.
         assert_eq!(
             value, 7,
             "expected baseline_min_prime_factors == 7, got {}",
@@ -1079,8 +1106,6 @@ mod tests {
         let value = get_prasad_sunitha_bound();
         assert_eq!(value, 15, "expected prasad_sunitha_bound to match 15");
     }
-
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// Verify the dummy stub value for div_5_coprime_3_bound.
     #[test]
@@ -1099,6 +1124,7 @@ mod tests {
     /// since the result comes from a constant C export (or a Lean proof constant).
     #[test]
     fn test_get_baseline_min_prime_factors_idempotent() {
+        let _guard = ENV_LOCK.lock().unwrap();
         setup();
         let first = get_baseline_min_prime_factors();
         let second = get_baseline_min_prime_factors();
@@ -1314,16 +1340,49 @@ mod tests {
         let _guard = ENV_LOCK.lock().unwrap();
         setup();
         std::env::remove_var("UALBF_PROOF_MODE");
+        assert_eq!(
+            get_baseline_min_prime_factors_proof_bound(),
+            crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as usize
+        );
+        assert_eq!(
+            get_baseline_min_prime_factors(),
+            crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS as usize
+        );
         let div_5_bound_axiomatic = get_div_5_coprime_3_bound();
         assert_eq!(
             div_5_bound_axiomatic,
             crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as usize
         );
+        assert_eq!(get_prasad_sunitha_bound(), 15);
 
         std::env::set_var("UALBF_PROOF_MODE", "pure");
+        let baseline_pure = get_baseline_min_prime_factors();
+        let baseline_proof_pure = get_baseline_min_prime_factors_proof_bound();
         let div_5_bound_pure = get_div_5_coprime_3_bound();
+        let ps_bound_pure = get_prasad_sunitha_bound();
         std::env::remove_var("UALBF_PROOF_MODE");
+
+        assert_eq!(baseline_pure, 3);
+        assert_eq!(baseline_proof_pure, 3);
         assert_eq!(div_5_bound_pure, 7);
+        assert_eq!(ps_bound_pure, 15);
+
+        // Verify all 16 masks of ualbf_evaluate_baseline_min_ffi match manifest bounds
+        for i in 0..16u32 {
+            let c3 = (i & 1) as u8;
+            let c5 = ((i >> 1) & 1) as u8;
+            let s3 = ((i >> 2) & 1) as u8;
+            let s5 = ((i >> 3) & 1) as u8;
+            let ffi_res = unsafe { ualbf_evaluate_baseline_min_ffi(c3, c5, s3, s5) };
+            let expected = if (i & 3) == 0 && (i & 12) == 12 {
+                crate::manifest_constants::PRASAD_SUNITHA_BOUND_NO_3_5 as u32
+            } else if (i & 1) == 0 && (i & 4) != 0 {
+                crate::manifest_constants::DIV_5_COPRIME_3_BOUND as u32
+            } else {
+                crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS as u32
+            };
+            assert_eq!(ffi_res, expected, "FFI mismatch at mask {}", i);
+        }
     }
 
     #[test]

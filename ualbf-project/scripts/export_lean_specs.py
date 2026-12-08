@@ -441,6 +441,10 @@ verus! {{
         ensures (crate::manifest_constants::DIV_5_COPRIME_3_BOUND as nat) == lean_div_5_coprime_3_combined()
     {{}}
 
+    pub proof fn prove_baseline_min_prime_factors_proof_bound_equivalence()
+        ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as nat) == lean_hagis1982_min_prime_factors()
+    {{}}
+
     pub proof fn prove_baseline_min_prime_factors_equivalence()
         ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS as nat) == lean_hagis1982_combined()
     {{}}
@@ -984,6 +988,7 @@ def main():
 #define PRASAD_SUNITHA_PROOF_BOUND {cfg.prasad_proof}
 #define DIV_5_COPRIME_3_PROOF_BOUND {cfg.div_5_coprime_3_proof}
 #define DIV_5_COPRIME_3_BOUND {cfg.div_5_coprime_3_bound}
+#define BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND {cfg.hagis1982_proof}
 #define BASELINE_MIN_PRIME_FACTORS {cfg.baseline_min}
 #define EULER_CEILING_NUM {cfg.euler_num}
 #define EULER_CEILING_DEN {cfg.euler_den}
@@ -1028,6 +1033,7 @@ def PRASAD_SUNITHA_PROOF_BOUND : Nat := {cfg.prasad_proof}
 def PRASAD_SUNITHA_BOUND_NO_3_5 : Nat := {cfg.prasad_bound}
 def DIV_5_COPRIME_3_PROOF_BOUND : Nat := {cfg.div_5_coprime_3_proof}
 def DIV_5_COPRIME_3_BOUND : Nat := {cfg.div_5_coprime_3_bound}
+def BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND : Nat := {cfg.hagis1982_proof}
 def BASELINE_MIN_PRIME_FACTORS : Nat := {cfg.baseline_min}
 def EULER_CEILING_NUM : Nat := {cfg.euler_num}
 def EULER_CEILING_DEN : Nat := {cfg.euler_den}
