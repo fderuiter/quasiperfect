@@ -149,24 +149,32 @@ def _setup_staging_workspace(host_dir, staging_dir):
                         pass
 
 
-def generate_manifest(check: bool = False, json_mode: bool = False):
+def generate_manifest(
+    check: bool = False,
+    json_mode: bool = False,
+    repo_root: str | None = None,
+):
     impl_fn = resolve_auditor_attr("_generate_manifest_impl", _default_manifest_impl)
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
+        if repo_root is not None:
+            return impl_fn(check_mode=check, json_mode=json_mode, repo_root=repo_root)
         return impl_fn(check_mode=check, json_mode=json_mode)
 
-    host_dir = resolve_auditor_attr("get_repo_root", get_repo_root)()
-    if not (
-        os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
-        or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
-        or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
-    ):
-        if os.path.exists(os.path.join(_PROJECT_ROOT, "proof_manifest.json")):
-            host_dir = _PROJECT_ROOT
+    if repo_root is not None:
+        host_dir = os.path.abspath(repo_root)
+    else:
+        host_dir = resolve_auditor_attr("get_repo_root", get_repo_root)()
+        if not (
+            os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
+            or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
+            or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
+        ):
+            if os.path.exists(os.path.join(_PROJECT_ROOT, "proof_manifest.json")):
+                host_dir = _PROJECT_ROOT
 
     audit_id = uuid.uuid4().hex
     staging_dir = f"/tmp/ualbf_audit_{audit_id}"
 
-    old_cwd = os.getcwd()
     old_env_staging = os.environ.get("UALBF_IN_STAGING_WORKSPACE")
     host_manifest = os.path.join(host_dir, "proof_manifest.json")
     commit_state = {"finalized": False}
@@ -180,7 +188,6 @@ def generate_manifest(check: bool = False, json_mode: bool = False):
         setup_fn(host_dir, staging_dir)
 
         os.environ["UALBF_IN_STAGING_WORKSPACE"] = "1"
-        os.chdir(staging_dir)
 
         try:
             return impl_fn(
@@ -188,6 +195,7 @@ def generate_manifest(check: bool = False, json_mode: bool = False):
                 host_manifest_path=host_manifest,
                 commit_state=commit_state,
                 json_mode=json_mode,
+                repo_root=staging_dir,
             )
         finally:
             staging_manifest = os.path.join(staging_dir, "proof_manifest.json")
@@ -198,7 +206,6 @@ def generate_manifest(check: bool = False, json_mode: bool = False):
             ):
                 atomic_copy_fn(staging_manifest, host_manifest)
     finally:
-        os.chdir(old_cwd)
         if old_env_staging is None:
             os.environ.pop("UALBF_IN_STAGING_WORKSPACE", None)
         else:
