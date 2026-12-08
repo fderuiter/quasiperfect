@@ -21,6 +21,7 @@ py-modules = [
     "hash_util",
     "matrix_utils",
     "time_utils",
+    "reference_search",
 ]
 packages = ["dashboard", "auditor_lib", "verifier_lib", "cert_lib"]
 
