@@ -14,6 +14,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_CHECKPOINT_INTERVAL_SEC` | integer | `30` | Active | Periodic checkpoint flush interval in seconds during standalone execution |
 | `UALBF_CHECKPOINT_PATH` | path | `"checkpoint.json"` | Active | Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume |
 | `UALBF_CLUSTER_TOKEN` | string | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
+| `UALBF_CONFIG` | path | `null` | Active | Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags |
 | `UALBF_CONTROLLER_ADDR` | string | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
 | `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |

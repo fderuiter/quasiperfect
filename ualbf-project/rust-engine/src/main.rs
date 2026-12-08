@@ -391,14 +391,16 @@ fn main() {
     #[cfg(not(feature = "signing"))]
     let _ = will_skip_cert;
 
-    // Initialize sidecar logger
-    let sidecar_path = &config.sidecar_path;
-    if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
-        eprintln!(
-            "ERROR: Failed to initialize sidecar logger at {}: {}",
-            sidecar_path, e
-        );
-        std::process::exit(EXIT_RUNTIME_IO_ERROR);
+    // Initialize sidecar logger (skipped during --dry-run so no output files are created)
+    if !config.dry_run {
+        let sidecar_path = &config.sidecar_path;
+        if let Err(e) = sieve::init_sidecar_logger(sidecar_path) {
+            eprintln!(
+                "ERROR: Failed to initialize sidecar logger at {}: {}",
+                sidecar_path, e
+            );
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
     }
 
     // ── Formal Certification Initialization ──
@@ -413,10 +415,27 @@ fn main() {
             Ok(result) => result,
             Err(err) => {
                 eprintln!("{}", err);
-                sieve::finalize_sidecar_logger();
+                if !config.dry_run {
+                    sieve::finalize_sidecar_logger();
+                }
                 std::process::exit(err.exit_code());
             }
         };
+
+    if config.dry_run {
+        lean_ffi::run_runtime_parity_check();
+        crate::lean_ffi::STARTUP_COMPLETE.store(true, std::sync::atomic::Ordering::SeqCst);
+        match config.to_redacted_json_pretty() {
+            Ok(json) => {
+                println!("{}", json);
+                std::process::exit(EXIT_SUCCESS);
+            }
+            Err(e) => {
+                eprintln!("ERROR: Failed to serialize resolved configuration: {}", e);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        }
+    }
 
     #[cfg(feature = "signing")]
     let is_verified_build = true;

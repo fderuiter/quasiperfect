@@ -157,6 +157,7 @@ site-check: site-build ## Validate static site links, manifests, KaTeX, and acce
 verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 	./scripts/export_lean_specs.py
 	python3 auditor.py
+	python3 scripts/export_site_data.py
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "Error: Workspace is dirty after regenerating specifications!"; \
 		echo "Out of sync files:"; \

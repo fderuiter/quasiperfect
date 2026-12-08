@@ -160,6 +160,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/obstruction.rs`
 - `src/ffi_generated.rs`
 - `src/policy.rs`
+- `src/policy_tests.rs`
 - `src/profile.rs`
 - `src/state.rs`
 - `src/backbone.rs`

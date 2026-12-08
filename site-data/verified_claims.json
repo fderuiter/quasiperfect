@@ -13,10 +13,10 @@
     "target_max_log10_ceiling": 30
   },
   "environment": {
-    "active_count": 37,
+    "active_count": 38,
     "deprecated_count": 6,
     "internal_count": 0,
-    "total_count": 43,
+    "total_count": 44,
     "variables": {
       "ALLOW_UNVERIFIED_BUILD": {
         "allowed_values": null,
@@ -106,6 +106,13 @@
         "description": "Shared authentication token used for distributed controller and worker cluster RPCs.",
         "status": "active",
         "type": "string"
+      },
+      "UALBF_CONFIG": {
+        "allowed_values": null,
+        "default": null,
+        "description": "Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags.",
+        "status": "active",
+        "type": "path"
       },
       "UALBF_CONTROLLER_ADDR": {
         "allowed_values": null,
@@ -423,7 +430,7 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "e67fa2e3ae959cff25722deb34bcf18dc7b6c1f37232efcee438f6a25c6b0c1f",
+      "env_manifest.json": "23eaa7a5cf1050ca904efed47f9d644e8a4a7a738bbb087d0195e3705c789899",
       "flake.nix": "68e6aac4d0caf5421ac1280dfe69e0d9e62b20989a0f9b9b7628ca3198adcb47",
       "ualbf-project/bounds_manifest.json": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
       "ualbf-project/proof_manifest.json": "c7b0e05cfd5831ece47ab4d88ef9d6ab371dd220f1ce08aa455ba08ea022aa22",
