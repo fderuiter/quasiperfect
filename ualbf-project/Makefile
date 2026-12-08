@@ -22,12 +22,14 @@ SKIP_VERIFICATION_LIB ?= 0
 #   make check-core — Runs Rust formatting and Clippy, and Lean formatting
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
 #   make check-paper — Verifies paper unit tests and LaTeX macro synchronization
+#   make export-site-data — Export deterministic site-data/verified_claims.json bundle
+#   make verify-site-data — Verify site-data/verified_claims.json matches authoritative manifests
 #   make verify-sync — Verify generated specifications alignment and workspace cleanliness
 #
 # IMPORTANT: Lean must be built BEFORE Rust, as the Rust engine
 # links against the Lean C-IR static library produced by `lake build`.
 
-.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper help
+.PHONY: all lean rust proof-tree clean audit verification-lib check verify-sync check-core check-python check-paper export-site-data verify-site-data help
 
 all: verification-lib lean rust ## Build Lean proofs, then Rust engine
 
@@ -82,6 +84,12 @@ endif
 
 check-paper: verification-lib ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
+
+export-site-data: ## Export deterministic site-data/verified_claims.json bundle
+	python3 scripts/export_site_data.py
+
+verify-site-data: ## Verify site-data/verified_claims.json matches authoritative manifests
+	python3 scripts/export_site_data.py --check
 
 VERIFY_SYNC_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),,verification-lib)
 verify-sync: $(VERIFY_SYNC_DEPS) ## Verify generated specifications alignment and workspace cleanliness

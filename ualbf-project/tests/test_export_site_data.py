@@ -1,0 +1,301 @@
+"""
+Unit tests for scripts/export_site_data.py and site_data.schema.json
+====================================================================
+
+Covers:
+  - Byte-deterministic bundle export across repeated runs
+  - Schema validation (valid bundle and negative/malformed cases)
+  - Conjectural theorem isolation and exclusion from verified_count
+  - Extraction of omega_bounds, dynamic search_bounds, conjectural_bounds,
+    arithmetic types (U512/I512), Nix flake checks, env metadata, and SHA-256 provenance
+  - --check mode drift detection and diff reporting
+  - Makefile and CI workflow integration
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MONOREPO_ROOT = PROJECT_ROOT.parent
+SCRIPTS_DIR = PROJECT_ROOT / "scripts"
+
+for path_entry in (str(PROJECT_ROOT), str(SCRIPTS_DIR)):
+    if path_entry not in sys.path:
+        sys.path.insert(0, path_entry)
+
+import export_site_data  # noqa: E402
+import hash_util  # noqa: E402
+
+
+def _copy_minimal_repo(tmp_path: Path) -> Path:
+    """Copy the 5 authoritative sources and schema into an isolated temp repo."""
+    repo = tmp_path / "repo"
+    for rel in (
+        "ualbf-project/proof_manifest.json",
+        "ualbf-project/bounds_manifest.json",
+        "ualbf-project/site_data.schema.json",
+        "ualbf-project/rust-engine/src/types.rs",
+        "env_manifest.json",
+        "flake.nix",
+    ):
+        src = MONOREPO_ROOT / rel
+        dst = repo / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    return repo
+
+
+def test_deterministic_export_produces_byte_identical_output(tmp_path: Path) -> None:
+    """Running the exporter twice in a row produces byte-identical JSON output."""
+    out_path = tmp_path / "site-data" / "verified_claims.json"
+
+    rc1 = export_site_data.main(
+        ["--repo-root", str(MONOREPO_ROOT), "--output", str(out_path)]
+    )
+    assert rc1 == 0
+    first_bytes = out_path.read_bytes()
+
+    rc2 = export_site_data.main(
+        ["--repo-root", str(MONOREPO_ROOT), "--output", str(out_path)]
+    )
+    assert rc2 == 0
+    second_bytes = out_path.read_bytes()
+
+    assert first_bytes == second_bytes
+    assert first_bytes.endswith(b"\n")
+
+
+def test_exported_bundle_matches_authoritative_manifests() -> None:
+    """Verify exported bundle fields, theorem counts, bounds, U512, Nix checks, and provenance."""
+    bundle = export_site_data.build_site_data_bundle(MONOREPO_ROOT)
+
+    # Theorems: 92 total (90 proven, 2 conjectural), conjectural excluded from verified_count
+    summary = bundle["theorems"]["summary"]
+    assert summary["total_count"] == 92
+    assert summary["proven_count"] == 90
+    assert summary["verified_count"] == 90
+    assert summary["conjectural_count"] == 2
+    assert len(bundle["theorems"]["proven"]) == 90
+    assert len(bundle["theorems"]["conjectural"]) == 2
+
+    conjectural_by_name = {t["name"]: t for t in bundle["theorems"]["conjectural"]}
+    assert set(conjectural_by_name.keys()) == {
+        "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
+        "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+    }
+    for item in conjectural_by_name.values():
+        assert item["status"] == "conjectural"
+        assert item["hypothesis_dependency"] == "ABCConjectureStatement"
+
+    proven_names = {t["name"] for t in bundle["theorems"]["proven"]}
+    assert proven_names.isdisjoint(conjectural_by_name.keys())
+
+    # Omega bounds, dynamic search_bounds, and conjectural_bounds
+    assert bundle["omega_bounds"]["prasad_sunitha"]["proof_bound"] == 15
+    assert bundle["omega_bounds"]["div_5_coprime_3"]["proof_bound"] == 7
+    assert bundle["omega_bounds"]["hagis1982"]["proof_bound"] == 7
+    assert bundle["search_bounds"]["sieve_limit"] == 0
+    assert bundle["search_bounds"]["max_exponent"] == 0
+    assert bundle["conjectural_bounds"]["active"] is False
+    assert bundle["conjectural_bounds"]["conjecture_name"] == "ABC Conjecture"
+
+    # Arithmetic width from types.rs
+    assert bundle["arithmetic"]["uint_type"] == "U512"
+    assert bundle["arithmetic"]["int_type"] == "I512"
+    assert bundle["arithmetic"]["bit_width"] == 512
+
+    # Active Nix flake checks (4 checks, no verus-proofs)
+    assert bundle["nix_checks"]["count"] == 4
+    assert bundle["nix_checks"]["checks"] == [
+        "formatting",
+        "latex-paper",
+        "rust-literals",
+        "warnings",
+    ]
+    assert "verus-proofs" not in bundle["nix_checks"]["checks"]
+
+    # Environment variable metadata
+    assert bundle["environment"]["total_count"] > 0
+    assert "UALBF_SIEVE_LIMIT" in bundle["environment"]["variables"]
+    assert bundle["environment"]["variables"]["UALBF_SIEVE_LIMIT"]["default"] == 0
+
+    # SHA-256 provenance hashes match hash_util.hash_file
+    assert bundle["provenance"]["hash_algorithm"] == "sha256"
+    for rel_path in export_site_data.SOURCE_REL_PATHS:
+        expected_hash = hash_util.hash_file(MONOREPO_ROOT / rel_path)
+        assert bundle["provenance"]["sources"][rel_path] == expected_hash
+
+
+def test_committed_site_data_bundle_passes_check_mode() -> None:
+    """Running --check against the committed site-data/verified_claims.json succeeds."""
+    rc = export_site_data.main(["--check", "--repo-root", str(MONOREPO_ROOT)])
+    assert rc == 0
+
+
+def test_check_mode_fails_with_diff_when_bundle_drifts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check exits non-zero and prints a diff if the on-disk bundle is modified."""
+    repo = _copy_minimal_repo(tmp_path)
+    out_path = repo / "site-data" / "verified_claims.json"
+
+    assert export_site_data.main(["--repo-root", str(repo)]) == 0
+    assert export_site_data.main(["--check", "--repo-root", str(repo)]) == 0
+
+    # Tamper with on-disk bundle
+    data = json.loads(out_path.read_text(encoding="utf-8"))
+    data["search_bounds"]["sieve_limit"] = 250000
+    out_path.write_text(
+        json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+    rc = export_site_data.main(["--check", "--repo-root", str(repo)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "out of sync" in captured.err
+    assert "250000" in captured.err
+
+
+def test_check_mode_fails_when_manifest_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check exits non-zero when an underlying manifest changes after export."""
+    repo = _copy_minimal_repo(tmp_path)
+    assert export_site_data.main(["--repo-root", str(repo)]) == 0
+
+    bounds_path = repo / "ualbf-project" / "bounds_manifest.json"
+    bounds = json.loads(bounds_path.read_text(encoding="utf-8"))
+    bounds["search_bounds"]["max_exponent"]["value"] = 4
+    bounds_path.write_text(json.dumps(bounds, indent=2) + "\n", encoding="utf-8")
+
+    rc = export_site_data.main(["--check", "--repo-root", str(repo)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "out of sync" in captured.err
+
+
+def test_check_mode_fails_when_bundle_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """--check exits non-zero with remediation when site-data/verified_claims.json is absent."""
+    repo = _copy_minimal_repo(tmp_path)
+    rc = export_site_data.main(["--check", "--repo-root", str(repo)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "not found" in captured.err
+
+
+def test_schema_validation_rejects_malformed_bundles() -> None:
+    """validate_bundle rejects missing fields, extra keys, bad hashes, and conjectural leakage."""
+    schema = json.loads(
+        (PROJECT_ROOT / "site_data.schema.json").read_text(encoding="utf-8")
+    )
+    valid_bundle = export_site_data.build_site_data_bundle(MONOREPO_ROOT)
+    export_site_data.validate_bundle(valid_bundle, schema)
+
+    # 1. Extra unexpected property
+    bad_extra = copy.deepcopy(valid_bundle)
+    bad_extra["generated_at"] = "2026-01-01T00:00:00Z"
+    with pytest.raises(
+        export_site_data.SchemaValidationError, match="unexpected additional"
+    ):
+        export_site_data.validate_bundle(bad_extra, schema)
+
+    # 2. Invalid provenance SHA-256 hash
+    bad_hash = copy.deepcopy(valid_bundle)
+    bad_hash["provenance"]["sources"]["flake.nix"] = "not-a-sha256"
+    with pytest.raises(export_site_data.SchemaValidationError, match="pattern"):
+        export_site_data.validate_bundle(bad_hash, schema)
+
+    # 3. Conjectural theorem leaked into verified_count
+    bad_count = copy.deepcopy(valid_bundle)
+    bad_count["theorems"]["summary"]["verified_count"] = 92
+    with pytest.raises(export_site_data.SchemaValidationError, match="verified_count"):
+        export_site_data.validate_bundle(bad_count, schema)
+
+    # 4. Conjectural theorem placed into proven list
+    bad_status = copy.deepcopy(valid_bundle)
+    bad_status["theorems"]["proven"].append(bad_status["theorems"]["conjectural"][0])
+    with pytest.raises(export_site_data.SchemaValidationError):
+        export_site_data.validate_bundle(bad_status, schema)
+
+    # 5. Missing required key
+    bad_missing = copy.deepcopy(valid_bundle)
+    del bad_missing["nix_checks"]
+    with pytest.raises(
+        export_site_data.SchemaValidationError, match="missing required"
+    ):
+        export_site_data.validate_bundle(bad_missing, schema)
+
+
+def test_extract_theorems_rejects_unknown_status_and_missing_hypothesis() -> None:
+    """extract_theorems fails closed on unknown status or missing hypothesis_dependency."""
+    with pytest.raises(ValueError, match="Unsupported theorem status"):
+        export_site_data.extract_theorems(
+            {
+                "theorems": [
+                    {
+                        "name": "UALBF.Fake",
+                        "file": "UALBF/Fake.lean",
+                        "status": "assumed",
+                        "checksum": "a" * 64,
+                    }
+                ]
+            }
+        )
+
+    with pytest.raises(ValueError, match="hypothesis_dependency"):
+        export_site_data.extract_theorems(
+            {
+                "theorems": [
+                    {
+                        "name": "UALBF.Conj",
+                        "file": "UALBF/Conj.lean",
+                        "status": "conjectural",
+                        "checksum": "a" * 64,
+                    }
+                ]
+            }
+        )
+
+
+def test_parsers_reject_invalid_types_rs_and_flake_nix(tmp_path: Path) -> None:
+    """Rust types.rs and flake.nix parsers fail clearly on malformed input."""
+    bad_types = tmp_path / "types.rs"
+    bad_types.write_text("pub type SomethingElse = u64;\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="pub type Uint"):
+        export_site_data.parse_rust_arithmetic_types(bad_types)
+
+    mismatched_types = tmp_path / "types_mismatch.rs"
+    mismatched_types.write_text(
+        "pub type Uint = bnum::types::U512;\npub type Int = bnum::types::I256;\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Mismatched arithmetic bit widths"):
+        export_site_data.parse_rust_arithmetic_types(mismatched_types)
+
+    bad_flake = tmp_path / "flake.nix"
+    bad_flake.write_text("{ outputs = _: {}; }\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="checks"):
+        export_site_data.parse_flake_checks(bad_flake)
+
+
+def test_makefile_and_ci_wire_site_data_targets() -> None:
+    """Makefile defines export-site-data and verify-site-data, and ci.yml runs verify-site-data."""
+    makefile_text = (PROJECT_ROOT / "Makefile").read_text(encoding="utf-8")
+    assert "export-site-data" in makefile_text
+    assert "verify-site-data" in makefile_text
+    assert "python3 scripts/export_site_data.py --check" in makefile_text
+
+    ci_text = (MONOREPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "verify-python:" in ci_text
+    assert "make verify-site-data" in ci_text

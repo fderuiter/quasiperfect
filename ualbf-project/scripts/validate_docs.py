@@ -786,6 +786,93 @@ def validate_env_docs_alignment(repo_root: str) -> bool:
     return True
 
 
+DOC_DRIFT_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
+    (
+        "stale-u128",
+        re.compile(r"\bu128\b", re.IGNORECASE),
+        "Stale `u128` reference detected; Rust engine uses 512-bit `U512`/`I512` in types.rs.",
+    ),
+    (
+        "stale-128-bit",
+        re.compile(r"\b128-bit\b", re.IGNORECASE),
+        "Stale `128-bit` reference detected; Lean-Rust FFI and engine arithmetic use 512-bit (`U512`).",
+    ),
+    (
+        "stale-verus-proofs",
+        re.compile(r"\bverus-proofs\b", re.IGNORECASE),
+        "Stale `verus-proofs` Nix check reference detected; active flake checks are formatting, warnings, rust-literals, and latex-paper.",
+    ),
+    (
+        "stale-250k-prime-limit",
+        re.compile(r"\b250,000\b|primes\s+below\s+250000\b", re.IGNORECASE),
+        "Stale fixed `250,000` prime limit claim detected; bounds_manifest.json uses dynamic `sieve_limit: 0`.",
+    ),
+    (
+        "stale-exponent-limit",
+        re.compile(r"\b2e\s*(?:<=|≤)\s*8\b", re.IGNORECASE),
+        "Stale fixed `2e <= 8` exponent limit claim detected; bounds_manifest.json uses dynamic `max_exponent: 0`.",
+    ),
+    (
+        "stale-all-theorems-proven",
+        re.compile(
+            r"(?:every\s+theorem\s+(?:registered\s+)?in\s+`?proof_manifest\.json`?\s+is\s+proven|"
+            r"all\s+(?:manifest\s+)?theorems(?:\s+(?:registered\s+)?in\s+`?proof_manifest\.json`?)?\s+are\s+proven)",
+            re.IGNORECASE,
+        ),
+        "Stale claim that all manifest theorems are proven detected; proof_manifest.json contains 90 proven and 2 conjectural theorems.",
+    ),
+)
+
+
+def validate_doc_drift(repo_root: str) -> bool:
+    """Reject known stale documentation regressions in audited Markdown docs (README.md, TODO.md)."""
+    candidate_docs = [
+        os.path.join(repo_root, "README.md"),
+        os.path.join(repo_root, "ualbf-project", "TODO.md"),
+    ]
+    if os.path.basename(repo_root) == "ualbf-project":
+        candidate_docs.append(os.path.join(repo_root, "TODO.md"))
+
+    seen: set[str] = set()
+    findings: list[tuple[str, int, str, str]] = []
+
+    for doc_path in candidate_docs:
+        norm_path = os.path.normpath(doc_path)
+        if norm_path in seen or not os.path.isfile(norm_path):
+            continue
+        seen.add(norm_path)
+
+        rel_path = os.path.relpath(norm_path, repo_root).replace("\\", "/")
+        try:
+            with open(norm_path, "r", encoding="utf-8") as df:
+                lines = df.read().splitlines()
+        except Exception as e:
+            print(
+                f"Error reading '{rel_path}' during doc drift check: {e}",
+                file=sys.stderr,
+            )
+            return False
+
+        for line_no, line in enumerate(lines, start=1):
+            for rule_id, pattern, message in DOC_DRIFT_RULES:
+                if pattern.search(line):
+                    findings.append((rel_path, line_no, rule_id, message))
+
+    if findings:
+        print(
+            "Error: Documentation drift check failed! Stale claims detected:",
+            file=sys.stderr,
+        )
+        for rel_path, line_no, rule_id, message in findings:
+            print(
+                f"  - {rel_path}:{line_no} [{rule_id}]: {message}",
+                file=sys.stderr,
+            )
+        return False
+
+    return True
+
+
 def validate_auditor_doc_checks(repo_root: str) -> bool:
     """
     Perform auditor documentation checks against proof_manifest.json, verifying backticked
@@ -1090,6 +1177,9 @@ def main():
         sys.exit(1)
 
     if not validate_env_docs_alignment(repo_root):
+        sys.exit(1)
+
+    if not validate_doc_drift(repo_root):
         sys.exit(1)
 
     # Check specification sync if requested or in default mode without PR file path
