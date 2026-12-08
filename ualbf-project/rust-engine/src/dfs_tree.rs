@@ -337,15 +337,20 @@ pub fn phase2_and_4_fused(
     (0..components.len()).into_par_iter().for_each(|i| {
         let comp = &components[i];
 
-        let lazy_res = resolve_lazy_factors(comp, &lazy_cache[i]);
-        if lazy_res.is_err() {
-            math_interruptions.fetch_add(1, Ordering::Relaxed);
-            panic!(
-                "Fatal search error: resolve_lazy_factors failed for top-level component index {} (prime={})",
-                i, comp.p
-            );
-        }
-        let extra_factors = lazy_res.unwrap();
+        let extra_factors = match resolve_lazy_factors(comp, &lazy_cache[i]) {
+            Ok(factors) => factors,
+            Err(LazyFactorError::Mod8Obstruction) => {
+                let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
+                completed_weight_scaled.fetch_add(w, Ordering::Relaxed);
+                return;
+            }
+            Err(LazyFactorError::FactorizationIncomplete) => {
+                math_interruptions.fetch_add(1, Ordering::Relaxed);
+                let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
+                completed_weight_scaled.fetch_add(w, Ordering::Relaxed);
+                return;
+            }
+        };
 
         // Claim an active-prime slot (lock-free)
         let slot = claim_active_slot(&active_primes, comp.p);
@@ -1240,33 +1245,43 @@ fn explore_prefix_sequential(
     }
 }
 
+/// Typed outcome for lazy factorization failures in [`resolve_lazy_factors`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LazyFactorError {
+    /// A prime factor is proven to be congruent to 5 or 7 modulo 8 (valid mathematical prune).
+    Mod8Obstruction,
+    /// An unresolved composite cofactor could not be completely factored (coverage gap).
+    FactorizationIncomplete,
+}
+
 /// Resolve and cache extra prime factors required by a PrimePower's rho remainders.
 ///
 /// Computes and returns a sorted list of extra prime `Uint` factors for every remainder listed in
 /// `comp.needs_rho`. Results are cached in `cache_slot` so subsequent calls return the same
-/// computed value. If any discovered prime factor is congruent to 5 or 7 modulo 8 the function
-/// returns `Err(())` to indicate the candidate must be rejected. If a remainder's factorization
-/// is incomplete the function emits a diagnostic line to stderr and still continues; incomplete
-/// factorizations are allowed but may defer candidate acceptance.
+/// computed value.
 ///
 /// # Returns
 ///
-/// `Ok(Vec<Uint>)` with the sorted extra prime factors when factorization is acceptable, or
-/// `Err(())` if any found prime factor is `5` or `7` modulo `8`.
+/// - `Ok(Vec<Uint>)` with the sorted extra prime factors when factorization succeeds and all
+///   factors satisfy the modulo-8 admissibility condition.
+/// - `Err(LazyFactorError::Mod8Obstruction)` if any discovered prime factor is `5` or `7`
+///   modulo `8`.
+/// - `Err(LazyFactorError::FactorizationIncomplete)` if an unresolved cofactor from a partial or
+///   failed factorization is not proven prime.
 ///
 /// # Examples
 ///
 /// ```no_run
 /// // Example (illustrative): a PrimePower with no rho needs returns an empty vector.
 /// let comp = PrimePower { needs_rho: Vec::new(), /* other fields omitted */ };
-/// let slot: std::sync::OnceLock<Result<Vec<Uint>, ()>> = std::sync::OnceLock::new();
+/// let slot: std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>> = std::sync::OnceLock::new();
 /// let extra = resolve_lazy_factors(&comp, &slot).unwrap();
 /// assert!(extra.is_empty());
 /// ```
 pub fn resolve_lazy_factors(
     comp: &PrimePower,
-    cache_slot: &std::sync::OnceLock<Result<Vec<Uint>, ()>>,
-) -> Result<Vec<Uint>, ()> {
+    cache_slot: &std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>,
+) -> Result<Vec<Uint>, LazyFactorError> {
     cache_slot
         .get_or_init(|| {
             if comp.needs_rho.is_empty() {
@@ -1281,7 +1296,7 @@ pub fn resolve_lazy_factors(
                 for &q in factors {
                     use crate::residue::IsValidMod8;
                     if !q.is_valid_mod_8() {
-                        return Err(());
+                        return Err(LazyFactorError::Mod8Obstruction);
                     }
                 }
                 extra.extend_from_slice(factors);
@@ -1294,12 +1309,12 @@ pub fn resolve_lazy_factors(
                     crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
                         // Verify cofactor primality
                         if !crate::math_utils::verified_is_prime(remaining) {
-                            return Err(());
+                            return Err(LazyFactorError::FactorizationIncomplete);
                         }
                         // Validate modulo-8 congruence
                         use crate::residue::IsValidMod8;
                         if !remaining.is_valid_mod_8() {
-                            return Err(());
+                            return Err(LazyFactorError::Mod8Obstruction);
                         }
                         // Integrate prime cofactor
                         extra.push(remaining);
@@ -1307,12 +1322,12 @@ pub fn resolve_lazy_factors(
                     crate::math_utils::FactorizationResult::Failure(u) => {
                         // Verify cofactor primality
                         if !crate::math_utils::verified_is_prime(u) {
-                            return Err(());
+                            return Err(LazyFactorError::FactorizationIncomplete);
                         }
                         // Validate modulo-8 congruence
                         use crate::residue::IsValidMod8;
                         if !u.is_valid_mod_8() {
-                            return Err(());
+                            return Err(LazyFactorError::Mod8Obstruction);
                         }
                         // Integrate prime cofactor
                         extra.push(u);
@@ -1564,15 +1579,14 @@ pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
         return false;
     }
 
-    let lazy_res = resolve_lazy_factors(comp, &dfs_ctx.lazy_cache[i]);
-    if lazy_res.is_err() {
-        dfs_ctx.math_interruptions.fetch_add(1, Ordering::Relaxed);
-        panic!(
-            "Fatal search error: resolve_lazy_factors failed for component index {} (prime={})",
-            i, comp.p
-        );
-    }
-    let extra_factors = lazy_res.unwrap();
+    let extra_factors = match resolve_lazy_factors(comp, &dfs_ctx.lazy_cache[i]) {
+        Ok(factors) => factors,
+        Err(LazyFactorError::Mod8Obstruction) => return false,
+        Err(LazyFactorError::FactorizationIncomplete) => {
+            dfs_ctx.math_interruptions.fetch_add(1, Ordering::Relaxed);
+            return false;
+        }
+    };
 
     let Some(next_n_l) = dfs_ctx.curr.n_l.checked_mul(comp.val) else {
         return false;
@@ -1587,12 +1601,9 @@ pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
         }
     }
 
-    let next_s_l = match dfs_ctx.curr.s_l.checked_mul(comp.sigma) {
-        Some(val) => val,
-        None => {
-            dfs_ctx.math_interruptions.fetch_add(1, Ordering::Relaxed);
-            Uint::MAX
-        }
+    let Some(next_s_l) = dfs_ctx.curr.s_l.checked_mul(comp.sigma) else {
+        dfs_ctx.math_interruptions.fetch_add(1, Ordering::Relaxed);
+        return false;
     };
 
     let row = &dfs_ctx.backbone.compatibility_matrix[i];
@@ -2063,7 +2074,8 @@ mod tests {
     fn make_lazy_cache(len: usize) -> crate::backbone::LazyFactorCache {
         let mut v = Vec::with_capacity(len);
         for _ in 0..len {
-            let lock: std::sync::OnceLock<Result<Vec<Uint>, ()>> = std::sync::OnceLock::new();
+            let lock: std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>> =
+                std::sync::OnceLock::new();
             // Pre-populate: needs_rho is empty so no FFI needed
             let _ = lock.set(Ok(vec![]));
             v.push(lock);
@@ -2487,15 +2499,28 @@ mod tests {
                     ctx_ref.get_ref().math_interruptions.load(Ordering::Relaxed);
                 let pushed = __rust_dfs_try_push(ptr, 0);
                 assert!(
-                    pushed,
-                    "__rust_dfs_try_push must return true when s_l overflows"
+                    !pushed,
+                    "__rust_dfs_try_push must return false when s_l overflows"
                 );
                 assert_eq!(
                     ctx_n_l(ptr),
-                    Uint::from_u64(49),
-                    "n_l should be updated correctly"
+                    Uint::from_u64(1),
+                    "n_l must remain unchanged on s_l overflow"
                 );
-                assert_eq!(ctx_s_l(ptr), Uint::MAX, "s_l should saturate to Uint::MAX");
+                assert_eq!(
+                    ctx_s_l(ptr),
+                    Uint::MAX,
+                    "s_l must remain unchanged on s_l overflow"
+                );
+                assert!(
+                    ctx_ref.get_ref().curr.factors.is_empty(),
+                    "factors must remain unchanged on s_l overflow"
+                );
+                assert_eq!(
+                    ctx_saved_states_len(ptr),
+                    0,
+                    "saved_states must remain unchanged on s_l overflow"
+                );
                 let final_interruptions =
                     ctx_ref.get_ref().math_interruptions.load(Ordering::Relaxed);
                 assert_eq!(
@@ -2880,10 +2905,9 @@ mod tests {
         };
         let slot2 = std::sync::OnceLock::new();
         let res2 = resolve_lazy_factors(&comp2, &slot2);
-        assert!(res2.is_err());
+        assert_eq!(res2, Err(LazyFactorError::Mod8Obstruction));
 
-        // 3. Unresolved composite cofactor (100000003 * 100000009 = 10000001200000027)
-        // Since it is composite, it must be proven composite by verified_is_prime and rejected!
+        // 3. Composite with small mod-8-obstructed factor (10000001200000027 = 149 * 643 * 155521 * 671141, 149 ≡ 5 mod 8)
         let comp3 = PrimePower {
             p: 7,
             two_e: 2,
@@ -2895,24 +2919,30 @@ mod tests {
         };
         let slot3 = std::sync::OnceLock::new();
         let res3 = resolve_lazy_factors(&comp3, &slot3);
-        assert!(res3.is_err());
-    }
+        assert_eq!(res3, Err(LazyFactorError::Mod8Obstruction));
 
-    #[test]
-    #[should_panic(expected = "Fatal search error: resolve_lazy_factors failed")]
-    fn test_try_push_panics_on_lazy_factor_failure() {
-        crate::lean_ffi::initialize_lean_runtime();
-        let mut curr = make_prefix(1, 1, 0);
-        let invalid_comp = PrimePower {
+        // 4. Unresolved >256-bit composite cofactor that rho_factor_u256 cannot factor
+        // Since it is composite, verified_is_prime rejects it as FactorizationIncomplete.
+        let half = (Uint::one() << 128) + Uint::from_u64(1);
+        let unresolved_composite = half * half;
+        let comp4 = PrimePower {
             p: 7,
             two_e: 2,
             val: Uint::from_u64(49),
             sigma: Uint::from_u64(57),
             sigma_factors: vec![],
-            needs_rho: vec![Uint::from_u64(5)],
+            needs_rho: vec![unresolved_composite],
             abundance_fp: 0,
         };
-        let comps = vec![invalid_comp];
+        let slot4 = std::sync::OnceLock::new();
+        let res4 = resolve_lazy_factors(&comp4, &slot4);
+        assert_eq!(res4, Err(LazyFactorError::FactorizationIncomplete));
+    }
+
+    fn run_try_push_with_fresh_lazy_cache(comp: PrimePower) -> (bool, usize, Uint, Uint, usize) {
+        crate::lean_ffi::initialize_lean_runtime();
+        let mut curr = make_prefix(1, 1, 0);
+        let comps = vec![comp];
         let tb = Uint::from_u128(u128::MAX);
         let lazy_cache: crate::backbone::LazyFactorCache =
             Arc::new(vec![std::sync::OnceLock::new()]);
@@ -2963,7 +2993,68 @@ mod tests {
         };
 
         let ptr = &mut dfs_ctx as *mut DfsContext as u64;
-        __rust_dfs_try_push(ptr, 0);
+        let pushed = __rust_dfs_try_push(ptr, 0);
+        (
+            pushed,
+            math_interruptions.load(Ordering::Relaxed),
+            dfs_ctx.curr.n_l,
+            dfs_ctx.curr.s_l,
+            dfs_ctx.saved_states.len(),
+        )
+    }
+
+    #[test]
+    fn test_try_push_prunes_mod8_obstruction_without_interruption() {
+        let obstructed_comp = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![],
+            needs_rho: vec![Uint::from_u64(5)],
+            abundance_fp: 0,
+        };
+        let (pushed, interruptions, n_l, s_l, saved_len) =
+            run_try_push_with_fresh_lazy_cache(obstructed_comp);
+        assert!(
+            !pushed,
+            "__rust_dfs_try_push must return false on Mod8Obstruction"
+        );
+        assert_eq!(
+            interruptions, 0,
+            "Mod8Obstruction is a proven prune and must not increment math_interruptions"
+        );
+        assert_eq!(n_l, Uint::from_u64(1));
+        assert_eq!(s_l, Uint::from_u64(1));
+        assert_eq!(saved_len, 0);
+    }
+
+    #[test]
+    fn test_try_push_records_interruption_on_incomplete_factorization() {
+        let half = (Uint::one() << 128) + Uint::from_u64(1);
+        let unresolved_composite = half * half;
+        let incomplete_comp = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![],
+            needs_rho: vec![unresolved_composite],
+            abundance_fp: 0,
+        };
+        let (pushed, interruptions, n_l, s_l, saved_len) =
+            run_try_push_with_fresh_lazy_cache(incomplete_comp);
+        assert!(
+            !pushed,
+            "__rust_dfs_try_push must return false on FactorizationIncomplete"
+        );
+        assert_eq!(
+            interruptions, 1,
+            "FactorizationIncomplete must increment math_interruptions"
+        );
+        assert_eq!(n_l, Uint::from_u64(1));
+        assert_eq!(s_l, Uint::from_u64(1));
+        assert_eq!(saved_len, 0);
     }
 
     #[test]

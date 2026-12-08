@@ -1,9 +1,10 @@
+use crate::dfs_tree::LazyFactorError;
 use crate::types::{PrimePower, Uint, UintExt};
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-pub type LazyFactorCache = Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, ()>>>>;
+pub type LazyFactorCache = Arc<Vec<std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>>>;
 
 /// Generates consecutive odd prime squares `(q^2, q)` for odd primes `q > max_p_in_sieve`
 /// until the cumulative product of those squares would overflow `Uint`.
@@ -70,24 +71,29 @@ impl SearchBackbone {
         println!("Backbone|DIAG|Building backbone for {} components", n);
         let num_u64 = n.div_ceil(64);
 
-        let pre_resolved_factors: Vec<Vec<u64>> = (0..n)
+        let pre_resolved_factors: Vec<Option<Vec<u64>>> = (0..n)
             .into_par_iter()
             .map(|i| {
                 let comp = &components[i];
-                let lazy =
-                    crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]).unwrap_or_default();
+                let lazy = match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
+                    Ok(factors) => factors,
+                    Err(LazyFactorError::Mod8Obstruction) => return None,
+                    Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
+                };
                 let mut sigma = comp.sigma_factors.clone();
                 sigma.extend_from_slice(&lazy);
-                sigma
-                    .iter()
-                    .filter_map(|x| {
-                        if *x <= Uint::from_u64(u64::MAX) {
-                            Some(x.as_u64())
-                        } else {
-                            None
-                        }
-                    })
-                    .collect()
+                Some(
+                    sigma
+                        .iter()
+                        .filter_map(|x| {
+                            if *x <= Uint::from_u64(u64::MAX) {
+                                Some(x.as_u64())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
+                )
             })
             .collect();
 
@@ -95,12 +101,16 @@ impl SearchBackbone {
             .into_par_iter()
             .map(|i| {
                 let mut row = vec![0u64; num_u64];
+                let Some(sigma_i_u64) = pre_resolved_factors[i].as_ref() else {
+                    return row;
+                };
                 let comp_i = &components[i];
-                let sigma_i_u64 = &pre_resolved_factors[i];
 
                 for j in 0..n {
+                    let Some(sigma_j_u64) = pre_resolved_factors[j].as_ref() else {
+                        continue;
+                    };
                     let comp_j = &components[j];
-                    let sigma_j_u64 = &pre_resolved_factors[j];
 
                     let compatible = comp_i.p != comp_j.p
                         && !sigma_i_u64.contains(&comp_j.p)
@@ -526,5 +536,56 @@ mod tests {
             backbone.max_allowed_factors(0, Uint::one(), target_bound),
             16
         );
+    }
+
+    #[test]
+    fn test_backbone_marks_mod8_obstructed_incompatible_and_keeps_incomplete_compatible() {
+        let comp_valid = PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        };
+        // Remainder 5 is congruent to 5 mod 8 -> Mod8Obstruction
+        let comp_obstructed = PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![],
+            needs_rho: vec![Uint::from_u64(5)],
+            abundance_fp: 0,
+        };
+        // Unresolved >256-bit composite cofactor -> FactorizationIncomplete
+        let half = (Uint::one() << 128) + Uint::from_u64(1);
+        let unresolved_composite = half * half;
+        let comp_incomplete = PrimePower {
+            p: 11,
+            two_e: 2,
+            val: Uint::from_u64(121),
+            sigma: Uint::from_u64(133),
+            sigma_factors: vec![],
+            needs_rho: vec![unresolved_composite],
+            abundance_fp: 0,
+        };
+
+        let components = vec![comp_valid, comp_obstructed, comp_incomplete];
+        let lazy_cache: LazyFactorCache =
+            Arc::new(vec![OnceLock::new(), OnceLock::new(), OnceLock::new()]);
+
+        let backbone = SearchBackbone::new(&components, &lazy_cache);
+
+        // Obstructed component (index 1) has all-zero row and is cleared in all other rows
+        assert_eq!(backbone.compatibility_matrix[1][0], 0);
+        assert_eq!(backbone.compatibility_matrix[0][0] & (1 << 1), 0);
+        assert_eq!(backbone.compatibility_matrix[2][0] & (1 << 1), 0);
+
+        // Incomplete factorization component (index 2) remains compatible with valid component (index 0)
+        // so DFS still visits it and records math_interruptions.
+        assert_ne!(backbone.compatibility_matrix[0][0] & (1 << 2), 0);
+        assert_ne!(backbone.compatibility_matrix[2][0] & (1 << 0), 0);
     }
 }
