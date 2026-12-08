@@ -84,7 +84,9 @@ def test_specification_parity():
         engine_constants.get("BASELINE_MIN_PRIME_FACTORS") == hagis_combined
     ), "Active constant mismatch for Hagis combined bound"
     assert hagis_proof == 7, "Expected unconditional Lean-proved baseline bound of 7"
-    assert hagis_gap == 0, "Expected zero axiomatic gap now that Hagis & Cohen (1982) is proved in Lean"
+    assert (
+        hagis_gap == 0
+    ), "Expected zero axiomatic gap now that Hagis & Cohen (1982) is proved in Lean"
     assert bounds["omega_bounds"]["hagis1982"]["is_axiomatic"] is False
     assert bounds["omega_bounds"]["hagis1982"].get("citation") is not None
     assert (
