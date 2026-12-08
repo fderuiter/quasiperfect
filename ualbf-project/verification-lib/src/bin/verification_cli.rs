@@ -114,12 +114,13 @@ fn run_with_cli(cli: VerificationCli) -> Result<(), String> {
         } => {
             if list_files {
                 match compute_core_tcb_file_digests(&repo_root) {
-                    Ok(digests) => {
-                        let json = serde_json::to_string(&digests)
-                            .map_err(|e| format!("Error serializing TCB file digests: {}", e))?;
-                        println!("{}", json);
-                        Ok(())
-                    }
+                    Ok(digests) => match serde_json::to_string(&digests) {
+                        Ok(json) => {
+                            println!("{}", json);
+                            Ok(())
+                        }
+                        Err(e) => Err(format!("Error serializing TCB file digests: {}", e)),
+                    },
                     Err(e) => Err(format!("Error listing TCB files: {}", e)),
                 }
             } else {
