@@ -28,13 +28,11 @@ uint64_t ualbf_baseline_min_prime_factors = 7ULL | (1ULL << 63);
 uint64_t ualbf_div_5_coprime_3_proof_bound = 7ULL | (1ULL << 63);
 uint64_t ualbf_prefix_stop_threshold = 100000000000ULL | (1ULL << 63);
 uint32_t ualbf_pollard_rho_iteration_limit = 1000000 | (1U << 31);
-uint32_t ualbf_pollard_rho_batch_size = 128 | (1U << 31);
 uint64_t ualbf_overflow_threshold_num = 2000001ULL | (1ULL << 63);
 uint64_t ualbf_overflow_threshold_den = 1000000ULL | (1ULL << 63);
 uint64_t ualbf_raycast_gpu_threshold = 100000ULL | (1ULL << 63);
 uint64_t ualbf_raycast_chunk_size = 10000000ULL | (1ULL << 63);
 uint64_t ualbf_prime_split_threshold = 61ULL | (1ULL << 63);
-uint64_t ualbf_trial_division_limit = 10000000ULL | (1ULL << 63);
 
 lean_object* ualbf_evaluate_baseline_min_ffi(lean_object* a) { return NULL; }
 lean_object* ualbf_cyclotomic_eval_pub(lean_object* a, lean_object* b) { return NULL; }
@@ -63,10 +61,6 @@ extern void* rs_lean_alloc_external(void* cls, void* data) {
 
 extern void* rs_lean_get_external_data(void* obj) {
     return lean_get_external_data((lean_object*)obj);
-}
-
-extern void rs_lean_inc(void* obj) {
-    lean_inc((lean_object*)obj);
 }
 
 extern void rs_lean_dec(void* obj) {
