@@ -135,6 +135,11 @@ export-site-data: ## Export deterministic site-data/verified_claims.json bundle
 verify-site-data: ## Verify site-data/verified_claims.json matches authoritative manifests
 	python3 scripts/export_site_data.py --check
 
+.PHONY: refresh-tcb-hashes
+refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/verified_claims.json
+	python3 -c 'import json; from auditor_lib.manifest import _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
+	python3 scripts/export_site_data.py
+
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \

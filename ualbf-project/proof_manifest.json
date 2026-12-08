@@ -4,49 +4,49 @@
       "name": "UALBF.Engine.ruleA_safe",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.ruleB_safe",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.prasad_sunitha_component_bound",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.prasad_sunitha_component_bound_qpn",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.coprime_3_component_bound_qpn",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.baseline_component_bound_qpn",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.prasad_sunitha_component_bound_hagis1982",
       "file": "UALBF/Engine/SearchMonad.lean",
       "status": "proven",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "name": "UALBF.Engine.CyclotomicGraph.forced_inclusion",
@@ -166,37 +166,37 @@
       "name": "UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_3",
@@ -472,7 +472,7 @@
       "name": "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "name": "UALBF.QPN.TouchardQPN.screen_mod_8",
@@ -660,7 +660,7 @@
     },
     {
       "file": "UALBF/Engine/SearchMonad.lean",
-      "checksum": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "checksum": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     {
       "file": "UALBF/Engine/SearchState.lean",
@@ -684,7 +684,7 @@
     },
     {
       "file": "UALBF/ManifestConstants.lean",
-      "checksum": "51c158d5e20caac9bd8c4ea7c416a806f435dcf927e8944e79d81b776b437803"
+      "checksum": "6d604736202a68fd45f84d78681def8aec836723f9b05218b939ec084d2bc720"
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
@@ -725,6 +725,10 @@
     {
       "file": "UALBF/QPN/BasicProperties.lean",
       "checksum": "cefe7e91fd82aa17aa3a15fa2eed2c292a68049ba3a5ecb976b648abc45bf15a"
+    },
+    {
+      "file": "UALBF/QPN/Coprime3Omega8Cert.lean",
+      "checksum": "e22e107517cdf10a7c6a8a5e5779f8f3a30189b6d0cdef04795b1268051ef19b"
     },
     {
       "file": "UALBF/QPN/HagisCohen.lean",
@@ -768,11 +772,11 @@
     },
     {
       "file": "UALBF/QPN/HagisCohenCore.lean",
-      "checksum": "2167dfa6bb4c41cd1fbcc14ba43138827fb4b085d24497cc1d1d307a7bcb3790"
+      "checksum": "94e384a77c9c6d13fe24f4e517af977ec2bef4e6e4dbf84b2cde9a3a707c68dd"
     },
     {
       "file": "UALBF/QPN/HagisCohenVerifier.lean",
-      "checksum": "e04caee73b58292d4d18dbc4613c0d1e3879eb4040f3d8eca68720cd4f1b5569"
+      "checksum": "823dc7978c1a32d60ebf65f934e1f983ae84b754ecbfd627d54716cee7f8930d"
     },
     {
       "file": "UALBF/QPN/Obstruction.lean",
@@ -780,7 +784,7 @@
     },
     {
       "file": "UALBF/QPN/PrasadSunitha.lean",
-      "checksum": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -791,23 +795,23 @@
       "checksum": "4a33ad893fcb1d7325b06058aa93a2b77911c4dc5fcda4da19c26c6723692685"
     }
   ],
-  "bounds_manifest_hash": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14",
+  "bounds_manifest_hash": "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e",
   "ghost_pruning_bindings": {
     "ruleA_safe": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
-      "theorem_hash": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "theorem_hash": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     "ruleB_safe": {
       "lean_theorem": "UALBF.Engine.ruleB_safe",
-      "theorem_hash": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "theorem_hash": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     "ruleA_pruning": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
-      "theorem_hash": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "theorem_hash": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     "ruleB_pruning": {
       "lean_theorem": "UALBF.Engine.ruleB_safe",
-      "theorem_hash": "c52c586487483ecea6b4c65e98d02070a560305be62644ea343448cece54b95a"
+      "theorem_hash": "8d5f5bc92ec683f53ebb4c35f8bddeb6c0625151e3698fe7c7c883e6ffbc8083"
     },
     "check_starvation_kill": {
       "lean_theorem": "UALBF.QPN.AbundancyBound.abundancy_starvation",
@@ -855,11 +859,11 @@
     },
     "prasad_sunitha_bound_satisfied": {
       "lean_theorem": "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
-      "theorem_hash": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "theorem_hash": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     "verify_prasad_sunitha": {
       "lean_theorem": "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
-      "theorem_hash": "4cbaa606c7113417fd4239307394648a0d22d8f55c9acfff046f2668d9babbd7"
+      "theorem_hash": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
     },
     "screen_mod_8": {
       "lean_theorem": "UALBF.QPN.TouchardQPN.screen_mod_8",
@@ -1116,7 +1120,7 @@
   "tcb_files": [
     {
       "file": "bounds_manifest.json",
-      "checksum": "b1b018460e87acb77ef950956929c8c24e65a830f5f851d963e525058dfa6e14"
+      "checksum": "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e"
     },
     {
       "file": "rust-engine/Cargo.toml",
@@ -1212,7 +1216,7 @@
     },
     {
       "file": "rust-engine/src/lean_export.rs",
-      "checksum": "c811a0d6cd0bb3519cc65f93392281e0e5d01662b4c07c749ccaab4d2bf7777d"
+      "checksum": "bd5969ed5d6799dcd12899feffd878ddad0fe892e66484128674ccd15504f357"
     },
     {
       "file": "rust-engine/src/lean_ffi.rs",
@@ -1224,7 +1228,7 @@
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
-      "checksum": "c9ad3ff4a80f4977e1f79e9c0180b15cef69cab67fb2394d259b64e9b44634ee"
+      "checksum": "3f27466e8989e2de0df3b54149958f17ba556f8d36dbd5db0e9c97e29067e40a"
     },
     {
       "file": "rust-engine/src/math/factorization.rs",
@@ -1339,6 +1343,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "ac95539d96adc3c151c2ec23be45b93b45d342fdeb1d0d91b542c96469865466",
+  "verified_logic_hash": "f95359608d3e3eebacdfb2a706a772eb6fe6efcb778c8a2f5e27b8dc22e229f4",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
