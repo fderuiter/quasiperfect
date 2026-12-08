@@ -337,9 +337,11 @@ make
 ```bash
 cd ualbf-project
 make lean
-# or directly:
-cd ualbf-project/lean4-proofs && lake build
+# or directly (fetch precompiled Mathlib binaries first to avoid rebuilding Mathlib from source):
+cd ualbf-project/lean4-proofs && lake exe cache get && lake build
 ```
+
+On the first local build, `make lean` automatically fetches precompiled Mathlib binaries before compiling. You can also run **make lean-cache** standalone or pass **SKIP_LEAN_CACHE** (set to 1) to skip cache fetching in offline environments.
 
 **Build Rust engine only** (requires prior `make lean`):
 
@@ -447,6 +449,7 @@ cargo run --release --features signing -- --allow-ephemeral-signing-key
 
 ```bash
 cd ualbf-project/lean4-proofs
+lake exe cache get
 lake build
 ```
 

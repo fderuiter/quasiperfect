@@ -6,6 +6,7 @@ PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
 # Opt-in skip flags for CI Stage 2 jobs when a check or build already succeeded
 # in an earlier stage or step. Local runs default to 0 (all guardrails enabled).
 SKIP_LEAN_FMT ?= 0
+SKIP_LEAN_CACHE ?= 0
 SKIP_LITERALS_CHECK ?= 0
 SKIP_VERIFICATION_LIB ?= 0
 
@@ -13,7 +14,8 @@ SKIP_VERIFICATION_LIB ?= 0
 #
 # Usage:
 #   make          — Build Lean proofs, then Rust engine
-#   make lean     — Build only Lean (requires mathlib)
+#   make lean-cache — Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
+#   make lean     — Build only Lean (fetches Mathlib cache on first build; set SKIP_LEAN_CACHE=1 to skip)
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
@@ -168,9 +170,19 @@ verification-lib: ## Build and stage the native verification_lib Python extensio
 	cp -f "$$src" ./verification_lib.so; \
 	python3 -c "import os, sys; sys.path.insert(0, '.'); import verification_lib; expected = os.path.realpath('./verification_lib.so'); actual = os.path.realpath(getattr(verification_lib, '__file__', '')); assert actual == expected, f'Imported verification_lib from {actual}, expected {expected}'"
 
+.PHONY: lean-cache
+lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
+	cd lean4-proofs && lake exe cache get || true
+
 .PHONY: lean
-lean: verification-lib ## Build only Lean (requires mathlib)
+lean: verification-lib ## Build only Lean (fetches Mathlib cache on first build)
 	./scripts/export_lean_specs.py
+ifneq ($(SKIP_LEAN_CACHE),1)
+	@if [ ! -d lean4-proofs/.lake/build ]; then \
+		echo "Fetching precompiled Mathlib cache (set SKIP_LEAN_CACHE=1 to skip)..."; \
+		(cd lean4-proofs && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
+	fi
+endif
 	cd lean4-proofs && lake build UALBF validator
 
 .PHONY: rust
