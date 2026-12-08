@@ -718,7 +718,7 @@ def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
     script = (
         "import json, os, signal, sys, time\n"
         "from pathlib import Path\n"
-        f"ckpt = Path(os.environ['UALBF_CHECKPOINT_PATH'])\n"
+        "ckpt = Path(os.environ['UALBF_CHECKPOINT_PATH'])\n"
         "def _handle_term(_signum, _frame):\n"
         "    tmp = Path(str(ckpt) + '.tmp')\n"
         "    tmp.write_text(json.dumps({'flushed': True, 'interval': os.environ['UALBF_CHECKPOINT_INTERVAL_SEC'], 'no_resume': os.environ['UALBF_NO_RESUME']}), encoding='utf-8')\n"
