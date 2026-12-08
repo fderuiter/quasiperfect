@@ -239,12 +239,13 @@ def test_cross_language_bindings_parsed_and_verified():
         str(report_path), manifest=manifest, repo_root=str(project_dir)
     )
 
-    assert len(bindings) == 4
+    assert len(bindings) == 5
     sections = [b["section"] for b in bindings]
     assert "1. Pruning Starvation Logic" in sections
     assert "2. Fixed-Point Scaling Logic" in sections
     assert "3. Epistemological Memory Boundary" in sections
     assert "4. Abbott-Aull Mod-5 Obstruction" in sections
+    assert "5. Mod-3 Partitioned Sieve & Coprime-3 Reachability" in sections
 
     for b in bindings:
         assert "lean_symbols" in b

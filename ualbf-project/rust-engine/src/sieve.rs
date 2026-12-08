@@ -114,21 +114,23 @@ pub fn phase1_global_annihilation_sieve(
     limit: usize,
     max_e: u32,
     target_bound: Uint,
+    partition: crate::obstruction::Mod3Partition,
 ) -> SieveResult {
-    phase1_global_annihilation_sieve_with_trace(limit, max_e, target_bound, None, None)
+    phase1_global_annihilation_sieve_with_trace(limit, max_e, target_bound, partition, None, None)
 }
 
 pub fn phase1_global_annihilation_sieve_with_trace(
     limit: usize,
     max_e: u32,
     target_bound: Uint,
+    partition: crate::obstruction::Mod3Partition,
     trace_tx: Option<&Sender<TraceEvent>>,
     reporter: Option<&Sender<crate::events::SearchEvent>>,
 ) -> SieveResult {
     if let Some(r) = reporter {
         let _ = r.send(crate::events::SearchEvent::Phase {
             phase: 1,
-            name: "Legendre-Cattaneo Sieve".to_string(),
+            name: format!("Legendre-Cattaneo Sieve ({})", partition.as_str()),
         });
     }
     let phase1_start = std::time::Instant::now();
@@ -154,8 +156,12 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 
     let num_blocks = (effective_limit / 64) + 1;
     let mut stage1_bitset = vec![0u64; num_blocks];
+    let min_prime = match partition {
+        crate::obstruction::Mod3Partition::DivisibleBy3 => 3,
+        crate::obstruction::Mod3Partition::CoprimeTo3 => 5,
+    };
 
-    for p in sieve.primes_from(3) {
+    for p in sieve.primes_from(min_prime) {
         let prime_max_e = if max_e == 0 {
             max_exponent_for_prime(p as u64, target_bound)
         } else {
@@ -167,7 +173,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         let mut any_valid = false;
         for e in 1..=prime_max_e {
             let two_e = 2 * e;
-            if crate::obstruction::is_component_statically_rejected(p as u64, two_e) {
+            if crate::obstruction::is_component_statically_rejected(p as u64, two_e, partition) {
                 continue;
             }
 
@@ -182,7 +188,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     let stage1_bitset = std::sync::Arc::new(stage1_bitset);
 
     let primes: Vec<usize> = sieve
-        .primes_from(3)
+        .primes_from(min_prime)
         .filter(|&p| (stage1_bitset[p / 64] & (1 << (p % 64))) != 0)
         .collect();
 
@@ -303,9 +309,9 @@ pub fn phase1_global_annihilation_sieve_with_trace(
 
                     let two_e = 2 * e;
 
-                    if let Some(rejection) =
-                        crate::obstruction::get_component_static_rejection(p as u64, two_e)
-                    {
+                    if let Some(rejection) = crate::obstruction::get_component_static_rejection(
+                        p as u64, two_e, partition,
+                    ) {
                         pruned.fetch_add(1, Ordering::Relaxed);
                         if let Some(tx) = trace_tx {
                             let step_idx = step_counter.fetch_add(1, Ordering::Relaxed);
@@ -315,6 +321,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                             let event = TraceEvent {
                                 work_unit_id: 0,
                                 step_index: step_idx,
+                                partition: Some(partition),
                                 factors,
                                 n_l: Uint::from_u64(p as u64),
                                 s_l: Uint::from_u32(two_e),
@@ -798,7 +805,12 @@ mod tests {
         let max_e = 2;
         let target_bound =
             Uint::from_u32(10).pow(crate::policy::get_safe_config().target_max_log10);
-        let result = phase1_global_annihilation_sieve(limit, max_e, target_bound);
+        let result = phase1_global_annihilation_sieve(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
 
         assert!(!result.components.is_empty());
         for comp in result.components {
@@ -824,7 +836,12 @@ mod tests {
         let custom_target_log10 = 10u32;
         let custom_target_bound = Uint::from_u32(10).pow(custom_target_log10);
 
-        let result = phase1_global_annihilation_sieve(limit, max_e, custom_target_bound);
+        let result = phase1_global_annihilation_sieve(
+            limit,
+            max_e,
+            custom_target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
 
         // Verify all retained components have val <= custom_target_bound
         for comp in &result.components {
@@ -989,7 +1006,12 @@ mod tests {
         let limit = 50;
         let max_e = 2;
         let target_bound = Uint::from_u128(u128::MAX);
-        let result = phase1_global_annihilation_sieve(limit, max_e, target_bound);
+        let result = phase1_global_annihilation_sieve(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
 
         assert!(
             !result.components.is_empty(),
@@ -1041,6 +1063,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_phase1_mod3_partitions_disjoint_and_sound() {
+        crate::lean_ffi::initialize_lean_runtime();
+        let limit = 50;
+        let max_e = 2;
+        let target_bound = Uint::from_u128(u128::MAX);
+
+        let (div3_tx, div3_rx) = crossbeam_channel::unbounded();
+        let div3_res = phase1_global_annihilation_sieve_with_trace(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            Some(&div3_tx),
+            None,
+        );
+        drop(div3_tx);
+        let div3_events: Vec<_> = div3_rx.iter().collect();
+
+        let (cop3_tx, cop3_rx) = crossbeam_channel::unbounded();
+        let cop3_res = phase1_global_annihilation_sieve_with_trace(
+            limit,
+            max_e,
+            target_bound,
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+            Some(&cop3_tx),
+            None,
+        );
+        drop(cop3_tx);
+        let cop3_events: Vec<_> = cop3_rx.iter().collect();
+
+        // DivisibleBy3 retains p = 3 components and excludes p = 7, 2e = 2 (sigma = 57, 3 | 57)
+        assert!(div3_res.components.iter().any(|c| c.p == 3));
+        assert!(!div3_res.components.iter().any(|c| c.p == 7 && c.two_e == 2));
+        assert!(div3_events.iter().any(|e| {
+            e.partition == Some(crate::obstruction::Mod3Partition::DivisibleBy3)
+                && e.verification_status
+                    == "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi"
+        }));
+
+        // CoprimeTo3 excludes all p = 3 components, retains p = 7, 2e = 2, and emits NO mod3 rejections
+        assert!(cop3_res.components.iter().all(|c| c.p != 3));
+        assert!(cop3_res.components.iter().any(|c| c.p == 7 && c.two_e == 2));
+        assert!(cop3_events.iter().all(|e| {
+            e.partition == Some(crate::obstruction::Mod3Partition::CoprimeTo3)
+                && e.verification_status
+                    != "lean: UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi"
+        }));
     }
 
     proptest! {
@@ -1103,8 +1175,14 @@ mod tests {
     fn test_phase1_sieve_emits_search_events() {
         let (tx, rx) = crossbeam_channel::unbounded();
         let target_bound = Uint::from_u32(10).pow(12);
-        let _res =
-            phase1_global_annihilation_sieve_with_trace(500, 2, target_bound, None, Some(&tx));
+        let _res = phase1_global_annihilation_sieve_with_trace(
+            500,
+            2,
+            target_bound,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            None,
+            Some(&tx),
+        );
         drop(tx);
         let events: Vec<crate::events::SearchEvent> = rx.iter().collect();
         assert!(
@@ -1154,7 +1232,12 @@ mod tests {
         );
 
         // Verify phase1_global_annihilation_sieve with max_e = 0 enumerates 2e > 8 and primes up to limit
-        let sieve_res = phase1_global_annihilation_sieve(200, 0, Uint::from_u128(100_000_000));
+        let sieve_res = phase1_global_annihilation_sieve(
+            200,
+            0,
+            Uint::from_u128(100_000_000),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
         let comps = sieve_res.components;
         assert!(
             comps.iter().any(|c| c.two_e > 8),

@@ -220,6 +220,13 @@
     "status": "active",
     "description": "Path to the overflow sidecar log file hashed into the formal exhaustion certificate."
   },
+  "UALBF_SIDECAR_RHO_BUDGET": {
+    "type": "integer",
+    "default": 200000,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Maximum Pollard's rho iterations per restart during bounded sidecar resolution."
+  },
   "UALBF_SIEVE_LIMIT": {
     "type": "integer",
     "default": 0,

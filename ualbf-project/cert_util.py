@@ -497,7 +497,9 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
                     if actual_keys != expected_keys:
                         missing = expected_keys - actual_keys
                         extra = actual_keys - expected_keys
-                        err_msg = f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
                         if missing:
                             err_msg += f" Missing required key(s): {sorted(missing)}."
                         if extra:
@@ -522,7 +524,9 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
                     if actual_keys != expected_keys:
                         missing = expected_keys - actual_keys
                         extra = actual_keys - expected_keys
-                        err_msg = f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        err_msg = (
+                            f"Line {line_num}: schema mismatch in record '{line_str}'."
+                        )
                         if missing:
                             err_msg += f" Missing required key(s): {sorted(missing)}."
                         if extra:
@@ -763,7 +767,12 @@ CORE_THEOREMS = [
     "UALBF.Engine.Mod1155Bridge.mod1155_soundness",
     "UALBF.Engine.Mod1155Bridge.ualbf_check_crt_1155_sound",
     "UALBF.Fixed64.scaleBoundCeil_conservative",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_3",
     "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_5",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9",
+    "UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
+    "UALBF.Engine.Mod3Bridge.qpn_coprime_3_sigma_mod_3",
+    "UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
     "UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi",
     "UALBF.Engine.SieveSoundness.ModularSieve",
     "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",

@@ -98,6 +98,7 @@ mod tests {
             math_interruptions: 0,
             phase2_execution_time_ms: 123,
             explored_ranges: vec![RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
                 start_bound: vec![2],
                 end_bound: vec![3],
             }],
