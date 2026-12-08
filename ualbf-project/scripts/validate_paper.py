@@ -13,12 +13,11 @@ import os
 import glob
 import re
 import sys
-from typing import Dict, List, Optional, Set, Tuple
 
 
 def find_project_roots(
-    paper_dir: Optional[str] = None, repo_root: Optional[str] = None
-) -> Tuple[str, str]:
+    paper_dir: str | None = None, repo_root: str | None = None
+) -> tuple[str, str]:
     """Resolve paper_dir and repo_root paths."""
     if paper_dir is None or repo_root is None:
         current_script = os.path.abspath(__file__)
@@ -38,7 +37,7 @@ def find_project_roots(
     return os.path.abspath(paper_dir), os.path.abspath(repo_root)
 
 
-def strip_tex_line(line: str, in_code_block: bool) -> Tuple[str, bool]:
+def strip_tex_line(line: str, in_code_block: bool) -> tuple[str, bool]:
     """
     Strip LaTeX comments and handle code block boundaries (verbatim, lstlisting, minted).
     Returns (cleaned_line, new_in_code_block).
@@ -60,9 +59,9 @@ def strip_tex_line(line: str, in_code_block: bool) -> Tuple[str, bool]:
     return cleaned, False
 
 
-def extract_paper_labels(paper_dir: str) -> Set[str]:
+def extract_paper_labels(paper_dir: str) -> set[str]:
     """Extract all \\label{...} anchors from LaTeX files in paper_dir."""
-    labels: Set[str] = set()
+    labels: set[str] = set()
     if not os.path.exists(paper_dir):
         return labels
 
@@ -88,9 +87,9 @@ def extract_paper_labels(paper_dir: str) -> Set[str]:
     return labels
 
 
-def extract_bib_keys(paper_dir: str) -> Set[str]:
+def extract_bib_keys(paper_dir: str) -> set[str]:
     """Extract all citation keys from .bib files in paper_dir."""
-    keys: Set[str] = set()
+    keys: set[str] = set()
     if not os.path.exists(paper_dir):
         return keys
 
@@ -110,13 +109,13 @@ def extract_bib_keys(paper_dir: str) -> Set[str]:
     return keys
 
 
-def extract_paper_refs(paper_dir: str) -> Dict[str, List[Tuple[str, int, str]]]:
+def extract_paper_refs(paper_dir: str) -> dict[str, list[tuple[str, int, str]]]:
     """
     Extract LaTeX references across paper files:
     Returns dict with keys 'inputs', 'refs', 'cites', 'code_files'.
     Each list item is a tuple: (rel_file_path, line_number, target_string).
     """
-    results: Dict[str, List[Tuple[str, int, str]]] = {
+    results: dict[str, list[tuple[str, int, str]]] = {
         "inputs": [],
         "refs": [],
         "cites": [],
@@ -217,7 +216,7 @@ GENERATED_PAPER_INPUTS = {"telemetry.tex", "verification_manifest.tex"}
 
 
 def validate_paper_sources(
-    paper_dir: Optional[str] = None, repo_root: Optional[str] = None
+    paper_dir: str | None = None, repo_root: str | None = None
 ) -> bool:
     """
     Validate all LaTeX paper source files in paper_dir against workspace repo_root.

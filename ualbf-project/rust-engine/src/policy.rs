@@ -24,7 +24,6 @@ pub struct EngineConfig {
     pub heartbeat_timeout_sec: u64,
     pub heartbeat_interval_sec: u64,
     pub verify_sidecar: Option<String>,
-    pub allow_unverified_gpu: bool,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -179,8 +178,7 @@ where
                 | "--sidecar-path"
                 | "--heartbeat-timeout-sec"
                 | "--heartbeat-interval-sec"
-                | "--verify-sidecar"
-                | "--allow-unverified-gpu" => {
+                | "--verify-sidecar" => {
                     cli_map.insert(key, val);
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
@@ -368,8 +366,6 @@ where
 
     let verify_sidecar = get_opt("--verify-sidecar", "UALBF_VERIFY_SIDECAR");
 
-    let allow_unverified_gpu = false;
-
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -390,7 +386,6 @@ where
         heartbeat_timeout_sec,
         heartbeat_interval_sec,
         verify_sidecar,
-        allow_unverified_gpu,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -591,18 +586,31 @@ mod tests {
     fn test_allow_unverified_gpu_flag() {
         let _guard = TEST_MUTEX.lock().unwrap();
         let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
-        assert!(!default_cfg.allow_unverified_gpu);
 
-        let flag_cfg = parse_config_from(
-            vec!["engine".to_string(), "--allow-unverified-gpu".to_string()],
-            vec![],
+        let flag_res = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--allow-unverified-gpu".to_string()],
+                vec![],
+            )
+        });
+        assert!(
+            flag_res.is_ok(),
+            "Legacy --allow-unverified-gpu flag should warn without panicking"
         );
-        assert!(!flag_cfg.allow_unverified_gpu);
+        let flag_cfg = flag_res.unwrap();
+        assert_eq!(flag_cfg.proof_mode, default_cfg.proof_mode);
 
-        let env_cfg = parse_config_from(
-            vec!["engine".to_string()],
-            vec![("UALBF_ALLOW_UNVERIFIED_GPU".to_string(), "1".to_string())],
+        let env_res = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string()],
+                vec![("UALBF_ALLOW_UNVERIFIED_GPU".to_string(), "1".to_string())],
+            )
+        });
+        assert!(
+            env_res.is_ok(),
+            "Legacy UALBF_ALLOW_UNVERIFIED_GPU env var should warn without panicking"
         );
-        assert!(!env_cfg.allow_unverified_gpu);
+        let env_cfg = env_res.unwrap();
+        assert_eq!(env_cfg.proof_mode, default_cfg.proof_mode);
     }
 }

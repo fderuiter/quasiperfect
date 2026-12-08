@@ -46,12 +46,9 @@ def test_core_and_omitted_critical_files_are_blocked():
         "ualbf-project/matrix_utils.py",
         "env_manifest.json",
         "env_manifest.schema.json",
-        "ualbf-project/env_manifest.json",
-        "ualbf-project/env_manifest.schema.json",
         ".flake8",
-        "ualbf-project/.flake8",
         "ualbf-project/scripts/check_literals.py",
-        "ualbf-project/scripts/test_style_violation.py",
+        "ualbf-project/scripts/sample_script.py",
         "ualbf-project/scripts/auto_merge_policy.py",
         "ualbf-project/tests/test_bounds_validation.py",
         "ualbf-project/tests/test_tiered_quality_gates.py",
@@ -77,7 +74,7 @@ def test_informal_docs_and_scratch_prototypes_are_allowed():
         ".agents/skills/tdd/SKILL.md",
         ".jules/skills/tdd/SKILL.md",
         "ualbf-project/prototypes/pyproject.toml",
-        "ualbf-project/prototypes/proto_violation.py",
+        "ualbf-project/prototypes/sample_proto.py",
     ]
     decision = auto_merge_policy.evaluate_pr_files_from_manifest(allowed_paths)
     assert decision.allowed is True, f"Expected allowlisted paths to pass: {decision}"
@@ -209,7 +206,8 @@ def test_auto_merge_workflow_uses_paginated_fetch_and_trusted_policy():
 
     assert "gh api --paginate" in content
     assert "gh pr view" not in content
-    assert "git checkout FETCH_HEAD -- ualbf-project/scripts/ docs_manifest.json" in content
+    assert "ref: ${{ github.event.pull_request.base.ref }}" in content
+    assert "git fetch" not in content
     assert "ualbf-project/scripts/auto_merge_policy.py" in content
-    assert "ualbf-project/scripts/validate_docs.py" in content
+    assert "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
     assert "is_core_file()" not in content

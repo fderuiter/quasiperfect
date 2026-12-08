@@ -1465,23 +1465,6 @@ pub fn get_prefix_stop_threshold() -> u64 {
         unmasked as u64
     }
 }
-pub fn get_raycast_gpu_threshold() -> usize {
-    initialize_lean_runtime();
-    unsafe {
-        let val = ualbf_raycast_gpu_threshold;
-        if let Err(e) = check_verified_bit(val as u64, 31, "get_raycast_gpu_threshold") {
-            handle_verified_bit_err(e);
-        }
-        let unmasked = val & !(1 << 31);
-        match check_platform_limit(unmasked as u64) {
-            Ok(v) => v,
-            Err(e) => {
-                handle_verified_bit_err(e);
-                usize::MAX
-            }
-        }
-    }
-}
 pub fn get_raycast_chunk_size() -> usize {
     initialize_lean_runtime();
     unsafe {
