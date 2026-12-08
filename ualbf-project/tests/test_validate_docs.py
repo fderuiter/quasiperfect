@@ -927,5 +927,57 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     assert "--auto --squash" in merge_block
 
 
+@pytest.mark.parametrize(
+    "stale_line,expected_rule",
+    [
+        ("| `types.rs` | `Uint` type alias (u128) |", "stale-u128"),
+        ("Critical arithmetic routines—128-bit modular inverses", "stale-128-bit"),
+        ("nix build .#checks.${NIX_ARCH}.verus-proofs", "stale-verus-proofs"),
+        ("It only considers primes below 250,000.", "stale-250k-prime-limit"),
+        ("with exponent 2e ≤ 8 (#565).", "stale-exponent-limit"),
+        ("with exponent 2e <= 8.", "stale-exponent-limit"),
+        (
+            "Every theorem registered in `proof_manifest.json` is proven.",
+            "stale-all-theorems-proven",
+        ),
+        (
+            "All manifest theorems are proven in Lean 4.",
+            "stale-all-theorems-proven",
+        ),
+    ],
+)
+def test_validate_doc_drift_rejects_stale_claims(
+    tmp_path, capsys, stale_line, expected_rule
+):
+    """validate_doc_drift rejects known stale regressions in README.md and TODO.md."""
+    readme = tmp_path / "README.md"
+    readme.write_text("# Clean README\n", encoding="utf-8")
+    todo = tmp_path / "ualbf-project" / "TODO.md"
+    todo.parent.mkdir(parents=True, exist_ok=True)
+    todo.write_text(f"# Status\n\n{stale_line}\n", encoding="utf-8")
+
+    assert validate_docs.validate_doc_drift(str(tmp_path)) is False
+    captured = capsys.readouterr()
+    assert expected_rule in captured.err
+
+
+def test_validate_doc_drift_passes_on_clean_and_real_repo(tmp_path):
+    """validate_doc_drift passes on reconciled docs and the live repository."""
+    (tmp_path / "README.md").write_text(
+        "# UALBF\n512-bit (`U512`) arithmetic and 4 active Nix checks.\n",
+        encoding="utf-8",
+    )
+    todo = tmp_path / "ualbf-project" / "TODO.md"
+    todo.parent.mkdir(parents=True, exist_ok=True)
+    todo.write_text(
+        "90 of 92 theorems are proven and 2 are conjectural.\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_doc_drift(str(tmp_path)) is True
+
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_doc_drift(real_repo_root) is True
+
+
 if __name__ == "__main__":
     unittest.main()

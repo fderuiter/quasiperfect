@@ -199,6 +199,9 @@ jobs:
       - name: Run Python Quality Checks
         run: nix develop --command bash -c "cd ualbf-project && make check-python SKIP_LITERALS_CHECK=1"
 
+      - name: Verify Site Data Bundle
+        run: nix develop --command bash -c "cd ualbf-project && make verify-site-data"
+
       - name: Upload Python Coverage Report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
