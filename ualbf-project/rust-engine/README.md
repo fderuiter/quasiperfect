@@ -139,6 +139,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `tests/build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
+- `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/startup.rs`
 - `src/standalone.rs`
