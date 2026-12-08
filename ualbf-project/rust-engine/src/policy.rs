@@ -11,13 +11,9 @@ pub struct EngineConfig {
     pub max_exponent: u32,
     pub prefix_stop: u64,
     pub proof_manifest: String,
-    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
-    pub enable_diagnostics: bool,
     pub mode: String,
     pub controller_addr: String,
     pub cluster_token: String,
-    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
-    pub fp_rate: f64,
     #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub perf_profile: PerformanceProfile,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
@@ -132,7 +128,6 @@ where
         "--mode",
         "--controller-addr",
         "--cluster-token",
-        "--fp-rate",
         "--sampling-rate",
         "--deterministic-seed",
         "--trial-division-limit",
@@ -197,11 +192,9 @@ where
                 | "--max-exponent"
                 | "--prefix-stop"
                 | "--proof-manifest"
-                | "--enable-diagnostics"
                 | "--mode"
                 | "--controller-addr"
                 | "--cluster-token"
-                | "--fp-rate"
                 | "--sampling-rate"
                 | "--deterministic-seed"
                 | "--trial-division-limit"
@@ -216,6 +209,12 @@ where
                 }
                 k if k.contains("gpu") || k.contains("GPU") => {
                     // Deprecated GPU flag, warning already issued
+                }
+                "--enable-diagnostics" | "--fp-rate" => {
+                    panic!(
+                        "FATAL: Command-line flag '{}' has been removed and is no longer supported.",
+                        key
+                    );
                 }
                 "--nocapture"
                 | "--exact"
@@ -281,6 +280,14 @@ pub fn build_config_from_maps(
             );
         }
     }
+    for removed_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
+        if vars_map.contains_key(removed_var) {
+            panic!(
+                "FATAL: Environment variable '{}' has been removed and is no longer supported.",
+                removed_var
+            );
+        }
+    }
 
     let get_opt = |cli_key: &str, env_key: &str| -> Option<String> {
         if let Some(v) = cli_map.get(cli_key) {
@@ -328,10 +335,6 @@ pub fn build_config_from_maps(
     let proof_manifest = get_opt("--proof-manifest", "UALBF_PROOF_MANIFEST")
         .unwrap_or_else(|| "../proof_manifest.json".to_string());
 
-    let enable_diagnostics = get_opt("--enable-diagnostics", "UALBF_ENABLE_DIAGNOSTICS")
-        .map(|v| v == "1" || v.to_lowercase() == "true")
-        .unwrap_or(false);
-
     let mode_raw = get_opt("--mode", "UALBF_MODE").unwrap_or_else(|| "standalone".to_string());
     let mode = match mode_raw.to_lowercase().as_str() {
         "standalone" => "standalone".to_string(),
@@ -347,13 +350,6 @@ pub fn build_config_from_maps(
         .unwrap_or_else(|| "127.0.0.1:8080".to_string());
 
     let cluster_token = get_opt("--cluster-token", "UALBF_CLUSTER_TOKEN").unwrap_or_default();
-
-    let fp_rate = match get_opt("--fp-rate", "UALBF_FP_RATE") {
-        Some(v) => v
-            .parse::<f64>()
-            .expect("FATAL: UALBF_FP_RATE / --fp-rate must be a valid f64"),
-        None => 0.01,
-    };
 
     let perf_profile = load_profile();
 
@@ -425,11 +421,9 @@ pub fn build_config_from_maps(
         max_exponent,
         prefix_stop,
         proof_manifest,
-        enable_diagnostics,
         mode,
         controller_addr,
         cluster_token,
-        fp_rate,
         perf_profile,
         sampling_rate,
         deterministic_seed,
@@ -817,5 +811,56 @@ mod tests {
         assert_eq!(cfg.proof_mode, "pure");
         assert_eq!(cfg.sidecar_path, "/tmp/cli_sidecar.log");
         assert_eq!(cfg.mode, "worker");
+    }
+
+    #[test]
+    fn test_removed_noop_flags_and_env_vars_are_rejected() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        for flag in [
+            "--enable-diagnostics",
+            "--enable-diagnostics=true",
+            "--fp-rate",
+            "--fp-rate=0.05",
+        ] {
+            let res = std::panic::catch_unwind(|| {
+                parse_config_from(vec!["engine".to_string(), flag.to_string()], vec![])
+            });
+            assert!(
+                res.is_err(),
+                "Expected removed CLI flag '{}' to fail fast",
+                flag
+            );
+        }
+
+        for env_var in ["UALBF_ENABLE_DIAGNOSTICS", "UALBF_FP_RATE"] {
+            let res = std::panic::catch_unwind(|| {
+                parse_config_from(
+                    vec!["engine".to_string()],
+                    vec![(env_var.to_string(), "1".to_string())],
+                )
+            });
+            assert!(
+                res.is_err(),
+                "Expected removed env var '{}' to fail fast",
+                env_var
+            );
+        }
+    }
+
+    #[test]
+    fn test_sidecar_path_cli_overrides_env() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+        let cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--sidecar-path=/tmp/custom_sidecar.log".to_string(),
+            ],
+            vec![(
+                "UALBF_SIDECAR_PATH".to_string(),
+                "/tmp/env_sidecar.log".to_string(),
+            )],
+        );
+        assert_eq!(cfg.sidecar_path, "/tmp/custom_sidecar.log");
     }
 }

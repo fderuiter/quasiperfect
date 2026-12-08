@@ -352,10 +352,6 @@ struct EngineCli {
     #[arg(long = "proof-manifest")]
     proof_manifest: Option<String>,
 
-    /// Enable verbose diagnostic logging (env: UALBF_ENABLE_DIAGNOSTICS)
-    #[arg(long = "enable-diagnostics")]
-    enable_diagnostics: bool,
-
     /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
     #[arg(long = "mode", value_enum, ignore_case = true)]
     mode: Option<EngineModeArg>,
@@ -367,10 +363,6 @@ struct EngineCli {
     /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
     #[arg(long = "cluster-token")]
     cluster_token: Option<String>,
-
-    /// Target false-positive rate for bloom filters (env: UALBF_FP_RATE)
-    #[arg(long = "fp-rate")]
-    fp_rate: Option<f64>,
 
     /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
     #[arg(long = "sampling-rate")]
@@ -457,9 +449,6 @@ impl EngineCli {
         if let Some(v) = self.proof_manifest {
             map.insert("--proof-manifest".to_string(), v);
         }
-        if self.enable_diagnostics {
-            map.insert("--enable-diagnostics".to_string(), "true".to_string());
-        }
         if let Some(v) = self.mode {
             map.insert("--mode".to_string(), v.as_str().to_string());
         }
@@ -468,9 +457,6 @@ impl EngineCli {
         }
         if let Some(v) = self.cluster_token {
             map.insert("--cluster-token".to_string(), v);
-        }
-        if let Some(v) = self.fp_rate {
-            map.insert("--fp-rate".to_string(), v.to_string());
         }
         if let Some(v) = self.sampling_rate {
             map.insert("--sampling-rate".to_string(), v.to_string());
@@ -1043,19 +1029,8 @@ fn main() {
     // Finalize sidecar logger so all log writes finish before certificate signature generation
     sieve::finalize_sidecar_logger();
 
-    // Compute sidecar log SHA-256 digest
-    let sidecar_path =
-        std::env::var("UALBF_SIDECAR_PATH").unwrap_or_else(|_| "overflow_sidecar.log".to_string());
-    let sidecar_hash = if std::path::Path::new(&sidecar_path).exists() {
-        let bytes = std::fs::read(&sidecar_path).unwrap_or_default();
-        let mut hasher = Sha256::new();
-        hasher.update(&bytes);
-        hex::encode(hasher.finalize())
-    } else {
-        let mut hasher = Sha256::new();
-        hasher.update(b"");
-        hex::encode(hasher.finalize())
-    };
+    // Compute sidecar log SHA-256 digest from the configured sidecar path
+    let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
 
     // ── Generate and Hash Trace (deferred until certificate generation) ──
     #[cfg(not(feature = "signing"))]
@@ -1393,6 +1368,17 @@ fn compute_required_trace_hash(trace_path: &str) -> Result<String, String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+fn compute_sidecar_hash(sidecar_path: &str) -> String {
+    let mut hasher = Sha256::new();
+    if std::path::Path::new(sidecar_path).exists() {
+        let bytes = std::fs::read(sidecar_path).unwrap_or_default();
+        hasher.update(&bytes);
+    } else {
+        hasher.update(b"");
+    }
+    hex::encode(hasher.finalize())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1712,6 +1698,11 @@ mod tests {
 
         let unknown = EngineCli::try_parse_from(["ualbf_engine", "--unknown-flag"]).unwrap_err();
         assert_eq!(unknown.kind(), clap::error::ErrorKind::UnknownArgument);
+
+        for removed in ["--enable-diagnostics", "--fp-rate"] {
+            let err = EngineCli::try_parse_from(["ualbf_engine", removed]).unwrap_err();
+            assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
     }
 
     #[test]
@@ -1761,5 +1752,40 @@ mod tests {
             map.get("--allow-ephemeral-signing-key").map(String::as_str),
             Some("true")
         );
+    }
+
+    #[test]
+    fn test_compute_sidecar_hash_uses_configured_cli_sidecar_path() {
+        let unique = format!(
+            "ualbf_sidecar_hash_test_{}_{}.log",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let custom_path = std::env::temp_dir().join(&unique);
+        let payload = b"overflow_entry_1\noverflow_entry_2\n";
+        std::fs::write(&custom_path, payload).expect("failed to write temp sidecar log");
+
+        let config = policy::parse_config_from(
+            vec![
+                "ualbf_engine".to_string(),
+                format!("--sidecar-path={}", custom_path.display()),
+            ],
+            vec![(
+                "UALBF_SIDECAR_PATH".to_string(),
+                "/tmp/ignored_env_sidecar.log".to_string(),
+            )],
+        );
+        assert_eq!(config.sidecar_path, custom_path.display().to_string());
+
+        let actual_hash = compute_sidecar_hash(&config.sidecar_path);
+        let mut expected_hasher = Sha256::new();
+        expected_hasher.update(payload);
+        let expected_hash = hex::encode(expected_hasher.finalize());
+
+        let _ = std::fs::remove_file(&custom_path);
+        assert_eq!(actual_hash, expected_hash);
     }
 }

@@ -1,9 +1,13 @@
 use clap::{Parser, Subcommand};
+use std::fmt::Display;
 use std::path::PathBuf;
+use std::str::FromStr;
 use verification_lib::{
     compute_verified_core_hash_runtime, compute_verified_extension_hash_runtime, format_payload,
     verify_signature,
 };
+
+const FORMAT_PAYLOAD_USAGE: &str = "Usage: verification_cli format-payload <manifest_hash> <logic_hash> <extension_hash_or_none> <branches> <min_log10> <max_log10> <trace_hash> <factorization_depth> [sampling_rate] [deterministic_seed]";
 
 #[derive(Parser, Debug)]
 #[command(
@@ -38,18 +42,24 @@ enum Commands {
         /// Verified extension TCB hash, or "none"
         extension_hash_or_none: String,
         /// Total branches searched
-        branches: usize,
+        #[arg(allow_hyphen_values = true)]
+        branches: String,
         /// Lower bound log10 exponent
-        min_log10: u32,
+        #[arg(allow_hyphen_values = true)]
+        min_log10: String,
         /// Upper bound log10 exponent
-        max_log10: u32,
+        #[arg(allow_hyphen_values = true)]
+        max_log10: String,
         /// Trace digest hash
         trace_hash: String,
         /// Factorization depth
-        factorization_depth: u32,
+        #[arg(allow_hyphen_values = true)]
+        factorization_depth: String,
         /// Optional sampling rate float, or "none"
+        #[arg(allow_hyphen_values = true)]
         sampling_rate: Option<String>,
         /// Optional deterministic seed integer, or "none"
+        #[arg(allow_hyphen_values = true)]
         deterministic_seed: Option<String>,
     },
     /// Verify an Ed25519 signature over a payload string
@@ -63,25 +73,35 @@ enum Commands {
     },
 }
 
-fn parse_optional_arg<T: std::str::FromStr>(
+fn parse_arg<T>(raw: &str, name: &str, expected_type: &str, usage: &str) -> Result<T, String>
+where
+    T: FromStr,
+    T::Err: Display,
+{
+    raw.parse::<T>().map_err(|err| {
+        format!(
+            "Invalid value '{}' for argument '{}': expected {} ({}).\n{}",
+            raw, name, expected_type, err, usage
+        )
+    })
+}
+
+fn parse_optional_arg<T: FromStr>(
     raw: Option<&str>,
     name: &str,
+    expected_type: &str,
+    usage: &str,
 ) -> Result<Option<T>, String>
 where
-    T::Err: std::fmt::Display,
+    T::Err: Display,
 {
     match raw {
         None | Some("none") => Ok(None),
-        Some(v) => v
-            .parse::<T>()
-            .map(Some)
-            .map_err(|e| format!("Invalid {} '{}': {}", name, v, e)),
+        Some(v) => parse_arg::<T>(v, name, expected_type, usage).map(Some),
     }
 }
 
-fn main() {
-    let cli = VerificationCli::parse();
-
+fn run_with_cli(cli: VerificationCli) -> Result<(), String> {
     match cli.command {
         Commands::HashTcb {
             repo_root,
@@ -95,11 +115,11 @@ fn main() {
             };
 
             match hash_res {
-                Ok(hash) => println!("{}", hash),
-                Err(e) => {
-                    eprintln!("Error computing TCB hash: {}", e);
-                    std::process::exit(1);
+                Ok(hash) => {
+                    println!("{}", hash);
+                    Ok(())
                 }
+                Err(e) => Err(format!("Error computing TCB hash: {}", e)),
             }
         }
         Commands::FormatPayload {
@@ -120,32 +140,51 @@ fn main() {
                 Some(extension_hash_or_none.as_str())
             };
 
-            let parsed_sampling_rate: Option<f64> =
-                match parse_optional_arg(sampling_rate.as_deref(), "sampling_rate") {
-                    Ok(v) => v,
-                    Err(e) => {
-                        eprintln!("Error: {}", e);
-                        std::process::exit(2);
-                    }
-                };
-            let parsed_deterministic_seed: Option<u64> =
-                match parse_optional_arg(deterministic_seed.as_deref(), "deterministic_seed") {
-                    Ok(v) => v,
-                    Err(e) => {
-                        eprintln!("Error: {}", e);
-                        std::process::exit(2);
-                    }
-                };
+            let parsed_branches: usize =
+                parse_arg(&branches, "branches", "usize", FORMAT_PAYLOAD_USAGE)?;
+            let parsed_min_log10: u32 =
+                parse_arg(&min_log10, "min_log10", "u32", FORMAT_PAYLOAD_USAGE)?;
+            let parsed_max_log10: u32 =
+                parse_arg(&max_log10, "max_log10", "u32", FORMAT_PAYLOAD_USAGE)?;
+            let parsed_factorization_depth: u32 = parse_arg(
+                &factorization_depth,
+                "factorization_depth",
+                "u32",
+                FORMAT_PAYLOAD_USAGE,
+            )?;
+
+            let parsed_sampling_rate: Option<f64> = parse_optional_arg(
+                sampling_rate.as_deref(),
+                "sampling_rate",
+                "f64",
+                FORMAT_PAYLOAD_USAGE,
+            )?;
+            if let Some(rate) = parsed_sampling_rate {
+                if !rate.is_finite() {
+                    return Err(format!(
+                        "Invalid value '{}' for argument 'sampling_rate': expected finite f64.\n{}",
+                        sampling_rate.as_deref().unwrap_or(""),
+                        FORMAT_PAYLOAD_USAGE
+                    ));
+                }
+            }
+
+            let parsed_deterministic_seed: Option<u64> = parse_optional_arg(
+                deterministic_seed.as_deref(),
+                "deterministic_seed",
+                "u64",
+                FORMAT_PAYLOAD_USAGE,
+            )?;
 
             let payload = format_payload(
                 &manifest_hash,
                 &logic_hash,
                 ext_hash,
-                branches,
-                min_log10,
-                max_log10,
+                parsed_branches,
+                parsed_min_log10,
+                parsed_max_log10,
                 &trace_hash,
-                factorization_depth,
+                parsed_factorization_depth,
                 parsed_sampling_rate,
                 parsed_deterministic_seed,
                 None,
@@ -155,6 +194,7 @@ fn main() {
                 None,
             );
             println!("{}", payload);
+            Ok(())
         }
         Commands::VerifySignature {
             pubkey_hex,
@@ -163,17 +203,24 @@ fn main() {
         } => match verify_signature(&pubkey_hex, &sig_hex, &payload) {
             Ok(true) => {
                 println!("true");
-                std::process::exit(0);
+                Ok(())
             }
             Ok(false) => {
                 println!("false");
-                std::process::exit(1);
+                Err(String::new())
             }
-            Err(e) => {
-                eprintln!("Error verifying signature: {}", e);
-                std::process::exit(1);
-            }
+            Err(e) => Err(format!("Error verifying signature: {}", e)),
         },
+    }
+}
+
+fn main() {
+    let cli = VerificationCli::parse();
+    if let Err(err) = run_with_cli(cli) {
+        if !err.is_empty() {
+            eprintln!("{}", err);
+        }
+        std::process::exit(1);
     }
 }
 
@@ -246,15 +293,20 @@ mod tests {
 
     #[test]
     fn test_parse_optional_arg() {
-        assert_eq!(parse_optional_arg::<f64>(None, "rate").unwrap(), None);
         assert_eq!(
-            parse_optional_arg::<f64>(Some("none"), "rate").unwrap(),
+            parse_optional_arg::<f64>(None, "rate", "f64", FORMAT_PAYLOAD_USAGE).unwrap(),
             None
         );
         assert_eq!(
-            parse_optional_arg::<f64>(Some("0.25"), "rate").unwrap(),
+            parse_optional_arg::<f64>(Some("none"), "rate", "f64", FORMAT_PAYLOAD_USAGE).unwrap(),
+            None
+        );
+        assert_eq!(
+            parse_optional_arg::<f64>(Some("0.25"), "rate", "f64", FORMAT_PAYLOAD_USAGE).unwrap(),
             Some(0.25)
         );
-        assert!(parse_optional_arg::<u64>(Some("abc"), "seed").is_err());
+        assert!(
+            parse_optional_arg::<u64>(Some("abc"), "seed", "u64", FORMAT_PAYLOAD_USAGE).is_err()
+        );
     }
 }
