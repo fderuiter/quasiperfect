@@ -911,7 +911,7 @@
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Pure/Fixed64.lean": "c01161d7f14eb9d953a6908cb77497a53c2ae55d54f48a7271545bfd4a497ece",
-        "rust-engine/src/lean_ffi.rs": "e5e09579be22ffcaa427f0c90f41480d393af625cb8a4235d0d7a716cb2f6d48",
+        "rust-engine/src/lean_ffi.rs": "74f96a953b284ec08d8bf3a16989be3a48233fc25a73a40eb11e6305e0aacb70",
         "rust-engine/src/verus_proofs.rs": "34be8c1e2992f917d26c4903acb2d6427a98eebd8389c6c882f345b92c56d794"
       }
     },
@@ -962,17 +962,17 @@
       "component_hashes": {
         "rust_sieve_soundness_mod_5": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
         "ualbf_check_mod_5_soundness_ffi": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
-        "check_mod_5": "e5e09579be22ffcaa427f0c90f41480d393af625cb8a4235d0d7a716cb2f6d48",
-        "Mod5Obstruction": "e5e09579be22ffcaa427f0c90f41480d393af625cb8a4235d0d7a716cb2f6d48"
+        "check_mod_5": "74f96a953b284ec08d8bf3a16989be3a48233fc25a73a40eb11e6305e0aacb70",
+        "Mod5Obstruction": "74f96a953b284ec08d8bf3a16989be3a48233fc25a73a40eb11e6305e0aacb70"
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod5Bridge.lean": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "rust-engine/src/lean_ffi.rs": "e5e09579be22ffcaa427f0c90f41480d393af625cb8a4235d0d7a716cb2f6d48",
+        "rust-engine/src/lean_ffi.rs": "74f96a953b284ec08d8bf3a16989be3a48233fc25a73a40eb11e6305e0aacb70",
         "rust-engine/src/obstruction.rs": "f66706f79f7c87e4aad25195aadf3bfcba4c247f2684a8bf5f50ca5af66f8b49"
       }
     }
   ],
-  "verified_logic_hash": "a026c80ba54572e07ede3cc88565ce97544fc071311a3280af15046074a84757",
+  "verified_logic_hash": "6947818331bee8bb92eb94cabe0781bc3346ec43e9c849c62d2a9f29a462894a",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

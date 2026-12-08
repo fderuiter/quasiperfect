@@ -24,9 +24,9 @@ Instead of probabilistic sufficiency assumptions, the framework employs a hybrid
   Inputs at or above this boundary cannot be verified solely using probabilistic Miller-Rabin checks. Instead, they are subjected to a rigorous certificate-backed verification pathway. The 20-base Miller-Rabin check is used strictly as a fast, non-binding pre-filter to reject composite candidates. Any candidate that passes this pre-filter must be validated using a mathematically rigorous, verified Pocklington certificate via `generate_and_verify_pocklington` for absolute certitude. This certificate-backed pathway is the mandatory mechanism for all inputs equal to or exceeding 2^64.
 
 ## 4. CRT Tensor Sieve and Witness Verification Gateway
-The parallel CPU CRT tensor sieve lives in `rust-engine/src/unverified/gpu.rs` and sits outside the formally verified TCB.
-- **Current State:** Legacy hardware OpenCL and Metal GPU kernel backends have been completely removed from the repository. All CRT tensor sieve bitset generation and component filtering are performed by the parallel CPU (Rayon) engine.
-- **Verification Status:** Each evaluated component produces a `GpuBloomWitness` record. A host-side witness verification gateway re-checks every witness against `ualbf_check_crt_1155_sound` / `check_crt_1155` from `UALBF/Engine/Mod1155Bridge.lean` before any candidate is pruned, and halts execution on any witness failure.
+Legacy hardware OpenCL/Metal GPU kernels and the unverified Rust GPU sieve module have been completely removed from the repository.
+- **Current State:** All calculations run on the CPU engine without an unverified GPU sieve path.
+- **Verification Status:** Legacy certificate compatibility retains GPU witness serialization and standalone verification in `verify_cert.py`, while host-side CRT checks validate against `ualbf_check_crt_1155_sound` / `check_crt_1155` from `UALBF/Engine/Mod1155Bridge.lean`.
 
 ## 4b. LLL Lattice Prune
 The exact rational interval log-abundancy lattice prune lives in `rust-engine/src/lattice.rs`. It is outside the formally verified TCB.
