@@ -112,7 +112,7 @@ def sha256 (data : ByteArray) : String := Id.run do
 
   for blockIdx in [:numBlocks] do
     let off := blockIdx * 64
-    let mut w : Array UInt32 := Array.mkEmpty 64
+    let mut w : Array UInt32 := Array.emptyWithCapacity 64
     for i in [:16] do
       w := w.push (getUInt32BE padded (off + i * 4))
     for i in [16:64] do
@@ -152,25 +152,16 @@ def sha256 (data : ByteArray) : String := Id.run do
   return uint32ToHex h0 ++ uint32ToHex h1 ++ uint32ToHex h2 ++ uint32ToHex h3 ++
   uint32ToHex h4 ++ uint32ToHex h5 ++ uint32ToHex h6 ++ uint32ToHex h7
 
-def sha256String (s : String) : String :=
-  sha256 s.toUTF8
-
 -- Core Logic Verification
 
 /-- Compute the payload for theorem entry including metadata and source file byte content -/
 def computeTheoremPayload (_name : String) (_file : String) (_status : String) (content : ByteArray) : ByteArray :=
   content
 
-def computeTheoremPayloadString (name : String) (file : String) (status : String) (content : String) : ByteArray :=
-  computeTheoremPayload name file status content.toUTF8
-
 /-- A verified theorem checking function -/
 def isTheoremValid (t : TheoremEntry) (content : ByteArray) : Bool :=
   let computed := sha256 (computeTheoremPayload t.name t.file t.status content)
   t.status == "proven" && computed == t.checksum
-
-def isTheoremValidString (t : TheoremEntry) (content : String) : Bool :=
-  isTheoremValid t content.toUTF8
 
 /-- Formally verified property: If a theorem is valid, its status must be "proven" -/
 theorem valid_theorem_is_proven (t : TheoremEntry) (content : ByteArray) (h : isTheoremValid t content = true) : t.status = "proven" := by

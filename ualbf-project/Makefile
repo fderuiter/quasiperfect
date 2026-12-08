@@ -65,7 +65,7 @@ verification-lib:
 
 lean: verification-lib ## Build only Lean (requires mathlib)
 	./scripts/export_lean_specs.py
-	cd lean4-proofs && CPATH="../verification-lib/include:../target/include:$$CPATH" lake build UALBF validator
+	cd lean4-proofs && lake build UALBF validator
 
 rust: lean ## Build only Rust (requires prior `make lean`)
 	./scripts/export_lean_specs.py

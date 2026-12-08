@@ -537,6 +537,10 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
         !content.contains("rs_lean_register_external_class"),
         "src/c_shims.c must not contain unused rs_lean_register_external_class wrapper"
     );
+    assert!(
+        !content.contains("rs_lean_inc"),
+        "src/c_shims.c must not contain unused rs_lean_inc wrapper"
+    );
 
     // Ensure the lean_string_cstr macro rename around <lean/lean.h> is preserved.
     assert!(
@@ -552,13 +556,12 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
         "src/c_shims.c must undef lean_string_cstr after including <lean/lean.h>"
     );
 
-    // Ensure the 12 active out-of-line wrappers are present.
+    // Ensure the 11 active out-of-line wrappers are present.
     let expected_wrappers = [
         "extern bool rs_lean_is_scalar(",
         "extern void* rs_lean_ctor_get(",
         "extern void* rs_lean_alloc_external(",
         "extern void* rs_lean_get_external_data(",
-        "extern void rs_lean_inc(",
         "extern void rs_lean_dec(",
         "extern bool ualbf_mod_inverse_raw(",
         "extern const char* lean_string_cstr(",
