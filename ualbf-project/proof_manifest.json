@@ -1139,8 +1139,12 @@
       "checksum": "f8493345b0a855bda3f2e91c500edb69a09004344d1b7b8efd90eb5dd6fbba7e"
     },
     {
+      "file": "rust-engine/src/checkpoint.rs",
+      "checksum": "8bb56a821d6905ad564bad0775b2747c3225cf499d9c67b2e916bc7afe8a6018"
+    },
+    {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "578c0f9232b433889900cfa73f0b2064b453c8432602811f86520bcf3f25e212"
+      "checksum": "d0f52aac48311f93acb0807416076666c7f007491cedd30292e3f52ebdfbbac8"
     },
     {
       "file": "rust-engine/src/dfs_tree.rs",
@@ -1148,7 +1152,7 @@
     },
     {
       "file": "rust-engine/src/distributed.rs",
-      "checksum": "d379ab00aa77fe75a98f84950590007f486b0245ab426d4869427fd7af78da72"
+      "checksum": "01ca1fdc9145acf7db3fea31e6f904e34edc5f3e20415dece70e06e9b9c4e16d"
     },
     {
       "file": "rust-engine/src/events.rs",
@@ -1176,7 +1180,7 @@
     },
     {
       "file": "rust-engine/src/main.rs",
-      "checksum": "79d3ff8edfc711da66c1d71141daa9744f17fb678b11dcbc7fae0c85ae38979b"
+      "checksum": "5fd0e6302d07d31dc22535e254b75ae0f5220aa1b94703060a2cb14ec794823e"
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
@@ -1212,7 +1216,11 @@
     },
     {
       "file": "rust-engine/src/policy.rs",
-      "checksum": "0d79fee32beba9d33fdb4bbe0dfd250812607539af99a2472de9e3c86153278e"
+      "checksum": "84219503e989d6568a37c618d981501e1d2d9b178fd0b22bafb44a3775796ad3"
+    },
+    {
+      "file": "rust-engine/src/policy_tests.rs",
+      "checksum": "44a8bf0824adb145c4f3fb5bcfbdfbe5e1c3af1e5579fc97592a94b801858ed2"
     },
     {
       "file": "rust-engine/src/profile.rs",
@@ -1244,7 +1252,7 @@
     },
     {
       "file": "rust-engine/src/standalone.rs",
-      "checksum": "5344b06107c14f26241ded54265473235bc8bc17746ef9797f5760bf22df05d5"
+      "checksum": "0afb42d92cc4a59eab5247fa6ec149517a04d018b1d1b4aebc84117439980c71"
     },
     {
       "file": "rust-engine/src/startup.rs",
@@ -1268,13 +1276,13 @@
     },
     {
       "file": "rust-engine/src/worker_receipt.rs",
-      "checksum": "a1c3bf48a89e8eb22db94b0ea712c0ceff4f8f70e558619a522caedf26033514"
+      "checksum": "50c964db276fa0545153b4d5f248b273ab287627efd7b6cc091235e763b46ec6"
     },
     {
       "file": "rust-engine/ualbf-macros/src/lib.rs",
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "a6c4973ed2e8f9f7041e7579e6ac8d79864420b8cfb396b22883406a11f7cba8",
+  "verified_logic_hash": "a6ba3e2feb3a750fed757620fe89ebc2af64e3575b43cf0da174a73f6084bcf9",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
