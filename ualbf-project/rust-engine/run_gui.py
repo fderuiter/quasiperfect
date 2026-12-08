@@ -341,5 +341,5 @@ def main() -> None:
         curses.wrapper(lambda stdscr: CursesGUI(stdscr, args))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     main()
