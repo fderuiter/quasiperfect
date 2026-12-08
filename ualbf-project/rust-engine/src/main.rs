@@ -1,10 +1,12 @@
 pub mod backbone;
+pub mod biguint_verify;
 pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 use crate::types::UintExt;
 use clap::{Parser, ValueEnum};
 pub mod obstruction;
+pub mod sidecar_resolver;
 #[cfg(feature = "signing")]
 use ed25519_dalek::{Signer, SigningKey};
 #[cfg(feature = "signing")]
@@ -957,7 +959,7 @@ fn main() {
 
     let phase2_start = std::time::Instant::now();
     let mut explored_ranges_out = Vec::new();
-    let telemetry_data;
+    let mut telemetry_data;
     let mut controller_is_complete = true;
 
     let mut controller_state: Option<crate::distributed::ControllerExecutionState> = None;
@@ -1101,8 +1103,34 @@ fn main() {
     }
     let phase2_elapsed = phase2_start.elapsed();
 
-    // Finalize sidecar logger so all log writes finish before certificate signature generation
+    // Finalize sidecar logger so all log writes finish before sidecar post-pass and hashing
     sieve::finalize_sidecar_logger();
+
+    // Execute deterministic sidecar resolution post-pass and compute sidecar SHA-256 digest
+    if mode != "controller" {
+        let budget = sidecar_resolver::SidecarResolutionBudget::from_env();
+        match sidecar_resolver::run_sidecar_post_pass(&config.sidecar_path, budget, None) {
+            Ok(summary) => {
+                if summary.total_candidates > 0 {
+                    println!(
+                        "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                        summary.total_candidates,
+                        summary.resolved_non_matches,
+                        summary.matches_found,
+                        summary.unresolved_count
+                    );
+                }
+                telemetry_data.math_interruptions = telemetry_data
+                    .math_interruptions
+                    .saturating_add(summary.unresolved_count);
+            }
+            Err(e) => {
+                eprintln!("ERROR: Sidecar post-pass failed: {}", e);
+                telemetry_data.math_interruptions =
+                    telemetry_data.math_interruptions.saturating_add(1);
+            }
+        }
+    }
 
     // Compute sidecar log SHA-256 digest from the configured sidecar path
     let sidecar_hash = compute_sidecar_hash(&config.sidecar_path);
@@ -1162,8 +1190,11 @@ fn main() {
         std::process::exit(1);
     }
 
-    if let Err(e) = validate_certificate_eligibility(telemetry_data.math_interruptions, false) {
-        eprintln!("ERROR: {}", e);
+    let bounds_exceeded = telemetry_data.math_interruptions > 0;
+    if let Err(reason) =
+        validate_certificate_readiness(telemetry_data.math_interruptions, bounds_exceeded)
+    {
+        eprintln!("ERROR: {}", reason);
         std::process::exit(1);
     }
 
@@ -1235,6 +1266,8 @@ fn main() {
                 serde_json::to_value(&explored_ranges_out).ok(),
                 Some(&config.proof_mode),
                 Some(&sidecar_hash),
+                Some(telemetry_data.math_interruptions as u64),
+                Some(bounds_exceeded),
             );
             let signature = signing_key.sign(payload_to_sign.as_bytes());
             (
@@ -1267,7 +1300,7 @@ fn main() {
             trace_hash: trace_hash.clone(),
             sidecar_hash: sidecar_hash.clone(),
             factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
-            bounds_exceeded: false,
+            bounds_exceeded,
             explored_ranges: explored_ranges_out,
             verification_profile: config.sampling_rate.map(|rate| VerificationProfile {
                 sampling_rate: rate,
@@ -1372,6 +1405,20 @@ fn main() {
     }
 }
 
+pub fn validate_certificate_readiness(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 || bounds_exceeded {
+        return Err(format!(
+            "Refusing to sign exhaustion certificate: math_interruptions={}, bounds_exceeded={}.",
+            math_interruptions, bounds_exceeded
+        ));
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 fn validate_certificate_eligibility(
     math_interruptions: usize,
     bounds_exceeded: bool,
@@ -1519,6 +1566,14 @@ mod tests {
     }
 
     /// SearchTelemetry must serialise the new baseline_min_prime_factors field.
+    #[test]
+    fn test_validate_certificate_readiness_fail_closed() {
+        assert!(validate_certificate_readiness(0, false).is_ok());
+        assert!(validate_certificate_readiness(1, false).is_err());
+        assert!(validate_certificate_readiness(0, true).is_err());
+        assert!(validate_certificate_readiness(3, true).is_err());
+    }
+
     #[test]
     fn test_telemetry_serialises_baseline_min_prime_factors() {
         let tel = sample_telemetry(
