@@ -788,30 +788,30 @@ def test_lean_overlay_height_clamping_70x24_and_100x40(monkeypatch):
     many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(40)]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
 
-    # Compact terminal: 70x24 -> overlay gets full body (24 - 6 - 1 = 17 rows -> 10 theorems),
-    # main dashboard is skipped, footer is rendered at row 23.
+    # Compact terminal: 70x24 -> compact 1-line header leaves 22 rows for overlay
+    # (24 - 1 - 1 = 22 rows -> 15 theorems), main dashboard is skipped, footer at row 23.
     gui_compact, win_compact = _make_gui_with_window(monkeypatch, height=24, width=70)
     gui_compact.show_lean_overlay = True
     gui_compact.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
     gui_compact._render()
 
     texts_compact = [text for (_, _, text, _) in win_compact.writes]
-    assert any("[1-10/40]" in t for t in texts_compact)
+    assert any("[1-15/40]" in t for t in texts_compact)
     assert not any("Engine Dashboard" in t for t in texts_compact)
     assert any("Scroll" in t for (y, _, t, _) in win_compact.writes if y == 23)
     assert all(0 <= y < 24 for (y, _, _, _) in win_compact.writes)
 
-    # Standard terminal: 100x40 -> overlay reserves 14 rows for main dashboard
-    # (40 - 6 - 1 - 14 = 19 rows -> 12 theorems), main dashboard renders at row 25..38.
+    # Standard terminal: 100x40 -> overlay reserves 15 rows for main dashboard
+    # (40 - 6 - 1 - 15 = 18 rows -> 11 theorems), main dashboard renders at row 24..38.
     gui_std, win_std = _make_gui_with_window(monkeypatch, height=40, width=100)
     gui_std.show_lean_overlay = True
     gui_std.lean_status.theorems = {name: "proven" for name, _ in many_theorems}
     gui_std._render()
 
     texts_std = [text for (_, _, text, _) in win_std.writes]
-    assert any("[1-12/40]" in t for t in texts_std)
+    assert any("[1-11/40]" in t for t in texts_std)
     dashboard_rows = [y for (y, _, t, _) in win_std.writes if "Engine Dashboard" in t]
-    assert dashboard_rows == [25]
+    assert dashboard_rows == [24]
     assert any("Scroll" in t for (y, _, t, _) in win_std.writes if y == 39)
     assert all(0 <= y < 40 for (y, _, _, _) in win_std.writes)
 
@@ -823,7 +823,7 @@ def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
     many_theorems = [(f"theorem_{i:02d}", f"Mod/T{i:02d}.lean") for i in range(30)]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", many_theorems)
 
-    # At height=40, visible_rows = 12, max_offset = 30 - 12 = 18
+    # At height=40, visible_rows = 11, max_offset = 30 - 11 = 19
     gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
 
     # Scroll keys are ignored while overlay is closed
@@ -851,33 +851,33 @@ def test_lean_overlay_scroll_keys_and_bounds(monkeypatch):
     gui._handle_key(curses.KEY_PPAGE)
     assert gui.lean_scroll_offset == 0
 
-    # Page down and clamp at max_offset (18)
+    # Page down and clamp at max_offset (19)
     gui._handle_key(curses.KEY_NPAGE)
-    assert gui.lean_scroll_offset == 12
+    assert gui.lean_scroll_offset == 11
     gui._handle_key(curses.KEY_NPAGE)
-    assert gui.lean_scroll_offset == 18
+    assert gui.lean_scroll_offset == 19
 
-    # Render at bottom shows [19-30/30]
+    # Render at bottom shows [20-30/30]
     gui._render()
-    assert any("[19-30/30]" in t for (_, _, t, _) in win.writes)
+    assert any("[20-30/30]" in t for (_, _, t, _) in win.writes)
 
-    # Page up returns by 12
+    # Page up returns by 11
     gui._handle_key(curses.KEY_PPAGE)
-    assert gui.lean_scroll_offset == 6
+    assert gui.lean_scroll_offset == 8
 
-    # Resize to taller terminal (height=50 -> visible_rows=22 -> max_offset=8)
+    # Resize to taller terminal (height=50 -> visible_rows=21 -> max_offset=9)
     # Set offset past new max and trigger KEY_RESIZE to verify re-clamping
-    gui.lean_scroll_offset = 18
+    gui.lean_scroll_offset = 19
     win.height = 50
     gui._handle_key(curses.KEY_RESIZE)
     assert win.cleared is True
-    assert gui.lean_scroll_offset == 8
+    assert gui.lean_scroll_offset == 9
 
     # Toggle off and on re-clamps if offset was out of range
     gui.lean_scroll_offset = 999
     gui._handle_key(ord("l"))
     assert gui.show_lean_overlay is False
-    assert gui.lean_scroll_offset == 8
+    assert gui.lean_scroll_offset == 9
 
     # Empty theorem list renders cleanly with [0/0]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", [])
@@ -1699,3 +1699,207 @@ def test_deque_log_lines_eviction_rendering_and_list_compat(monkeypatch):
     assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
     assert gui.log_scroll_offset == 8
     assert gui.log_lines[-1][1] == "list-overflow-2"
+
+
+# ==============================================================================
+# 8. Off-Screen Cell-Buffer Responsive Layout & Collision Tests
+# ==============================================================================
+
+
+class _CellBufferWindow:
+    """2D character cell buffer simulating curses overwrite semantics."""
+
+    def __init__(self, height: int, width: int):
+        self.height = height
+        self.width = width
+        self.grid: list[list[str]] = [[" "] * width for _ in range(height)]
+        self.cleared = False
+        self.refreshed = False
+
+    def getmaxyx(self):
+        return (self.height, self.width)
+
+    def erase(self):
+        self.grid = [[" "] * self.width for _ in range(self.height)]
+
+    def clear(self):
+        self.cleared = True
+        self.erase()
+
+    def refresh(self):
+        self.refreshed = True
+
+    def addstr(self, y: int, x: int, text: str, attr: int = 0):
+        del attr
+        if y < 0 or y >= self.height:
+            return
+        for idx, ch in enumerate(text):
+            col = x + idx
+            if 0 <= col < self.width:
+                self.grid[y][col] = ch
+
+    def row_text(self, y: int) -> str:
+        return "".join(self.grid[y])
+
+    def lines(self) -> list[str]:
+        return ["".join(row) for row in self.grid]
+
+
+def _make_gui_with_cell_buffer(monkeypatch, height: int, width: int):
+    gui, _ = _make_gui_with_window(monkeypatch, height=height, width=width)
+    buf = _CellBufferWindow(height, width)
+    gui.stdscr = buf
+    return gui, buf
+
+
+def _assert_box_vertical_borders_intact(
+    buf: _CellBufferWindow, top_y: int, left_x: int, box_w: int, box_h: int
+) -> None:
+    right_x = left_x + box_w - 1
+    assert buf.grid[top_y][left_x] == "╭"
+    assert buf.grid[top_y][right_x] == "╮"
+    assert buf.grid[top_y + box_h - 1][left_x] == "╰"
+    assert buf.grid[top_y + box_h - 1][right_x] == "╯"
+    for row_y in range(top_y + 1, top_y + box_h - 1):
+        left_ch = buf.grid[row_y][left_x]
+        right_ch = buf.grid[row_y][right_x]
+        assert left_ch in ("│", "├"), f"Row {row_y} left border broken: {left_ch!r}"
+        assert right_ch in ("│", "┤"), f"Row {row_y} right border broken: {right_ch!r}"
+
+
+def test_cell_buffer_qp_found_borders_and_event_stream_across_viewports(monkeypatch):
+    """Verify QP Found visibility, intact borders, and Event Stream math at 70x24..120x35."""
+    viewports = [(24, 70), (24, 80), (28, 90), (40, 100), (35, 120)]
+    long_scope = "p < 250000000, e <= 16 (non-exhaustive — extended prototype scope)"
+
+    for height, width in viewports:
+        for custom_scope in (None, long_scope):
+            gui, buf = _make_gui_with_cell_buffer(
+                monkeypatch, height=height, width=width
+            )
+            gui.qp_found = 7
+            gui.processed_text = "999,888,777,666,555"
+            gui.rate_text = "123,456,789/s"
+            gui.status_text = (
+                "Running Fused DFS Construction & Ray-Casting across 16 workers"
+            )
+            if custom_scope is not None:
+                gui.search_scope_status = custom_scope
+            gui.throughput_hist = [10.0, 20.0, 35.0, 50.0, 42.0]
+            gui.bound_history = [(35, 37, "✓ Done", 12.0)]
+            for i in range(25):
+                gui._log(f"stream-entry-{i:02d}", "info")
+
+            gui._render()
+            layout = gui._compute_layout(height, width)
+            assert layout.main_panel is not None
+            assert layout.log_panel is not None
+
+            # QP Found with its numeric value must be unobstructed in the final cell grid
+            qp_row = buf.row_text(layout.main_panel.qp_found_y)
+            assert "QP Found" in qp_row
+            assert "7" in qp_row
+
+            # Main box and Event Stream borders must be completely intact
+            _assert_box_vertical_borders_intact(
+                buf,
+                layout.main_panel.y,
+                layout.main_panel.x,
+                layout.main_panel.w,
+                layout.main_panel.h,
+            )
+            _assert_box_vertical_borders_intact(
+                buf,
+                layout.log_panel.y,
+                layout.log_panel.x,
+                layout.log_panel.w,
+                layout.log_panel.h,
+            )
+
+            # Event Stream must have log_h >= 3 and rendered log lines matching _log_panel_visible_rows()
+            assert layout.log_panel.h >= 3
+            rendered_log_rows = sum(
+                1
+                for row_y in range(
+                    layout.log_panel.y + 1,
+                    layout.log_panel.y + layout.log_panel.h - 1,
+                )
+                if "stream-entry-" in buf.row_text(row_y)
+            )
+            assert rendered_log_rows >= 1
+            assert rendered_log_rows == gui._log_panel_visible_rows()
+
+
+def test_cell_buffer_lean_overlay_borders_intact_across_viewports(monkeypatch):
+    """Verify Lean overlay borders remain intact at 70x24 and 100x40 with long theorem names."""
+    long_theorems = [
+        (
+            f"very_long_theorem_identifier_number_{i:02d}_extra",
+            f"UALBF/Mod/T{i:02d}.lean",
+        )
+        for i in range(25)
+    ]
+    monkeypatch.setattr(run_gui, "LEAN_THEOREMS", long_theorems)
+
+    for height, width in ((24, 70), (24, 80), (40, 100)):
+        gui, buf = _make_gui_with_cell_buffer(monkeypatch, height=height, width=width)
+        gui.show_lean_overlay = True
+        gui.lean_status.build_ok = True
+        gui.lean_status.theorems = {name: "verified" for name, _ in long_theorems}
+        gui.lean_status.verified_logic_hash = "deadbeef" * 8
+        gui._render()
+
+        layout = gui._compute_layout(height, width)
+        assert layout.lean_overlay is not None
+        _assert_box_vertical_borders_intact(
+            buf,
+            layout.lean_overlay.y,
+            layout.lean_overlay.x,
+            layout.lean_overlay.w,
+            layout.lean_overlay.panel_h,
+        )
+        if layout.main_panel is not None:
+            _assert_box_vertical_borders_intact(
+                buf,
+                layout.main_panel.y,
+                layout.main_panel.x,
+                layout.main_panel.w,
+                layout.main_panel.h,
+            )
+        assert gui._log_panel_visible_rows() == 0
+
+
+def test_cell_buffer_footer_clock_separation_all_run_states(monkeypatch):
+    """At 70 and 80 columns across all RunStates, q=Quit and clock stay separated by >= 1 space."""
+    monkeypatch.setattr(
+        "dashboard.rendering.time_utils.get_current_timestamp",
+        lambda fmt="%H:%M:%S": " 12:34:56 " if fmt.startswith(" ") else "12:34:56",
+    )
+
+    for width in (70, 80):
+        for state in run_gui.RunState:
+            for can_raise in (False, True):
+                for paused in (False, True):
+                    gui, buf = _make_gui_with_cell_buffer(
+                        monkeypatch, height=24, width=width
+                    )
+                    gui.run_state = state
+                    gui.paused = paused
+                    if can_raise:
+                        gui.bound_min = 35
+                        gui.bound_max = 37
+                    else:
+                        gui.bound_max = run_gui._MAX_EXP
+                    gui._render()
+
+                    footer_row = buf.row_text(23)
+                    clock_idx = footer_row.find("12:34:56")
+                    assert clock_idx > 0, f"Clock missing in footer: {footer_row!r}"
+                    assert footer_row[clock_idx - 1] == " "
+                    if state != run_gui.RunState.SHUTTING_DOWN:
+                        quit_idx = footer_row.find("q=Quit")
+                        assert (
+                            quit_idx != -1
+                        ), f"q=Quit missing for {state} at w={width}: {footer_row!r}"
+                        assert quit_idx + len("q=Quit") < clock_idx
+                        assert " " in footer_row[quit_idx + len("q=Quit") : clock_idx]

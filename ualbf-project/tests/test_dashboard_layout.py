@@ -1,0 +1,202 @@
+"""Pure unit tests for the curses-independent dashboard layout engine."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from dashboard.layout import (
+    COMPACT_HEADER_HEIGHT_THRESHOLD,
+    MAIN_PANEL_HEIGHT,
+    MIN_HEIGHT,
+    MIN_LOG_PANEL_HEIGHT,
+    MIN_WIDTH,
+    compute_dashboard_layout,
+    compute_footer_layout,
+    compute_footer_text,
+    compute_lean_overlay_bounds,
+)
+from dashboard.lifecycle import RunState
+
+VIEWPORTS = [
+    (24, 70),
+    (24, 80),
+    (28, 90),
+    (40, 100),
+    (35, 120),
+]
+
+
+def test_layout_module_does_not_import_curses():
+    """dashboard/layout.py must remain pure and never import curses."""
+    layout_path = Path(__file__).parent.parent / "dashboard" / "layout.py"
+    tree = ast.parse(layout_path.read_text(encoding="utf-8"))
+    imported_modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported_modules.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported_modules.add(node.module.split(".")[0])
+    assert "curses" not in imported_modules
+
+
+@pytest.mark.parametrize("height,width", [(23, 70), (24, 69), (10, 40), (0, 0)])
+def test_too_small_terminals_flagged(height: int, width: int):
+    """Terminals smaller than 70x24 return too_small=True with zero visible rows."""
+    layout = compute_dashboard_layout(height, width)
+    assert layout.too_small is True
+    assert layout.main_panel is None
+    assert layout.log_panel is None
+    assert layout.log_visible_rows == 0
+    assert layout.lean_visible_rows == 0
+
+
+@pytest.mark.parametrize("height,width", VIEWPORTS)
+def test_main_panel_rows_and_column_bounds_no_collisions(height: int, width: int):
+    """QP Found always precedes divider2, and left/right columns stay strictly bounded."""
+    layout = compute_dashboard_layout(
+        height,
+        width,
+        has_throughput_hist=True,
+        bound_history_count=3,
+    )
+    assert layout.too_small is False
+    assert layout.main_panel is not None
+    main = layout.main_panel
+
+    assert main.h == MAIN_PANEL_HEIGHT
+    assert main.phase_y < main.status_y < main.divider1_y
+    assert main.divider1_y < main.uptime_y < main.processed_y < main.throughput_y
+    assert main.throughput_y < main.eta_y
+    assert main.divider1_y < main.scope_y < main.target_y < main.retained_y
+    assert main.retained_y < main.sieve_y < main.qp_found_y
+    assert main.divider2_y == max(main.eta_y, main.qp_found_y) + 1
+    assert main.qp_found_y < main.divider2_y
+    assert (
+        main.divider2_y
+        < main.abundance_y
+        < main.active_primes_y
+        < main.lean_ffi_y
+        < main.scope_notice_y
+    )
+    assert main.scope_notice_y == main.y + main.h - 2
+
+    # Column bounds must prevent left/right overlap and right border breakage
+    assert main.left_col_x == main.x + 2
+    assert main.left_col_max_x < main.right_col_x
+    assert main.right_col_max_x == main.x + main.w - 1
+    assert main.full_row_max_x == main.x + main.w - 1
+
+
+def test_compact_header_threshold_and_short_terminal_event_stream_priority():
+    """Short terminals (h < 28) use a 1-line header and guarantee a >=3-row Event Stream."""
+    short = compute_dashboard_layout(
+        MIN_HEIGHT,
+        MIN_WIDTH,
+        has_throughput_hist=True,
+        bound_history_count=3,
+    )
+    assert short.compact_header is True
+    assert short.header_h == 1
+    assert short.log_panel is not None
+    assert short.log_panel.h >= MIN_LOG_PANEL_HEIGHT
+    assert short.log_visible_rows >= 1
+    assert short.sparkline_y is not None
+    # Bound history is deferred on 70x24 when sparkline is active so Event Stream stays visible
+    assert short.bound_history_header_y is None
+    assert short.bound_history_rows == 0
+
+    # At h == 28, full header returns while Event Stream still retains >=3 rows
+    standard = compute_dashboard_layout(
+        COMPACT_HEADER_HEIGHT_THRESHOLD,
+        90,
+        has_throughput_hist=True,
+        bound_history_count=3,
+    )
+    assert standard.compact_header is False
+    assert standard.header_h == 5
+    assert standard.log_panel is not None
+    assert standard.log_panel.h >= MIN_LOG_PANEL_HEIGHT
+    assert standard.log_visible_rows >= 1
+
+
+def test_lean_overlay_layout_compact_vs_standard():
+    """Lean overlay uses compact header at 70x24 and reserves 15-row main panel at h >= 30."""
+    compact = compute_dashboard_layout(
+        24, 70, show_lean_overlay=True, total_lean_theorems=40
+    )
+    assert compact.compact_header is True
+    assert compact.lean_overlay is not None
+    assert compact.lean_overlay.y == 1
+    assert compact.lean_overlay.visible_rows == 15
+    assert compact.main_panel is None
+    assert compact.log_panel is None
+    assert compact.log_visible_rows == 0
+
+    standard = compute_dashboard_layout(
+        40, 100, show_lean_overlay=True, total_lean_theorems=40
+    )
+    assert standard.compact_header is False
+    assert standard.lean_overlay is not None
+    assert standard.lean_overlay.y == 6
+    assert standard.lean_overlay.visible_rows == 11
+    assert standard.main_panel is not None
+    assert standard.main_panel.y == 24
+    assert standard.main_panel.y + standard.main_panel.h == standard.footer_y
+    assert standard.log_panel is None
+
+    max_h, vis = compute_lean_overlay_bounds(6, 40)
+    assert (max_h, vis) == (18, 11)
+
+
+@pytest.mark.parametrize("width", [70, 80, 90, 100, 120])
+@pytest.mark.parametrize("state", list(RunState))
+@pytest.mark.parametrize("can_raise", [False, True])
+@pytest.mark.parametrize("paused", [False, True])
+def test_footer_layout_never_collides_with_timestamp(
+    width: int, state: RunState, can_raise: bool, paused: bool
+):
+    """Footer text always leaves at least one space before the clock across all states and widths."""
+    ts = " 12:34:56 "
+    fl = compute_footer_layout(
+        24,
+        width,
+        state,
+        timestamp=ts,
+        paused=paused,
+        can_raise_bounds=can_raise,
+        log_visible_rows=1,
+        max_exp=43,
+    )
+    assert fl.timestamp_x == width - len(ts) - 1
+    assert fl.text_x + len(fl.text) <= fl.max_text_w
+    assert fl.text_x + len(fl.text) < fl.timestamp_x
+    if state != RunState.SHUTTING_DOWN:
+        if width < 85 or not (state == RunState.COMPLETED and can_raise):
+            assert "q=Quit" in fl.text
+        else:
+            assert "'q' to quit" in fl.text
+    if state in (RunState.FAILED_LEAN, RunState.FAILED_ENGINE):
+        assert "r=Retry" in fl.text
+        if can_raise:
+            assert "s=Skip" in fl.text
+
+
+def test_footer_omits_scroll_hint_when_log_panel_has_zero_rows():
+    """Running and paused footers omit ↑/↓/j/k=Scroll whenever log_visible_rows == 0."""
+    for paused in (False, True):
+        with_logs = compute_footer_text(
+            RunState.RUNNING_ENGINE,
+            width=100,
+            paused=paused,
+            log_visible_rows=2,
+        )
+        without_logs = compute_footer_text(
+            RunState.RUNNING_ENGINE,
+            width=100,
+            paused=paused,
+            log_visible_rows=0,
+        )
+        assert "↑/↓/j/k=Scroll" in with_logs
+        assert "↑/↓/j/k=Scroll" not in without_logs
+        assert "q=Quit" in without_logs
