@@ -210,9 +210,11 @@ structure CtxHolds (ctx : BranchCtx) (N : Nat) : Prop where
   higher_valid : ∀ p k, (p, k) ∈ ctx.higherDivs →
     p.Prime ∧ 1 ≤ k ∧ p ^ k ∣ N ∧ ¬ (p ∣ ctx.prefixProd)
   higher_nodup : (ctx.higherDivs.map Prod.fst).Nodup
+  min_prime_le : ∀ q, q.Prime → q ∣ N → ¬ (q ∣ ctx.prefixProd) →
+    (∀ k, (q, k) ∉ ctx.higherDivs) → ctx.minPrime ≤ q
   fixed_suffix : ∀ z, ctx.fixedSuffix = some z → N = ctx.prefixProd * (z * z)
 
-private lemma ctxHolds_root (N : Nat) : CtxHolds BranchCtx.root N where
+private lemma ctxHolds_root {N : Nat} (hodd : Odd N) : CtxHolds BranchCtx.root N where
   exact_valid := by intro _ _ h; simp [BranchCtx.root] at h
   prefix_pos := by decide
   prefix_sq := ⟨1, by decide⟩
@@ -226,6 +228,17 @@ private lemma ctxHolds_root (N : Nat) : CtxHolds BranchCtx.root N where
   excluded_not_dvd := by intro _ h; simp [BranchCtx.root] at h
   higher_valid := by intro _ _ h; simp [BranchCtx.root] at h
   higher_nodup := by simp [BranchCtx.root]
+  min_prime_le := by
+    intro q hq hqdvd _ _
+    have hq2 : 2 ≤ q := hq.two_le
+    have hq_ne2 : q ≠ 2 := by
+      intro h2
+      subst h2
+      rcases hodd with ⟨k, hk⟩
+      rcases hqdvd with ⟨j, hj⟩
+      omega
+    change 3 ≤ q
+    omega
   fixed_suffix := by intro _ h; simp [BranchCtx.root] at h
 
 private lemma higherDivProd_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
@@ -301,8 +314,64 @@ private lemma forcedDiv_dvd {ctx : BranchCtx} {N : Nat} (hctx : CtxHolds ctx N) 
   rcases higherDivProd_dvd_and_coprime hctx with ⟨hdvd_h, hcop⟩
   exact Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop hctx.prefix_dvd hdvd_h
 
+private lemma odd_prime_of_dvd_odd {N q : Nat} (hodd : Odd N) (hq : q.Prime) (hdvd : q ∣ N) :
+    q % 2 = 1 := by
+  have hq_ne2 : q ≠ 2 := by
+    intro h2
+    subst h2
+    rcases hodd with ⟨k, hk⟩
+    rcases hdvd with ⟨j, hj⟩
+    omega
+  rcases hq.eq_two_or_odd with h2 | h1
+  · exact absurd h2 hq_ne2
+  · exact h1
+
+private lemma advanceMinPrime_le {ctx : BranchCtx} {N p q : Nat}
+    (hctx : CtxHolds ctx N) (hodd : Odd N)
+    (hp_odd : p % 2 = 1) (hq_prime : q.Prime) (hq_dvd : q ∣ N) (hq_ne_p : q ≠ p)
+    (hq_not_pref : ¬ (q ∣ ctx.prefixProd))
+    (hq_not_hi : ∀ k, (q, k) ∉ ctx.higherDivs) :
+    advanceMinPrime ctx p ≤ q := by
+  have hq_ge : ctx.minPrime ≤ q := hctx.min_prime_le q hq_prime hq_dvd hq_not_pref hq_not_hi
+  unfold advanceMinPrime
+  split
+  · rename_i hdec
+    unfold allOddPrimesDecidedBelow at hdec
+    split at hdec
+    · simp at hdec
+    · rename_i hle_p
+      have hq_odd : q % 2 = 1 := odd_prime_of_dvd_odd hodd hq_prime hq_dvd
+      have hge_p : p ≤ q := by
+        by_contra hlt
+        have hd_lt : q - ctx.minPrime < p - ctx.minPrime := by omega
+        rw [List.all_eq_true] at hdec
+        have hmem := hdec (q - ctx.minPrime) (List.mem_range.mpr hd_lt)
+        have hq_eq : ctx.minPrime + (q - ctx.minPrime) = q := by omega
+        simp only [hq_eq, isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true,
+          Bool.and_self, ↓reduceIte, Bool.or_eq_true] at hmem
+        rcases hmem with (hex | hhi) | hexcl
+        · unfold BranchCtx.hasExactPrime at hex
+          rw [List.any_eq_true] at hex
+          rcases hex with ⟨⟨q', e'⟩, hm, heq⟩
+          simp only [beq_iff_eq] at heq
+          subst heq
+          exact hq_not_pref ((hctx.prefix_prime_dvd q' hq_prime).mpr ⟨e', hm⟩)
+        · unfold BranchCtx.hasAnyHigherPrime at hhi
+          rw [List.any_eq_true] at hhi
+          rcases hhi with ⟨⟨q', k'⟩, hm, heq⟩
+          simp only [beq_iff_eq] at heq
+          subst heq
+          exact hq_not_hi k' hm
+        · rw [List.any_eq_true] at hexcl
+          rcases hexcl with ⟨r, hm, heq⟩
+          simp only [beq_iff_eq] at heq
+          subst heq
+          exact hctx.excluded_not_dvd r hm hq_dvd
+      omega
+  · exact hq_ge
+
 private lemma ctxHolds_withExcluded {ctx : BranchCtx} {N p : Nat}
-    (hctx : CtxHolds ctx N) (hnotdvd : ¬ (p ∣ N)) :
+    (hctx : CtxHolds ctx N) (hodd : Odd N) (hp_odd : p % 2 = 1) (hnotdvd : ¬ (p ∣ N)) :
     CtxHolds (ctx.withExcluded p) N where
   exact_valid := hctx.exact_valid
   prefix_pos := hctx.prefix_pos
@@ -319,6 +388,13 @@ private lemma ctxHolds_withExcluded {ctx : BranchCtx} {N p : Nat}
     · exact hctx.excluded_not_dvd q hmem
   higher_valid := hctx.higher_valid
   higher_nodup := hctx.higher_nodup
+  min_prime_le := by
+    intro q hq hqdvd hqnotpref hqnothi
+    have hq_ne_p : q ≠ p := by
+      intro h
+      subst h
+      exact hnotdvd hqdvd
+    exact advanceMinPrime_le hctx hodd hp_odd hq hqdvd hq_ne_p hqnotpref hqnothi
   fixed_suffix := hctx.fixed_suffix
 
 private lemma removeHigherPrime_mem {hs : List (Nat × Nat)} {p q k : Nat} :
@@ -345,7 +421,7 @@ private lemma removeHigherPrime_nodup {hs : List (Nat × Nat)} {p : Nat}
     · exact ih hn.2
 
 private lemma ctxHolds_withHigher {ctx : BranchCtx} {N p e : Nat}
-    (hctx : CtxHolds ctx N) (hp_prime : p.Prime)
+    (hctx : CtxHolds ctx N) (hodd : Odd N) (hp_prime : p.Prime) (hp_odd : p % 2 = 1)
     (hp_not_exact : ctx.hasExactPrime p = false)
     (hp_dvd : p ^ (2 * e + 2) ∣ N) :
     CtxHolds (ctx.withHigher p e) N where
@@ -380,10 +456,20 @@ private lemma ctxHolds_withHigher {ctx : BranchCtx} {N p e : Nat}
     simp only at heq
     subst heq
     exact (removeHigherPrime_mem.mp hq).2 rfl
+  min_prime_le := by
+    intro q hq hqdvd hqnotpref hqnothi
+    have hq_ne_p : q ≠ p := by
+      intro h
+      subst h
+      exact hqnothi (2 * e + 2) (by simp [BranchCtx.withHigher, setHigherDiv])
+    have hqnothi_old : ∀ k, (q, k) ∉ ctx.higherDivs := by
+      intro k hmem
+      exact hqnothi k (by simp [BranchCtx.withHigher, setHigherDiv, removeHigherPrime_mem, hmem, hq_ne_p])
+    exact advanceMinPrime_le hctx hodd hp_odd hq hqdvd hq_ne_p hqnotpref hqnothi_old
   fixed_suffix := hctx.fixed_suffix
 
 private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
-    (hctx : CtxHolds ctx N) (hp_prime : p.Prime) (hp_odd : p % 2 = 1) (he1 : 1 ≤ e)
+    (hctx : CtxHolds ctx N) (hodd : Odd N) (hp_prime : p.Prime) (hp_odd : p % 2 = 1) (he1 : 1 ≤ e)
     (hp_not_exact : ctx.hasExactPrime p = false)
     (hexact : ExactValuation p (2 * e) N) :
     CtxHolds (ctx.withExact p e) N := by
@@ -474,9 +560,558 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
         · have hqp : q = p := (Nat.prime_dvd_prime_iff_eq hq_prime hp_prime).mp (hq_prime.dvd_of_dvd_pow h2)
           exact hq_ne hqp
       higher_nodup := removeHigherPrime_nodup hctx.higher_nodup
+      min_prime_le := by
+        intro q hq hqdvd hqnotpref hqnothi
+        have hq_ne_p : q ≠ p := by
+          intro h
+          subst h
+          exact hqnotpref (dvd_mul_of_dvd_right (dvd_pow_self q (by omega)) _)
+        have hqnotpref_old : ¬ (q ∣ ctx.prefixProd) := by
+          intro h
+          exact hqnotpref (dvd_mul_of_dvd_left h _)
+        have hqnothi_old : ∀ k, (q, k) ∉ ctx.higherDivs := by
+          intro k hmem
+          exact hqnothi k (removeHigherPrime_mem.mpr ⟨hmem, hq_ne_p⟩)
+        exact advanceMinPrime_le hctx hodd hp_odd hq hqdvd hq_ne_p hqnotpref_old hqnothi_old
       fixed_suffix := by
         intro z hz
         simp [BranchCtx.withExact] at hz }
+
+/-! ## Asymptotic Abundancy Tail Bound & 1-to-2-Prime Terminal Lemmas -/
+
+private lemma nextOdd_odd (n : Nat) : nextOdd n % 2 = 1 := by
+  unfold nextOdd
+  split <;> rename_i h <;> simp only [beq_iff_eq] at h <;> omega
+
+private lemma nextOdd_ge (n : Nat) : n ≤ nextOdd n := by
+  unfold nextOdd
+  split <;> omega
+
+private lemma nextOdd_le_of_odd {n q : Nat} (hq_odd : q % 2 = 1) (hle : n ≤ q) :
+    nextOdd n ≤ q := by
+  unfold nextOdd
+  split <;> rename_i h <;> simp only [beq_iff_eq] at h <;> omega
+
+private lemma list_sort_prod_eq_finset_prod (s : Finset Nat) (f : Nat → Nat) :
+    ((s.sort (· ≤ ·)).map f).prod = ∏ q ∈ s, f q := by
+  change ((↑(s.sort (· ≤ ·)) : Multiset Nat).map f).prod = (s.val.map f).prod
+  rw [Finset.sort_eq]
+
+private lemma sigma_prime_pow_mul_pred_lt {p : Nat} (hp : p.Prime) (k : Nat) :
+    sigma (p ^ k) * (p - 1) < p * p ^ k := by
+  have hp2 : 2 ≤ p := hp.two_le
+  have hsum : sigma (p ^ k) = ∑ x ∈ Finset.range (k + 1), p ^ x := by
+    unfold sigma
+    exact Nat.sum_divisors_prime_pow hp
+  rw [hsum]
+  have hgeom : (∑ x ∈ Finset.range (k + 1), p ^ x) * (p - 1) + 1 = p ^ (k + 1) := by
+    clear hsum
+    induction k with
+    | zero =>
+      simp
+      omega
+    | succ k' ih =>
+      rw [Finset.sum_range_succ, Nat.add_mul]
+      have hp_sub : p ^ (k' + 1) * (p - 1) + p ^ (k' + 1) = p ^ (k' + 1) * p := by
+        calc p ^ (k' + 1) * (p - 1) + p ^ (k' + 1)
+            = p ^ (k' + 1) * ((p - 1) + 1) := by ring
+          _ = p ^ (k' + 1) * p := by rw [Nat.sub_add_cancel (by omega)]
+      calc (∑ x ∈ Finset.range (k' + 1), p ^ x) * (p - 1) + p ^ (k' + 1) * (p - 1) + 1
+          = ((∑ x ∈ Finset.range (k' + 1), p ^ x) * (p - 1) + 1) + p ^ (k' + 1) * (p - 1) := by ring
+        _ = p ^ (k' + 1) + p ^ (k' + 1) * (p - 1) := by rw [ih]
+        _ = p ^ (k' + 1) * (p - 1) + p ^ (k' + 1) := by ring
+        _ = p ^ (k' + 1) * p := hp_sub
+        _ = p ^ (k' + 1 + 1) := (pow_succ p (k' + 1)).symm
+  rw [pow_succ, Nat.mul_comm (p ^ k) p] at hgeom
+  omega
+
+private lemma sigma_prime_pow_mul_pred_le {p : Nat} (hp : p.Prime) (k : Nat) :
+    sigma (p ^ k) * (p - 1) ≤ p * p ^ k :=
+  Nat.le_of_lt (sigma_prime_pow_mul_pred_lt hp k)
+
+private lemma higherDivNum_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
+    hs.foldl (fun acc pk => acc * pk.1) init = init * higherDivNum hs := by
+  unfold higherDivNum
+  induction hs generalizing init with
+  | nil => simp
+  | cons pk rest ih =>
+    simp only [List.foldl_cons, Nat.one_mul]
+    rw [ih (init * pk.1), ih pk.1, Nat.mul_assoc]
+
+private lemma higherDivNum_cons (p k : Nat) (rest : List (Nat × Nat)) :
+    higherDivNum ((p, k) :: rest) = p * higherDivNum rest := by
+  unfold higherDivNum
+  simp only [List.foldl_cons, Nat.one_mul]
+  exact higherDivNum_foldl_mul rest p
+
+private lemma higherDivDen_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
+    hs.foldl (fun acc pk => acc * (pk.1 - 1)) init = init * higherDivDen hs := by
+  unfold higherDivDen
+  induction hs generalizing init with
+  | nil => simp
+  | cons pk rest ih =>
+    simp only [List.foldl_cons, Nat.one_mul]
+    rw [ih (init * (pk.1 - 1)), ih (pk.1 - 1), Nat.mul_assoc]
+
+private lemma higherDivDen_cons (p k : Nat) (rest : List (Nat × Nat)) :
+    higherDivDen ((p, k) :: rest) = (p - 1) * higherDivDen rest := by
+  unfold higherDivDen
+  simp only [List.foldl_cons, Nat.one_mul]
+  exact higherDivDen_foldl_mul rest (p - 1)
+
+private lemma higherDivDen_pos (hs : List (Nat × Nat))
+    (hvalid : ∀ p k, (p, k) ∈ hs → p.Prime) :
+    0 < higherDivDen hs := by
+  induction hs with
+  | nil => unfold higherDivDen; decide
+  | cons pk rest ih =>
+    rw [higherDivDen_cons]
+    have hp := hvalid pk.1 pk.2 (List.mem_cons_self ..)
+    have hp2 := hp.two_le
+    exact Nat.mul_pos (by omega) (ih (fun p k hm => hvalid p k (List.mem_cons_of_mem _ hm)))
+
+private lemma oddTailDen_pos (m k : Nat) (hm : 3 ≤ m) : 0 < oddTailDen m k := by
+  induction k with
+  | zero => unfold oddTailDen; decide
+  | succ k' ih =>
+    unfold oddTailDen
+    exact Nat.mul_pos ih (by omega)
+
+private lemma oddSqProd_pos (m k : Nat) (hm : 3 ≤ m) : 0 < oddSqProd m k := by
+  induction k with
+  | zero => unfold oddSqProd; decide
+  | succ k' ih =>
+    unfold oddSqProd
+    exact Nat.mul_pos ih (Nat.mul_pos (by omega) (by omega))
+
+private lemma oddSqProd_mono {m k1 k2 : Nat} (hm : 3 ≤ m) (hle : k1 ≤ k2) :
+    oddSqProd m k1 ≤ oddSqProd m k2 := by
+  induction hle with
+  | refl => exact Nat.le_refl _
+  | @step k' _ ih =>
+    have hge1 : 1 ≤ (m + 2 * k') * (m + 2 * k') := by nlinarith
+    calc oddSqProd m k1 ≤ oddSqProd m k' := ih
+      _ = oddSqProd m k' * 1 := (Nat.mul_one _).symm
+      _ ≤ oddSqProd m k' * ((m + 2 * k') * (m + 2 * k')) := Nat.mul_le_mul_left _ hge1
+      _ = oddSqProd m (k' + 1) := rfl
+
+private lemma oddTail_ratio_mono {m k1 k2 : Nat} (hm : 3 ≤ m) (hle : k1 ≤ k2) :
+    oddTailNum m k1 * oddTailDen m k2 ≤ oddTailDen m k1 * oddTailNum m k2 := by
+  induction hle with
+  | refl =>
+    rw [Nat.mul_comm]
+  | @step k' _ ih =>
+    have hstep : m + 2 * k' - 1 ≤ m + 2 * k' := by omega
+    calc oddTailNum m k1 * oddTailDen m (k' + 1)
+        = (oddTailNum m k1 * oddTailDen m k') * (m + 2 * k' - 1) := by
+            change oddTailNum m k1 * (oddTailDen m k' * (m + 2 * k' - 1)) = _
+            ring
+      _ ≤ (oddTailDen m k1 * oddTailNum m k') * (m + 2 * k') :=
+          Nat.mul_le_mul ih hstep
+      _ = oddTailDen m k1 * oddTailNum m (k' + 1) := by
+          change _ = oddTailDen m k1 * (oddTailNum m k' * (m + 2 * k'))
+          ring
+
+private lemma ratio_antitone {a b : Nat} (hb : 2 ≤ b) (hab : b ≤ a) :
+    a * (b - 1) ≤ (a - 1) * b := by
+  have ha1 : 1 ≤ a := by omega
+  have hb1 : 1 ≤ b := by omega
+  zify [ha1, hb1]
+  nlinarith
+
+private lemma sigma_mul_primeFactors_le (M : Nat) (hM : 0 < M) :
+    sigma M * (∏ q ∈ M.primeFactors, (q - 1)) ≤ M * (∏ q ∈ M.primeFactors, q) := by
+  induction hcard : M.primeFactors.card generalizing M with
+  | zero =>
+    have hM1 : M = 1 := by
+      by_contra hne
+      have hgt1 : 1 < M := by omega
+      rcases Nat.exists_prime_and_dvd (Nat.ne_of_gt hgt1) with ⟨p, hp, hdvd⟩
+      have hmem : p ∈ M.primeFactors := Nat.mem_primeFactors.mpr ⟨hp, hdvd, Nat.ne_of_gt hM⟩
+      have hpos : 0 < M.primeFactors.card := Finset.card_pos.mpr ⟨p, hmem⟩
+      omega
+    subst hM1
+    simp [sigma]
+  | succ n ih =>
+    have hne : M.primeFactors.Nonempty := Finset.card_pos.mp (by omega)
+    rcases hne with ⟨p, hp_mem⟩
+    have hp_info := Nat.mem_primeFactors.mp hp_mem
+    rcases hp_info with ⟨hp_prime, hp_dvd, hM_ne0⟩
+    set a := M.factorization p
+    have ha_pos : 0 < a := hp_prime.factorization_pos_of_dvd hM_ne0 hp_dvd
+    have hpa_dvd : p ^ a ∣ M := Nat.ordProj_dvd M p
+    set M' := M / p ^ a
+    have hpa_pos : 0 < p ^ a := pow_pos hp_prime.pos a
+    have hM_eq : M = p ^ a * M' := (Nat.mul_div_cancel' hpa_dvd).symm
+    have hM'_pos : 0 < M' := by
+      by_contra h0
+      have h0' : M' = 0 := Nat.eq_zero_of_not_pos h0
+      rw [h0', Nat.mul_zero] at hM_eq
+      omega
+    have hp_not_dvd_M' : ¬ (p ∣ M') := by
+      intro hdvd'
+      rcases hdvd' with ⟨r, hr⟩
+      have hpa1 : p ^ (a + 1) ∣ M := ⟨r, by rw [hM_eq, hr, pow_succ]; ring⟩
+      have hle := (hp_prime.pow_dvd_iff_le_factorization hM_ne0).mp hpa1
+      omega
+    have hcop : (p ^ a).Coprime M' :=
+      Nat.Coprime.pow_left a (hp_prime.coprime_iff_not_dvd.mpr hp_not_dvd_M')
+    have hpf_eq : M.primeFactors = insert p M'.primeFactors := by
+      ext q
+      simp only [Nat.mem_primeFactors, Finset.mem_insert]
+      constructor
+      · rintro ⟨hq, hqdvd, _⟩
+        rw [hM_eq] at hqdvd
+        rcases hq.dvd_mul.mp hqdvd with h1 | h2
+        · left
+          exact (Nat.prime_dvd_prime_iff_eq hq hp_prime).mp (hq.dvd_of_dvd_pow h1)
+        · right
+          exact ⟨hq, h2, Nat.ne_of_gt hM'_pos⟩
+      · rintro (rfl | ⟨hq, hqdvd, _⟩)
+        · exact ⟨hp_prime, hp_dvd, hM_ne0⟩
+        · exact ⟨hq, by rw [hM_eq]; exact dvd_mul_of_dvd_right hqdvd _, hM_ne0⟩
+    have hp_not_mem : p ∉ M'.primeFactors := by
+      intro hm
+      exact hp_not_dvd_M' (Nat.mem_primeFactors.mp hm).2.1
+    have hcard' : M'.primeFactors.card = n := by
+      rw [hpf_eq, Finset.card_insert_of_notMem hp_not_mem] at hcard
+      omega
+    have hih := ih M' hM'_pos hcard'
+    have hsigma_mul : sigma M = sigma (p ^ a) * sigma M' := by
+      conv_lhs => rw [hM_eq]
+      unfold sigma
+      exact Nat.Coprime.sum_divisors_mul hcop
+    have hprod_den : ∏ q ∈ M.primeFactors, (q - 1) =
+        (p - 1) * ∏ q ∈ M'.primeFactors, (q - 1) := by
+      rw [hpf_eq, Finset.prod_insert hp_not_mem]
+    have hprod_num : ∏ q ∈ M.primeFactors, q =
+        p * ∏ q ∈ M'.primeFactors, q := by
+      rw [hpf_eq, Finset.prod_insert hp_not_mem]
+    rw [hsigma_mul, hprod_den, hprod_num]
+    have h1 := sigma_prime_pow_mul_pred_le hp_prime a
+    calc sigma (p ^ a) * sigma M' * ((p - 1) * ∏ q ∈ M'.primeFactors, (q - 1))
+        = (sigma (p ^ a) * (p - 1)) * (sigma M' * ∏ q ∈ M'.primeFactors, (q - 1)) := by ring
+      _ ≤ (p * p ^ a) * (M' * ∏ q ∈ M'.primeFactors, q) := Nat.mul_le_mul h1 hih
+      _ = (p ^ a * M') * (p * ∏ q ∈ M'.primeFactors, q) := by ring
+      _ = M * (p * ∏ q ∈ M'.primeFactors, q) := by rw [← hM_eq]
+
+private lemma odd_sorted_list_ge (L : List Nat) (m : Nat)
+    (hm_odd : m % 2 = 1)
+    (hsorted : L.Pairwise (· < ·))
+    (hall_ge : ∀ q ∈ L, m ≤ q)
+    (hall_odd : ∀ q ∈ L, q % 2 = 1) :
+    oddSqProd m L.length ≤ (L.map (fun q => q * q)).prod ∧
+    L.prod * oddTailDen m L.length ≤ (L.map (fun q => q - 1)).prod * oddTailNum m L.length := by
+  induction L generalizing m with
+  | nil =>
+    simp [oddSqProd, oddTailDen, oddTailNum]
+  | cons q rest ih =>
+    rw [List.pairwise_cons] at hsorted
+    have hq_ge : m ≤ q := hall_ge q (List.mem_cons_self ..)
+    have hq_odd : q % 2 = 1 := hall_odd q (List.mem_cons_self ..)
+    have hrest_ge : ∀ r ∈ rest, m + 2 ≤ r := by
+      intro r hr
+      have hqr : q < r := hsorted.1 r hr
+      have hr_odd : r % 2 = 1 := hall_odd r (List.mem_cons_of_mem _ hr)
+      omega
+    have hrest_odd : ∀ r ∈ rest, r % 2 = 1 :=
+      fun r hr => hall_odd r (List.mem_cons_of_mem _ hr)
+    have hih := ih (m + 2) (by omega) hsorted.2 hrest_ge hrest_odd
+    have hsq_shift : ∀ k, oddSqProd m (k + 1) = (m * m) * oddSqProd (m + 2) k := by
+      intro k
+      induction k with
+      | zero => simp [oddSqProd]
+      | succ k' ihk =>
+        change oddSqProd m (k' + 1) * ((m + 2 * (k' + 1)) * (m + 2 * (k' + 1))) =
+          m * m * (oddSqProd (m + 2) k' * ((m + 2 + 2 * k') * (m + 2 + 2 * k')))
+        rw [ihk]
+        have h1 : m + 2 * (k' + 1) = m + 2 + 2 * k' := by omega
+        rw [h1]
+        ring
+    have hnum_shift : ∀ k, oddTailNum m (k + 1) = m * oddTailNum (m + 2) k := by
+      intro k
+      induction k with
+      | zero => simp [oddTailNum]
+      | succ k' ihk =>
+        change oddTailNum m (k' + 1) * (m + 2 * (k' + 1)) =
+          m * (oddTailNum (m + 2) k' * (m + 2 + 2 * k'))
+        rw [ihk]
+        have h1 : m + 2 * (k' + 1) = m + 2 + 2 * k' := by omega
+        rw [h1]
+        ring
+    have hden_shift : ∀ k, oddTailDen m (k + 1) = (m - 1) * oddTailDen (m + 2) k := by
+      intro k
+      induction k with
+      | zero => simp [oddTailDen]
+      | succ k' ihk =>
+        change oddTailDen m (k' + 1) * (m + 2 * (k' + 1) - 1) =
+          (m - 1) * (oddTailDen (m + 2) k' * (m + 2 + 2 * k' - 1))
+        rw [ihk]
+        have h1 : m + 2 * (k' + 1) - 1 = m + 2 + 2 * k' - 1 := by omega
+        rw [h1]
+        ring
+    simp only [List.length_cons, List.map_cons, List.prod_cons]
+    rw [hsq_shift, hnum_shift, hden_shift]
+    constructor
+    · exact Nat.mul_le_mul (Nat.mul_le_mul hq_ge hq_ge) hih.1
+    · have hq_ratio : q * (m - 1) ≤ (q - 1) * m := by
+        by_cases hm2 : 2 ≤ m
+        · exact ratio_antitone hm2 hq_ge
+        · have hm1 : m = 1 := by omega
+          subst hm1
+          simp
+      calc q * rest.prod * ((m - 1) * oddTailDen (m + 2) rest.length)
+          = (q * (m - 1)) * (rest.prod * oddTailDen (m + 2) rest.length) := by ring
+        _ ≤ ((q - 1) * m) * ((rest.map (fun q => q - 1)).prod * oddTailNum (m + 2) rest.length) :=
+            Nat.mul_le_mul hq_ratio hih.2
+        _ = (q - 1) * (rest.map (fun q => q - 1)).prod * (m * oddTailNum (m + 2) rest.length) := by ring
+
+private lemma higher_part_decomposition (hs : List (Nat × Nat)) (N : Nat) (hN : 0 < N)
+    (hvalid : ∀ p k, (p, k) ∈ hs → p.Prime ∧ 1 ≤ k ∧ p ^ k ∣ N)
+    (hnodup : (hs.map Prod.fst).Nodup) :
+    ∃ nh, 0 < nh ∧ nh ∣ N ∧ nh.Coprime (N / nh) ∧
+      higherDivProd hs ∣ nh ∧
+      sigma nh * higherDivDen hs ≤ nh * higherDivNum hs ∧
+      (∀ q, q.Prime → (q ∣ nh ↔ q ∈ hs.map Prod.fst)) := by
+  induction hs with
+  | nil =>
+    refine ⟨1, by decide, one_dvd N, Nat.coprime_one_left _, ?_, ?_, ?_⟩
+    · unfold higherDivProd; exact one_dvd 1
+    · unfold higherDivDen higherDivNum sigma; decide
+    · intro q hq
+      simp only [List.map_nil, List.not_mem_nil, iff_false]
+      exact hq.not_dvd_one
+  | cons pk rest ih =>
+    rcases pk with ⟨p, k⟩
+    rw [List.map_cons, List.nodup_cons] at hnodup
+    rcases hnodup with ⟨hp_notmem, hrest_nodup⟩
+    rcases hvalid p k (List.mem_cons_self ..) with ⟨hp_prime, hk1, hpk_dvd⟩
+    rcases ih (fun q j hm => hvalid q j (List.mem_cons_of_mem _ hm)) hrest_nodup with
+      ⟨nh_r, hnh_r_pos, hnh_r_dvd, hnh_r_cop, hprod_r_dvd, hsigma_r, hprime_r⟩
+    set a := N.factorization p
+    have hp_dvd_N : p ∣ N := dvd_trans (dvd_pow_self p (by omega)) hpk_dvd
+    have hka : k ≤ a := (hp_prime.pow_dvd_iff_le_factorization (Nat.ne_of_gt hN)).mp hpk_dvd
+    have hpa_dvd : p ^ a ∣ N := Nat.ordProj_dvd N p
+    have hpa_pos : 0 < p ^ a := pow_pos hp_prime.pos a
+    have hp_not_dvd_r : ¬ (p ∣ nh_r) := by
+      intro hd
+      exact hp_notmem ((hprime_r p hp_prime).mp hd)
+    have hcop_pa_r : (p ^ a).Coprime nh_r :=
+      Nat.Coprime.pow_left a (hp_prime.coprime_iff_not_dvd.mpr hp_not_dvd_r)
+    have hmul_dvd : p ^ a * nh_r ∣ N :=
+      Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop_pa_r hpa_dvd hnh_r_dvd
+    have hmul_pos : 0 < p ^ a * nh_r := Nat.mul_pos hpa_pos hnh_r_pos
+    have hmul_cop : (p ^ a * nh_r).Coprime (N / (p ^ a * nh_r)) := by
+      apply Nat.Coprime.mul_left
+      · apply Nat.Coprime.pow_left
+        rw [hp_prime.coprime_iff_not_dvd]
+        intro hdvd_q
+        rcases hmul_dvd with ⟨m, hm⟩
+        have hq_eq : N / (p ^ a * nh_r) = m := by
+          rw [hm, Nat.mul_div_cancel_left _ hmul_pos]
+        rw [hq_eq] at hdvd_q
+        rcases hdvd_q with ⟨r, hr⟩
+        have hpa1 : p ^ (a + 1) ∣ N := ⟨nh_r * r, by rw [hm, hr, pow_succ]; ring⟩
+        have hle := (hp_prime.pow_dvd_iff_le_factorization (Nat.ne_of_gt hN)).mp hpa1
+        omega
+      · have hdiv_dvd : N / (p ^ a * nh_r) ∣ N / nh_r := by
+          rcases hmul_dvd with ⟨m, hm⟩
+          have h1 : N / (p ^ a * nh_r) = m := by
+            rw [hm, Nat.mul_div_cancel_left _ hmul_pos]
+          have h2 : N / nh_r = p ^ a * m := by
+            have hm' : N = nh_r * (p ^ a * m) := by rw [hm]; ring
+            rw [hm', Nat.mul_div_cancel_left _ hnh_r_pos]
+          rw [h1, h2]
+          exact dvd_mul_left m (p ^ a)
+        exact Nat.Coprime.coprime_dvd_right hdiv_dvd hnh_r_cop
+    refine ⟨p ^ a * nh_r, hmul_pos, hmul_dvd, hmul_cop, ?_, ?_, ?_⟩
+    · rw [higherDivProd_cons]
+      exact Nat.mul_dvd_mul (Nat.pow_dvd_pow p hka) hprod_r_dvd
+    · rw [higherDivDen_cons, higherDivNum_cons]
+      have hsig_mul : sigma (p ^ a * nh_r) = sigma (p ^ a) * sigma nh_r := by
+        unfold sigma
+        exact Nat.Coprime.sum_divisors_mul hcop_pa_r
+      rw [hsig_mul]
+      have h1 := sigma_prime_pow_mul_pred_le hp_prime a
+      calc sigma (p ^ a) * sigma nh_r * ((p - 1) * higherDivDen rest)
+          = (sigma (p ^ a) * (p - 1)) * (sigma nh_r * higherDivDen rest) := by ring
+        _ ≤ (p * p ^ a) * (nh_r * higherDivNum rest) := Nat.mul_le_mul h1 hsigma_r
+        _ = p ^ a * nh_r * (p * higherDivNum rest) := by ring
+    · intro q hq
+      simp only [List.map_cons, List.mem_cons]
+      constructor
+      · intro hdvd
+        rcases hq.dvd_mul.mp hdvd with h1 | h2
+        · left
+          exact (Nat.prime_dvd_prime_iff_eq hq hp_prime).mp (hq.dvd_of_dvd_pow h1)
+        · right
+          exact (hprime_r q hq).mp h2
+      · rintro (rfl | hm)
+        · exact dvd_mul_of_dvd_left (dvd_pow_self q (by omega)) _
+        · exact dvd_mul_of_dvd_right ((hprime_r q hq).mpr hm) _
+
+private lemma noSinglePrimeSquareSolution_sound {ctx : BranchCtx} {bound m N q : Nat}
+    (hcheck : noSinglePrimeSquareSolution ctx bound m = true)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N)
+    (hq_prime : q.Prime) (hq_odd : q % 2 = 1) (hq_ge : m ≤ q)
+    (hq_not_pref : ¬ (q ∣ ctx.prefixProd))
+    (hNq : N = ctx.prefixProd * (q * q)) :
+    False := by
+  have hcop : ctx.prefixProd.Coprime (q * q) := by
+    have : ctx.prefixProd.Coprime q := (hq_prime.coprime_iff_not_dvd.mpr hq_not_pref).symm
+    exact Nat.Coprime.mul_right this this
+  have hsigma_q2 : sigma (q * q) = q * q + q + 1 := by
+    have h1 : q * q = q ^ 2 := by ring
+    rw [h1, ← sigmaPrimePow_eq_sigma hq_prime 2]
+    simp [sigmaPrimePow]
+    ring
+  have hsigma_N : sigma N = ctx.sigmaPrefix * (q * q + q + 1) := by
+    rw [hNq, hctx.prefix_sigma, ← hsigma_q2]
+    unfold sigma
+    exact Nat.Coprime.sum_divisors_mul hcop
+  have hqpn_eq : ctx.sigmaPrefix * (q * q + q + 1) = 2 * (ctx.prefixProd * (q * q)) + 1 := by
+    rw [← hsigma_N, ← hNq]
+    exact h_qpn.2
+  unfold noSinglePrimeSquareSolution at hcheck
+  split at hcheck
+  · simp at hcheck
+  · rename_i hs_ne0
+    have hs_pos : 1 ≤ ctx.sigmaPrefix := by
+      simp only [beq_iff_eq] at hs_ne0
+      omega
+    split at hcheck
+    · rename_i hs_ge
+      have hq_pos : 1 ≤ q := Nat.one_le_of_lt hq_prime.one_lt
+      have hpref_pos : 1 ≤ ctx.prefixProd := hctx.prefix_pos
+      nlinarith
+    · rename_i hs_lt
+      have hA_pos : 0 < 2 * ctx.prefixProd - ctx.sigmaPrefix := by omega
+      set a := 2 * ctx.prefixProd - ctx.sigmaPrefix
+      set s := ctx.sigmaPrefix
+      set disc := s * s + 4 * a * (s - 1)
+      have ha_eq : a * (q * q) = s * q + (s - 1) := by
+        have h1 : a + s = 2 * ctx.prefixProd := by omega
+        zify [hs_pos] at h1 hqpn_eq ⊢
+        nlinarith
+      have h2aq_ge_s : s ≤ 2 * a * q := by
+        have hq1 : 1 ≤ q := Nat.one_le_of_lt hq_prime.one_lt
+        nlinarith
+      have hsq : (2 * a * q - s) * (2 * a * q - s) = disc := by
+        dsimp only [disc]
+        zify [h2aq_ge_s, hs_pos] at ha_eq ⊢
+        nlinarith
+      have hsqrt_eq : Nat.sqrt disc = 2 * a * q - s := by
+        rw [← hsq, Nat.sqrt_eq]
+      have hrr : (Nat.sqrt disc * Nat.sqrt disc != disc) = false := by
+        simp [hsqrt_eq, hsq]
+      have hsr_eq : s + Nat.sqrt disc = 2 * a * q := by
+        rw [hsqrt_eq]
+        omega
+      have hmod0 : ((s + Nat.sqrt disc) % (2 * a) != 0) = false := by
+        rw [hsr_eq]
+        have : (2 * a * q) % (2 * a) = 0 := Nat.mul_mod_right (2 * a) q
+        simp [this]
+      have hq_div : (s + Nat.sqrt disc) / (2 * a) = q := by
+        rw [hsr_eq]
+        exact Nat.mul_div_cancel_left q (by omega)
+      change (if (Nat.sqrt disc * Nat.sqrt disc != disc) = true then true
+        else if ((s + Nat.sqrt disc) % (2 * a) != 0) = true then true
+        else decide ((s + Nat.sqrt disc) / (2 * a) < m) ||
+          decide (ctx.prefixProd * (((s + Nat.sqrt disc) / (2 * a)) * ((s + Nat.sqrt disc) / (2 * a))) > bound) ||
+          !(isPrimeBool ((s + Nat.sqrt disc) / (2 * a)) && ((s + Nat.sqrt disc) / (2 * a)) % 2 == 1) ||
+          ctx.hasExactPrime ((s + Nat.sqrt disc) / (2 * a)) ||
+          ctx.excluded.any (fun p => p == ((s + Nat.sqrt disc) / (2 * a)))) = true at hcheck
+      rw [hrr, hmod0, hq_div] at hcheck
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_eq_true, decide_eq_true_eq,
+        Bool.not_eq_true', Bool.and_eq_false_iff] at hcheck
+      have hq_not_exact : ctx.hasExactPrime q = false := by
+        cases h : ctx.hasExactPrime q
+        · rfl
+        · exfalso
+          unfold BranchCtx.hasExactPrime at h
+          rw [List.any_eq_true] at h
+          rcases h with ⟨⟨q', e'⟩, hm, heq⟩
+          simp only [beq_iff_eq] at heq
+          subst heq
+          exact hq_not_pref ((hctx.prefix_prime_dvd q' hq_prime).mpr ⟨e', hm⟩)
+      have hq_not_excl : ctx.excluded.any (fun p => p == q) = false := by
+        cases h : ctx.excluded.any (fun p => p == q)
+        · rfl
+        · exfalso
+          rw [List.any_eq_true] at h
+          rcases h with ⟨p, hm, heq⟩
+          simp only [beq_iff_eq] at heq
+          subst heq
+          exact hctx.excluded_not_dvd p hm (by rw [hNq]; exact dvd_mul_of_dvd_right (dvd_mul_left p p) _)
+      have hq_prime_b : isPrimeBool q = true := isPrimeBool_complete hq_prime
+      have hq_odd_b : (q % 2 == 1) = true := by simp [hq_odd]
+      rcases hcheck with (((h1 | h2) | (h3 | h4)) | h5) | h6
+      · omega
+      · rw [← hNq] at h2; omega
+      · rw [hq_prime_b] at h3; exact Bool.noConfusion h3
+      · rw [hq_odd_b] at h4; exact Bool.noConfusion h4
+      · rw [hq_not_exact] at h5; exact Bool.noConfusion h5
+      · rw [hq_not_excl] at h6; exact Bool.noConfusion h6
+
+private lemma checkTwoPrimeLoop_at {ctx : BranchCtx} {bound pStart pMax fuel p : Nat}
+    (hloop : checkTwoPrimeLoop ctx bound pStart pMax fuel = true)
+    (hp_ge : pStart ≤ p) (hp_le : p ≤ pMax)
+    (hpar : p % 2 = pStart % 2)
+    (hfuel : p < pStart + 2 * fuel)
+    (hp_prime : isPrimeBool p = true) (hp_odd : p % 2 = 1)
+    (hp_not_exact : ctx.hasExactPrime p = false)
+    (hp_not_excl : ctx.excluded.any (fun r => r == p) = false) :
+    noSinglePrimeSquareSolution (ctx.withExact p 1) bound (p + 2) = true ∧
+    (ctx.prefixProd * (p * p * p * p) > bound ∨
+      ctx.sigmaPrefix * sigmaPrimePow p 4 ≠ 2 * (ctx.prefixProd * (p * p * p * p)) + 1) := by
+  induction fuel generalizing pStart with
+  | zero => omega
+  | succ fuel' ih =>
+    unfold checkTwoPrimeLoop at hloop
+    split at hloop
+    · omega
+    · simp only [Bool.and_eq_true] at hloop
+      by_cases heq : p = pStart
+      · subst heq
+        have hthis := hloop.1
+        split at hthis
+        · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne] at hthis
+          exact hthis
+        · rename_i hneg
+          exfalso
+          exact hneg (by simp [hp_prime, hp_odd, hp_not_exact, hp_not_excl])
+      · exact ih hloop.2 (by omega) (by omega) (by omega)
+
+private lemma allUnassignedPrimesPresentLoop_at {ps : List Nat} {ctx : BranchCtx}
+    {pStart pMax fuel p : Nat}
+    (hloop : allUnassignedPrimesPresentLoop ps ctx pStart pMax fuel = true)
+    (hp_ge : pStart ≤ p) (hp_le : p ≤ pMax)
+    (hpar : p % 2 = pStart % 2)
+    (hfuel : p < pStart + 2 * fuel)
+    (hp_prime : isPrimeBool p = true) (hp_odd : p % 2 = 1)
+    (hp_not_exact : ctx.hasExactPrime p = false)
+    (hp_not_excl : ctx.excluded.any (fun r => r == p) = false) :
+    p ∈ ps := by
+  induction fuel generalizing pStart with
+  | zero => omega
+  | succ fuel' ih =>
+    unfold allUnassignedPrimesPresentLoop at hloop
+    split at hloop
+    · omega
+    · simp only [Bool.and_eq_true] at hloop
+      by_cases heq : p = pStart
+      · subst heq
+        have hthis := hloop.1
+        split at hthis
+        · simp only [List.any_eq_true, beq_iff_eq] at hthis
+          rcases hthis with ⟨p', hmem, rfl⟩
+          exact hmem
+        · rename_i hneg
+          exfalso
+          exact hneg (by simp [hp_prime, hp_odd, hp_not_exact, hp_not_excl])
+      · exact ih hloop.2 (by omega) (by omega) (by omega)
 
 /-! ## Case-Split Exhaustiveness Lemmas -/
 
@@ -828,6 +1463,517 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           omega
         rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul, ← hNz] at hleaf
         exact hleaf h_qpn.2
+  | abundancyOverflow =>
+    simp only [checkLeaf, decide_eq_true_eq] at hleaf
+    have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+      (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+    have hR_pos : 1 ≤ N / ctx.prefixProd := by
+      by_contra h0
+      have h0' : N / ctx.prefixProd = 0 := Nat.eq_zero_of_not_pos h0
+      rw [h0', Nat.mul_zero] at hN_eq
+      have := h_qpn.1
+      omega
+    have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (N / ctx.prefixProd) := by
+      rw [hctx.prefix_sigma]
+      conv_lhs => rw [hN_eq]
+      unfold sigma
+      exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+    have hsigma_R_ge : N / ctx.prefixProd ≤ sigma (N / ctx.prefixProd) := by
+      unfold sigma
+      have hmem : N / ctx.prefixProd ∈ (N / ctx.prefixProd).divisors :=
+        Nat.mem_divisors.mpr ⟨dvd_refl _, by omega⟩
+      exact Finset.single_le_sum (f := id) (fun _ _ => Nat.zero_le _) hmem
+    have hqpn_eq : sigma N = 2 * N + 1 := h_qpn.2
+    nlinarith
+  | abundancyTailBound kMax =>
+    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    rcases hleaf with ⟨⟨hm3, hbound_gt⟩, habund_le⟩
+    set m := nextOdd ctx.minPrime
+    have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
+    have hm_ge_min : ctx.minPrime ≤ m := nextOdd_ge ctx.minPrime
+    rcases qpn_is_odd_square h_qpn with ⟨hodd_N, rootN, hrootN⟩
+    have hN_pos : 0 < N := h_qpn.1
+    rcases higher_part_decomposition ctx.higherDivs N hN_pos
+        (fun p k hm => ⟨(hctx.higher_valid p k hm).1, (hctx.higher_valid p k hm).2.1,
+          (hctx.higher_valid p k hm).2.2.1⟩)
+        hctx.higher_nodup with
+      ⟨nh, hnh_pos, hnh_dvd, hnh_cop, hprod_dvd, hsigma_nh, hprime_nh⟩
+    have hcop_pref_nh : ctx.prefixProd.Coprime nh := by
+      rw [Nat.coprime_iff_gcd_eq_one]
+      by_contra hne1
+      rcases Nat.exists_prime_and_dvd hne1 with ⟨q, hq, hqdvd⟩
+      have hq_pref : q ∣ ctx.prefixProd := dvd_trans hqdvd (Nat.gcd_dvd_left _ _)
+      have hq_nh : q ∣ nh := dvd_trans hqdvd (Nat.gcd_dvd_right _ _)
+      have hq_mem : q ∈ ctx.higherDivs.map Prod.fst := (hprime_nh q hq).mp hq_nh
+      rw [List.mem_map] at hq_mem
+      rcases hq_mem with ⟨⟨q', k'⟩, hm, rfl⟩
+      exact (hctx.higher_valid q' k' hm).2.2.2 hq_pref
+    have hLH_dvd : ctx.prefixProd * nh ∣ N :=
+      Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop_pref_nh hctx.prefix_dvd hnh_dvd
+    have hLH_pos : 0 < ctx.prefixProd * nh := Nat.mul_pos hctx.prefix_pos hnh_pos
+    set nt := N / (ctx.prefixProd * nh)
+    have hN_split : N = ctx.prefixProd * nh * nt := (Nat.mul_div_cancel' hLH_dvd).symm
+    have hnt_pos : 0 < nt := by
+      by_contra h0
+      have h0' : nt = 0 := Nat.eq_zero_of_not_pos h0
+      rw [h0', Nat.mul_zero] at hN_split
+      omega
+    have hcop_LH_nt : (ctx.prefixProd * nh).Coprime nt := by
+      apply Nat.Coprime.mul_left
+      · have hnt_dvd : nt ∣ N / ctx.prefixProd := by
+          rcases hLH_dvd with ⟨r, hr⟩
+          have h1 : nt = r := by rw [show nt = N / (ctx.prefixProd * nh) from rfl, hr, Nat.mul_div_cancel_left _ hLH_pos]
+          have h2 : N / ctx.prefixProd = nh * r := by
+            rw [hr, Nat.mul_assoc, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+          rw [h1, h2]
+          exact dvd_mul_left r nh
+        exact Nat.Coprime.coprime_dvd_right hnt_dvd hctx.prefix_coprime
+      · have hnt_dvd : nt ∣ N / nh := by
+          rcases hLH_dvd with ⟨r, hr⟩
+          have h1 : nt = r := by rw [show nt = N / (ctx.prefixProd * nh) from rfl, hr, Nat.mul_div_cancel_left _ hLH_pos]
+          have h2 : N / nh = ctx.prefixProd * r := by
+            have hr' : N = nh * (ctx.prefixProd * r) := by rw [hr]; ring
+            rw [hr', Nat.mul_div_cancel_left _ hnh_pos]
+          rw [h1, h2]
+          exact dvd_mul_left r ctx.prefixProd
+        exact Nat.Coprime.coprime_dvd_right hnt_dvd hnh_cop
+    set L := nt.primeFactors.sort (· ≤ ·)
+    have hL_nodup : L.Nodup := Finset.sort_nodup _ _
+    have hL_sorted_le : L.Pairwise (· ≤ ·) := Finset.pairwise_sort _ _
+    have hL_sorted : L.Pairwise (· < ·) := by
+      rw [List.pairwise_iff_getElem] at hL_sorted_le ⊢
+      rw [List.nodup_iff_injective_getElem] at hL_nodup
+      intro i j hi hj hij
+      have hle := hL_sorted_le i j hi hj hij
+      have hne : L[i] ≠ L[j] :=
+        fun heq => Nat.ne_of_lt hij (Fin.mk.inj (@hL_nodup ⟨i, hi⟩ ⟨j, hj⟩ heq))
+      omega
+    have hL_mem : ∀ q, q ∈ L ↔ q ∈ nt.primeFactors := fun q => Finset.mem_sort _
+    have hL_odd : ∀ q ∈ L, q % 2 = 1 := by
+      intro q hq
+      have hpf := Nat.mem_primeFactors.mp ((hL_mem q).mp hq)
+      exact odd_prime_of_dvd_odd hodd_N hpf.1 (by rw [hN_split]; exact dvd_mul_of_dvd_right hpf.2.1 _)
+    have hL_ge : ∀ q ∈ L, m ≤ q := by
+      intro q hq
+      have hpf := Nat.mem_primeFactors.mp ((hL_mem q).mp hq)
+      have hq_dvd_N : q ∣ N := by rw [hN_split]; exact dvd_mul_of_dvd_right hpf.2.1 _
+      have hq_not_pref : ¬ (q ∣ ctx.prefixProd) := by
+        intro hd
+        have hgcd : q ∣ Nat.gcd (ctx.prefixProd * nh) nt :=
+          Nat.dvd_gcd (dvd_mul_of_dvd_left hd nh) hpf.2.1
+        rw [hcop_LH_nt.gcd_eq_one] at hgcd
+        exact hpf.1.not_dvd_one hgcd
+      have hq_not_hi : ∀ k, (q, k) ∉ ctx.higherDivs := by
+        intro k hm
+        have hq_nh : q ∣ nh := (hprime_nh q hpf.1).mpr (List.mem_map.mpr ⟨(q, k), hm, rfl⟩)
+        have hgcd : q ∣ Nat.gcd (ctx.prefixProd * nh) nt :=
+          Nat.dvd_gcd (dvd_mul_of_dvd_right hq_nh ctx.prefixProd) hpf.2.1
+        rw [hcop_LH_nt.gcd_eq_one] at hgcd
+        exact hpf.1.not_dvd_one hgcd
+      have hq_ge_min := hctx.min_prime_le q hpf.1 hq_dvd_N hq_not_pref hq_not_hi
+      exact nextOdd_le_of_odd (hL_odd q hq) hq_ge_min
+    have hlist_bounds := odd_sorted_list_ge L m hm_odd hL_sorted hL_ge hL_odd
+    have hsq_dvd_nt : (L.map (fun q => q * q)).prod ∣ nt := by
+      have haux : ∀ (xs : List Nat), xs.Nodup → (∀ q ∈ xs, q.Prime ∧ q * q ∣ nt) →
+          (xs.map (fun q => q * q)).prod ∣ nt := by
+        intro xs hnd hall
+        induction xs with
+        | nil => simp
+        | cons x rest ih =>
+          rw [List.nodup_cons] at hnd
+          simp only [List.map_cons, List.prod_cons]
+          rcases hall x (List.mem_cons_self ..) with ⟨hx_prime, hx_sq_dvd⟩
+          have hrest_dvd := ih hnd.2 (fun q hq => hall q (List.mem_cons_of_mem _ hq))
+          have hcop_x : (x * x).Coprime (rest.map (fun q => q * q)).prod := by
+            have hcop_single : ∀ ys : List Nat, (∀ y ∈ ys, y.Prime ∧ x ≠ y) →
+                (x * x).Coprime (ys.map (fun q => q * q)).prod := by
+              intro ys hys
+              induction ys with
+              | nil => simp
+              | cons y ys' ihy =>
+                simp only [List.map_cons, List.prod_cons]
+                rcases hys y (List.mem_cons_self ..) with ⟨hy_prime, hxy⟩
+                have hc : x.Coprime y := (Nat.coprime_primes hx_prime hy_prime).mpr hxy
+                have hc2 : (x * x).Coprime (y * y) :=
+                  Nat.Coprime.mul_left (Nat.Coprime.mul_right hc hc) (Nat.Coprime.mul_right hc hc)
+                exact Nat.Coprime.mul_right hc2 (ihy (fun z hz => hys z (List.mem_cons_of_mem _ hz)))
+            exact hcop_single rest (fun y hy => ⟨(hall y (List.mem_cons_of_mem _ hy)).1,
+              fun heq => hnd.1 (heq ▸ hy)⟩)
+          exact Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop_x hx_sq_dvd hrest_dvd
+      apply haux L hL_nodup
+      intro q hq
+      have hpf := Nat.mem_primeFactors.mp ((hL_mem q).mp hq)
+      refine ⟨hpf.1, ?_⟩
+      have hq_dvd_N : q ∣ N := by rw [hN_split]; exact dvd_mul_of_dvd_right hpf.2.1 _
+      have hq_dvd_root : q ∣ rootN := hpf.1.dvd_of_dvd_pow (by rw [← hrootN]; exact hq_dvd_N)
+      have hq2_dvd_N : q * q ∣ N := by
+        rcases hq_dvd_root with ⟨r, hr⟩
+        exact ⟨r * r, by rw [hrootN, hr]; ring⟩
+      have hq_not_LH : ¬ (q ∣ ctx.prefixProd * nh) := by
+        intro hd
+        have hgcd : q ∣ Nat.gcd (ctx.prefixProd * nh) nt := Nat.dvd_gcd hd hpf.2.1
+        rw [hcop_LH_nt.gcd_eq_one] at hgcd
+        exact hpf.1.not_dvd_one hgcd
+      have hcop_q2 : (q * q).Coprime (ctx.prefixProd * nh) := by
+        have hc := hpf.1.coprime_iff_not_dvd.mpr hq_not_LH
+        exact Nat.Coprime.mul_left hc hc
+      rw [hN_split] at hq2_dvd_N
+      exact hcop_q2.dvd_of_dvd_mul_left hq2_dvd_N
+    have hlen_le : L.length ≤ kMax := by
+      by_contra hgt
+      have hge : kMax + 1 ≤ L.length := by omega
+      have h1 : oddSqProd m (kMax + 1) ≤ oddSqProd m L.length := oddSqProd_mono hm3 hge
+      have h2 : (L.map (fun q => q * q)).prod ≤ nt := Nat.le_of_dvd hnt_pos hsq_dvd_nt
+      have h3 : ctx.forcedDiv ≤ ctx.prefixProd * nh := by
+        unfold BranchCtx.forcedDiv
+        exact Nat.mul_le_mul_left _ (Nat.le_of_dvd hnh_pos hprod_dvd)
+      have h4 : ctx.forcedDiv * oddSqProd m (kMax + 1) ≤ N := by
+        calc ctx.forcedDiv * oddSqProd m (kMax + 1)
+            ≤ (ctx.prefixProd * nh) * nt := Nat.mul_le_mul h3 (le_trans (le_trans h1 hlist_bounds.1) h2)
+          _ = N := hN_split.symm
+      omega
+    have hprod_eq_num : L.prod = ∏ q ∈ nt.primeFactors, q := by
+      have := list_sort_prod_eq_finset_prod nt.primeFactors (fun q => q)
+      simpa [L] using this
+    have hprod_eq_den : (L.map (fun q => q - 1)).prod = ∏ q ∈ nt.primeFactors, (q - 1) := by
+      exact list_sort_prod_eq_finset_prod nt.primeFactors (fun q => q - 1)
+    have hnt_sigma := sigma_mul_primeFactors_le nt hnt_pos
+    rw [← hprod_eq_num, ← hprod_eq_den] at hnt_sigma
+    have hnt_den_pos : 0 < (L.map (fun q => q - 1)).prod := by
+      rw [hprod_eq_den]
+      apply Finset.prod_pos
+      intro q hq
+      have hqp := (Nat.mem_primeFactors.mp hq).1.two_le
+      omega
+    have hnt_tail_k : sigma nt * oddTailDen m L.length ≤ nt * oddTailNum m L.length := by
+      have hmul : sigma nt * oddTailDen m L.length * (L.map (fun q => q - 1)).prod ≤
+          nt * oddTailNum m L.length * (L.map (fun q => q - 1)).prod := by
+        calc sigma nt * oddTailDen m L.length * (L.map (fun q => q - 1)).prod
+            = (sigma nt * (L.map (fun q => q - 1)).prod) * oddTailDen m L.length := by ring
+          _ ≤ (nt * L.prod) * oddTailDen m L.length := Nat.mul_le_mul_right _ hnt_sigma
+          _ = nt * (L.prod * oddTailDen m L.length) := by ring
+          _ ≤ nt * ((L.map (fun q => q - 1)).prod * oddTailNum m L.length) :=
+              Nat.mul_le_mul_left _ hlist_bounds.2
+          _ = nt * oddTailNum m L.length * (L.map (fun q => q - 1)).prod := by ring
+      exact Nat.le_of_mul_le_mul_right hmul hnt_den_pos
+    have hnt_tail : sigma nt * oddTailDen m kMax ≤ nt * oddTailNum m kMax := by
+      have hmono := oddTail_ratio_mono hm3 hlen_le
+      have hden_k_pos : 0 < oddTailDen m L.length := oddTailDen_pos m L.length hm3
+      have hmul : sigma nt * oddTailDen m kMax * oddTailDen m L.length ≤
+          nt * oddTailNum m kMax * oddTailDen m L.length := by
+        calc sigma nt * oddTailDen m kMax * oddTailDen m L.length
+            = (sigma nt * oddTailDen m L.length) * oddTailDen m kMax := by ring
+          _ ≤ (nt * oddTailNum m L.length) * oddTailDen m kMax := Nat.mul_le_mul_right _ hnt_tail_k
+          _ = nt * (oddTailNum m L.length * oddTailDen m kMax) := by ring
+          _ ≤ nt * (oddTailDen m L.length * oddTailNum m kMax) := Nat.mul_le_mul_left _ hmono
+          _ = nt * oddTailNum m kMax * oddTailDen m L.length := by ring
+      exact Nat.le_of_mul_le_mul_right hmul hden_k_pos
+    have hsigma_N : sigma N = ctx.sigmaPrefix * sigma nh * sigma nt := by
+      rw [hctx.prefix_sigma]
+      conv_lhs => rw [hN_split]
+      unfold sigma
+      rw [Nat.Coprime.sum_divisors_mul hcop_LH_nt, Nat.Coprime.sum_divisors_mul hcop_pref_nh]
+    set aNum := ctx.sigmaPrefix * higherDivNum ctx.higherDivs * oddTailNum m kMax
+    set aDen := ctx.prefixProd * higherDivDen ctx.higherDivs * oddTailDen m kMax
+    have haDen_pos : 0 < aDen :=
+      Nat.mul_pos (Nat.mul_pos hctx.prefix_pos
+        (higherDivDen_pos ctx.higherDivs (fun p k hm => (hctx.higher_valid p k hm).1)))
+        (oddTailDen_pos m kMax hm3)
+    have hsigma_le : sigma N * aDen ≤ N * aNum := by
+      rw [hsigma_N, hN_split]
+      calc ctx.sigmaPrefix * sigma nh * sigma nt *
+            (ctx.prefixProd * higherDivDen ctx.higherDivs * oddTailDen m kMax)
+          = ctx.sigmaPrefix * ctx.prefixProd *
+            ((sigma nh * higherDivDen ctx.higherDivs) * (sigma nt * oddTailDen m kMax)) := by ring
+        _ ≤ ctx.sigmaPrefix * ctx.prefixProd *
+            ((nh * higherDivNum ctx.higherDivs) * (nt * oddTailNum m kMax)) :=
+            Nat.mul_le_mul_left _ (Nat.mul_le_mul hsigma_nh hnt_tail)
+        _ = ctx.prefixProd * nh * nt * aNum := by ring
+    have hle2 : sigma N * aDen ≤ (2 * N) * aDen := by
+      calc sigma N * aDen ≤ N * aNum := hsigma_le
+        _ ≤ N * (2 * aDen) := Nat.mul_le_mul_left N habund_le
+        _ = (2 * N) * aDen := by ring
+    have hsigma_le_2N : sigma N ≤ 2 * N := Nat.le_of_mul_le_mul_right hle2 haDen_pos
+    have hqpn_eq := h_qpn.2
+    omega
+  | singlePrimeQuadratic =>
+    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hleaf
+    rcases hleaf with ⟨⟨⟨⟨hhi_empty, hm3⟩, hm4_gt⟩, hnot_nl⟩, hno_sq⟩
+    set m := nextOdd ctx.minPrime
+    have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
+    rcases qpn_is_odd_square h_qpn with ⟨hodd_N, rootN, hrootN⟩
+    set R := N / ctx.prefixProd
+    have hN_eq : N = ctx.prefixProd * R := (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+    have hR_pos : 0 < R := by
+      by_contra h0
+      have h0' : R = 0 := Nat.eq_zero_of_not_pos h0
+      rw [h0', Nat.mul_zero] at hN_eq
+      have := h_qpn.1
+      omega
+    have hR_prime_ge : ∀ q ∈ R.primeFactors, m ≤ q ∧ q % 2 = 1 ∧ ¬ (q ∣ ctx.prefixProd) := by
+      intro q hq
+      have hpf := Nat.mem_primeFactors.mp hq
+      have hq_dvd_N : q ∣ N := by rw [hN_eq]; exact dvd_mul_of_dvd_right hpf.2.1 _
+      have hq_not_pref : ¬ (q ∣ ctx.prefixProd) := by
+        intro hd
+        have hgcd : q ∣ Nat.gcd ctx.prefixProd R := Nat.dvd_gcd hd hpf.2.1
+        rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+        exact hpf.1.not_dvd_one hgcd
+      have hq_odd := odd_prime_of_dvd_odd hodd_N hpf.1 hq_dvd_N
+      have hq_min := hctx.min_prime_le q hpf.1 hq_dvd_N hq_not_pref (by simp [hhi_nil])
+      exact ⟨nextOdd_le_of_odd hq_odd hq_min, hq_odd, hq_not_pref⟩
+    have hR_sq : ∃ z, R = z * z := by
+      rcases hctx.prefix_sq with ⟨a, ha⟩
+      have ha2 : a ^ 2 ∣ rootN ^ 2 := by rw [← ha, ← hrootN]; exact hctx.prefix_dvd
+      rcases (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp ha2 with ⟨z, hz⟩
+      refine ⟨z, ?_⟩
+      have h1 : ctx.prefixProd * R = ctx.prefixProd * (z * z) := by
+        rw [← hN_eq, hrootN, hz, ha]; ring
+      exact Nat.eq_of_mul_eq_mul_left hctx.prefix_pos h1
+    rcases hR_sq with ⟨z, hz⟩
+    by_cases hR1 : R = 1
+    · rw [hR1, Nat.mul_one] at hN_eq
+      have hsig : sigma N = ctx.sigmaPrefix := by rw [hN_eq, hctx.prefix_sigma]
+      have hqpn_eq := h_qpn.2
+      rw [hsig, hN_eq] at hqpn_eq
+      exact hnot_nl hqpn_eq
+    · have hR_gt1 : 1 < R := by omega
+      rcases Nat.exists_prime_and_dvd (Nat.ne_of_gt hR_gt1) with ⟨q, hq_prime, hq_dvd_R⟩
+      have hq_mem : q ∈ R.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd_R, Nat.ne_of_gt hR_pos⟩
+      rcases hR_prime_ge q hq_mem with ⟨hq_ge, hq_odd, hq_not_pref⟩
+      have hq_dvd_z : q ∣ z := (hq_prime.dvd_mul.mp (by rw [← hz]; exact hq_dvd_R)).elim id id
+      rcases hq_dvd_z with ⟨u, hu⟩
+      have hR_qu : R = q * q * (u * u) := by rw [hz, hu]; ring
+      have hu_pos : 0 < u := by
+        by_contra h0
+        have : u = 0 := by omega
+        rw [this] at hR_qu
+        simp at hR_qu
+        omega
+      by_cases hu1 : u = 1
+      · subst hu1
+        simp only [Nat.mul_one] at hR_qu
+        rw [hR_qu] at hN_eq
+        exact noSinglePrimeSquareSolution_sound hno_sq hctx hN_le h_qpn hq_prime hq_odd hq_ge hq_not_pref hN_eq
+      · have hu_gt1 : 1 < u := by omega
+        rcases Nat.exists_prime_and_dvd (Nat.ne_of_gt hu_gt1) with ⟨r, hr_prime, hr_dvd_u⟩
+        have hr_dvd_R : r ∣ R := by rw [hR_qu]; exact dvd_mul_of_dvd_right (dvd_mul_of_dvd_left hr_dvd_u u) _
+        have hr_mem : r ∈ R.primeFactors := Nat.mem_primeFactors.mpr ⟨hr_prime, hr_dvd_R, Nat.ne_of_gt hR_pos⟩
+        rcases hR_prime_ge r hr_mem with ⟨hr_ge, _, _⟩
+        have hr_le_u : r ≤ u := Nat.le_of_dvd hu_pos hr_dvd_u
+        have hR_ge_m4 : m * m * m * m ≤ R := by
+          rw [hR_qu]
+          have h1 : m * m ≤ q * q := Nat.mul_le_mul hq_ge hq_ge
+          have h2 : m * m ≤ u * u := Nat.mul_le_mul (le_trans hr_ge hr_le_u) (le_trans hr_ge hr_le_u)
+          calc m * m * m * m = (m * m) * (m * m) := by ring
+            _ ≤ (q * q) * (u * u) := Nat.mul_le_mul h1 h2
+        have hN_gt : bound < N := by
+          calc bound < ctx.prefixProd * (m * m * m * m) := hm4_gt
+            _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hR_ge_m4
+            _ = N := hN_eq.symm
+        omega
+  | twoPrimeTerminal pMax =>
+    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hleaf
+    rcases hleaf with ⟨⟨⟨⟨⟨⟨hhi_empty, hm3⟩, hm6_gt⟩, hpmax4_gt⟩, hnot_nl⟩, hno_sq⟩, hloop⟩
+    set m := nextOdd ctx.minPrime
+    have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
+    have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
+    rcases qpn_is_odd_square h_qpn with ⟨hodd_N, rootN, hrootN⟩
+    set R := N / ctx.prefixProd
+    have hN_eq : N = ctx.prefixProd * R := (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+    have hR_pos : 0 < R := by
+      by_contra h0
+      have h0' : R = 0 := Nat.eq_zero_of_not_pos h0
+      rw [h0', Nat.mul_zero] at hN_eq
+      have := h_qpn.1
+      omega
+    have hR_prime_info : ∀ q ∈ R.primeFactors, m ≤ q ∧ q % 2 = 1 ∧ ¬ (q ∣ ctx.prefixProd) := by
+      intro q hq
+      have hpf := Nat.mem_primeFactors.mp hq
+      have hq_dvd_N : q ∣ N := by rw [hN_eq]; exact dvd_mul_of_dvd_right hpf.2.1 _
+      have hq_not_pref : ¬ (q ∣ ctx.prefixProd) := by
+        intro hd
+        have hgcd : q ∣ Nat.gcd ctx.prefixProd R := Nat.dvd_gcd hd hpf.2.1
+        rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+        exact hpf.1.not_dvd_one hgcd
+      have hq_odd := odd_prime_of_dvd_odd hodd_N hpf.1 hq_dvd_N
+      have hq_min := hctx.min_prime_le q hpf.1 hq_dvd_N hq_not_pref (by simp [hhi_nil])
+      exact ⟨nextOdd_le_of_odd hq_odd hq_min, hq_odd, hq_not_pref⟩
+    have hR_sq : ∃ z, R = z * z := by
+      rcases hctx.prefix_sq with ⟨a, ha⟩
+      have ha2 : a ^ 2 ∣ rootN ^ 2 := by rw [← ha, ← hrootN]; exact hctx.prefix_dvd
+      rcases (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp ha2 with ⟨z, hz⟩
+      refine ⟨z, ?_⟩
+      have h1 : ctx.prefixProd * R = ctx.prefixProd * (z * z) := by
+        rw [← hN_eq, hrootN, hz, ha]; ring
+      exact Nat.eq_of_mul_eq_mul_left hctx.prefix_pos h1
+    rcases hR_sq with ⟨z, hz⟩
+    by_cases hR1 : R = 1
+    · rw [hR1, Nat.mul_one] at hN_eq
+      have hsig : sigma N = ctx.sigmaPrefix := by rw [hN_eq, hctx.prefix_sigma]
+      have hqpn_eq := h_qpn.2
+      rw [hsig, hN_eq] at hqpn_eq
+      exact hnot_nl hqpn_eq
+    · have hz_pos : 0 < z := by
+        by_contra h0
+        have : z = 0 := by omega
+        rw [this] at hz
+        simp at hz
+        omega
+      have hz_gt1 : 1 < z := by
+        by_contra hle
+        have : z = 1 := by omega
+        rw [this] at hz
+        omega
+      -- Pick the smallest prime factor p of z (hence of R).
+      set p := z.minFac
+      have hp_prime : p.Prime := Nat.minFac_prime (Nat.ne_of_gt hz_gt1)
+      have hp_dvd_z : p ∣ z := Nat.minFac_dvd z
+      have hp_dvd_R : p ∣ R := by rw [hz]; exact dvd_mul_of_dvd_left hp_dvd_z z
+      have hp_mem : p ∈ R.primeFactors := Nat.mem_primeFactors.mpr ⟨hp_prime, hp_dvd_R, Nat.ne_of_gt hR_pos⟩
+      rcases hR_prime_info p hp_mem with ⟨hp_ge, hp_odd, hp_not_pref⟩
+      rcases hp_dvd_z with ⟨u, hu⟩
+      have hR_pu : R = p * p * (u * u) := by rw [hz, hu]; ring
+      have hu_pos : 0 < u := by
+        by_contra h0
+        have : u = 0 := by omega
+        rw [this] at hu
+        simp at hu
+        omega
+      by_cases hu1 : u = 1
+      · subst hu1
+        simp only [Nat.mul_one] at hR_pu
+        rw [hR_pu] at hN_eq
+        exact noSinglePrimeSquareSolution_sound hno_sq hctx hN_le h_qpn hp_prime hp_odd hp_ge hp_not_pref hN_eq
+      · have hu_gt1 : 1 < u := by omega
+        set q := u.minFac
+        have hq_prime : q.Prime := Nat.minFac_prime (Nat.ne_of_gt hu_gt1)
+        have hq_dvd_u : q ∣ u := Nat.minFac_dvd u
+        have hq_dvd_z : q ∣ z := by rw [hu]; exact dvd_mul_of_dvd_right hq_dvd_u p
+        have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq_prime.two_le hq_dvd_z
+        have hq_dvd_R : q ∣ R := by rw [hR_pu]; exact dvd_mul_of_dvd_right (dvd_mul_of_dvd_left hq_dvd_u u) _
+        have hq_mem : q ∈ R.primeFactors := Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd_R, Nat.ne_of_gt hR_pos⟩
+        rcases hR_prime_info q hq_mem with ⟨hq_ge, hq_odd, hq_not_pref⟩
+        rcases hq_dvd_u with ⟨v, hv⟩
+        have hR_pqv : R = p * p * (q * q) * (v * v) := by rw [hR_pu, hv]; ring
+        have hv_pos : 0 < v := by
+          by_contra h0
+          have : v = 0 := by omega
+          rw [this] at hv
+          simp at hv
+          omega
+        -- v must be 1, otherwise R >= m^6 so N > bound
+        have hv1 : v = 1 := by
+          by_contra hv_ne
+          have hv_gt1 : 1 < v := by omega
+          rcases Nat.exists_prime_and_dvd (Nat.ne_of_gt hv_gt1) with ⟨r, hr_prime, hr_dvd_v⟩
+          have hr_dvd_R : r ∣ R := by rw [hR_pqv]; exact dvd_mul_of_dvd_right (dvd_mul_of_dvd_left hr_dvd_v v) _
+          have hr_mem : r ∈ R.primeFactors := Nat.mem_primeFactors.mpr ⟨hr_prime, hr_dvd_R, Nat.ne_of_gt hR_pos⟩
+          rcases hR_prime_info r hr_mem with ⟨hr_ge, _, _⟩
+          have hr_le_v : r ≤ v := Nat.le_of_dvd hv_pos hr_dvd_v
+          have hR_ge_m6 : m * m * m * m * m * m ≤ R := by
+            rw [hR_pqv]
+            have h1 : m * m ≤ p * p := Nat.mul_le_mul hp_ge hp_ge
+            have h2 : m * m ≤ q * q := Nat.mul_le_mul hq_ge hq_ge
+            have h3 : m * m ≤ v * v := Nat.mul_le_mul (le_trans hr_ge hr_le_v) (le_trans hr_ge hr_le_v)
+            calc m * m * m * m * m * m = (m * m) * (m * m) * (m * m) := by ring
+              _ ≤ (p * p) * (q * q) * (v * v) := Nat.mul_le_mul (Nat.mul_le_mul h1 h2) h3
+          have hN_gt : bound < N := by
+            calc bound < ctx.prefixProd * (m * m * m * m * m * m) := hm6_gt
+              _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hR_ge_m6
+              _ = N := hN_eq.symm
+          omega
+        subst hv1
+        simp only [Nat.mul_one] at hR_pqv
+        -- Since p <= q, p^4 <= p^2 * q^2 = R <= bound / N_L, so p <= pMax!
+        have hp_le_pMax : p ≤ pMax := by
+          by_contra hgt
+          have hge : pMax + 1 ≤ p := by omega
+          have hp4_le_R : (pMax + 1) * (pMax + 1) * (pMax + 1) * (pMax + 1) ≤ R := by
+            rw [hR_pqv]
+            have h1 : (pMax + 1) * (pMax + 1) ≤ p * p := Nat.mul_le_mul hge hge
+            have h2 : (pMax + 1) * (pMax + 1) ≤ q * q := Nat.mul_le_mul (le_trans hge hp_le_q) (le_trans hge hp_le_q)
+            calc (pMax + 1) * (pMax + 1) * (pMax + 1) * (pMax + 1)
+                = ((pMax + 1) * (pMax + 1)) * ((pMax + 1) * (pMax + 1)) := by ring
+              _ ≤ (p * p) * (q * q) := Nat.mul_le_mul h1 h2
+          have hN_gt : bound < N := by
+            calc bound < ctx.prefixProd * ((pMax + 1) * (pMax + 1) * (pMax + 1) * (pMax + 1)) := hpmax4_gt
+              _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hp4_le_R
+              _ = N := hN_eq.symm
+          omega
+        have hnot_lt : ¬ (pMax < m) := by omega
+        simp only [hnot_lt, ↓reduceIte] at hloop
+        have hp_not_exact : ctx.hasExactPrime p = false := by
+          cases h : ctx.hasExactPrime p
+          · rfl
+          · exfalso
+            unfold BranchCtx.hasExactPrime at h
+            rw [List.any_eq_true] at h
+            rcases h with ⟨⟨p', e'⟩, hm, heq⟩
+            simp only [beq_iff_eq] at heq
+            rw [heq] at hm
+            exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
+        have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
+          cases h : ctx.excluded.any (fun r => r == p)
+          · rfl
+          · exfalso
+            rw [List.any_eq_true] at h
+            rcases h with ⟨r, hm, heq⟩
+            simp only [beq_iff_eq] at heq
+            rw [heq] at hm
+            exact hctx.excluded_not_dvd p hm (by rw [hN_eq]; exact dvd_mul_of_dvd_right hp_dvd_R _)
+        rcases checkTwoPrimeLoop_at hloop hp_ge hp_le_pMax (by omega) (by omega)
+            (isPrimeBool_complete hp_prime) hp_odd hp_not_exact hp_not_excl with
+          ⟨hok_p2q2, hok_p4⟩
+        by_cases hpq : p = q
+        · have hNp4 : N = ctx.prefixProd * (p * p * p * p) := by rw [hN_eq, hR_pqv, ← hpq]; ring
+          rcases hok_p4 with hgt | hne
+          · rw [← hNp4] at hgt; omega
+          · have hcop_p4 : ctx.prefixProd.Coprime (p ^ 4) :=
+              Nat.Coprime.pow_right 4 (hp_prime.coprime_iff_not_dvd.mpr hp_not_pref).symm
+            have hsig_N : sigma N = ctx.sigmaPrefix * sigmaPrimePow p 4 := by
+              have hNp4' : N = ctx.prefixProd * p ^ 4 := by rw [hNp4]; ring
+              rw [hNp4', hctx.prefix_sigma, sigmaPrimePow_eq_sigma hp_prime 4]
+              unfold sigma
+              exact Nat.Coprime.sum_divisors_mul hcop_p4
+            have hqpn_eq := h_qpn.2
+            rw [hsig_N, hNp4] at hqpn_eq
+            exact hne hqpn_eq
+        · -- p < q, both odd primes, so p + 2 <= q, and ExactValuation p 2 N!
+          have hp_lt_q : p < q := lt_of_le_of_ne hp_le_q hpq
+          have hp2_le_q : p + 2 ≤ q := by omega
+          have hexact_p : ExactValuation p 2 N := by
+            have hNpq : N = ctx.prefixProd * (p * p) * (q * q) := by rw [hN_eq, hR_pqv]; ring
+            constructor
+            · exact ⟨ctx.prefixProd * (q * q), by rw [hNpq]; ring⟩
+            · intro h3
+              have hcop_p3 : (p ^ 3).Coprime (ctx.prefixProd * (q * q)) := by
+                apply Nat.Coprime.pow_left
+                apply Nat.Coprime.mul_right
+                · exact hp_prime.coprime_iff_not_dvd.mpr hp_not_pref
+                · have hc := (Nat.coprime_primes hp_prime hq_prime).mpr hpq
+                  exact Nat.Coprime.mul_right hc hc
+              have hN_rearr : N = (ctx.prefixProd * (q * q)) * (p * p) := by rw [hNpq]; ring
+              rw [hN_rearr] at h3
+              have hp3_dvd_p2 : p ^ 3 ∣ p * p := hcop_p3.dvd_of_dvd_mul_left h3
+              have hle := Nat.le_of_dvd (Nat.mul_pos hp_prime.pos hp_prime.pos) hp3_dvd_p2
+              have hp2 := hp_prime.two_le
+              have : p ^ 3 = p * p * p := by ring
+              nlinarith
+          have hctx_p := ctxHolds_withExact (e := 1) hctx hodd_N hp_prime hp_odd (by decide) hp_not_exact hexact_p
+          have hq_not_pref' : ¬ (q ∣ (ctx.withExact p 1).prefixProd) := by
+            simp only [BranchCtx.withExact]
+            intro hd
+            rcases hq_prime.dvd_mul.mp hd with h1 | h2
+            · exact hq_not_pref h1
+            · have := (Nat.prime_dvd_prime_iff_eq hq_prime hp_prime).mp (hq_prime.dvd_of_dvd_pow h2)
+              exact hpq this.symm
+          have hN_p_q2 : N = (ctx.withExact p 1).prefixProd * (q * q) := by
+            simp only [BranchCtx.withExact]
+            rw [hN_eq, hR_pqv]
+            ring
+          exact noSinglePrimeSquareSolution_sound hok_p2q2 hctx_p hN_le h_qpn
+            hq_prime hq_odd hp2_le_q hq_not_pref' hN_p_q2
   | unsound _ =>
     simp [checkLeaf] at hleaf
 
@@ -851,6 +1997,26 @@ private lemma checkChildren_mem {children : List (Nat × CertTree)} {ctx : Branc
       simp only [List.cons.sizeOf_spec]
       omega
 
+private lemma checkMinPrimeChildren_mem {children : List (Nat × CertTree)} {ctx : BranchCtx}
+    {bound m pMax p : Nat}
+    (hch : checkNode.checkMinPrimeChildren children ctx bound m pMax = true)
+    (hp : p ∈ children.map Prod.fst) :
+    ∃ child, sizeOf child < sizeOf children ∧
+      checkNode child (ctx.withMinPrimeChoice p) bound = true := by
+  induction children with
+  | nil => simp at hp
+  | cons pair rest ih =>
+    rcases pair with ⟨p', t⟩
+    simp only [checkNode.checkMinPrimeChildren, Bool.and_eq_true] at hch
+    simp only [List.map_cons, List.mem_cons] at hp
+    rcases hp with rfl | hmem
+    · refine ⟨t, ?_, hch.1.2⟩
+      simp +arith
+    · rcases ih hch.2 hmem with ⟨child, hsz, hok⟩
+      refine ⟨child, ?_, hok⟩
+      simp only [List.cons.sizeOf_spec]
+      omega
+
 /-- Structural soundness of `checkNode` for any valid `BranchCtx`. -/
 theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (hcheck : checkNode tree ctx bound = true)
@@ -858,6 +2024,7 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
+  have hodd_N : Odd N := (qpn_is_odd_square h_qpn).1
   match tree with
   | .leaf reason =>
     exact checkLeaf_sound hcheck hctx hN_le h_qpn
@@ -879,42 +2046,168 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
       rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
       have hp_prime : p.Prime := isPrimeBool_sound hp_prime_b
       split at hcheck
-      · rename_i heq1
-        simp only [beq_iff_eq] at heq1
-        subst heq1
-        split at hcheck
-        · simp at hcheck
-        · simp only [Bool.and_eq_true] at hcheck
-          rcases hcheck with ⟨⟨h_nd, h_ex⟩, h_hi⟩
-          rcases qpn_prime_power_trichotomy h_qpn hp_prime with h1 | h2 | h3
-          · exact checkNode_sound notDiv (ctx.withExcluded p) bound N h_nd
-              (ctxHolds_withExcluded hctx h1) hN_le h_qpn
-          · exact checkNode_sound exact (ctx.withExact p 1) bound N h_ex
-              (ctxHolds_withExact hctx hp_prime hp_odd (by omega) hp_not_exact h2) hN_le h_qpn
-          · exact checkNode_sound higher (ctx.withHigher p 1) bound N h_hi
-              (ctxHolds_withHigher hctx hp_prime hp_not_exact h3) hN_le h_qpn
+      · rename_i hhas_hi_true
+        simp only [Bool.and_eq_true] at hcheck
+        rcases hcheck with ⟨h_ex, h_hi⟩
+        have hp2e_dvd : p ^ (2 * e) ∣ N := by
+          unfold BranchCtx.hasHigherDiv at hhas_hi_true
+          rw [List.any_eq_true] at hhas_hi_true
+          rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
+          simp only [Bool.and_eq_true, beq_iff_eq] at hpk
+          rcases hpk with ⟨hp_eq, hk_eq⟩
+          rw [← hp_eq, ← hk_eq]
+          exact (hctx.higher_valid p' k' hmem).2.2.1
+        rcases qpn_prime_power_step h_qpn hp_prime hp2e_dvd with h_exact | h_higher
+        · exact checkNode_sound exact (ctx.withExact p e) bound N h_ex
+            (ctxHolds_withExact hctx hodd_N hp_prime hp_odd he1 hp_not_exact h_exact) hN_le h_qpn
+        · exact checkNode_sound higher (ctx.withHigher p e) bound N h_hi
+            (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h_higher) hN_le h_qpn
       · split at hcheck
+        · rename_i heq1
+          simp only [beq_iff_eq] at heq1
+          subst heq1
+          split at hcheck
+          · simp at hcheck
+          · simp only [Bool.and_eq_true] at hcheck
+            rcases hcheck with ⟨⟨h_nd, h_ex⟩, h_hi⟩
+            rcases qpn_prime_power_trichotomy h_qpn hp_prime with h1 | h2 | h3
+            · exact checkNode_sound notDiv (ctx.withExcluded p) bound N h_nd
+                (ctxHolds_withExcluded hctx hodd_N hp_odd h1) hN_le h_qpn
+            · exact checkNode_sound exact (ctx.withExact p 1) bound N h_ex
+                (ctxHolds_withExact hctx hodd_N hp_prime hp_odd (by decide) hp_not_exact h2) hN_le h_qpn
+            · exact checkNode_sound higher (ctx.withHigher p 1) bound N h_hi
+                (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h3) hN_le h_qpn
         · simp at hcheck
-        · rename_i hhas_hi
-          have hhas_hi_true : ctx.hasHigherDiv p (2 * e) = true := by
-            cases h : ctx.hasHigherDiv p (2 * e)
-            · simp [h] at hhas_hi
+  | .splitMinPrime pMax noMore children tail =>
+    unfold checkNode at hcheck
+    dsimp only at hcheck
+    split at hcheck
+    · simp at hcheck
+    · rename_i hpre_neg
+      have hpre : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
+          decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3)) = true := by
+        cases h : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
+            decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3))
+        · simp [h] at hpre_neg
+        · rfl
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hpre
+      rcases hpre with ⟨⟨⟨hhi_empty, _⟩, _⟩, hm3⟩
+      have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
+      simp only [Bool.and_eq_true] at hcheck
+      rcases hcheck with ⟨⟨⟨h_nomore, hall_pres⟩, hch_ok⟩, h_tail⟩
+      set m := nextOdd ctx.minPrime
+      have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
+      set R := N / ctx.prefixProd
+      have hN_eq : N = ctx.prefixProd * R := (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+      by_cases hR1 : R = 1
+      · have hNz1 : N = ctx.prefixProd * (1 * 1) := by rw [hN_eq, hR1, Nat.mul_one]
+        have hctx1 : CtxHolds (ctx.withFixedSuffix 1) N :=
+          { hctx with
+            fixed_suffix := by
+              intro z0 hz0
+              simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
+              subst hz0
+              exact hNz1 }
+        exact checkNode_sound noMore (ctx.withFixedSuffix 1) bound N h_nomore hctx1 hN_le h_qpn
+      · have hR_pos : 0 < R := by
+          by_contra h0
+          have h0' : R = 0 := Nat.eq_zero_of_not_pos h0
+          rw [h0', Nat.mul_zero] at hN_eq
+          have := h_qpn.1
+          omega
+        have hR_gt1 : 1 < R := by omega
+        set p := R.minFac
+        have hp_prime : p.Prime := Nat.minFac_prime (Nat.ne_of_gt hR_gt1)
+        have hp_dvd_R : p ∣ R := Nat.minFac_dvd R
+        have hp_dvd_N : p ∣ N := by rw [hN_eq]; exact dvd_mul_of_dvd_right hp_dvd_R _
+        have hp_odd : p % 2 = 1 := odd_prime_of_dvd_odd hodd_N hp_prime hp_dvd_N
+        have hp_not_pref : ¬ (p ∣ ctx.prefixProd) := by
+          intro hd
+          have hgcd : p ∣ Nat.gcd ctx.prefixProd R := Nat.dvd_gcd hd hp_dvd_R
+          rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+          exact hp_prime.not_dvd_one hgcd
+        have hp_ge_m : m ≤ p := by
+          have hp_min := hctx.min_prime_le p hp_prime hp_dvd_N hp_not_pref (by simp [hhi_nil])
+          exact nextOdd_le_of_odd hp_odd hp_min
+        by_cases hp_le : p ≤ pMax
+        · have hnot_lt : ¬ (pMax < m) := by omega
+          unfold allUnassignedPrimesPresent at hall_pres
+          simp only [hnot_lt, ↓reduceIte] at hall_pres
+          have hp_not_exact : ctx.hasExactPrime p = false := by
+            cases h : ctx.hasExactPrime p
             · rfl
-          simp only [Bool.and_eq_true] at hcheck
-          rcases hcheck with ⟨h_ex, h_hi⟩
-          have hp2e_dvd : p ^ (2 * e) ∣ N := by
-            unfold BranchCtx.hasHigherDiv at hhas_hi_true
-            rw [List.any_eq_true] at hhas_hi_true
-            rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
-            simp only [Bool.and_eq_true, beq_iff_eq] at hpk
-            rcases hpk with ⟨hp_eq, hk_eq⟩
-            rw [← hp_eq, ← hk_eq]
-            exact (hctx.higher_valid p' k' hmem).2.2.1
-          rcases qpn_prime_power_step h_qpn hp_prime hp2e_dvd with h_exact | h_higher
-          · exact checkNode_sound exact (ctx.withExact p e) bound N h_ex
-              (ctxHolds_withExact hctx hp_prime hp_odd he1 hp_not_exact h_exact) hN_le h_qpn
-          · exact checkNode_sound higher (ctx.withHigher p e) bound N h_hi
-              (ctxHolds_withHigher hctx hp_prime hp_not_exact h_higher) hN_le h_qpn
+            · exfalso
+              unfold BranchCtx.hasExactPrime at h
+              rw [List.any_eq_true] at h
+              rcases h with ⟨⟨p', e'⟩, hm, heq⟩
+              simp only [beq_iff_eq] at heq
+              rw [heq] at hm
+              exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
+          have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
+            cases h : ctx.excluded.any (fun r => r == p)
+            · rfl
+            · exfalso
+              rw [List.any_eq_true] at h
+              rcases h with ⟨r, hm, heq⟩
+              simp only [beq_iff_eq] at heq
+              rw [heq] at hm
+              exact hctx.excluded_not_dvd p hm hp_dvd_N
+          have hp_in := allUnassignedPrimesPresentLoop_at hall_pres hp_ge_m hp_le
+            (by omega) (by omega) (isPrimeBool_complete hp_prime) hp_odd hp_not_exact hp_not_excl
+          rcases checkMinPrimeChildren_mem hch_ok hp_in with ⟨child, hsz, hchild_ok⟩
+          rcases qpn_is_odd_square h_qpn with ⟨_, rootN, hrootN⟩
+          have hp2_dvd_N : p ^ 2 ∣ N := by
+            have hp_root : p ∣ rootN := hp_prime.dvd_of_dvd_pow (by rw [← hrootN]; exact hp_dvd_N)
+            rcases hp_root with ⟨u, hu⟩
+            exact ⟨u ^ 2, by rw [hrootN, hu]; ring⟩
+          have hctx_p : CtxHolds (ctx.withMinPrimeChoice p) N :=
+            { exact_valid := hctx.exact_valid
+              prefix_pos := hctx.prefix_pos
+              prefix_sq := hctx.prefix_sq
+              prefix_dvd := hctx.prefix_dvd
+              prefix_coprime := hctx.prefix_coprime
+              prefix_sigma := hctx.prefix_sigma
+              prefix_prime_dvd := hctx.prefix_prime_dvd
+              excluded_not_dvd := hctx.excluded_not_dvd
+              higher_valid := by
+                intro q k hmem
+                simp only [BranchCtx.withMinPrimeChoice, setHigherDiv, hhi_nil, removeHigherPrime,
+                  List.filter_nil, List.mem_singleton] at hmem
+                rcases Prod.mk.inj hmem with ⟨rfl, rfl⟩
+                exact ⟨hp_prime, by decide, hp2_dvd_N, hp_not_pref⟩
+              higher_nodup := by
+                simp [BranchCtx.withMinPrimeChoice, setHigherDiv, hhi_nil, removeHigherPrime]
+              min_prime_le := by
+                intro q hq hqdvd hqnotpref hqnothi
+                have hq_ne_p : q ≠ p := by
+                  intro h
+                  subst h
+                  exact hqnothi 2 (by simp [BranchCtx.withMinPrimeChoice, setHigherDiv])
+                have hq_dvd_R : q ∣ R := by
+                  have hcop_q : q.Coprime ctx.prefixProd := hq.coprime_iff_not_dvd.mpr hqnotpref
+                  rw [hN_eq] at hqdvd
+                  exact hcop_q.dvd_of_dvd_mul_left hqdvd
+                have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
+                have hq_odd := odd_prime_of_dvd_odd hodd_N hq hqdvd
+                have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref (by simp [hhi_nil])
+                simp only [BranchCtx.withMinPrimeChoice, Nat.max_le]
+                exact ⟨hq_min, by omega⟩
+              fixed_suffix := hctx.fixed_suffix }
+          exact checkNode_sound child (ctx.withMinPrimeChoice p) bound N hchild_ok hctx_p hN_le h_qpn
+        · -- p > pMax, so every prime dividing R satisfies q >= p >= pMax + 1!
+          have hctx_tail : CtxHolds (ctx.withMinPrime (pMax + 1)) N :=
+            { hctx with
+              min_prime_le := by
+                intro q hq hqdvd hqnotpref hqnothi
+                have hq_dvd_R : q ∣ R := by
+                  have hcop_q : q.Coprime ctx.prefixProd := hq.coprime_iff_not_dvd.mpr hqnotpref
+                  rw [hN_eq] at hqdvd
+                  exact hcop_q.dvd_of_dvd_mul_left hqdvd
+                have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
+                have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref hqnothi
+                simp only [BranchCtx.withMinPrime, Nat.max_le]
+                exact ⟨hq_min, by omega⟩ }
+          exact checkNode_sound tail (ctx.withMinPrime (pMax + 1)) bound N h_tail hctx_tail hN_le h_qpn
   | .splitBipartition zMax children =>
     unfold checkNode at hcheck
     split at hcheck
@@ -1012,21 +2305,22 @@ theorem checkCert_sound (tree : CertTree) (bound : Nat)
     (h : checkCert tree bound = true) :
     ∀ N ≤ bound, ¬ IsQuasiperfect N := by
   intro N hN_le h_qpn
-  exact checkNode_sound tree BranchCtx.root bound N h (ctxHolds_root N) hN_le h_qpn
+  exact checkNode_sound tree BranchCtx.root bound N h
+    (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
 
 /-! ## Kernel Self-Tests (Positive & Negative) -/
 
-/-- Positive kernel check: `N ≤ 100` ruled out by prime-power splits and sound leaves. -/
+/-- Positive kernel check: `N ≤ 100` ruled out by prime-power splits and `abundancyTailBound`. -/
 private def sampleValidTree100 : CertTree :=
   .splitPrimePower 3 1
     (.splitPrimePower 5 1
-      (.leaf (.prasadSunitha 10 [7]))
+      (.leaf (.abundancyTailBound 1))
       (.leaf (.sieveMod8 5 1 31))
       (.leaf .targetBound))
-    (.splitBipartition 3 [(1, .leaf .touchardMod24)])
+    (.leaf (.abundancyTailBound 0))
     (.splitPrimePower 3 2
       (.leaf .targetBound)
-      (.splitBipartition 1 [(1, .leaf .touchardMod24)])
+      (.leaf (.abundancyTailBound 0))
       (.leaf .targetBound))
 
 theorem sampleValidTree100_passes : checkCert sampleValidTree100 100 = true := by
@@ -1034,6 +2328,57 @@ theorem sampleValidTree100_passes : checkCert sampleValidTree100 100 = true := b
 
 theorem no_qpn_le_100 : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
   checkCert_sound sampleValidTree100 100 sampleValidTree100_passes
+
+/-- Positive kernel check: `N ≤ 1000` ruled out using `splitMinPrime` and `abundancyTailBound`. -/
+private def sampleSplitMinPrimeTree1000 : CertTree :=
+  .splitMinPrime 5
+    (.leaf .directCheck)
+    [ (3, .splitPrimePower 3 1
+        (.leaf .targetBound)
+        (.leaf (.abundancyTailBound 1))
+        (.splitPrimePower 3 2
+          (.leaf .targetBound)
+          (.leaf (.abundancyTailBound 0))
+          (.splitPrimePower 3 3
+            (.leaf .targetBound)
+            (.leaf (.abundancyTailBound 0))
+            (.leaf .targetBound)))),
+      (5, .splitPrimePower 5 1
+        (.leaf .targetBound)
+        (.leaf (.sieveMod8 5 1 31))
+        (.splitPrimePower 5 2
+          (.leaf .targetBound)
+          (.leaf (.sieveMod8 5 2 71))
+          (.leaf .targetBound))) ]
+    (.leaf (.abundancyTailBound 1))
+
+theorem sampleSplitMinPrimeTree1000_passes :
+    checkCert sampleSplitMinPrimeTree1000 1000 = true := by
+  decide
+
+theorem no_qpn_le_1000 : ∀ N ≤ 1000, ¬ IsQuasiperfect N :=
+  checkCert_sound sampleSplitMinPrimeTree1000 1000 sampleSplitMinPrimeTree1000_passes
+
+/-- Positive kernel check: `singlePrimeQuadratic` works in the Lean kernel (zero axioms). -/
+theorem sampleSinglePrimeQuadratic_passes :
+    checkNode (.leaf .singlePrimeQuadratic) (BranchCtx.root.withExact 3 1) 100 = true := by
+  have hctx_eq : BranchCtx.root.withExact 3 1 =
+      { prefixProd := 9, sigmaPrefix := 13, exactVals := [(3, 1)],
+        excluded := [], higherDivs := [], fixedSuffix := none, minPrime := 5 } := rfl
+  rw [hctx_eq]
+  unfold checkNode checkLeaf noSinglePrimeSquareSolution
+  have hsqrt : Nat.sqrt 409 = 20 := (Nat.eq_sqrt.mpr (by decide)).symm
+  simp [nextOdd, hsqrt]
+
+/-- Negative test: `abundancyTailBound` with insufficient `kMax` is rejected. -/
+theorem negative_abundancy_tail_insufficient_kmax_rejected :
+    checkCert (.leaf (.abundancyTailBound 0)) 100 = false := by
+  decide
+
+/-- Negative test: `singlePrimeQuadratic` when `prefixProd * m^4 ≤ bound` is rejected. -/
+theorem negative_single_prime_quadratic_too_large_bound_rejected :
+    checkCert (.leaf .singlePrimeQuadratic) 100 = false := by
+  decide
 
 /-- Negative test: deleting a required suffix child branch causes rejection. -/
 theorem negative_missing_child_rejected :

@@ -544,7 +544,7 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "8f54150203a23e864c05a28209f154c4b32e96a76e1dfc8e5eef0749a9d62a81"
+      "checksum": "92d4c3c4a98768d70191dd23452f2cebf9cb09ab71eadfc448ae7c1612903b26"
     },
     {
       "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
@@ -576,15 +576,15 @@
     },
     {
       "file": "UALBF/Certificate/Checker.lean",
-      "checksum": "1473e43960876ec64d3c7acc01235993c929647f2876d2f9425f73761d6fd0e0"
+      "checksum": "a4164c454eac1bbb06b329e0ea9ae2d7e8d8d802b5b34aea293a34cb117b6f03"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
-      "checksum": "3e40d9ec8399d17484cffa3d710c53a87c6cfbdf145be12ab79525050826489b"
+      "checksum": "1591c4f089ca2d3269f308127d2578db874ef87e6a429b09a3adad0703c593ce"
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "8f54150203a23e864c05a28209f154c4b32e96a76e1dfc8e5eef0749a9d62a81"
+      "checksum": "92d4c3c4a98768d70191dd23452f2cebf9cb09ab71eadfc448ae7c1612903b26"
     },
     {
       "file": "UALBF/Engine/Bipartition.lean",
@@ -1008,7 +1008,7 @@
       ],
       "component_hashes": {
         "rust_sieve_soundness_mod_5": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "ualbf_check_mod_5_soundness_ffi": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
+        "ualbf_check_mod_5_soundness_ffi": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
         "check_mod_5": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4",
         "Mod5Obstruction": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4"
       },
@@ -1045,9 +1045,9 @@
       ],
       "component_hashes": {
         "rust_sieve_soundness_mod_3": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "ualbf_check_mod_3_soundness_ffi": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "qpn_coprime_3_sigma_mod_3": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "coprime_3_reachability_soundness": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
+        "ualbf_check_mod_3_soundness_ffi": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
+        "qpn_coprime_3_sigma_mod_3": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
+        "coprime_3_reachability_soundness": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "check_mod_3": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4",
         "get_component_static_rejection": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4",
         "can_reach_sigma_div_by_3": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4"
@@ -1055,12 +1055,12 @@
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod3Bridge.lean": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
-        "rust-engine/src/dfs_tree.rs": "53dc6530522120b745e712eafc0cf6d5d17553117274775e1c8e717aee2a7b1b",
+        "rust-engine/src/dfs_tree.rs": "ae51f5f7aa2004e035dbea0dc71960ad2952d86ec6be02fca5bea93c4c6b97ee",
         "rust-engine/src/lean_ffi.rs": "898907958147504db5bc2ed455ecdac40d7b25214f428fe19d81403b4492f2c4",
         "rust-engine/src/obstruction.rs": "40c59d47bd6dedb172dd028b8c6b23144fc2ec0a01171bd3df6679076419a087"
       }
     }
   ],
-  "verified_logic_hash": "b973567367e8a6f7b80304523fa8b218337a33523c37d16399ab8d24b65ce2e3",
+  "verified_logic_hash": "20aa71a361de9ec8f0837f7a3d063dda0868e9fdb870e6b180b83fb21f026995",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

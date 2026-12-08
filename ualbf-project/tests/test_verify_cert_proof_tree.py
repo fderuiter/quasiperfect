@@ -140,6 +140,37 @@ class TestProofTreeVerification:
                 },
                 "ruleB_pruning",
             ),
+            (
+                "abundancy_tail_insufficient_kmax",
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "leaf",
+                        "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                    },
+                },
+                "abundancy_tail_bound",
+            ),
+            (
+                "split_min_prime_missing_child",
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "split_min_prime",
+                        "p_max": 5,
+                        "no_more": {
+                            "node": "leaf",
+                            "reason": {"kind": "direct_check"},
+                        },
+                        "children": [],
+                        "tail": {
+                            "node": "leaf",
+                            "reason": {"kind": "abundancy_tail_bound", "k_max": 1},
+                        },
+                    },
+                },
+                "missing required unassigned odd prime child",
+            ),
         ],
     )
     def test_tampered_or_unsound_proof_tree_rejected(
@@ -167,3 +198,47 @@ class TestProofTreeVerification:
         assert (
             expected_fragment in combined
         ), f"Expected '{expected_fragment}' in:\n{combined}"
+
+    def test_engine_emits_and_lean_verifies_proof_tree_beyond_10e12(self, tmp_path):
+        from verify_cert import find_lean_validator
+
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        engine_bin = os.path.join(repo_root, "target", "release", "ualbf_engine")
+        if not os.path.exists(engine_bin):
+            pytest.skip("Compiled release ualbf_engine binary not built")
+
+        cert_file = tmp_path / "proof_tree_1e13.json"
+        bound = "10000000000000"
+        emit_proc = subprocess.run(
+            [engine_bin, "--emit-proof-tree", bound, str(cert_file)],
+            capture_output=True,
+            text=True,
+        )
+        assert (
+            emit_proc.returncode == 0
+        ), f"Engine failed: rc={emit_proc.returncode}\nstdout:\n{emit_proc.stdout}\nstderr:\n{emit_proc.stderr}"
+
+        events = []
+        for line in emit_proc.stdout.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                events.append(json.loads(line))
+        scope_events = [e for e in events if e.get("event") == "search_scope"]
+        done_events = [e for e in events if e.get("event") == "done"]
+        assert scope_events and scope_events[0]["exhaustive"] is True
+        assert done_events and done_events[0]["exhaustive"] is True
+
+        verify_cert_script = os.path.join(repo_root, "verify_cert.py")
+        verify_proc = subprocess.run(
+            [sys.executable, verify_cert_script, "--proof-tree", str(cert_file)],
+            capture_output=True,
+            text=True,
+        )
+        assert (
+            verify_proc.returncode == 0
+        ), f"Lean verification failed: rc={verify_proc.returncode}\nstdout:\n{verify_proc.stdout}\nstderr:\n{verify_proc.stderr}"
+        assert f"no quasiperfect number exists for N ≤ {bound}" in verify_proc.stdout
+
