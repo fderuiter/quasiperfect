@@ -35,3 +35,8 @@ import UALBF.FFI
 import UALBF.Engine.Mod5Bridge
 import UALBF.Engine.TouchardBridge
 import UALBF.Engine.Mod1155Bridge
+
+-- Layer 4: Standalone Proof-Tree Certificate Verifier
+import UALBF.Certificate.Schema
+import UALBF.Certificate.Checker
+import UALBF.Certificate.Soundness

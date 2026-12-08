@@ -1668,6 +1668,317 @@ pub fn get_conjectural_limit() -> Uint {
     })
 }
 
+fn cert_is_prime(n: u64) -> bool {
+    if n < 2 {
+        return false;
+    }
+    if n == 2 {
+        return true;
+    }
+    if n.is_multiple_of(2) {
+        return false;
+    }
+    let mut d = 3u64;
+    while d.saturating_mul(d) <= n {
+        if n.is_multiple_of(d) {
+            return false;
+        }
+        d += 2;
+    }
+    true
+}
+
+fn cert_isqrt_u128(n: u128) -> u64 {
+    if n == 0 {
+        return 0;
+    }
+    let mut x = (n as f64).sqrt() as u128;
+    while (x + 1).saturating_mul(x + 1) <= n {
+        x += 1;
+    }
+    while x.saturating_mul(x) > n {
+        x -= 1;
+    }
+    x as u64
+}
+
+fn cert_sigma_prime_pow(p: u64, k: u32) -> u128 {
+    let mut acc = 1u128;
+    for _ in 0..k {
+        acc = acc.saturating_mul(p as u128).saturating_add(1);
+    }
+    acc
+}
+
+fn cert_sigma_nat(n: u128) -> u128 {
+    if n == 0 {
+        return 0;
+    }
+    let mut sum = 0u128;
+    let mut d = 1u128;
+    while d.saturating_mul(d) <= n {
+        if n.is_multiple_of(d) {
+            sum += d;
+            let q = n / d;
+            if q != d {
+                sum += q;
+            }
+        }
+        d += 1;
+    }
+    sum
+}
+
+fn cert_find_bad_mod8_prime_factor(mut s: u128) -> Option<u64> {
+    let mut d = 2u128;
+    while d.saturating_mul(d) <= s {
+        if s.is_multiple_of(d) {
+            let q = d as u64;
+            if q != 2 && (q % 8 == 5 || q % 8 == 7) {
+                return Some(q);
+            }
+            while s.is_multiple_of(d) {
+                s /= d;
+            }
+        }
+        d += if d == 2 { 1 } else { 2 };
+    }
+    if s > 1 && s <= u64::MAX as u128 {
+        let q = s as u64;
+        if q != 2 && (q % 8 == 5 || q % 8 == 7) {
+            return Some(q);
+        }
+    }
+    None
+}
+
+#[derive(Clone, Debug)]
+struct CertBranchState {
+    exact_vals: Vec<(u64, u32)>,
+    prefix_prod: u128,
+    sigma_prefix: u128,
+    excluded: Vec<u64>,
+    higher_divs: Vec<(u64, u32)>,
+}
+
+impl CertBranchState {
+    fn root() -> Self {
+        Self {
+            exact_vals: Vec::new(),
+            prefix_prod: 1,
+            sigma_prefix: 1,
+            excluded: Vec::new(),
+            higher_divs: Vec::new(),
+        }
+    }
+
+    fn forced_div(&self) -> u128 {
+        let mut acc = self.prefix_prod;
+        for &(p, k) in &self.higher_divs {
+            let pk = (p as u128).saturating_pow(k);
+            acc = acc.saturating_mul(pk);
+        }
+        acc
+    }
+
+    fn has_exact_prime(&self, p: u64) -> bool {
+        self.exact_vals.iter().any(|&(q, _)| q == p)
+    }
+
+    fn has_excluded(&self, p: u64) -> bool {
+        self.excluded.contains(&p)
+    }
+
+    fn prime_divides(&self, p: u64) -> bool {
+        self.has_exact_prime(p) || self.higher_divs.iter().any(|&(q, _)| q == p)
+    }
+
+    fn with_excluded(&self, p: u64) -> Self {
+        let mut next = self.clone();
+        next.excluded.push(p);
+        next
+    }
+
+    fn with_exact(&self, p: u64, e: u32) -> Self {
+        let mut next = self.clone();
+        next.exact_vals.push((p, e));
+        next.prefix_prod = next
+            .prefix_prod
+            .saturating_mul((p as u128).saturating_pow(2 * e));
+        next.sigma_prefix = next
+            .sigma_prefix
+            .saturating_mul(cert_sigma_prime_pow(p, 2 * e));
+        next.higher_divs.retain(|&(q, _)| q != p);
+        next
+    }
+
+    fn with_higher(&self, p: u64, e: u32) -> Self {
+        let mut next = self.clone();
+        next.higher_divs.retain(|&(q, _)| q != p);
+        next.higher_divs.push((p, 2 * e + 2));
+        next
+    }
+}
+
+fn build_proof_tree_node(state: &CertBranchState, bound: u128) -> crate::trace::CertTreeNode {
+    use crate::trace::{CertBipartitionChild, CertLeafReason, CertTreeNode};
+
+    // 1. Target-bound overflow (`UALBF.Engine.ruleA_safe`).
+    if state.forced_div() > bound {
+        return CertTreeNode::Leaf {
+            reason: CertLeafReason::TargetBound,
+        };
+    }
+
+    // 2. Modular sieve obstructions on assigned exact prime-power valuations.
+    let div_by_3 = state.prime_divides(3);
+    for &(p, e) in &state.exact_vals {
+        let s_pe = cert_sigma_prime_pow(p, 2 * e);
+        if s_pe.is_multiple_of(5) {
+            return CertTreeNode::Leaf {
+                reason: CertLeafReason::SieveMod5 { p, e },
+            };
+        }
+        if div_by_3 && s_pe.is_multiple_of(3) {
+            return CertTreeNode::Leaf {
+                reason: CertLeafReason::SieveMod3 { p, e },
+            };
+        }
+        if let Some(q) = cert_find_bad_mod8_prime_factor(s_pe) {
+            return CertTreeNode::Leaf {
+                reason: CertLeafReason::SieveMod8 { p, e, q },
+            };
+        }
+    }
+
+    // 3. Global Touchard mod-24 reachability (`reachability_soundness`).
+    let touchard_dead = (0u128..24).all(|r| {
+        let m = (state.sigma_prefix * r) % 24;
+        m != 3 && m != 19
+    });
+    if touchard_dead {
+        return CertTreeNode::Leaf {
+            reason: CertLeafReason::TouchardMod24,
+        };
+    }
+
+    let z_max = cert_isqrt_u128(bound / state.prefix_prod);
+
+    // 4. Prasad-Sunitha omega bound (`prasad_sunitha_component_bound_qpn`) when gcd(N, 15) = 1.
+    if state.has_excluded(3) && state.has_excluded(5) {
+        let mut components: Vec<u64> = state.exact_vals.iter().map(|&(p, _)| p).collect();
+        let mut q = 3u64;
+        while q <= z_max {
+            if cert_is_prime(q) && !state.has_excluded(q) && !components.contains(&q) {
+                components.push(q);
+            }
+            q += 2;
+        }
+        components.sort_unstable();
+        if components.len() < crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize {
+            return CertTreeNode::Leaf {
+                reason: CertLeafReason::PrasadSunitha {
+                    prime_limit: z_max,
+                    components,
+                },
+            };
+        }
+    }
+
+    // 5. Resolve pending higher prime-power divisibility constraints `p^(2e) | N`.
+    if let Some(&(p, k)) = state.higher_divs.first() {
+        let e = k / 2;
+        let exact = build_proof_tree_node(&state.with_exact(p, e), bound);
+        let higher = build_proof_tree_node(&state.with_higher(p, e), bound);
+        return CertTreeNode::SplitPrimePower {
+            p,
+            e,
+            not_div: Box::new(CertTreeNode::Leaf {
+                reason: CertLeafReason::TargetBound,
+            }),
+            exact: Box::new(exact),
+            higher: Box::new(higher),
+        };
+    }
+
+    // 6. Split on small odd primes 3, 5 first (unlocks mod-3 sieve and Prasad-Sunitha),
+    //    and keep splitting while `z_max` is large.
+    let split_prime: Option<u64> = if !state.has_exact_prime(3) && !state.has_excluded(3) {
+        Some(3)
+    } else if state.has_excluded(3) && !state.has_exact_prime(5) && !state.has_excluded(5) {
+        Some(5)
+    } else if z_max > 64 {
+        let mut cand = 3u64;
+        let mut chosen = None;
+        while cand <= z_max {
+            if cert_is_prime(cand) && !state.has_exact_prime(cand) && !state.has_excluded(cand) {
+                chosen = Some(cand);
+                break;
+            }
+            cand += 2;
+        }
+        chosen
+    } else {
+        None
+    };
+
+    if let Some(p) = split_prime {
+        let not_div = build_proof_tree_node(&state.with_excluded(p), bound);
+        let exact = build_proof_tree_node(&state.with_exact(p, 1), bound);
+        let higher = build_proof_tree_node(&state.with_higher(p, 1), bound);
+        return CertTreeNode::SplitPrimePower {
+            p,
+            e: 1,
+            not_div: Box::new(not_div),
+            exact: Box::new(exact),
+            higher: Box::new(higher),
+        };
+    }
+
+    // 7. Exhaustive coprime prefix-suffix bipartition (`UALBF.Bipartition` / `no_solution_no_qpn`).
+    let mut children = Vec::new();
+    let mut z = 1u64;
+    while z <= z_max {
+        let admissible = state.exact_vals.iter().all(|&(p, _)| !z.is_multiple_of(p))
+            && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
+        if admissible {
+            let z_sq = (z as u128) * (z as u128);
+            let reason = if !(z_sq * 2 * state.prefix_prod + 1).is_multiple_of(state.sigma_prefix) {
+                CertLeafReason::SuffixCongruence
+            } else {
+                let s_total = if z == 1 {
+                    state.sigma_prefix
+                } else {
+                    state.sigma_prefix * cert_sigma_nat(z_sq)
+                };
+                if s_total % 24 != 3 && s_total % 24 != 19 {
+                    CertLeafReason::TouchardMod24
+                } else {
+                    CertLeafReason::DirectCheck
+                }
+            };
+            children.push(CertBipartitionChild {
+                z,
+                tree: CertTreeNode::Leaf { reason },
+            });
+        }
+        z += 2;
+    }
+
+    CertTreeNode::SplitBipartition { z_max, children }
+}
+
+/// Deterministically emits a standalone proof-tree certificate certifying that
+/// no quasiperfect number exists for `N <= bound`, using strictly sound split
+/// and leaf rules accepted by Lean 4's `UALBF.Certificate.checkCert`.
+pub fn emit_bounded_proof_tree(bound: u128) -> crate::trace::ProofTreeCertificate {
+    let tree = build_proof_tree_node(&CertBranchState::root(), bound);
+    crate::trace::ProofTreeCertificate {
+        bound: bound.to_string(),
+        tree,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3443,6 +3754,28 @@ mod tests {
         assert!(
             !res_handled,
             "Handled raycasting must return false to conclude branch search"
+        );
+    }
+
+    #[test]
+    fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
+        let cert1 = emit_bounded_proof_tree(10_000);
+        let cert2 = emit_bounded_proof_tree(10_000);
+        assert_eq!(cert1, cert2, "Proof-tree emission must be deterministic");
+        assert_eq!(cert1.bound, "10000");
+
+        let json = serde_json::to_string(&cert1).unwrap();
+        assert!(
+            !json.contains("cdg_forced_cascade"),
+            "Emitted proof tree must never contain unsound cdg_forced_cascade"
+        );
+        assert!(
+            !json.contains("ruleB_pruning"),
+            "Emitted proof tree must never contain unverified ruleB_pruning"
+        );
+        assert!(
+            json.contains("split_prime_power") && json.contains("split_bipartition"),
+            "Emitted proof tree should exercise both prime-power and bipartition splits"
         );
     }
 }

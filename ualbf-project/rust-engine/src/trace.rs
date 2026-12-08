@@ -402,6 +402,84 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Sound leaf refutation reason matching `UALBF.Certificate.LeafReason` in Lean 4.
+/// Unsound or unproven prune rules (such as `cdg_forced_cascade` or `ruleB_pruning`)
+/// are intentionally excluded from this type.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CertLeafReason {
+    TargetBound,
+    SieveMod8 {
+        p: u64,
+        e: u32,
+        q: u64,
+    },
+    SieveMod3 {
+        p: u64,
+        e: u32,
+    },
+    SieveMod5 {
+        p: u64,
+        e: u32,
+    },
+    TouchardMod24,
+    PrasadSunitha {
+        prime_limit: u64,
+        components: Vec<u64>,
+    },
+    SuffixCongruence,
+    DirectCheck,
+}
+
+/// Child entry for a `split_bipartition` node associating odd suffix root `z`
+/// (`N_R = z^2`) with its refutation subtree.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertBipartitionChild {
+    pub z: u64,
+    pub tree: CertTreeNode,
+}
+
+/// Inductive proof-tree node matching `UALBF.Certificate.CertTree` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "node", rename_all = "snake_case")]
+pub enum CertTreeNode {
+    Leaf {
+        reason: CertLeafReason,
+    },
+    SplitPrimePower {
+        p: u64,
+        e: u32,
+        not_div: Box<CertTreeNode>,
+        exact: Box<CertTreeNode>,
+        higher: Box<CertTreeNode>,
+    },
+    SplitBipartition {
+        z_max: u64,
+        children: Vec<CertBipartitionChild>,
+    },
+}
+
+/// Standalone proof-tree certificate file matching `UALBF.Certificate.CertFile` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProofTreeCertificate {
+    pub bound: String,
+    pub tree: CertTreeNode,
+}
+
+/// Deterministically writes a `ProofTreeCertificate` as canonical JSON to `file_path`.
+pub fn write_proof_tree_certificate(
+    file_path: &str,
+    cert: &ProofTreeCertificate,
+) -> std::io::Result<()> {
+    let json = serde_json::to_string_pretty(cert)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let mut file = File::create(file_path)?;
+    file.write_all(json.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,6 +587,25 @@ mod tests {
         // Verify critical event (step 25) was written
         assert!(content.contains("overflow_kill"));
 
+        let _ = std::fs::remove_file(path_str);
+    }
+
+    #[test]
+    fn test_write_proof_tree_certificate_roundtrip() {
+        let temp_dir = std::env::temp_dir();
+        let path = temp_dir.join("test_proof_tree_cert.json");
+        let path_str = path.to_str().unwrap();
+
+        let cert = ProofTreeCertificate {
+            bound: "100".to_string(),
+            tree: CertTreeNode::Leaf {
+                reason: CertLeafReason::TargetBound,
+            },
+        };
+        write_proof_tree_certificate(path_str, &cert).unwrap();
+        let raw = std::fs::read_to_string(path_str).unwrap();
+        let decoded: ProofTreeCertificate = serde_json::from_str(&raw).unwrap();
+        assert_eq!(cert, decoded);
         let _ = std::fs::remove_file(path_str);
     }
 }
