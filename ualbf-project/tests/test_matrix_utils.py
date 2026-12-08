@@ -1,12 +1,12 @@
 from fractions import Fraction
-import pytest
 
+import pytest
 from matrix_utils import (
-    exact_det,
-    mat_mul,
-    gram_schmidt_ortho,
-    verify_lll_conditions,
     compute_target_penalty,
+    exact_det,
+    gram_schmidt_ortho,
+    mat_mul,
+    verify_lll_conditions,
 )
 
 

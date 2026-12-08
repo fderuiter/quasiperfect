@@ -15,10 +15,10 @@ import json
 import os
 import re
 import sys
-import pytest
 
 import check_literals
-from check_literals import strip_comments, FORBIDDEN_PATTERNS
+import pytest
+from check_literals import FORBIDDEN_PATTERNS, strip_comments
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 scripts_dir = os.path.join(project_root, "scripts")

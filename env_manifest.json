@@ -88,6 +88,13 @@
     "status": "active",
     "description": "Shared authentication token used for distributed controller and worker cluster RPCs."
   },
+  "UALBF_CONFIG": {
+    "type": "path",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags."
+  },
   "UALBF_CONTROLLER_ADDR": {
     "type": "string",
     "default": "127.0.0.1:8080",
@@ -285,6 +292,20 @@
     "allowed_values": null,
     "status": "deprecated",
     "description": "Deprecated bypass flag for certificate validation; execution is halted if detected."
+  },
+  "UALBF_STATUS_ADDR": {
+    "type": "string",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Optional bind address (host:port) for the read-only HTTP status endpoint in controller mode."
+  },
+  "UALBF_STATUS_INTERVAL_SEC": {
+    "type": "integer",
+    "default": 30,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Interval in seconds between periodic ControllerStatus progress summaries in controller mode."
   },
   "UALBF_TARGET_MAX_LOG10": {
     "type": "integer",

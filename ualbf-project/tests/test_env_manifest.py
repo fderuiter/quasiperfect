@@ -86,9 +86,11 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                 env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"), "1234567890abcdef"
             )
 
-        with mock.patch.dict(os.environ, {"UALBF_THREADS": "invalid"}, clear=True):
-            with self.assertRaises(ValueError):
-                env_util.get_env_var("UALBF_THREADS")
+        with (
+            mock.patch.dict(os.environ, {"UALBF_THREADS": "invalid"}, clear=True),
+            self.assertRaises(ValueError),
+        ):
+            env_util.get_env_var("UALBF_THREADS")
 
     def test_require_env_var(self):
         with mock.patch.dict(
@@ -97,9 +99,11 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             val = env_util.require_env_var("UALBF_TRUSTED_PUBLIC_KEY")
             self.assertEqual(val, "abcd")
 
-        with mock.patch.dict(os.environ, {}, clear=True):
-            with self.assertRaises(ValueError):
-                env_util.require_env_var("UALBF_TRUSTED_PUBLIC_KEY")
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            self.assertRaises(ValueError),
+        ):
+            env_util.require_env_var("UALBF_TRUSTED_PUBLIC_KEY")
 
     def test_unregistered_variable_raises_error(self):
         with self.assertRaises(ValueError):
@@ -117,10 +121,11 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 1)
 
     def test_static_ast_scanner_and_doc_alignment(self):
-        self.assertTrue(validate_docs.validate_env_manifest(self.repo_root))
-        self.assertTrue(validate_docs.validate_env_bounds_alignment(self.repo_root))
-        self.assertTrue(validate_docs.validate_env_vars(self.repo_root))
-        self.assertTrue(validate_docs.validate_env_docs_alignment(self.repo_root))
+        repo_root_str = str(self.repo_root)
+        self.assertTrue(validate_docs.validate_env_manifest(repo_root_str))
+        self.assertTrue(validate_docs.validate_env_bounds_alignment(repo_root_str))
+        self.assertTrue(validate_docs.validate_env_vars(repo_root_str))
+        self.assertTrue(validate_docs.validate_env_docs_alignment(repo_root_str))
 
     def test_rust_env_var_scanner_rejects_unregistered_variable(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -142,7 +147,6 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             tmp_root = Path(tmpdir)
             with open(
                 os.path.join(self.repo_root, "env_manifest.json"),
-                "r",
                 encoding="utf-8",
             ) as f:
                 manifest = json.load(f)
@@ -236,15 +240,13 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                     f"{manifest_name} should not be a broken symlink",
                 )
 
-            old_cwd = os.getcwd()
-            try:
-                os.chdir(temp_dir)
-                with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
-                    manifest, schema = env_util.load_manifest_and_schema()
-                    self.assertIsInstance(manifest, dict)
-                    self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
-            finally:
-                os.chdir(old_cwd)
+            with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
+                manifest, schema = env_util.load_manifest_and_schema(
+                    manifest_path=os.path.join(temp_dir, "env_manifest.json"),
+                    schema_path=os.path.join(temp_dir, "env_manifest.schema.json"),
+                )
+                self.assertIsInstance(manifest, dict)
+                self.assertTrue(validate_docs.validate_env_manifest(temp_dir))
         finally:
             shutil.rmtree(temp_dir, ignore_errors=True)
 

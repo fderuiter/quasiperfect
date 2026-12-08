@@ -12,6 +12,8 @@ project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
+import contextlib
+
 import cert_util
 import cli_util
 import env_util
@@ -73,10 +75,8 @@ def _atomic_write_text(target_path: str, content: str) -> None:
         tmp_path = None
     finally:
         if tmp_path is not None:
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp_path)
-            except FileNotFoundError:
-                pass
 
 
 def load_bounds(bounds_path: str | None = None) -> dict:
@@ -301,7 +301,7 @@ def write_telemetry_tex(
     existing_commit_hash = None
     if os.path.exists(telemetry_tex_path):
         try:
-            with open(telemetry_tex_path, "r", encoding="utf-8") as tf:
+            with open(telemetry_tex_path, encoding="utf-8") as tf:
                 for line in tf:
                     m = re.match(
                         r"\\newcommand\{\\TelemetryCommitHash\}\{(.+?)\}",
@@ -371,14 +371,18 @@ def write_telemetry_tex(
         active_commit = ""
 
     cert_commit = cert.get("commit_hash", "")
-    if cert_commit and cert_commit != "unknown" and active_commit:
-        if cert_commit != active_commit:
-            print(
-                f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'.\n"
-                "Hint: Regenerate the certificate from the current commit before ingesting telemetry.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+    if (
+        cert_commit
+        and cert_commit != "unknown"
+        and active_commit
+        and cert_commit != active_commit
+    ):
+        print(
+            f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'.\n"
+            "Hint: Regenerate the certificate from the current commit before ingesting telemetry.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     cert_ts = cert.get("timestamp")
     if cert_ts is None:
@@ -639,7 +643,7 @@ def check_manuscript_compliance(
 
     telemetry_metrics = {}
     if os.path.exists(telemetry_tex_path):
-        with open(telemetry_tex_path, "r", encoding="utf-8") as tf:
+        with open(telemetry_tex_path, encoding="utf-8") as tf:
             for line in tf:
                 m = re.match(
                     r"\\newcommand\{\\Telemetry([A-Za-z0-9_]+)\}\{(.+?)\}", line.strip()
@@ -659,7 +663,7 @@ def check_manuscript_compliance(
             forbidden_hardcoded_values.add(v)
 
     has_errors = False
-    for root_dir, dirs, files in os.walk(base_dir):
+    for root_dir, _dirs, files in os.walk(base_dir):
         for file in sorted(files):
             if file.endswith(".tex") and file not in [
                 "telemetry.tex",
@@ -669,7 +673,7 @@ def check_manuscript_compliance(
                 rel_file_path = (
                     os.path.relpath(file_path, base_dir) if base_dir else file
                 )
-                with open(file_path, "r", encoding="utf-8") as tf:
+                with open(file_path, encoding="utf-8") as tf:
                     lines_tf = tf.readlines()
                 for line_no, linetf in enumerate(lines_tf, 1):
                     code_line = strip_latex_comment(linetf)
@@ -699,18 +703,17 @@ def check_manuscript_compliance(
 
                     # Requirement 2: Detect forbidden hardcoded telemetry values
                     for hv in forbidden_hardcoded_values:
-                        if hv in code_line:
-                            if re.search(
-                                r"(?<![0-9a-zA-Z\.])"
-                                + re.escape(hv)
-                                + r"(?![0-9a-zA-Z\.])",
-                                code_line,
-                            ):
-                                print(
-                                    f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead.",
-                                    file=sys.stderr,
-                                )
-                                has_errors = True
+                        if hv in code_line and re.search(
+                            r"(?<![0-9a-zA-Z\.])"
+                            + re.escape(hv)
+                            + r"(?![0-9a-zA-Z\.])",
+                            code_line,
+                        ):
+                            print(
+                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead.",
+                                file=sys.stderr,
+                            )
+                            has_errors = True
 
     if has_errors:
         if raise_on_error:

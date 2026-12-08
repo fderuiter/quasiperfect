@@ -6,6 +6,8 @@ import os
 import re
 import sys
 
+from verify_metadata import extract_fqns_from_lean_content, strip_comments
+
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.bindings import parse_semantic_verification_report
 from auditor_lib.docs_constants import (
@@ -14,7 +16,6 @@ from auditor_lib.docs_constants import (
     _RUST_SYMBOL_REGEX,
 )
 from auditor_lib.env import CONJECTURAL_THEOREMS, CORE_THEOREMS, get_repo_root
-from verify_metadata import extract_fqns_from_lean_content, strip_comments
 
 
 def _resolve_docs_manifest_dir(repo_root):
@@ -26,8 +27,8 @@ def _resolve_docs_manifest_dir(repo_root):
 
 
 def _build_repo_path_caches(manifest_dir):
-    all_files_cache = {}
-    all_dirs_cache = {}
+    all_files_cache: dict[str, list[str]] = {}
+    all_dirs_cache: dict[str, list[str]] = {}
     for root, dirs, files in os.walk(manifest_dir):
         dirs[:] = [d for d in dirs if d not in _DOCS_EXCLUDE_DIRS]
         for f in files:
@@ -46,6 +47,10 @@ def _resolve_target_path(
     if os.path.exists(os.path.join(os.path.dirname(doc_path), target)):
         return True
     if os.path.exists(os.path.join(manifest_dir, target.lstrip("/"))):
+        return True
+    if target.lstrip("/") == "ualbf-project" and os.path.exists(
+        os.path.join(manifest_dir, "proof_manifest.json")
+    ):
         return True
     if target.lstrip("/").startswith("ualbf-project/"):
         target_stripped = target.lstrip("/")[len("ualbf-project/") :]
@@ -73,7 +78,7 @@ def _resolve_target_path(
 def _load_docs_to_check(manifest_path, manifest_dir):
     docs_to_check = []
     try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
+        with open(manifest_path, encoding="utf-8") as f:
             docs_manifest = json.load(f)
         for key, classification in docs_manifest.items():
             if key == "prefix_rules" or not isinstance(classification, str):
@@ -116,8 +121,8 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
         "CONJECTURAL_THEOREMS", CONJECTURAL_THEOREMS
     )
 
-    manifest_thm_statuses = {}
-    manifest_symbols = set()
+    manifest_thm_statuses: dict[str, str] = {}
+    manifest_symbols: set[str] = set()
     for thm in manifest.get("theorems", []):
         name = thm.get("name", "")
         status = thm.get("status", "unverified")
@@ -126,9 +131,9 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
         manifest_thm_statuses[short_name] = status
         manifest_symbols.update((name, short_name))
 
-    for fn in manifest.get("verus_hashes", {}).keys():
+    for fn in manifest.get("verus_hashes", {}):
         manifest_symbols.update((fn, fn.split("::")[-1]))
-    for fn in manifest.get("ghost_pruning_bindings", {}).keys():
+    for fn in manifest.get("ghost_pruning_bindings", {}):
         manifest_symbols.add(fn)
     for binding in manifest.get("cross_language_bindings", []):
         for sym in binding.get("lean_symbols", []):
@@ -138,10 +143,10 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
         for r_fn in binding.get("rust_functions", []):
             manifest_symbols.update((r_fn, r_fn.split("::")[-1]))
 
-    strict_manifest_symbols = set()
+    strict_manifest_symbols: set[str] = set()
     for thm_name in list(core_theorems) + list(conjectural_theorems):
         strict_manifest_symbols.update((thm_name, thm_name.split(".")[-1]))
-    for spec_name in manifest.get("verus_hashes", {}).keys():
+    for spec_name in manifest.get("verus_hashes", {}):
         strict_manifest_symbols.update((spec_name, spec_name.split("::")[-1]))
 
     valid_symbols = set(manifest_symbols) | set(strict_manifest_symbols)
@@ -151,7 +156,7 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
             file_path = os.path.join(root, file)
             if file.endswith(".lean"):
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
+                    with open(file_path, encoding="utf-8") as f:
                         stripped = strip_comments(f.read(), file)
                     for fqn in extract_fqns_from_lean_content(stripped):
                         parts = fqn.split(".")
@@ -163,7 +168,7 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
                     pass
             elif file.endswith(".rs"):
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
+                    with open(file_path, encoding="utf-8") as f:
                         found_syms = _RUST_SYMBOL_REGEX.findall(f.read())
                     file_stem = os.path.splitext(file)[0]
                     parent_dir = os.path.basename(os.path.dirname(file_path))
@@ -187,7 +192,7 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
                     pass
             elif file.endswith(".py"):
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
+                    with open(file_path, encoding="utf-8") as f:
                         tree = ast.parse(f.read(), filename=file_path)
                     for node in ast.walk(tree):
                         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -201,7 +206,7 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
             os.path.join(os.path.dirname(manifest_dir), "env_manifest.json"),
         ):
             if os.path.exists(env_p):
-                with open(env_p, "r", encoding="utf-8") as emf:
+                with open(env_p, encoding="utf-8") as emf:
                     valid_symbols.update(json.load(emf).keys())
                 break
     except Exception:
@@ -288,7 +293,7 @@ def _check_single_doc_file(
     if not os.path.exists(doc_path) or not doc_path.endswith(".md"):
         return
     try:
-        with open(doc_path, "r", encoding="utf-8") as f:
+        with open(doc_path, encoding="utf-8") as f:
             lines = f.readlines()
     except Exception:
         return
@@ -309,7 +314,7 @@ def _check_single_doc_file(
                 continue
             if link.startswith("file:///"):
                 errors.append(
-                    f"[DOC CHECK ERROR] {doc_rel}:{i+1} - Invalid file path: '{link}'"
+                    f"[DOC CHECK ERROR] {doc_rel}:{i + 1} - Invalid file path: '{link}'"
                 )
                 continue
             target = link.split("#")[0]
@@ -317,7 +322,7 @@ def _check_single_doc_file(
                 doc_path, target, manifest_dir, all_files_cache, all_dirs_cache
             ):
                 errors.append(
-                    f"[DOC CHECK ERROR] {doc_rel}:{i+1} - Invalid file path: '{link}'"
+                    f"[DOC CHECK ERROR] {doc_rel}:{i + 1} - Invalid file path: '{link}'"
                 )
 
         if classification != "authoritative":
@@ -329,13 +334,12 @@ def _check_single_doc_file(
                 len(sym) > 3
                 and sym not in _DOC_IGNORE_SYMBOLS
                 and sym.lower() not in _DOC_IGNORE_SYMBOLS
+                and sym in line_no_bt
+                and re.search(r"\b" + re.escape(sym) + r"\b", line_no_bt)
             ):
-                if sym in line_no_bt and re.search(
-                    r"\b" + re.escape(sym) + r"\b", line_no_bt
-                ):
-                    errors.append(
-                        f"[DOC CHECK ERROR] {doc_rel}:{i+1} - Static unquoted symbol reference detected (must use backticks): '{sym}'"
-                    )
+                errors.append(
+                    f"[DOC CHECK ERROR] {doc_rel}:{i + 1} - Static unquoted symbol reference detected (must use backticks): '{sym}'"
+                )
 
         for bt in re.findall(r"`([^`]+)`", line):
             if "/" in bt or bt.endswith(path_exts):
@@ -350,7 +354,7 @@ def _check_single_doc_file(
                     doc_path, target, manifest_dir, all_files_cache, all_dirs_cache
                 ):
                     errors.append(
-                        f"[DOC CHECK ERROR] {doc_rel}:{i+1} - Invalid file path: '{bt}'"
+                        f"[DOC CHECK ERROR] {doc_rel}:{i + 1} - Invalid file path: '{bt}'"
                     )
             elif re.match(r"^[a-zA-Z_][a-zA-Z0-9_::\.]*(?:\(\))?$", bt):
                 _check_backtick_symbol(
@@ -382,7 +386,7 @@ def _check_semantic_report_sync(manifest, repo_root, manifest_dir, errors):
                 f"[DOC CHECK ERROR] semantic_verification_report.md section count ({len(parsed_cross)}) does not match proof_manifest.json cross_language_bindings ({len(manifest_cross)})."
             )
             return
-        for p_item, m_item in zip(parsed_cross, manifest_cross):
+        for p_item, m_item in zip(parsed_cross, manifest_cross, strict=True):
             if p_item.get("section") != m_item.get("section"):
                 errors.append(
                     f"[DOC CHECK ERROR] Cross-language binding section title mismatch: '{p_item.get('section')}' vs '{m_item.get('section')}'"
@@ -412,7 +416,7 @@ def check_documentation(manifest, repo_root=None):
         valid_symbols,
     ) = _collect_manifest_and_repo_symbols(manifest, manifest_dir)
 
-    errors = []
+    errors: list[str] = []
     for doc_path, classification in docs_to_check:
         _check_single_doc_file(
             doc_path,

@@ -5,7 +5,7 @@ A high-performance algorithmic engine for analyzing odd quasiperfect numbers and
 This tool leverages state-of-the-art computational number theory, including Legendre-Cattaneo Sieving, Pollard's Rho Factorization, Miller-Rabin Primality Testing, and the Tonelli-Shanks algorithm across composite moduli. 
 
 > [!WARNING]
-> **Coverage is incomplete.** The engine is an engineering prototype. It only considers primes below 250,000 with exponent 2e ≤ 8, its CDG forced-cascade pruning rule reads a Lean theorem about primes dividing σ(N) as if it forced those primes into N, several pruning bounds only account for components in its own list, and the exact ray-casting stage (Phase 4) has never run. A run that finds no quasiperfect number does not establish a lower bound on N.
+> **Coverage is incomplete.** The engine is an engineering prototype. Although `bounds_manifest.json` configures dynamic defaults (`sieve_limit = 0` and `max_exponent = 0`, derived in `src/sieve.rs` from `prefix_stop_threshold` and the target bound) and legacy CDG forced-cascade pruning has been removed, several pruning bounds still only account for components in the engine's finite list, and the exact ray-casting stage (Phase 4) has not established exhaustive coverage. A run that finds no quasiperfect number does not establish a lower bound on N.
 
 > [!NOTE]
 > **Recent Optimization**: The engine has been structurally upgraded to utilize **lock-free parallel execution via Rayon** across all initialization phases. Previous single-threaded bottlenecks have been completely eliminated, ensuring the engine optimally saturates all CPU cores from the first evaluation log.
@@ -52,7 +52,7 @@ The engine initiates by building a space of mathematically viable "Prime Powers"
 ### Phase 2: Dynamic Prefix DFS Construction (`src/dfs_tree.rs`)
 Using the surviving components from Phase 1, we execute a lock-free Depth-First Search array to dynamically construct mathematical "Prefixes" ($n_l$). We halt recursion when our prefix combination surpasses a predefined upper bound target. Threads branch sub-trees autonomously, eliminating global stack contention and yielding `Prefix` objects containing $n_l$ and $\sigma$ values $s_l$.
 
-> **Search scope (#565).** Phase 1 only builds components for primes below `SIEVE_LIMIT` (250,000) and exponents $2e$ with $e \le$ `MAX_EXPONENT` (4). The DFS only ever extends prefixes from that list, and its starvation and minimum-factor prunes bound the remaining suffix using that list alone. A run therefore covers the $N$ built from those prime powers (plus the ray-cast cofactors of prefixes that reach `PREFIX_STOP_THRESHOLD`), **not** every $N$ in the target interval. Its output is not a lower bound on quasiperfect numbers. A complete, certificate-producing search is tracked in #569.
+> **Search scope (#565).** By default, `bounds_manifest.json` sets `sieve_limit` and `max_exponent` to `0`, so `src/sieve.rs` dynamically derives the effective prime limit from `prefix_stop_threshold` and the target bound (`compute_effective_sieve_limit`) and the maximum half-exponent $e$ per prime from the target bound (`max_exponent_for_prime`), unless explicit positive limits are passed via CLI or environment overrides. The DFS still only extends prefixes from that finite component list, and its starvation and minimum-factor prunes bound the remaining suffix using that list alone. A prototype run therefore does **not** establish a lower bound on quasiperfect numbers. For TCB-minimizing, Lean-checked bounds, use the live **make proof-tree** / `../lean4-proofs/Validator.lean` certificate workflow (scaling tracked in #569).
 
 ### Phase 3: Exact Valuation Sieve & Ray-Casting Preparations (`src/main.rs`)
 We take the generated Prefix structures and stream them across all available system cores using `rayon`, locking-in high-performance exact ray-casting bounds for each mathematical branch concurrently.
@@ -136,9 +136,10 @@ Strictly ensures all roots derived computationally are validated via intrinsic s
 To ensure 100% layout coverage and prevent documentation drift, the following complete list of active Rust source and build configuration files in this sub-module are indexed and verified:
 
 - `build.rs`
-- `build_script_tests.rs`
+- `tests/build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
+- `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/startup.rs`
 - `src/standalone.rs`
@@ -176,4 +177,9 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/sidecar_resolver.rs`
 - `src/sidecar_resolver_tests.rs`
 - `src/math/mod.rs`
+- `src/math/factorization.rs`
+- `src/math/modular.rs`
+- `src/math/residue.rs`
+- `src/math/sigma.rs`
+- `src/math/tests.rs`
 

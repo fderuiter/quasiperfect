@@ -1,12 +1,15 @@
 """Engine telemetry parsing, queue dispatch, and JSON telemetry export."""
 
+import contextlib
 import json
 import os
 import queue
+import tempfile
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import cert_util
+
 from dashboard.config import (
     MAX_THROUGHPUT_HIST,
     PHASE_ICONS,
@@ -28,12 +31,23 @@ class TelemetryMixin:
     qp_found: int
     overflow_count: int
     throughput_hist: list[float]
+    bound_min: int
+    bound_max: int
+    sieve_limit: int
+    max_exponent: int
 
     if TYPE_CHECKING:
 
         def _log(self, text: str, level: str = "info") -> None: ...
+        def _format_scope_notice(
+            self,
+            sieve_limit: int,
+            max_exponent: int,
+            exhaustive: bool,
+        ) -> str: ...
+        def _format_scope_summary(self) -> str: ...
 
-    def _parse_line_for_ui(self, line):
+    def _parse_line_for_ui(self: "TelemetryMixin | None", line):
         if line.startswith("DATA|"):
             return None
 
@@ -123,7 +137,7 @@ class TelemetryMixin:
 
         return {"type": "unstructured", "line": line}
 
-    def _process_queue(self, max_items: Optional[int] = None) -> int:
+    def _process_queue(self, max_items: int | None = None) -> int:
         processed = 0
         while max_items is None or processed < max_items:
             try:
@@ -268,7 +282,10 @@ class TelemetryMixin:
                 "done": "Done",
                 "overflow": "Overflow",
             }
-            return tag_map.get(event.get("event")), event
+            raw_event_name = event.get("event")
+            return (
+                tag_map.get(raw_event_name) if isinstance(raw_event_name, str) else None
+            ), event
         for key in (
             "SearchScope",
             "Phase",
@@ -299,8 +316,14 @@ class TelemetryMixin:
             self.target_bound = (
                 f"10^{self.target_bound_min} < N < 10^{self.target_bound_max}"
             )
-            self.scope_sieve_limit = int(data.get("sieve_limit", self.sieve_limit))
-            self.scope_max_exponent = int(data.get("max_exponent", self.max_exponent))
+            raw_sieve_limit = data.get("sieve_limit", self.sieve_limit)
+            raw_max_exponent = data.get("max_exponent", self.max_exponent)
+            self.scope_sieve_limit = int(
+                raw_sieve_limit if raw_sieve_limit is not None else self.sieve_limit
+            )
+            self.scope_max_exponent = int(
+                raw_max_exponent if raw_max_exponent is not None else self.max_exponent
+            )
             self.search_exhaustive = bool(data.get("exhaustive", False))
             self.scope_notice = self._format_scope_notice(
                 self.scope_sieve_limit,
@@ -396,13 +419,20 @@ class TelemetryMixin:
             total_branches = int(data.get("total_branches", 0))
             ap = int(data.get("ap", 0))
             rp = int(data.get("rp", 0))
+            bp = int(data.get("bp", 0))
             self.progress_pct = 100.0
             self.processed_text = f"{total_branches:,}"
             self.abundance_pruned = ap
-            self.status_text = f"DFS complete. Evaluated Branches: {total_branches} | AbPruned: {ap} | RaycastPruned: {rp}"
+            self.raycast_pruned = rp
+            self.boundary_pruned = bp
+            self.status_text = (
+                f"DFS complete. Evaluated Branches: {total_branches} | "
+                f"AbPruned: {ap} | RaycastPruned: {rp} | BoundaryPruned: {bp}"
+            )
             self.eta_text = "0s"
             self._log(
-                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} raycast_pruned={rp:,}",
+                f"🌳 DFS complete: branches={total_branches:,} ab_pruned={ap:,} "
+                f"raycast_pruned={rp:,} boundary_pruned={bp:,}",
                 "success",
             )
         elif event_type == "Done":
@@ -454,6 +484,12 @@ class TelemetryMixin:
                 "max_exponent": max_exponent,
                 "exhaustive": exhaustive,
             },
+            "pruning": {
+                "abundance_pruned": getattr(self, "abundance_pruned", 0),
+                "raycast_pruned": getattr(self, "raycast_pruned", 0),
+                "boundary_pruned": getattr(self, "boundary_pruned", 0),
+                "overflow_count": getattr(self, "overflow_count", 0),
+            },
             "lean_statuses": {
                 "sorry_count": (
                     self.lean_status.sorry_count if hasattr(self, "lean_status") else 0
@@ -482,8 +518,25 @@ class TelemetryMixin:
             if output_dir
             else "telemetry.json"
         )
+        tmp_path = None
         try:
-            with open(telemetry_path, "w", encoding="utf-8") as f:
-                json.dump(telemetry, f, indent=2)
+            telemetry_abs = os.path.abspath(telemetry_path)
+            telemetry_dir = os.path.dirname(telemetry_abs)
+            os.makedirs(telemetry_dir, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=telemetry_dir,
+                prefix=".telemetry.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = tmp_file.name
+                json.dump(telemetry, tmp_file, indent=2)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(tmp_path, telemetry_abs)
         except Exception:
-            pass
+            if tmp_path and os.path.exists(tmp_path):
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_path)

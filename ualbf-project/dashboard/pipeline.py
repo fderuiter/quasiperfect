@@ -1,5 +1,6 @@
 """Pipeline orchestration, engine subprocess execution, and lifecycle state."""
 
+import contextlib
 import os
 import queue
 import select
@@ -7,9 +8,10 @@ import signal
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 
 import time_utils
+
 from dashboard.config import _MAX_EXP
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
@@ -48,15 +50,15 @@ class PipelineMixin:
     checkpoint_path: str
     checkpoint_interval_sec: int
     no_resume: bool
-    threads: Optional[int]
-    signing_key_path: Optional[str]
+    threads: int | None
+    signing_key_path: str | None
     allow_ephemeral_signing_key: bool
     script_dir: str
     lean_project: str
     lean_status: Any
     current_run: int
-    last_run_success: Optional[bool]
-    last_engine_exit_code: Optional[int]
+    last_run_success: bool | None
+    last_engine_exit_code: int | None
     bound_history: list[tuple[int, int, str, float]]
     verified_floor: str
     search_exhaustive: bool
@@ -66,6 +68,8 @@ class PipelineMixin:
     search_scope_status: str
     target_bound: str
     abundance_pruned: int
+    raycast_pruned: int
+    boundary_pruned: int
     overflow_count: int
     progress_pct: float
     processed_text: str
@@ -76,6 +80,9 @@ class PipelineMixin:
     if TYPE_CHECKING:
 
         def _log(self, text: str, level: str = "info") -> None: ...
+        def _record_bound_history(
+            self, bound_min: int, bound_max: int, result: str, elapsed: float
+        ) -> None: ...
 
     # ═══════════════════════════════════════════════════════════════════
     #  RunState properties & shutdown coordination
@@ -288,8 +295,8 @@ class PipelineMixin:
 
                 if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
                     elapsed = time.time() - run_start
-                    self.bound_history.append(
-                        (self.bound_min, self.bound_max, "⏹ Aborted", elapsed)
+                    self._record_bound_history(
+                        self.bound_min, self.bound_max, "⏹ Aborted", elapsed
                     )
                     break
 
@@ -337,8 +344,8 @@ class PipelineMixin:
                     result = "⏹ Aborted"
                 else:
                     result = "✗ Failed"
-                self.bound_history.append(
-                    (self.bound_min, self.bound_max, result, elapsed)
+                self._record_bound_history(
+                    self.bound_min, self.bound_max, result, elapsed
                 )
 
                 if self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN:
@@ -371,10 +378,6 @@ class PipelineMixin:
 
                 if getattr(self, "is_headless", False):
                     self.stop_event.set()
-                    break
-
-                if self._drain_pending_actions():
-                    self.request_shutdown()
                     break
 
                 outcome = ActionOutcome.EXIT
@@ -412,6 +415,8 @@ class PipelineMixin:
     def _reset_engine_stats(self):
         self.paused = False
         self.abundance_pruned = 0
+        self.raycast_pruned = 0
+        self.boundary_pruned = 0
         self.overflow_count = 0
         self.progress_pct = 0.0
         self.processed_text = "0"
@@ -470,7 +475,7 @@ class PipelineMixin:
         csv_file = None
         exec_results_file = None
         run_output_file = None
-        process: Optional[subprocess.Popen[Any]] = None
+        process: subprocess.Popen[Any] | None = None
 
         exec_results_dirty = False
         run_output_dirty = False
@@ -478,7 +483,7 @@ class PipelineMixin:
         dirty_output_lines = 0
         last_output_flush = time.time()
 
-        def _flush_output_files(now_ts: Optional[float] = None) -> None:
+        def _flush_output_files(now_ts: float | None = None) -> None:
             nonlocal exec_results_dirty, run_output_dirty, csv_dirty
             nonlocal dirty_output_lines, last_output_flush
             if exec_results_dirty and exec_results_file is not None:
@@ -501,7 +506,7 @@ class PipelineMixin:
             write_header = (
                 not os.path.exists(log_path) or os.path.getsize(log_path) == 0
             )
-            log_file = open(log_path, "a")
+            log_file = open(log_path, "a")  # noqa: SIM115
 
             if write_header:
                 self._trace_write_file_header(log_file)  # type: ignore[attr-defined]
@@ -512,9 +517,9 @@ class PipelineMixin:
             write_csv_header = (
                 not os.path.exists(csv_path) or os.path.getsize(csv_path) == 0
             )
-            csv_file = open(csv_path, "a")
-            exec_results_file = open(exec_results_path, "a")
-            run_output_file = open(run_output_path, "a")
+            csv_file = open(csv_path, "a")  # noqa: SIM115
+            exec_results_file = open(exec_results_path, "a")  # noqa: SIM115
+            run_output_file = open(run_output_path, "a")  # noqa: SIM115
             if write_csv_header:
                 csv_file.write(
                     "timestamp,event_type,attribute1,attribute2,attribute3,factors\n"
@@ -712,8 +717,23 @@ class PipelineMixin:
                         if json_event
                         else line
                     )
+                    raycast_pruned = (
+                        int(json_event.get("rp", 0))
+                        if isinstance(json_event, dict)
+                        else None
+                    )
+                    boundary_pruned = (
+                        int(json_event.get("bp", 0))
+                        if isinstance(json_event, dict)
+                        else None
+                    )
                     self._trace_write_dfs_results(  # type: ignore[attr-defined]
-                        log_file, ts_full, dfs_trace_line, phase2_elapsed
+                        log_file,
+                        ts_full,
+                        dfs_trace_line,
+                        phase2_elapsed,
+                        raycast_pruned=raycast_pruned,
+                        boundary_pruned=boundary_pruned,
                     )
                     log_file.flush()
                     last_log_time = now
@@ -899,17 +919,13 @@ class PipelineMixin:
         finally:
             if process is not None:
                 if process.stdout is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         process.stdout.close()
-                    except Exception:
-                        pass
                 self.process_runner.clear(process)
             self.paused = False
             if log_file:
-                try:
+                with contextlib.suppress(Exception):
                     log_file.close()
-                except Exception:
-                    pass
             if csv_file:
                 try:
                     if csv_dirty:

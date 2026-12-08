@@ -7,6 +7,7 @@ import sys
 
 import cert_util
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.certificate import (
     check_continuity,
@@ -315,7 +316,10 @@ def _aggregate_node_certs(
     ]
 
     check_cont_fn(loaded_certs)
-    verify_paths_fn(loaded_certs)
+    if getattr(args, "recovery_output", None) is not None:
+        verify_paths_fn(loaded_certs, recovery_output_path=args.recovery_output)
+    else:
+        verify_paths_fn(loaded_certs)
 
     agg_tel = loaded_certs[0]["telemetry"].copy()
     all_path_ranges: list = []
@@ -353,9 +357,9 @@ def _aggregate_node_certs(
             file=sys.stderr,
         )
         sys.exit(1)
-    assert (
-        agg_tel["math_interruptions"] == 0
-    ), f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+    assert agg_tel["math_interruptions"] == 0, (
+        f"Aggregated math_interruptions must be 0, got {agg_tel['math_interruptions']}"
+    )
     agg_tel["bounds_exceeded"] = any(
         c["telemetry"].get("bounds_exceeded", False) for c in loaded_certs
     )
