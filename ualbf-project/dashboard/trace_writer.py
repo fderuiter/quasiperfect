@@ -240,11 +240,21 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_dfs_results(self, f, ts, dfs_line, elapsed_sec):
+    def _trace_write_dfs_results(
+        self,
+        f,
+        ts,
+        dfs_line,
+        elapsed_sec,
+        raycast_pruned=None,
+        boundary_pruned=None,
+    ):
         """Write the Phase 2 DFS completion results box."""
         m = RE_DFS_TRACE.match(dfs_line)
         branches = m.group(1) if m else "?"
         ab = m.group(2) if m else "?"
+        rp_str = str(0 if raycast_pruned is None else raycast_pruned)
+        bp_str = str(0 if boundary_pruned is None else boundary_pruned)
 
         elapsed_str = (
             f"~{elapsed_sec:.0f}s"
@@ -258,7 +268,8 @@ class TraceWriterMixin:
             "           ┌────────────────────────────────────────────────────────────┐\n"
             f"           │  Evaluated Branches:  {branches:>10s}                          │\n"
             f"           │  Abundance-pruned:    {ab:>10s}                          │\n"
-            "           │  Ray-cast rejections:          0   (no candidates survived)  │\n"
+            f"           │  Ray-cast rejections: {rp_str:>10s}                          │\n"
+            f"           │  Boundary-pruned:     {bp_str:>10s}                          │\n"
             "           └────────────────────────────────────────────────────────────┘\n"
             "\n"
         )

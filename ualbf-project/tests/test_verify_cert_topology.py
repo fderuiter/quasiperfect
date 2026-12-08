@@ -58,7 +58,7 @@ class TestPathContinuityValidation:
             verify_telemetry_paths([cert])
         assert exc_info.value.code != 0
 
-    def test_path_ranges_gap_fails_and_writes_recovery(self, tmp_path, monkeypatch):
+    def test_path_ranges_gap_fails_and_writes_recovery(self, tmp_path):
         """If there is a gap in path ranges, verification fails and writes recovery file."""
         manifest = make_manifest()
 
@@ -70,9 +70,6 @@ class TestPathContinuityValidation:
         cert = build_cert("placeholder", path_ranges=path_ranges)
         cert_path, manifest_path = write_files(manifest, cert)
 
-        # Change directory to tmp_path so the recovery file is written there
-        monkeypatch.chdir(tmp_path)
-
         recovery_file = os.path.join(str(tmp_path), "recovery_work_units.json")
         if os.path.exists(recovery_file):
             os.remove(recovery_file)
@@ -81,7 +78,7 @@ class TestPathContinuityValidation:
 
         with pytest.raises(SystemExit) as exc_info:
             # We want to run the verify_telemetry_paths call
-            verify_telemetry_paths([cert])
+            verify_telemetry_paths([cert], recovery_output_path=recovery_file)
         assert exc_info.value.code != 0
 
         # Verify recovery file exists and contains the correct gap: start [2] -> end [3]
@@ -92,7 +89,7 @@ class TestPathContinuityValidation:
         assert gaps[0]["start_bound"] == [2]
         assert gaps[0]["end_bound"] == [3]
 
-    def test_path_ranges_multiple_gaps(self, tmp_path, monkeypatch):
+    def test_path_ranges_multiple_gaps(self, tmp_path):
         """Test detection of multiple gaps in the path chain."""
         # [2] to [3] is missing, [4] to [] is missing
         path_ranges = [
@@ -100,7 +97,6 @@ class TestPathContinuityValidation:
             {"start_bound": [3], "end_bound": [4]},
         ]
         cert = build_cert("placeholder", path_ranges=path_ranges)
-        monkeypatch.chdir(tmp_path)
 
         recovery_file = os.path.join(str(tmp_path), "recovery_work_units.json")
         if os.path.exists(recovery_file):
@@ -109,7 +105,7 @@ class TestPathContinuityValidation:
         from verify_cert import verify_telemetry_paths
 
         with pytest.raises(SystemExit):
-            verify_telemetry_paths([cert])
+            verify_telemetry_paths([cert], recovery_output_path=recovery_file)
 
         assert os.path.exists(recovery_file)
         with open(recovery_file, "r") as f:

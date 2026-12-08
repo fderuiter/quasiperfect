@@ -50,15 +50,14 @@ exclude = [
 source = [".", "paper"]
 omit = [
     "*/tests/*",
-    "*/scripts/*",
     "*/prototypes/*",
     "*/experimental/*",
-    "*/run_gui.py",
     "*/test_*.py",
 ]
 
 [tool.coverage.report]
-fail_under = 80
+# Tiered thresholds (80% core floor + active-module ratchet floors in ualbf-project/coverage_ratchet.json)
+# are enforced by ualbf-project/scripts/check_python_quality.py via scripts/check_coverage_gates.py.
 show_missing = true
 
 [tool.pytest.ini_options]

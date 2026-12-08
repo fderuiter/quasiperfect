@@ -75,11 +75,14 @@ def _touch_lean_sources(cwd, past):
                 pass
 
 
-def _build_lean_if_needed(cwd, env, record_failure):
+def _build_lean_if_needed(cwd, env, record_failure, repo_root=None):
     fetch_fn = resolve_auditor_attr(
         "fetch_proofwidgets_assets", fetch_proofwidgets_assets
     )
-    fetch_fn(cwd, env)
+    if fetch_fn is fetch_proofwidgets_assets and repo_root is not None:
+        fetch_fn(cwd, env, repo_root=repo_root)
+    else:
+        fetch_fn(cwd, env)
 
     is_gha = os.environ.get("GITHUB_ACTIONS") == "true"
     lake_build_dir = os.path.join(cwd, ".lake", "build")
@@ -101,7 +104,7 @@ def _build_lean_if_needed(cwd, env, record_failure):
             record_failure("lean_build", "lake build UALBF returned non-zero")
 
 
-def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
+def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot, repo_root=None):
     lean_path_dirs = [
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib", "lean")),
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib")),
@@ -156,11 +159,15 @@ def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot):
                 lean_path_dirs.append(entry)
     env["LEAN_PATH"] = ":".join(lean_path_dirs)
 
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+    resolved_root = (
+        os.path.abspath(repo_root)
+        if repo_root is not None
+        else resolve_auditor_attr("get_repo_root", get_repo_root)()
+    )
     cur_root = os.getcwd()
     cwd_parent = os.path.dirname(os.path.abspath(cwd))
     dynlib_scan_dirs = []
-    for pr in [cur_root, repo_root, cwd_parent]:
+    for pr in [cur_root, resolved_root, cwd_parent]:
         for sub in [
             os.path.join(pr, "target", "release"),
             os.path.join(pr, "verification-lib", "target", "release"),
@@ -369,7 +376,7 @@ def _parse_lean_axiom_output(
 
 
 def _run_lean_verification_stage(
-    cwd, past, core_theorems, allowed_axioms, record_failure
+    cwd, past, core_theorems, allowed_axioms, record_failure, repo_root=None
 ):
     env = os.environ.copy()
     lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
@@ -377,7 +384,7 @@ def _run_lean_verification_stage(
         env["LEAN_SYSROOT"] = lean_sysroot
         env["PATH"] = f"{os.path.join(lean_sysroot, 'bin')}:{env.get('PATH', '')}"
 
-    _build_lean_if_needed(cwd, env, record_failure)
+    _build_lean_if_needed(cwd, env, record_failure, repo_root=repo_root)
 
     lean_file = "find_axioms.lean"
     lean_path = os.path.join(cwd, lean_file)
@@ -391,7 +398,9 @@ def _run_lean_verification_stage(
     except Exception:
         pass
 
-    dynlib_args = _build_lean_env_and_dynlibs(cwd, env, lean_sysroot)
+    dynlib_args = _build_lean_env_and_dynlibs(
+        cwd, env, lean_sysroot, repo_root=repo_root
+    )
     result, output, lean_timed_out = _run_lean_axiom_extraction(
         cwd, env, lean_file, lean_path, dynlib_args, record_failure
     )
