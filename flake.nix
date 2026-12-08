@@ -521,6 +521,7 @@ with open("pubkey.txt", "w") as f:
           nativeBuildInputs = [
             pkgs.m4
             pkgs.cargo-llvm-cov
+            pkgs.pre-commit
             rustToolchain
           ];
           buildInputs = [
@@ -562,6 +563,12 @@ with open("pubkey.txt", "w") as f:
             export Z3_SYS_Z3_HEADER="${pkgs.z3.dev}/include/z3.h"
             export Z3_LIBRARY_PATH_OVERRIDE="${pkgs.z3}/lib"
             export CPATH="$PWD/ualbf-project/verification-lib/include:$PWD/ualbf-project/target/include:$CPATH"
+            if [ -e .git ]; then
+              PRE_COMMIT_HOOK="$(git rev-parse --git-path hooks/pre-commit 2>/dev/null || echo .git/hooks/pre-commit)"
+              if [ ! -f "$PRE_COMMIT_HOOK" ]; then
+                pre-commit install --install-hooks || true
+              fi
+            fi
           '';
         };
       }

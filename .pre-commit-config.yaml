@@ -1,0 +1,38 @@
+repos:
+  - repo: local
+    hooks:
+      - id: rust-fmt
+        name: Rust formatting (cargo fmt --check)
+        entry: cargo fmt --manifest-path ualbf-project/Cargo.toml --check
+        language: system
+        files: \.rs$
+        pass_filenames: false
+
+      - id: lean-fmt
+        name: Lean formatting (check_lean_fmt.sh)
+        entry: ualbf-project/scripts/check_lean_fmt.sh
+        language: system
+        files: \.lean$
+        pass_filenames: false
+
+      - id: lean-quality
+        name: Lean code quality (check-code-quality.sh)
+        entry: ualbf-project/scripts/check-code-quality.sh
+        language: system
+        files: \.lean$
+        pass_filenames: false
+
+      - id: check-literals
+        name: Hardcoded literal check (check_literals.py)
+        entry: python3 ualbf-project/scripts/check_literals.py
+        language: system
+        files: (\.(rs|lean)$|bounds_manifest\.json$)
+        pass_filenames: false
+
+      - id: python-lint
+        name: Python formatting and linting (black & flake8)
+        entry: >-
+          bash -c 'status=0; python3 -m black --check "$@" || status=$?; python3 -m flake8 "$@" || status=$?; exit $status' --
+        language: system
+        files: \.py$
+        exclude: '(^|/)(experimental|\.lake|venv|\.venv|\.direnv|lean-built|result|test-env|test_env|env|\.env|target)(/|$)'
