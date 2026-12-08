@@ -1502,6 +1502,11 @@ if __name__ == "__main__":
         description="Verify UALBF Formal Exhaustion Certificate"
     )
     parser.add_argument(
+        "--version",
+        action="version",
+        version="%(prog)s 0.1.0",
+    )
+    parser.add_argument(
         "--cert",
         nargs="+",
         default=None,

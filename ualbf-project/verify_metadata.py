@@ -17,12 +17,15 @@ headers (z3.h). All local checks (including check-core and check-python targets)
 This suite has been thoroughly verified across all gating environments.
 """
 
+import argparse
 import json
 import os
 import re
 import sys
 
 import lean_util
+
+__version__ = "0.1.0"
 
 
 def get_nested_value(d, path):
@@ -824,7 +827,28 @@ def extract_backticks_with_lines(file_path):
     return items
 
 
-def main():
+def build_arg_parser():
+    parser = argparse.ArgumentParser(
+        description=(
+            "Verify UALBF metadata manifests, bounds manifest consistency, "
+            "documentation code references, and README backtick integrity."
+        )
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    return parser
+
+
+def parse_args(argv=None):
+    return build_arg_parser().parse_args(argv)
+
+
+def main(argv=None):
+    if argv is not None:
+        parse_args(argv)
     base_dir = os.path.dirname(os.path.abspath(__file__))
     manifest_path = os.path.join(base_dir, "metadata_manifest.json")
 
@@ -1199,4 +1223,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])
