@@ -9,6 +9,7 @@ import threading
 import time
 from typing import Any, Optional
 
+from dashboard.config import _PROJECT_ROOT
 from dashboard.lifecycle import ProcessGroupRunner
 
 
@@ -27,8 +28,12 @@ class LeanProofStatus:
         self.theorems: dict[str, str] = (
             {}
         )  # name → ("verified"|"sorry"|"axiom"|"missing")
+        self.hashes: dict[str, str] = {}
+        self.verified_logic_hash: str = ""
         self.sorry_count = 0
         self.axiom_count = 0
+        self.scan_ok: Optional[bool] = None
+        self.scan_error: Optional[str] = None
         self.build_ok: Optional[bool] = None  # None=not run, True=success, False=failed
         self.build_errors: list[str] = []
         self.build_warnings: list[str] = []
@@ -40,15 +45,27 @@ class LeanProofStatus:
         self.theorems = {}
         self.hashes = {}
         self.verified_logic_hash = ""
+        self.scan_ok = False
+        self.scan_error = None
 
-        manifest_path = os.environ.get("UALBF_PROOF_MANIFEST", "../proof_manifest.json")
+        env_manifest = os.environ.get("UALBF_PROOF_MANIFEST", "").strip()
+        manifest_path = env_manifest or os.path.join(
+            _PROJECT_ROOT, "proof_manifest.json"
+        )
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 manifest = json.load(f)
 
+            if not isinstance(manifest, dict):
+                raise ValueError("Proof manifest root must be a JSON object")
+
             self.verified_logic_hash = manifest.get("verified_logic_hash", "")
 
-            for thm in manifest.get("theorems", []):
+            theorems = manifest.get("theorems", [])
+            if not isinstance(theorems, list):
+                raise ValueError("Proof manifest 'theorems' field must be a list")
+
+            for thm in theorems:
                 full_name = thm.get("name", "")
                 base_name = full_name.split(".")[-1]
 
@@ -63,8 +80,12 @@ class LeanProofStatus:
                     self.sorry_count += 1
                 elif status in ["axiom", "axiomatic"]:
                     self.axiom_count += 1
-        except Exception:
-            pass
+
+            self.scan_ok = True
+            self.scan_error = None
+        except Exception as exc:
+            self.scan_ok = False
+            self.scan_error = f"Failed to load proof manifest '{manifest_path}': {exc}"
 
     def run_lake_build(
         self,
