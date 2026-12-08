@@ -9,16 +9,13 @@ import pytest
 import auditor
 
 
-def test_proof_audit_staging_workspace_immutability():
+def test_proof_audit_staging_workspace_immutability(isolated_workspace):
     """
     Verify that proof auditing executes inside an isolated staging directory
     (/tmp/ualbf_audit_<uuid>), ensuring 100% host workspace read-only immutability.
     """
-    project_dir = Path(__file__).parent.parent.resolve()
+    project_dir = isolated_workspace.project_dir.resolve()
     manifest_path = project_dir / "proof_manifest.json"
-    backup_path = project_dir / "proof_manifest.json.bak"
-    if manifest_path.exists():
-        shutil.copy2(manifest_path, backup_path)
 
     # Record mtime and permissions of host workspace files before audit
     host_file_snapshots = {}
@@ -78,8 +75,8 @@ def test_proof_audit_staging_workspace_immutability():
         ), mock.patch(
             "auditor.check_imports", return_value=True
         ):
-            # Run auditor
-            auditor.generate_manifest()
+            # Run auditor against isolated workspace
+            auditor.generate_manifest(repo_root=str(project_dir))
 
         # Verify staging workspace was established under /tmp/ualbf_audit_
         assert len(observed_staging_dirs) > 0
@@ -110,8 +107,6 @@ def test_proof_audit_staging_workspace_immutability():
 
     finally:
         auditor._setup_staging_workspace = original_setup
-        if backup_path.exists():
-            shutil.move(backup_path, manifest_path)
 
 
 def test_concurrent_audit_staging_isolation():
@@ -129,11 +124,9 @@ def test_concurrent_audit_staging_isolation():
             tmp_path = Path(tmp)
             (tmp_path / "bounds_manifest.json").write_text(bounds_src.read_text())
 
-            old_cwd = os.getcwd()
-            os.chdir(tmp)
+            audit_id = uuid.uuid4().hex
+            s_dir = f"/tmp/ualbf_audit_{audit_id}"
             try:
-                audit_id = uuid.uuid4().hex
-                s_dir = f"/tmp/ualbf_audit_{audit_id}"
                 auditor._setup_staging_workspace(tmp, s_dir)
                 staging_dirs.add(s_dir)
                 assert os.path.exists(s_dir)
@@ -145,9 +138,9 @@ def test_concurrent_audit_staging_isolation():
                     assert os.path.exists(
                         os.path.join(s_dir, "env_manifest.schema.json")
                     )
-                shutil.rmtree(s_dir)
             finally:
-                os.chdir(old_cwd)
+                if os.path.exists(s_dir):
+                    shutil.rmtree(s_dir, ignore_errors=True)
 
     assert len(staging_dirs) == 2
 

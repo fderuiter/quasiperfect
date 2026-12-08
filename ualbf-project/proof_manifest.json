@@ -1088,7 +1088,7 @@
     },
     {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "adebd69435c715e2b0b6b38f973bfcb5e7a0027106b8ab0104015ad626deaba9"
+      "checksum": "8cdf72cd4b463edeaff9c1e50094898002e15a2be0dcc4d36b941180939d1665"
     },
     {
       "file": "rust-engine/src/dfs_tree.rs",
@@ -1096,11 +1096,11 @@
     },
     {
       "file": "rust-engine/src/distributed.rs",
-      "checksum": "2a4fcf1327f83d57244f6b2fd3dd8f1d0455477db6d5d5215917cff832b5d47f"
+      "checksum": "d379ab00aa77fe75a98f84950590007f486b0245ab426d4869427fd7af78da72"
     },
     {
       "file": "rust-engine/src/events.rs",
-      "checksum": "64a91e5e9d2a6fa49f8bea2cbdf14ce03835297bbc7572c166cad138e314ff92"
+      "checksum": "56730bee47827e20e5979489354a4d3407791165d81f4763ac7ad014c071a838"
     },
     {
       "file": "rust-engine/src/ffi_boundary.rs",
@@ -1124,7 +1124,7 @@
     },
     {
       "file": "rust-engine/src/main.rs",
-      "checksum": "8cb02721184ef0772340229d4bea7fbd68d55c433200bb22bbd2ecca6d9f27a9"
+      "checksum": "fdc9b9ce680582c1e81f35f877d176e9c03de248dc774236e4266ea5184c5dfa"
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
@@ -1160,7 +1160,7 @@
     },
     {
       "file": "rust-engine/src/policy.rs",
-      "checksum": "7e299c07f98f7e24678b0d01f80964f1f684d1e94873747dadac738be7637a0f"
+      "checksum": "b475992c07305354d666fcfe64753094120e1082ff3340b29d2640839fd40d02"
     },
     {
       "file": "rust-engine/src/profile.rs",
@@ -1223,6 +1223,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "60e795b0fb9229a865b9b0c1f4c5cab7e28151c8fae16371a8a41cabaa8023a6",
+  "verified_logic_hash": "20e84d8316e9bb492df4ff1855468adbe61f5a79222a80a76484eecc3dd1d449",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

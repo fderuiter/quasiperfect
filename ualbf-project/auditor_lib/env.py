@@ -83,9 +83,12 @@ def get_repo_root():
     return _PROJECT_ROOT
 
 
-def theorem_checksum(name, rel_file, status):
-    repo_root_fn = resolve_auditor_attr("get_repo_root", get_repo_root)
-    base_dir = repo_root_fn()
+def theorem_checksum(name, rel_file, status, repo_root=None):
+    if repo_root is not None:
+        base_dir = os.path.abspath(repo_root)
+    else:
+        repo_root_fn = resolve_auditor_attr("get_repo_root", get_repo_root)
+        base_dir = repo_root_fn()
     file_path = os.path.join(base_dir, "lean4-proofs", rel_file)
     if os.path.exists(file_path):
         return hash_util.hash_file_bounded(file_path)
@@ -331,8 +334,11 @@ def _find_compiled_verification_lib(search_dirs):
     return None
 
 
-def ensure_verification_lib():
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+def ensure_verification_lib(repo_root=None):
+    if repo_root is not None:
+        repo_root = os.path.abspath(repo_root)
+    else:
+        repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
     verif_lib_dir = os.path.join(repo_root, "verification-lib")
     rel_target = os.path.join(repo_root, "target", "release")
     verif_target = os.path.join(verif_lib_dir, "target", "release")
@@ -405,8 +411,11 @@ def ensure_verification_lib():
             cert_util.reload_verification_lib(repo_root)
 
 
-def fetch_proofwidgets_assets(cwd=None, env=None):
-    repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
+def fetch_proofwidgets_assets(cwd=None, env=None, repo_root=None):
+    if repo_root is not None:
+        repo_root = os.path.abspath(repo_root)
+    else:
+        repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
     script_path = os.path.join(repo_root, "scripts", "fetch_proofwidgets_assets.sh")
     if not os.path.isfile(script_path):
         script_path = os.path.join(

@@ -153,6 +153,8 @@ pub struct EngineConfig {
     pub proof_manifest: String,
     pub mode: String,
     pub controller_addr: String,
+    pub status_addr: Option<String>,
+    pub status_interval_sec: u64,
     pub cluster_token: String,
     #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub perf_profile: PerformanceProfile,
@@ -166,6 +168,7 @@ pub struct EngineConfig {
     pub heartbeat_timeout_sec: u64,
     pub heartbeat_interval_sec: u64,
     pub verify_sidecar: Option<String>,
+    pub inspect_checkpoint: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub signing_key_path: Option<String>,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
@@ -187,6 +190,7 @@ const ENGINE_VALUE_FLAGS: &[&str] = &[
     "--deterministic-seed",
     "--heartbeat-interval-sec",
     "--heartbeat-timeout-sec",
+    "--inspect-checkpoint",
     "--max-exponent",
     "--mode",
     "--prefix-stop",
@@ -196,6 +200,8 @@ const ENGINE_VALUE_FLAGS: &[&str] = &[
     "--sidecar-path",
     "--sieve-limit",
     "--signing-key-path",
+    "--status-addr",
+    "--status-interval-sec",
     "--target-max-log10",
     "--target-min-log10",
     "--threads",
@@ -556,6 +562,20 @@ pub fn build_config_from_maps(
     let controller_addr = get_opt("--controller-addr", "UALBF_CONTROLLER_ADDR")
         .unwrap_or_else(|| "127.0.0.1:8080".to_string());
 
+    let status_addr = get_opt("--status-addr", "UALBF_STATUS_ADDR")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    let status_interval_sec = match get_opt("--status-interval-sec", "UALBF_STATUS_INTERVAL_SEC") {
+        Some(v) => parse_typed::<u64>(
+            &v,
+            "--status-interval-sec",
+            "UALBF_STATUS_INTERVAL_SEC",
+            "u64",
+        )?,
+        None => 30,
+    };
+
     let cluster_token = get_opt("--cluster-token", "UALBF_CLUSTER_TOKEN").unwrap_or_default();
 
     let perf_profile = load_profile();
@@ -646,6 +666,11 @@ pub fn build_config_from_maps(
 
     let verify_sidecar = get_opt("--verify-sidecar", "UALBF_VERIFY_SIDECAR");
 
+    let inspect_checkpoint = cli_map
+        .get("--inspect-checkpoint")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
     let signing_key_path = get_opt("--signing-key-path", "UALBF_SIGNING_KEY_PATH")
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty());
@@ -711,6 +736,8 @@ pub fn build_config_from_maps(
         proof_manifest,
         mode,
         controller_addr,
+        status_addr,
+        status_interval_sec,
         cluster_token,
         perf_profile,
         sampling_rate,
@@ -721,6 +748,7 @@ pub fn build_config_from_maps(
         heartbeat_timeout_sec,
         heartbeat_interval_sec,
         verify_sidecar,
+        inspect_checkpoint,
         signing_key_path,
         allow_ephemeral_signing_key,
         skip_cert,
@@ -840,6 +868,17 @@ pub fn build_config_from_maps(
         });
     }
 
+    if config.status_interval_sec == 0 {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_STATUS_INTERVAL_SEC / --status-interval-sec".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint: "Specify a positive integer >= 1 second (e.g., --status-interval-sec 30)."
+                .to_string(),
+        });
+    }
+
     // Cross-source exclusivity and conflict checks
     if cli_map.contains_key("--verify-sidecar") && cli_map.len() > 1 {
         let mut other_flags: Vec<&String> = cli_map
@@ -851,6 +890,20 @@ pub fn build_config_from_maps(
             option_a: "--verify-sidecar".to_string(),
             option_b: other_flags[0].clone(),
             hint: "--verify-sidecar runs offline verification and cannot be combined with other CLI flags."
+                .to_string(),
+        });
+    }
+
+    if cli_map.contains_key("--inspect-checkpoint") && cli_map.len() > 1 {
+        let mut other_flags: Vec<&String> = cli_map
+            .keys()
+            .filter(|k| k.as_str() != "--inspect-checkpoint")
+            .collect();
+        other_flags.sort();
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--inspect-checkpoint".to_string(),
+            option_b: other_flags[0].clone(),
+            hint: "--inspect-checkpoint runs offline checkpoint inspection and cannot be combined with other CLI flags."
                 .to_string(),
         });
     }
@@ -884,7 +937,7 @@ pub fn build_config_from_maps(
     }
 
     // Mode-compatibility validation for explicitly set options
-    if config.verify_sidecar.is_none() {
+    if config.verify_sidecar.is_none() && config.inspect_checkpoint.is_none() {
         match config.mode.as_str() {
             "standalone" => {
                 for (cli_key, env_key) in [
@@ -898,6 +951,8 @@ pub fn build_config_from_maps(
                         "--heartbeat-interval-sec",
                         Some("UALBF_HEARTBEAT_INTERVAL_SEC"),
                     ),
+                    ("--status-addr", Some("UALBF_STATUS_ADDR")),
+                    ("--status-interval-sec", Some("UALBF_STATUS_INTERVAL_SEC")),
                 ] {
                     if let Some(source) =
                         explicit_option_source(cli_map, vars_map, cli_key, env_key)
@@ -926,6 +981,8 @@ pub fn build_config_from_maps(
                     ("--skip-cert", Some("UALBF_SKIP_CERT")),
                     ("--sampling-rate", Some("UALBF_SAMPLING_RATE")),
                     ("--deterministic-seed", Some("UALBF_DETERMINISTIC_SEED")),
+                    ("--status-addr", Some("UALBF_STATUS_ADDR")),
+                    ("--status-interval-sec", Some("UALBF_STATUS_INTERVAL_SEC")),
                 ] {
                     if let Some(source) =
                         explicit_option_source(cli_map, vars_map, cli_key, env_key)
@@ -2175,5 +2232,187 @@ mod tests {
             assert!(rendered.contains("ERROR:"));
             assert!(rendered.contains("Hint:"));
         }
+    }
+
+    #[test]
+    fn test_status_and_inspect_checkpoint_policy_validation() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        // Defaults in controller mode
+        let default_ctrl = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![],
+        )
+        .expect("default controller config should parse");
+        assert_eq!(default_ctrl.status_addr, None);
+        assert_eq!(default_ctrl.status_interval_sec, 30);
+        assert_eq!(default_ctrl.inspect_checkpoint, None);
+
+        // Controller accepts --status-addr and --status-interval-sec via CLI and env
+        let env_ctrl = parse_config_from(
+            vec!["engine".to_string()],
+            vec![
+                ("UALBF_MODE".to_string(), "controller".to_string()),
+                (
+                    "UALBF_STATUS_ADDR".to_string(),
+                    "127.0.0.1:8081".to_string(),
+                ),
+                ("UALBF_STATUS_INTERVAL_SEC".to_string(), "15".to_string()),
+            ],
+        )
+        .expect("controller env status options should parse");
+        assert_eq!(env_ctrl.status_addr.as_deref(), Some("127.0.0.1:8081"));
+        assert_eq!(env_ctrl.status_interval_sec, 15);
+
+        let cli_ctrl = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--status-addr=127.0.0.1:9090".to_string(),
+                "--status-interval-sec=5".to_string(),
+            ],
+            vec![
+                (
+                    "UALBF_STATUS_ADDR".to_string(),
+                    "127.0.0.1:8081".to_string(),
+                ),
+                ("UALBF_STATUS_INTERVAL_SEC".to_string(), "15".to_string()),
+            ],
+        )
+        .expect("controller CLI status options should override env");
+        assert_eq!(cli_ctrl.status_addr.as_deref(), Some("127.0.0.1:9090"));
+        assert_eq!(cli_ctrl.status_interval_sec, 5);
+
+        // Zero status interval rejected with BoundOutOfRange
+        let zero_cli = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--mode=controller".to_string(),
+                "--status-interval-sec=0".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(zero_cli, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected --status-interval-sec=0 to fail with BoundOutOfRange, got {:?}",
+            zero_cli
+        );
+
+        let zero_env = parse_config_from(
+            vec!["engine".to_string(), "--mode=controller".to_string()],
+            vec![("UALBF_STATUS_INTERVAL_SEC".to_string(), "0".to_string())],
+        );
+        assert!(
+            matches!(zero_env, Err(ConfigError::BoundOutOfRange { .. })),
+            "Expected UALBF_STATUS_INTERVAL_SEC=0 to fail with BoundOutOfRange, got {:?}",
+            zero_env
+        );
+
+        // Reject --status-addr and --status-interval-sec in standalone mode
+        for (args, vars) in [
+            (
+                vec![
+                    "engine".to_string(),
+                    "--status-addr=127.0.0.1:8081".to_string(),
+                ],
+                vec![],
+            ),
+            (
+                vec!["engine".to_string(), "--status-interval-sec=10".to_string()],
+                vec![],
+            ),
+            (
+                vec!["engine".to_string()],
+                vec![(
+                    "UALBF_STATUS_ADDR".to_string(),
+                    "127.0.0.1:8081".to_string(),
+                )],
+            ),
+            (
+                vec!["engine".to_string()],
+                vec![("UALBF_STATUS_INTERVAL_SEC".to_string(), "10".to_string())],
+            ),
+        ] {
+            let res = parse_config_from(args.clone(), vars.clone());
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "standalone"),
+                "Expected ({:?}, {:?}) to fail with IncompatibleModeOption(standalone), got {:?}",
+                args,
+                vars,
+                res
+            );
+        }
+
+        // Reject --status-addr and --status-interval-sec in worker mode
+        for (args, vars) in [
+            (
+                vec![
+                    "engine".to_string(),
+                    "--mode=worker".to_string(),
+                    "--status-addr=127.0.0.1:8081".to_string(),
+                ],
+                vec![],
+            ),
+            (
+                vec![
+                    "engine".to_string(),
+                    "--mode=worker".to_string(),
+                    "--status-interval-sec=10".to_string(),
+                ],
+                vec![],
+            ),
+            (
+                vec!["engine".to_string(), "--mode=worker".to_string()],
+                vec![(
+                    "UALBF_STATUS_ADDR".to_string(),
+                    "127.0.0.1:8081".to_string(),
+                )],
+            ),
+            (
+                vec!["engine".to_string(), "--mode=worker".to_string()],
+                vec![("UALBF_STATUS_INTERVAL_SEC".to_string(), "10".to_string())],
+            ),
+        ] {
+            let res = parse_config_from(args.clone(), vars.clone());
+            assert!(
+                matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "worker"),
+                "Expected ({:?}, {:?}) to fail with IncompatibleModeOption(worker), got {:?}",
+                args,
+                vars,
+                res
+            );
+        }
+
+        // --inspect-checkpoint succeeds alone and rejects other flags
+        let inspect_ok = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--inspect-checkpoint".to_string(),
+                "checkpoint.json".to_string(),
+            ],
+            vec![],
+        )
+        .expect("--inspect-checkpoint alone should parse");
+        assert_eq!(
+            inspect_ok.inspect_checkpoint.as_deref(),
+            Some("checkpoint.json")
+        );
+
+        let inspect_conflict = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--inspect-checkpoint=checkpoint.json".to_string(),
+                "--threads=2".to_string(),
+            ],
+            vec![],
+        );
+        assert!(
+            matches!(
+                inspect_conflict,
+                Err(ConfigError::ConflictingOptions { .. })
+            ),
+            "Expected --inspect-checkpoint + --threads to fail with ConflictingOptions, got {:?}",
+            inspect_conflict
+        );
     }
 }
