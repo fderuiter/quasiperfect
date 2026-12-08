@@ -1,5 +1,3 @@
-import importlib.util
-import os
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -194,7 +192,9 @@ def test_run_mandatory_script_failure(capsys):
     mock_completed_proc = MagicMock(returncode=2)
     with patch("subprocess.run", return_value=mock_completed_proc):
         result = check_python_quality.run_mandatory_script(
-            [sys.executable, "scripts/check_literals.py"], "Check Literals", project_root
+            [sys.executable, "scripts/check_literals.py"],
+            "Check Literals",
+            project_root,
         )
         assert result is False
         captured = capsys.readouterr()

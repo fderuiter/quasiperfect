@@ -1,3 +1,3 @@
 [flake8]
 ignore = E501,E402,E741,E203,W503,E226,W293,E401
-exclude = .lake,.git,__pycache__,tests,experimental,venv,.venv,.direnv,lean-built,result,test-env,test_env,env,.env,target
+exclude = .lake,.git,__pycache__,experimental,venv,.venv,.direnv,lean-built,result,test-env,test_env,env,.env,target

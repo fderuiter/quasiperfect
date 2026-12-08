@@ -1,10 +1,6 @@
 import hashlib
 import json
-import os
-import re
 from pathlib import Path
-
-import pytest
 
 
 def rotr32(x: int, n: int) -> int:
@@ -142,11 +138,7 @@ def pure_lean_sha256_emulated(data: bytes) -> str:
         a, b_val, c, d, e, f, g, h_val = h
         for i in range(64):
             t1 = (
-                h_val
-                + sha256_Sigma1(e)
-                + sha256_Ch(e, f, g)
-                + K_CONSTANTS[i]
-                + w[i]
+                h_val + sha256_Sigma1(e) + sha256_Ch(e, f, g) + K_CONSTANTS[i] + w[i]
             ) & 0xFFFFFFFF
             t2 = (sha256_Sigma0(a) + sha256_Maj(a, b_val, c)) & 0xFFFFFFFF
             h_val = g
@@ -192,9 +184,7 @@ def test_fips_180_4_test_vectors():
 
 def test_validator_lean_structure_and_no_ffi():
     """Inspects Validator.lean to ensure pure ByteArray SHA-256 and content payload logic with no FFI sha256File."""
-    validator_path = (
-        Path(__file__).parent.parent / "lean4-proofs" / "Validator.lean"
-    )
+    validator_path = Path(__file__).parent.parent / "lean4-proofs" / "Validator.lean"
     content = validator_path.read_text(encoding="utf-8")
 
     # Pure Lean SHA-256 operating on ByteArray

@@ -1,16 +1,15 @@
 import json
-import os
 import sys
 from pathlib import Path
 
 import pytest
 
-# Ensure ualbf-project root is on sys.path so `scripts.auto_merge_policy` can be imported
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, _PROJECT_ROOT)
+# Add ualbf-project/scripts to sys.path so auto_merge_policy can be imported
+_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
-import scripts.auto_merge_policy as auto_merge_policy  # noqa: E402
+import auto_merge_policy  # noqa: E402
 
 
 def _repo_root() -> Path:
@@ -209,5 +208,7 @@ def test_auto_merge_workflow_uses_paginated_fetch_and_trusted_policy():
     assert "ref: ${{ github.event.pull_request.base.ref }}" in content
     assert "git fetch" not in content
     assert "ualbf-project/scripts/auto_merge_policy.py" in content
-    assert "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
+    assert (
+        "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
+    )
     assert "is_core_file()" not in content

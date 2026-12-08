@@ -10,7 +10,6 @@ Verifies:
 5. Documentation alignment checking for active environment variables in TCB.md / README.md.
 """
 
-import json
 import os
 import shutil
 import sys
@@ -40,7 +39,9 @@ class TestEnvManifestAndUtil(unittest.TestCase):
         schema_path = os.path.join(self.repo_root, "env_manifest.schema.json")
 
         self.assertTrue(os.path.exists(manifest_path), "env_manifest.json must exist")
-        self.assertTrue(os.path.exists(schema_path), "env_manifest.schema.json must exist")
+        self.assertTrue(
+            os.path.exists(schema_path), "env_manifest.schema.json must exist"
+        )
 
         manifest, schema = env_util.load_manifest_and_schema(manifest_path, schema_path)
         self.assertIsInstance(manifest, dict)
@@ -53,7 +54,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                 "type": "invalid_type",
                 "default": None,
                 "status": "active",
-                "description": "Test"
+                "description": "Test",
             }
         }
         schema = env_util.load_manifest_and_schema()[1]
@@ -81,10 +82,14 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             self.assertEqual(env_util.get_env_var("UALBF_MAX_CERT_SIZE_MB"), 25.5)
             self.assertTrue(env_util.get_env_var("MOCK_LEAN"))
             self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 500000)
-            self.assertEqual(env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"), "1234567890abcdef")
+            self.assertEqual(
+                env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"), "1234567890abcdef"
+            )
 
     def test_require_env_var(self):
-        with mock.patch.dict(os.environ, {"UALBF_TRUSTED_PUBLIC_KEY": "abcd"}, clear=True):
+        with mock.patch.dict(
+            os.environ, {"UALBF_TRUSTED_PUBLIC_KEY": "abcd"}, clear=True
+        ):
             val = env_util.require_env_var("UALBF_TRUSTED_PUBLIC_KEY")
             self.assertEqual(val, "abcd")
 
@@ -97,7 +102,11 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             env_util.get_env_var("NON_EXISTENT_VAR_12345")
 
     def test_deprecated_flags_halt_execution(self):
-        for deprecated_flag in ["ALLOW_UNVERIFIED_BUILD", "UALBF_SKIP_VALIDATION", "UALBF_DUMMY_PAPER_CI"]:
+        for deprecated_flag in [
+            "ALLOW_UNVERIFIED_BUILD",
+            "UALBF_SKIP_VALIDATION",
+            "UALBF_DUMMY_PAPER_CI",
+        ]:
             with mock.patch.dict(os.environ, {deprecated_flag: "1"}, clear=True):
                 with self.assertRaises(SystemExit) as cm:
                     env_util.check_deprecated_env_vars()
@@ -131,9 +140,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             old_cwd = os.getcwd()
             try:
                 os.chdir(temp_dir)
-                with mock.patch.dict(
-                    os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}
-                ):
+                with mock.patch.dict(os.environ, {"UALBF_IN_STAGING_WORKSPACE": "1"}):
                     manifest, schema = env_util.load_manifest_and_schema()
                     self.assertIsInstance(manifest, dict)
                     self.assertTrue(validate_docs.validate_env_manifest(temp_dir))

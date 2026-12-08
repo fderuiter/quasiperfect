@@ -2546,9 +2546,6 @@ class TestMetaCertificateRecursionLimit:
         pub_key = leaf_cert["public_key"]
         os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_key
 
-        manifest_content = cert_util.BoundedJSONLoader().read_file_text(manifest_path)
-        manifest_hash = hashlib.sha256(manifest_content.encode("utf-8")).hexdigest()
-
         # Tampered manifest hash at top-level
         current_node = {
             "meta_manifest_hash": "wrong_hash",

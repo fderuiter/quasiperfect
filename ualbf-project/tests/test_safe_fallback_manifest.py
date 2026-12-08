@@ -69,6 +69,7 @@ def test_check_lean_environment_missing_fails():
         assert manifest.get("status") == "unverified"
         assert len(manifest.get("theorems", [])) > 0
         import auditor
+
         for thm in manifest["theorems"]:
             if thm["name"] in auditor.CONJECTURAL_THEOREMS:
                 assert thm["status"] == "conjectural"

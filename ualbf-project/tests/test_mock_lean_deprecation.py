@@ -25,7 +25,9 @@ def test_auditor_fails_when_mock_lean_set():
     )
 
     assert res.returncode == 1
-    assert "MOCK_LEAN is forbidden" in res.stderr or "MOCK_LEAN is forbidden" in res.stdout
+    assert (
+        "MOCK_LEAN is forbidden" in res.stderr or "MOCK_LEAN is forbidden" in res.stdout
+    )
 
 
 @pytest.mark.skipif(
@@ -56,7 +58,10 @@ def test_build_rs_fails_when_mock_lean_set():
     )
 
     assert res.returncode != 0
-    assert "FATAL: Lean sysroot not found" in res.stderr or "FATAL: Lean sysroot not found" in res.stdout
+    assert (
+        "FATAL: Lean sysroot not found" in res.stderr
+        or "FATAL: Lean sysroot not found" in res.stdout
+    )
 
 
 @pytest.mark.skipif(
@@ -88,7 +93,10 @@ def test_build_rs_fails_when_lean_sysroot_dummy():
     )
 
     assert res.returncode != 0
-    assert "FATAL: Lean sysroot not found" in res.stderr or "FATAL: Lean sysroot not found" in res.stdout
+    assert (
+        "FATAL: Lean sysroot not found" in res.stderr
+        or "FATAL: Lean sysroot not found" in res.stdout
+    )
 
 
 @pytest.mark.skipif(
@@ -108,7 +116,8 @@ def test_build_rs_fails_when_lean_sysroot_missing():
 
     # Filter PATH to ensure lean binary is not discoverable
     new_path_parts = [
-        part for part in env.get("PATH", "").split(":")
+        part
+        for part in env.get("PATH", "").split(":")
         if not os.path.exists(os.path.join(part, "lean"))
     ]
     env["PATH"] = ":".join(new_path_parts)
@@ -127,7 +136,10 @@ def test_build_rs_fails_when_lean_sysroot_missing():
     )
 
     assert res.returncode != 0
-    assert "FATAL: Lean sysroot not found" in res.stderr or "FATAL: Lean sysroot not found" in res.stdout
+    assert (
+        "FATAL: Lean sysroot not found" in res.stderr
+        or "FATAL: Lean sysroot not found" in res.stdout
+    )
 
 
 @pytest.mark.skipif(
@@ -160,5 +172,7 @@ def test_build_rs_succeeds_with_allow_unverified_stub_fallback_feature():
     )
 
     assert res.returncode == 0
-    assert "allow-unverified-stub-fallback" in res.stderr or "allow-unverified-stub-fallback" in res.stdout
-
+    assert (
+        "allow-unverified-stub-fallback" in res.stderr
+        or "allow-unverified-stub-fallback" in res.stdout
+    )

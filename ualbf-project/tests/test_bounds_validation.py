@@ -13,10 +13,7 @@ def is_lean_available():
     lean_sysroot = os.environ.get("LEAN_SYSROOT")
     if lean_sysroot == "DUMMY":
         return False
-    if (
-        lean_sysroot
-        and os.path.isfile(os.path.join(lean_sysroot, "bin", "lean"))
-    ):
+    if lean_sysroot and os.path.isfile(os.path.join(lean_sysroot, "bin", "lean")):
         return True
     try:
         res = subprocess.run(["lean", "--print-prefix"], capture_output=True, text=True)
@@ -150,10 +147,11 @@ def test_conjectural_bounds_conflict_fails_build():
     cargo check fails to compile and describes the conflicting parameters.
     """
     if not is_lean_available():
-        pytest.skip("Lean toolchain is absent; skipping mandatory Lean verification test")
+        pytest.skip(
+            "Lean toolchain is absent; skipping mandatory Lean verification test"
+        )
 
     import subprocess
-    import shutil
     from pathlib import Path
 
     project_dir = Path(__file__).parent.parent
@@ -192,7 +190,9 @@ def test_conjectural_bounds_conflict_fails_build():
         # 2. Run auditor.py to update proof_manifest.json
         env = os.environ.copy()
         env.pop("MOCK_LEAN", None)
-        subprocess.run(["python3", "auditor.py"], cwd=str(project_dir), env=env, check=True)
+        subprocess.run(
+            ["python3", "auditor.py"], cwd=str(project_dir), env=env, check=True
+        )
 
         # Touch build.rs to force rerun
         build_rs_path = project_dir / "rust-engine/build.rs"
@@ -236,7 +236,9 @@ def test_prime_split_threshold_valid_61_success():
     verifies exact proof baseline equality in lean_export.rs, and generates matching constants.
     """
     if not is_lean_available():
-        pytest.skip("Lean toolchain is absent; skipping mandatory Lean verification test")
+        pytest.skip(
+            "Lean toolchain is absent; skipping mandatory Lean verification test"
+        )
 
     import subprocess
     from pathlib import Path
@@ -566,14 +568,18 @@ def test_trial_division_limit_mismatch_fails_verification():
         # Run verify_metadata main function
         with pytest.raises(SystemExit) as exc_info:
             verify_metadata.main()
-        assert exc_info.value.code == 1, "verify_metadata should exit with status 1 when trial_division_limit is out of sync"
+        assert (
+            exc_info.value.code == 1
+        ), "verify_metadata should exit with status 1 when trial_division_limit is out of sync"
 
         # Test missing trial_division_limit
         del bounds_data["search_bounds"]["trial_division_limit"]
         bounds_path.write_text(json.dumps(bounds_data, indent=2), encoding="utf-8")
         with pytest.raises(SystemExit) as exc_info_missing:
             verify_metadata.main()
-        assert exc_info_missing.value.code == 1, "verify_metadata should exit with status 1 when trial_division_limit is missing"
+        assert (
+            exc_info_missing.value.code == 1
+        ), "verify_metadata should exit with status 1 when trial_division_limit is missing"
 
     finally:
         bounds_path.write_text(bounds_backup, encoding="utf-8")
