@@ -31,6 +31,7 @@ pub struct EngineConfig {
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub allow_ephemeral_signing_key: bool,
     pub enable_trace: bool,
+    pub threads: Option<usize>,
 }
 
 static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
@@ -138,6 +139,7 @@ where
         "--heartbeat-interval-sec",
         "--verify-sidecar",
         "--signing-key-path",
+        "--threads",
     ];
 
     let harness_value_flags = [
@@ -205,6 +207,7 @@ where
                 | "--heartbeat-interval-sec"
                 | "--verify-sidecar"
                 | "--signing-key-path"
+                | "--threads"
                 | "--allow-ephemeral-signing-key"
                 | "--enable-trace" => {
                     cli_map.insert(key, val);
@@ -423,6 +426,16 @@ pub fn build_config_from_maps(
         })
         .unwrap_or(false);
 
+    let threads = get_opt("--threads", "UALBF_THREADS").map(|v| {
+        let parsed = v
+            .parse::<usize>()
+            .expect("FATAL: UALBF_THREADS / --threads must be a valid positive integer");
+        if parsed == 0 {
+            panic!("FATAL: UALBF_THREADS / --threads must be at least 1 (got 0).");
+        }
+        parsed
+    });
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -445,6 +458,7 @@ pub fn build_config_from_maps(
         signing_key_path,
         allow_ephemeral_signing_key,
         enable_trace,
+        threads,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -948,5 +962,97 @@ mod tests {
             vec![("UALBF_ENABLE_TRACE".to_string(), "0".to_string())],
         );
         assert!(cli_overrides_env_true.enable_trace);
+    }
+
+    #[test]
+    fn test_threads_flag_and_env_parsing() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]);
+        assert_eq!(default_cfg.threads, None);
+
+        let cli_space_cfg = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--threads".to_string(),
+                "4".to_string(),
+            ],
+            vec![],
+        );
+        assert_eq!(cli_space_cfg.threads, Some(4));
+
+        let cli_eq_cfg = parse_config_from(
+            vec!["engine".to_string(), "--threads=2".to_string()],
+            vec![],
+        );
+        assert_eq!(cli_eq_cfg.threads, Some(2));
+
+        let env_cfg = parse_config_from(
+            vec!["engine".to_string()],
+            vec![("UALBF_THREADS".to_string(), "6".to_string())],
+        );
+        assert_eq!(env_cfg.threads, Some(6));
+
+        let cli_overrides_env = parse_config_from(
+            vec!["engine".to_string(), "--threads=3".to_string()],
+            vec![("UALBF_THREADS".to_string(), "8".to_string())],
+        );
+        assert_eq!(cli_overrides_env.threads, Some(3));
+    }
+
+    #[test]
+    fn test_threads_rejects_zero_and_invalid_values() {
+        let _guard = TEST_MUTEX.lock().unwrap();
+
+        let cli_zero = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--threads=0".to_string()],
+                vec![],
+            )
+        });
+        assert!(cli_zero.is_err(), "Expected --threads=0 to panic");
+
+        let env_zero = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string()],
+                vec![("UALBF_THREADS".to_string(), "0".to_string())],
+            )
+        });
+        assert!(env_zero.is_err(), "Expected UALBF_THREADS=0 to panic");
+
+        let cli_non_int = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--threads=abc".to_string()],
+                vec![],
+            )
+        });
+        assert!(cli_non_int.is_err(), "Expected --threads=abc to panic");
+
+        let env_non_int = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string()],
+                vec![("UALBF_THREADS".to_string(), "not-a-number".to_string())],
+            )
+        });
+        assert!(
+            env_non_int.is_err(),
+            "Expected non-integer UALBF_THREADS to panic"
+        );
+
+        let cli_negative = std::panic::catch_unwind(|| {
+            parse_config_from(
+                vec!["engine".to_string(), "--threads=-2".to_string()],
+                vec![],
+            )
+        });
+        assert!(cli_negative.is_err(), "Expected --threads=-2 to panic");
+
+        let cli_missing = std::panic::catch_unwind(|| {
+            parse_config_from(vec!["engine".to_string(), "--threads".to_string()], vec![])
+        });
+        assert!(
+            cli_missing.is_err(),
+            "Expected --threads without value to panic"
+        );
     }
 }

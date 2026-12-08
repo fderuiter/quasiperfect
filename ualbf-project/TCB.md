@@ -86,6 +86,7 @@ All build tools, certificate verification scripts, and paper generation utilitie
 | `UALBF_SIGNING_KEY_PATH` | path | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
 | `UALBF_TARGET_MAX_LOG10` | integer | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
 | `UALBF_TARGET_MIN_LOG10` | integer | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
+| `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | integer | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
 | `UALBF_TRUSTED_PUBLIC_KEY` | string | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
 | `UALBF_VERIFY_SIDECAR` | path | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |

@@ -70,6 +70,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 0)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MIN_LOG10"), 37)
             self.assertEqual(env_util.get_env_var("UALBF_TARGET_MAX_LOG10"), 43)
+            self.assertIsNone(env_util.get_env_var("UALBF_THREADS"))
             self.assertIsNone(env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"))
 
         with mock.patch.dict(
@@ -78,6 +79,7 @@ class TestEnvManifestAndUtil(unittest.TestCase):
                 "UALBF_MAX_CERT_SIZE_MB": "25.5",
                 "MOCK_LEAN": "1",
                 "UALBF_SIEVE_LIMIT": "500000",
+                "UALBF_THREADS": "4",
                 "UALBF_TRUSTED_PUBLIC_KEY": "1234567890abcdef",
             },
             clear=True,
@@ -85,9 +87,14 @@ class TestEnvManifestAndUtil(unittest.TestCase):
             self.assertEqual(env_util.get_env_var("UALBF_MAX_CERT_SIZE_MB"), 25.5)
             self.assertTrue(env_util.get_env_var("MOCK_LEAN"))
             self.assertEqual(env_util.get_env_var("UALBF_SIEVE_LIMIT"), 500000)
+            self.assertEqual(env_util.get_env_var("UALBF_THREADS"), 4)
             self.assertEqual(
                 env_util.get_env_var("UALBF_TRUSTED_PUBLIC_KEY"), "1234567890abcdef"
             )
+
+        with mock.patch.dict(os.environ, {"UALBF_THREADS": "invalid"}, clear=True):
+            with self.assertRaises(ValueError):
+                env_util.get_env_var("UALBF_THREADS")
 
     def test_require_env_var(self):
         with mock.patch.dict(
