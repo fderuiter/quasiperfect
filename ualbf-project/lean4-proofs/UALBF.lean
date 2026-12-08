@@ -17,6 +17,7 @@ import UALBF.Pure.ABCConjecture
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
+import UALBF.QPN.Valuation
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AbundancyBound
