@@ -1,0 +1,163 @@
+"""Lean 4 proof manifest scanner and interruptible `lake build` runner."""
+
+import json
+import os
+import queue
+import select
+import subprocess
+import threading
+import time
+from typing import Any, Optional
+
+from dashboard.lifecycle import ProcessGroupRunner
+
+
+class LeanProofStatus:
+    """Scans Lean 4 source files for theorem status (sorry/axiom/verified)."""
+
+    def __init__(
+        self,
+        lean_project_dir,
+        runner: Optional[ProcessGroupRunner] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
+        self.lean_dir = os.path.join(lean_project_dir, "UALBF")
+        self.runner = runner or ProcessGroupRunner(stop_event=stop_event)
+        self.stop_event = stop_event
+        self.theorems: dict[str, str] = (
+            {}
+        )  # name → ("verified"|"sorry"|"axiom"|"missing")
+        self.sorry_count = 0
+        self.axiom_count = 0
+        self.build_ok: Optional[bool] = None  # None=not run, True=success, False=failed
+        self.build_errors: list[str] = []
+        self.build_warnings: list[str] = []
+
+    def scan(self):
+        """Read theorem status from the root manifest."""
+        self.sorry_count = 0
+        self.axiom_count = 0
+        self.theorems = {}
+        self.hashes = {}
+        self.verified_logic_hash = ""
+
+        manifest_path = os.environ.get("UALBF_PROOF_MANIFEST", "../proof_manifest.json")
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+
+            self.verified_logic_hash = manifest.get("verified_logic_hash", "")
+
+            for thm in manifest.get("theorems", []):
+                full_name = thm.get("name", "")
+                base_name = full_name.split(".")[-1]
+
+                status = thm.get("status", "missing")
+                if status == "unverified":
+                    status = "sorry"
+
+                self.theorems[base_name] = status
+                self.hashes[base_name] = thm.get("checksum", "")
+
+                if status == "sorry":
+                    self.sorry_count += 1
+                elif status in ["axiom", "axiomatic"]:
+                    self.axiom_count += 1
+        except Exception:
+            pass
+
+    def run_lake_build(
+        self,
+        lean_project_dir,
+        q: queue.Queue,
+        runner: Optional[ProcessGroupRunner] = None,
+        stop_event: Optional[threading.Event] = None,
+    ):
+        """Run `lake build` in its own process group and poll output with select."""
+        active_runner = runner or self.runner
+        active_stop = stop_event if stop_event is not None else self.stop_event
+
+        if active_stop is not None and active_stop.is_set():
+            self.build_ok = False
+            return
+
+        q.put({"type": "lean_build", "sub": "START"})
+        proc: Optional[subprocess.Popen[Any]] = None
+        try:
+            proc = active_runner.start(
+                ["lake", "build"],
+                cwd=lean_project_dir,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            if proc is None:
+                self.build_ok = False
+                return
+
+            assert proc.stdout is not None
+            while True:
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+
+                rlist, _, _ = select.select([proc.stdout], [], [], 0.1)
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+
+                if rlist:
+                    raw_line = proc.stdout.readline()
+                    if not raw_line:
+                        break
+                    line = raw_line.strip()
+                    if line:
+                        q.put({"type": "lean_log", "text": line})
+                elif proc.poll() is not None:
+                    break
+
+            while proc.poll() is None:
+                if active_stop is not None and active_stop.is_set():
+                    active_runner.terminate_active()
+                    self.build_ok = False
+                    return
+                time.sleep(0.05)
+
+            if active_stop is not None and active_stop.is_set():
+                self.build_ok = False
+                return
+
+            if proc.returncode == 0:
+                self.build_ok = True
+                q.put({"type": "lean_build", "sub": "OK"})
+            else:
+                self.build_ok = False
+                self.build_errors.append(
+                    f"lake build exited with code {proc.returncode}"
+                )
+                q.put(
+                    {
+                        "type": "lean_build",
+                        "sub": "FAIL",
+                        "reason": str(proc.returncode),
+                    }
+                )
+        except FileNotFoundError:
+            self.build_ok = False
+            self.build_errors.append("'lake' command not found — is elan installed?")
+            q.put({"type": "lean_build", "sub": "FAIL", "reason": "lake not found"})
+        except Exception as e:
+            self.build_ok = False
+            self.build_errors.append(str(e))
+            q.put({"type": "lean_build", "sub": "FAIL", "reason": str(e)})
+        finally:
+            if proc is not None:
+                if proc.stdout is not None:
+                    try:
+                        proc.stdout.close()
+                    except Exception:
+                        pass
+                active_runner.clear(proc)
