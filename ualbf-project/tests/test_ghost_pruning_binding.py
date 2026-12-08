@@ -7,10 +7,9 @@ from pathlib import Path
 from unittest import mock
 import pytest
 
-project_dir = Path(__file__).parent.parent
-sys.path.insert(0, str(project_dir))
-
 import auditor
+
+project_dir = Path(__file__).parent.parent
 
 
 def test_ghost_pruning_bindings_present_in_manifest():

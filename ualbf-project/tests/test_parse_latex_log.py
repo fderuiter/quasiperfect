@@ -4,8 +4,6 @@ from pathlib import Path
 import tempfile
 import subprocess
 
-# Add scripts directory to sys.path
-sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
 from parse_latex_log import parse_blg, parse_log, unwrap_log_content
 
 

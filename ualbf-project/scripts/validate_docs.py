@@ -645,78 +645,56 @@ def validate_env_bounds_alignment(repo_root: str) -> bool:
 
 
 def validate_env_docs_alignment(repo_root: str) -> bool:
-    """Verify active env vars are documented and marked env tables match env_manifest.json."""
+    """Verify active env vars are documented and ualbf-project/ENV_REFERENCE.md matches env_manifest.json."""
     _ensure_project_root_on_path()
-    import env_util
     import manifest_util
 
-    manifest = manifest_util.load_env_manifest(repo_root)
+    root_str = os.fspath(repo_root)
+    monorepo_root, ualbf_project_dir = manifest_util._resolve_repo_layout(root_str)
+    if os.path.basename(root_str) == "ualbf-project":
+        monorepo_root = os.path.dirname(root_str)
+        ualbf_project_dir = root_str
+
+    manifest = None
+    for cand in (monorepo_root, ualbf_project_dir):
+        if os.path.exists(os.path.join(cand, "env_manifest.json")):
+            manifest = manifest_util.load_env_manifest(cand)
+            break
     if manifest is None:
         return True
 
     active_vars = [k for k, v in manifest.items() if v.get("status") == "active"]
 
-    real_root = env_util.find_repo_root()
-    local_doc_paths = [
-        os.path.join(repo_root, "README.md"),
-        os.path.join(repo_root, "ualbf-project", "TCB.md"),
-        os.path.join(repo_root, "TCB.md"),
-    ]
-    doc_paths = list(local_doc_paths) + [
-        os.path.join(real_root, "README.md"),
-        os.path.join(real_root, "ualbf-project", "TCB.md"),
-        os.path.join(real_root, "TCB.md"),
-    ]
+    env_ref_path = os.path.join(ualbf_project_dir, "ENV_REFERENCE.md")
+    if not os.path.exists(env_ref_path):
+        print(
+            "Error: Environment variable documentation alignment check failed!\n"
+            f"Generated reference file not found: {env_ref_path}\n"
+            "\nRemedy: Run 'make verify-sync' or 'python3 ualbf-project/scripts/export_lean_specs.py' to generate ualbf-project/ENV_REFERENCE.md.",
+            file=sys.stderr,
+        )
+        return False
 
-    doc_contents = ""
-    for dp in set(doc_paths):
-        if os.path.exists(dp):
-            with open(dp, "r", encoding="utf-8") as df:
-                doc_contents += "\n" + df.read()
+    with open(env_ref_path, "r", encoding="utf-8") as df:
+        content = df.read()
 
-    missing_vars = [v for v in active_vars if v not in doc_contents]
-
+    missing_vars = [v for v in active_vars if v not in content]
     if missing_vars:
         print(
             "Error: Environment variable documentation alignment check failed!\n"
-            "The following active environment variables are not documented in TCB.md or README.md:",
+            "The following active environment variables are not documented in ualbf-project/ENV_REFERENCE.md:",
             file=sys.stderr,
         )
         for mv in missing_vars:
             print(f"  - {mv}", file=sys.stderr)
         return False
 
-    expected_readme_table = manifest_util.render_readme_env_table(manifest)
-    expected_tcb_table = manifest_util.render_tcb_env_table(manifest)
-
-    table_mismatches = []
-    for dp in set(local_doc_paths):
-        if not os.path.exists(dp):
-            continue
-        with open(dp, "r", encoding="utf-8") as df:
-            content = df.read()
-        rel_p = os.path.relpath(dp, repo_root)
-
-        for match in manifest_util.ENV_TABLE_README_PATTERN.finditer(content):
-            if match.group(2) != expected_readme_table:
-                table_mismatches.append(
-                    f"{rel_p}: ENV_TABLE_README block is out of sync with env_manifest.json"
-                )
-
-        for match in manifest_util.ENV_TABLE_TCB_PATTERN.finditer(content):
-            if match.group(2) != expected_tcb_table:
-                table_mismatches.append(
-                    f"{rel_p}: ENV_TABLE_TCB block is out of sync with env_manifest.json"
-                )
-
-    if table_mismatches:
+    expected_content = manifest_util.render_env_reference(manifest)
+    if content != expected_content:
+        rel_p = os.path.relpath(env_ref_path, root_str).replace("\\", "/")
         print(
-            "Error: Environment variable table synchronization check failed!",
-            file=sys.stderr,
-        )
-        for tm in table_mismatches:
-            print(f"  - {tm}", file=sys.stderr)
-        print(
+            "Error: Environment variable table synchronization check failed!\n"
+            f"  - {rel_p}: generated ENV_REFERENCE.md is out of sync with env_manifest.json\n"
             "\nRemedy: Run 'make verify-sync' or 'python3 ualbf-project/scripts/export_lean_specs.py' to update documentation.",
             file=sys.stderr,
         )
@@ -860,30 +838,37 @@ def validate_auditor_doc_checks(repo_root: str) -> bool:
 GENERATED_TEX_NAMES = {"telemetry.tex", "verification_manifest.tex"}
 
 
-def classify_pr_files(manifest: dict, pr_files_path: str) -> None:
+def classify_pr_files(manifest: object, pr_files_path: str) -> None:
     """Classify modified PR files against docs_manifest.json for authoritative or unregistered docs."""
+    _ensure_project_root_on_path()
+    import manifest_util
+
+    if isinstance(manifest, manifest_util.DocsManifest):
+        docs_manifest = manifest
+    else:
+        docs_manifest = manifest_util.parse_docs_manifest(manifest)
+
     with open(pr_files_path, "r", encoding="utf-8") as fh:
         pr_files = [line.strip() for line in fh if line.strip()]
 
     authoritative_touched = False
     for pr_file in pr_files:
-        manifest_key = None
-        if pr_file in manifest:
-            manifest_key = pr_file
-        elif f"ualbf-project/{pr_file}" in manifest:
-            manifest_key = f"ualbf-project/{pr_file}"
-        elif (
-            pr_file.startswith("ualbf-project/")
-            and pr_file[len("ualbf-project/") :] in manifest
-        ):
-            manifest_key = pr_file[len("ualbf-project/") :]
+        normalized = manifest_util.normalize_repo_path(pr_file)
+        if normalized is None:
+            print(
+                f"Error: PR contains invalid or traversal path '{pr_file}'; failing closed.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
 
-        if manifest_key is not None:
-            if manifest[manifest_key] == "authoritative":
-                print(f"Authoritative document modified: {pr_file}")
-                authoritative_touched = True
-        elif pr_file.endswith(".md") or pr_file.endswith(".tex"):
-            if os.path.basename(pr_file) in GENERATED_TEX_NAMES:
+        classification = manifest_util.classify_doc_path(normalized, docs_manifest)
+        if classification == "authoritative":
+            print(f"Authoritative document modified: {pr_file}")
+            authoritative_touched = True
+        elif classification is None and (
+            normalized.endswith(".md") or normalized.endswith(".tex")
+        ):
+            if os.path.basename(normalized) in GENERATED_TEX_NAMES:
                 continue
             print(
                 f"Error: PR introduces a documentation file '{pr_file}' not registered in docs_manifest.json.",
@@ -936,10 +921,19 @@ def main():
 
     with open(manifest_path, "r", encoding="utf-8") as f:
         try:
-            manifest = json.load(f)
+            raw_manifest = json.load(f)
         except json.JSONDecodeError as e:
             print(f"Error: Invalid JSON in docs_manifest.json - {e}", file=sys.stderr)
             sys.exit(1)
+
+    _ensure_project_root_on_path()
+    import manifest_util
+
+    try:
+        docs_manifest = manifest_util.parse_docs_manifest(raw_manifest)
+    except ValueError as e:
+        print(f"Error: Invalid schema in docs_manifest.json - {e}", file=sys.stderr)
+        sys.exit(1)
 
     if classify_only:
         if not pr_files_path or not os.path.exists(pr_files_path):
@@ -948,10 +942,10 @@ def main():
                 file=sys.stderr,
             )
             sys.exit(1)
-        classify_pr_files(manifest, pr_files_path)
+        classify_pr_files(docs_manifest, pr_files_path)
         return
 
-    # Find all .md files in the repository, whitelisting .jules/skills/ hidden directory
+    # Find all .md files in the repository, whitelisting dot-prefixed skill/prefix directories
     exclude_exact = {
         "target",
         "node_modules",
@@ -968,7 +962,15 @@ def main():
         "lake-manifest",
         "site-packages",
     }
-    allowed_dot_prefixes = (".jules/skills/",)
+    allowed_dot_prefixes_set: set[str] = {".jules/skills/"}
+    allowed_dot_ancestors: set[str] = {".jules", ".jules/skills"}
+    for prefix in docs_manifest.prefix_rules:
+        if prefix.startswith("."):
+            allowed_dot_prefixes_set.add(prefix)
+            parts = prefix.rstrip("/").split("/")
+            for idx in range(1, len(parts) + 1):
+                allowed_dot_ancestors.add("/".join(parts[:idx]))
+    allowed_dot_prefixes = tuple(sorted(allowed_dot_prefixes_set))
 
     filtered_md_files = []
     for root_dir, dirs, files in os.walk(repo_root):
@@ -981,10 +983,9 @@ def main():
                 continue
             if d.startswith("."):
                 candidate_rel = f"{norm_rel_root}/{d}" if norm_rel_root else d
-                if candidate_rel in (
-                    ".jules",
-                    ".jules/skills",
-                ) or candidate_rel.startswith(allowed_dot_prefixes):
+                if candidate_rel in allowed_dot_ancestors or candidate_rel.startswith(
+                    allowed_dot_prefixes
+                ):
                     pruned_dirs.append(d)
             else:
                 pruned_dirs.append(d)
@@ -997,9 +998,9 @@ def main():
                 ).replace("\\", "/")
                 filtered_md_files.append(rel_path)
 
-    # Check that all registered manifest entries exist on disk
+    # Check that all registered exact manifest entries exist on disk
     missing_registered = []
-    for rel_path in manifest.keys():
+    for rel_path in docs_manifest.exact_entries.keys():
         if not os.path.exists(os.path.join(repo_root, rel_path)):
             missing_registered.append(rel_path)
 
@@ -1012,10 +1013,16 @@ def main():
             print(f"  - {f}", file=sys.stderr)
         sys.exit(1)
 
-    # Check if all .md files are registered in manifest
+    # Check if all .md files are registered in manifest (exact entry or prefix rule)
     unregistered = []
     for md_file in filtered_md_files:
-        if md_file not in manifest and f"ualbf-project/{md_file}" not in manifest:
+        if (
+            manifest_util.classify_doc_path(md_file, docs_manifest) is None
+            and manifest_util.classify_doc_path(
+                f"ualbf-project/{md_file}", docs_manifest
+            )
+            is None
+        ):
             unregistered.append(md_file)
 
     if unregistered:
@@ -1055,7 +1062,7 @@ def main():
 
     unregistered_tex = []
     for tex_file in filtered_tex_files:
-        if tex_file not in manifest:
+        if manifest_util.classify_doc_path(tex_file, docs_manifest) is None:
             unregistered_tex.append(tex_file)
 
     if unregistered_tex:
@@ -1072,7 +1079,9 @@ def main():
         sys.exit(1)
 
     # Validate relative links and section anchors across registered documentation
-    registered_files = list(manifest.keys())
+    registered_files = sorted(
+        set(docs_manifest.exact_entries.keys()) | set(filtered_md_files)
+    )
     if not validate_markdown_links(repo_root, registered_files):
         print("Documentation link/anchor validation failed.", file=sys.stderr)
         sys.exit(1)
@@ -1128,7 +1137,7 @@ def main():
 
     # Check if a specific file list was provided (e.g. from PR)
     if pr_files_path and os.path.exists(pr_files_path):
-        classify_pr_files(manifest, pr_files_path)
+        classify_pr_files(docs_manifest, pr_files_path)
 
 
 if __name__ == "__main__":

@@ -337,9 +337,11 @@ make
 ```bash
 cd ualbf-project
 make lean
-# or directly:
-cd ualbf-project/lean4-proofs && lake build
+# or directly (fetch precompiled Mathlib binaries first to avoid rebuilding Mathlib from source):
+cd ualbf-project/lean4-proofs && lake exe cache get && lake build
 ```
+
+On the first local build, `make lean` automatically fetches precompiled Mathlib binaries before compiling. You can also run **make lean-cache** standalone or pass **SKIP_LEAN_CACHE** (set to 1) to skip cache fetching in offline environments.
 
 **Build Rust engine only** (requires prior `make lean`):
 
@@ -447,6 +449,7 @@ cargo run --release --features signing -- --allow-ephemeral-signing-key
 
 ```bash
 cd ualbf-project/lean4-proofs
+lake exe cache get
 lake build
 ```
 
@@ -470,7 +473,7 @@ pre-commit run --all-files
 
 **Parallelized Quality & Style Checks:**
 
-To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests in `tests/test_verify_cert.py` with coverage gating) locally:
+To run all Python specific checks and tests (including building `verification-lib`, literal checks, metadata verification, black, flake8, mypy, document verification, tuning guide validation, and pytest unit tests including all offline certificate verification tests under `tests/` with coverage gating) locally:
 ```bash
 cd ualbf-project
 make check-python
@@ -552,52 +555,7 @@ Because the macOS automated CI runner has been deprecated to save resources and 
 
 Note: The `bounds_manifest.json` file is the sole source of truth for the engine's search safety threshold bounds, including the OverflowKill threshold. The build script automatically synchronizes these configuration constants into both the Rust engine and the Lean verification environment.
 
-The Rust engine and verification scripts read the following environment variables (synchronized from `env_manifest.json`):
-
-<!-- ENV_TABLE_README_START -->
-| Variable | Default | Status | Description |
-|---|---|---|---|
-| `LEAN_SYSROOT` | `null` | Active | Path to the mandatory Lean toolchain sysroot directory required for standard engine builds |
-| `MOCK_LEAN` | `null` | Active | Bypasses external Lean binary invocation during tests by enabling mock verification |
-| `UALBF_ALLOW_LOGIC_MISMATCH` | `null` | Active | Allows execution to proceed despite logic or manifest hash mismatch during certificate verification |
-| `UALBF_ALLOW_MISSING_SOURCES` | `null` | Active | Allows certificate verification without requiring local Lean 4 proof source files |
-| `UALBF_CERT_PATH` | `null` | Active | Custom path to the formal certificate JSON file for ingest and verification |
-| `UALBF_CHECKPOINT_INTERVAL_SEC` | `30` | Active | Periodic checkpoint flush interval in seconds during standalone execution |
-| `UALBF_CHECKPOINT_PATH` | `"checkpoint.json"` | Active | Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume |
-| `UALBF_CLUSTER_TOKEN` | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
-| `UALBF_CONTROLLER_ADDR` | `"127.0.0.1:8080"` | Active | Network bind or target address for the distributed search controller |
-| `UALBF_DETERMINISTIC_SEED` | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
-| `UALBF_ENABLE_TRACE` | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
-| `UALBF_HEARTBEAT_INTERVAL_SEC` | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
-| `UALBF_HEARTBEAT_TIMEOUT_SEC` | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
-| `UALBF_IN_STAGING_WORKSPACE` | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
-| `UALBF_MAX_CERT_SIZE_MB` | `10.0` | Active | Maximum allowed formal certificate file size in megabytes |
-| `UALBF_MAX_EXPONENT` | `0` | Active | Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound) |
-| `UALBF_MIN_RIGOR` | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
-| `UALBF_MODE` | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
-| `UALBF_NO_RESUME` | `false` | Active | Disables automatic resume from an existing standalone checkpoint file and starts a fresh search |
-| `UALBF_PREFIX_STOP_THRESHOLD` | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
-| `UALBF_PROOF_MANIFEST` | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
-| `UALBF_PROOF_MODE` | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
-| `UALBF_SAMPLING_RATE` | `null` | Active | Optional sampling rate for probabilistic trace event recording |
-| `UALBF_SIDECAR_PATH` | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
-| `UALBF_SIDECAR_RHO_BUDGET` | `200000` | Active | Maximum Pollard's rho iterations per restart during bounded sidecar resolution |
-| `UALBF_SIEVE_LIMIT` | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |
-| `UALBF_SIGNING_KEY_PATH` | `null` | Active | Path to the persistent Ed25519 private signing key file (32 raw bytes or 64 hex characters) used to sign formal exhaustion certificates |
-| `UALBF_SKIP_CERT` | `false` | Active | Explicitly opt out of formal Ed25519 certificate generation (allows running builds compiled with --no-default-features) |
-| `UALBF_TARGET_MAX_LOG10` | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
-| `UALBF_TARGET_MIN_LOG10` | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
-| `UALBF_THREADS` | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
-| `UALBF_TRIAL_DIVISION_LIMIT` | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
-| `UALBF_TRUSTED_PUBLIC_KEY` | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
-| `UALBF_VERIFY_SIDECAR` | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |
-| `ALLOW_UNVERIFIED_BUILD` | `null` | Deprecated | Deprecated bypass flag for unverified builds; execution is halted if detected |
-| `UALBF_ALLOW_UNVERIFIED_GPU` | `false` | Deprecated | Deprecated legacy GPU sieve flag; unverified GPU paths have been removed and all calculations run on the CPU |
-| `UALBF_DUMMY_PAPER_CI` | `null` | Deprecated | Deprecated bypass flag for CI paper macro generation; execution is halted if detected |
-| `UALBF_ENABLE_DIAGNOSTICS` | `null` | Deprecated | Removed no-op diagnostics flag; rejected at engine startup if set |
-| `UALBF_FP_RATE` | `null` | Deprecated | Removed no-op false-positive rate flag; rejected at engine startup if set |
-| `UALBF_SKIP_VALIDATION` | `null` | Deprecated | Deprecated bypass flag for certificate validation; execution is halted if detected |
-<!-- ENV_TABLE_README_END -->
+The Rust engine and verification scripts read runtime environment variables defined in `env_manifest.json`. See [ualbf-project/ENV_REFERENCE.md](ualbf-project/ENV_REFERENCE.md) for the complete generated reference table of active and deprecated variables.
 
 Example:
 

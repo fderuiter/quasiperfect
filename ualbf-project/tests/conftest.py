@@ -85,7 +85,7 @@ def create_isolated_workspace(tmp_path: Path) -> IsolatedWorkspace:
             os.symlink(src_lake_pkgs, dst_lake / "packages")
 
     # Symlink read-only directories when safe
-    for ro_dir in ("dashboard",):
+    for ro_dir in ("dashboard", "auditor_lib", "cert_lib", "verifier_lib"):
         src_ro = real_project_dir / ro_dir
         if src_ro.is_dir():
             os.symlink(src_ro, ws_project / ro_dir)

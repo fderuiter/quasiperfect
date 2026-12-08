@@ -1,0 +1,304 @@
+"""Run-scoped manifest, bounds, TCB logic hash, and Lean proof checksum verification."""
+
+import os
+import re
+import sys
+
+import cert_util
+from cert_util import VerifiedManifestContext
+import cli_util
+import hash_util
+import lean_util
+from verifier_lib.trace import _strip_lean_comments
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _load_and_check_manifest_status(manifest_path, loader):
+    """Load manifest JSON, compute its hash, and reject unverified status."""
+    if not os.path.exists(manifest_path):
+        print(f"Error: Manifest file '{manifest_path}' not found.")
+        sys.exit(1)
+
+    try:
+        raw_manifest_bytes = loader.read_file_bytes(manifest_path)
+        manifest = loader.loads(raw_manifest_bytes)
+    except Exception as e:
+        print(f"ERROR: Failed to parse manifest JSON: {e}")
+        sys.exit(1)
+
+    manifest_hash = hash_util.hash_bytes(raw_manifest_bytes)
+
+    if manifest.get("status") == "unverified":
+        print(
+            "ERROR: Manifest is tainted with 'unverified' status (Lean compiler was missing during generation)."
+        )
+        sys.exit(1)
+
+    for thm in manifest.get("theorems", []):
+        if thm.get("status") == "unverified":
+            print(f"ERROR: Theorem '{thm['name']}' is unverified in manifest.")
+            sys.exit(1)
+
+    return manifest, manifest_hash
+
+
+def _verify_bounds_hash(manifest, manifest_path):
+    """Verify that bounds_manifest.json exists and matches manifest['bounds_manifest_hash']."""
+    bounds_manifest_hash = manifest.get("bounds_manifest_hash")
+    if not bounds_manifest_hash:
+        print("ERROR: Proof manifest does not contain bounds_manifest_hash")
+        sys.exit(1)
+
+    bounds_path = os.path.join(
+        os.path.dirname(manifest_path) if os.path.dirname(manifest_path) else ".",
+        "bounds_manifest.json",
+    )
+    if not os.path.exists(bounds_path):
+        print(
+            f"ERROR: Bounds manifest '{bounds_path}' not found but hash is specified in proof manifest."
+        )
+        sys.exit(1)
+
+    try:
+        computed_bounds_hash = hash_util.hash_file_bounded(bounds_path)
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}")
+        sys.exit(1)
+
+    if computed_bounds_hash != bounds_manifest_hash:
+        print(
+            f"ERROR: Bounds manifest hash mismatch!\nExpected: {bounds_manifest_hash}\nGot:      {computed_bounds_hash}"
+        )
+        sys.exit(1)
+
+    print("✓ Bounds manifest cryptographically bound to proof manifest.")
+    return bounds_manifest_hash, bounds_path
+
+
+def _compute_logic_hash(repo_root):
+    """Resolve rust-engine/src and compute the core TCB logic hash once if present."""
+    if repo_root is not None:
+        rust_src_dir = os.path.join(repo_root, "rust-engine", "src")
+    else:
+        rust_src_dir = os.path.join(
+            os.path.dirname(_PROJECT_ROOT),
+            "rust-engine",
+            "src",
+        )
+        if not os.path.exists(rust_src_dir):
+            rust_src_dir = os.path.join(_PROJECT_ROOT, "rust-engine", "src")
+
+    resolved_repo_root: str | None = None
+    computed_logic_hash: str | None = None
+    if os.path.exists(rust_src_dir):
+        resolved_repo_root = (
+            repo_root
+            if repo_root is not None
+            else os.path.dirname(os.path.dirname(rust_src_dir))
+        )
+        try:
+            computed_logic_hash = cert_util.hash_tcb(resolved_repo_root)
+        except SystemExit:
+            raise
+        except Exception as e:
+            print(f"ERROR: Failed to compute logic hash: {e}", file=sys.stderr)
+            sys.exit(1)
+
+    return resolved_repo_root, computed_logic_hash
+
+
+def _verify_proof_files(manifest, manifest_path, allow_missing, loader):
+    """Verify physical Lean proof files, unmanifested files, tactics, and checksums."""
+    print("\n--- Verifying Proof File Checksums ---")
+    proof_files = manifest.get("proof_files", [])
+    if not proof_files:
+        print("ERROR: Manifest missing proof_files list.")
+        sys.exit(1)
+
+    has_physical_files = True
+    proof_dir = None
+    if manifest_path:
+        manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+        if os.path.exists(os.path.join(manifest_dir, "lean4-proofs")):
+            proof_dir = os.path.join(manifest_dir, "lean4-proofs")
+        elif any(
+            os.path.exists(os.path.join(manifest_dir, pf.get("file", "")))
+            for pf in proof_files
+        ):
+            proof_dir = manifest_dir
+    if not proof_dir or not os.path.exists(proof_dir):
+        proof_dir = os.path.join(_PROJECT_ROOT, "lean4-proofs")
+
+    missing_proof_files = []
+    for pf in proof_files:
+        file_path = os.path.join(proof_dir, pf["file"])
+        if not os.path.exists(file_path):
+            has_physical_files = False
+            missing_proof_files.append(pf["file"])
+
+    file_hashes: dict[str, str] = {}
+    if not has_physical_files:
+        if not allow_missing:
+            print(
+                f"ERROR: Missing required proof source file(s): {', '.join(missing_proof_files)}"
+            )
+            print(
+                "ERROR: Cannot verify physical proof checksums. Use --allow-missing-sources to bypass."
+            )
+            sys.exit(1)
+        print(
+            "INFO: Physical source files are missing; skipping physical proof file content checksum validation and tactic checks (--allow-missing-sources enabled)."
+        )
+        return proof_files, has_physical_files, file_hashes
+
+    # Check for unmanifested .lean proof files on disk
+    disk_files = {rel_p for _, rel_p in lean_util.iter_lean_proof_files(proof_dir)}
+    registered_files = {pf["file"] for pf in proof_files}
+    for df in sorted(disk_files):
+        if df not in registered_files:
+            print(f"ERROR: Unmanifested proof source file found on disk: {df}")
+            sys.exit(1)
+
+    for pf in proof_files:
+        file_path = os.path.join(proof_dir, pf["file"])
+        content = loader.read_file_bytes(file_path)
+        stripped_content = _strip_lean_comments(
+            content.decode("utf-8", errors="replace")
+        )
+        if re.search(r"\b(sorry|admit)\b", stripped_content):
+            print(
+                f"ERROR: Unverified tactic ('sorry' or 'admit') detected in {pf['file']}"
+            )
+            sys.exit(1)
+        computed = hash_util.hash_bytes(content)
+        if computed != pf["checksum"]:
+            print(f"ERROR: Checksum mismatch for file '{pf['file']}'")
+            print(f"Expected: {pf['checksum']}")
+            print(f"Computed: {computed}")
+            sys.exit(1)
+        file_hashes[pf["file"]] = computed
+    print(f"✓ All {len(proof_files)} proof file checksums verified.")
+    return proof_files, has_physical_files, file_hashes
+
+
+def _verify_theorem_checksums_and_summary(
+    manifest, manifest_path, allow_missing, file_hashes
+):
+    """Verify per-theorem checksums and enforce zero sorries / disallowed axioms."""
+    print("\n--- Verifying Theorem Checksums ---")
+    theorems = manifest.get("theorems", [])
+    for thm in theorems:
+        if not cert_util.verify_theorem_checksum(
+            thm,
+            manifest_path,
+            allow_missing_sources=allow_missing,
+            file_hash_cache=file_hashes,
+        ):
+            print(
+                f"ERROR: Checksum mismatch for theorem '{thm['name']}' in {thm['file']}"
+            )
+            print(f"Expected: {thm.get('checksum')}")
+            computed_thm_checksum = cert_util.compute_theorem_checksum(
+                thm,
+                manifest_path=manifest_path,
+                allow_missing_sources=True,
+                file_hash_cache=file_hashes,
+            )
+            print(f"Computed: {computed_thm_checksum}")
+            sys.exit(1)
+    print(f"✓ All {len(theorems)} theorem checksums verified.")
+
+    allowed_axioms = cert_util.ALLOWED_AXIOMS
+    sorries = []
+    conjectural_count = 0
+    unconditional_proven_count = 0
+    for thm in theorems:
+        status = thm.get("status")
+        if status == "conjectural":
+            hyp = thm.get("hypothesis_dependency")
+            if not hyp or not str(hyp).strip():
+                sorries.append(thm)
+            else:
+                conjectural_count += 1
+        elif status == "proven":
+            unconditional_proven_count += 1
+        elif status == "axiom" and thm.get("name") in allowed_axioms:
+            unconditional_proven_count += 1
+        else:
+            sorries.append(thm)
+
+    print("\n--- Manifest Summary ---")
+    print(f"Total Theorems: {len(theorems)}")
+    print(f"Unconditional Proven Theorems: {unconditional_proven_count}")
+    print(f"Conjectural Theorems: {conjectural_count}")
+    print(f"Incomplete/Axioms: {len(sorries)}")
+
+    if sorries:
+        print(
+            "WARNING: The formal proof is incomplete! The following theorems contain 'sorry' or 'axiom' or 'unverified':"
+        )
+        for thm in sorries:
+            print(f"  - {thm['name']} in {thm['file']} (Status: {thm['status']})")
+        sys.exit(1)
+
+    return len(theorems), unconditional_proven_count, conjectural_count
+
+
+def build_verified_manifest_context(
+    manifest_path,
+    allow_missing_sources=False,
+    allow_logic_mismatch=False,
+    repo_root=None,
+) -> VerifiedManifestContext:
+    """
+    Executes all certificate-independent manifest, bounds, TCB, Lean proof source,
+    and theorem checksum/status checks once per verification run and returns an
+    immutable VerifiedManifestContext.
+
+    Never cache or share the returned context across separate runs.
+    """
+    loader = cert_util.BoundedJSONLoader()
+    manifest, manifest_hash = _load_and_check_manifest_status(manifest_path, loader)
+
+    allow_missing = allow_missing_sources or cli_util.get_env_var(
+        "UALBF_ALLOW_MISSING_SOURCES", False
+    )
+    if allow_missing:
+        print("\n" + "!" * 80)
+        print(
+            "! WARNING: SOURCE-LESS VERIFICATION OVERRIDE ACTIVE (--allow-missing-sources) !"
+        )
+        print("! Physical proof source files and tactic checks will be bypassed.")
+        print(
+            "! Zero-trust guarantees are degraded; relying on manifest metadata checksums."
+        )
+        print("!" * 80 + "\n")
+
+    bounds_manifest_hash, bounds_path = _verify_bounds_hash(manifest, manifest_path)
+    resolved_repo_root, computed_logic_hash = _compute_logic_hash(repo_root)
+    proof_files, has_physical_files, file_hashes = _verify_proof_files(
+        manifest, manifest_path, allow_missing, loader
+    )
+    total_theorems, unconditional_proven_count, conjectural_count = (
+        _verify_theorem_checksums_and_summary(
+            manifest, manifest_path, allow_missing, file_hashes
+        )
+    )
+
+    return VerifiedManifestContext(
+        manifest_path=manifest_path,
+        manifest_hash=manifest_hash,
+        manifest=manifest,
+        bounds_manifest_hash=bounds_manifest_hash,
+        bounds_path=bounds_path,
+        repo_root=resolved_repo_root,
+        computed_logic_hash=computed_logic_hash,
+        file_hashes=file_hashes,
+        allow_missing_sources=bool(allow_missing),
+        has_physical_files=has_physical_files,
+        total_theorems=total_theorems,
+        unconditional_proven_count=unconditional_proven_count,
+        conjectural_count=conjectural_count,
+        proof_files_count=len(proof_files),
+    )

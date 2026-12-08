@@ -22,6 +22,7 @@ SPEC_FILES = [
     "../README.md",
     "TODO.md",
     "TCB.md",
+    "ENV_REFERENCE.md",
 ]
 
 repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -1289,33 +1290,19 @@ def sync_env_docs(repo_root):
     if manifest is None:
         return
 
-    readme_table = manifest_util.render_readme_env_table(manifest)
-    tcb_table = manifest_util.render_tcb_env_table(manifest)
+    rendered = manifest_util.render_env_reference(manifest)
+    target_path = os.path.join(ualbf_project_dir, "ENV_REFERENCE.md")
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
 
-    candidate_docs = {
-        os.path.join(monorepo_root, "README.md"),
-        os.path.join(ualbf_project_dir, "README.md"),
-        os.path.join(ualbf_project_dir, "TCB.md"),
-        os.path.join(monorepo_root, "TCB.md"),
-    }
-
-    for target_path in sorted(candidate_docs):
-        if not os.path.exists(target_path):
-            continue
+    existing_content = None
+    if os.path.exists(target_path):
         with open(target_path, "r", encoding="utf-8") as f:
-            content = f.read()
+            existing_content = f.read()
 
-        new_content = manifest_util.ENV_TABLE_README_PATTERN.sub(
-            lambda m: m.group(1) + readme_table + m.group(3), content
-        )
-        new_content = manifest_util.ENV_TABLE_TCB_PATTERN.sub(
-            lambda m: m.group(1) + tcb_table + m.group(3), new_content
-        )
-
-        if new_content != content:
-            with open(target_path, "w", encoding="utf-8") as f:
-                f.write(new_content)
-            print(f"Updated environment variable table markers in {target_path}")
+    if existing_content != rendered:
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(rendered)
+        print(f"Updated environment variable reference in {target_path}")
 
 
 def sync_toolchain_docs(repo_root):

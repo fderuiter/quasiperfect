@@ -4,12 +4,7 @@ from pathlib import Path
 
 import pytest
 
-# Add ualbf-project/scripts to sys.path so auto_merge_policy can be imported
-_SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
-if str(_SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS_DIR))
-
-import auto_merge_policy  # noqa: E402
+import auto_merge_policy
 
 
 def _repo_root() -> Path:
@@ -54,6 +49,7 @@ def test_core_and_omitted_critical_files_are_blocked():
         # Authoritative documentation and newly added unlisted files
         "README.md",
         "ualbf-project/TCB.md",
+        "ualbf-project/ENV_REFERENCE.md",
         "ualbf-project/paper/main.tex",
         "brand_new_unlisted_file.py",
         "ualbf-project/new_unregistered_module.py",
@@ -217,3 +213,72 @@ def test_auto_merge_workflow_uses_paginated_fetch_and_trusted_policy():
         "ualbf-project/scripts/validate_docs.py --classify-only pr_files.txt" in content
     )
     assert "is_core_file()" not in content
+
+
+def test_prefix_rule_allows_new_skill_and_exact_authoritative_overrides(tmp_path):
+    # Live manifest allows brand-new skill files under .jules/skills/ via prefix_rules
+    decision_new_skill = auto_merge_policy.evaluate_pr_files_from_manifest(
+        [".jules/skills/brand-new-skill/SKILL.md"]
+    )
+    assert decision_new_skill.allowed is True
+
+    # Unregistered markdown outside prefix rules fails closed
+    decision_unregistered = auto_merge_policy.evaluate_pr_files_from_manifest(
+        ["docs/unregistered.md"]
+    )
+    assert decision_unregistered.allowed is False
+
+    # Exact authoritative entry inside an informal prefix blocks auto-merge
+    synthetic_manifest = tmp_path / "docs_manifest.json"
+    synthetic_manifest.write_text(
+        json.dumps(
+            {
+                ".jules/skills/locked/SKILL.md": "authoritative",
+                "prefix_rules": {".jules/skills/": "informal"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    decision_override = auto_merge_policy.evaluate_pr_files_from_manifest(
+        [".jules/skills/locked/SKILL.md"], manifest_path=synthetic_manifest
+    )
+    assert decision_override.allowed is False
+    assert decision_override.blocked_files == (".jules/skills/locked/SKILL.md",)
+
+
+def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
+    import subprocess
+
+    repo_root = _repo_root()
+    validate_script = repo_root / "ualbf-project" / "scripts" / "validate_docs.py"
+
+    # (path, expected_auto_merge_allowed)
+    cases = [
+        (".jules/skills/new-guide/SKILL.md", True),
+        ("ualbf-project/TODO.md", True),
+        ("ualbf-project/ENV_REFERENCE.md", False),
+        ("README.md", False),
+        ("UNREGISTERED_GUIDE.md", False),
+        (".jules/skills/../README.md", False),
+        ("/etc/passwd", False),
+    ]
+    for test_path, expected_allowed in cases:
+        policy_decision = auto_merge_policy.evaluate_pr_files_from_manifest([test_path])
+        assert (
+            policy_decision.allowed is expected_allowed
+        ), f"Policy mismatch for {test_path}: {policy_decision}"
+
+        pr_file = tmp_path / "pr_files.txt"
+        pr_file.write_text(f"{test_path}\n", encoding="utf-8")
+        res = subprocess.run(
+            [sys.executable, str(validate_script), "--classify-only", str(pr_file)],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+        )
+        validate_allows_auto_merge = (
+            res.returncode == 0 and "AUTHORITATIVE_TOUCHED=1" not in res.stdout
+        )
+        assert (
+            validate_allows_auto_merge is expected_allowed
+        ), f"validate_docs --classify-only disagreed on {test_path}: rc={res.returncode}, out={res.stdout!r}, err={res.stderr!r}"

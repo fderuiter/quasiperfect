@@ -269,13 +269,6 @@ def test_ffi_multi_line_and_modifiers():
     Test parse_lean_exports handles multi-line attributes, docstrings,
     varied whitespace, and declaration modifiers (noncomputable, partial, private, protected, unsafe).
     """
-    import sys
-
-    project_dir = Path(__file__).parent.parent
-    scripts_dir = project_dir / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-
     from export_lean_specs import parse_lean_exports
 
     lean_sample = """

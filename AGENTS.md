@@ -98,12 +98,12 @@ python3 ualbf-project/scripts/check_action_pins.py
 
 ### Targeted Certificate Verification Tests
 
-`tests/test_verify_cert.py` runs completely offline using local ephemeral Ed25519 keys, but requires the native verification library (`make verification-lib`) to be built first and the Python cryptography package to be installed:
+The certificate verification test suites under `tests/` run completely offline using local ephemeral Ed25519 keys, but require the native verification library (`make verification-lib`) to be built first and the Python cryptography package to be installed:
 
 ```bash
 cd ualbf-project
 make verification-lib
-pytest tests/test_verify_cert.py --no-cov
+pytest tests/test_verify_cert_*.py --no-cov
 ```
 
 ### Rust Workspace Release Tests (`ci.yml: verify-and-build`)

@@ -17,17 +17,11 @@ import re
 import sys
 import pytest
 
-# Ensure ualbf-project root and scripts directory are on sys.path
+import check_literals
+from check_literals import strip_comments, FORBIDDEN_PATTERNS
+
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if project_root not in sys.path:
-    sys.path.insert(0, project_root)
-
 scripts_dir = os.path.join(project_root, "scripts")
-if scripts_dir not in sys.path:
-    sys.path.insert(0, scripts_dir)
-
-import check_literals  # noqa: E402
-from check_literals import strip_comments, FORBIDDEN_PATTERNS  # noqa: E402
 
 
 def test_strip_comments_line_comments():
