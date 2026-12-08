@@ -113,6 +113,9 @@ try:
 
     _verification_lib_module = verification_lib
     hash_tcb = verification_lib.hash_tcb
+    list_tcb_files = getattr(
+        verification_lib, "list_tcb_files", _missing_verification_lib
+    )
     hash_extension_tcb = verification_lib.hash_extension_tcb
     check_path_continuity = verification_lib.check_path_continuity
     compute_verus_hashes = verification_lib.compute_verus_hashes
@@ -121,6 +124,7 @@ except ModuleNotFoundError as exc:
     _verification_lib_missing = exc.name == "verification_lib"
     _verification_lib_load_error = exc
     hash_tcb = _missing_verification_lib
+    list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
     compute_verus_hashes = _missing_verification_lib
@@ -129,6 +133,7 @@ except (ImportError, OSError) as exc:
     _verification_lib_missing = False
     _verification_lib_load_error = exc
     hash_tcb = _missing_verification_lib
+    list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
     compute_verus_hashes = _missing_verification_lib
@@ -144,7 +149,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         _has_verification_lib, \
         _verification_lib_missing, \
         _verification_lib_load_error
-    global _verification_lib_module, hash_tcb, hash_extension_tcb
+    global _verification_lib_module, hash_tcb, list_tcb_files, hash_extension_tcb
     global check_path_continuity, compute_verus_hashes
 
     if search_dir is not None:
@@ -158,6 +163,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         mod = importlib.import_module("verification_lib")
         _verification_lib_module = mod
         hash_tcb = mod.hash_tcb
+        list_tcb_files = getattr(mod, "list_tcb_files", _missing_verification_lib)
         hash_extension_tcb = mod.hash_extension_tcb
         check_path_continuity = mod.check_path_continuity
         compute_verus_hashes = mod.compute_verus_hashes
@@ -171,6 +177,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         _verification_lib_missing = exc.name == "verification_lib"
         _verification_lib_load_error = exc
         hash_tcb = _missing_verification_lib
+        list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
         compute_verus_hashes = _missing_verification_lib
@@ -181,6 +188,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         _verification_lib_missing = False
         _verification_lib_load_error = exc
         hash_tcb = _missing_verification_lib
+        list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
         compute_verus_hashes = _missing_verification_lib

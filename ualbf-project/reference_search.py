@@ -29,6 +29,8 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, TextIO
 
+import verify_cert
+
 # Deterministic Miller-Rabin bases proven exact for all n < 3_317_044_064_679_887_385_961_981
 # (Sorenson & Webster, 2015). Above this threshold we fail closed rather than
 # relying on a probabilistic primality test.
@@ -1662,8 +1664,6 @@ def main(argv: list[str] | None = None) -> int:
             out_path = write_proof_tree_json(cert, args.output)
             print(f"Wrote proof-tree certificate for N <= {bound} to {out_path}")
             if args.verify:
-                import verify_cert
-
                 verify_cert.verify_proof_tree_file(str(out_path))
         else:
             sys.stdout.write(f'{{"bound":{json.dumps(str(bound))},"tree":')
