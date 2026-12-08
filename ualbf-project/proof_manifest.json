@@ -522,19 +522,19 @@
       "name": "UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
       "file": "UALBF/Engine/Mod3Bridge.lean",
       "status": "proven",
-      "checksum": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28"
+      "checksum": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1"
     },
     {
       "name": "UALBF.Engine.Mod3Bridge.qpn_coprime_3_sigma_mod_3",
       "file": "UALBF/Engine/Mod3Bridge.lean",
       "status": "proven",
-      "checksum": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28"
+      "checksum": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1"
     },
     {
       "name": "UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
       "file": "UALBF/Engine/Mod3Bridge.lean",
       "status": "proven",
-      "checksum": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28"
+      "checksum": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1"
     }
   ],
   "verus_hashes": {
@@ -696,8 +696,8 @@
     },
     {
       "file": "UALBF/Engine/Mod3Bridge.lean",
-      "checksum": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28",
-      "sha256": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28"
+      "checksum": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
+      "sha256": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1"
     },
     {
       "file": "UALBF/Engine/Mod5Bridge.lean",
@@ -1123,7 +1123,7 @@
         "can_reach_sigma_div_by_3": "4d2290520ff89cd70c2e329c0b24bf07e8086635edd77e546929bac48d7587f0"
       },
       "file_checksums": {
-        "lean4-proofs/UALBF/Engine/Mod3Bridge.lean": "70238bcbfc2d01834754b32eabe9cf35bc98caabd18c9cc406a90be39cd29b28",
+        "lean4-proofs/UALBF/Engine/Mod3Bridge.lean": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "e2f4db65a8850b6a8d00daa565d3f5c7a802411014a75169a195e86084553234",
         "rust-engine/src/dfs_tree.rs": "2b39a93eca26314237d43be87966c18ec29ab5586b3a814cf6ef6cf17c4d2c9a",
         "rust-engine/src/lean_ffi.rs": "4d2290520ff89cd70c2e329c0b24bf07e8086635edd77e546929bac48d7587f0",
@@ -1131,6 +1131,6 @@
       }
     }
   ],
-  "verified_logic_hash": "cd0845518f65680f60fd2785ca91c0930111b8d063945f59895e3e7e66a48404",
+  "verified_logic_hash": "49de101f5978a9214c7965c091b3bbac6f667e0b55897ee6831d230be46e4652",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

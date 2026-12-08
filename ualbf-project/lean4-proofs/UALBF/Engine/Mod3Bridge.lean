@@ -29,15 +29,18 @@ private lemma ualbf_check_mod_3_loop_spec (p_mod : UInt64) (hp_mod : p_mod.toNat
     intro term sum h_term h_sum h_loop
     unfold UALBF.FFI.ualbf_check_mod_3_loop at h_loop
     have h_next_term_toNat : ((term * p_mod) % 3).toNat = (term.toNat * p_mod.toNat) % 3 := by
+      have h_mul_le : term.toNat * p_mod.toNat ≤ 2 * 2 :=
+        Nat.mul_le_mul (by omega) (by omega)
       have h_mul : (term * p_mod).toNat = term.toNat * p_mod.toNat := by
         rw [UInt64.toNat_mul]
-        exact Nat.mod_eq_of_lt (by omega)
+        exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h_mul_le (by decide))
       change (term * p_mod).toNat % 3 = (term.toNat * p_mod.toNat) % 3
       rw [h_mul]
     have h_next_sum_toNat : ((sum + term) % 3).toNat = (sum.toNat + term.toNat) % 3 := by
+      have h_add_le : sum.toNat + term.toNat ≤ 2 + 2 := by omega
       have h_add : (sum + term).toNat = sum.toNat + term.toNat := by
         rw [UInt64.toNat_add]
-        exact Nat.mod_eq_of_lt (by omega)
+        exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt h_add_le (by decide))
       change (sum + term).toNat % 3 = (sum.toNat + term.toNat) % 3
       rw [h_add]
     have h_next_term_lt : ((term * p_mod) % 3).toNat < 3 := by

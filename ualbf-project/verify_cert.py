@@ -234,7 +234,10 @@ def verify_trace_file(
             ):
                 if proven_theorems is not None:
                     lean_tag = status_stripped[len("lean:") :].strip().split()[0]
-                    if lean_tag.startswith("UALBF.") and lean_tag not in proven_theorems:
+                    if (
+                        lean_tag.startswith("UALBF.")
+                        and lean_tag not in proven_theorems
+                    ):
                         print(
                             f"ERROR: Trace record cites Lean theorem '{lean_tag}' which is not "
                             f"a proven theorem in manifest '{manifest_path}': {line}"
