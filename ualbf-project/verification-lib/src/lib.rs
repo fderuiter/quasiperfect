@@ -248,7 +248,7 @@ pub fn verify_signature(
     Ok(public_key.verify(payload.as_bytes(), &signature).is_ok())
 }
 
-#[allow(dead_code)]
+#[cfg(any(feature = "signing", test))]
 #[allow(clippy::manual_range_contains)]
 fn validate_telemetry_numbers(val: &serde_json::Value) -> Result<(), String> {
     match val {
@@ -286,6 +286,209 @@ fn validate_telemetry_numbers(val: &serde_json::Value) -> Result<(), String> {
         _ => {}
     }
     Ok(())
+}
+
+#[cfg(feature = "signing")]
+#[derive(Debug)]
+enum CertificateValidationError {
+    Input(String),
+    Runtime(String),
+}
+
+#[cfg(feature = "signing")]
+impl CertificateValidationError {
+    fn message(&self) -> &str {
+        match self {
+            Self::Input(msg) | Self::Runtime(msg) => msg,
+        }
+    }
+}
+
+#[cfg(feature = "signing")]
+#[derive(Debug)]
+struct VerifiedCertificate {
+    cert: serde_json::Value,
+    manifest_hash: String,
+}
+
+#[cfg(feature = "signing")]
+fn verify_certificate_core(
+    cert_json_str: &str,
+    trusted_key_str: &str,
+) -> Result<VerifiedCertificate, CertificateValidationError> {
+    // Parse the JSON string
+    let cert: serde_json::Value = serde_json::from_str(cert_json_str).map_err(|e| {
+        CertificateValidationError::Input(format!("Failed to parse certificate JSON: {}", e))
+    })?;
+
+    let obj = cert.as_object().ok_or_else(|| {
+        CertificateValidationError::Input("Certificate is not a JSON object".to_string())
+    })?;
+
+    let telemetry_val = obj.get("telemetry").ok_or_else(|| {
+        CertificateValidationError::Input("Missing 'telemetry' object".to_string())
+    })?;
+
+    // Perform strict telemetry number validation
+    validate_telemetry_numbers(telemetry_val).map_err(|e| {
+        CertificateValidationError::Input(format!("Telemetry validation failed: {}", e))
+    })?;
+
+    let telemetry = telemetry_val.as_object().ok_or_else(|| {
+        CertificateValidationError::Input("Invalid 'telemetry' object".to_string())
+    })?;
+
+    let math_interruptions = telemetry
+        .get("math_interruptions")
+        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)))
+        .unwrap_or(0);
+    if math_interruptions > 0 {
+        return Err(CertificateValidationError::Input(format!(
+            "ERROR: Certificate contains non-zero math_interruptions ({})",
+            math_interruptions
+        )));
+    }
+
+    // Extract signed fields
+    let manifest_hash = obj
+        .get("manifest_hash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let verified_logic_hash = obj
+        .get("verified_logic_hash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let verified_extension_hash = obj.get("verified_extension_hash").and_then(|v| v.as_str());
+    let public_key = obj.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
+    let signature = obj.get("signature").and_then(|v| v.as_str()).unwrap_or("");
+
+    // Check mandatory fields upfront to prevent empty strings being valid
+    if manifest_hash.is_empty() {
+        return Err(CertificateValidationError::Input(
+            "Missing manifest_hash".to_string(),
+        ));
+    }
+    if public_key.is_empty() {
+        return Err(CertificateValidationError::Input(
+            "Missing public_key".to_string(),
+        ));
+    }
+    if signature.is_empty() {
+        return Err(CertificateValidationError::Input(
+            "Missing signature".to_string(),
+        ));
+    }
+
+    // Ensure embedded certificate public key matches trusted public key
+    if public_key != trusted_key_str {
+        return Err(CertificateValidationError::Input(format!(
+            "ERROR: Certificate public key does not match trusted signer key!\nCertificate key: {}\nTrusted key: {}",
+            public_key, trusted_key_str
+        )));
+    }
+
+    let actual_manifest_hash = get_manifest_hash_at_runtime().map_err(|e| {
+        CertificateValidationError::Runtime(format!(
+            "Failed to retrieve runtime manifest hash: {}",
+            e
+        ))
+    })?;
+    if manifest_hash != actual_manifest_hash {
+        return Err(CertificateValidationError::Runtime(
+            "Manifest hash mismatch in core verification engine!".to_string(),
+        ));
+    }
+
+    let total_branches_searched = telemetry
+        .get("total_branches_searched")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as usize;
+    let target_min_log10 = telemetry
+        .get("target_min_log10")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let target_max_log10 = telemetry
+        .get("target_max_log10")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let trace_hash = telemetry
+        .get("trace_hash")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let factorization_depth = telemetry
+        .get("factorization_depth")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+
+    let (sampling_rate, deterministic_seed) = if let Some(profile) = telemetry
+        .get("verification_profile")
+        .and_then(|v| v.as_object())
+    {
+        (
+            profile.get("sampling_rate").and_then(|v| v.as_f64()),
+            profile.get("deterministic_seed").and_then(|v| v.as_u64()),
+        )
+    } else {
+        (None, None)
+    };
+
+    let is_conditional = obj.get("is_conditional").and_then(|v| v.as_bool());
+    let conjecture_name = obj
+        .get("conjecture")
+        .and_then(|v| v.as_object())
+        .and_then(|o| o.get("conjecture_name"))
+        .and_then(|v| v.as_str());
+
+    let path_ranges = telemetry
+        .get("path_ranges")
+        .or_else(|| telemetry.get("inner_paths"))
+        .or_else(|| telemetry.get("explored_ranges"))
+        .cloned();
+
+    let sidecar_hash = telemetry
+        .get("sidecar_hash")
+        .or_else(|| telemetry.get("sidecar_log_digest"))
+        .or_else(|| obj.get("sidecar_hash"))
+        .or_else(|| obj.get("sidecar_log_digest"))
+        .and_then(|v| v.as_str());
+
+    let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
+
+    // Reconstruct payload
+    let payload = format_payload(
+        manifest_hash,
+        verified_logic_hash,
+        verified_extension_hash,
+        total_branches_searched,
+        target_min_log10,
+        target_max_log10,
+        trace_hash,
+        factorization_depth,
+        sampling_rate,
+        deterministic_seed,
+        is_conditional,
+        conjecture_name,
+        path_ranges,
+        verification_mode,
+        sidecar_hash,
+    );
+
+    // Verify signature strictly against the verified trusted key
+    let is_valid = verify_signature(trusted_key_str, signature, &payload).map_err(|e| {
+        CertificateValidationError::Runtime(format!("Signature verification error: {}", e))
+    })?;
+
+    if !is_valid {
+        return Err(CertificateValidationError::Runtime(
+            "Invalid cryptographic signature".to_string(),
+        ));
+    }
+
+    let manifest_hash = manifest_hash.to_string();
+    Ok(VerifiedCertificate {
+        cert,
+        manifest_hash,
+    })
 }
 
 #[cfg(feature = "python")]
@@ -381,162 +584,14 @@ pub fn validate_certificate<'py>(
         },
     };
 
-    // Parse the JSON string
-    let cert: serde_json::Value = serde_json::from_str(cert_json_str)
-        .map_err(|e| PyValueError::new_err(format!("Failed to parse certificate JSON: {}", e)))?;
-
-    let obj = cert
-        .as_object()
-        .ok_or_else(|| PyValueError::new_err("Certificate is not a JSON object"))?;
-
-    let telemetry_val = obj
-        .get("telemetry")
-        .ok_or_else(|| PyValueError::new_err("Missing 'telemetry' object"))?;
-
-    // Perform strict telemetry number validation
-    validate_telemetry_numbers(telemetry_val)
-        .map_err(|e| PyValueError::new_err(format!("Telemetry validation failed: {}", e)))?;
-
-    let telemetry = telemetry_val
-        .as_object()
-        .ok_or_else(|| PyValueError::new_err("Invalid 'telemetry' object"))?;
-
-    let math_interruptions = telemetry
-        .get("math_interruptions")
-        .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)))
-        .unwrap_or(0);
-    if math_interruptions > 0 {
-        return Err(PyValueError::new_err(format!(
-            "ERROR: Certificate contains non-zero math_interruptions ({})",
-            math_interruptions
-        )));
-    }
-
-    // Extract signed fields
-    let manifest_hash = obj
-        .get("manifest_hash")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let verified_logic_hash = obj
-        .get("verified_logic_hash")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let verified_extension_hash = obj.get("verified_extension_hash").and_then(|v| v.as_str());
-    let public_key = obj.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
-    let signature = obj.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-
-    // Check mandatory fields to prevent empty strings being valid
-    if manifest_hash.is_empty() {
-        return Err(PyValueError::new_err("Missing manifest_hash"));
-    }
-    if public_key.is_empty() {
-        return Err(PyValueError::new_err("Missing public_key"));
-    }
-    if signature.is_empty() {
-        return Err(PyValueError::new_err("Missing signature"));
-    }
-
-    // Ensure embedded certificate public key matches trusted public key
-    if public_key != trusted_key_str {
-        return Err(PyValueError::new_err(format!(
-            "ERROR: Certificate public key does not match trusted signer key!\nCertificate key: {}\nTrusted key: {}",
-            public_key, trusted_key_str
-        )));
-    }
-
-    let actual_manifest_hash = get_manifest_hash_at_runtime().map_err(|e| {
-        PyException::new_err(format!("Failed to retrieve runtime manifest hash: {}", e))
-    })?;
-    if manifest_hash != actual_manifest_hash {
-        return Err(PyException::new_err(
-            "Manifest hash mismatch in core verification engine!",
-        ));
-    }
-
-    let total_branches_searched = telemetry
-        .get("total_branches_searched")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as usize;
-    let target_min_log10 = telemetry
-        .get("target_min_log10")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
-    let target_max_log10 = telemetry
-        .get("target_max_log10")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
-    let trace_hash = telemetry
-        .get("trace_hash")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let factorization_depth = telemetry
-        .get("factorization_depth")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0) as u32;
-
-    let (sampling_rate, deterministic_seed) = if let Some(profile) = telemetry
-        .get("verification_profile")
-        .and_then(|v| v.as_object())
-    {
-        (
-            profile.get("sampling_rate").and_then(|v| v.as_f64()),
-            profile.get("deterministic_seed").and_then(|v| v.as_u64()),
-        )
-    } else {
-        (None, None)
-    };
-
-    let is_conditional = obj.get("is_conditional").and_then(|v| v.as_bool());
-    let conjecture_name = obj
-        .get("conjecture")
-        .and_then(|v| v.as_object())
-        .and_then(|o| o.get("conjecture_name"))
-        .and_then(|v| v.as_str());
-
-    let path_ranges = telemetry
-        .get("path_ranges")
-        .or_else(|| telemetry.get("inner_paths"))
-        .or_else(|| telemetry.get("explored_ranges"))
-        .cloned();
-
-    let sidecar_hash = telemetry
-        .get("sidecar_hash")
-        .or_else(|| telemetry.get("sidecar_log_digest"))
-        .or_else(|| obj.get("sidecar_hash"))
-        .or_else(|| obj.get("sidecar_log_digest"))
-        .and_then(|v| v.as_str());
-
-    let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
-
-    // Reconstruct payload
-    let payload = format_payload(
-        manifest_hash,
-        verified_logic_hash,
-        verified_extension_hash,
-        total_branches_searched,
-        target_min_log10,
-        target_max_log10,
-        trace_hash,
-        factorization_depth,
-        sampling_rate,
-        deterministic_seed,
-        is_conditional,
-        conjecture_name,
-        path_ranges,
-        verification_mode,
-        sidecar_hash,
-    );
-
-    // Verify signature strictly against the verified trusted key
-    let is_valid = verify_signature(trusted_key_str, signature, &payload)
-        .map_err(|e| PyException::new_err(format!("Signature verification error: {}", e)))?;
-
-    if !is_valid {
-        return Err(PyException::new_err("Invalid cryptographic signature"));
-    }
+    let verified =
+        verify_certificate_core(cert_json_str, trusted_key_str).map_err(|e| match e {
+            CertificateValidationError::Input(msg) => PyValueError::new_err(msg),
+            CertificateValidationError::Runtime(msg) => PyException::new_err(msg),
+        })?;
 
     // Return PyObject/PyDict directly to Python
-    serde_to_py(py, &cert)
+    serde_to_py(py, &verified.cert)
 }
 
 #[cfg(feature = "python")]
@@ -769,7 +824,7 @@ pub fn clean_source(content: &str) -> String {
     cleaned
 }
 
-fn count_non_literal_braces(line: &str) -> (i32, i32) {
+pub fn count_non_literal_braces(line: &str) -> (i32, i32) {
     let chars: Vec<char> = line.chars().collect();
     let mut open = 0;
     let mut close = 0;
@@ -1007,170 +1062,20 @@ pub extern "C" fn verify_certificate(
         let cert_json_str = cert_json_c.to_string_lossy();
         let expected_pub_key = pub_key_c.to_string_lossy();
 
-        let cert: serde_json::Value = match serde_json::from_str(&cert_json_str) {
-            Ok(c) => c,
-            Err(_) => {
-                write_error("Failed to parse JSON");
-                return std::ptr::null_mut();
-            }
-        };
-
-        let obj = match cert.as_object() {
-            Some(o) => o,
-            None => {
-                write_error("Certificate is not a JSON object");
-                return std::ptr::null_mut();
-            }
-        };
-
-        let telemetry_val = match obj.get("telemetry") {
-            Some(t) => t,
-            None => {
-                write_error("Missing or invalid telemetry object");
-                return std::ptr::null_mut();
-            }
-        };
-
-        if let Err(e) = validate_telemetry_numbers(telemetry_val) {
-            write_error(&format!("Telemetry validation failed: {}", e));
-            return std::ptr::null_mut();
-        }
-
-        let telemetry = match telemetry_val.as_object() {
-            Some(t) => t,
-            None => {
-                write_error("Telemetry is not a JSON object");
-                return std::ptr::null_mut();
-            }
-        };
-
-        let math_interruptions = telemetry
-            .get("math_interruptions")
-            .and_then(|v| v.as_u64().or_else(|| v.as_i64().map(|i| i as u64)))
-            .unwrap_or(0);
-        if math_interruptions > 0 {
-            write_error(&format!(
-                "ERROR: Certificate contains non-zero math_interruptions ({})",
-                math_interruptions
-            ));
-            return std::ptr::null_mut();
-        }
-
-        let manifest_hash = obj
-            .get("manifest_hash")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let verified_logic_hash = obj
-            .get("verified_logic_hash")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let verified_extension_hash = obj.get("verified_extension_hash").and_then(|v| v.as_str());
-        let public_key = obj.get("public_key").and_then(|v| v.as_str()).unwrap_or("");
-        let signature = obj.get("signature").and_then(|v| v.as_str()).unwrap_or("");
-
-        if public_key != expected_pub_key {
-            write_error("Certificate public key does not match trusted signer key!");
-            return std::ptr::null_mut();
-        }
-
-        match get_manifest_hash_at_runtime() {
-            Ok(actual_manifest_hash) => {
-                if manifest_hash != actual_manifest_hash {
-                    write_error("Manifest hash mismatch in core verification engine!");
-                    return std::ptr::null_mut();
-                }
-            }
+        let verified = match verify_certificate_core(&cert_json_str, &expected_pub_key) {
+            Ok(v) => v,
             Err(e) => {
-                write_error(&format!("Failed to retrieve runtime manifest hash: {}", e));
+                write_error(e.message());
                 return std::ptr::null_mut();
             }
-        }
-
-        let total_branches_searched = telemetry
-            .get("total_branches_searched")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as usize;
-        let target_min_log10 = telemetry
-            .get("target_min_log10")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-        let target_max_log10 = telemetry
-            .get("target_max_log10")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-        let trace_hash = telemetry
-            .get("trace_hash")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let factorization_depth = telemetry
-            .get("factorization_depth")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0) as u32;
-        let (sampling_rate, deterministic_seed) = if let Some(profile) = telemetry
-            .get("verification_profile")
-            .and_then(|v| v.as_object())
-        {
-            (
-                profile.get("sampling_rate").and_then(|v| v.as_f64()),
-                profile.get("deterministic_seed").and_then(|v| v.as_u64()),
-            )
-        } else {
-            (None, None)
         };
-
-        let is_conditional = obj.get("is_conditional").and_then(|v| v.as_bool());
-        let conjecture_name = obj
-            .get("conjecture")
-            .and_then(|v| v.as_object())
-            .and_then(|o| o.get("conjecture_name"))
-            .and_then(|v| v.as_str());
-
-        let path_ranges = telemetry
-            .get("path_ranges")
-            .or_else(|| telemetry.get("inner_paths"))
-            .or_else(|| telemetry.get("explored_ranges"))
-            .cloned();
-
-        let sidecar_hash = telemetry
-            .get("sidecar_hash")
-            .or_else(|| telemetry.get("sidecar_log_digest"))
-            .or_else(|| obj.get("sidecar_hash"))
-            .or_else(|| obj.get("sidecar_log_digest"))
-            .and_then(|v| v.as_str());
-
-        let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
-
-        let payload = format_payload(
-            manifest_hash,
-            verified_logic_hash,
-            verified_extension_hash,
-            total_branches_searched,
-            target_min_log10,
-            target_max_log10,
-            trace_hash,
-            factorization_depth,
-            sampling_rate,
-            deterministic_seed,
-            is_conditional,
-            conjecture_name,
-            path_ranges,
-            verification_mode,
-            sidecar_hash,
-        );
-
-        let is_valid = verify_signature(public_key, signature, &payload).unwrap_or(false);
-
-        if !is_valid || manifest_hash.is_empty() || signature.is_empty() {
-            write_error("Invalid cryptographic signature!");
-            return std::ptr::null_mut();
-        }
 
         if let Some(mut valid_out) = FfiMutPtr::new(is_valid_out) {
             *valid_out = true;
         }
-        write_error(manifest_hash);
+        write_error(&verified.manifest_hash);
 
-        Box::into_raw(Box::new(cert)) as *mut std::ffi::c_void
+        Box::into_raw(Box::new(verified.cert)) as *mut std::ffi::c_void
     })
 }
 
@@ -1505,5 +1410,145 @@ mod tests {
         let normalized = normalize_proof_manifest(raw);
         assert!(normalized.contains("\"verified_logic_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\""));
         assert!(normalized.contains("\"verified_extension_hash\": \"0000000000000000000000000000000000000000000000000000000000000000\""));
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn test_verify_certificate_core_and_ffi_upfront_checks_and_valid_flow() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+
+        // 1. Upfront empty field checks before runtime manifest or signature verification
+        let base_telemetry = serde_json::json!({
+            "total_branches_searched": 42,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "math_interruptions": 0
+        });
+
+        let empty_manifest_cert = serde_json::json!({
+            "manifest_hash": "",
+            "verified_logic_hash": "abcd",
+            "public_key": "00",
+            "signature": "00",
+            "telemetry": base_telemetry
+        })
+        .to_string();
+        let err = verify_certificate_core(&empty_manifest_cert, "00").unwrap_err();
+        assert!(matches!(err, CertificateValidationError::Input(_)));
+        assert_eq!(err.message(), "Missing manifest_hash");
+
+        let empty_pubkey_cert = serde_json::json!({
+            "manifest_hash": "abcd",
+            "verified_logic_hash": "abcd",
+            "public_key": "",
+            "signature": "00",
+            "telemetry": base_telemetry
+        })
+        .to_string();
+        let err = verify_certificate_core(&empty_pubkey_cert, "").unwrap_err();
+        assert!(matches!(err, CertificateValidationError::Input(_)));
+        assert_eq!(err.message(), "Missing public_key");
+
+        let empty_sig_cert = serde_json::json!({
+            "manifest_hash": "abcd",
+            "verified_logic_hash": "abcd",
+            "public_key": "00",
+            "signature": "",
+            "telemetry": base_telemetry
+        })
+        .to_string();
+        let err = verify_certificate_core(&empty_sig_cert, "00").unwrap_err();
+        assert!(matches!(err, CertificateValidationError::Input(_)));
+        assert_eq!(err.message(), "Missing signature");
+
+        // Verify C FFI also reports upfront empty-field error before signature verification
+        let c_empty_sig = std::ffi::CString::new(empty_sig_cert).unwrap();
+        let c_pub_dummy = std::ffi::CString::new("00").unwrap();
+        let mut is_valid = true;
+        let mut out_buf = [0i8; 256];
+        let ptr = verify_certificate(
+            c_empty_sig.as_ptr(),
+            c_pub_dummy.as_ptr(),
+            &mut is_valid,
+            out_buf.as_mut_ptr(),
+            out_buf.len(),
+        );
+        assert!(ptr.is_null());
+        assert!(!is_valid);
+        let ffi_err = unsafe { std::ffi::CStr::from_ptr(out_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert_eq!(ffi_err, "Missing signature");
+
+        // 2. End-to-end valid certificate via both verify_certificate_core and C FFI
+        let temp_manifest = std::env::temp_dir().join("ualbf_verify_cert_core_test_manifest.json");
+        let manifest_content = br#"{"theorems":[],"proof_files":[]}"#;
+        std::fs::write(&temp_manifest, manifest_content).unwrap();
+        let manifest_hash = hex::encode(Sha256::digest(manifest_content));
+
+        let prev_env = std::env::var("UALBF_PROOF_MANIFEST").ok();
+        std::env::set_var("UALBF_PROOF_MANIFEST", &temp_manifest);
+
+        let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+        let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+        let verified_logic_hash = "deadbeef";
+        let payload = format_payload(
+            &manifest_hash,
+            verified_logic_hash,
+            None,
+            42,
+            35,
+            37,
+            "",
+            0,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
+        let valid_cert_json = serde_json::json!({
+            "manifest_hash": manifest_hash,
+            "verified_logic_hash": verified_logic_hash,
+            "public_key": pub_hex,
+            "signature": sig_hex,
+            "telemetry": base_telemetry
+        })
+        .to_string();
+
+        let verified = verify_certificate_core(&valid_cert_json, &pub_hex)
+            .expect("Valid signed certificate should pass core validator");
+        assert_eq!(verified.manifest_hash, manifest_hash);
+
+        let c_valid_json = std::ffi::CString::new(valid_cert_json).unwrap();
+        let c_pub_hex = std::ffi::CString::new(pub_hex).unwrap();
+        let mut ffi_valid = false;
+        let mut hash_buf = [0i8; 256];
+        let cert_ptr = verify_certificate(
+            c_valid_json.as_ptr(),
+            c_pub_hex.as_ptr(),
+            &mut ffi_valid,
+            hash_buf.as_mut_ptr(),
+            hash_buf.len(),
+        );
+        assert!(!cert_ptr.is_null());
+        assert!(ffi_valid);
+        let out_hash = unsafe { std::ffi::CStr::from_ptr(hash_buf.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert_eq!(out_hash, manifest_hash);
+        free_certificate(cert_ptr);
+
+        match prev_env {
+            Some(v) => std::env::set_var("UALBF_PROOF_MANIFEST", v),
+            None => std::env::remove_var("UALBF_PROOF_MANIFEST"),
+        }
+        let _ = std::fs::remove_file(&temp_manifest);
     }
 }
