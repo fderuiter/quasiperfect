@@ -32,4 +32,5 @@ site/package-lock.json linguist-generated=true
 site-audit/package-lock.json linguist-generated=true
 flake.lock linguist-generated=true
 ualbf-project/Cargo.lock linguist-generated=true
+ualbf-project/lean4-proofs/lake-manifest.json linguist-generated=true
 ualbf-project/ENV_REFERENCE.md linguist-generated=true
