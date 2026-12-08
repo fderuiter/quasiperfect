@@ -255,6 +255,13 @@
     "status": "active",
     "description": "Lower bound log10 exponent for search space (N > 10^min)."
   },
+  "UALBF_THREADS": {
+    "type": "integer",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Maximum number of Rayon worker threads for parallel search (null = use all available host cores)."
+  },
   "UALBF_TRIAL_DIVISION_LIMIT": {
     "type": "integer",
     "default": 10000000,

@@ -427,6 +427,10 @@ struct EngineCli {
     #[arg(long = "allow-ephemeral-signing-key")]
     allow_ephemeral_signing_key: bool,
 
+    /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
+    #[arg(long = "threads")]
+    threads: Option<usize>,
+
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
     #[arg(long = "allow-unverified-gpu")]
     allow_unverified_gpu: bool,
@@ -511,6 +515,9 @@ impl EngineCli {
                 "--allow-ephemeral-signing-key".to_string(),
                 "true".to_string(),
             );
+        }
+        if let Some(v) = self.threads {
+            map.insert("--threads".to_string(), v.to_string());
         }
         map
     }
@@ -807,10 +814,12 @@ fn main() {
     dfs_tree::init_bounds();
 
     // Force Rayon to initialize Lean's memory allocator on all worker threads
-    rayon::ThreadPoolBuilder::new()
-        .start_handler(|_| lean_ffi::initialize_lean_worker_thread())
-        .build_global()
-        .unwrap();
+    let mut pool_builder = rayon::ThreadPoolBuilder::new()
+        .start_handler(|_| lean_ffi::initialize_lean_worker_thread());
+    if let Some(num_threads) = config.threads {
+        pool_builder = pool_builder.num_threads(num_threads);
+    }
+    pool_builder.build_global().unwrap();
 
     // ── Read configurable parameters via Policy Registry ──
     let target_min_log10 = config.target_min_log10;
@@ -826,6 +835,7 @@ fn main() {
         sieve::compute_effective_sieve_limit(sieve_limit, threshold, target_bound);
 
     println!("=== UALBF Engine Initializing ===");
+    println!("Worker Threads: {}", rayon::current_num_threads());
     println!(
         "Target Bound: 10^{} < N < 10^{}",
         target_min_log10, target_max_log10
@@ -1858,9 +1868,12 @@ mod tests {
             "--pure-proofs",
             "--allow-unverified-gpu",
             "--allow-ephemeral-signing-key",
+            "--threads",
+            "4",
         ])
         .unwrap();
         assert!(cli.allow_unverified_gpu);
+        assert_eq!(cli.threads, Some(4));
         let map = cli.into_cli_map();
         assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));
         assert_eq!(map.get("--proof-mode").map(String::as_str), Some("pure"));
@@ -1868,6 +1881,7 @@ mod tests {
             map.get("--allow-ephemeral-signing-key").map(String::as_str),
             Some("true")
         );
+        assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
     }
 
     #[test]
