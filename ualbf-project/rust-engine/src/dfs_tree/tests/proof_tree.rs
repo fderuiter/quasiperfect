@@ -817,6 +817,139 @@ fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
     }
 }
 
+fn reconstruct_sharded_tree(
+    node: &crate::proof_tree_io::CertTreeNode,
+    shards: &mut std::collections::HashMap<String, crate::proof_tree_io::CertTreeNode>,
+) -> crate::proof_tree_io::CertTreeNode {
+    use crate::proof_tree_io::{CertBipartitionChild, CertMinPrimeChild, CertTreeNode};
+
+    match node {
+        CertTreeNode::Leaf { reason } => CertTreeNode::Leaf {
+            reason: reason.clone(),
+        },
+        CertTreeNode::ShardRef { shard_id } => shards
+            .remove(shard_id)
+            .unwrap_or_else(|| panic!("missing or duplicate shard_id '{}'", shard_id)),
+        CertTreeNode::SplitPrimePower {
+            p,
+            e,
+            not_div,
+            exact,
+            higher,
+        } => CertTreeNode::SplitPrimePower {
+            p: *p,
+            e: *e,
+            not_div: Box::new(reconstruct_sharded_tree(not_div, shards)),
+            exact: Box::new(reconstruct_sharded_tree(exact, shards)),
+            higher: Box::new(reconstruct_sharded_tree(higher, shards)),
+        },
+        CertTreeNode::SplitMinPrime {
+            p_max,
+            no_more,
+            children,
+            tail,
+        } => CertTreeNode::SplitMinPrime {
+            p_max: *p_max,
+            no_more: Box::new(reconstruct_sharded_tree(no_more, shards)),
+            children: children
+                .iter()
+                .map(|c| CertMinPrimeChild {
+                    p: c.p,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+            tail: Box::new(reconstruct_sharded_tree(tail, shards)),
+        },
+        CertTreeNode::BranchNextPrime {
+            p_max,
+            no_more,
+            children,
+            tail,
+        } => CertTreeNode::BranchNextPrime {
+            p_max: *p_max,
+            no_more: Box::new(reconstruct_sharded_tree(no_more, shards)),
+            children: children
+                .iter()
+                .map(|c| CertMinPrimeChild {
+                    p: c.p,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+            tail: Box::new(reconstruct_sharded_tree(tail, shards)),
+        },
+        CertTreeNode::SplitBipartition { z_max, children } => CertTreeNode::SplitBipartition {
+            z_max: *z_max,
+            children: children
+                .iter()
+                .map(|c| CertBipartitionChild {
+                    z: c.z,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+        },
+    }
+}
+
+#[test]
+fn test_sharded_bundle_reconstructs_monolithic_tree_identically() {
+    use crate::proof_tree_io::{ProofTreeBundleManifest, ProofTreeCertificate, ProofTreeShardFile};
+
+    for (bound, shard_depth, expect_shards) in [
+        (10_000u128, 2usize, false),
+        (100_000u128, 1usize, true),
+        (1_000_000u128, 2usize, true),
+        (1_000_000_000_000u128, 2usize, true),
+    ] {
+        let dir = TempTestDir::new(&format!("sharded_equiv_{}_{}", bound, shard_depth));
+        let summary = emit_sharded_proof_tree_bundle(
+            Uint::from_u128(bound),
+            dir.path(),
+            shard_depth,
+            None,
+            false,
+        )
+        .expect("sharded bundle emission should succeed");
+
+        if expect_shards {
+            assert!(
+                summary.shard_count > 0,
+                "expected at least one shard for bound={} at shard_depth={}",
+                bound,
+                shard_depth
+            );
+        }
+
+        let manifest: ProofTreeBundleManifest =
+            serde_json::from_slice(&std::fs::read(&summary.manifest_path).unwrap()).unwrap();
+        let root_cert: ProofTreeCertificate =
+            serde_json::from_slice(&std::fs::read(dir.path().join(&manifest.root_file)).unwrap())
+                .unwrap();
+
+        let mut shard_map = std::collections::HashMap::with_capacity(manifest.shards.len());
+        for spec in &manifest.shards {
+            let shard: ProofTreeShardFile =
+                serde_json::from_slice(&std::fs::read(dir.path().join(&spec.file)).unwrap())
+                    .unwrap();
+            assert_eq!(shard.shard_id, spec.shard_id);
+            shard_map.insert(shard.shard_id, shard.tree);
+        }
+
+        let reconstructed = reconstruct_sharded_tree(&root_cert.tree, &mut shard_map);
+        assert!(
+            shard_map.is_empty(),
+            "all emitted shards must be referenced in root skeleton; unused={:?}",
+            shard_map.keys().collect::<Vec<_>>()
+        );
+
+        let monolithic = emit_bounded_proof_tree(bound);
+        assert_eq!(
+            reconstructed, monolithic.tree,
+            "reconstructed sharded bundle tree must match monolithic tree for bound={} (shard_depth={})",
+            bound, shard_depth
+        );
+    }
+}
+
 #[test]
 fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
