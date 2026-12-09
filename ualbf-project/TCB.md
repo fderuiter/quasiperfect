@@ -36,6 +36,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
   - **Explicit Test-Only Exclusion List (`CORE_TCB_EXCLUDED_FILES`):**
     Only explicitly documented `#[cfg(test)]` modules that are never compiled into release engine binaries are excluded:
     - `rust-engine/src/biguint_verify_tests.rs`
+    - `rust-engine/src/dfs_tree/tests/active_mask_dfs.rs`
     - `rust-engine/src/dfs_tree/tests/bounds_ffi.rs`
     - `rust-engine/src/dfs_tree/tests/candidate_and_raycast.rs`
     - `rust-engine/src/dfs_tree/tests/context_stack.rs`

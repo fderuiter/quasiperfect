@@ -423,6 +423,55 @@ pub(super) fn collect_tree_stats(
     }
 }
 
+pub(super) fn make_sigma_conflict_fixture() -> Vec<PrimePower> {
+    // Primes with known forward-sigma and reverse-sigma conflicts:
+    // - 3^2:  sigma = 13            (forward conflict with 13)
+    // - 5^2:  sigma = 31            (forward conflict with 31)
+    // - 7^2:  sigma = 57 = 3 * 19   (reverse conflict with 3; forward conflict with 19)
+    // - 11^2: sigma = 133 = 7 * 19  (forward conflict with 7, 19)
+    // - 13^2: sigma = 183 = 3 * 61  (forward/reverse conflict with 3)
+    // - 17^2: sigma = 307           (compatible with 3, 5, 11)
+    // - 19^2: sigma = 381 = 3 * 127 (reverse conflict with 3, 7, 11)
+    // - 23^2: sigma = 553 = 7 * 79  (forward conflict with 7)
+    // - 29^2: sigma = 871 = 13 * 67 (forward conflict with 13)
+    // - 31^2: sigma = 993 = 3 * 331 (reverse conflict with 3, 5)
+    let specs: &[(u64, u64, u64, &[u64])] = &[
+        (3, 9, 13, &[13]),
+        (5, 25, 31, &[31]),
+        (7, 49, 57, &[3, 19]),
+        (11, 121, 133, &[7, 19]),
+        (13, 169, 183, &[3, 61]),
+        (17, 289, 307, &[307]),
+        (19, 361, 381, &[3, 127]),
+        (23, 529, 553, &[7, 79]),
+        (29, 841, 871, &[13, 67]),
+        (31, 961, 993, &[3, 331]),
+    ];
+    specs
+        .iter()
+        .map(|&(p, val, sigma, s_factors)| {
+            let val_u = Uint::from_u64(val);
+            let sigma_u = Uint::from_u64(sigma);
+            let shifted = sigma_u << 64;
+            let div_res: Uint = shifted / val_u;
+            let mut ab = div_res.as_u128();
+            if shifted % val_u != Uint::zero() {
+                ab += 1;
+            }
+            PrimePower {
+                p,
+                two_e: 2,
+                val: val_u,
+                sigma: sigma_u,
+                sigma_factors: s_factors.iter().map(|&f| Uint::from_u64(f)).collect(),
+                needs_rho: vec![],
+                abundance_fp: ab,
+            }
+        })
+        .collect()
+}
+
+mod active_mask_dfs;
 mod bounds_ffi;
 mod candidate_and_raycast;
 mod context_stack;

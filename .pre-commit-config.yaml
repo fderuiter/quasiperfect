@@ -110,16 +110,16 @@ repos:
 
       - id: frontend-biome
         name: Frontend formatting and linting (biome check)
-        entry: bash -c 'cd site && biome check .'
+        entry: bash -c 'set -e; (cd site && biome check .); (cd site-audit && biome check .)'
         language: system
-        files: ^site/(astro\.config\.mjs|biome\.json|tsconfig\.json|scripts/.*\.mjs|src/.*\.(ts|tsx|css))$
+        files: ^(site/(astro\.config\.mjs|biome\.json|tsconfig\.json|scripts/.*\.mjs|src/.*\.(ts|tsx|css|astro))|site-audit/(biome\.json|playwright\.config\.mjs|scripts/.*\.mjs|tests/.*\.mjs))$
         pass_filenames: false
 
       - id: frontend-typecheck
-        name: Frontend TypeScript check (tsc --noEmit)
-        entry: bash -c 'cd site && tsc --noEmit'
+        name: Frontend Astro and TypeScript check (astro check && tsc --noEmit)
+        entry: bash -c 'cd site && npm run typecheck'
         language: system
-        files: ^site/(tsconfig\.json|src/.*\.tsx?)$
+        files: ^site/(astro\.config\.mjs|tsconfig\.json|src/.*\.(ts|tsx|astro))$
         pass_filenames: false
 
       - id: frontend-reduced-motion

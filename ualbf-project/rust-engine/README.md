@@ -162,6 +162,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/proof_tree.rs`
 - `src/dfs_tree/tests/mod.rs`
+- `src/dfs_tree/tests/active_mask_dfs.rs`
 - `src/dfs_tree/tests/bounds_ffi.rs`
 - `src/dfs_tree/tests/candidate_and_raycast.rs`
 - `src/dfs_tree/tests/context_stack.rs`

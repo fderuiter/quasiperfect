@@ -557,3 +557,192 @@ fn test_push_pop_roundtrip_multiple_times() {
         }
     );
 }
+
+#[test]
+#[ignore = "Manual release-mode benchmark comparing unmasked scan vs active-mask Rust DFS"]
+fn bench_active_mask_rust_dfs_vs_unmasked_scan() {
+    use primal::Sieve;
+
+    // Build a realistic fixed prefix table of odd prime squares p^2 for p in [3..=199] (45 components).
+    let sieve = Sieve::new(200);
+    let primes: Vec<u64> = sieve
+        .primes_from(3)
+        .take_while(|&p| p <= 199)
+        .map(|p| p as u64)
+        .collect();
+    let comps: Vec<PrimePower> = primes
+        .iter()
+        .map(|&p| {
+            let p_u = Uint::from_u64(p);
+            let val = p_u * p_u;
+            let sigma = val + p_u + Uint::one();
+            let sigma_u64 = sigma.as_u64();
+            let mut rem = sigma_u64;
+            let mut s_factors = Vec::new();
+            let mut d = 2u64;
+            while d * d <= rem {
+                if rem % d == 0 {
+                    s_factors.push(Uint::from_u64(d));
+                    while rem % d == 0 {
+                        rem /= d;
+                    }
+                }
+                d += 1;
+            }
+            if rem > 1 {
+                s_factors.push(Uint::from_u64(rem));
+            }
+            let shifted = sigma << 64;
+            let div_res: Uint = shifted / val;
+            let mut ab = div_res.as_u128();
+            if shifted % val != Uint::zero() {
+                ab += 1;
+            }
+            PrimePower {
+                p,
+                two_e: 2,
+                val,
+                sigma,
+                sigma_factors: s_factors,
+                needs_rho: vec![],
+                abundance_fp: ab,
+            }
+        })
+        .collect();
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let mask_len = comps.len().div_ceil(64);
+    let stop_threshold = Uint::from_u128(10_000_000_000_000);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u128(100_000_000_000_000_000);
+    let suffix_abundance = vec![2u128 << 64; 32];
+    let sigma_cache = HashMap::new();
+
+    // Baseline ("before"): unmasked sequential scan (ignoring active_mask, as ualbf_dfs_loop_impl did).
+    let mut curr_before = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: crate::state::BitSet::new(), // unmasked
+        sigma_mod24: 1,
+    };
+    let count_b = AtomicUsize::new(0);
+    let pruned_b = AtomicUsize::new(0);
+    let abundance_b = AtomicUsize::new(0);
+    let boundary_b = AtomicUsize::new(0);
+    let completed_b = AtomicUsize::new(0);
+    let interruptions_b = AtomicUsize::new(0);
+    let active_primes_b = make_active_primes();
+    let t0_before = std::time::Instant::now();
+    explore_prefix_sequential(
+        &mut curr_before,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &count_b,
+        &pruned_b,
+        &abundance_b,
+        &boundary_b,
+        &completed_b,
+        &interruptions_b,
+        1,
+        &active_primes_b,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        1,
+        &lazy_cache,
+        &backbone,
+        None,
+        None,
+        None,
+        0,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        None,
+    );
+    let elapsed_before = t0_before.elapsed();
+    let visited_before = count_b.load(Ordering::Relaxed)
+        + pruned_b.load(Ordering::Relaxed)
+        + abundance_b.load(Ordering::Relaxed);
+
+    // After: active_mask bit-scanning Rust DFS with zero per-node FFI callbacks.
+    let mut curr_after = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
+        sigma_mod24: 1,
+    };
+    let count_a = AtomicUsize::new(0);
+    let pruned_a = AtomicUsize::new(0);
+    let abundance_a = AtomicUsize::new(0);
+    let boundary_a = AtomicUsize::new(0);
+    let completed_a = AtomicUsize::new(0);
+    let interruptions_a = AtomicUsize::new(0);
+    let active_primes_a = make_active_primes();
+    reset_ffi_dfs_callback_counters();
+    let t0_after = std::time::Instant::now();
+    explore_prefix_sequential(
+        &mut curr_after,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &count_a,
+        &pruned_a,
+        &abundance_a,
+        &boundary_a,
+        &completed_a,
+        &interruptions_a,
+        1,
+        &active_primes_a,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        1,
+        &lazy_cache,
+        &backbone,
+        None,
+        None,
+        None,
+        0,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        None,
+    );
+    let elapsed_after = t0_after.elapsed();
+    let visited_after = count_a.load(Ordering::Relaxed)
+        + pruned_a.load(Ordering::Relaxed)
+        + abundance_a.load(Ordering::Relaxed);
+    let ffi_calls = get_ffi_dfs_callback_counters();
+
+    println!(
+        "BENCHMARK ({} components): BEFORE (unmasked) = {:?}, visited={} | AFTER (active_mask) = {:?}, visited={}, ffi_calls={:?}",
+        comps.len(),
+        elapsed_before,
+        visited_before,
+        elapsed_after,
+        visited_after,
+        ffi_calls
+    );
+    assert_eq!(ffi_calls, (0, 0));
+    assert!(
+        visited_after < visited_before,
+        "Active-mask scan must visit strictly fewer nodes than unmasked scan ({} vs {})",
+        visited_after,
+        visited_before
+    );
+}
