@@ -147,6 +147,18 @@
     "status": "active",
     "description": "Enables pruning trace recording to trace.jsonl in unsigned standalone builds."
   },
+  "UALBF_EXPORT_COMPONENTS": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off)."
+  },
   "UALBF_FP_RATE": {
     "type": "float",
     "default": null,

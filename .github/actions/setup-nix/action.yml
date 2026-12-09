@@ -3,7 +3,7 @@ description: Install Nix via cachix/install-nix-action and restore/save the Nix 
 
 inputs:
   cache-role:
-    description: Role name used to scope the Nix store cache key (e.g., core-gating, verify-and-build, devshell)
+    description: Role name used to scope the Nix store cache key (e.g., core-gating, devshell, frontend)
     required: true
   gc-max-store-size-linux:
     description: Maximum Nix store size on Linux after garbage collection before saving a new cache (e.g., 2G, 4G, 6G)
