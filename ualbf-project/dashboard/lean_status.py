@@ -197,7 +197,7 @@ class LeanProofStatus:
                     q.put({"type": "lean_log", "text": warn_msg})
 
             build_rc = self._run_interruptible_command(
-                ["lake", "build"],
+                ["lake", "build", "UALBF", "UALBF:static"],
                 lean_project_dir,
                 q,
                 active_runner,

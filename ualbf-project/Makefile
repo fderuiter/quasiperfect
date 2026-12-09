@@ -6,6 +6,14 @@ PROOF_TREE_BUNDLE_BOUND ?= 10000000000
 PROOF_TREE_BUNDLE_DIR ?= target/proof_tree_bundle_$(PROOF_TREE_BUNDLE_BOUND)
 PROOF_TREE_SHARD_DEPTH ?= 2
 PROOF_TREE_WORKERS ?= 2
+LEAN_CERT_BOUND ?= 10000000000
+LEAN_CERT_DIR ?= target/lean_cert_$(LEAN_CERT_BOUND)
+LEAN_CERT_SHARD_DEPTH ?= 2
+OMEGA_CERT_MAX ?= 7
+OMEGA_CERT_DIR ?= target/omega_cert_$(OMEGA_CERT_MAX)
+OMEGA_CERT_SHARD_DEPTH ?= 2
+OMEGA_CERT_MAX_SHARD_NODES ?= 64
+OMEGA_CERT_COPRIME_3 ?= 0
 REF_PROOF_TREE_BOUND ?= 1000000
 REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 
@@ -28,6 +36,8 @@ PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-li
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
 #   make proof-tree-bundle — Emit a sharded proof-tree bundle and verify it in parallel with Lean
+#   make lean-cert — Emit sharded pure-kernel Lean 4 certificate modules for N <= LEAN_CERT_BOUND
+#   make omega-cert — Emit sharded Mathlib-free Lean 4 omega(N) <= OMEGA_CERT_MAX certificate modules
 #   make reference-proof-tree — Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
@@ -88,6 +98,46 @@ proof-tree-bundle: all ## Emit a sharded proof-tree bundle and verify it in para
 	fi; \
 	"$$engine" --emit-proof-tree-bundle "$(PROOF_TREE_BUNDLE_BOUND)" "$(PROOF_TREE_BUNDLE_DIR)" --shard-depth "$(PROOF_TREE_SHARD_DEPTH)"; \
 	python3 verify_cert.py --proof-tree-bundle "$(PROOF_TREE_BUNDLE_DIR)" --workers "$(PROOF_TREE_WORKERS)"
+
+.PHONY: lean-cert
+lean-cert: all ## Emit sharded pure-kernel Lean 4 certificate modules for N <= LEAN_CERT_BOUND
+	@set -eu; \
+	engine=""; \
+	for candidate in \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/ualbf_engine}" \
+		"target/release/ualbf_engine" \
+		"rust-engine/target/release/ualbf_engine" \
+		"../target/release/ualbf_engine"; do \
+		if [ -n "$$candidate" ] && [ -x "$$candidate" ]; then \
+			engine="$$candidate"; \
+			break; \
+		fi; \
+	done; \
+	if [ -z "$$engine" ]; then \
+		echo "Error: compiled ualbf_engine binary not found after build (checked CARGO_TARGET_DIR and target/release/ualbf_engine)." >&2; \
+		exit 1; \
+	fi; \
+	"$$engine" --emit-lean-cert "$(LEAN_CERT_BOUND)" "$(LEAN_CERT_DIR)" --shard-depth "$(LEAN_CERT_SHARD_DEPTH)"
+
+.PHONY: omega-cert
+omega-cert: all ## Emit sharded Mathlib-free Lean 4 omega(N) <= OMEGA_CERT_MAX certificate modules
+	@set -eu; \
+	engine=""; \
+	for candidate in \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/ualbf_engine}" \
+		"target/release/ualbf_engine" \
+		"rust-engine/target/release/ualbf_engine" \
+		"../target/release/ualbf_engine"; do \
+		if [ -n "$$candidate" ] && [ -x "$$candidate" ]; then \
+			engine="$$candidate"; \
+			break; \
+		fi; \
+	done; \
+	if [ -z "$$engine" ]; then \
+		echo "Error: compiled ualbf_engine binary not found after build (checked CARGO_TARGET_DIR and target/release/ualbf_engine)." >&2; \
+		exit 1; \
+	fi; \
+	"$$engine" --emit-omega-cert "$(OMEGA_CERT_MAX)" "$(OMEGA_CERT_DIR)" --shard-depth "$(OMEGA_CERT_SHARD_DEPTH)" --max-shard-nodes "$(OMEGA_CERT_MAX_SHARD_NODES)" $(if $(filter 1,$(OMEGA_CERT_COPRIME_3)),--coprime-3,)
 
 .PHONY: reference-proof-tree
 reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean

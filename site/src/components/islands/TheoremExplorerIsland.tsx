@@ -611,10 +611,8 @@ export default function TheoremExplorerIsland({
                         {thm.status}
                       </span>
                     </td>
-                    <td>
-                      <span class="hash" title={hydrated ? thm.checksum : undefined}>
-                        {thm.checksum.slice(0, 16)}…
-                      </span>
+                    <td class="hash" title={hydrated ? thm.checksum : undefined}>
+                      {thm.checksum.slice(0, 16)}…
                     </td>
                   </tr>
                 ))

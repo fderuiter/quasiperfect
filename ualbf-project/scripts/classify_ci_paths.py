@@ -176,6 +176,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=CORE_PYTHON_FLAGS,
         exact=frozenset(
             {
+                "ualbf-project/scripts/check_cert_axioms.py",
                 "ualbf-project/scripts/check_literals.py",
                 "ualbf-project/scripts/export_lean_specs.py",
                 "ualbf-project/scripts/check_coverage_gates.py",
@@ -219,6 +220,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/scripts/check_action_pins.py",
                 "ualbf-project/scripts/check_python_quality.py",
                 "ualbf-project/scripts/refresh_tcb_hashes.py",
+                "ualbf-project/scripts/sync_active_file_indices.py",
                 "ualbf-project/scripts/validate_docs.py",
                 "ualbf-project/scripts/validate_tuning_guide.py",
             }
@@ -227,6 +229,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
             "ualbf-project/tests/",
             "ualbf-project/dashboard/",
             "ualbf-project/docs_validation_lib/",
+            "ualbf-project/reference_search_lib/",
         ),
     ),
     PathRule(
