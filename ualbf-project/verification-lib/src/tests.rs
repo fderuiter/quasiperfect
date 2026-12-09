@@ -816,6 +816,7 @@ fn test_core_tcb_excluded_files_covers_all_test_modules() {
             path.contains("/tests/")
                 || path.contains("/standalone_tests/")
                 || path.ends_with("_tests.rs")
+                || path.ends_with("/tests.rs")
         })
         .collect();
     assert!(
