@@ -527,7 +527,12 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | 's' / 'S' / 'n' / 'N' | Skip & raise bounds after failure |
 | 'e' / 'E' | Export diagnostic snapshot to logs directory |
 | 'l' / 'L' | Toggle Lean proof status overlay |
-| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
+| '/' | Open live Event Stream search prompt |
+| 'F3' / 'Shift-F3' | Jump to next / previous Event Stream search match (opens search prompt if empty) |
+| '\' / 'F4' | Open live Event Stream filter prompt (pipe-separated terms) |
+| 'v' / 'V' | Cycle Event Stream log severity filter (all / important / error) |
+| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'Home' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
+| 'Esc' | Close Lean proof overlay, cancel search prompt, or clear active filter prompt |
 
 ### Directly
 
