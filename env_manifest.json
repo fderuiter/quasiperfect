@@ -72,7 +72,7 @@
     "default": 30,
     "allowed_values": null,
     "status": "active",
-    "description": "Periodic checkpoint flush interval in seconds during standalone execution."
+    "description": "Periodic checkpoint flush interval in seconds during standalone and controller execution."
   },
   "UALBF_CHECKPOINT_PATH": {
     "type": "path",
@@ -147,6 +147,18 @@
     "status": "active",
     "description": "Enables pruning trace recording to trace.jsonl in unsigned standalone builds."
   },
+  "UALBF_EXPORT_COMPONENTS": {
+    "type": "boolean",
+    "default": false,
+    "allowed_values": [
+      "0",
+      "1",
+      "true",
+      "false"
+    ],
+    "status": "active",
+    "description": "Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off)."
+  },
   "UALBF_FP_RATE": {
     "type": "float",
     "default": null,
@@ -220,7 +232,7 @@
       "false"
     ],
     "status": "active",
-    "description": "Disables automatic resume from an existing standalone checkpoint file and starts a fresh search."
+    "description": "Disables automatic resume from an existing standalone or controller checkpoint file and starts a fresh search."
   },
   "UALBF_PREFIX_STOP_THRESHOLD": {
     "type": "integer",

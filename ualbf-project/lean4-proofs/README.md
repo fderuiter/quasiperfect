@@ -108,6 +108,9 @@ lean4-proofs/
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
 
+- **`UALBF/QPN/SmoothnessBound.lean`**
+  Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
+
 ---
 
 ### Layer 3: Engine Verification (`UALBF/Engine/`)
@@ -182,6 +185,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
+- `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/SieveSoundness.lean`
 - `UALBF/Engine/Mod3Bridge.lean`

@@ -4,6 +4,7 @@ import os
 import sys
 from collections.abc import Sequence
 
+from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.certificate import check_exhaustive_bounds
 from verifier_lib.trace import (
@@ -85,7 +86,7 @@ def audit_verified_certificates(
     allow_truncated_bounds: bool = False,
     require_sidecar: bool = False,
     manifest_path: str | None = None,
-    manifest_ctx=None,
+    manifest_ctx: VerifiedManifestContext | None = None,
     summary: dict | None = None,
     single_mode: bool = False,
 ) -> None:

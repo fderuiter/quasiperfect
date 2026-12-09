@@ -24,10 +24,28 @@ export interface FfiBindingView {
 export interface TheoremExplorerProps {
   /** Compact TSV lines: name\tfileIdx\tstatusCode(p|c)\tchecksum\thypothesisDependency */
   compactTheorems: string;
-  files: FileModuleInfo[];
-  moduleOptions: ModuleFilterOption[];
+  /** Compact TSV lines: file\tmoduleId\tmoduleLabel\tlayer */
+  compactFiles: string;
+  /** Compact TSV lines: id\tlabel\tlayer\tcount */
+  compactModuleOptions: string;
   layerOptions: Array<{ layer: ProofLayer; count: number }>;
   ffiBindings: FfiBindingView[];
+}
+
+function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
+  if (!compactFiles) return [];
+  return compactFiles.split('\n').map((line) => {
+    const [file, moduleId, moduleLabel, layer] = line.split('\t');
+    return { file, moduleId, moduleLabel, layer: layer as ProofLayer };
+  });
+}
+
+function parseCompactModuleOptions(compactModuleOptions: string): ModuleFilterOption[] {
+  if (!compactModuleOptions) return [];
+  return compactModuleOptions.split('\n').map((line) => {
+    const [id, label, layer, countStr] = line.split('\t');
+    return { id, label, layer: layer as ProofLayer, count: Number(countStr) };
+  });
 }
 
 interface ParsedTheorem {
@@ -54,13 +72,41 @@ function tokenizeQuery(raw: string): string[] {
   return raw.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
+function matchesModuleAndQuery(thm: ParsedTheorem, moduleFilter: string, queryTokens: string[]): boolean {
+  if (moduleFilter) {
+    if (moduleFilter.startsWith('layer:')) {
+      if (thm.layer !== moduleFilter.slice(6)) return false;
+    } else if (thm.moduleId !== moduleFilter) {
+      return false;
+    }
+  }
+  if (queryTokens.length > 0 && !queryTokens.every((tok) => thm.searchText.includes(tok))) {
+    return false;
+  }
+  return true;
+}
+
+function matchesTheoremFilters(
+  thm: ParsedTheorem,
+  queryTokens: string[],
+  statusFilter: StatusFilter,
+  moduleFilter: string,
+): boolean {
+  if (statusFilter !== 'all' && thm.status !== statusFilter) {
+    return false;
+  }
+  return matchesModuleAndQuery(thm, moduleFilter, queryTokens);
+}
+
 export default function TheoremExplorerIsland({
   compactTheorems,
-  files,
-  moduleOptions,
+  compactFiles,
+  compactModuleOptions,
   layerOptions,
   ffiBindings,
 }: TheoremExplorerProps) {
+  const files = useMemo(() => parseCompactFiles(compactFiles), [compactFiles]);
+  const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
   const [query, setQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [moduleFilter, setModuleFilter] = useState<string>('');
@@ -70,6 +116,7 @@ export default function TheoremExplorerIsland({
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hydratedRef = useRef<boolean>(false);
+  const pendingScrollSlugRef = useRef<string | null>(null);
 
   const theorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
@@ -138,32 +185,44 @@ export default function TheoremExplorerIsland({
     const urlStatus = (params.get('status') || '').toLowerCase();
     const urlModule = (params.get('module') || '').toLowerCase();
 
+    let nextQuery = '';
     if (urlQuery !== null) {
-      setQuery(urlQuery);
+      nextQuery = urlQuery;
     } else if (searchInputRef.current?.value) {
-      setQuery(searchInputRef.current.value);
+      nextQuery = searchInputRef.current.value;
     }
 
-    if (urlStatus === 'proven' || urlStatus === 'conjectural') {
-      setStatusFilter(urlStatus);
-    }
+    let nextStatus: StatusFilter = urlStatus === 'proven' || urlStatus === 'conjectural' ? urlStatus : 'all';
 
+    let nextModule = '';
     if (urlModule) {
       const matched = validModuleValues.get(urlModule);
       if (matched) {
-        setModuleFilter(matched);
+        nextModule = matched;
       }
     }
 
     const initialHash = window.location.hash.slice(1);
     if (initialHash.startsWith('thm-')) {
-      setHighlightedSlug(initialHash);
+      const targetTheorem = theorems.find((thm) => thm.slug === initialHash);
+      if (targetTheorem) {
+        if (!matchesTheoremFilters(targetTheorem, tokenizeQuery(nextQuery), nextStatus, nextModule)) {
+          nextQuery = '';
+          nextStatus = 'all';
+          nextModule = '';
+        }
+        pendingScrollSlugRef.current = initialHash;
+        setHighlightedSlug(initialHash);
+      }
     } else if (initialHash === 'theorem-search') {
       searchInputRef.current?.focus();
     }
 
+    setQuery(nextQuery);
+    setStatusFilter(nextStatus);
+    setModuleFilter(nextModule);
     hydratedRef.current = true;
-  }, [validModuleValues]);
+  }, [theorems, validModuleValues]);
 
   // Sync active search and filter values to URL query parameters
   useEffect(() => {
@@ -198,6 +257,8 @@ export default function TheoremExplorerIsland({
         const isSearchFocused = document.activeElement === searchInputRef.current;
         if (isSearchFocused || query.length > 0) {
           setQuery('');
+          setHighlightedSlug('');
+          pendingScrollSlugRef.current = null;
         }
       }
     };
@@ -215,10 +276,17 @@ export default function TheoremExplorerIsland({
         return;
       }
       if (!hash.startsWith('thm-')) return;
+      const targetTheorem = theorems.find((thm) => thm.slug === hash);
+      if (!targetTheorem) return;
+
       setHighlightedSlug(hash);
       const targetRow = document.getElementById(hash);
-      if (!targetRow) {
+      if (targetRow) {
+        pendingScrollSlugRef.current = null;
+        targetRow.scrollIntoView({ block: 'center' });
+      } else {
         // Target theorem is currently hidden by filters — reset so it becomes visible
+        pendingScrollSlugRef.current = hash;
         setQuery('');
         setStatusFilter('all');
         setModuleFilter('');
@@ -227,13 +295,15 @@ export default function TheoremExplorerIsland({
 
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, []);
+  }, [theorems]);
 
   // Scroll highlighted row into view once rendered
   useEffect(() => {
-    if (!highlightedSlug) return;
-    const row = document.getElementById(highlightedSlug);
+    const pendingSlug = pendingScrollSlugRef.current;
+    if (!pendingSlug || highlightedSlug !== pendingSlug) return;
+    const row = document.getElementById(pendingSlug);
     if (row) {
+      pendingScrollSlugRef.current = null;
       row.scrollIntoView({ block: 'center' });
     }
   }, [highlightedSlug, query, statusFilter, moduleFilter]);
@@ -242,19 +312,7 @@ export default function TheoremExplorerIsland({
 
   // Theorems matching query + module (used for live status pill counts)
   const moduleAndQueryTheorems = useMemo(() => {
-    return theorems.filter((thm) => {
-      if (moduleFilter) {
-        if (moduleFilter.startsWith('layer:')) {
-          if (thm.layer !== moduleFilter.slice(6)) return false;
-        } else if (thm.moduleId !== moduleFilter) {
-          return false;
-        }
-      }
-      if (queryTokens.length > 0 && !queryTokens.every((tok) => thm.searchText.includes(tok))) {
-        return false;
-      }
-      return true;
-    });
+    return theorems.filter((thm) => matchesModuleAndQuery(thm, moduleFilter, queryTokens));
   }, [theorems, moduleFilter, queryTokens]);
 
   const statusCounts = useMemo(() => {
@@ -300,13 +358,18 @@ export default function TheoremExplorerIsland({
     }
   };
 
+  const clearHighlight = () => {
+    setHighlightedSlug('');
+    pendingScrollSlugRef.current = null;
+  };
+
   const handleReset = () => {
     setQuery('');
     setStatusFilter('all');
     setModuleFilter('');
     setSortKey(null);
     setSortDir('asc');
-    setHighlightedSlug('');
+    clearHighlight();
   };
 
   const renderSortIndicator = (column: SortKey) => {
@@ -345,7 +408,10 @@ export default function TheoremExplorerIsland({
               value={query}
               placeholder="e.g. checkCert, Obstruction.lean, ABCConjecture, rust_fn..."
               autocomplete="off"
-              onInput={(e) => setQuery(e.currentTarget.value)}
+              onInput={(e) => {
+                setQuery(e.currentTarget.value);
+                clearHighlight();
+              }}
             />
           </div>
 
@@ -358,7 +424,10 @@ export default function TheoremExplorerIsland({
                 type="button"
                 class="chip-btn"
                 aria-pressed={statusFilter === 'all'}
-                onClick={() => setStatusFilter('all')}
+                onClick={() => {
+                  setStatusFilter('all');
+                  clearHighlight();
+                }}
               >
                 All ({statusCounts.all})
               </button>
@@ -366,7 +435,10 @@ export default function TheoremExplorerIsland({
                 type="button"
                 class="chip-btn"
                 aria-pressed={statusFilter === 'proven'}
-                onClick={() => setStatusFilter('proven')}
+                onClick={() => {
+                  setStatusFilter('proven');
+                  clearHighlight();
+                }}
               >
                 Proven ({statusCounts.proven})
               </button>
@@ -374,7 +446,10 @@ export default function TheoremExplorerIsland({
                 type="button"
                 class="chip-btn"
                 aria-pressed={statusFilter === 'conjectural'}
-                onClick={() => setStatusFilter('conjectural')}
+                onClick={() => {
+                  setStatusFilter('conjectural');
+                  clearHighlight();
+                }}
               >
                 Conjectural ({statusCounts.conjectural})
               </button>
@@ -387,7 +462,10 @@ export default function TheoremExplorerIsland({
               id="theorem-module-select"
               class="control-select"
               value={moduleFilter}
-              onChange={(e) => setModuleFilter(e.currentTarget.value)}
+              onChange={(e) => {
+                setModuleFilter(e.currentTarget.value);
+                clearHighlight();
+              }}
             >
               <option value="">All modules &amp; layers ({theorems.length})</option>
               <optgroup label="Filter by Layer">
@@ -477,6 +555,9 @@ export default function TheoremExplorerIsland({
                   >
                     <td>
                       <code>{thm.name}</code>
+                      <a href={`#${thm.slug}`} class="theorem-permalink" aria-label={`Permalink to ${thm.name}`}>
+                        #
+                      </a>
                       {thm.hypothesisDependency && (
                         <div style={{ fontSize: '0.82rem', color: 'var(--purple-text)', marginTop: '0.2rem' }}>
                           Hypothesis: <code>{thm.hypothesisDependency}</code>

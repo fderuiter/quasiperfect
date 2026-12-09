@@ -31,7 +31,11 @@ from dashboard.log_filter import (
     format_log_entry,
     matches_log_entry,
 )
-from dashboard.scope_format import format_panel_scope_line
+from dashboard.scope_format import (
+    format_done_scope_status,
+    format_panel_scope_line,
+    format_scope_summary,
+)
 
 REFRESH_HZ = (
     1000 / get_dashboard_telemetry_interval()
@@ -49,16 +53,73 @@ for _thm in cert_util.CORE_THEOREMS:
 _HEADER_INNER_WIDTH = 60
 
 
+def _format_compact_count(value: int) -> str:
+    """Format an integer compactly with K/M/B/T suffixes when exact counts overflow."""
+    abs_val = abs(value)
+    sign = "-" if value < 0 else ""
+    for suffix, threshold in (
+        ("T", 1_000_000_000_000),
+        ("B", 1_000_000_000),
+        ("M", 1_000_000),
+        ("K", 1_000),
+    ):
+        if abs_val >= threshold:
+            scaled = abs_val / threshold
+            formatted = f"{scaled:.1f}" if scaled < 100 else f"{scaled:.0f}"
+            if formatted.endswith(".0"):
+                formatted = formatted[:-2]
+            return f"{sign}{formatted}{suffix}"
+    return f"{value:,}"
+
+
+def format_pruning_strip(
+    abundance_pruned: int,
+    raycast_pruned: int,
+    boundary_pruned: int,
+    max_width: int,
+) -> str:
+    """Format the 3-counter pruning strip to fit max_width without mid-number slicing."""
+    if max_width <= 0:
+        return ""
+    full = (
+        f"AbundancePrune: {abundance_pruned:,}  │  "
+        f"RaycastPrune: {raycast_pruned:,}  │  "
+        f"BoundaryPrune: {boundary_pruned:,}"
+    )
+    if len(full) <= max_width:
+        return full
+    compact_exact = (
+        f"Abund: {abundance_pruned:,} │ "
+        f"Ray: {raycast_pruned:,} │ "
+        f"Bound: {boundary_pruned:,}"
+    )
+    if len(compact_exact) <= max_width:
+        return compact_exact
+    ab_short = _format_compact_count(abundance_pruned)
+    ray_short = _format_compact_count(raycast_pruned)
+    bound_short = _format_compact_count(boundary_pruned)
+    compact_abbrev = f"Abund: {ab_short} │ Ray: {ray_short} │ Bound: {bound_short}"
+    if len(compact_abbrev) <= max_width:
+        return compact_abbrev
+    tight = f"Abund:{ab_short}│Ray:{ray_short}│Bound:{bound_short}"
+    return tight[:max_width]
+
+
 def build_header_art(target_bound: str, exhaustive: bool) -> list[str]:
     """Build the 65-character-wide header banner for the live target interval and scope."""
     status_label = "(Exhaustive)" if exhaustive else "(Prototype — Non-Exhaustive)"
+    engine_subtitle = (
+        "Lean4 + Rust Verification Engine"
+        if exhaustive
+        else "Lean4 + Rust Prototype Engine"
+    )
     scope_text = f"Target: {target_bound} {status_label}"
     if len(scope_text) > _HEADER_INNER_WIDTH:
         scope_text = scope_text[: _HEADER_INNER_WIDTH - 1] + "…"
     return [
         "╔═══════════════════════════════════════════════════════════════╗",
         "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
-        "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust Prototype Engine      ║",
+        f"║   █▄█  █▀█  █▄  █▀▄  █▀    {engine_subtitle:<35s}║",
         f"║   {scope_text:<60s}║",
         "╚═══════════════════════════════════════════════════════════════╝",
     ]
@@ -75,7 +136,7 @@ HEADER_ART = build_header_art(_DEFAULT_TARGET_BOUND, exhaustive=False)
 COMPACT_HEADER_TEXT = build_compact_header(_DEFAULT_TARGET_BOUND, exhaustive=False)
 
 
-def safe_addstr(win, y, x, text, attr=0):
+def safe_addstr(win: Any, y: int, x: int, text: str, attr: int = 0) -> None:
     """Write text to the curses window, silently clipping at the edge."""
     h, w = win.getmaxyx()
     if y < 0 or y >= h or x >= w:
@@ -100,6 +161,8 @@ class RenderMixin(InputMixin):
     log_lines: collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
     log_scroll_offset: int
     auto_follow: bool
+    toast_text: str
+    toast_expires_at: float
     throughput_hist: list[float]
     bound_history: list[tuple[int, int, str, float]]
     lean_status: Any
@@ -230,6 +293,18 @@ class RenderMixin(InputMixin):
             return 0
         return self._compute_layout().log_visible_rows
 
+    def _active_toast_text(self) -> str:
+        """Return active footer toast text if unexpired, clearing expired state."""
+        toast = getattr(self, "toast_text", "")
+        if not toast:
+            return ""
+        expires_at = getattr(self, "toast_expires_at", 0.0)
+        if time.monotonic() >= expires_at:
+            self.toast_text = ""
+            self.toast_expires_at = 0.0
+            return ""
+        return toast
+
     def get_footer_text(
         self,
         width: int | None = None,
@@ -262,9 +337,10 @@ class RenderMixin(InputMixin):
             max_exp=_MAX_EXP,
             input_mode=input_mode,
             input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
 
-    def _draw_loop(self):
+    def _draw_loop(self) -> None:
         self._install_signal_handlers()
         try:
             if getattr(self, "is_headless", False):
@@ -311,7 +387,7 @@ class RenderMixin(InputMixin):
             self.shutdown()
             self._restore_signal_handlers()
 
-    def _render(self):
+    def _render(self) -> None:
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
         layout = self._compute_layout(h, w)
@@ -474,11 +550,35 @@ class RenderMixin(InputMixin):
         )
 
         scope_color = self.C_GREEN if self.search_exhaustive else self.C_YELLOW
+        scope_label = "Search Scope"
+        scope_val_avail = max(
+            0, main.right_col_max_x - (main.right_col_x + len(f"{scope_label}: "))
+        )
+        scope_display = self.search_scope_status
+        if len(scope_display) > scope_val_avail:
+            if (
+                getattr(self, "engine_done", False)
+                or self.run_state == RunState.COMPLETED
+            ):
+                scope_display = format_done_scope_status(
+                    getattr(self, "target_bound_min", getattr(self, "bound_min", "")),
+                    getattr(self, "target_bound_max", getattr(self, "bound_max", "")),
+                    self.search_exhaustive,
+                    max_width=scope_val_avail,
+                )
+            else:
+                scope_display = format_scope_summary(
+                    self.scope_sieve_limit,
+                    self.scope_max_exponent,
+                    self.search_exhaustive,
+                    getattr(self, "scope_effective_sieve_limit", None),
+                    max_width=scope_val_avail,
+                )
         self._label_value(
             main.scope_y,
             main.right_col_x,
-            "Search Scope",
-            self.search_scope_status,
+            scope_label,
+            scope_display,
             scope_color,
             main.right_col_max_x,
         )
@@ -524,17 +624,17 @@ class RenderMixin(InputMixin):
             self.C_CYAN,
         )
 
-        prune_strs = [
-            f"AbundancePrune: {self.abundance_pruned:,}",
-            f"RaycastPrune: {getattr(self, 'raycast_pruned', 0):,}",
-            f"BoundaryPrune: {getattr(self, 'boundary_pruned', 0):,}",
-        ]
-        prune_line = "  │  ".join(prune_strs)
+        prune_line = format_pruning_strip(
+            self.abundance_pruned,
+            getattr(self, "raycast_pruned", 0),
+            getattr(self, "boundary_pruned", 0),
+            main.w - 4,
+        )
         safe_addstr(
             self.stdscr,
             main.abundance_y,
             main.left_col_x,
-            prune_line[: main.w - 4],
+            prune_line,
             self.C_MAGENTA,
         )
 
@@ -564,6 +664,7 @@ class RenderMixin(InputMixin):
             self.scope_max_exponent,
             self.search_exhaustive,
             getattr(self, "scope_effective_sieve_limit", None),
+            max_width=main.w - 4,
         )
         safe_addstr(
             self.stdscr,
@@ -781,6 +882,7 @@ class RenderMixin(InputMixin):
             max_exp=_MAX_EXP,
             input_mode=input_mode,
             input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
         safe_addstr(
             self.stdscr,
@@ -835,7 +937,7 @@ class RenderMixin(InputMixin):
             panel_x,
             panel_w,
             panel_h,
-            f"Lean 4 Proof Status [{range_str}] (press 'l' to close)",
+            f"Lean 4 Proof Status [{range_str}] (l/Esc to close)",
             self.C_MAGENTA,
         )
 
@@ -935,7 +1037,7 @@ class RenderMixin(InputMixin):
     #  Drawing helpers
     # ═══════════════════════════════════════════════════════════════════
 
-    def _draw_box(self, y, x, w, h, title, color):
+    def _draw_box(self, y: int, x: int, w: int, h: int, title: str, color: int) -> None:
         safe_addstr(self.stdscr, y, x, "╭" + "─" * (w - 2) + "╮", color)
         for i in range(1, h - 1):
             safe_addstr(self.stdscr, y + i, x, "│", color)
@@ -951,7 +1053,9 @@ class RenderMixin(InputMixin):
                 color | curses.A_BOLD,
             )
 
-    def _label_value(self, y, x, label, value, value_color, max_x):
+    def _label_value(
+        self, y: int, x: int, label: str, value: object, value_color: int, max_x: int
+    ) -> None:
         """Render a 'label: value' pair strictly clipped before column max_x."""
         if max_x <= x:
             return

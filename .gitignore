@@ -23,6 +23,7 @@ target/
 # Lean 4 / Lake
 .lake/
 build/
+!ualbf-project/rust-engine/build/
 lake-packages/
 
 # IDEs
