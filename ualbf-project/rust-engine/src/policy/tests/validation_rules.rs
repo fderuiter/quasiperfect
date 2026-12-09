@@ -333,27 +333,47 @@ fn test_mode_compatibility_validation() {
         );
     }
 
-    // Controller-incompatible standalone-only checkpoint flags
-    for args in [
+    // Controller mode accepts checkpoint options (including CLI --no-resume=false override)
+    let ctrl_ckpt = parse_config_from(
         vec![
             "engine".to_string(),
             "--mode=controller".to_string(),
             "--no-resume".to_string(),
+            "--checkpoint-interval-sec=10".to_string(),
         ],
+        vec![],
+    )
+    .expect("controller mode should accept --no-resume and --checkpoint-interval-sec");
+    assert_eq!(ctrl_ckpt.mode, "controller");
+    assert!(ctrl_ckpt.no_resume);
+    assert_eq!(ctrl_ckpt.checkpoint_interval_sec, 10);
+
+    let ctrl_override = parse_config_from(
         vec![
             "engine".to_string(),
             "--mode=controller".to_string(),
-            "--checkpoint-interval-sec=10".to_string(),
+            "--no-resume=false".to_string(),
         ],
-    ] {
-        let res = parse_config_from(args.clone(), vec![]);
-        assert!(
-            matches!(res, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "controller"),
-            "Expected {:?} to fail with IncompatibleModeOption(controller), got {:?}",
-            args,
-            res
-        );
-    }
+        vec![("UALBF_NO_RESUME".to_string(), "1".to_string())],
+    )
+    .expect("controller mode should allow --no-resume=false to override UALBF_NO_RESUME=1");
+    assert_eq!(ctrl_override.mode, "controller");
+    assert!(!ctrl_override.no_resume);
+
+    // Worker mode still rejects explicit --no-resume=false
+    let worker_no_resume_false = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--mode=worker".to_string(),
+            "--no-resume=false".to_string(),
+        ],
+        vec![],
+    );
+    assert!(
+        matches!(worker_no_resume_false, Err(ConfigError::IncompatibleModeOption { ref mode, .. }) if mode == "worker"),
+        "Expected worker mode to reject --no-resume=false, got {:?}",
+        worker_no_resume_false
+    );
 
     // New error display variants include ERROR: and Hint:
     for err in [

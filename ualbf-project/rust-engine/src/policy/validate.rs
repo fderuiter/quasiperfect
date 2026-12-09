@@ -653,29 +653,6 @@ pub fn build_config_from_maps(
                     }
                 }
             }
-            "controller" => {
-                for (cli_key, env_key, config_key) in [
-                    (
-                        "--checkpoint-interval-sec",
-                        Some("UALBF_CHECKPOINT_INTERVAL_SEC"),
-                        "checkpoint_interval_sec",
-                    ),
-                    ("--no-resume", Some("UALBF_NO_RESUME"), "no_resume"),
-                ] {
-                    if let Some(source) = explicit_option_source(
-                        cli_map, vars_map, &file_keys, cli_key, env_key, config_key,
-                    ) {
-                        return Err(ConfigError::IncompatibleModeOption {
-                            mode: "controller".to_string(),
-                            option: source.clone(),
-                            hint: format!(
-                                "Remove '{}' in controller mode (this option applies only to '--mode standalone').",
-                                source
-                            ),
-                        });
-                    }
-                }
-            }
             _ => {}
         }
     }
