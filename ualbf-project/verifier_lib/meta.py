@@ -5,7 +5,6 @@ import fnmatch
 import json
 import os
 import sys
-from collections.abc import Callable
 from typing import Any
 
 import cert_util
@@ -19,6 +18,7 @@ from verifier_lib.certificate import (
     verify_telemetry_paths,
 )
 from verifier_lib.manifest import build_verified_manifest_context
+from verifier_lib.proof_tree import _verify_combined_proof_tree
 
 MAX_RECURSION_DEPTH = 5
 
@@ -296,8 +296,6 @@ def _aggregate_node_certs(
     allow_logic_mismatch: bool,
     run_state: dict[str, Any],
     min_rigor: float = 0.0,
-    verify_proof_tree_fn: Callable[[argparse.Namespace, dict[str, Any]], None]
-    | None = None,
 ) -> None:
     """Verify multiple node certificates, audit all leaves, and emit meta_certificate.json."""
     run_state["mode"] = "aggregate"
@@ -482,6 +480,5 @@ def _aggregate_node_certs(
     summary["target_min_log10"] = agg_tel["target_min_log10"]
     summary["target_max_log10"] = agg_tel["target_max_log10"]
     summary["output_path"] = "meta_certificate.json"
-    if verify_proof_tree_fn is not None:
-        verify_proof_tree_fn(args, summary)
+    _verify_combined_proof_tree(args, summary)
     sys.exit(0)
