@@ -173,6 +173,173 @@ pub fn dispatch_touchard_reachability_check_internal(
     true
 }
 
+/// Partition-conditioned mod-72 / mod-24 reachability check for active DFS.
+///
+/// - When `3 | N` (`DivisibleBy3` with `3` committed, or terminal with no omitted primes),
+///   `qpn_mod_9_eq_1` + `reachability_soundness` imply `σ(N) ≡ 19 (mod 72)`.
+///   Globally obstructed whenever `2 | σ(N_L)` or `3 | σ(N_L)`; when `!omitted_prime_fits`,
+///   uses a zero-allocation `u128` residue bitmask over active components to test reachability of `19 (mod 72)`.
+/// - When `3 ∤ N` (`CoprimeTo3`), `σ(N) ≡ 3 (mod 24)`.
+///   Globally obstructed when `2 | σ(N_L)`; when `!omitted_prime_fits`, uses a `u32` residue
+///   bitmask over active components to test reachability of `3 (mod 24)`.
+#[allow(clippy::too_many_arguments)]
+pub fn dispatch_conditioned_mod72_reachability_check(
+    sigma_mod72: u8,
+    partition: crate::obstruction::Mod3Partition,
+    div_by_3_committed: bool,
+    omitted_prime_fits: bool,
+    active_mask: &crate::state::BitSet,
+    start_idx: usize,
+    components: &[crate::types::PrimePower],
+) -> bool {
+    let r72 = sigma_mod72 % 72;
+    match partition {
+        crate::obstruction::Mod3Partition::DivisibleBy3 => {
+            if r72.is_multiple_of(2) {
+                return true;
+            }
+            if div_by_3_committed && r72.is_multiple_of(3) {
+                return true;
+            }
+            if !omitted_prime_fits && div_by_3_committed {
+                let mut reachable: u128 = 1u128 << r72;
+                let mut idx = start_idx;
+                while let Some(next_i) = active_mask.next_set_bit(idx) {
+                    if next_i >= components.len() {
+                        break;
+                    }
+                    let c_mod72 = (components[next_i].sigma % Uint::from_u64(72)).as_u32() as u8;
+                    if c_mod72 != 1 {
+                        let mut next_mask = reachable;
+                        let mut bits = reachable;
+                        while bits != 0 {
+                            let res = bits.trailing_zeros() as u16;
+                            bits &= bits - 1;
+                            let prod = (res * c_mod72 as u16) % 72;
+                            next_mask |= 1u128 << prod;
+                        }
+                        reachable = next_mask;
+                    }
+                    idx = next_i + 1;
+                }
+                if (reachable & (1u128 << 19)) == 0 {
+                    return true;
+                }
+            }
+            false
+        }
+        crate::obstruction::Mod3Partition::CoprimeTo3 => {
+            let r24 = r72 % 24;
+            if r24.is_multiple_of(2) {
+                return true;
+            }
+            if !omitted_prime_fits {
+                let mut reachable: u32 = 1u32 << r24;
+                let mut idx = start_idx;
+                while let Some(next_i) = active_mask.next_set_bit(idx) {
+                    if next_i >= components.len() {
+                        break;
+                    }
+                    let c_mod24 = (components[next_i].sigma % Uint::from_u64(24)).as_u32();
+                    if c_mod24 != 1 {
+                        let mut next_mask = reachable;
+                        let mut bits = reachable;
+                        while bits != 0 {
+                            let res = bits.trailing_zeros();
+                            bits &= bits - 1;
+                            let prod = (res * c_mod24) % 24;
+                            next_mask |= 1u32 << prod;
+                        }
+                        reachable = next_mask;
+                    }
+                    idx = next_i + 1;
+                }
+                if (reachable & (1u32 << 3)) == 0 {
+                    return true;
+                }
+            }
+            false
+        }
+    }
+}
+
+/// Mod-5 reachability check backed by `qpn_mod_5_eq_1` and `qpn_mod_5_neq`.
+///
+/// - Always prunes when `σ(N_L) % 5 == 0` (since `5 ∤ σ(N)` for all QPNs).
+/// - When `!omitted_prime_fits`, uses a 5-bit mask over remaining active components
+///   with target `{1}` if `5 | N_L` and `{1, 3, 4}` otherwise.
+pub fn dispatch_mod5_reachability_check(
+    sigma_mod5: u8,
+    div_by_5_committed: bool,
+    omitted_prime_fits: bool,
+    active_mask: &crate::state::BitSet,
+    start_idx: usize,
+    components: &[crate::types::PrimePower],
+) -> bool {
+    let r5 = sigma_mod5 % 5;
+    if r5 == 0 {
+        return true;
+    }
+    if omitted_prime_fits {
+        return false;
+    }
+    let target_mask: u8 = if div_by_5_committed {
+        1u8 << 1
+    } else {
+        (1u8 << 1) | (1u8 << 3) | (1u8 << 4)
+    };
+    let mut reachable: u8 = 1u8 << r5;
+    let mut idx = start_idx;
+    while let Some(next_i) = active_mask.next_set_bit(idx) {
+        if next_i >= components.len() {
+            break;
+        }
+        let c_mod5 = (components[next_i].sigma % Uint::from_u64(5)).as_u32() as u8;
+        if c_mod5 != 1 {
+            let mut next_mask = reachable;
+            let mut bits = reachable;
+            while bits != 0 {
+                let res = bits.trailing_zeros() as u8;
+                bits &= bits - 1;
+                let prod = (res * c_mod5) % 5;
+                next_mask |= 1u8 << prod;
+            }
+            reachable = next_mask;
+        }
+        idx = next_i + 1;
+    }
+    (reachable & target_mask) == 0
+}
+
+/// Special-factor parity check backed by `qpn_odd_special_factors`.
+///
+/// Prunes when `special_factor_parity == 0` (even), no omitted prime `q ≡ 1 (mod 4)` fits
+/// below `target_bound`, and no remaining active component is a special factor
+/// (`p ≡ 1 (mod 4)` and `2e ≡ 2 (mod 4)`).
+pub fn dispatch_special_factor_parity_check(
+    special_factor_parity: u8,
+    omitted_mod4_eq1_fits: bool,
+    active_mask: &crate::state::BitSet,
+    start_idx: usize,
+    components: &[crate::types::PrimePower],
+) -> bool {
+    if (special_factor_parity & 1) == 1 || omitted_mod4_eq1_fits {
+        return false;
+    }
+    let mut idx = start_idx;
+    while let Some(next_i) = active_mask.next_set_bit(idx) {
+        if next_i >= components.len() {
+            break;
+        }
+        let comp = &components[next_i];
+        if comp.p % 4 == 1 && comp.two_e % 4 == 2 {
+            return false;
+        }
+        idx = next_i + 1;
+    }
+    true
+}
+
 #[cfg(test)]
 #[path = "pruning_dispatch_tests.rs"]
 mod tests;

@@ -72,6 +72,9 @@ fn test_prefix_5_squared_not_starved_under_10_43() {
         sigma_factors_u64: vec![31],
         active_mask: backbone.compatibility_matrix[idx_5_sq].clone().into(),
         sigma_mod24: 31 % 24,
+        sigma_mod72: 31,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(5),
         euler_den: Uint::from_u64(4),
         euler_overflowed: false,
@@ -282,6 +285,9 @@ fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
         sigma_factors_u64: vec![451],
         active_mask: vec![].into(),
         sigma_mod24: 451 % 24,
+        sigma_mod72: 19,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -394,6 +400,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![19],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -473,6 +482,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![20],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -534,6 +546,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![19],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -579,4 +594,156 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         prev_abundance_pruned,
         "512-bit overflow prefix must not increment abundance_pruned via OverflowKill"
     );
+}
+
+#[test]
+fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let comps: Vec<PrimePower> = vec![];
+    let lazy_cache = make_lazy_cache(0);
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let active_primes = make_active_primes();
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let suffix_abundance: Vec<u128> = vec![3u128 << 64; 16];
+    let stop_threshold = Uint::from_u64(1_000_000_000);
+    let target_min = Uint::from_u64(1);
+
+    // 1. Mod72Reachability in DivisibleBy3 when 3 | N and 3 | sigma(N_L)
+    let mut curr_mod72 = make_prefix(9, 15, 0);
+    curr_mod72.factors = vec![3];
+    curr_mod72.sigma_mod24 = 15;
+    curr_mod72.sigma_mod72 = 15; // odd, divisible by 3 -> obstructed mod 72
+    curr_mod72.sigma_mod5 = 1;
+    curr_mod72.special_factor_parity = 1;
+    let (tx1, rx1) = crossbeam_channel::bounded(8);
+    let explore1 = check_and_evaluate_node(
+        &mut curr_mod72,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &Uint::from_u64(1_000_000_000),
+        &illegal_valuations,
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        100,
+        &active_primes,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &backbone,
+        Some(&tx1),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    assert!(!explore1);
+    let ev1 = rx1
+        .try_recv()
+        .expect("Expected Mod72Reachability trace event");
+    assert_eq!(
+        ev1.verification_status,
+        "lean: UALBF.QPN.Obstruction.qpn_mod_9_eq_1"
+    );
+    assert!(matches!(
+        ev1.reason,
+        crate::trace::PruneReason::Mod72Reachability { .. }
+    ));
+
+    // 2. Mod5Reachability when 5 | sigma(N_L)
+    let mut curr_mod5 = make_prefix(121, 135, 0);
+    curr_mod5.factors = vec![11];
+    curr_mod5.sigma_mod24 = 15;
+    curr_mod5.sigma_mod72 = 19;
+    curr_mod5.sigma_mod5 = 0; // 5 | sigma(N_L) -> obstructed mod 5
+    curr_mod5.special_factor_parity = 1;
+    let (tx2, rx2) = crossbeam_channel::bounded(8);
+    let explore2 = check_and_evaluate_node(
+        &mut curr_mod5,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &Uint::from_u64(1_000_000_000),
+        &illegal_valuations,
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        100,
+        &active_primes,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &backbone,
+        Some(&tx2),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    assert!(!explore2);
+    let ev2 = rx2
+        .try_recv()
+        .expect("Expected Mod5Reachability trace event");
+    assert_eq!(
+        ev2.verification_status,
+        "lean: UALBF.QPN.Obstruction.qpn_mod_5_neq"
+    );
+    assert!(matches!(
+        ev2.reason,
+        crate::trace::PruneReason::Mod5Reachability { .. }
+    ));
+
+    // 3. SpecialFactorParity when parity is even and no remaining p ≡ 1 (mod 4) fits below target_bound
+    let mut curr_parity = make_prefix(500, 919, 0);
+    curr_parity.factors = vec![3];
+    curr_parity.sigma_mod24 = 19;
+    curr_parity.sigma_mod72 = 19;
+    curr_parity.sigma_mod5 = 4;
+    curr_parity.special_factor_parity = 0;
+    let (tx3, rx3) = crossbeam_channel::bounded(8);
+    let explore3 = check_and_evaluate_node(
+        &mut curr_parity,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &Uint::from_u64(500 * 24), // 5^2 = 25 does not fit
+        &illegal_valuations,
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        100,
+        &active_primes,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &backbone,
+        Some(&tx3),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    assert!(!explore3);
+    let ev3 = rx3
+        .try_recv()
+        .expect("Expected SpecialFactorParity trace event");
+    assert_eq!(
+        ev3.verification_status,
+        "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors"
+    );
+    assert!(matches!(
+        ev3.reason,
+        crate::trace::PruneReason::SpecialFactorParity
+    ));
 }
