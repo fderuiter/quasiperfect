@@ -34,7 +34,6 @@ pub(super) fn run_controller_mode(
     phase1_trace_path: &str,
     stdout_reporter: &mut Option<StdoutReporter>,
 ) -> ModeExecutionOutcome {
-    join_stdout_reporter(stdout_reporter);
     let depth_limit = 1;
     let work_units = if config.sieve_limit == 0 && config.max_exponent == 0 {
         let mut units = distributed::generate_recursive_work_units(
@@ -81,16 +80,21 @@ pub(super) fn run_controller_mode(
             status_addr: config.status_addr.as_deref(),
             status_interval_sec: config.status_interval_sec,
             checkpoint_interval_sec: config.checkpoint_interval_sec,
+            event_sender: stdout_reporter.as_ref().map(|(tx, _)| tx),
+            #[cfg(test)]
+            heartbeat_timeout_override: None,
         },
     ) {
         Ok(out) => out,
         Err(e) => {
+            join_stdout_reporter(stdout_reporter);
             eprintln!("Controller initialization or execution failed: {}", e);
             std::process::exit(1);
         }
     };
 
     if ctrl_out.interrupted_by_signal {
+        join_stdout_reporter(stdout_reporter);
         sieve::finalize_sidecar_logger();
         let _ = fs::remove_file(phase1_trace_path);
         eprintln!(
@@ -107,6 +111,7 @@ pub(super) fn run_controller_mode(
     let mut ranges = ctrl_out.completed_ranges;
     let is_complete = ctrl_out.is_complete;
     if tel.math_interruptions > 0 || ranges.len() < total_work_units {
+        join_stdout_reporter(stdout_reporter);
         eprintln!(
             "FATAL: Controller run terminated with unrecovered evaluation interruptions ({}) or incomplete ranges (completed {}/{}). Aborting search run.",
             tel.math_interruptions,
