@@ -662,6 +662,140 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 }
 
+#[inline]
+fn cert_count_special_exact(exact_vals: &[(u64, u32)]) -> usize {
+    exact_vals
+        .iter()
+        .filter(|&&(p, e)| p % 4 == 1 && e % 2 == 1)
+        .count()
+}
+
+#[inline]
+fn cert_next_mod4_eq1(m: u64) -> u64 {
+    match m % 4 {
+        1 => m,
+        0 => m.saturating_add(1),
+        2 => m.saturating_add(3),
+        _ => m.saturating_add(2),
+    }
+}
+
+/// Mirrors Lean 4 `noMod4Eq1PrimeFitsAux` (fuel = 64) for `SpecialFactorParity`.
+fn cert_no_mod4_eq1_prime_fits(state: &CertBranchState, bound: Uint) -> bool {
+    let Some(forced_div) = state.forced_div() else {
+        return true;
+    };
+    let mut q = cert_next_mod4_eq1(state.min_prime.max(5));
+    for _ in 0..64 {
+        let fits = Uint::from_u64(q)
+            .checked_mul(Uint::from_u64(q))
+            .and_then(|q2| forced_div.checked_mul(q2))
+            .is_some_and(|prod| prod <= bound);
+        if !fits {
+            return true;
+        }
+        if cert_is_prime(q) && !state.has_exact_prime(q) && !state.has_excluded(q) {
+            return false;
+        }
+        match q.checked_add(4) {
+            Some(nq) => q = nq,
+            None => return true,
+        }
+    }
+    let fits = Uint::from_u64(q)
+        .checked_mul(Uint::from_u64(q))
+        .and_then(|q2| forced_div.checked_mul(q2))
+        .is_some_and(|prod| prod <= bound);
+    !fits
+}
+
+pub(super) fn cert_bipartition_leaf_reason_with_state(
+    state: &CertBranchState,
+    z: u64,
+) -> Result<crate::trace::CertLeafReason, ProofTreeError> {
+    use crate::trace::CertLeafReason;
+
+    let prefix_prod = state.prefix_prod;
+    let sigma_prefix = state.sigma_prefix;
+    if sigma_prefix == Uint::zero() {
+        return Err(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition sigma_prefix is zero",
+        });
+    }
+    let z_u = Uint::from_u64(z);
+    let z_sq = z_u
+        .checked_mul(z_u)
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition z^2",
+        })?;
+    let two_n_plus_one = z_sq
+        .checked_mul(Uint::from_u64(2))
+        .and_then(|v| v.checked_mul(prefix_prod))
+        .and_then(|v| v.checked_add(Uint::one()))
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition 2 * z^2 * prefix_prod + 1",
+        })?;
+    if two_n_plus_one % sigma_prefix != Uint::zero() {
+        return Ok(CertLeafReason::SuffixCongruence);
+    }
+    let s_total = if z == 1 {
+        sigma_prefix
+    } else {
+        let z_sq_u128 = z_sq
+            .try_as_u128()
+            .ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition z^2 u128",
+            })?;
+        let sigma_z_sq =
+            cert_sigma_nat_u128(z_sq_u128).ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition sigma(z^2)",
+            })?;
+        sigma_prefix
+            .checked_mul(sigma_z_sq)
+            .ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition sigma_prefix * sigma(z^2)",
+            })?
+    };
+
+    if state.prime_divides(3) {
+        if (s_total % Uint::from_u64(72)).as_u64() != 19 {
+            return Ok(CertLeafReason::TouchardMod72);
+        }
+    } else if state.has_excluded(3) {
+        if (s_total % Uint::from_u64(24)).as_u64() != 3 {
+            return Ok(CertLeafReason::TouchardMod72);
+        }
+    } else {
+        let mod24 = (s_total % Uint::from_u64(24)).as_u64();
+        if mod24 != 3 && mod24 != 19 {
+            return Ok(CertLeafReason::TouchardMod24);
+        }
+    }
+
+    let div5 = state.prime_divides(5);
+    let mod5 = (s_total % Uint::from_u64(5)).as_u64();
+    let mod5_valid = if div5 {
+        mod5 == 1
+    } else {
+        mod5 == 1 || mod5 == 3 || mod5 == 4
+    };
+    if !mod5_valid {
+        return Ok(CertLeafReason::Mod5Reachability);
+    }
+
+    let parity_dead = if z == 1 {
+        cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
+    } else {
+        (s_total % Uint::from_u64(4)).as_u64() != 3
+    };
+    if parity_dead {
+        return Ok(CertLeafReason::SpecialFactorParity);
+    }
+
+    Ok(CertLeafReason::DirectCheck)
+}
+
+#[cfg(test)]
 pub(super) fn cert_bipartition_leaf_reason(
     z: u64,
     prefix_prod: Uint,
@@ -793,6 +927,14 @@ fn try_close_as_leaf(
         }
     }
 
+    // 3a. Prefix-sigma coprimality (`gcd(N_L, σ(N_L)) = 1` for QPNs):
+    //     if any assigned prime `p` in `exact_vals` divides `sigma_prefix`, refute immediately.
+    for &(p, _) in &state.exact_vals {
+        if p > 1 && state.sigma_prefix % Uint::from_u64(p) == Uint::zero() {
+            return Ok(Some(CertLeafReason::PrefixSigmaCoprime { d: p }));
+        }
+    }
+
     // 3b. Partition-aware Euler ceiling (`qpn_totient_bound*`).
     {
         let (c_num, c_den) = if state.has_excluded(3) && state.has_excluded(5) {
@@ -845,14 +987,44 @@ fn try_close_as_leaf(
         }
     }
 
-    // 4. Global Touchard mod-24 reachability (`reachability_soundness`).
-    let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
-    let touchard_dead = (0u64..24).all(|r| {
-        let m = (sigma_mod_24 * r) % 24;
-        m != 3 && m != 19
-    });
-    if touchard_dead {
-        return Ok(Some(CertLeafReason::TouchardMod24));
+    // 4. Partition-conditioned modular reachability (`touchardMod72` / `touchardMod24` / `mod5Reachability`).
+    if div_by_3 {
+        let sigma_mod_72 = (state.sigma_prefix % Uint::from_u64(72)).as_u64();
+        let mod72_dead = (0u64..72).all(|r| (sigma_mod_72 * r) % 72 != 19);
+        if mod72_dead {
+            return Ok(Some(CertLeafReason::TouchardMod72));
+        }
+    } else if state.has_excluded(3) {
+        let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
+        let mod24_dead = (0u64..24).all(|r| (sigma_mod_24 * r) % 24 != 3);
+        if mod24_dead {
+            return Ok(Some(CertLeafReason::TouchardMod72));
+        }
+    } else {
+        let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
+        let touchard_dead = (0u64..24).all(|r| {
+            let m = (sigma_mod_24 * r) % 24;
+            m != 3 && m != 19
+        });
+        if touchard_dead {
+            return Ok(Some(CertLeafReason::TouchardMod24));
+        }
+    }
+
+    // 4b. Mod-5 reachability (`qpn_mod_5_eq_1`, `qpn_mod_5_neq`).
+    let sigma_mod_5 = (state.sigma_prefix % Uint::from_u64(5)).as_u64();
+    if sigma_mod_5 == 0 {
+        return Ok(Some(CertLeafReason::Mod5Reachability));
+    }
+
+    // 4c. Special-factor parity (`qpn_odd_special_factors`):
+    //     when no prime `p ≡ 1 (mod 4)` is pending in `higher_divs` or fits below `bound`,
+    //     an even count of special factors in `exact_vals` refutes the branch.
+    if state.higher_divs.iter().all(|&(p, _)| p % 4 != 1)
+        && cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
+        && cert_no_mod4_eq1_prime_fits(state, bound)
+    {
+        return Ok(Some(CertLeafReason::SpecialFactorParity));
     }
 
     // 5. Sound asymptotic abundancy tail bound (replaces conditional starvation prunes).
@@ -963,8 +1135,7 @@ pub(super) fn build_proof_tree_node(
     //    budget bounds the smallest remaining prime factor to a compact window `[m, p_max]`.
     if let Some(p_max) = cert_dynamic_next_prime_upper_bound(state, bound, 48) {
         let m = cert_next_odd(state.min_prime);
-        let no_more_reason =
-            cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        let no_more_reason = cert_bipartition_leaf_reason_with_state(state, 1)?;
         ctx.record_leaf();
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
@@ -1045,7 +1216,7 @@ pub(super) fn build_proof_tree_node(
         let admissible = state.exact_vals.iter().all(|&(p, _)| !z.is_multiple_of(p))
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
-            let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            let reason = cert_bipartition_leaf_reason_with_state(state, z)?;
             ctx.record_leaf();
             children.push(CertBipartitionChild {
                 z,
@@ -1134,8 +1305,7 @@ pub(super) fn build_skeleton_node(
     // 8. Dynamic next-prime upper bound split (`SplitMinPrime`).
     if let Some(p_max) = cert_dynamic_next_prime_upper_bound(state, bound, 48) {
         let m = cert_next_odd(state.min_prime);
-        let no_more_reason =
-            cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        let no_more_reason = cert_bipartition_leaf_reason_with_state(state, 1)?;
         ctx.record_leaf();
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
@@ -1254,7 +1424,7 @@ pub(super) fn build_skeleton_node(
         let admissible = state.exact_vals.iter().all(|&(p, _)| !z.is_multiple_of(p))
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
-            let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            let reason = cert_bipartition_leaf_reason_with_state(state, z)?;
             ctx.record_leaf();
             children.push(CertBipartitionChild {
                 z,

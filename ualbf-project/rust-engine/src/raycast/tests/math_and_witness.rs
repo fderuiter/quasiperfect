@@ -24,6 +24,9 @@ fn test_quasi_perfect_residue_class_integration() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
     };
 
     let target_min = Uint::from_u32(1);
@@ -206,6 +209,9 @@ fn test_overflow_free_modular_parameter_derivation() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
 
     let target_min = Uint::from_u32(1);
@@ -251,6 +257,9 @@ fn test_s_l_zero_boundary_returns_inconclusive() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
 
     let target_min = Uint::from_u32(1);

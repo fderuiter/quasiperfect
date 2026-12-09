@@ -51,6 +51,9 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
             sigma_factors_u64: vec![13],
             active_mask: mask_after_3.clone(),
             sigma_mod24: 13,
+            sigma_mod72: 13,
+            sigma_mod5: 3,
+            special_factor_parity: 0,
         };
         let stop_threshold = Uint::from_u64(1_000_000_000);
         let target_min = Uint::from_u64(1);
@@ -137,6 +140,9 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(initial_mask_blocks),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
         };
         let stop_threshold = Uint::from_u64(1_000_000);
         let target_min = Uint::from_u64(1);
@@ -241,6 +247,9 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
         };
         let count_seq = AtomicUsize::new(0);
         let pruned_seq = AtomicUsize::new(0);
@@ -379,6 +388,9 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                     sigma_factors_u64: new_sf64,
                     active_mask: new_mask.into(),
                     sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+                    sigma_mod72: u8::try_from(new_s % Uint::from_u64(72)).unwrap_or(0),
+                    sigma_mod5: u8::try_from(new_s % Uint::from_u64(5)).unwrap_or(0),
+                    special_factor_parity: 0,
                 };
                 let should_explore = check_and_evaluate_node(
                     &mut next_prefix,
@@ -488,6 +500,9 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
         };
         run_ref_dfs(
             &mut curr_ref,
@@ -578,6 +593,9 @@ fn test_explore_prefix_sequential_shutdown_and_empty_mask_compatibility() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
         };
         let shutdown = std::sync::atomic::AtomicBool::new(true);
         let count = AtomicUsize::new(0);

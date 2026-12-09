@@ -88,6 +88,9 @@ fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
             sigma_factors_u64: vec![],
             active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
             sigma_mod24: 19,
+            sigma_mod72: 19,
+            sigma_mod5: 4,
+            special_factor_parity: 0,
         };
         let keep_exploring = check_and_evaluate_node(
             &mut curr,
@@ -192,6 +195,9 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
         sigma_factors_u64: vec![13],
         active_mask: vec![0b10].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
     };
     let stop_threshold = Uint::from_u64(1000);
     let target_min = Uint::from_u64(1);
@@ -337,6 +343,9 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
         sigma_factors_u64: vec![],
         active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
     };
 
     // 1. Default `pure` mode: static UnconditionalStarvation triggers with the proven Lean theorem tag.

@@ -399,6 +399,13 @@ pub(crate) fn try_push_child(dfs_ctx: &mut DfsContext<'_>, i: usize) -> bool {
     dfs_ctx.curr.s_l = next_s_l;
     let comp_sigma_mod24 = (comp.sigma % Uint::from_u64(24)).as_u32();
     dfs_ctx.curr.sigma_mod24 = (dfs_ctx.curr.sigma_mod24 * comp_sigma_mod24) % 24;
+    let comp_sigma_mod72 = (comp.sigma % Uint::from_u64(72)).as_u32() as u8;
+    dfs_ctx.curr.sigma_mod72 =
+        ((dfs_ctx.curr.sigma_mod72 as u16 * comp_sigma_mod72 as u16) % 72) as u8;
+    let comp_sigma_mod5 = (comp.sigma % Uint::from_u64(5)).as_u32() as u8;
+    dfs_ctx.curr.sigma_mod5 = (dfs_ctx.curr.sigma_mod5 * comp_sigma_mod5) % 5;
+    let comp_is_special = u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2);
+    dfs_ctx.curr.special_factor_parity ^= comp_is_special;
     dfs_ctx.curr.last_idx = i + 1;
     dfs_ctx.curr.factors.push(comp.p);
     dfs_ctx

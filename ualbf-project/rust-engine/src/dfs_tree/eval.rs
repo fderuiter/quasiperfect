@@ -170,6 +170,9 @@ pub(super) fn phase2_and_4_fused_with_trace(
             },
             active_mask: backbone.compatibility_matrix[i].clone().into(),
             sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
+            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
+            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
+            special_factor_parity: u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2),
         };
 
         explore_prefix(
@@ -432,16 +435,18 @@ fn stage_touchard_and_mod3_reachability(
         return false;
     }
 
+    let next_omitted_p_val = backbone.max_prime_in_sieve.max(3).saturating_add(2);
+    let next_omitted_p = Uint::from_u64(next_omitted_p_val);
+    let omitted_prime_fits = next_omitted_p
+        .checked_mul(next_omitted_p)
+        .and_then(|sq| curr.n_l.checked_mul(sq))
+        .is_some_and(|prod| prod <= *target_bound);
+
     // CoprimeTo3 (3 ∤ N) reachability check: N = m^2 ≡ 1 (mod 3) => σ(N) = 2N + 1 ≡ 0 (mod 3),
     // so if 3 ∤ σ(n_l), no omitted prime q > max_prime_in_sieve can fit within target_bound,
     // and no remaining active component satisfies 3 | σ(p^(2e)), prune.
     if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
         let s_l_mod3 = (curr.s_l % Uint::from_u64(3)).as_u32() as u8;
-        let next_omitted_p = Uint::from_u64(backbone.max_prime_in_sieve.max(3).saturating_add(2));
-        let omitted_prime_fits = next_omitted_p
-            .checked_mul(next_omitted_p)
-            .and_then(|sq| curr.n_l.checked_mul(sq))
-            .is_some_and(|prod| prod <= *target_bound);
         if s_l_mod3 != 0
             && !omitted_prime_fits
             && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
@@ -458,6 +463,90 @@ fn stage_touchard_and_mod3_reachability(
             );
             return false;
         }
+    }
+
+    // Partition-conditioned mod-72 (3 | N => σ(N) ≡ 19 mod 72) / mod-24 (3 ∤ N => σ(N) ≡ 3 mod 24)
+    // reachability check backed by `qpn_mod_9_eq_1` and `reachability_soundness`.
+    let div_by_3_committed = curr.factors.contains(&3);
+    if crate::pruning_dispatch::dispatch_conditioned_mod72_reachability_check(
+        curr.sigma_mod72,
+        partition,
+        div_by_3_committed,
+        omitted_prime_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::Mod72Reachability {
+                sigma_mod72: curr.sigma_mod72,
+            },
+            "lean: UALBF.QPN.Obstruction.qpn_mod_9_eq_1",
+        );
+        return false;
+    }
+
+    // Mod-5 reachability check backed by `qpn_mod_5_eq_1` and `qpn_mod_5_neq`.
+    let div_by_5_committed = curr.factors.contains(&5);
+    if crate::pruning_dispatch::dispatch_mod5_reachability_check(
+        curr.sigma_mod5,
+        div_by_5_committed,
+        omitted_prime_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::Mod5Reachability {
+                sigma_mod5: curr.sigma_mod5,
+            },
+            "lean: UALBF.QPN.Obstruction.qpn_mod_5_neq",
+        );
+        return false;
+    }
+
+    // Special-factor parity check backed by `qpn_odd_special_factors`.
+    let next_omitted_mod4_eq1_val = match next_omitted_p_val.max(5) % 4 {
+        1 => next_omitted_p_val.max(5),
+        0 => next_omitted_p_val.max(5).saturating_add(1),
+        2 => next_omitted_p_val.max(5).saturating_add(3),
+        _ => next_omitted_p_val.max(5).saturating_add(2),
+    };
+    let next_omitted_mod4_eq1 = Uint::from_u64(next_omitted_mod4_eq1_val);
+    let omitted_mod4_eq1_fits = next_omitted_mod4_eq1
+        .checked_mul(next_omitted_mod4_eq1)
+        .and_then(|sq| curr.n_l.checked_mul(sq))
+        .is_some_and(|prod| prod <= *target_bound);
+    if crate::pruning_dispatch::dispatch_special_factor_parity_check(
+        curr.special_factor_parity,
+        omitted_mod4_eq1_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::SpecialFactorParity,
+            "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
+        );
+        return false;
     }
     true
 }

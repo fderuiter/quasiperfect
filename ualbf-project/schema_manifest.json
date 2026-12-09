@@ -71,6 +71,30 @@
         "rust_ser_type": "u32",
         "rust_ser_convert": "v.clone()",
         "rust_deser_convert": "v.clone()"
+      },
+      {
+        "name": "sigma_mod72",
+        "lean_type": "UInt8",
+        "rust_type": "u8",
+        "rust_ser_type": "u8",
+        "rust_ser_convert": "v.clone()",
+        "rust_deser_convert": "v.clone()"
+      },
+      {
+        "name": "sigma_mod5",
+        "lean_type": "UInt8",
+        "rust_type": "u8",
+        "rust_ser_type": "u8",
+        "rust_ser_convert": "v.clone()",
+        "rust_deser_convert": "v.clone()"
+      },
+      {
+        "name": "special_factor_parity",
+        "lean_type": "UInt8",
+        "rust_type": "u8",
+        "rust_ser_type": "u8",
+        "rust_ser_convert": "v.clone()",
+        "rust_deser_convert": "v.clone()"
       }
     ]
   },

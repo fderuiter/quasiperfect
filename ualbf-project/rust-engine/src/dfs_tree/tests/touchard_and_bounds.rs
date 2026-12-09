@@ -208,8 +208,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 1: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 1: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 1: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }
@@ -287,8 +290,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 2: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 2: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 2: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }
@@ -367,8 +373,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 3: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 3: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 3: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }

@@ -285,6 +285,9 @@ pub fn run_standalone_with_checkpoint(
                 sigma_factors_u64: vec![],
                 active_mask: vec![u64::MAX; mask_len].into(),
                 sigma_mod24: 1,
+                sigma_mod72: 1,
+                sigma_mod5: 1,
+                special_factor_parity: 0,
             };
 
             let count = AtomicUsize::new(0);

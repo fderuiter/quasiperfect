@@ -238,3 +238,198 @@ fn test_touchard_universe_sound_global_mod24() {
         }
     }
 }
+
+#[test]
+fn test_conditioned_mod72_reachability_dispatch() {
+    use crate::obstruction::Mod3Partition;
+    use crate::state::BitSet;
+
+    let empty_mask = BitSet::new();
+    let empty_comps: Vec<crate::types::PrimePower> = vec![];
+
+    // DivisibleBy3 with 3 committed: 3 | sigma_mod72 is globally obstructed even if omitted primes fit.
+    assert!(dispatch_conditioned_mod72_reachability_check(
+        3,
+        Mod3Partition::DivisibleBy3,
+        true,
+        true,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+    // DivisibleBy3 with 3 committed, odd & coprime to 3, omitted primes fit -> not pruned.
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        13,
+        Mod3Partition::DivisibleBy3,
+        true,
+        true,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+    // Terminal (!omitted_prime_fits) with 3 committed and no active components:
+    // only sigma_mod72 == 19 survives; 43 (≡ 19 mod 24, != 19 mod 72) is pruned.
+    assert!(dispatch_conditioned_mod72_reachability_check(
+        43,
+        Mod3Partition::DivisibleBy3,
+        true,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        19,
+        Mod3Partition::DivisibleBy3,
+        true,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+
+    // CoprimeTo3: terminal (!omitted_prime_fits) with empty active components:
+    // sigma_mod72 == 19 (≡ 19 mod 24 != 3) is pruned; sigma_mod72 == 3 (≡ 3 mod 24) survives.
+    assert!(dispatch_conditioned_mod72_reachability_check(
+        19,
+        Mod3Partition::CoprimeTo3,
+        false,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        3,
+        Mod3Partition::CoprimeTo3,
+        false,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+}
+
+#[test]
+fn test_mod5_reachability_dispatch() {
+    use crate::state::BitSet;
+
+    let empty_mask = BitSet::new();
+    let empty_comps: Vec<crate::types::PrimePower> = vec![];
+
+    // r5 == 0 is always globally obstructed regardless of omitted_prime_fits.
+    assert!(dispatch_mod5_reachability_check(
+        0,
+        false,
+        true,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    assert!(dispatch_mod5_reachability_check(
+        0,
+        true,
+        true,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+
+    // Nonzero r5 with omitted primes fitting -> never pruned.
+    for r in 1u8..5 {
+        assert!(!dispatch_mod5_reachability_check(
+            r,
+            true,
+            true,
+            &empty_mask,
+            0,
+            &empty_comps
+        ));
+    }
+
+    // Terminal (!omitted_prime_fits) with empty active components:
+    // 5 | N => target {1}; 5 ∤ N => target {1, 3, 4}.
+    assert!(!dispatch_mod5_reachability_check(
+        1,
+        true,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    assert!(dispatch_mod5_reachability_check(
+        3,
+        true,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    assert!(!dispatch_mod5_reachability_check(
+        3,
+        false,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    assert!(dispatch_mod5_reachability_check(
+        2,
+        false,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+}
+
+#[test]
+fn test_special_factor_parity_dispatch() {
+    use crate::state::BitSet;
+
+    let empty_mask = BitSet::new();
+    let empty_comps: Vec<crate::types::PrimePower> = vec![];
+
+    // Even parity + no omitted 1 mod 4 fits + no active special factor -> pruned.
+    assert!(dispatch_special_factor_parity_check(
+        0,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    // Odd parity -> never pruned.
+    assert!(!dispatch_special_factor_parity_check(
+        1,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    // Even parity + omitted 1 mod 4 fits -> not pruned.
+    assert!(!dispatch_special_factor_parity_check(
+        0,
+        true,
+        &empty_mask,
+        0,
+        &empty_comps
+    ));
+    // Even parity + active component with p = 13 (≡ 1 mod 4) and two_e = 2 (≡ 2 mod 4) -> not pruned.
+    let comp_special = crate::types::PrimePower {
+        p: 13,
+        two_e: 2,
+        val: Uint::from_u64(169),
+        sigma: Uint::from_u64(183),
+        sigma_factors: vec![],
+        needs_rho: vec![],
+        abundance_fp: 0,
+    };
+    let mask_one: BitSet = vec![1u64].into();
+    assert!(!dispatch_special_factor_parity_check(
+        0,
+        false,
+        &mask_one,
+        0,
+        &[comp_special]
+    ));
+}

@@ -111,6 +111,9 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
         sigma_factors_u64: vec![43],
         active_mask: backbone.compatibility_matrix[0].clone().into(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
     };
 
     let none_ab = AtomicUsize::new(0);
@@ -242,6 +245,9 @@ fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
         sigma_factors: vec![],
         active_mask: vec![u64::MAX; 4].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
     let count = AtomicUsize::new(0);
     let pruned_count = AtomicUsize::new(0);
@@ -359,6 +365,9 @@ fn bench_check_and_evaluate_node_throughput() {
         sigma_factors_u64: vec![13, 31],
         active_mask: full_mask.into(),
         sigma_mod24: 403 % 24,
+        sigma_mod72: 43,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
     };
 
     let iterations: usize = if cfg!(debug_assertions) { 200 } else { 20_000 };

@@ -132,6 +132,9 @@ pub struct PrefixStateSnapshot {
     pub sigma_factors_u64_len: usize,
     pub active_mask_diff: SmallVec<[u64; 16]>,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
 }
 
 impl Prefix {
@@ -150,6 +153,9 @@ impl Prefix {
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
             active_mask_diff,
             sigma_mod24: self.sigma_mod24,
+            sigma_mod72: self.sigma_mod72,
+            sigma_mod5: self.sigma_mod5,
+            special_factor_parity: self.special_factor_parity,
         }
     }
 
@@ -165,6 +171,9 @@ impl Prefix {
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
             active_mask_diff: SmallVec::new(),
             sigma_mod24: self.sigma_mod24,
+            sigma_mod72: self.sigma_mod72,
+            sigma_mod5: self.sigma_mod5,
+            special_factor_parity: self.special_factor_parity,
         }
     }
 
@@ -178,6 +187,9 @@ impl Prefix {
         self.sigma_factors_u64.truncate(snap.sigma_factors_u64_len);
         self.active_mask.undo_intersect(&snap.active_mask_diff);
         self.sigma_mod24 = snap.sigma_mod24;
+        self.sigma_mod72 = snap.sigma_mod72;
+        self.sigma_mod5 = snap.sigma_mod5;
+        self.special_factor_parity = snap.special_factor_parity;
     }
 }
 
@@ -197,6 +209,9 @@ mod tests {
             sigma_factors_u64: vec![13, 31],
             active_mask: BitSet::from_blocks(vec![0b101, 0b010]),
             sigma_mod24: 1,
+            sigma_mod72: 49,
+            sigma_mod5: 3,
+            special_factor_parity: 1,
         };
 
         let snap = prefix.capture_state_and_intersect(&[0b001, 0b010]);
@@ -211,6 +226,9 @@ mod tests {
         assert_eq!(snap.active_mask_diff.as_slice(), &[0b100, 0b000]);
         assert_eq!(prefix.active_mask.blocks, vec![0b001, 0b010]);
         assert_eq!(snap.sigma_mod24, 1);
+        assert_eq!(snap.sigma_mod72, 49);
+        assert_eq!(snap.sigma_mod5, 3);
+        assert_eq!(snap.special_factor_parity, 1);
 
         // Mutate prefix state
         prefix.n_l = Uint::from_u64(999);
@@ -221,6 +239,9 @@ mod tests {
         prefix.sigma_factors.push(Uint::from_u64(57));
         prefix.sigma_factors_u64.push(57);
         prefix.sigma_mod24 = 17;
+        prefix.sigma_mod72 = 65;
+        prefix.sigma_mod5 = 4;
+        prefix.special_factor_parity = 0;
 
         // Restore state
         prefix.restore_state(&snap);
@@ -237,6 +258,9 @@ mod tests {
         assert_eq!(prefix.sigma_factors_u64, vec![13, 31]);
         assert_eq!(prefix.active_mask.blocks, vec![0b101, 0b010]);
         assert_eq!(prefix.sigma_mod24, 1);
+        assert_eq!(prefix.sigma_mod72, 49);
+        assert_eq!(prefix.sigma_mod5, 3);
+        assert_eq!(prefix.special_factor_parity, 1);
     }
 
     #[test]
@@ -250,6 +274,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: BitSet::new(),
             sigma_mod24: 0,
+            sigma_mod72: 0,
+            sigma_mod5: 0,
+            special_factor_parity: 0,
         };
         let transport_empty = prefix_empty.to_transport();
         assert!(!transport_empty.sigma_factors.is_null());
@@ -264,6 +291,9 @@ mod tests {
             sigma_factors_u64: vec![13],
             active_mask: BitSet::from_blocks(vec![1]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
         };
         let transport_nonempty = prefix_nonempty.to_transport();
         assert!(!transport_nonempty.sigma_factors.is_null());
@@ -309,6 +339,9 @@ mod tests {
             sigma_factors_u64: vec![4],
             active_mask: BitSet::from_blocks(vec![0b111]),
             sigma_mod24: 0,
+            sigma_mod72: 0,
+            sigma_mod5: 0,
+            special_factor_parity: 0,
         };
         let snap = prefix.capture_state();
         assert_eq!(snap.n_l, Uint::from_u64(10));

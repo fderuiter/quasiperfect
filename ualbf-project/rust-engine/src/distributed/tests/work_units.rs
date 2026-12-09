@@ -135,6 +135,9 @@ fn reference_generate_work_units_with_backbone(
             sigma_factors: comp.sigma_factors.clone(),
             active_mask: backbone.compatibility_matrix[i].clone().into(),
             sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
+            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
+            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
+            special_factor_parity: 0,
         };
         reference_expand_work_units_with_backbone(
             &mut curr,

@@ -90,6 +90,9 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
             sigma_factors_u64: sigma_u64,
             active_mask: active_mask.into(),
             sigma_mod24: u32::try_from(comp.sigma % Uint::from_u64(24)).unwrap_or(0),
+            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
+            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
+            special_factor_parity: 0,
         };
         stack.push((prefix, i + 1));
     }
@@ -163,6 +166,9 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
                 sigma_factors_u64: new_sf64,
                 active_mask: new_mask.into(),
                 sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+                sigma_mod72: u8::try_from(new_s % Uint::from_u64(72)).unwrap_or(0),
+                sigma_mod5: u8::try_from(new_s % Uint::from_u64(5)).unwrap_or(0),
+                special_factor_parity: 0,
             };
             stack.push((next_prefix, j + 1));
         }
@@ -336,6 +342,9 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
         sigma_factors_u64: vec![],
         active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
     };
 
     let none_count = AtomicUsize::new(0);
@@ -507,6 +516,9 @@ fn test_explore_prefix_finds_small_prefix_plus_omitted_prime_square() {
         sigma_factors_u64: vec![3, 37],
         active_mask: backbone.compatibility_matrix[0].clone().into(),
         sigma_mod24: (111 % 24) as u32,
+        sigma_mod72: 39,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
 
     explore_prefix(
@@ -605,6 +617,9 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
     explore_prefix(
         None,
@@ -657,6 +672,9 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
     explore_prefix(
         Some(&[5]),
@@ -803,6 +821,9 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
         sigma_factors_u64: vec![451],
         active_mask: vec![].into(),
         sigma_mod24: 451 % 24,
+        sigma_mod72: 19,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
     };
     let active_primes = make_active_primes();
     let count = AtomicUsize::new(0);
@@ -849,6 +870,9 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
             sigma_factors_u64: vec![19_993],
             active_mask: vec![].into(),
             sigma_mod24: 19_993 % 24,
+            sigma_mod72: ((19_993) % 72) as u8,
+            sigma_mod5: ((19_993) % 5) as u8,
+            special_factor_parity: 0,
         };
         let _ = check_and_evaluate_node(
             &mut leaf_node,

@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "ce7d8946be98803db0a465b33948d0470229bbcd9c361a79b44319f2e01d7ab6";
+    "4356990b4ddf37c8639a9fa8143d1a2aa8938124779eb718075e7c873a8bfbc7";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -18,6 +18,9 @@ pub struct Prefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: BitSet,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -30,6 +33,9 @@ pub struct SerializedPrefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: Vec<u64>,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
 }
 
 impl SerializedPrefix {
@@ -43,6 +49,9 @@ impl SerializedPrefix {
             sigma_factors_u64: p.sigma_factors_u64.clone(),
             active_mask: p.active_mask.blocks.clone(),
             sigma_mod24: p.sigma_mod24.clone(),
+            sigma_mod72: p.sigma_mod72.clone(),
+            sigma_mod5: p.sigma_mod5.clone(),
+            special_factor_parity: p.special_factor_parity.clone(),
         }
     }
 
@@ -60,6 +69,9 @@ impl SerializedPrefix {
             sigma_factors_u64: self.sigma_factors_u64.clone(),
             active_mask: BitSet::from_blocks(self.active_mask.clone()),
             sigma_mod24: self.sigma_mod24.clone(),
+            sigma_mod72: self.sigma_mod72.clone(),
+            sigma_mod5: self.sigma_mod5.clone(),
+            special_factor_parity: self.special_factor_parity.clone(),
         }
     }
 }
@@ -79,6 +91,9 @@ pub struct PrefixTransport {
     pub active_mask: *const u64,
     pub active_mask_len: usize,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
 }
 
 impl Prefix {
@@ -108,6 +123,9 @@ impl Prefix {
             active_mask: self.active_mask.as_ptr(),
             active_mask_len: self.active_mask.len(),
             sigma_mod24: self.sigma_mod24.clone(),
+            sigma_mod72: self.sigma_mod72.clone(),
+            sigma_mod5: self.sigma_mod5.clone(),
+            special_factor_parity: self.special_factor_parity.clone(),
         }
     }
 }
@@ -125,6 +143,9 @@ const _: () = {
     assert!(core::mem::offset_of!(PrefixTransport, active_mask) == 184);
     assert!(core::mem::offset_of!(PrefixTransport, active_mask_len) == 192);
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod24) == 200);
+    assert!(core::mem::offset_of!(PrefixTransport, sigma_mod72) == 204);
+    assert!(core::mem::offset_of!(PrefixTransport, sigma_mod5) == 205);
+    assert!(core::mem::offset_of!(PrefixTransport, special_factor_parity) == 206);
     assert!(core::mem::size_of::<PrefixTransport>() == 208);
 };
 
