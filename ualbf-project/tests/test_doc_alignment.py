@@ -272,6 +272,10 @@ class TestToolchainSyncValidation(unittest.TestCase):
             "All manifest theorems are proven in Lean 4.",
             "stale-all-theorems-proven",
         ),
+        (
+            "│  │  (UALBF lib)        │  → libualbf_engine.a     │     │",
+            "stale-libualbf-engine",
+        ),
     ],
 )
 def test_validate_doc_drift_rejects_stale_claims(
@@ -564,11 +568,15 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
     ci_yml.parent.mkdir(parents=True, exist_ok=True)
     ci_yml.write_text(
         "jobs:\n"
+        "  detect-changes:\n"
+        "    steps:\n"
+        "      - run: python3 ualbf-project/scripts/classify_ci_paths.py\n"
         "  verify-rust-release-tests:\n"
         "    steps:\n"
         "      - run: ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 b\n"
         "      - run: python3 verify_cert.py --proof-tree-bundle b\n"
         "      - run: lake build UALBF.Certificate.Bound10Cert\n"
+        "      - run: python3 ../scripts/check_cert_axioms.py\n"
         "  verify-frontend:\n"
         "    steps:\n"
         "      - run: nix build .#checks.${NIX_ARCH}.site\n"
@@ -578,7 +586,8 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
     )
 
     agents = tmp_path / "AGENTS.md"
-    # Missing site-check, frontend-typecheck, Bound10Cert, checks.${NIX_ARCH}.site, siteNpmDepsHash
+    # Missing site-check, frontend-typecheck, classify_ci_paths.py, Bound10Cert, check_cert_axioms.py,
+    # checks.${NIX_ARCH}.site, siteNpmDepsHash
     agents.write_text(
         "# Guide\n"
         "Targets: check-core, check-python, check-paper.\n"
@@ -591,7 +600,9 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "site-check" in err
     assert "frontend-typecheck" in err
+    assert "classify_ci_paths.py" in err
     assert "UALBF.Certificate.Bound10Cert" in err
+    assert "check_cert_axioms.py" in err
     assert "checks.${NIX_ARCH}.site" in err
     assert "siteNpmDepsHash" in err
 
@@ -600,7 +611,8 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
         "# Guide\n"
         "Targets: check-core, check-python, check-paper, site-check.\n"
         "Hooks: frontend-biome, frontend-typecheck.\n"
-        "CI: --emit-proof-tree-bundle --proof-tree-bundle UALBF.Certificate.Bound10Cert "
+        "CI: classify_ci_paths.py --emit-proof-tree-bundle --proof-tree-bundle "
+        "UALBF.Certificate.Bound10Cert check_cert_axioms.py "
         "checks.${NIX_ARCH}.site checks.${NIX_ARCH}.frontend-static siteNpmDepsHash\n",
         encoding="utf-8",
     )

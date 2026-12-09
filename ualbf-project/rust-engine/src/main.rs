@@ -180,8 +180,11 @@ pub fn validate_suffix_bounds_offset_table(offset_rows: &[Vec<u128>]) -> Result<
 const PROOF_TREE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree <BOUND> <OUT_PATH> (example: ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json)";
 
-const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
+pub(crate) const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree-bundle <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-proof-tree-bundle 10000 target/bundle_10000 --shard-depth 2)";
+
+pub(crate) const LEAN_CERT_USAGE_HINT: &str =
+    "Usage: ualbf_engine --emit-lean-cert <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-lean-cert 10000000000 lean4-proofs/UALBF/Certificate --shard-depth 2)";
 
 fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
@@ -206,30 +209,37 @@ fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     Ok(bound)
 }
 
-pub(crate) fn parse_proof_tree_bundle_bound(raw: &str) -> Result<types::Uint, String> {
+pub(crate) fn parse_proof_tree_bundle_bound(
+    raw: &str,
+    flag_name: &str,
+    usage_hint: &str,
+) -> Result<types::Uint, String> {
     let max_bound = dfs_tree::proof_tree_bundle_max_bound();
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            "Invalid {} bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         ));
     }
     let bound = types::Uint::from_str_radix(raw, 10).map_err(|_| {
         format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            "Invalid {} bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         )
     })?;
     if bound > max_bound {
         return Err(format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            "Invalid {} bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         ));
     }
     Ok(bound)
