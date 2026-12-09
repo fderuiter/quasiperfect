@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 import cert_util
+import cli_util
 import env_util
 import hash_util
 import lean_util
@@ -190,11 +191,12 @@ def offline_lake_manifest(cwd):
 
 def check_lean_environment():
     if env_util.get_env_var("MOCK_LEAN"):
-        print(
+        raise cli_util.CLIInputError(
             "Fatal Error: MOCK_LEAN is forbidden. Real Lean 4 compiler verification is mandatory.",
-            file=sys.stderr,
+            hint="Unset MOCK_LEAN and run with a real Lean 4 toolchain.",
+            error_code="config_error",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
         )
-        sys.exit(1)
 
     lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
     lean_found = False

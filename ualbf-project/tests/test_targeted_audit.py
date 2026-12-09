@@ -122,8 +122,13 @@ class TestTargetedCliParsing:
         captured = capsys.readouterr()
         payload = json.loads(captured.out)
         assert payload["status"] == "error"
+        assert payload["mode"] == "targeted"
         assert payload["targeted_mode"] is True
         assert payload["exit_code"] == cli_util.EXIT_CONFIG_ERROR
+        assert payload["error_code"] == "config_error"
+        assert isinstance(payload["summary"], dict)
+        assert payload["summary"]["targeted_mode"] is True
+        assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
         assert "config_error" in payload["failure_categories"]
 
 
@@ -366,6 +371,7 @@ class TestTargetedAuditExecution:
         payload = json.loads(captured.out)
         assert payload["status"] == "ok"
         assert payload["tool"] == "auditor"
+        assert payload["mode"] == "targeted"
         assert payload["check_mode"] is False
         assert payload["targeted_mode"] is True
         assert payload["exit_code"] == cli_util.EXIT_SUCCESS
@@ -375,6 +381,8 @@ class TestTargetedAuditExecution:
         assert payload["verified_logic_hash"] is None
         assert payload["verified_extension_hash"] is None
         assert payload["failure_categories"] == {}
+        assert payload["diagnostics"] == []
+        assert payload["summary"]["targeted_mode"] is True
 
     def test_targeted_file_accepts_lean4_proofs_prefix_and_absolute_path(
         self,
@@ -483,8 +491,25 @@ class TestTargetedAuditExecution:
                     "UALBF.Engine.ruleA_safe",
                 ]
             )
-        assert exc_info.value.code == 1
+        assert exc_info.value.code == cli_util.EXIT_CONFIG_ERROR
         assert "MOCK_LEAN is forbidden" in capsys.readouterr().err
+
+        with pytest.raises(SystemExit) as json_exc:
+            auditor.main(
+                [
+                    "--repo-root",
+                    str(tmp_path),
+                    "--theorem",
+                    "UALBF.Engine.ruleA_safe",
+                    "--json",
+                ]
+            )
+        assert json_exc.value.code == cli_util.EXIT_CONFIG_ERROR
+        payload = json.loads(capsys.readouterr().out)
+        assert payload["status"] == "error"
+        assert payload["mode"] == "targeted"
+        assert payload["error_code"] == "config_error"
+        assert "MOCK_LEAN is forbidden" in payload["message"]
 
 
 class TestMakefileTargetedAudit:

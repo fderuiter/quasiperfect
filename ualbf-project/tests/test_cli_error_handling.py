@@ -118,11 +118,63 @@ class TestCliUtil:
         payload = json.loads(captured.out)
         assert payload["status"] == "error"
         assert payload["tool"] == "test_tool"
+        assert payload["mode"] == "default"
         assert payload["exit_code"] == cli_util.EXIT_MANIFEST_ERROR
+        assert payload["summary"] == {}
         assert payload["error_code"] == "manifest_error"
         assert payload["message"] == "ERROR: invalid manifest"
         assert payload["hint"] == "regenerate manifest"
         assert payload["diagnostics"] == ["ERROR: invalid manifest"]
+
+    def test_build_json_envelope_success_and_error(self) -> None:
+        ok_payload = cli_util.build_json_envelope(
+            tool="sample",
+            mode="check",
+            exit_code=cli_util.EXIT_SUCCESS,
+            summary={"count": 3},
+            diagnostics=[],
+            extra={"legacy_flag": True},
+        )
+        assert ok_payload == {
+            "status": "ok",
+            "tool": "sample",
+            "mode": "check",
+            "exit_code": 0,
+            "summary": {"count": 3},
+            "diagnostics": [],
+            "legacy_flag": True,
+        }
+
+        err_payload = cli_util.build_json_envelope(
+            tool="sample",
+            mode="check",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+            summary={"count": 0},
+            diagnostics=["ERROR: bad config"],
+            hint="Fix the config",
+        )
+        assert err_payload["status"] == "error"
+        assert err_payload["tool"] == "sample"
+        assert err_payload["mode"] == "check"
+        assert err_payload["exit_code"] == 2
+        assert err_payload["summary"] == {"count": 0}
+        assert err_payload["diagnostics"] == ["ERROR: bad config"]
+        assert err_payload["error_code"] == "config_error"
+        assert err_payload["message"] == "ERROR: bad config"
+        assert err_payload["hint"] == "Fix the config"
+
+    def test_cli_help_includes_shared_exit_code_table_and_check_docs(self) -> None:
+        for script_name in ("auditor.py", "verify_cert.py"):
+            proc = _run_script(script_name, ["--help"])
+            assert proc.returncode == 0
+            for code in ("0", "1", "2", "3"):
+                assert f"  {code}  " in proc.stdout
+            assert "Exit codes" in proc.stdout
+
+        auditor_help = _run_script("auditor.py", ["--help"]).stdout
+        assert "--check" in auditor_help
+        assert "--json" in auditor_help
+        assert "2" in auditor_help and "3" in auditor_help
 
 
 class TestVerifyCertNegativeCli:

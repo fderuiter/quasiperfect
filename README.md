@@ -319,6 +319,24 @@ To ensure maximum reproducibility and zero manual setup (resolving all system de
    ```
    Entering `nix develop` inside a Git repository or worktree automatically installs the local pre-commit hook from `.pre-commit-config.yaml` (if not already installed).
 
+### VS Code Workspace and Dev Container
+
+Interactive Lean 4 and Rust editing is preconfigured via `ualbf.code-workspace`, `.vscode/extensions.json`, `.vscode/settings.json`, `.vscode/tasks.json`, and `.devcontainer/devcontainer.json` (following the [Lean 4 setup guide](https://leanprover.github.io/lean4/doc/setup.html) and [Mathlib4 project guide](https://leanprover-community.github.io/install/project.html)):
+
+- **Option A — VS Code Dev Containers or GitHub Codespaces (zero local Nix setup):**
+  1. Open this repository in VS Code and run **Dev Containers: Reopen in Container** (or open it in GitHub Codespaces).
+  2. The container activates `flake.nix` (**devShells.default**), exports the pinned Lean 4, Rust, and Z3 environment to the VS Code remote server, prebuilds the native verification library (**make verification-lib**), and fetches the Mathlib4 cache (**make lean-cache**, non-fatal if offline).
+  3. Open `ualbf.code-workspace` via **File: Open Workspace from File...** and open any proof file such as `ualbf-project/lean4-proofs/UALBF/Basic.lean` to inspect live Lean 4 InfoView goals.
+
+- **Option B — Local Nix with Desktop VS Code:**
+  1. Enter `nix develop` in a terminal at the repository root and launch VS Code from that shell so the editor inherits the pinned toolchains from `flake.nix`:
+     ```bash
+     nix develop
+     code ualbf.code-workspace
+     ```
+  2. Install the recommended **leanprover.lean4** and **rust-lang.rust-analyzer** extensions from `.vscode/extensions.json` when prompted.
+  3. Run the **Prepare Lean 4 editor environment** task (or run **Build verification-lib** and **Fetch Mathlib4 cache** individually from `.vscode/tasks.json`) before starting interactive editing so the FFI library and Mathlib4 cache are ready.
+
 ---
 
 ## Local Building

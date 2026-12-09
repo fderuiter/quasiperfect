@@ -247,11 +247,11 @@ export function compareRational(a: Rational, b: Rational): -1 | 0 | 1 {
 }
 
 /**
- * Formats an exact non-negative Rational to `digits` decimal places via BigInt division (no float rounding).
+ * Formats an exact non-negative Rational to `digits` decimal places via exact BigInt half-up rounding (no floats).
  */
 export function formatRationalDecimal(r: Rational, digits = 6): string {
   const scale = 10n ** BigInt(digits);
-  const scaled = (r.num * scale) / r.den;
+  const scaled = (r.num * scale * 2n + r.den) / (2n * r.den);
   const intPart = scaled / scale;
   const fracPart = (scaled % scale).toString().padStart(digits, '0');
   return `${intPart}.${fracPart}`;
