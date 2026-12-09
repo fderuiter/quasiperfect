@@ -52,6 +52,22 @@ fn omega_cert_error_exit_code(err: &dfs_tree::OmegaCertError) -> i32 {
     }
 }
 
+fn format_omega_cert_error_message(
+    err: &dfs_tree::OmegaCertError,
+    out_dir: &std::path::Path,
+) -> String {
+    match err {
+        dfs_tree::OmegaCertError::Interrupted => format!(
+            "Omega certificate emission interrupted by signal; completed frontier checkpoints are preserved in '{}'. Re-run with the same arguments to resume.",
+            out_dir.join(dfs_tree::OMEGA_CHECKPOINT_DIR_NAME).display()
+        ),
+        dfs_tree::OmegaCertError::InvalidConfig(msg) => {
+            format!("ERROR: Omega certificate configuration error: {}", msg)
+        }
+        _ => format!("ERROR: Omega certificate emission failed: {}", err),
+    }
+}
+
 fn init_rayon_pool(threads: Option<usize>) {
     if let Err(msg) = validate_cert_mode_threads(threads) {
         eprintln!("ERROR: {}", msg);
@@ -218,14 +234,7 @@ fn run_omega_cert_emission_mode(
     {
         Ok(summary) => summary,
         Err(err) => {
-            match &err {
-                dfs_tree::OmegaCertError::Interrupted => {
-                    eprintln!("Omega certificate emission interrupted by signal.");
-                }
-                _ => {
-                    eprintln!("ERROR: Omega certificate emission failed: {}", err);
-                }
-            }
+            eprintln!("{}", format_omega_cert_error_message(&err, out_dir));
             std::process::exit(omega_cert_error_exit_code(&err));
         }
     };
@@ -440,5 +449,32 @@ mod tests {
             )),
             EXIT_RUNTIME_IO_ERROR
         );
+    }
+
+    #[test]
+    fn test_format_omega_cert_error_message() {
+        let out_dir = std::path::Path::new("/tmp/omega_out");
+
+        let interrupted =
+            format_omega_cert_error_message(&dfs_tree::OmegaCertError::Interrupted, out_dir);
+        assert!(interrupted.contains("interrupted by signal"));
+        assert!(interrupted.contains(dfs_tree::OMEGA_CHECKPOINT_DIR_NAME));
+        assert!(interrupted.contains("Re-run with the same arguments to resume."));
+
+        let invalid_cfg = format_omega_cert_error_message(
+            &dfs_tree::OmegaCertError::InvalidConfig("checkpoint config mismatch".to_string()),
+            out_dir,
+        );
+        assert_eq!(
+            invalid_cfg,
+            "ERROR: Omega certificate configuration error: checkpoint config mismatch"
+        );
+
+        let io_err = format_omega_cert_error_message(
+            &dfs_tree::OmegaCertError::IoError("disk full".to_string()),
+            out_dir,
+        );
+        assert!(io_err.starts_with("ERROR: Omega certificate emission failed:"));
+        assert!(io_err.contains("disk full"));
     }
 }
