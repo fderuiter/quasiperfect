@@ -19,10 +19,12 @@ from auditor_lib.env import (
 from auditor_lib.manifest import _generate_manifest_impl as _default_manifest_impl
 
 
-def _setup_staging_workspace(host_dir, staging_dir):
+def _setup_staging_workspace(
+    host_dir: str | os.PathLike[str], staging_dir: str | os.PathLike[str]
+) -> None:
     os.makedirs(staging_dir, exist_ok=True)
 
-    def ignore_patterns(path, names):
+    def ignore_patterns(path: str, names: list[str]) -> list[str]:
         ignored = {
             ".git",
             ".pytest_cache",
@@ -153,7 +155,7 @@ def generate_manifest(
     repo_root: str | None = None,
     theorems: Sequence[str] | None = None,
     files: Sequence[str] | None = None,
-):
+) -> None:
     impl_fn = resolve_auditor_attr("_generate_manifest_impl", _default_manifest_impl)
     is_targeted = bool(theorems) or bool(files)
     if is_targeted:

@@ -101,6 +101,54 @@ def test_mypy_strict_options_and_excludes():
     assert len(mypy_cfg["exclude"]) == len(EXPECTED_EXCLUDED_DIRS)
 
 
+def test_mypy_strict_overrides_cover_all_core_modules_and_packages():
+    config = _load_pyproject()
+    setuptools_cfg = config["tool"]["setuptools"]
+    mypy_cfg = config["tool"]["mypy"]
+
+    strict_modules: set[str] = set()
+    for override in mypy_cfg.get("overrides", []):
+        if override.get("disallow_untyped_defs") is True:
+            mod_spec = override.get("module", [])
+            if isinstance(mod_spec, str):
+                strict_modules.add(mod_spec)
+            else:
+                strict_modules.update(mod_spec)
+
+    expected_core_modules = set(setuptools_cfg["py-modules"])
+    expected_core_packages = set(setuptools_cfg["packages"])
+    expected_strict_scripts = {
+        "validate_docs",
+        "export_lean_specs",
+        "verify_metadata",
+        "verify_paper_sync",
+    }
+
+    missing_modules = sorted(expected_core_modules - strict_modules)
+    assert not missing_modules, (
+        f"Core py-modules missing from mypy disallow_untyped_defs overrides: {missing_modules}"
+    )
+
+    missing_packages = sorted(
+        entry
+        for pkg in expected_core_packages
+        for entry in (pkg, f"{pkg}.*")
+        if entry not in strict_modules
+    )
+    assert not missing_packages, (
+        f"Core packages missing from mypy disallow_untyped_defs overrides: {missing_packages}"
+    )
+
+    missing_scripts = sorted(expected_strict_scripts - strict_modules)
+    assert not missing_scripts, (
+        f"Enrolled strict scripts missing from mypy disallow_untyped_defs overrides: {missing_scripts}"
+    )
+
+    assert "tests" not in strict_modules
+    assert "tests.*" not in strict_modules
+    assert "test_ingest_cert" not in strict_modules
+
+
 @pytest.mark.parametrize(
     "path",
     [

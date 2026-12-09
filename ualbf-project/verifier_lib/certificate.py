@@ -3,9 +3,11 @@
 import json
 import os
 import sys
+from typing import Any
 
 import cert_util
 import cli_util
+from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.manifest import build_verified_manifest_context
 from verifier_lib.witnesses import (
@@ -14,7 +16,11 @@ from verifier_lib.witnesses import (
 )
 
 
-def _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch):
+def _check_logic_and_extension_hashes(
+    cert: dict[str, Any],
+    manifest_ctx: VerifiedManifestContext,
+    allow_logic_mismatch: bool,
+) -> None:
     """Verify certificate logic and optional GPU extension hashes against manifest_ctx."""
     if manifest_ctx.computed_logic_hash is None:
         return
@@ -97,7 +103,9 @@ def check_exhaustive_bounds(
     return False
 
 
-def _print_search_summary(tel, allow_truncated_bounds=False):
+def _print_search_summary(
+    tel: dict[str, Any], allow_truncated_bounds: bool = False
+) -> None:
     """Print verification summary for the certificate telemetry and enforce exhaustive bounds."""
     print("\n✓ Manifest verified: 0 sorries, 0 axioms.")
     sieve_limit = tel.get("sieve_limit")
@@ -122,14 +130,14 @@ def _print_search_summary(tel, allow_truncated_bounds=False):
 
 
 def verify_certificate(
-    cert_path,
-    manifest_path,
-    allow_missing_sources=False,
-    allow_logic_mismatch=None,
-    manifest_ctx=None,
-    cert_data=None,
-    allow_truncated_bounds=False,
-):
+    cert_path: str | None,
+    manifest_path: str,
+    allow_missing_sources: bool = False,
+    allow_logic_mismatch: bool | None = None,
+    manifest_ctx: VerifiedManifestContext | None = None,
+    cert_data: dict[str, Any] | None = None,
+    allow_truncated_bounds: bool = False,
+) -> dict[str, Any]:
     """
     Verify a formal exhaustion certificate against its manifest and local source artifacts.
     """
@@ -158,6 +166,7 @@ def verify_certificate(
                 expected_manifest_hash=manifest_ctx.manifest_hash,
             )
         else:
+            assert cert_path is not None
             cert = cert_util.load_and_validate_cert(
                 cert_path,
                 expected_manifest_hash=manifest_ctx.manifest_hash,
@@ -360,7 +369,7 @@ def verify_telemetry_paths(
     )
 
 
-def check_continuity(certs_list):
+def check_continuity(certs_list: list[dict[str, Any]]) -> None:
     """
     Sorts a list of certificates in place by their target_min_log10 boundary and
     asserts that they form a strict, continuous mathematical partition with no gaps or overlaps.
