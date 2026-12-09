@@ -301,7 +301,7 @@ export function buildDfsTreeNodes({
       omegaRule: `Cannot reach abundancy 2 under Fixed64 tail & Euler ceiling ${eulerCeilingNum}/${eulerCeilingDen}`,
       rule: 'Abundancy starvation + Prasad-Sunitha component lower bound',
       theoremOrStatus: 'UALBF.QPN.AbundancyBound.abundancy_starvation',
-      explanation: `Exact rational comparison against the conservative Fixed64 static suffix upper bound proves prefix * tail < 2, eliminating the subtree soundly. (ABC conjectural ceiling 10^${conjecturalCeilingLog10} is active=${String(conjecturalActive)} and excluded.)`,
+      explanation: `Exact rational comparison against the conservative Fixed64 static suffix upper bound proves prefix * tail < 2, eliminating the subtree soundly. (${conjecturalCeilingLog10 > 0 ? `ABC conjectural ceiling 10^${conjecturalCeilingLog10}` : 'ABC conjectural bounds'} active=${String(conjecturalActive)} and excluded.)`,
     },
     {
       kind: 'schematic',

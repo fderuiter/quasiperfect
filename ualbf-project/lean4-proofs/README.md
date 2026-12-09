@@ -82,6 +82,9 @@ lean4-proofs/
 - **`UALBF/Pure/Zsigmondy.lean`**
   The formalization of the classical Zsigmondy's Theorem. This file elegantly combines the cyclotomic machinery to formally prove the existence of primitive prime divisors for the expression $p^n - 1$. 
 
+- **`UALBF/Pure/ABCConjecture.lean`**
+  Defines the exact prime-factorization `radical` function, `ABCConjectureStatement`, pure `radical` multiplicativity and power lemmas, and cleared-denominator rational ABC consequences on the coprime triple $(2m^2, 1, 2m^2 + 1)$ without any `IsQuasiperfect` dependency.
+
 ---
 
 ### Layer 2: QPN (`UALBF/QPN/`)
@@ -107,6 +110,9 @@ lean4-proofs/
 
 - **`UALBF/QPN/SmoothnessBound.lean`**
   Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
+
+- **`UALBF/QPN/ABCBridge.lean`**
+  Connects `IsQuasiperfect N` to `ABCConjectureStatement` on the coprime triple $(2m^2, 1, 2m^2 + 1)$ via `qpn_is_odd_square` and `qpn_coprime_sigma`, proving the conditional `radical (sigma N)` lower bound (`qpn_abc_radical_sigma_lower_bound`) and finiteness of $(\alpha, \beta)$-powerful quasiperfect numbers (`qpn_abc_powerful_finiteness`).
 
 ---
 
@@ -181,6 +187,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
+- `UALBF/QPN/ABCBridge.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/SieveSoundness.lean`
 - `UALBF/Engine/Mod3Bridge.lean`

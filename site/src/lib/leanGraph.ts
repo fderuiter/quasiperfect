@@ -98,7 +98,7 @@ const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 1: Pure',
     col: 1,
     row: 4,
-    summary: 'Conjectural ceiling theorems conditioned on ABCConjectureStatement (disabled in engine).',
+    summary: 'Pure radical & rational ABC triple lemmas; bridged to IsQuasiperfect in Layer 2 QPN.ABCBridge.',
     imports: [],
   },
   {

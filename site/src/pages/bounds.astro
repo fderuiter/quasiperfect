@@ -115,7 +115,16 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
           </tr>
           <tr>
             <td><code>conjectural_bounds</code></td>
-            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
+            <td>
+              {bounds.conjectural_bounds.conjecture_name}:{' '}
+              {bounds.conjectural_bounds.target_max_log10_ceiling > 0 ? (
+                <>
+                  ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} />
+                </>
+              ) : (
+                'no general QPN ceiling (conditional radical & powerful-QPN bridge only)'
+              )}
+            </td>
             <td>
               <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
                 active: {String(bounds.conjectural_bounds.active)}
