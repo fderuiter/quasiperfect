@@ -2198,6 +2198,7 @@ fn test_heartbeat_and_request_work_nonblocking_during_checkpoint_io() {
             token,
             ControllerRunOptions {
                 shutdown_flag: Some(&shutdown),
+                checkpoint_interval_sec: 0,
                 ..ControllerRunOptions::default()
             },
             Some(hook),
@@ -5354,4 +5355,299 @@ fn test_distributed_e2e_real_worker_and_controller_raycast_sidecar_resolution() 
     .is_ok());
 
     cleanup_staging_dir(&ctrl_out.staging_dir);
+}
+
+#[test]
+fn test_raw_controller_snapshot_sorts_committed_units_off_lock() {
+    let units: Vec<RangeWorkUnit> = (0..4)
+        .map(|i| RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![i as u64],
+            end_bound: vec![(i + 1) as u64],
+        })
+        .collect();
+
+    let mut committed_map = HashMap::new();
+    for (idx, range) in units.iter().enumerate().rev() {
+        committed_map.insert(
+            range.clone(),
+            CommittedUnitArtifact {
+                work_unit_id: idx,
+                range: range.clone(),
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 10 + idx,
+                    abundance_pruned: 1,
+                    raycast_pruned: 0,
+                    boundary_pruned: 0,
+                },
+                trace_path: None,
+                witnesses_path: None,
+                sidecar_path: None,
+            },
+        );
+    }
+
+    let queue = vec![units[0].clone()];
+    let active_workers = HashMap::new();
+    let completed_set: HashSet<RangeWorkUnit> = units.iter().cloned().collect();
+    let retry_counts = HashMap::new();
+    let cfg = test_handshake_config();
+
+    let raw = capture_raw_checkpoint_snapshot(
+        &queue,
+        &active_workers,
+        &completed_set,
+        &retry_counts,
+        &committed_map,
+        7,
+    );
+    assert_eq!(raw.committed_units.len(), 4);
+    assert_eq!(raw.next_attempt_id, 7);
+
+    let schema = raw.into_checkpoint_schema(Some(cfg.clone()));
+    let ids: Vec<usize> = schema
+        .committed_units
+        .iter()
+        .map(|u| u.work_unit_id)
+        .collect();
+    assert_eq!(ids, vec![0, 1, 2, 3]);
+    assert_eq!(schema.next_attempt_id, 7);
+    assert_eq!(schema.handshake_config, Some(cfg));
+}
+
+#[test]
+fn test_controller_checkpoint_interval_throttling_shutdown_flush_and_resume() {
+    let tmp = TempTestDir::new("controller_interval_throttle");
+    let checkpoint = tmp.path_str("controller_throttled_checkpoint.json");
+
+    let num_units = 8usize;
+    let units: Vec<RangeWorkUnit> = (0..num_units)
+        .map(|i| RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![i as u64],
+            end_bound: vec![(i + 1) as u64],
+        })
+        .collect();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let cfg = test_handshake_config();
+    let token = "throttle-test-token";
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+    let flush_times: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(Vec::new()));
+    let flush_times_hook = Arc::clone(&flush_times);
+    let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        flush_times_hook.lock().unwrap().push(Instant::now());
+    });
+
+    let addr_clone = addr.clone();
+    let ctrl_cfg = cfg.clone();
+    let ctrl_units = units.clone();
+    let checkpoint_clone = checkpoint.clone();
+    let shutdown_ctrl = Arc::clone(&shutdown_flag);
+    let ctrl_handle = thread::spawn(move || {
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_clone,
+            no_resume: false,
+        };
+        run_controller_with_config_impl(
+            &addr_clone,
+            ctrl_units,
+            &ckpt_cfg,
+            &ctrl_cfg,
+            token,
+            ControllerRunOptions {
+                shutdown_flag: Some(shutdown_ctrl.as_ref()),
+                drain_timeout: Duration::from_secs(2),
+                checkpoint_interval_sec: 1,
+                ..ControllerRunOptions::default()
+            },
+            Some(hook),
+            None,
+        )
+    });
+    thread::sleep(Duration::from_millis(50));
+
+    let (mut reader, writer) = connect_and_handshake(&addr, token, &cfg);
+    reader
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+
+    // Helper closure to request and complete one unit.
+    let mut complete_one = || {
+        send_message(&writer, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &writer,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+    };
+
+    // Burst 1: complete 2 units quickly. Because checkpoint_interval_sec == 1, no flush should have run yet.
+    complete_one();
+    complete_one();
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        0,
+        "Checkpoint writer must throttle flushes before the 1s interval elapses"
+    );
+
+    // Wait for the first 1s interval to elapse and observe exactly 1 coalesced flush.
+    let deadline1 = Instant::now() + Duration::from_secs(3);
+    while flush_times.lock().unwrap().is_empty() && Instant::now() < deadline1 {
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        1,
+        "Expected first throttled checkpoint flush after 1s interval"
+    );
+
+    // Burst 2: complete 2 more units immediately after flush 1. No second flush should fire yet.
+    complete_one();
+    complete_one();
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        1,
+        "Second flush must be throttled until at least 1s after first flush"
+    );
+
+    // Wait for the second 1s interval to elapse and verify spacing between intermediate flushes.
+    let deadline2 = Instant::now() + Duration::from_secs(3);
+    while flush_times.lock().unwrap().len() < 2 && Instant::now() < deadline2 {
+        thread::sleep(Duration::from_millis(25));
+    }
+    {
+        let times = flush_times.lock().unwrap();
+        assert_eq!(times.len(), 2, "Expected second throttled checkpoint flush");
+        let spacing = times[1].duration_since(times[0]);
+        assert!(
+            spacing >= Duration::from_millis(950),
+            "Intermediate flushes must be spaced by at least ~1s, got {:?}",
+            spacing
+        );
+    }
+
+    // Burst 3: complete 1 more unit (5 completed total, 3 remaining) and immediately trigger shutdown_flag.
+    // Shutdown must bypass the remaining 1s interval and flush the final dirty state before returning.
+    complete_one();
+    thread::sleep(Duration::from_millis(50));
+    let shutdown_triggered_at = Instant::now();
+    shutdown_flag.store(true, Ordering::Release);
+
+    let first_out = ctrl_handle.join().unwrap().unwrap();
+    let shutdown_elapsed = shutdown_triggered_at.elapsed();
+    assert!(
+        shutdown_elapsed < Duration::from_millis(900),
+        "Shutdown flush should bypass remaining flush interval, took {:?}",
+        shutdown_elapsed
+    );
+    assert!(first_out.interrupted_by_signal);
+    assert!(!first_out.is_complete);
+    assert_eq!(first_out.completed_work_units, 5);
+
+    // Confirm final flush occurred during shutdown and checkpoint on disk reflects all 5 completed units.
+    assert!(
+        flush_times.lock().unwrap().len() >= 3,
+        "Expected immediate final flush on shutdown"
+    );
+    let saved_json = fs::read_to_string(&checkpoint).unwrap();
+    let saved_schema: CheckpointSchema = serde_json::from_str(&saved_json).unwrap();
+    assert_eq!(saved_schema.completed.len(), 5);
+    assert_eq!(saved_schema.pending.len(), 3);
+    assert!(saved_schema.active.is_empty());
+    assert_eq!(saved_schema.committed_units.len(), 5);
+    assert_eq!(saved_schema.handshake_config, Some(cfg.clone()));
+
+    // Resume a second controller from the saved checkpoint and finish the remaining 3 units.
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr2 = listener2.local_addr().unwrap().to_string();
+    drop(listener2);
+
+    let addr2_clone = addr2.clone();
+    let ctrl_cfg2 = cfg.clone();
+    let ctrl_units2 = units.clone();
+    let checkpoint_clone2 = checkpoint.clone();
+    let ctrl_handle2 = thread::spawn(move || {
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_clone2,
+            no_resume: false,
+        };
+        let shutdown2 = AtomicBool::new(false);
+        run_controller_with_options(
+            &addr2_clone,
+            ctrl_units2,
+            &ckpt_cfg,
+            &ctrl_cfg2,
+            token,
+            ControllerRunOptions {
+                shutdown_flag: Some(&shutdown2),
+                checkpoint_interval_sec: 1,
+                ..ControllerRunOptions::default()
+            },
+        )
+    });
+    thread::sleep(Duration::from_millis(50));
+
+    let (mut reader2, writer2) = connect_and_handshake(&addr2, token, &cfg);
+    reader2
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut resumed_completed = 0usize;
+    loop {
+        send_message(&writer2, &Message::RequestWork).unwrap();
+        match recv_message(&mut reader2).unwrap() {
+            Message::WorkUnit(Some(a)) => {
+                send_message(
+                    &writer2,
+                    &Message::Event(crate::events::SearchEvent::DFSComplete {
+                        total_branches: 10,
+                        ap: 1,
+                        rp: 0,
+                        bp: 0,
+                        math_interruptions: 0,
+                        range: a.range,
+                    }),
+                )
+                .unwrap();
+                resumed_completed += 1;
+            }
+            Message::WorkUnit(None) => break,
+            other => panic!("Unexpected reply on resume: {:?}", other),
+        }
+    }
+    assert_eq!(resumed_completed, 3);
+
+    let resumed_out = ctrl_handle2.join().unwrap().unwrap();
+    assert!(resumed_out.is_complete);
+    assert!(!resumed_out.interrupted_by_signal);
+    assert_eq!(resumed_out.completed_work_units, num_units);
+    assert_eq!(resumed_out.completed_ranges.len(), num_units);
+    assert_eq!(resumed_out.telemetry.total_branches, num_units * 10);
+    assert_eq!(resumed_out.telemetry.abundance_pruned, num_units);
+
+    let final_json = fs::read_to_string(&checkpoint).unwrap();
+    let final_schema: CheckpointSchema = serde_json::from_str(&final_json).unwrap();
+    assert_eq!(final_schema.completed.len(), num_units);
+    assert!(final_schema.pending.is_empty());
+    assert!(final_schema.active.is_empty());
+    assert_eq!(final_schema.committed_units.len(), num_units);
+    assert_eq!(final_schema.handshake_config, Some(cfg));
+
+    cleanup_staging_dir(&resumed_out.staging_dir);
 }

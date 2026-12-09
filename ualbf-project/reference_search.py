@@ -1286,6 +1286,32 @@ def write_proof_tree_json(cert: dict[str, Any], output_path: str | Path) -> Path
     return dest
 
 
+def _format_verify_path(path_node: tuple[Any, ...] | None) -> str:
+    """Iteratively reconstruct a diagnostic path string from linked frame tuples."""
+    segments: list[str] = []
+    cur = path_node
+    while cur is not None:
+        parent = cur[0]
+        kind = cur[1]
+        if kind == "split":
+            _, _, p, e, branch = cur
+            segments.append(f" -> splitPrimePower(p={p},e={e}).{branch}")
+        elif kind == "bipart":
+            _, _, z = cur
+            segments.append(f"[z={z}]")
+        elif kind == "min_prime":
+            _, _, cp = cur
+            segments.append(f"[p={cp}]")
+        elif kind == "suffix":
+            _, _, suffix = cur
+            segments.append(str(suffix))
+        else:
+            raise ValueError(f"Unknown verify path segment kind: {kind!r}")
+        cur = parent
+    segments.reverse()
+    return "root" + "".join(segments)
+
+
 def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
     """
     Exact iterative Python mirror of `UALBF.Certificate.Checker.checkCert`.
@@ -1343,9 +1369,9 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
     excluded: set[int] = set()
     # Stack items are either ("undo_excl", p) or
     # ("node", node, exact_vals, prefix_prod, sigma_prefix, higher_divs,
-    #  min_prime, fixed_suffix, path, exclude_on_enter)
+    #  min_prime, fixed_suffix, path_node, exclude_on_enter)
     stack: list[tuple[Any, ...]] = [
-        ("node", cert["tree"], (), 1, 1, (), 3, None, "root", None)
+        ("node", cert["tree"], (), 1, 1, (), 3, None, None, None)
     ]
 
     while stack:
@@ -1363,7 +1389,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             higher_divs,
             min_prime,
             fixed_suffix,
-            path,
+            path_node,
             exclude_on_enter,
         ) = frame
         if exclude_on_enter is not None:
@@ -1379,7 +1405,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 for hp, hk in higher_divs:
                     fdiv *= hp**hk
                 if not (fdiv > bound):
-                    return False, f"{path}: target_bound failed ({fdiv} <= {bound})"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: target_bound failed ({fdiv} <= {bound})",
+                    )
             elif kind == "sieve_mod8":
                 p = int(reason["p"])
                 e = int(reason["e"])
@@ -1391,7 +1420,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and q % 8 in (5, 7)
                     and sigma_prime_power(p, 2 * e) % q == 0
                 ):
-                    return False, f"{path}: sieve_mod8(p={p}, e={e}, q={q}) invalid"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: sieve_mod8(p={p}, e={e}, q={q}) invalid",
+                    )
             elif kind == "sieve_mod3":
                 p = int(reason["p"])
                 e = int(reason["e"])
@@ -1403,16 +1435,25 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and div3
                     and sigma_prime_power(p, 2 * e) % 3 == 0
                 ):
-                    return False, f"{path}: sieve_mod3(p={p}, e={e}) invalid"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: sieve_mod3(p={p}, e={e}) invalid",
+                    )
             elif kind == "sieve_mod5":
                 p = int(reason["p"])
                 e = int(reason["e"])
                 if not ((p, e) in exact_vals and sigma_prime_power(p, 2 * e) % 5 == 0):
-                    return False, f"{path}: sieve_mod5(p={p}, e={e}) invalid"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: sieve_mod5(p={p}, e={e}) invalid",
+                    )
             elif kind == "touchard_mod24":
                 if fixed_suffix is None:
                     if not _touchard_mod24_dead(sigma_prefix):
-                        return False, f"{path}: touchard_mod24 failed"
+                        return (
+                            False,
+                            f"{_format_verify_path(path_node)}: touchard_mod24 failed",
+                        )
                 else:
                     s_total = (
                         sigma_prefix
@@ -1423,7 +1464,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     if s_total % 24 in (3, 19):
                         return (
                             False,
-                            f"{path}: touchard_mod24 failed for z={fixed_suffix}",
+                            f"{_format_verify_path(path_node)}: touchard_mod24 failed for z={fixed_suffix}",
                         )
             elif kind == "prasad_sunitha":
                 prime_limit = int(reason["prime_limit"])
@@ -1436,10 +1477,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and len(components) < PRASAD_SUNITHA_PROOF_BOUND
                     and all(p in comp_set for p, _ in exact_vals)
                 ):
-                    return False, f"{path}: prasad_sunitha preconditions failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: prasad_sunitha preconditions failed",
+                    )
                 for q in sieve_odd_primes(prime_limit):
                     if q not in excluded and q not in comp_set:
-                        return False, f"{path}: prasad_sunitha missing odd prime {q}"
+                        return (
+                            False,
+                            f"{_format_verify_path(path_node)}: prasad_sunitha missing odd prime {q}",
+                        )
             elif kind == "euler_ceiling":
                 assigned = {p for p, _ in exact_vals} | {hp for hp, _ in higher_divs}
                 prod_num = 1
@@ -1449,7 +1496,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     prod_den *= ap - 1
                 c_num, c_den = (20442, 10000) if 3 in excluded else (20522, 10000)
                 if not (prod_num * c_den >= prod_den * c_num):
-                    return False, f"{path}: euler_ceiling failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: euler_ceiling failed",
+                    )
             elif kind == "coprime3_omega8":
                 prime_limit = int(reason["prime_limit"])
                 components = [int(c) for c in reason["components"]]
@@ -1460,10 +1510,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and len(components) < 8
                     and all(p in comp_set for p, _ in exact_vals)
                 ):
-                    return False, f"{path}: coprime3_omega8 preconditions failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: coprime3_omega8 preconditions failed",
+                    )
                 for q in sieve_odd_primes(prime_limit):
                     if q not in excluded and q not in comp_set:
-                        return False, f"{path}: coprime3_omega8 missing odd prime {q}"
+                        return (
+                            False,
+                            f"{_format_verify_path(path_node)}: coprime3_omega8 missing odd prime {q}",
+                        )
             elif kind == "div3_omega7":
                 prime_limit = int(reason["prime_limit"])
                 components = [int(c) for c in reason["components"]]
@@ -1477,10 +1533,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and len(components) < 7
                     and all(p in comp_set for p, _ in exact_vals)
                 ):
-                    return False, f"{path}: div3_omega7 preconditions failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: div3_omega7 preconditions failed",
+                    )
                 for q in sieve_odd_primes(prime_limit):
                     if q not in excluded and q not in comp_set:
-                        return False, f"{path}: div3_omega7 missing odd prime {q}"
+                        return (
+                            False,
+                            f"{_format_verify_path(path_node)}: div3_omega7 missing odd prime {q}",
+                        )
             elif kind == "mod8_exp_bound":
                 p = int(reason["p"])
                 e = int(reason["e"])
@@ -1492,10 +1554,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         or (p % 8 == 5 and two_e % 8 not in (0, 6))
                     )
                 ):
-                    return False, f"{path}: mod8_exp_bound(p={p}, e={e}) invalid"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: mod8_exp_bound(p={p}, e={e}) invalid",
+                    )
             elif kind == "abundancy_overflow":
                 if not (sigma_prefix >= 2 * prefix_prod + 2):
-                    return False, f"{path}: abundancy_overflow failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: abundancy_overflow failed",
+                    )
             elif kind == "abundancy_tail_bound":
                 k_max = int(reason["k_max"])
                 m = _next_odd(min_prime)
@@ -1511,7 +1579,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and fdiv * _odd_sq_prod(m, k_max + 1) > bound
                     and sigma_prefix * h_num * t_num <= 2 * prefix_prod * h_den * t_den
                 ):
-                    return False, f"{path}: abundancy_tail_bound(k_max={k_max}) failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: abundancy_tail_bound(k_max={k_max}) failed",
+                    )
             elif kind == "single_prime_quadratic":
                 m = _next_odd(min_prime)
                 exact_primes_fs = frozenset(ep for ep, _ in exact_vals)
@@ -1532,7 +1603,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         is None
                     )
                 ):
-                    return False, f"{path}: single_prime_quadratic failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: single_prime_quadratic failed",
+                    )
             elif kind == "two_prime_terminal":
                 p_max = int(reason["p_max"])
                 m = _next_odd(min_prime)
@@ -1554,7 +1628,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         is None
                     )
                 ):
-                    return False, f"{path}: two_prime_terminal preconditions failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: two_prime_terminal preconditions failed",
+                    )
                 # Check tail beyond p_max has abundancy <= 2 with at most 2 primes
                 p_tail = _next_odd(p_max + 1)
                 if (
@@ -1562,10 +1639,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     > 2 * prefix_prod * (p_tail - 1) * (p_tail + 1)
                     and prefix_prod * (p_tail**4) <= bound
                 ):
-                    return False, f"{path}: two_prime_terminal tail bound failed"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: two_prime_terminal tail bound failed",
+                    )
             elif kind == "suffix_congruence":
                 if fixed_suffix is None:
-                    return False, f"{path}: suffix_congruence requires fixed suffix"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: suffix_congruence requires fixed suffix",
+                    )
                 if not (
                     sigma_prefix > 0
                     and (fixed_suffix * fixed_suffix * 2 * prefix_prod + 1)
@@ -1574,11 +1657,14 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 ):
                     return (
                         False,
-                        f"{path}: suffix_congruence failed for z={fixed_suffix}",
+                        f"{_format_verify_path(path_node)}: suffix_congruence failed for z={fixed_suffix}",
                     )
             elif kind == "direct_check":
                 if fixed_suffix is None:
-                    return False, f"{path}: direct_check requires fixed suffix"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: direct_check requires fixed suffix",
+                    )
                 n_val = prefix_prod * fixed_suffix * fixed_suffix
                 s_val = (
                     sigma_prefix
@@ -1586,9 +1672,15 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     else sigma_prefix * sigma_int_verified(fixed_suffix * fixed_suffix)
                 )
                 if s_val == 2 * n_val + 1:
-                    return False, f"{path}: direct_check failed for z={fixed_suffix}"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: direct_check failed for z={fixed_suffix}",
+                    )
             else:
-                return False, f"{path}: rejected unsound or unknown leaf '{kind}'"
+                return (
+                    False,
+                    f"{_format_verify_path(path_node)}: rejected unsound or unknown leaf '{kind}'",
+                )
         elif node_kind == "split_prime_power":
             p = int(node["p"])
             e = int(node["e"])
@@ -1601,12 +1693,17 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 and p not in exact_primes
                 and p not in excluded
             ):
-                return False, f"{path}: invalid split_prime_power(p={p}, e={e})"
-            here = f"{path} -> splitPrimePower(p={p},e={e})"
+                return (
+                    False,
+                    f"{_format_verify_path(path_node)}: invalid split_prime_power(p={p}, e={e})",
+                )
             next_min = _advance_min_prime(min_prime, p, exact_primes, higher_primes)
             if e == 1:
                 if any(hp == p for hp, _ in higher_divs):
-                    return False, f"{here}: prime {p} already has higher constraint"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)} -> splitPrimePower(p={p},e={e}): prime {p} already has higher constraint",
+                    )
                 next_higher = tuple((hp, hk) for hp, hk in higher_divs if hp != p) + (
                     (p, 4),
                 )
@@ -1621,7 +1718,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         next_higher,
                         next_min,
                         fixed_suffix,
-                        f"{here}.higher",
+                        (path_node, "split", p, e, "higher"),
                         None,
                     )
                 )
@@ -1635,7 +1732,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         clean_higher,
                         next_min,
                         None,
-                        f"{here}.exact",
+                        (path_node, "split", p, e, "exact"),
                         None,
                     )
                 )
@@ -1649,13 +1746,16 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         higher_divs,
                         next_min,
                         fixed_suffix,
-                        f"{here}.not_div",
+                        (path_node, "split", p, e, "not_div"),
                         p,
                     )
                 )
             else:
                 if (p, 2 * e) not in higher_divs:
-                    return False, f"{here}: missing prior constraint {p}^{2 * e} | N"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)} -> splitPrimePower(p={p},e={e}): missing prior constraint {p}^{2 * e} | N",
+                    )
                 clean_higher = tuple((hp, hk) for hp, hk in higher_divs if hp != p)
                 next_higher = clean_higher + ((p, 2 * e + 2),)
                 stack.append(
@@ -1668,7 +1768,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         next_higher,
                         next_min,
                         fixed_suffix,
-                        f"{here}.higher",
+                        (path_node, "split", p, e, "higher"),
                         None,
                     )
                 )
@@ -1682,7 +1782,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         clean_higher,
                         next_min,
                         None,
-                        f"{here}.exact",
+                        (path_node, "split", p, e, "exact"),
                         None,
                     )
                 )
@@ -1690,7 +1790,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             p_max = int(node["p_max"])
             m = _next_odd(min_prime)
             if higher_divs or prefix_prod <= 0 or m < 3:
-                return False, f"{path}: invalid split_min_prime preconditions"
+                return (
+                    False,
+                    f"{_format_verify_path(path_node)}: invalid split_min_prime preconditions",
+                )
             children = node["children"]
             present_ps = {int(ch["p"]) for ch in children}
             exact_primes = {ep for ep, _ in exact_vals}
@@ -1701,7 +1804,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and q not in excluded
                     and q not in present_ps
                 ):
-                    return False, f"{path}: split_min_prime missing odd prime {q}"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: split_min_prime missing odd prime {q}",
+                    )
             stack.append(
                 (
                     "node",
@@ -1712,7 +1818,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     higher_divs,
                     max(min_prime, p_max + 1),
                     fixed_suffix,
-                    f"{path}.tail",
+                    (path_node, "suffix", ".tail"),
                     None,
                 )
             )
@@ -1728,7 +1834,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         ((cp, 2),),
                         max(min_prime, cp + 2),
                         fixed_suffix,
-                        f"{path}[p={cp}]",
+                        (path_node, "min_prime", cp),
                         None,
                     )
                 )
@@ -1742,14 +1848,17 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     higher_divs,
                     min_prime,
                     1,
-                    f"{path}.no_more",
+                    (path_node, "suffix", ".no_more"),
                     None,
                 )
             )
         elif node_kind == "split_bipartition":
             z_max = int(node["z_max"])
             if prefix_prod <= 0 or (z_max + 1) * (z_max + 1) <= bound // prefix_prod:
-                return False, f"{path}: split_bipartition z_max={z_max} too small"
+                return (
+                    False,
+                    f"{_format_verify_path(path_node)}: split_bipartition z_max={z_max} too small",
+                )
             children = node["children"]
             present_zs = {int(ch["z"]) for ch in children}
             exact_primes = {ep for ep, _ in exact_vals}
@@ -1759,7 +1868,10 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 ):
                     continue
                 if z not in present_zs:
-                    return False, f"{path}: missing required suffix child z={z}"
+                    return (
+                        False,
+                        f"{_format_verify_path(path_node)}: missing required suffix child z={z}",
+                    )
             for ch in children:
                 z = int(ch["z"])
                 stack.append(
@@ -1772,12 +1884,15 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         higher_divs,
                         min_prime,
                         z,
-                        f"{path}[z={z}]",
+                        (path_node, "bipart", z),
                         None,
                     )
                 )
         else:
-            return False, f"{path}: unknown node kind {node_kind!r}"
+            return (
+                False,
+                f"{_format_verify_path(path_node)}: unknown node kind {node_kind!r}",
+            )
 
     return True, f"Verified proof tree for N <= {bound}"
 

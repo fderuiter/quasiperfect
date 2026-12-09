@@ -722,6 +722,63 @@ pub fn load_checkpoint_or_fallback(
     )
 }
 
+pub(super) struct RawControllerSnapshot {
+    pub(super) active: Vec<RangeWorkUnit>,
+    pub(super) pending: Vec<RangeWorkUnit>,
+    pub(super) completed: Vec<RangeWorkUnit>,
+    pub(super) retries: Vec<(RangeWorkUnit, usize)>,
+    pub(super) committed_units: Vec<CommittedUnitArtifact>,
+    pub(super) next_attempt_id: u64,
+}
+
+impl RawControllerSnapshot {
+    pub(super) fn into_checkpoint_schema(
+        mut self,
+        handshake_config: Option<HandshakeConfig>,
+    ) -> CheckpointSchema {
+        self.committed_units.sort_by_key(|a| a.work_unit_id);
+        CheckpointSchema {
+            active: self.active,
+            pending: self.pending,
+            completed: self.completed,
+            retries: self.retries,
+            committed_units: self.committed_units,
+            next_attempt_id: self.next_attempt_id,
+            handshake_config,
+        }
+    }
+}
+
+/// Clones raw controller state collections under a brief lock.
+/// Sorting, JSON serialization, and disk I/O execute off-lock via `into_checkpoint_schema`.
+pub(super) fn capture_raw_checkpoint_snapshot(
+    queue: &[RangeWorkUnit],
+    active_workers: &HashMap<usize, ActiveWorkerState>,
+    completed_set: &HashSet<RangeWorkUnit>,
+    retry_counts: &HashMap<RangeWorkUnit, usize>,
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    next_attempt_id: u64,
+) -> RawControllerSnapshot {
+    let active: Vec<RangeWorkUnit> = active_workers
+        .values()
+        .map(|w| w.active_task.clone())
+        .collect();
+    let pending = queue.to_vec();
+    let completed: Vec<RangeWorkUnit> = completed_set.iter().cloned().collect();
+    let retries: Vec<(RangeWorkUnit, usize)> =
+        retry_counts.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    let committed_units: Vec<CommittedUnitArtifact> = committed_units.values().cloned().collect();
+    RawControllerSnapshot {
+        active,
+        pending,
+        completed,
+        retries,
+        committed_units,
+        next_attempt_id,
+    }
+}
+
+#[cfg(test)]
 pub(super) fn build_checkpoint_schema(
     queue: &[RangeWorkUnit],
     active_workers: &HashMap<usize, ActiveWorkerState>,
@@ -731,25 +788,15 @@ pub(super) fn build_checkpoint_schema(
     next_attempt_id: u64,
     handshake_config: Option<HandshakeConfig>,
 ) -> CheckpointSchema {
-    let active: Vec<RangeWorkUnit> = active_workers
-        .values()
-        .map(|w| w.active_task.clone())
-        .collect();
-    let pending = queue.to_vec();
-    let completed: Vec<RangeWorkUnit> = completed_set.iter().cloned().collect();
-    let retries: Vec<(RangeWorkUnit, usize)> =
-        retry_counts.iter().map(|(k, v)| (k.clone(), *v)).collect();
-    let mut committed_vec: Vec<CommittedUnitArtifact> = committed_units.values().cloned().collect();
-    committed_vec.sort_by_key(|a| a.work_unit_id);
-    CheckpointSchema {
-        active,
-        pending,
-        completed,
-        retries,
-        committed_units: committed_vec,
+    capture_raw_checkpoint_snapshot(
+        queue,
+        active_workers,
+        completed_set,
+        retry_counts,
+        committed_units,
         next_attempt_id,
-        handshake_config,
-    }
+    )
+    .into_checkpoint_schema(handshake_config)
 }
 
 pub fn write_checkpoint_atomic(
