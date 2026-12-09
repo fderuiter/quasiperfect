@@ -68,13 +68,19 @@ pub use bundle::{
     ShardedBundleSummary,
 };
 
+#[cfg(test)]
 #[allow(unused_imports)]
-pub(super) use builder::{build_proof_tree_node, build_skeleton_node, PendingShard};
+pub(super) use builder::cert_bipartition_leaf_reason;
+#[allow(unused_imports)]
+pub(super) use builder::{
+    build_proof_tree_node, build_skeleton_node, cert_bipartition_leaf_reason_with_state,
+    PendingShard,
+};
 #[allow(unused_imports)]
 pub(super) use leaves::{count_leaf_eliminated_branches, ProofTreeBuildCtx};
 #[allow(unused_imports)]
 pub(super) use math::{
-    cert_bipartition_leaf_reason, cert_check_single_prime_quadratic, cert_check_two_prime_terminal,
+    cert_check_single_prime_quadratic, cert_check_two_prime_terminal,
     cert_dynamic_next_prime_upper_bound, cert_find_abundancy_tail_kmax,
     cert_find_bad_mod8_prime_factor, cert_is_prime, cert_next_odd,
     cert_no_single_prime_square_solution, cert_sigma_nat_u128, cert_sigma_prime_pow,

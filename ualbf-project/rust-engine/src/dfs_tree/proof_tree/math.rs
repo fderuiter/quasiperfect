@@ -1,6 +1,4 @@
 use super::state::CertBranchState;
-use super::ProofTreeError;
-use crate::proof_tree_io::CertLeafReason;
 use crate::types::{Uint, UintExt};
 
 pub(in crate::dfs_tree) fn cert_is_prime(n: u64) -> bool {
@@ -351,55 +349,49 @@ pub(in crate::dfs_tree) fn cert_dynamic_next_prime_upper_bound(
     }
 }
 
-pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason(
-    z: u64,
-    prefix_prod: Uint,
-    sigma_prefix: Uint,
-) -> Result<CertLeafReason, ProofTreeError> {
-    if sigma_prefix == Uint::zero() {
-        return Err(ProofTreeError::ArithmeticOverflow {
-            context: "bipartition sigma_prefix is zero",
-        });
+#[inline]
+pub(super) fn cert_count_special_exact(exact_vals: &[(u64, u32)]) -> usize {
+    exact_vals
+        .iter()
+        .filter(|&&(p, e)| p % 4 == 1 && e % 2 == 1)
+        .count()
+}
+
+#[inline]
+fn cert_next_mod4_eq1(m: u64) -> u64 {
+    match m % 4 {
+        1 => m,
+        0 => m.saturating_add(1),
+        2 => m.saturating_add(3),
+        _ => m.saturating_add(2),
     }
-    let z_u = Uint::from_u64(z);
-    let z_sq = z_u
-        .checked_mul(z_u)
-        .ok_or(ProofTreeError::ArithmeticOverflow {
-            context: "bipartition z^2",
-        })?;
-    let two_n_plus_one = z_sq
-        .checked_mul(Uint::from_u64(2))
-        .and_then(|v| v.checked_mul(prefix_prod))
-        .and_then(|v| v.checked_add(Uint::one()))
-        .ok_or(ProofTreeError::ArithmeticOverflow {
-            context: "bipartition 2 * z^2 * prefix_prod + 1",
-        })?;
-    if two_n_plus_one % sigma_prefix != Uint::zero() {
-        Ok(CertLeafReason::SuffixCongruence)
-    } else {
-        let s_total = if z == 1 {
-            sigma_prefix
-        } else {
-            let z_sq_u128 = z_sq
-                .try_as_u128()
-                .ok_or(ProofTreeError::ArithmeticOverflow {
-                    context: "bipartition z^2 u128",
-                })?;
-            let sigma_z_sq =
-                cert_sigma_nat_u128(z_sq_u128).ok_or(ProofTreeError::ArithmeticOverflow {
-                    context: "bipartition sigma(z^2)",
-                })?;
-            sigma_prefix
-                .checked_mul(sigma_z_sq)
-                .ok_or(ProofTreeError::ArithmeticOverflow {
-                    context: "bipartition sigma_prefix * sigma(z^2)",
-                })?
-        };
-        let mod24 = (s_total % Uint::from_u64(24)).as_u64();
-        if mod24 != 3 && mod24 != 19 {
-            Ok(CertLeafReason::TouchardMod24)
-        } else {
-            Ok(CertLeafReason::DirectCheck)
+}
+
+/// Mirrors Lean 4 `noMod4Eq1PrimeFitsAux` (fuel = 64) for `SpecialFactorParity`.
+pub(super) fn cert_no_mod4_eq1_prime_fits(state: &CertBranchState, bound: Uint) -> bool {
+    let Some(forced_div) = state.forced_div() else {
+        return true;
+    };
+    let mut q = cert_next_mod4_eq1(state.min_prime.max(5));
+    for _ in 0..64 {
+        let fits = Uint::from_u64(q)
+            .checked_mul(Uint::from_u64(q))
+            .and_then(|q2| forced_div.checked_mul(q2))
+            .is_some_and(|prod| prod <= bound);
+        if !fits {
+            return true;
+        }
+        if cert_is_prime(q) && !state.has_exact_prime(q) && !state.has_excluded(q) {
+            return false;
+        }
+        match q.checked_add(4) {
+            Some(nq) => q = nq,
+            None => return true,
         }
     }
+    let fits = Uint::from_u64(q)
+        .checked_mul(Uint::from_u64(q))
+        .and_then(|q2| forced_div.checked_mul(q2))
+        .is_some_and(|prod| prod <= bound);
+    !fits
 }

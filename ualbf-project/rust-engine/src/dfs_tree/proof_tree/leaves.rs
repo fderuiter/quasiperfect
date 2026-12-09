@@ -1,7 +1,7 @@
 use super::math::{
-    cert_check_single_prime_quadratic, cert_check_two_prime_terminal,
+    cert_check_single_prime_quadratic, cert_check_two_prime_terminal, cert_count_special_exact,
     cert_find_abundancy_tail_kmax, cert_find_bad_mod8_prime_factor, cert_is_prime, cert_next_odd,
-    cert_sigma_prime_pow, cert_uint_isqrt,
+    cert_no_mod4_eq1_prime_fits, cert_sigma_prime_pow, cert_uint_isqrt,
 };
 use super::state::CertBranchState;
 use super::ProofTreeError;
@@ -265,6 +265,14 @@ fn evaluate_leaf_reason(
         }
     }
 
+    // 3a. Prefix-sigma coprimality (`gcd(N_L, σ(N_L)) = 1` for QPNs):
+    //     if any assigned prime `p` in `exact_vals` divides `sigma_prefix`, refute immediately.
+    for &(p, _) in &state.exact_vals {
+        if p > 1 && state.sigma_prefix % Uint::from_u64(p) == Uint::zero() {
+            return Ok(Some(CertLeafReason::PrefixSigmaCoprime { d: p }));
+        }
+    }
+
     // 3b. Partition-aware Euler ceiling (`qpn_totient_bound*`).
     {
         let (c_num, c_den) = if state.has_excluded(3) && state.has_excluded(5) {
@@ -317,14 +325,44 @@ fn evaluate_leaf_reason(
         }
     }
 
-    // 4. Global Touchard mod-24 reachability (`reachability_soundness`).
-    let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
-    let touchard_dead = (0u64..24).all(|r| {
-        let m = (sigma_mod_24 * r) % 24;
-        m != 3 && m != 19
-    });
-    if touchard_dead {
-        return Ok(Some(CertLeafReason::TouchardMod24));
+    // 4. Partition-conditioned modular reachability (`touchardMod72` / `touchardMod24` / `mod5Reachability`).
+    if div_by_3 {
+        let sigma_mod_72 = (state.sigma_prefix % Uint::from_u64(72)).as_u64();
+        let mod72_dead = (0u64..72).all(|r| (sigma_mod_72 * r) % 72 != 19);
+        if mod72_dead {
+            return Ok(Some(CertLeafReason::TouchardMod72));
+        }
+    } else if state.has_excluded(3) {
+        let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
+        let mod24_dead = (0u64..24).all(|r| (sigma_mod_24 * r) % 24 != 3);
+        if mod24_dead {
+            return Ok(Some(CertLeafReason::TouchardMod72));
+        }
+    } else {
+        let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
+        let touchard_dead = (0u64..24).all(|r| {
+            let m = (sigma_mod_24 * r) % 24;
+            m != 3 && m != 19
+        });
+        if touchard_dead {
+            return Ok(Some(CertLeafReason::TouchardMod24));
+        }
+    }
+
+    // 4b. Mod-5 reachability (`qpn_mod_5_eq_1`, `qpn_mod_5_neq`).
+    let sigma_mod_5 = (state.sigma_prefix % Uint::from_u64(5)).as_u64();
+    if sigma_mod_5 == 0 {
+        return Ok(Some(CertLeafReason::Mod5Reachability));
+    }
+
+    // 4c. Special-factor parity (`qpn_odd_special_factors`):
+    //     when no prime `p ≡ 1 (mod 4)` is pending in `higher_divs` or fits below `bound`,
+    //     an even count of special factors in `exact_vals` refutes the branch.
+    if state.higher_divs.iter().all(|&(p, _)| p % 4 != 1)
+        && cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
+        && cert_no_mod4_eq1_prime_fits(state, bound)
+    {
+        return Ok(Some(CertLeafReason::SpecialFactorParity));
     }
 
     // 5. Sound asymptotic abundancy tail bound (replaces conditional starvation prunes).

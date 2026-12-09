@@ -72,6 +72,13 @@ pub enum PruneReason {
     Mod3Reachability {
         s_l_mod3: u8,
     },
+    Mod72Reachability {
+        sigma_mod72: u8,
+    },
+    Mod5Reachability {
+        sigma_mod5: u8,
+    },
+    SpecialFactorParity,
     OmittedTailStarvation {
         tail_best_achievable_fp: u128,
         lhs: Uint,
@@ -409,6 +416,17 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         PruneReason::Mod3Reachability { s_l_mod3 } => {
             ser_event.reason = "mod3_reachability";
             ser_event.lhs = Some(s_l_mod3.to_string());
+        }
+        PruneReason::Mod72Reachability { sigma_mod72 } => {
+            ser_event.reason = "mod72_reachability";
+            ser_event.lhs = Some(sigma_mod72.to_string());
+        }
+        PruneReason::Mod5Reachability { sigma_mod5 } => {
+            ser_event.reason = "mod5_reachability";
+            ser_event.lhs = Some(sigma_mod5.to_string());
+        }
+        PruneReason::SpecialFactorParity => {
+            ser_event.reason = "special_factor_parity";
         }
         PruneReason::OmittedTailStarvation {
             tail_best_achievable_fp,

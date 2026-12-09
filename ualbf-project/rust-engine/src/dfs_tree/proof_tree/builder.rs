@@ -1,7 +1,7 @@
 use super::leaves::{try_close_as_leaf, ProofTreeBuildCtx};
 use super::math::{
-    cert_bipartition_leaf_reason, cert_dynamic_next_prime_upper_bound, cert_is_prime,
-    cert_next_odd, cert_uint_isqrt,
+    cert_count_special_exact, cert_dynamic_next_prime_upper_bound, cert_is_prime, cert_next_odd,
+    cert_sigma_nat_u128, cert_uint_isqrt,
 };
 use super::state::CertBranchState;
 use super::ProofTreeError;
@@ -102,8 +102,7 @@ fn build_node(
     //    budget bounds the smallest remaining prime factor to a compact window `[m, p_max]`.
     if let Some(p_max) = cert_dynamic_next_prime_upper_bound(state, bound, 48) {
         let m = cert_next_odd(state.min_prime);
-        let no_more_reason =
-            cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        let no_more_reason = cert_bipartition_leaf_reason_with_state(state, 1)?;
         ctx.record_visit()?;
         ctx.record_leaf();
         ctx.record_eliminated_branches(1);
@@ -186,7 +185,7 @@ fn build_node(
         let admissible = state.exact_vals.iter().all(|&(p, _)| !z.is_multiple_of(p))
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
-            let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            let reason = cert_bipartition_leaf_reason_with_state(state, z)?;
             ctx.record_visit()?;
             ctx.record_leaf();
             ctx.record_eliminated_branches(1);
@@ -228,4 +227,142 @@ pub(in crate::dfs_tree) fn build_skeleton_node(
         pending_shards,
     };
     build_node(state, bound, &mut mode, ctx)
+}
+
+pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason_with_state(
+    state: &CertBranchState,
+    z: u64,
+) -> Result<CertLeafReason, ProofTreeError> {
+    let prefix_prod = state.prefix_prod;
+    let sigma_prefix = state.sigma_prefix;
+    if sigma_prefix == Uint::zero() {
+        return Err(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition sigma_prefix is zero",
+        });
+    }
+    let z_u = Uint::from_u64(z);
+    let z_sq = z_u
+        .checked_mul(z_u)
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition z^2",
+        })?;
+    let two_n_plus_one = z_sq
+        .checked_mul(Uint::from_u64(2))
+        .and_then(|v| v.checked_mul(prefix_prod))
+        .and_then(|v| v.checked_add(Uint::one()))
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition 2 * z^2 * prefix_prod + 1",
+        })?;
+    if two_n_plus_one % sigma_prefix != Uint::zero() {
+        return Ok(CertLeafReason::SuffixCongruence);
+    }
+    let s_total = if z == 1 {
+        sigma_prefix
+    } else {
+        let z_sq_u128 = z_sq
+            .try_as_u128()
+            .ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition z^2 u128",
+            })?;
+        let sigma_z_sq =
+            cert_sigma_nat_u128(z_sq_u128).ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition sigma(z^2)",
+            })?;
+        sigma_prefix
+            .checked_mul(sigma_z_sq)
+            .ok_or(ProofTreeError::ArithmeticOverflow {
+                context: "bipartition sigma_prefix * sigma(z^2)",
+            })?
+    };
+
+    if state.prime_divides(3) {
+        if (s_total % Uint::from_u64(72)).as_u64() != 19 {
+            return Ok(CertLeafReason::TouchardMod72);
+        }
+    } else if state.has_excluded(3) {
+        if (s_total % Uint::from_u64(24)).as_u64() != 3 {
+            return Ok(CertLeafReason::TouchardMod72);
+        }
+    } else {
+        let mod24 = (s_total % Uint::from_u64(24)).as_u64();
+        if mod24 != 3 && mod24 != 19 {
+            return Ok(CertLeafReason::TouchardMod24);
+        }
+    }
+
+    let div5 = state.prime_divides(5);
+    let mod5 = (s_total % Uint::from_u64(5)).as_u64();
+    let mod5_valid = if div5 {
+        mod5 == 1
+    } else {
+        mod5 == 1 || mod5 == 3 || mod5 == 4
+    };
+    if !mod5_valid {
+        return Ok(CertLeafReason::Mod5Reachability);
+    }
+
+    let parity_dead = if z == 1 {
+        cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
+    } else {
+        (s_total % Uint::from_u64(4)).as_u64() != 3
+    };
+    if parity_dead {
+        return Ok(CertLeafReason::SpecialFactorParity);
+    }
+
+    Ok(CertLeafReason::DirectCheck)
+}
+
+#[cfg(test)]
+pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason(
+    z: u64,
+    prefix_prod: Uint,
+    sigma_prefix: Uint,
+) -> Result<CertLeafReason, ProofTreeError> {
+    if sigma_prefix == Uint::zero() {
+        return Err(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition sigma_prefix is zero",
+        });
+    }
+    let z_u = Uint::from_u64(z);
+    let z_sq = z_u
+        .checked_mul(z_u)
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition z^2",
+        })?;
+    let two_n_plus_one = z_sq
+        .checked_mul(Uint::from_u64(2))
+        .and_then(|v| v.checked_mul(prefix_prod))
+        .and_then(|v| v.checked_add(Uint::one()))
+        .ok_or(ProofTreeError::ArithmeticOverflow {
+            context: "bipartition 2 * z^2 * prefix_prod + 1",
+        })?;
+    if two_n_plus_one % sigma_prefix != Uint::zero() {
+        Ok(CertLeafReason::SuffixCongruence)
+    } else {
+        let s_total = if z == 1 {
+            sigma_prefix
+        } else {
+            let z_sq_u128 = z_sq
+                .try_as_u128()
+                .ok_or(ProofTreeError::ArithmeticOverflow {
+                    context: "bipartition z^2 u128",
+                })?;
+            let sigma_z_sq =
+                cert_sigma_nat_u128(z_sq_u128).ok_or(ProofTreeError::ArithmeticOverflow {
+                    context: "bipartition sigma(z^2)",
+                })?;
+            sigma_prefix
+                .checked_mul(sigma_z_sq)
+                .ok_or(ProofTreeError::ArithmeticOverflow {
+                    context: "bipartition sigma_prefix * sigma(z^2)",
+                })?
+        };
+        let mod24 = (s_total % Uint::from_u64(24)).as_u64();
+        if mod24 != 3 && mod24 != 19 {
+            Ok(CertLeafReason::TouchardMod24)
+        } else {
+            Ok(CertLeafReason::DirectCheck)
+        }
+    }
 }
