@@ -216,7 +216,13 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/math/tests/proptests.rs`
 - `src/math_utils.rs`
 - `src/obstruction.rs`
-- `src/orchestration.rs`
+- `src/orchestration/bootstrap.rs`
+- `src/orchestration/certificate_emit.rs`
+- `src/orchestration/init_config.rs`
+- `src/orchestration/mod.rs`
+- `src/orchestration/modes.rs`
+- `src/orchestration/reporter.rs`
+- `src/orchestration/tests.rs`
 - `src/policy/mod.rs`
 - `src/policy/parse.rs`
 - `src/policy/tests/bounds_and_modes.rs`
