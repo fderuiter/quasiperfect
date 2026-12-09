@@ -249,7 +249,7 @@ ifneq ($(SKIP_LEAN_CACHE),1)
 		(cd lean4-proofs && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
 	fi
 endif
-	cd lean4-proofs && lake build UALBF validator
+	cd lean4-proofs && lake build UALBF UALBF:static validator
 
 .PHONY: rust
 rust: lean ## Build only Rust (requires prior `make lean`)
