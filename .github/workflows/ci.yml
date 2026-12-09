@@ -267,6 +267,27 @@ jobs:
             python3 verify_cert.py --proof-tree-bundle \"\$TMP_BUNDLE/bundle\" --workers 2 --checkpoint \"\$TMP_BUNDLE/ckpt.json\" --json
           "
 
+      - name: Verify Pure-Kernel Sharded Lean Certificate (B = 10)
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            cd ualbf-project/lean4-proofs
+            lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
+            AXIOM_OUT=$(lake env lean --stdin <<'\''LEAN'\''
+import UALBF.Certificate.Bound10Cert
+#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : ∀ N < 10 ^ 10, ¬ IsQuasiperfect N)
+#print axioms UALBF.Certificate.Soundness.checkCert_sound
+#print axioms UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10
+LEAN
+            )
+            echo "$AXIOM_OUT"
+            if echo "$AXIOM_OUT" | grep -qE "Lean\.ofReduceBool|sorryAx|native_decide"; then
+              echo "ERROR: Forbidden axiom detected in pure-kernel certificate!"
+              exit 1
+            fi
+            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Soundness.checkCert_sound.*\[propext, Classical.choice, Quot.sound\]"
+            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10.*\[propext, Classical.choice, Quot.sound\]"
+          '
+
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
