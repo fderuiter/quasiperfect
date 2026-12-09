@@ -76,9 +76,6 @@ In addition to user-tunable performance configurations, the engine depends on ve
 - **search_bounds.pollard_rho.batch_size**
   - **Description**: Batch size for checking GCDs during Pollard-rho factorization.
 
-- **search_bounds.raycast.gpu_threshold**
-  - **Description**: Retained legacy manifest constant preserved for FFI and proof-manifest compatibility; GPU offloading has been removed and this value no longer triggers GPU execution.
-
 - **search_bounds.raycast.chunk_size**
   - **Description**: Retained legacy manifest constant preserved for FFI and proof-manifest compatibility; GPU offloading has been removed and this value no longer triggers GPU execution.
 
