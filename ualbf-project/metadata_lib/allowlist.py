@@ -30,7 +30,12 @@ def get_all_repo_paths(repo_root: str) -> set[str]:
         ".env",
     }
     for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+        is_rust_engine = os.path.basename(root) == "rust-engine"
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in exclude_dirs or (is_rust_engine and d == "build")
+        ]
         rel_dir = os.path.relpath(root, repo_root)
         if rel_dir != ".":
             paths.add(rel_dir)

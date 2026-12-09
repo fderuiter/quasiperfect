@@ -303,6 +303,30 @@ uint64_t ualbf_static_suffix_bound_w1(uint32_t k) {
     return w1[STATIC_SUFFIX_BOUNDS_LEN - 1];
 }
 
+uint64_t ualbf_static_suffix_bound_from_w0(uint32_t offset, uint32_t k) {
+    static const uint64_t w0[STATIC_SUFFIX_BOUNDS_OFFSET_COUNT][STATIC_SUFFIX_BOUNDS_OFFSET_LEN] =
+        STATIC_SUFFIX_BOUNDS_OFFSET_W0;
+    if (offset < STATIC_SUFFIX_BOUNDS_OFFSET_COUNT) {
+        if (k < STATIC_SUFFIX_BOUNDS_OFFSET_LEN) {
+            return w0[offset][k];
+        }
+        return w0[offset][STATIC_SUFFIX_BOUNDS_OFFSET_LEN - 1];
+    }
+    return ualbf_static_suffix_bound_w0(k);
+}
+
+uint64_t ualbf_static_suffix_bound_from_w1(uint32_t offset, uint32_t k) {
+    static const uint64_t w1[STATIC_SUFFIX_BOUNDS_OFFSET_COUNT][STATIC_SUFFIX_BOUNDS_OFFSET_LEN] =
+        STATIC_SUFFIX_BOUNDS_OFFSET_W1;
+    if (offset < STATIC_SUFFIX_BOUNDS_OFFSET_COUNT) {
+        if (k < STATIC_SUFFIX_BOUNDS_OFFSET_LEN) {
+            return w1[offset][k];
+        }
+        return w1[offset][STATIC_SUFFIX_BOUNDS_OFFSET_LEN - 1];
+    }
+    return ualbf_static_suffix_bound_w1(k);
+}
+
 uint64_t ualbf_euler_ceiling_num = (1ULL << 63) | EULER_CEILING_NUM;
 uint64_t ualbf_euler_ceiling_den = (1ULL << 63) | EULER_CEILING_DEN;
 uint64_t ualbf_euler_ceiling_div_5_coprime_3_num = (1ULL << 63) | EULER_CEILING_DIV_5_COPRIME_3_NUM;
@@ -319,7 +343,8 @@ uint64_t ualbf_target_abundance_den = (1ULL << 63) | 1;
 
 uint32_t ualbf_pollard_rho_iteration_limit = (1U << 31) | POLLARD_RHO_ITERATION_LIMIT;
 
-void ualbf_dfs_loop(uint64_t ctx) { (void)ctx; }
+/* ualbf_dfs_loop is implemented by the pure-Rust DFS driver in src/dfs_tree/lean_callbacks.rs
+ * when compiled with --features allow-unverified-stub-fallback (cfg(unverified_build)). */
 uint32_t ualbf_evaluate_baseline_min_ffi(uint8_t contains_3, uint8_t contains_5, uint8_t skipped_3, uint8_t skipped_5) {
     if (!contains_3 && !contains_5 && skipped_3 && skipped_5) return PRASAD_SUNITHA_PROOF_BOUND;
     if (!contains_3 && skipped_3) return DIV_5_COPRIME_3_BOUND;

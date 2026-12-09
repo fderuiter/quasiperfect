@@ -71,6 +71,30 @@
         "rust_ser_type": "u32",
         "rust_ser_convert": "v.clone()",
         "rust_deser_convert": "v.clone()"
+      },
+      {
+        "name": "euler_num",
+        "rust_only": true,
+        "rust_type": "Uint",
+        "rust_ser_type": "String",
+        "rust_ser_convert": "v.to_string()",
+        "rust_deser_convert": "Uint::from_str_radix(&v, 10).unwrap()"
+      },
+      {
+        "name": "euler_den",
+        "rust_only": true,
+        "rust_type": "Uint",
+        "rust_ser_type": "String",
+        "rust_ser_convert": "v.to_string()",
+        "rust_deser_convert": "Uint::from_str_radix(&v, 10).unwrap()"
+      },
+      {
+        "name": "euler_overflowed",
+        "rust_only": true,
+        "rust_type": "bool",
+        "rust_ser_type": "bool",
+        "rust_ser_convert": "v.clone()",
+        "rust_deser_convert": "v.clone()"
       }
     ]
   },

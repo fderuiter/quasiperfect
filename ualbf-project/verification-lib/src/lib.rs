@@ -1,6 +1,7 @@
 pub mod certificate;
 pub mod continuity;
 pub mod ffi_boundary;
+pub mod manifest;
 #[cfg(feature = "python")]
 mod python;
 pub mod tcb;
@@ -20,9 +21,14 @@ pub use certificate::format_payload;
 #[cfg(feature = "signing")]
 pub use certificate::verify_signature;
 pub use continuity::{compute_path_continuity, ContinuityResult, RangeWorkUnit};
+pub use manifest::{
+    parse_proof_manifest, validate_proof_manifest, GhostBinding, ManifestValidationError,
+    ProofManifest, Theorem, REQUIRED_GHOST_FUNCTIONS,
+};
 #[cfg(feature = "python")]
 pub use python::{
-    check_path_continuity, hash_extension_tcb, hash_tcb, list_tcb_files, validate_certificate,
+    check_path_continuity, hash_extension_tcb, hash_tcb, list_tcb_files, required_ghost_functions,
+    validate_certificate,
 };
 pub use tcb::{
     compute_core_tcb_file_digests, compute_verified_core_hash_runtime,

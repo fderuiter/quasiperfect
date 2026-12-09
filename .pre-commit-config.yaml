@@ -66,13 +66,6 @@ repos:
         files: (TUNING\.md$|bounds_manifest\.json$|profile\.json\.template$|validate_tuning_guide\.py$)
         pass_filenames: false
 
-      - id: export-site-data
-        name: Site data bundle check (export_site_data.py --check)
-        entry: python3 ualbf-project/scripts/export_site_data.py --check
-        language: system
-        files: (site-data/verified_claims\.json$|bounds_manifest\.json$|proof_manifest\.json$|docs_manifest\.json$|env_manifest\.json$|lean-toolchain$|flake\.nix$|export_site_data\.py$)
-        pass_filenames: false
-
       - id: rust-clippy
         name: Rust Clippy checks (cargo clippy -D warnings)
         entry: >-

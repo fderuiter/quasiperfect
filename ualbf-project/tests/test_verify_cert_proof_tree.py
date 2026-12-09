@@ -147,7 +147,11 @@ class TestProofTreeVerification:
                     "bound": "100",
                     "tree": {
                         "node": "leaf",
-                        "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                        "reason": {
+                            "kind": "abundancy_tail_bound",
+                            "qs": [],
+                            "threshold": 3,
+                        },
                     },
                 },
                 "abundancy_tail_bound",
@@ -166,7 +170,11 @@ class TestProofTreeVerification:
                         "children": [],
                         "tail": {
                             "node": "leaf",
-                            "reason": {"kind": "abundancy_tail_bound", "k_max": 1},
+                            "reason": {
+                                "kind": "abundancy_tail_bound",
+                                "qs": [7],
+                                "threshold": 8,
+                            },
                         },
                     },
                 },

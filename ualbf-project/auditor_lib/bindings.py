@@ -3,13 +3,18 @@
 import os
 import re
 import sys
+from typing import Any
 
 import hash_util
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import get_repo_root
 
 
-def verify_cross_language_bindings(bindings, manifest, repo_root):
+def verify_cross_language_bindings(
+    bindings: list[dict[str, Any]],
+    manifest: dict[str, Any],
+    repo_root: str,
+) -> None:
     """
     Verifies symbol existence in Lean ASTs/theorems, Verus proof digests, and Rust source code.
     Raises ValueError if any referenced symbol does not exist in source code or ASTs.
@@ -94,7 +99,11 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
         raise ValueError(error_msg)
 
 
-def parse_semantic_verification_report(report_path, manifest=None, repo_root=None):
+def parse_semantic_verification_report(
+    report_path: str,
+    manifest: dict[str, Any] | None = None,
+    repo_root: str | None = None,
+) -> list[dict[str, Any]]:
     if manifest is None:
         manifest = {}
     if repo_root is None:

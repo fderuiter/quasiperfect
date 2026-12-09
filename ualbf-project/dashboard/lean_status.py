@@ -19,10 +19,10 @@ class LeanProofStatus:
 
     def __init__(
         self,
-        lean_project_dir,
+        lean_project_dir: str,
         runner: ProcessGroupRunner | None = None,
         stop_event: threading.Event | None = None,
-    ):
+    ) -> None:
         self.lean_dir = os.path.join(lean_project_dir, "UALBF")
         self.runner = runner or ProcessGroupRunner(stop_event=stop_event)
         self.stop_event = stop_event
@@ -39,7 +39,7 @@ class LeanProofStatus:
         self.build_errors: list[str] = []
         self.build_warnings: list[str] = []
 
-    def scan(self):
+    def scan(self) -> None:
         """Read theorem status from the root manifest."""
         self.sorry_count = 0
         self.axiom_count = 0
@@ -154,11 +154,11 @@ class LeanProofStatus:
 
     def run_lake_build(
         self,
-        lean_project_dir,
-        q: queue.Queue,
+        lean_project_dir: str,
+        q: queue.Queue[dict[str, Any]],
         runner: ProcessGroupRunner | None = None,
         stop_event: threading.Event | None = None,
-    ):
+    ) -> None:
         """Fetch Mathlib cache if needed, then run `lake build` in its own process group."""
         active_runner = runner or self.runner
         active_stop = stop_event if stop_event is not None else self.stop_event

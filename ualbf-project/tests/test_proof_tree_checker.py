@@ -579,7 +579,7 @@ def _write_valid_sharded_bundle(bundle_dir: Path) -> Path:
             "exact": {"node": "shard_ref", "shard_id": "shard_000001"},
             "higher": {
                 "node": "leaf",
-                "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                "reason": {"kind": "abundancy_tail_bound", "qs": [], "threshold": 5},
             },
         },
     }
@@ -602,7 +602,7 @@ def _write_valid_sharded_bundle(bundle_dir: Path) -> Path:
         "ctx": ctx0,
         "tree": {
             "node": "leaf",
-            "reason": {"kind": "abundancy_tail_bound", "k_max": 1},
+            "reason": {"kind": "abundancy_tail_bound", "qs": [5], "threshold": 6},
         },
     }
     shard0_bytes = (json.dumps(shard0_payload, indent=2) + "\n").encode("utf-8")
@@ -624,7 +624,7 @@ def _write_valid_sharded_bundle(bundle_dir: Path) -> Path:
         "ctx": ctx1,
         "tree": {
             "node": "leaf",
-            "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+            "reason": {"kind": "abundancy_tail_bound", "qs": [], "threshold": 5},
         },
     }
     shard1_bytes = (json.dumps(shard1_payload, indent=2) + "\n").encode("utf-8")

@@ -10,7 +10,7 @@ For certified lower bounds backed by a proof-tree certificate (`UALBF/Certificat
   `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N`, with zero custom axioms, zero `Lean.ofReduceBool`, and zero `sorry`s. Compositional soundness for sharded proof-tree bundles is formally proved by `UALBF.Certificate.Soundness.checkShardedCert_sound`: if `checkSkeletonNode` accepts the root skeleton and `checkShardTree` accepts every referenced shard at its exact `BranchCtx`, then no quasiperfect number exists for any `N ≤ B`. Monolithic `checkCert` unconditionally rejects shard references, and unsound or unproven prune rules (such as CDG forced-cascade or Rule B pruning) are unconditionally rejected.
 - **Residual TCB — Pure-Kernel Sharded Lean Certificates (`--emit-lean-cert`, e.g. `UALBF/Certificate/Bound10Cert.lean`):**
   - **Only the Lean 4 kernel** (plus Lean's three standard logical axioms: propext, Classical.choice, Quot.sound).
-  - Zero-Mathlib shard modules (`UALBF/Certificate/Bound10CertShard0.lean`..`UALBF/Certificate/Bound10CertShard2.lean`, importing only `UALBF/Certificate/Core.lean`) and the skeleton in `UALBF/Certificate/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, no Python orchestrator, no Rust search engine, and no FFI bridge).
+  - Zero-Mathlib shard modules (`UALBF/Certificate/Bound10CertShard0.lean`..`UALBF/Certificate/Bound10CertShard1.lean`, importing only `UALBF/Certificate/Core.lean`) and the skeleton in `UALBF/Certificate/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, no Python orchestrator, no Rust search engine, and no FFI bridge).
   - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is the first pure-kernel machine-checked lower bound in the repository, and CI enforces `#print axioms` on both `checkCert_sound` and `no_qpn_lt_10_10`.
 - **Residual TCB — External JSON Proof-Tree Certificates (`--emit-proof-tree` & `--emit-proof-tree-bundle`):**
   1. The **Lean 4 kernel** (for the soundness theorem `checkCert_sound` / `checkShardedCert_sound`), plus the **Lean 4 compiler and C runtime** when executed as the compiled validator binary (invoked directly or via `verify_cert.py`).
@@ -42,6 +42,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/dfs_tree/tests/context_stack.rs`
     - `rust-engine/src/dfs_tree/tests/evaluation_e2e.rs`
     - `rust-engine/src/dfs_tree/tests/mod.rs`
+    - `rust-engine/src/dfs_tree/tests/offset_suffix_bounds.rs`
     - `rust-engine/src/dfs_tree/tests/proof_tree.rs`
     - `rust-engine/src/dfs_tree/tests/pruning_and_reachability.rs`
     - `rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs`

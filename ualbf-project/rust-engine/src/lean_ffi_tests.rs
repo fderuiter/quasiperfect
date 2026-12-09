@@ -273,6 +273,38 @@ fn test_static_suffix_bound_strictly_increasing_for_k_gt_0() {
     }
 }
 
+#[test]
+fn test_static_suffix_bound_from_matches_offset_primes_and_is_monotone() {
+    setup();
+    // Offset 0 matches get_static_suffix_bound for k = 0..8
+    for k in 0..=8u32 {
+        assert_eq!(
+            get_static_suffix_bound_from(0, k),
+            get_static_suffix_bound(k)
+        );
+    }
+    // Offset 1 starts at p = 5: k=1 -> ceil(2^64 * 5/4) = 23058430092136939520
+    assert_eq!(get_static_suffix_bound_from(1, 0), 1u128 << 64);
+    assert_eq!(
+        get_static_suffix_bound_from(1, 1),
+        ((1u128 << 64) * 5).div_ceil(4)
+    );
+    // Offset 1 at k=3 is strictly below 2.0 (unlike offset 0 at k=3 which exceeds 2.0)
+    assert!(get_static_suffix_bound_from(1, 3) < (2u128 << 64));
+    assert!(get_static_suffix_bound_from(0, 3) > (2u128 << 64));
+    // Larger offsets give tighter (smaller or equal) bounds for the same k
+    for off in 1..crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT as u32 {
+        for k in 1..=8u32 {
+            assert!(
+                get_static_suffix_bound_from(off, k) <= get_static_suffix_bound_from(off - 1, k)
+            );
+            assert!(
+                get_static_suffix_bound_from(off, k) >= get_static_suffix_bound_from(off, k - 1)
+            );
+        }
+    }
+}
+
 /// check_mod_8 edge cases covering mod-8 residues 5 and 7 (the "difficult" cases).
 #[test]
 fn test_check_mod_8_returns_true_for_1_mod_8() {
@@ -550,5 +582,89 @@ fn test_pruning_checks_differential_parity_with_lean() {
             "CDG forced pruning parity mismatch for ({}, {}, {}, {}, {}, {})",
             sl, nl, fnum, fden, tnum, tden
         );
+    }
+}
+
+#[test]
+fn test_run_runtime_parity_check_under_stub_fallback() {
+    setup();
+    if cfg!(all(
+        feature = "allow-unverified-stub-fallback",
+        unverified_build
+    )) {
+        assert_eq!(get_logic_hash(), "dummy_hash");
+        assert!(is_unverified_stub_runtime());
+        // Must warn and return without panicking under unverified stub fallback.
+        run_runtime_parity_check();
+        run_cyclotomic_differential_fuzzing();
+    } else {
+        assert!(!is_unverified_stub_runtime());
+    }
+}
+
+#[test]
+fn test_bottom_up_cyclotomic_eval_and_batch_divisors_parity() {
+    setup();
+
+    // Edge cases
+    let p0 = Uint::zero();
+    let p1 = Uint::one();
+    let p3 = Uint::from_u64(3);
+    assert_eq!(native_cyclotomic_eval(0, &p3), None);
+    assert_eq!(native_cyclotomic_eval(1, &p0), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval(1, &p1), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval(1, &p3), Some(Uint::from_u64(2)));
+    assert_eq!(native_cyclotomic_eval(2, &p0), None);
+    assert_eq!(native_cyclotomic_eval(2, &p1), None);
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 6), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 7), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 0), Some(Uint::one()));
+    assert_eq!(native_cyclotomic_eval_all_divisors(0, &p3), None);
+    assert_eq!(native_cyclotomic_eval_all_divisors(1, &p3), Some(vec![]));
+
+    // Verify batch helper matches individual native_cyclotomic_eval calls and
+    // product_{d | n, d > 1} Phi_d(p) == (p^n - 1) / (p - 1) across composite n.
+    for p_val in [2u64, 3, 5, 7, 11] {
+        let p = Uint::from_u64(p_val);
+        for n in 2u32..=30 {
+            let batch = native_cyclotomic_eval_all_divisors(n, &p)
+                .expect("batch cyclotomic eval must succeed within 512 bits");
+            let divisors = crate::math::factorization::small_divisors_pub(n);
+            let expected: Vec<Uint> = divisors
+                .iter()
+                .copied()
+                .filter(|&d| d > 1)
+                .map(|d| native_cyclotomic_eval(d, &p).unwrap())
+                .collect();
+            assert_eq!(
+                batch, expected,
+                "Batch cyclotomic eval mismatch for p={}, n={}",
+                p_val, n
+            );
+
+            // Check multiplicative identity: prod_{d|n, d>1} Phi_d(p) * (p - 1) == p^n - 1
+            let prod = batch
+                .iter()
+                .copied()
+                .fold(p - Uint::one(), |acc, v| acc * v);
+            assert_eq!(
+                prod,
+                p.pow(n) - Uint::one(),
+                "Cyclotomic product identity failed for p={}, n={}",
+                p_val,
+                n
+            );
+
+            // Check native_cyclotomic_eval_aux(n, &p, n - 1) == (p^n - 1) / Phi_n(p)
+            let aux = native_cyclotomic_eval_aux(n, &p, n - 1).unwrap();
+            let phi_n = native_cyclotomic_eval(n, &p).unwrap();
+            assert_eq!(
+                aux * phi_n,
+                p.pow(n) - Uint::one(),
+                "native_cyclotomic_eval_aux mismatch for p={}, n={}",
+                p_val,
+                n
+            );
+        }
     }
 }

@@ -714,3 +714,52 @@ fn test_pollard_rho_brent_and_quick_factor_downcast_boundaries() {
         }
     }
 }
+
+#[test]
+fn test_trial_sieve_cache_reuses_arc_by_effective_limit() {
+    use std::sync::Arc;
+
+    // Distinct small limits not used by other tests verify miss -> hit -> Arc::ptr_eq.
+    let limit_a = 1_237u64;
+    let limit_b = 1_249u64;
+
+    let (sieve_a1, built_a1) = TrialSieve::cached_with_status(limit_a);
+    let (sieve_a2, built_a2) = TrialSieve::cached_with_status(limit_a);
+    assert!(
+        built_a1,
+        "First lookup for fresh limit must be a cache miss"
+    );
+    assert!(
+        !built_a2,
+        "Second lookup for same limit must be a cache hit"
+    );
+    assert!(
+        Arc::ptr_eq(&sieve_a1, &sieve_a2),
+        "Cached TrialSieve must return the exact same Arc instance"
+    );
+
+    let (sieve_b, built_b) = TrialSieve::cached_with_status(limit_b);
+    assert!(
+        built_b,
+        "Different effective limit must be a separate cache entry"
+    );
+    assert!(!Arc::ptr_eq(&sieve_a1, &sieve_b));
+
+    // Verify small_primes matches primal::Sieve for both below and at SIEVE_PRIME_GUARD_CUTOFF.
+    let fresh_a = TrialSieve::new(limit_a);
+    assert_eq!(sieve_a1.small_primes, fresh_a.small_primes);
+    assert_eq!(sieve_a1.spf, fresh_a.spf);
+
+    let cutoff_sieve = TrialSieve::new(10_000);
+    assert_eq!(cutoff_sieve.small_primes.len(), 1_229);
+    assert_eq!(*cutoff_sieve.small_primes.first().unwrap(), 2);
+    assert_eq!(*cutoff_sieve.small_primes.last().unwrap(), 9_973);
+
+    // Limits above the 10_000_000 SPF cap share the same effective cache key.
+    let cap_a = TrialSieve::cached(10_000_000);
+    let cap_b = TrialSieve::cached(25_000_000);
+    assert!(
+        Arc::ptr_eq(&cap_a, &cap_b),
+        "Limits above 10_000_000 must map to the same effective cached TrialSieve"
+    );
+}

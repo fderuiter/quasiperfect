@@ -51,3 +51,10 @@ nix develop .#default --command bash -euo pipefail -c '
     echo "Warning: make lean-cache failed (offline or rate-limited); continuing." >&2
   fi
 '
+
+cat <<'EOF'
+
+Dev Container setup complete.
+Exported the Nix devShell environment to ~/.config/ualbf/nix-devshell-env.sh (sourced from ~/.profile and ~/.bashrc).
+Next step: run "Developer: Reload Window" in VS Code—or open ualbf.code-workspace via "File: Open Workspace from File..."—so the Lean 4 and Rust extensions inherit the exported Nix environment variables.
+EOF

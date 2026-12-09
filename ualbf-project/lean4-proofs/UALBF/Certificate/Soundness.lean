@@ -4548,13 +4548,13 @@ theorem sampleAbundancyStarvation_passes :
 /-- Positive kernel check: prime-filtered `abundancyStarvation` skips odd composite `9` and excluded `7`. -/
 theorem sampleAbundancyStarvation_skips_composite_and_excluded :
     checkLeaf (.abundancyStarvation [11] 13)
-      { minPrime := 7, excluded := [7] } 10000 = true := by
+      { minPrime := 7, excluded := [7] } (10 ^ 4) = true := by
   decide
 
 /-- Negative kernel check: `abundancyStarvation` rejects omitted prime `11` in `[7, 13)`. -/
 theorem negative_abundancyStarvation_missing_prime_rejected :
     checkLeaf (.abundancyStarvation [] 13)
-      { minPrime := 7, excluded := [7] } 10000 = false := by
+      { minPrime := 7, excluded := [7] } (10 ^ 4) = false := by
   decide
 
 /-- Negative kernel check: `abundancyStarvation` rejects insufficient threshold `T`. -/
@@ -4574,7 +4574,7 @@ theorem sampleThreePrimeTerminal_passes :
 
 /-- Negative kernel check: `threePrimeTerminal` rejects when `prefixProd * m^8 ≤ bound`. -/
 theorem negative_threePrimeTerminal_bound_rejected :
-    checkLeaf (.threePrimeTerminal 5 10) (BranchCtx.root.withExact 3 1) 10000000 = false := by
+    checkLeaf (.threePrimeTerminal 5 10) (BranchCtx.root.withExact 3 1) (10 ^ 7) = false := by
   decide
 
 /-- Positive kernel check: `prefixSigmaCoprime` accepts common divisor `d = 7` of `N_L` and `σ(N_L)`. -/
