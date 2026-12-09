@@ -1,6 +1,7 @@
 """JSON result envelope, failure reporting, and typed exit-code classification for auditor."""
 
 import sys
+from collections.abc import Sequence
 
 import cli_util
 
@@ -40,6 +41,9 @@ def _build_audit_json_payload(
     failure_categories: dict[str, list[str]],
     message: str | None = None,
     hint: str | None = None,
+    targeted_mode: bool = False,
+    selected_theorems: Sequence[str] | None = None,
+    selected_files: Sequence[str] | None = None,
 ) -> dict:
     payload: dict = {
         "status": "ok" if exit_code == cli_util.EXIT_SUCCESS else "error",
@@ -53,6 +57,10 @@ def _build_audit_json_payload(
             cat: list(details) for cat, details in failure_categories.items()
         },
     }
+    if targeted_mode:
+        payload["targeted_mode"] = True
+        payload["selected_theorems"] = list(selected_theorems or [])
+        payload["selected_files"] = list(selected_files or [])
     if message is not None:
         payload["message"] = message
     if hint is not None:
@@ -67,6 +75,9 @@ def _report_manifest_failures(
     manifest=None,
     json_mode=False,
     json_out=None,
+    targeted_mode=False,
+    selected_theorems=None,
+    selected_files=None,
 ):
     category_messages = {
         "missing_lean": "Error: Manifest generation failed / tainted due to missing Lean compiler.",
@@ -91,13 +102,21 @@ def _report_manifest_failures(
     if json_mode:
         exit_code = _classify_audit_exit_code(failure_categories)
         manifest_dict = manifest or {}
+        theorem_count = (
+            len(selected_theorems)
+            if targeted_mode and selected_theorems is not None
+            else len(manifest_dict.get("theorems", []))
+        )
         payload = _build_audit_json_payload(
             check_mode=check_mode,
             exit_code=exit_code,
-            theorem_count=len(manifest_dict.get("theorems", [])),
+            theorem_count=theorem_count,
             verified_logic_hash=manifest_dict.get("verified_logic_hash"),
             verified_extension_hash=manifest_dict.get("verified_extension_hash"),
             failure_categories=failure_categories,
+            targeted_mode=targeted_mode,
+            selected_theorems=selected_theorems,
+            selected_files=selected_files,
         )
         cli_util.emit_json_result(payload, stream=json_out)
         sys.exit(exit_code)
