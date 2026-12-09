@@ -480,6 +480,26 @@ thread_local! {
     pub(super) static FALLBACK_VALUATIONS_POOL: RefCell<Vec<(Int, Int)>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Cache-resident sub-tile size (65,536 offsets = 1,024 u64 words = 8 KB per bitset;
+/// 3 bitsets = 24 KB total per thread, fitting comfortably inside L1/L2 cache).
+pub(crate) const RAYCAST_TILE_SIZE: usize = 65_536;
+
+#[cfg(test)]
+pub(crate) fn reset_thread_local_tile_bitsets() {
+    REJECTED_BITSET_POOL.with(|c| *c.borrow_mut() = Vec::new());
+    COPRIME_SKIP_BITSET_POOL.with(|c| *c.borrow_mut() = Vec::new());
+    SUFFIX_REJECTED_BITSET_POOL.with(|c| *c.borrow_mut() = Vec::new());
+}
+
+#[cfg(test)]
+pub(crate) fn thread_local_tile_bitset_bytes() -> usize {
+    let b1 = REJECTED_BITSET_POOL.with(|c| c.borrow().capacity() * std::mem::size_of::<u64>());
+    let b2 = COPRIME_SKIP_BITSET_POOL.with(|c| c.borrow().capacity() * std::mem::size_of::<u64>());
+    let b3 =
+        SUFFIX_REJECTED_BITSET_POOL.with(|c| c.borrow().capacity() * std::mem::size_of::<u64>());
+    b1 + b2 + b3
+}
+
 /// Precomputes primes whose squares yield sigma ≡ 5 or 7 mod 8
 /// Returns tuples `(p^e, p^{e+1})` for the sieve.
 /// Since we test `v_p(z) == e`, it corresponds to `v_p(N_R) == 2e`.

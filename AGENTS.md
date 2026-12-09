@@ -56,6 +56,14 @@ Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intenti
 
 Every job in the CI workflow (.github/workflows/ci.yml) has a matching local command below.
 
+### Changed-Path Gate Classification (`ci.yml: detect-changes`)
+
+Run from the repository root to preview how `ualbf-project/scripts/classify_ci_paths.py` classifies a newline-delimited list of changed files into the five detect-changes outputs (core, python, paper, frontend, and site_lockfile_without_flake). Unrecognized, empty, or invalid paths fail closed with all four pipeline gates enabled:
+
+```bash
+git diff --name-only origin/main...HEAD | python3 ualbf-project/scripts/classify_ci_paths.py
+```
+
 ### Makefile Quality Targets (`ualbf-project/Makefile`)
 
 Run from the ualbf-project directory:
@@ -158,15 +166,10 @@ rm -rf "$TMP_BUNDLE"
 # Pure-kernel sharded Lean certificate (B = 10) axiom check
 cd lean4-proofs
 lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
-lake env lean --stdin <<'LEAN'
-import UALBF.Certificate.Bound10Cert
-#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : ∀ N < 10 ^ 10, ¬ IsQuasiperfect N)
-#print axioms UALBF.Certificate.Soundness.checkCert_sound
-#print axioms UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10
-LEAN
+python3 ../scripts/check_cert_axioms.py
 ```
 
-The pure-kernel axiom check verifies that both `UALBF.Certificate.Soundness.checkCert_sound` and `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` depend only on `[propext, Classical.choice, Quot.sound]` (rejecting `Lean.ofReduceBool`, sorryAx, and `native_decide`).
+The pure-kernel axiom check verifies that `UALBF.Certificate.Soundness.checkCert_sound`, `UALBF.Certificate.Soundness.checkShardedCert_sound`, and `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` depend only on `[propext, Classical.choice, Quot.sound]` (rejecting `Lean.ofReduceBool`, sorryAx, and `native_decide`).
 
 ### Nix Flake Checks (`ci.yml: core-gating`)
 
