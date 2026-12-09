@@ -136,6 +136,10 @@ Strictly ensures all roots derived computationally are validated via intrinsic s
 To ensure 100% layout coverage and prevent documentation drift, the following complete list of active Rust source and build configuration files in this sub-module are indexed and verified:
 
 - `build.rs`
+- `build/bounds.rs`
+- `build/c_ir.rs`
+- `build/lean.rs`
+- `build/link.rs`
 - `tests/build_script_tests.rs`
 - `ualbf-macros/src/lib.rs`
 - `src/main.rs`
