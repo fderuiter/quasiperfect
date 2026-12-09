@@ -307,7 +307,56 @@ pub(super) fn compute_best_15_from_top_abundances(
         }
     }
 
-    (best_15.as_u128(), tail_padded)
+    (best_15.try_as_u128().unwrap_or(u128::MAX), tail_padded)
+}
+
+/// Odd primes strictly below `PRIME_SPLIT_THRESHOLD` (61), matching offsets `0..16`
+/// in `STATIC_SUFFIX_BOUNDS_OFFSET`.
+pub(crate) const OFFSET_TABLE_PRIMES: [u64;
+    crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT] =
+    [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59];
+
+/// Returns the largest `offset < STATIC_SUFFIX_BOUNDS_OFFSET_COUNT` such that
+/// `oddPrime(offset) <= min_suffix_p`, or `None` when `min_suffix_p >= PRIME_SPLIT_THRESHOLD`.
+#[inline]
+pub(super) fn offset_index_for_min_prime(min_suffix_p: u64) -> Option<usize> {
+    if min_suffix_p >= crate::manifest_constants::PRIME_SPLIT_THRESHOLD {
+        return None;
+    }
+    let idx = OFFSET_TABLE_PRIMES
+        .partition_point(|&p| p <= min_suffix_p)
+        .saturating_sub(1);
+    Some(idx)
+}
+
+/// Cached offset-indexed static suffix bounds populated via Lean FFI.
+pub(super) fn get_static_suffix_bounds_offset_table(
+) -> &'static [[u128; crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN];
+                crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT] {
+    static TABLE: std::sync::OnceLock<
+        [[u128; crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN];
+            crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT],
+    > = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut table = [[0u128; crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN];
+            crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT];
+        for (offset, row) in table.iter_mut().enumerate() {
+            for (k, slot) in row.iter_mut().enumerate() {
+                *slot = crate::lean_ffi::get_static_suffix_bound_from(offset as u32, k as u32);
+            }
+        }
+        table
+    })
+}
+
+/// Computes `UALBF.Fixed64.omittedTailMultiplierFP(max_p)`:
+/// `2^64 + ceil(2^64 / max(max_p, 2))`, a conservative Q64.64 upper bound on `1 + 1 / max(max_p, 2)`.
+#[inline]
+pub(super) fn compute_omitted_tail_multiplier_fp(max_p: u64) -> Uint {
+    let p_sieve = Uint::from_u64(max_p.max(2));
+    let one_fp = Uint::one() << 64;
+    let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
+    one_fp + tail_frac
 }
 
 pub(super) fn compute_dynamic_best_achievable_fp(
