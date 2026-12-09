@@ -20,9 +20,11 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
   return compactNodes.split('\n').map((line) => {
     const [id, label, file, layer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
       line.split('\t');
+    const prefix = file ? `${file.replace(/\.lean$/, '').replace(/\//g, '.')}.` : '';
     const theorems: TheoremSummary[] = theoremsStr
       ? theoremsStr.split('|').map((entry) => {
-          const [name, statusCode, hyp] = entry.split(';');
+          const [rawName, statusCode, hyp] = entry.split(';');
+          const name = rawName.startsWith('.') ? `${prefix}${rawName.slice(1)}` : rawName;
           return {
             name,
             status: statusCode === 'c' ? 'conjectural' : 'proven',

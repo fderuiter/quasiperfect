@@ -129,7 +129,7 @@ The Lean proof library is compiled *before* the Rust engine. The Rust `build.rs`
 │                                                         │
 │  ┌─────────────────────┐   lake build                  │
 │  │  Lean 4 Proofs      │─────────────────────────┐     │
-│  │  (UALBF lib)        │  → libualbf_engine.a     │     │
+│  │  (UALBF lib)        │  → libualbf_UALBF.a      │     │
 │  └─────────────────────┘                          ▼     │
 │                           ┌──────────────────────────┐  │
 │                           │  Rust Engine             │  │
@@ -356,7 +356,7 @@ make
 cd ualbf-project
 make lean
 # or directly (fetch precompiled Mathlib binaries first to avoid rebuilding Mathlib from source):
-cd ualbf-project/lean4-proofs && lake exe cache get && lake build
+cd ualbf-project/lean4-proofs && lake exe cache get && lake build UALBF UALBF:static validator
 ```
 
 On the first local build, `make lean` automatically fetches precompiled Mathlib binaries before compiling. You can also run **make lean-cache** standalone or pass **SKIP_LEAN_CACHE** (set to 1) to skip cache fetching in offline environments.
@@ -605,7 +605,7 @@ make audit FILE=UALBF/QPN/Obstruction.lean
 python3 auditor.py --theorem UALBF.Engine.ruleA_safe --file UALBF/QPN/Obstruction.lean
 ```
 
-To run check-core, `make check-python`, and check-paper together:
+To run check-core, `make check-python`, check-paper, and site-check together:
 ```bash
 cd ualbf-project
 make check
@@ -723,7 +723,7 @@ Contributions to UALBF are welcome. Enter `nix develop` (which activates the `.p
 
 - Fast pre-commit hooks pass (run pre-commit across all files via `.pre-commit-config.yaml`)
 - Lean 4 proofs compile cleanly (`lake build`) and Rust workspace release tests pass (`cargo test`)
-- Makefile quality gates pass (check-core, `make check-python`, check-paper, and `make verify-sync`)
+- Makefile quality gates pass (check-core, `make check-python`, check-paper, site-check, and `make verify-sync`)
 - Nix flake checks pass (formatting, warnings, rust-literals, and latex-paper)
 
 ---

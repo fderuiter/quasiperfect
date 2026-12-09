@@ -7,10 +7,20 @@ import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } 
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
+const fileNamespacePrefix = (file: string): string => `${file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
+
 const compactGraphNodes = graphNodes
   .map((node) => {
+    const prefix = fileNamespacePrefix(node.file);
     const thms = node.theorems
-      .map((t) => `${t.name};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`)
+      .map((t) => {
+        const shortName = t.name.startsWith(prefix) ? `.${t.name.slice(prefix.length)}` : t.name;
+        const hyp = t.hypothesis_dependency ?? '';
+        if (t.status !== 'conjectural' && !hyp) {
+          return shortName;
+        }
+        return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
+      })
       .join('|');
     return [
       node.id,
@@ -57,13 +67,15 @@ const compactTheorems = proofManifest.theorems
     }
     const layer = explorerFiles[fileIdx].layer;
     layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+    const filePrefix = fileNamespacePrefix(thm.file);
+    const shortName = thm.name.startsWith(filePrefix) ? `.${thm.name.slice(filePrefix.length)}` : thm.name;
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
     const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
     const hyp = thm.hypothesis_dependency ?? '';
     if (!checksumOverride && !hyp) {
-      return `${thm.name}\t${fileIdx}\t${statusCode}`;
+      return `${shortName}\t${fileIdx}\t${statusCode}`;
     }
-    return `${thm.name}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
+    return `${shortName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
   })
   .join('\n');
 

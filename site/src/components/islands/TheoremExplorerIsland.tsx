@@ -150,13 +150,15 @@ export default function TheoremExplorerIsland({
   const theorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
     return compactTheorems.split('\n').map((line) => {
-      const [name, fileIdxStr, statusCode, checksumOverride = '', hyp = ''] = line.split('\t');
+      const [rawName, fileIdxStr, statusCode, checksumOverride = '', hyp = ''] = line.split('\t');
       const fileInfo = files[Number(fileIdxStr)] ?? {
         file: '',
         moduleId: '',
         moduleLabel: '',
         layer: 'Layer 0: Basic' as ProofLayer,
       };
+      const filePrefix = fileInfo.file ? `${fileInfo.file.replace(/\.lean$/, '').replace(/\//g, '.')}.` : '';
+      const name = rawName.startsWith('.') ? `${filePrefix}${rawName.slice(1)}` : rawName;
       const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
       const searchText =
