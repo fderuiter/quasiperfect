@@ -517,10 +517,11 @@ def validate_active_file_indices(repo_root: str) -> bool:
 
         on_disk_files: set[str] = set()
         for root_dir, dirs, files in os.walk(subproject_dir):
+            is_rust_engine = os.path.basename(root_dir) == "rust-engine"
             dirs[:] = [
                 d
                 for d in dirs
-                if d not in exclude_dirs
+                if (d not in exclude_dirs or (is_rust_engine and d == "build"))
                 and not d.startswith(".")
                 and not d.startswith("lake-")
             ]

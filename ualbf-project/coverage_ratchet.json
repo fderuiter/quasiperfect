@@ -37,6 +37,7 @@
       "scripts/check_python_quality.py": 85.0,
       "scripts/export_lean_specs.py": 65.0,
       "scripts/parse_latex_log.py": 43.0,
+      "scripts/refresh_tcb_hashes.py": 85.0,
       "scripts/validate_docs.py": 80.0,
       "scripts/validate_paper.py": 92.0,
       "scripts/validate_tuning_guide.py": 80.0,
