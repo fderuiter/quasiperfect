@@ -366,6 +366,9 @@ static PRASAD_SUNITHA_BOUND: OnceLock<usize> = OnceLock::new();
 static DIV_5_COPRIME_3_BOUND: OnceLock<usize> = OnceLock::new();
 static TARGET_ABUNDANCE_NUM: OnceLock<u64> = OnceLock::new();
 static TARGET_ABUNDANCE_DEN: OnceLock<u64> = OnceLock::new();
+static EULER_CEILING: OnceLock<(Uint, Uint)> = OnceLock::new();
+static EULER_CEILING_DIV_5_COPRIME_3: OnceLock<(Uint, Uint)> = OnceLock::new();
+static EULER_CEILING_DIV_3: OnceLock<(Uint, Uint)> = OnceLock::new();
 
 pub fn init_bounds() {
     crate::lean_ffi::initialize_lean_runtime();
@@ -403,6 +406,26 @@ pub fn init_bounds() {
     }
     TARGET_ABUNDANCE_NUM.set(num).unwrap();
     TARGET_ABUNDANCE_DEN.set(den).unwrap();
+
+    let euler_ceiling = crate::lean_ffi::get_euler_ceiling();
+    if euler_ceiling.0.is_zero() || euler_ceiling.1.is_zero() {
+        panic!("Failed to resolve Euler ceiling from proof bridge");
+    }
+    EULER_CEILING.set(euler_ceiling).unwrap();
+
+    let euler_ceiling_div5 = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+    if euler_ceiling_div5.0.is_zero() || euler_ceiling_div5.1.is_zero() {
+        panic!("Failed to resolve Euler ceiling (div 5 coprime 3) from proof bridge");
+    }
+    EULER_CEILING_DIV_5_COPRIME_3
+        .set(euler_ceiling_div5)
+        .unwrap();
+
+    let euler_ceiling_div3 = crate::lean_ffi::get_euler_ceiling_div_3();
+    if euler_ceiling_div3.0.is_zero() || euler_ceiling_div3.1.is_zero() {
+        panic!("Failed to resolve Euler ceiling (div 3) from proof bridge");
+    }
+    EULER_CEILING_DIV_3.set(euler_ceiling_div3).unwrap();
 }
 
 pub fn get_min_prime_factors_proof_bound() -> usize {
@@ -491,6 +514,42 @@ pub fn get_target_abundance_den() -> u64 {
         let v = crate::lean_ffi::get_target_abundance_den();
         if v == 0 {
             panic!("Failed to resolve target abundance den from proof bridge");
+        }
+        v
+    })
+}
+
+#[inline]
+pub fn get_euler_ceiling() -> (Uint, Uint) {
+    *EULER_CEILING.get_or_init(|| {
+        crate::lean_ffi::initialize_lean_runtime();
+        let v = crate::lean_ffi::get_euler_ceiling();
+        if v.0.is_zero() || v.1.is_zero() {
+            panic!("Failed to resolve Euler ceiling from proof bridge");
+        }
+        v
+    })
+}
+
+#[inline]
+pub fn get_euler_ceiling_div_5_coprime_3() -> (Uint, Uint) {
+    *EULER_CEILING_DIV_5_COPRIME_3.get_or_init(|| {
+        crate::lean_ffi::initialize_lean_runtime();
+        let v = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+        if v.0.is_zero() || v.1.is_zero() {
+            panic!("Failed to resolve Euler ceiling (div 5 coprime 3) from proof bridge");
+        }
+        v
+    })
+}
+
+#[inline]
+pub fn get_euler_ceiling_div_3() -> (Uint, Uint) {
+    *EULER_CEILING_DIV_3.get_or_init(|| {
+        crate::lean_ffi::initialize_lean_runtime();
+        let v = crate::lean_ffi::get_euler_ceiling_div_3();
+        if v.0.is_zero() || v.1.is_zero() {
+            panic!("Failed to resolve Euler ceiling (div 3) from proof bridge");
         }
         v
     })

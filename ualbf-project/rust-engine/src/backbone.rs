@@ -63,6 +63,8 @@ pub struct SearchBackbone {
     pub component_prime_id: Vec<u32>,
     pub num_unique_primes: usize,
     pub tail_multiplier_fp: Uint,
+    pub sigma_mod24: Vec<u8>,
+    pub sigma_div_by_3_mask: Vec<u64>,
 }
 
 impl SearchBackbone {
@@ -75,11 +77,12 @@ impl SearchBackbone {
             .into_par_iter()
             .map(|i| {
                 let comp = &components[i];
-                let lazy = match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
-                    Ok(factors) => factors,
-                    Err(LazyFactorError::Mod8Obstruction) => return None,
-                    Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
-                };
+                let lazy: &[Uint] =
+                    match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
+                        Ok(factors) => factors,
+                        Err(LazyFactorError::Mod8Obstruction) => return None,
+                        Err(LazyFactorError::FactorizationIncomplete) => &[],
+                    };
                 let mut factors: Vec<u64> = comp
                     .sigma_factors
                     .iter()
@@ -255,6 +258,17 @@ impl SearchBackbone {
         let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
         let tail_multiplier_fp = one_fp + tail_frac;
 
+        let twenty_four = Uint::from_u64(24);
+        let mut sigma_mod24 = Vec::with_capacity(n);
+        let mut sigma_div_by_3_mask = vec![0u64; num_u64];
+        for (i, comp) in components.iter().enumerate() {
+            let m24 = (comp.sigma % twenty_four).as_u32() as u8;
+            sigma_mod24.push(m24);
+            if m24.is_multiple_of(3) {
+                sigma_div_by_3_mask[i / 64] |= 1u64 << (i % 64);
+            }
+        }
+
         Self {
             compatibility_matrix,
             min_n_product,
@@ -264,6 +278,8 @@ impl SearchBackbone {
             component_prime_id,
             num_unique_primes,
             tail_multiplier_fp,
+            sigma_mod24,
+            sigma_div_by_3_mask,
         }
     }
 
@@ -380,6 +396,13 @@ mod tests {
         assert_eq!(backbone.compatibility_matrix[0][0] & (1 << 2), 0);
         // comp2 (sigma_factors contains 3) & comp0 (p=3): INcompatible -> bit 0 in row 2 is 0
         assert_eq!(backbone.compatibility_matrix[2][0] & (1 << 0), 0);
+
+        // Precomputed sigma_mod24 and sigma_div_by_3_mask:
+        // comp0.sigma = 13 (mod 24 = 13, not div by 3)
+        // comp1.sigma = 31 (mod 24 = 7, not div by 3)
+        // comp2.sigma = 183 (mod 24 = 15, div by 3)
+        assert_eq!(backbone.sigma_mod24, vec![13, 7, 15]);
+        assert_eq!(backbone.sigma_div_by_3_mask, vec![1u64 << 2]);
     }
 
     #[test]
@@ -787,13 +810,14 @@ mod tests {
         let pre_resolved: Vec<Option<Vec<u64>>> = (0..n)
             .map(|i| {
                 let comp = &components[i];
-                let lazy = match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
-                    Ok(factors) => factors,
-                    Err(LazyFactorError::Mod8Obstruction) => return None,
-                    Err(LazyFactorError::FactorizationIncomplete) => Vec::new(),
-                };
+                let lazy: &[Uint] =
+                    match crate::dfs_tree::resolve_lazy_factors(comp, &lazy_cache[i]) {
+                        Ok(factors) => factors,
+                        Err(LazyFactorError::Mod8Obstruction) => return None,
+                        Err(LazyFactorError::FactorizationIncomplete) => &[],
+                    };
                 let mut sigma = comp.sigma_factors.clone();
-                sigma.extend_from_slice(&lazy);
+                sigma.extend_from_slice(lazy);
                 Some(
                     sigma
                         .iter()
