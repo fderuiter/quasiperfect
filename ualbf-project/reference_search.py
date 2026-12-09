@@ -29,6 +29,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, TextIO
 
+import cli_util
 import verify_cert
 
 # Deterministic Miller-Rabin bases proven exact for all n < 3_317_044_064_679_887_385_961_981
@@ -1959,7 +1960,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="Verify the emitted proof tree via verify_cert.py --proof-tree.",
+        help=(
+            "Verify the emitted proof tree via verify_cert.py --proof-tree "
+            "(requires --mode proof-tree and --output)."
+        ),
     )
     parser.add_argument(
         "--bipartition-threshold",
@@ -1986,11 +1990,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
+    if args.verify:
+        if args.mode != "proof-tree":
+            print(
+                "ERROR: --verify is only supported with --mode proof-tree.",
+                file=sys.stderr,
+            )
+            return cli_util.EXIT_CONFIG_ERROR
+        if not args.output:
+            print(
+                "ERROR: --verify requires --output to write the proof-tree certificate before verification.",
+                file=sys.stderr,
+            )
+            return cli_util.EXIT_CONFIG_ERROR
+
     try:
         bound = parse_bound(args.bound)
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        return cli_util.EXIT_CONFIG_ERROR
 
     try:
         if args.mode == "search":
@@ -2024,9 +2042,15 @@ def main(argv: list[str] | None = None) -> int:
             _write_tree_json_iterative(cert["tree"], sys.stdout)
             sys.stdout.write("}\n")
         return 0
+    except cli_util.CLIInputError as exc:
+        print(str(exc), file=sys.stderr)
+        return cli_util.EXIT_RUNTIME_IO_ERROR
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return cli_util.EXIT_CONFIG_ERROR
     except ReferenceSearchError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        return cli_util.EXIT_RUNTIME_IO_ERROR
 
 
 if __name__ == "__main__":

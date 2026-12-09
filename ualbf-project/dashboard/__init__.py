@@ -70,6 +70,7 @@ from dashboard.rendering import (
     RenderMixin,
     build_compact_header,
     build_header_art,
+    format_pruning_strip,
     safe_addstr,
 )
 from dashboard.scope_format import (
@@ -179,6 +180,7 @@ __all__ += [
     "RenderMixin",
     "build_compact_header",
     "build_header_art",
+    "format_pruning_strip",
     "safe_addstr",
 ]
 
