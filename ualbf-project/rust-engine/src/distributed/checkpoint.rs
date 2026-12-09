@@ -1,5 +1,4 @@
 use crate::math::factorization::CompositenessWitness;
-use crate::schema_generated::Prefix;
 use crate::types::{PrimePower, Uint, UintExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -10,45 +9,33 @@ use std::time::{Duration, Instant};
 
 use super::protocol::{HandshakeConfig, RangeWorkUnit};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct WorkUnitExpansionState {
+    pub(super) n_l: Uint,
+    pub(super) s_l: Uint,
+    pub(super) last_idx: usize,
+    pub(super) factors: Vec<u64>,
+}
+
 pub fn generate_work_units(
     components: &[PrimePower],
     target_bound: &Uint,
     depth_limit: usize,
     partition: crate::obstruction::Mod3Partition,
 ) -> Vec<RangeWorkUnit> {
-    let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
-            .collect(),
-    );
-    let backbone = crate::backbone::SearchBackbone::new(components, &lazy_cache);
-
-    let mut units = Vec::new();
-    for i in 0..components.len() {
-        let comp = &components[i];
+    let mut paths: Vec<Vec<u64>> = Vec::new();
+    for (i, comp) in components.iter().enumerate() {
         if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
             continue;
         }
         if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
             continue;
         }
-        let mut curr = Prefix {
+        let mut curr = WorkUnitExpansionState {
             n_l: comp.val,
             s_l: comp.sigma,
             last_idx: i + 1,
             factors: vec![comp.p],
-            sigma_factors_u64: {
-                let mut su = Vec::new();
-                for sf in &comp.sigma_factors {
-                    if *sf <= Uint::from_u128((u64::MAX) as u128) {
-                        su.push(sf.as_u64());
-                    }
-                }
-                su
-            },
-            sigma_factors: comp.sigma_factors.clone(),
-            active_mask: backbone.compatibility_matrix[i].clone().into(),
-            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
         };
         expand_work_units(
             &mut curr,
@@ -56,12 +43,10 @@ pub fn generate_work_units(
             target_bound,
             depth_limit,
             0,
-            &mut units,
-            &backbone,
+            &mut paths,
         );
     }
 
-    let mut paths: Vec<Vec<u64>> = units.into_iter().map(|u| u.factors).collect();
     // Sort paths lexicographically and deduplicate
     paths.sort();
     paths.dedup();
@@ -238,40 +223,36 @@ pub fn generate_recursive_work_units(
 }
 
 pub(super) fn expand_work_units(
-    curr: &mut Prefix,
+    curr: &mut WorkUnitExpansionState,
     components: &[PrimePower],
     target_bound: &Uint,
     depth_limit: usize,
     depth: usize,
-    units: &mut Vec<Prefix>,
-    backbone: &crate::backbone::SearchBackbone,
+    paths: &mut Vec<Vec<u64>>,
 ) {
     if curr.n_l > *target_bound {
         return;
     }
     if depth >= depth_limit {
-        units.push(curr.clone());
+        paths.push(curr.factors.clone());
         return;
     }
 
-    for i in curr.last_idx..components.len() {
+    let saved_n_l = curr.n_l;
+    let saved_s_l = curr.s_l;
+    let saved_last_idx = curr.last_idx;
+    let saved_factors_len = curr.factors.len();
+
+    for i in saved_last_idx..components.len() {
         let comp = &components[i];
         if !curr.factors.contains(&comp.p) {
-            let row = &backbone.compatibility_matrix[i];
-            let saved_state = curr.capture_state_and_intersect(row);
-            if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
+            if let Some(next_n_l) = saved_n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
-                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
+                    if let Some(next_s_l) = saved_s_l.checked_mul(comp.sigma) {
                         curr.n_l = next_n_l;
                         curr.s_l = next_s_l;
                         curr.last_idx = i + 1;
                         curr.factors.push(comp.p);
-                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
-                        for sf in &comp.sigma_factors {
-                            if *sf <= Uint::from_u128(u64::MAX as u128) {
-                                curr.sigma_factors_u64.push(sf.as_u64());
-                            }
-                        }
 
                         expand_work_units(
                             curr,
@@ -279,13 +260,16 @@ pub(super) fn expand_work_units(
                             target_bound,
                             depth_limit,
                             depth + 1,
-                            units,
-                            backbone,
+                            paths,
                         );
+
+                        curr.n_l = saved_n_l;
+                        curr.s_l = saved_s_l;
+                        curr.last_idx = saved_last_idx;
+                        curr.factors.truncate(saved_factors_len);
                     }
                 }
             }
-            curr.restore_state(&saved_state);
         }
     }
 }
