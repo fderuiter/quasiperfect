@@ -22,8 +22,7 @@ pub use certificate::verify_signature;
 pub use continuity::{compute_path_continuity, ContinuityResult, RangeWorkUnit};
 #[cfg(feature = "python")]
 pub use python::{
-    check_path_continuity, compute_verus_hashes_py, hash_extension_tcb, hash_tcb, list_tcb_files,
-    validate_certificate,
+    check_path_continuity, hash_extension_tcb, hash_tcb, list_tcb_files, validate_certificate,
 };
 pub use tcb::{
     compute_core_tcb_file_digests, compute_verified_core_hash_runtime,
@@ -31,7 +30,7 @@ pub use tcb::{
     CoreTcbDiscovery, CoreTcbFileDigest, CORE_TCB_EXCLUDED_FILES, CORE_TCB_EXTRA_FILES,
     CORE_TCB_SOURCE_DIRS, EXTENSION_TCB_FILES,
 };
-pub use verus::{clean_source, compute_verus_hashes, count_non_literal_braces};
+pub use verus::{clean_source, count_non_literal_braces};
 
 pub const MAX_PATH_LEN: usize = 4096;
 pub const MAX_CERT_JSON_LEN: usize = 10 * 1024 * 1024;

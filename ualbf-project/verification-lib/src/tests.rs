@@ -32,19 +32,6 @@ fn test_clean_source_nested_comments_and_literals() {
 }
 
 #[test]
-fn test_braces_in_comments_and_strings() {
-    let code = r#"
-        pub fn my_func() {
-            // } unmatched commented brace
-            let s = "{ braces in string }";
-            let c = '}'; // char brace
-        }
-    "#;
-    let hashes = compute_verus_hashes(code);
-    assert!(hashes.contains_key("my_func"));
-}
-
-#[test]
 fn test_path_continuity_contiguous() {
     let input = r#"[
         {"start_bound": [], "end_bound": [10]},
@@ -172,7 +159,7 @@ fn create_minimal_tcb_fixture(root: &std::path::Path) {
         "rust-engine/build.rs",
         "rust-engine/src/backbone.rs",
         "rust-engine/src/biguint_verify.rs",
-        "rust-engine/src/cdg.rs",
+        "rust-engine/src/pruning_dispatch.rs",
         "rust-engine/src/dfs_tree.rs",
         "rust-engine/src/lattice.rs",
         "rust-engine/src/math/factorization.rs",
@@ -249,7 +236,7 @@ fn test_single_byte_edit_changes_core_tcb_hash_for_all_critical_modules() {
         "rust-engine/src/math/factorization.rs",
         "rust-engine/src/math/modular.rs",
         "rust-engine/src/universal_bounds.rs",
-        "rust-engine/src/cdg.rs",
+        "rust-engine/src/pruning_dispatch.rs",
         "rust-engine/src/lattice.rs",
         "rust-engine/ualbf-macros/src/lib.rs",
     ];
@@ -297,10 +284,10 @@ fn test_tcb_length_prefixed_framing_prevents_boundary_collision() {
 
     // Same concatenated bytes ("ab" + "c" == "a" + "bc"), different file boundaries
     std::fs::write(dir_a.join("rust-engine/src/backbone.rs"), b"ab").unwrap();
-    std::fs::write(dir_a.join("rust-engine/src/cdg.rs"), b"c").unwrap();
+    std::fs::write(dir_a.join("rust-engine/src/pruning_dispatch.rs"), b"c").unwrap();
 
     std::fs::write(dir_b.join("rust-engine/src/backbone.rs"), b"a").unwrap();
-    std::fs::write(dir_b.join("rust-engine/src/cdg.rs"), b"bc").unwrap();
+    std::fs::write(dir_b.join("rust-engine/src/pruning_dispatch.rs"), b"bc").unwrap();
 
     let hash_a = compute_verified_core_hash_runtime(&dir_a).unwrap();
     let hash_b = compute_verified_core_hash_runtime(&dir_b).unwrap();

@@ -481,7 +481,7 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | **--threads** | Maximum number of Rayon worker threads (default: all available cores) |
 | **--signing-key-path** | Path to Ed25519 signing key file (forwarded to the Rust engine) |
 | **--allow-ephemeral-signing-key** | Allow generating an ephemeral Ed25519 signing key for local testing |
-| **--filter** | Initial case-insensitive `\|`-separated live filter for Event Stream logs (short: -F) |
+| **--filter** | Initial case-insensitive pipe-separated live filter for Event Stream logs (short flag: -F) |
 
 **Dashboard keybindings:**
 

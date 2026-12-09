@@ -25,7 +25,6 @@ from auditor_lib.env import (  # noqa: F401
     _find_compiled_verification_lib,
     _find_root_file,
     check_lean_environment,
-    compute_verus_hashes,
     ensure_verification_lib,
     fetch_proofwidgets_assets,
     get_repo_root,

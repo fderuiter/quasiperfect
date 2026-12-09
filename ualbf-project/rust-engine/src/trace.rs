@@ -876,7 +876,7 @@ pub fn canonicalize_trace_file_with_hash(file_path: &str) -> std::io::Result<Str
     canonicalize_trace_content_to_file(&content, file_path)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     canonicalize_trace_file_with_hash(file_path)?;
     Ok(())

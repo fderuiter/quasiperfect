@@ -18,7 +18,6 @@ from spec_export_lib.layout import normalize_mtime_if_lean_spec
 from spec_export_lib.lean_verus_gen import (
     generate_ffi_lean_spec,
     generate_lean_types,
-    generate_verus_specs,
 )
 from spec_export_lib.rust_gen import (
     _format_rust_file,
@@ -151,9 +150,6 @@ def _run_export(repo_root: str) -> None:
         with open(bounds_path, encoding="utf-8") as f:
             bounds = json.loads(f.read())
             bounds_hash = hash_util.hash_file(bounds_path)
-        verus_export_path = generate_verus_specs(bounds, repo_root, bounds_hash)
-        _format_rust_file(verus_export_path, repo_root, strict=True)
-        print(f"Verus specs generated from {bounds_path}")
         generate_ffi(repo_root, schema, schema_hash)
 
         cfg = manifest_util.unpack_bounds_manifest(bounds)
