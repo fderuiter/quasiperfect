@@ -73,6 +73,54 @@ def parse_log(log_content: str):
     return sorted(list(missing_refs)), sorted(list(missing_cits))
 
 
+def parse_layout_warnings(
+    log_content: str, max_overfull_hbox_pt: float = 1.0
+) -> list[str]:
+    """
+    Parses LaTeX log content for layout overflow warnings:
+      - Float too large for page
+      - Overfull \\vbox
+      - Overfull \\hbox exceeding max_overfull_hbox_pt (default 1.0pt)
+    Returns a deduplicated list of matching warning strings in order of appearance.
+    """
+    unwrapped_content = unwrap_log_content(log_content)
+
+    float_too_large_pattern = re.compile(
+        r"(?:LaTeX\s+Warning:\s+)?Float too large for page[^\r\n]*",
+        re.IGNORECASE,
+    )
+    overfull_vbox_pattern = re.compile(
+        r"(?:LaTeX\s+Warning:\s+)?Overfull\s+\\vbox\s*\([^)\r\n]*\)[^\r\n]*",
+    )
+    overfull_hbox_pattern = re.compile(
+        r"(?:LaTeX\s+Warning:\s+)?Overfull\s+\\hbox\s*\((\d+(?:\.\d+)?)pt\s+too\s+wide\)[^\r\n]*",
+    )
+
+    warnings: list[str] = []
+    seen: set[str] = set()
+
+    for line in unwrapped_content.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+
+        matched_text: str | None = None
+        if (m := float_too_large_pattern.search(stripped)) or (
+            m := overfull_vbox_pattern.search(stripped)
+        ):
+            matched_text = m.group(0).strip()
+        elif m := overfull_hbox_pattern.search(stripped):
+            overflow_pt = float(m.group(1))
+            if overflow_pt > max_overfull_hbox_pt:
+                matched_text = m.group(0).strip()
+
+        if matched_text and matched_text not in seen:
+            seen.add(matched_text)
+            warnings.append(matched_text)
+
+    return warnings
+
+
 def parse_blg(blg_content: str) -> tuple[list[str], list[str]]:
     """
     Parses BibTeX .blg log content for errors and warnings.
@@ -172,6 +220,7 @@ def main() -> None:
         sys.exit(1)
 
     missing_refs, missing_cits = parse_log(content)
+    layout_warnings = parse_layout_warnings(content)
 
     blg_missing = False
     blg_read_error: str | None = None
@@ -191,6 +240,7 @@ def main() -> None:
     has_failure = bool(
         missing_refs
         or missing_cits
+        or layout_warnings
         or blg_missing
         or blg_read_error
         or bibtex_errors
@@ -217,6 +267,12 @@ def main() -> None:
             print(f"Missing Citations ({len(missing_cits)}):")
             for cit in missing_cits:
                 print(f"  - {cit}")
+            print()
+
+        if layout_warnings:
+            print(f"Layout Overflow Warnings ({len(layout_warnings)}):")
+            for warn in layout_warnings:
+                print(f"  - {warn}")
             print()
 
         if blg_missing:
