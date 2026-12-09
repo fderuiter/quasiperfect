@@ -220,6 +220,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
                 "ualbf-project/scripts/check_action_pins.py",
                 "ualbf-project/scripts/check_python_quality.py",
                 "ualbf-project/scripts/refresh_tcb_hashes.py",
+                "ualbf-project/scripts/sync_active_file_indices.py",
                 "ualbf-project/scripts/validate_docs.py",
                 "ualbf-project/scripts/validate_tuning_guide.py",
             }
