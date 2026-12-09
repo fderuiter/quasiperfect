@@ -272,7 +272,9 @@ class InputMixin:
                 else 0
             )
             page_step = max(1, visible_rows)
-            if key in (curses.KEY_UP, ord("k")):
+            if key == _ESC_KEY:
+                self.show_lean_overlay = False
+            elif key in (curses.KEY_UP, ord("k")):
                 self.lean_scroll_offset -= 1
                 self._clamp_lean_scroll(visible_rows)
             elif key in (curses.KEY_DOWN, ord("j")):
@@ -287,9 +289,10 @@ class InputMixin:
         elif key == ord("/"):
             self.input_mode = "search"
         elif key == curses.KEY_F3:
-            self.input_mode = "search"
             if getattr(self, "search_query", ""):
                 self._jump_to_search_match(nearest=False, backwards=False)
+            else:
+                self.input_mode = "search"
         elif key == _SHIFT_F3_KEY:
             if getattr(self, "search_query", ""):
                 self._jump_to_search_match(nearest=False, backwards=True)

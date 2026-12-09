@@ -1,5 +1,5 @@
 ---
-import ProofGraphIsland, { type ProofGraphNode } from '../components/islands/ProofGraphIsland';
+import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, {
   type FfiBindingView,
   type FileModuleInfo,
@@ -9,15 +9,26 @@ import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveThe
 import { getTheoremByName, loadProofManifest, theoremSourceUrl } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
-const graphNodes: ProofGraphNode[] = buildLeanProofGraph().map(({ theorems, sourceUrl: _sourceUrl, ...rest }) => ({
-  ...rest,
-  compactTheorems: theorems
-    .map(
-      (t) =>
-        `${t.name}\t${t.status === 'conjectural' ? 'c' : 'p'}${t.hypothesis_dependency ? `\t${t.hypothesis_dependency}` : ''}`,
-    )
-    .join('\n'),
-}));
+const graphNodes = buildLeanProofGraph();
+const compactGraphNodes = graphNodes
+  .map((node) => {
+    const thms = node.theorems
+      .map((t) => `${t.name};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`)
+      .join('|');
+    return [
+      node.id,
+      node.label,
+      node.file,
+      node.layer,
+      node.col,
+      node.row,
+      node.summary,
+      node.imports.join(','),
+      node.fileChecksum,
+      thms,
+    ].join('\t');
+  })
+  .join('\n');
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
@@ -52,6 +63,11 @@ const compactTheorems = proofManifest.theorems
     return `${thm.name}\t${fileIdx}\t${statusCode}\t${thm.checksum}\t${thm.hypothesis_dependency ?? ''}`;
   })
   .join('\n');
+
+const compactExplorerFiles = explorerFiles
+  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer].join('\t'))
+  .join('\n');
+const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
 
 const layerOptions = PROOF_LAYERS.map((layer) => ({
   layer,
@@ -90,7 +106,7 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
 
   <ProofGraphIsland
     client:visible
-    nodes={graphNodes}
+    compactNodes={compactGraphNodes}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
     checkCertUrl={theoremSourceUrl(checkCertThm.file)}
@@ -101,8 +117,8 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
   <TheoremExplorerIsland
     client:idle
     compactTheorems={compactTheorems}
-    files={explorerFiles}
-    moduleOptions={moduleOptions}
+    compactFiles={compactExplorerFiles}
+    compactModuleOptions={compactModuleOptions}
     layerOptions={layerOptions}
     ffiBindings={ffiBindings}
   />

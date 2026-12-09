@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import ts from 'typescript';
+import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,17 +50,41 @@ const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
 
-// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
+// 2b. Verify build-time generated JSON manifest bundle against its formal schema and authoritative manifests
 const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
+const verifiedManifestsSchemaPath = path.join(SITE_DIR, 'schemas', 'verified-manifests.schema.json');
+if (!fs.existsSync(verifiedManifestsSchemaPath)) {
+  fail('Missing formal JSON Schema: schemas/verified-manifests.schema.json');
+}
 if (!fs.existsSync(generatedDataPath)) {
   fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
 } else {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
+  if (fs.existsSync(verifiedManifestsSchemaPath)) {
+    const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaErrors = validateJsonSchema(generated, schema);
+    for (const err of schemaErrors) {
+      fail(`verified-manifests.json schema violation: ${err}`);
+    }
+  }
   if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
     fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
   }
+  if (generated.hashes?.verified_extension_hash !== proofManifest.verified_extension_hash) {
+    fail('verified-manifests.json verified_extension_hash does not match proof_manifest.json');
+  }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+  }
+  if (generated.proof_files_count !== proofManifest.proof_files.length) {
+    fail(
+      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
+    );
+  }
+  if (generated.cross_language_bindings_count !== proofManifest.cross_language_bindings.length) {
+    fail(
+      `verified-manifests.json cross_language_bindings_count (${generated.cross_language_bindings_count}) != proof_manifest.json (${proofManifest.cross_language_bindings.length})`,
+    );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
     fail(
@@ -87,10 +112,18 @@ if (!fs.existsSync(generatedDataPath)) {
   }
 }
 
+const theoremSlug = (name) => `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 const proofsHtml = pageContents.get('proofs/index.html') || '';
 for (const thm of proofManifest.theorems) {
+  const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
     fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`id="${slug}"`)) {
+    fail(`Theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`href="#${slug}"`)) {
+    fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
   }
 }
 
@@ -417,7 +450,196 @@ for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
   }
 }
 
-// 10. Validate Lean proof graph coverage, EXTRA_FFI_FILES classification, and MODULE_SPECS import edges against Lean sources
+// 10. Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility) and source citations
+const raycastIslandPath = path.join(SITE_DIR, 'src', 'components', 'islands', 'RaycastPocklingtonIsland.tsx');
+const raycastIslandSrc = fs.readFileSync(raycastIslandPath, 'utf-8');
+const raycastSourceFile = ts.createSourceFile(
+  path.basename(raycastIslandPath),
+  raycastIslandSrc,
+  ts.ScriptTarget.ES2022,
+  true,
+  ts.ScriptKind.TSX,
+);
+
+function extractRaycastPrefixPresets(sourceFile) {
+  const presets = [];
+  function visit(node) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === 'PREFIX_PRESETS' &&
+      node.initializer &&
+      ts.isArrayLiteralExpression(node.initializer)
+    ) {
+      for (const elem of node.initializer.elements) {
+        if (!ts.isObjectLiteralExpression(elem)) continue;
+        const entry = {};
+        for (const prop of elem.properties) {
+          if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) continue;
+          const key = prop.name.text;
+          if (ts.isStringLiteral(prop.initializer)) {
+            entry[key] = prop.initializer.text;
+          } else if (ts.isBigIntLiteral(prop.initializer)) {
+            entry[key] = BigInt(prop.initializer.text.slice(0, -1));
+          }
+        }
+        presets.push(entry);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return presets;
+}
+
+const raycastPresets = extractRaycastPrefixPresets(raycastSourceFile);
+if (raycastPresets.length === 0) {
+  fail('No PREFIX_PRESETS found in site/src/components/islands/RaycastPocklingtonIsland.tsx');
+}
+
+for (const preset of raycastPresets) {
+  if (
+    typeof preset.id !== 'string' ||
+    typeof preset.label !== 'string' ||
+    typeof preset.nL !== 'bigint' ||
+    typeof preset.sigmaNL !== 'bigint'
+  ) {
+    fail(`Malformed PREFIX_PRESETS entry in RaycastPocklingtonIsland.tsx: ${JSON.stringify(preset)}`);
+    continue;
+  }
+
+  if (preset.nL <= 1n) {
+    fail(`Raycast prefix preset "${preset.id}" must have nL > 1, got ${preset.nL}`);
+    continue;
+  }
+
+  const nLFactors = bigintMath.factorizeExact(preset.nL);
+  let expectedSigmaNL = 1n;
+  for (const { prime, exp } of nLFactors) {
+    if (prime < 3n) {
+      fail(`Raycast prefix preset "${preset.id}" contains non-odd prime factor ${prime}`);
+    }
+    if (!Number.isInteger(exp) || exp < 2 || exp % 2 !== 0) {
+      fail(`Raycast prefix preset "${preset.id}" prime ${prime} has non-positive-even exponent ${exp}`);
+    }
+    const sigma = bigintMath.computeSigmaPrimePower(prime, exp);
+    const invalidFactors = bigintMath.factorizeExact(sigma).filter((f) => !f.validMod8);
+    if (invalidFactors.length > 0) {
+      const detail = invalidFactors.map((f) => `${f.prime} (mod 8 = ${f.mod8})`).join(', ');
+      fail(`Raycast prefix preset "${preset.id}" fails Phase 1 mod-8 sieve at ${prime}^${exp}: ${detail}`);
+    }
+    expectedSigmaNL *= sigma;
+  }
+
+  if (preset.sigmaNL !== expectedSigmaNL) {
+    fail(`Raycast prefix preset "${preset.id}" sigmaNL mismatch: got ${preset.sigmaNL}, expected ${expectedSigmaNL}`);
+  }
+
+  const congruence = bigintMath.computeBipartitionCongruence(preset.nL, preset.sigmaNL);
+  if (congruence.gcdTwoNLSigma !== 1n) {
+    fail(
+      `Raycast prefix preset "${preset.id}" is non-invertible: gcd(2 * ${preset.nL}, ${preset.sigmaNL}) = ${congruence.gcdTwoNLSigma} (expected 1)`,
+    );
+  }
+  if (congruence.inverseModSigma === null || congruence.targetResidue === null) {
+    fail(`Raycast prefix preset "${preset.id}" produced null modular inverse or target residue`);
+  }
+}
+
+if (raycastIslandSrc.includes("?? 'none'")) {
+  fail('RaycastPocklingtonIsland.tsx still uses unexplained bare "none" fallback');
+}
+if (!raycastIslandSrc.includes('congruence.gcdTwoNLSigma')) {
+  fail('RaycastPocklingtonIsland.tsx must surface congruence.gcdTwoNLSigma in non-invertible fallback strings');
+}
+
+for (const staleCitation of ['factorization.rs:L851', 'factorization.rs:L709', 'TCB.md:L31-L32']) {
+  if (raycastIslandSrc.includes(staleCitation)) {
+    fail(`RaycastPocklingtonIsland.tsx still contains stale citation "${staleCitation}"`);
+  }
+  if (foundationsHtml.includes(staleCitation)) {
+    fail(`Built foundations/index.html still contains stale citation "${staleCitation}"`);
+  }
+}
+
+const factorizationCitations = [...raycastIslandSrc.matchAll(/factorization\.rs:L(\d+)/g)];
+if (factorizationCitations.length === 0) {
+  fail('RaycastPocklingtonIsland.tsx has no factorization.rs line citations to verify');
+}
+const tcbCitations = [...raycastIslandSrc.matchAll(/TCB\.md:L(\d+)(?:-L(\d+))?/g)];
+if (tcbCitations.length === 0) {
+  fail('RaycastPocklingtonIsland.tsx has no TCB.md line citations to verify');
+}
+
+const ualbfDirAvailable = fs.existsSync(UALBF_DIR);
+const factorizationRsPath =
+  process.env.UALBF_FACTORIZATION_RS_PATH || path.join(UALBF_DIR, 'rust-engine', 'src', 'math', 'factorization.rs');
+const tcbMdPath = process.env.UALBF_TCB_MD_PATH || path.join(UALBF_DIR, 'TCB.md');
+
+if (ualbfDirAvailable || process.env.UALBF_FACTORIZATION_RS_PATH) {
+  if (!fs.existsSync(factorizationRsPath)) {
+    fail(`Missing factorization.rs at ${factorizationRsPath} for citation verification`);
+  } else {
+    const factorizationLines = fs.readFileSync(factorizationRsPath, 'utf-8').split(/\r?\n/);
+    const raycastLines = raycastIslandSrc.split(/\r?\n/);
+    for (const match of factorizationCitations) {
+      const citedLine = Number(match[1]);
+      const actualLine = factorizationLines[citedLine - 1] ?? '';
+      const srcLineIndex = raycastIslandSrc.slice(0, match.index).split(/\r?\n/).length - 1;
+      const currentLine = raycastLines[srcLineIndex] ?? '';
+      const contextWindow = raycastLines.slice(Math.max(0, srcLineIndex - 3), srcLineIndex + 1).join('\n');
+      const scope =
+        currentLine.includes('verified_is_prime') || currentLine.includes('generate_and_verify_pocklington')
+          ? currentLine
+          : contextWindow;
+
+      const expectsVerifiedIsPrime =
+        scope.includes('verified_is_prime') && !scope.includes('generate_and_verify_pocklington');
+      const expectsPocklington = scope.includes('generate_and_verify_pocklington') || scope.includes('Pocklington');
+
+      if (expectsVerifiedIsPrime) {
+        if (!actualLine.includes('pub fn verified_is_prime(')) {
+          fail(
+            `Stale citation factorization.rs:L${citedLine}: expected "pub fn verified_is_prime(" at line ${citedLine}, found "${actualLine.trim()}"`,
+          );
+        }
+      } else if (expectsPocklington) {
+        if (!actualLine.includes('pub fn generate_and_verify_pocklington(')) {
+          fail(
+            `Stale citation factorization.rs:L${citedLine}: expected "pub fn generate_and_verify_pocklington(" at line ${citedLine}, found "${actualLine.trim()}"`,
+          );
+        }
+      } else if (
+        !actualLine.includes('pub fn verified_is_prime(') &&
+        !actualLine.includes('pub fn generate_and_verify_pocklington(')
+      ) {
+        fail(
+          `Stale citation factorization.rs:L${citedLine}: line ${citedLine} does not define a cited primality function ("${actualLine.trim()}")`,
+        );
+      }
+    }
+  }
+}
+
+if (ualbfDirAvailable || process.env.UALBF_TCB_MD_PATH) {
+  if (!fs.existsSync(tcbMdPath)) {
+    fail(`Missing TCB.md at ${tcbMdPath} for citation verification`);
+  } else {
+    const tcbLines = fs.readFileSync(tcbMdPath, 'utf-8').split(/\r?\n/);
+    for (const match of tcbCitations) {
+      const startLine = Number(match[1]);
+      const endLine = match[2] ? Number(match[2]) : startLine;
+      const excerpt = tcbLines.slice(startLine - 1, endLine).join('\n');
+      if (!excerpt.includes('Inputs Below 2^64') || !excerpt.includes('12-base screening assumption')) {
+        fail(
+          `Stale citation ${match[0]}: lines ${startLine}-${endLine} of TCB.md do not cover the Inputs Below 2^64 / 12-base screening assumption boundary`,
+        );
+      }
+    }
+  }
+}
+
+// 11. Validate Lean proof graph coverage, EXTRA_FFI_FILES classification, and MODULE_SPECS import edges against Lean sources
 async function loadLeanGraphModule() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-lean-graph-check-'));
   try {
@@ -495,7 +717,7 @@ function leanFileToModuleName(relFile) {
 
 const { leanGraph, graphNodes } = await loadLeanGraphModule();
 
-// 10a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
+// 11a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
 const theoremOwners = new Map();
 let totalGraphTheorems = 0;
 for (const node of graphNodes) {
@@ -530,7 +752,7 @@ if (totalGraphTheorems !== proofManifest.theorems.length) {
   );
 }
 
-// 10b. Every file in EXTRA_FFI_FILES is either UALBF/FFI*.lean or directly imports UALBF.FFI
+// 11b. Every file in EXTRA_FFI_FILES is either UALBF/FFI*.lean or directly imports UALBF.FFI
 for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
   const imports = readLeanUalbfImports(ffiFile);
   if (!imports) continue;
@@ -540,7 +762,7 @@ for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
   }
 }
 
-// 10c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
+// 11c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
 const specById = new Map();
 for (const spec of leanGraph.MODULE_SPECS) {
   if (specById.has(spec.id)) {
@@ -588,5 +810,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${graphNodes.length} Lean proof graph nodes (${totalGraphTheorems} theorems), ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
+  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${graphNodes.length} Lean proof graph nodes (${totalGraphTheorems} theorems), ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, ${raycastPresets.length} raycast prefix presets verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
 );

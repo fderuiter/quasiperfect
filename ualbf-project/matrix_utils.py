@@ -1,9 +1,10 @@
 """Centralized matrix linear algebra and target penalty utilities for UALBF verification."""
 
+from collections.abc import Sequence
 from fractions import Fraction
 
 
-def exact_det(matrix):
+def exact_det(matrix: Sequence[Sequence[int | Fraction]]) -> Fraction:
     """Computes the exact determinant of a square matrix with integer/fraction entries
 
     using Gaussian elimination over fractions.Fraction.
@@ -34,7 +35,9 @@ def exact_det(matrix):
     return det
 
 
-def mat_mul(U, B_init):
+def mat_mul(
+    U: Sequence[Sequence[int]], B_init: Sequence[Sequence[int]]
+) -> list[list[int]]:
     """Multiplies two square matrices U and B_init of size n x n."""
     n = len(U)
     res = [[0] * n for _ in range(n)]
@@ -47,7 +50,9 @@ def mat_mul(U, B_init):
     return res
 
 
-def gram_schmidt_ortho(b):
+def gram_schmidt_ortho(
+    b: Sequence[Sequence[int | Fraction]],
+) -> tuple[list[list[Fraction]], list[list[Fraction]]]:
     """Performs Gram-Schmidt Orthogonalization (GSO) over Fraction entries.
 
     Returns (b_star, mu) where:
@@ -84,7 +89,11 @@ def gram_schmidt_ortho(b):
     return b_star, mu
 
 
-def verify_lll_conditions(b_reduced, dim, delta=Fraction(3, 4)):
+def verify_lll_conditions(
+    b_reduced: Sequence[Sequence[int | Fraction]],
+    dim: int,
+    delta: Fraction = Fraction(3, 4),
+) -> tuple[list[list[Fraction]], list[list[Fraction]]]:
     """Verifies that the basis b_reduced is LLL-reduced according to:
 
     1. Size-reduction condition: |mu_{i,j}| <= 1/2 for all j < i.
@@ -119,7 +128,7 @@ def verify_lll_conditions(b_reduced, dim, delta=Fraction(3, 4)):
     return b_star, mu
 
 
-def compute_target_penalty(m, base=1000000000.0):
+def compute_target_penalty(m: int, base: float = 1000000000.0) -> float:
     """Computes dynamic target penalty scaling factor for dimension m."""
     if m < 2 or m > 16:
         return base

@@ -10,6 +10,7 @@ MIN_WIDTH = 70
 MIN_HEIGHT = 24
 COMPACT_HEADER_HEIGHT_THRESHOLD = 28
 LEAN_OVERLAY_SPLIT_HEIGHT_THRESHOLD = 30
+MIN_LEAN_OVERLAY_SPLIT_ROWS = 5
 NARROW_FOOTER_WIDTH_THRESHOLD = 95
 FULL_HEADER_LINES = 5
 MAIN_PANEL_HEIGHT = 15
@@ -116,10 +117,17 @@ class DashboardLayout:
         return self.lean_overlay.visible_rows if self.lean_overlay is not None else 0
 
 
+def _can_split_lean_overlay(y: int, height: int) -> bool:
+    """Return True when split mode leaves at least MIN_LEAN_OVERLAY_SPLIT_ROWS theorem rows."""
+    available_h = max(0, height - y - 1)
+    split_visible_rows = available_h - MAIN_PANEL_HEIGHT - LEAN_OVERLAY_CHROME_ROWS
+    return split_visible_rows >= MIN_LEAN_OVERLAY_SPLIT_ROWS
+
+
 def compute_lean_overlay_bounds(y: int, height: int) -> tuple[int, int]:
     """Return (max_panel_h, visible_rows) for the Lean overlay starting at row y."""
     available_h = max(0, height - y - 1)
-    if height >= LEAN_OVERLAY_SPLIT_HEIGHT_THRESHOLD:
+    if _can_split_lean_overlay(y, height):
         max_panel_h = max(0, available_h - MAIN_PANEL_HEIGHT)
     else:
         max_panel_h = available_h
@@ -232,6 +240,7 @@ def compute_dashboard_layout(
     bar_w = panel_w - 12
 
     if show_lean_overlay:
+        can_split = _can_split_lean_overlay(body_y, height)
         max_panel_h, visible_rows = compute_lean_overlay_bounds(body_y, height)
         shown_theorems = min(max(0, total_lean_theorems), visible_rows)
         overlay_panel_h = min(max_panel_h, shown_theorems + LEAN_OVERLAY_CHROME_ROWS)
@@ -245,7 +254,7 @@ def compute_dashboard_layout(
         )
         main_panel: MainPanelLayout | None = None
         progress_y: int | None = None
-        if height >= LEAN_OVERLAY_SPLIT_HEIGHT_THRESHOLD:
+        if can_split:
             main_y = body_y + overlay_panel_h
             if main_y + MAIN_PANEL_HEIGHT <= footer_y:
                 main_panel = _build_main_panel_layout(main_y, width)
@@ -348,8 +357,9 @@ def compute_footer_text(
     max_exp: int = 43,
     input_mode: str = "none",
     input_query: str = "",
+    toast_text: str = "",
 ) -> str:
-    """Return state-specific footer keybinding hints or modal search/filter prompt."""
+    """Return state-specific footer keybinding hints, toast, or modal search/filter prompt."""
     narrow = width < NARROW_FOOTER_WIDTH_THRESHOLD
     if run_state == RunState.SHUTTING_DOWN:
         if narrow:
@@ -365,10 +375,12 @@ def compute_footer_text(
         if narrow:
             return f" Filter: {input_query}_ [Enter/Esc] "
         return f" Filter (|): {input_query}_  (Enter=Apply  Esc=Clear) "
+    if toast_text:
+        return toast_text if toast_text.startswith(" ") else f" {toast_text} "
     if show_lean_overlay:
         if narrow:
-            return " q=Quit  l=Close Lean  ↑/↓/j/k=Scroll "
-        return " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
+            return " q=Quit  l/Esc=Close Lean  ↑/↓/j/k=Scroll "
+        return " q=Quit  l/Esc=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
     if run_state == RunState.COMPLETED:
         if can_raise_bounds:
             if narrow:
@@ -379,20 +391,34 @@ def compute_footer_text(
         return f" Search complete (10^{max_exp} ceiling reached).  e=Export  q=Quit "
     if run_state == RunState.FAILED_LEAN:
         if can_raise_bounds:
-            if narrow:
-                return " Lean failed. r=Retry  s=Skip  e=Export  q=Quit "
-            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            if width < 100:
+                scroll = " j/k" if log_visible_rows > 0 else ""
+                return f" Lean failed. r=Retry s=Skip e=Export q=Quit l=Lean{scroll} "
+            if width < 112:
+                scroll = " ↑/↓" if log_visible_rows > 0 else ""
+                return f" Lean build failed r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll}"
+            scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            return f" Lean build failed. r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll}"
         if narrow:
-            return " Lean failed. r=Retry  e=Export  q=Quit "
-        return " Lean build failed. r=Retry same bounds  e=Export  q=Quit "
+            scroll = " ↑/↓/j/k" if log_visible_rows > 0 else ""
+            return f" Lean failed. r=Retry e=Export q=Quit l=Lean{scroll} "
+        scroll = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+        return f" Lean build failed. r=Retry same bounds  e=Export  q=Quit  l=Lean{scroll} "
     if run_state == RunState.FAILED_ENGINE:
         if can_raise_bounds:
-            if narrow:
-                return " Engine failed. r=Retry  s=Skip  e=Export  q=Quit "
-            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            if width < 100:
+                scroll = " j/k" if log_visible_rows > 0 else ""
+                return f" Engine failed. r=Retry s=Skip e=Export q=Quit l=Lean{scroll}"
+            if width < 112:
+                scroll = " ↑/↓" if log_visible_rows > 0 else ""
+                return f" Engine failed r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll} "
+            scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            return f" Engine failed. r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll} "
         if narrow:
-            return " Engine failed. r=Retry  e=Export  q=Quit "
-        return " Engine failed. r=Retry same bounds  e=Export  q=Quit "
+            scroll = " ↑/↓/j/k" if log_visible_rows > 0 else ""
+            return f" Engine failed. r=Retry e=Export q=Quit l=Lean{scroll} "
+        scroll = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+        return f" Engine failed. r=Retry same bounds  e=Export  q=Quit  l=Lean{scroll} "
     if run_state == RunState.RUNNING_LEAN:
         return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
 
@@ -441,6 +467,7 @@ def compute_footer_layout(
     max_exp: int = 43,
     input_mode: str = "none",
     input_query: str = "",
+    toast_text: str = "",
 ) -> FooterLayout:
     """Compute non-overlapping footer text and timestamp coordinates."""
     footer_y = max(0, height - 1)
@@ -457,6 +484,7 @@ def compute_footer_layout(
         max_exp=max_exp,
         input_mode=input_mode,
         input_query=input_query,
+        toast_text=toast_text,
     )
     if input_mode in ("search", "filter") and run_state != RunState.SHUTTING_DOWN:
         fitted_text = _fit_modal_footer_text(

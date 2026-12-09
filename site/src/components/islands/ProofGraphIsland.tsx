@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { LeanModuleNode, TheoremSummary } from '../../lib/leanGraph';
+import type { LeanModuleNode, ProofLayer, TheoremSummary } from '../../lib/leanGraph';
 import { theoremSlug, theoremSourceUrl } from '../../lib/theoremUtils';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
 export type ArchitectureMode = 'proof-tree' | 'legacy-ffi';
 
-export type ProofGraphNode = Omit<LeanModuleNode, 'theorems' | 'sourceUrl'> & {
-  compactTheorems: string;
-};
-
 export interface ProofGraphProps {
-  nodes: ProofGraphNode[];
+  /** Compact TSV lines: id\tlabel\tfile\tlayer\tcol\trow\tsummary\timports(csv)\tfileChecksum\ttheorems(name;p|c;hyp joined by |) */
+  compactNodes: string;
   checkCertTheoremName: string;
   checkCertChecksum: string;
   checkCertUrl: string;
@@ -18,12 +15,34 @@ export interface ProofGraphProps {
   checkerUrl: string;
 }
 
-function parseCompactTheorems(compact: string): TheoremSummary[] {
-  if (!compact) return [];
-  return compact.split('\n').map((line) => {
-    const [name, statusCode, hypothesis] = line.split('\t');
-    const status = statusCode === 'c' ? 'conjectural' : 'proven';
-    return hypothesis ? { name, status, hypothesis_dependency: hypothesis } : { name, status };
+function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
+  if (!compactNodes) return [];
+  return compactNodes.split('\n').map((line) => {
+    const [id, label, file, layer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
+      line.split('\t');
+    const theorems: TheoremSummary[] = theoremsStr
+      ? theoremsStr.split('|').map((entry) => {
+          const [name, statusCode, hyp] = entry.split(';');
+          return {
+            name,
+            status: statusCode === 'c' ? 'conjectural' : 'proven',
+            ...(hyp ? { hypothesis_dependency: hyp } : {}),
+          };
+        })
+      : [];
+    return {
+      id,
+      label,
+      file,
+      layer: layer as ProofLayer,
+      col: Number(colStr),
+      row: Number(rowStr),
+      summary,
+      imports: importsStr ? importsStr.split(',') : [],
+      theorems,
+      fileChecksum,
+      sourceUrl: theoremSourceUrl(file),
+    };
   });
 }
 
@@ -58,22 +77,14 @@ const CERT_TREE_CONSTRUCTORS = [
 ];
 
 export default function ProofGraphIsland({
-  nodes: rawNodes,
+  compactNodes,
   checkCertTheoremName,
   checkCertChecksum,
   checkCertUrl,
   schemaUrl,
   checkerUrl,
 }: ProofGraphProps) {
-  const nodes = useMemo<LeanModuleNode[]>(
-    () =>
-      rawNodes.map((n) => ({
-        ...n,
-        theorems: parseCompactTheorems(n.compactTheorems),
-        sourceUrl: theoremSourceUrl(n.file),
-      })),
-    [rawNodes],
-  );
+  const nodes = useMemo(() => parseCompactNodes(compactNodes), [compactNodes]);
   const [mode, setMode] = useState<ArchitectureMode>('proof-tree');
   const [selectedIndex, setSelectedIndex] = useState<number>(() => {
     const certIdx = nodes.findIndex((n) => n.id === 'Soundness');

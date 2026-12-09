@@ -7,8 +7,8 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Collection, Sequence
+from typing import Any, TextIO
 
 import cli_util
 import hash_util
@@ -35,6 +35,7 @@ from auditor_lib.json_output import (
     _report_manifest_failures,
 )
 from auditor_lib.manifest_lean import (
+    FailureRecorder,
     _derive_lean_module_imports,
     _load_existing_manifest,
     _run_lean_verification_stage,
@@ -44,23 +45,23 @@ from verify_metadata import extract_axioms_from_lean_source
 
 
 def _populate_manifest_theorems(
-    manifest,
-    has_lean,
-    theorem_statuses,
-    existing_statuses,
-    existing_entries,
-    cwd,
-    proof_dir,
-    disk_proof_files,
-    core_theorems,
-    conjectural_theorems,
-    allowed_axioms,
-    record_failure,
-    repo_root=None,
-):
+    manifest: dict[str, Any],
+    has_lean: bool,
+    theorem_statuses: dict[str, str],
+    existing_statuses: dict[str, str],
+    existing_entries: dict[str, dict[str, Any]],
+    cwd: str,
+    proof_dir: str,
+    disk_proof_files: Sequence[str],
+    core_theorems: Sequence[str],
+    conjectural_theorems: Sequence[str],
+    allowed_axioms: Collection[str],
+    record_failure: FailureRecorder,
+    repo_root: str | None = None,
+) -> None:
     checksum_fn = resolve_auditor_attr("theorem_checksum", theorem_checksum)
 
-    def _compute_checksum(name, rel_file, status):
+    def _compute_checksum(name: str, rel_file: str, status: str) -> str:
         if checksum_fn is theorem_checksum and repo_root is not None:
             return checksum_fn(name, rel_file, status, repo_root=repo_root)
         return checksum_fn(name, rel_file, status)
@@ -124,7 +125,7 @@ def _populate_manifest_theorems(
                 record_failure("unapproved_axiom_or_sorry", ax_name)
 
 
-def _validate_bounds_manifest(manifest, repo_root):
+def _validate_bounds_manifest(manifest: dict[str, Any], repo_root: str) -> None:
     bounds_manifest_path = os.path.join(repo_root, "bounds_manifest.json")
     if not os.path.exists(bounds_manifest_path):
         print(
@@ -175,7 +176,12 @@ def _validate_bounds_manifest(manifest, repo_root):
         )
 
 
-def _populate_bindings(manifest, repo_root, cwd, record_failure):
+def _populate_bindings(
+    manifest: dict[str, Any],
+    repo_root: str,
+    cwd: str,
+    record_failure: FailureRecorder,
+) -> None:
     ghost_map = resolve_auditor_attr("GHOST_PRUNING_BINDINGS", GHOST_PRUNING_BINDINGS)
     thm_checksum_map = {t["name"]: t["checksum"] for t in manifest.get("theorems", [])}
     ghost_bindings = {}
@@ -213,7 +219,9 @@ def _populate_bindings(manifest, repo_root, cwd, record_failure):
         manifest["cross_language_bindings"] = []
 
 
-def _run_verification_cli_hash(repo_root, cli_path, extra_args):
+def _run_verification_cli_hash(
+    repo_root: str, cli_path: str | None, extra_args: list[str]
+) -> subprocess.CompletedProcess[str]:
     result = None
     if cli_path and os.path.exists(cli_path):
         result = subprocess.run(
@@ -246,7 +254,7 @@ def _run_verification_cli_hash(repo_root, cli_path, extra_args):
     return result
 
 
-def _find_verification_cli_path(repo_root):
+def _find_verification_cli_path(repo_root: str) -> str | None:
     candidate_cli_paths = [
         os.path.join(repo_root, "target", "release", "verification_cli"),
         os.path.join(
@@ -259,7 +267,7 @@ def _find_verification_cli_path(repo_root):
     return next((c for c in candidate_cli_paths if os.path.exists(c)), None)
 
 
-def _populate_tcb_files(manifest, repo_root):
+def _populate_tcb_files(manifest: dict[str, Any], repo_root: str) -> None:
     if not os.path.exists(os.path.join(repo_root, "Cargo.toml")):
         return
 
@@ -286,7 +294,7 @@ def _populate_tcb_files(manifest, repo_root):
         manifest["tcb_files"] = sorted(parsed, key=lambda x: x["file"])
 
 
-def _compute_tcb_hashes(manifest, repo_root):
+def _compute_tcb_hashes(manifest: dict[str, Any], repo_root: str) -> None:
     if not os.path.exists(os.path.join(repo_root, "Cargo.toml")):
         return
 
@@ -487,12 +495,12 @@ def _run_targeted_audit(
     theorems: Sequence[str],
     files: Sequence[str],
     json_mode: bool = False,
-    json_out=None,
+    json_out: TextIO | None = None,
     repo_root: str | None = None,
 ) -> None:
     failure_categories: dict[str, list[str]] = {}
 
-    def record_failure(category, detail=None):
+    def record_failure(category: str, detail: str | None = None) -> None:
         details = failure_categories.setdefault(category, [])
         if detail and detail not in details:
             details.append(detail)
@@ -598,14 +606,14 @@ def _run_targeted_audit(
 
 
 def _generate_manifest_impl(
-    check_mode=False,
-    host_manifest_path=None,
-    commit_state=None,
-    json_mode=False,
-    repo_root=None,
-    theorems=None,
-    files=None,
-):
+    check_mode: bool = False,
+    host_manifest_path: str | None = None,
+    commit_state: dict[str, Any] | None = None,
+    json_mode: bool = False,
+    repo_root: str | None = None,
+    theorems: Sequence[str] | None = None,
+    files: Sequence[str] | None = None,
+) -> None:
     json_out = sys.stdout
     stdout_ctx = (
         contextlib.redirect_stdout(sys.stderr)
@@ -632,14 +640,14 @@ def _generate_manifest_impl(
 
 
 def _check_unmanifested_proof_files(
-    existing_registered_files,
-    old_manifest,
-    disk_proof_files,
+    existing_registered_files: set[str],
+    old_manifest: dict[str, Any],
+    disk_proof_files: Sequence[str],
     *,
-    check_mode=False,
-    json_mode=False,
-    json_out=None,
-):
+    check_mode: bool = False,
+    json_mode: bool = False,
+    json_out: TextIO | None = None,
+) -> None:
     if not (existing_registered_files and old_manifest.get("proof_files")):
         return
     unmanifested = [
@@ -667,16 +675,16 @@ def _check_unmanifested_proof_files(
 
 
 def _generate_manifest_body(
-    check_mode=False,
-    host_manifest_path=None,
-    commit_state=None,
-    json_mode=False,
-    json_out=None,
-    repo_root=None,
-):
+    check_mode: bool = False,
+    host_manifest_path: str | None = None,
+    commit_state: dict[str, Any] | None = None,
+    json_mode: bool = False,
+    json_out: TextIO | None = None,
+    repo_root: str | None = None,
+) -> None:
     failure_categories: dict[str, list[str]] = {}
 
-    def record_failure(category, detail=None):
+    def record_failure(category: str, detail: str | None = None) -> None:
         details = failure_categories.setdefault(category, [])
         if detail and detail not in details:
             details.append(detail)
@@ -687,7 +695,7 @@ def _generate_manifest_body(
     manifest: dict[str, Any] = {"theorems": []}
 
     explicit_repo_root = repo_root is not None
-    if explicit_repo_root:
+    if repo_root is not None:
         resolved_root = os.path.abspath(repo_root)
     else:
         resolved_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
