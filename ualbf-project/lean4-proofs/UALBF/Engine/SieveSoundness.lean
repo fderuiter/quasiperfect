@@ -1,5 +1,6 @@
 import Mathlib.Data.Nat.Factorization.Basic
 import UALBF.Basic
+import UALBF.Pure.Arithmetic
 import UALBF.Engine.Bipartition
 import UALBF.QPN.Obstruction
 import UALBF.Engine.Obstruction
@@ -198,5 +199,68 @@ theorem passes_raycast_sieve_spec (z pe pe1 : ℕ) (_hpe : 0 < pe) (_hpe1 : 0 < 
 theorem verified_passes_raycast_sieve (z pe pe1 : ℕ) (hpe : 0 < pe) (hpe1 : 0 < pe1) :
     ¬ (z % pe = 0 ∧ z % pe1 ≠ 0) ↔ (z % pe ≠ 0 ∨ z % pe1 = 0) :=
   passes_raycast_sieve_spec z pe pe1 hpe hpe1
+
+/-- Recursive finite-difference step for Phase 4 quotient evaluation along `z_k = z_0 + k * m * s_l`. -/
+def raycastQuotientState (n_l s_l z_0 m : ℕ) : ℕ → ℕ × ℕ
+  | 0 => ((2 * n_l * z_0 ^ 2 + 1) / s_l, 4 * n_l * m * z_0 + 2 * n_l * m ^ 2 * s_l)
+  | k + 1 =>
+    let (q, d) := raycastQuotientState n_l s_l z_0 m k
+    (q + d, d + 4 * n_l * m ^ 2 * s_l)
+
+/-- Soundness of root/chunk-level remainder pruning: if `2 * n_l * z_0^2 + 1` is not divisible by `s_l`,
+    then no offset `k` along `z_k = z_0 + k * m * s_l` yields an exact quotient. -/
+theorem raycast_remainder_invariant_sound (n_l s_l z_0 m k : ℕ)
+    (h_ne : (2 * n_l * z_0 ^ 2 + 1) % s_l ≠ 0) :
+    (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) % s_l ≠ 0 := by
+  rw [UALBF.Pure.Arithmetic.raycast_numerator_mod_invariant n_l s_l z_0 m k]
+  exact h_ne
+
+/-- Soundness of the Phase 4 finite-difference recurrence: at every offset `k`, the first component
+    of `raycastQuotientState` equals `(2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l` and the second
+    component equals the exact forward difference `4 * n_l * m * z_0 + 2 * n_l * m^2 * s_l + 4 * n_l * m^2 * s_l * k`. -/
+theorem raycast_quotient_recurrence_sound (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
+    (raycastQuotientState n_l s_l z_0 m k).1 = (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) / s_l ∧
+      (raycastQuotientState n_l s_l z_0 m k).2 =
+        4 * n_l * m * z_0 + 2 * n_l * m ^ 2 * s_l + 4 * n_l * m ^ 2 * s_l * k := by
+  induction k with
+  | zero =>
+    simp [raycastQuotientState]
+  | succ k ih =>
+    rcases ih with ⟨hq, hd⟩
+    simp only [raycastQuotientState]
+    constructor
+    · rw [hq, hd, UALBF.Pure.Arithmetic.raycast_quotient_step n_l s_l z_0 m k hs]
+    · rw [hd]
+      ring
+
+/-- Soundness of the Phase 4 `z^2 + z + 1` lower bound: if `N = n_l * z^2` is quasiperfect with
+    `Nat.Coprime n_l (z^2)`, `s_l = sigma n_l > 0`, and `z > 1`, then the required quotient
+    `(2 * n_l * z^2 + 1) / s_l` is at least `z^2 + z + 1`. -/
+theorem raycast_sigma_sq_lower_bound_sound {n_l z : ℕ}
+    (h_qpn : IsQuasiperfect (n_l * z ^ 2))
+    (h_cop : Nat.Coprime n_l (z ^ 2))
+    (hz : 1 < z)
+    (hs_pos : 0 < sigma n_l) :
+    z ^ 2 + z + 1 ≤ (2 * n_l * z ^ 2 + 1) / sigma n_l := by
+  have h_sigma_mul : sigma (n_l * z ^ 2) = sigma n_l * sigma (z ^ 2) := by
+    unfold sigma
+    exact Nat.Coprime.sum_divisors_mul h_cop
+  have h_eq : sigma n_l * sigma (z ^ 2) = 2 * n_l * z ^ 2 + 1 := by
+    have h_def : sigma (n_l * z ^ 2) = 2 * (n_l * z ^ 2) + 1 := h_qpn.2
+    rw [h_sigma_mul] at h_def
+    linarith
+  have h_div : (2 * n_l * z ^ 2 + 1) / sigma n_l = sigma (z ^ 2) := by
+    rw [← h_eq, Nat.mul_div_cancel_left _ hs_pos]
+  rw [h_div]
+  exact UALBF.Pure.Arithmetic.sigma_sq_ge_sq_add_self_add_one z hz
+
+/-- Soundness of the Phase 4 prime fast-path: for `z > 1`, when `required_s_r = z^2 + z + 1`,
+    the exact candidate check `sigma (z^2) = required_s_r` is equivalent to `Nat.Prime z`. -/
+theorem raycast_prime_fast_path_sound {z required_s_r : ℕ}
+    (hz : 1 < z)
+    (h_req : required_s_r = z ^ 2 + z + 1) :
+    sigma (z ^ 2) = required_s_r ↔ Nat.Prime z := by
+  rw [h_req]
+  exact UALBF.Pure.Arithmetic.sigma_sq_eq_sq_add_self_add_one_iff_prime z hz
 
 end UALBF.Engine.SieveSoundness
