@@ -343,6 +343,15 @@
               !(builtins.elem base [ "node_modules" "reports" ]);
         };
 
+        leanProofSources = pkgs.lib.cleanSourceWith {
+          src = ./ualbf-project/lean4-proofs;
+          filter = path: type:
+            let
+              base = baseNameOf path;
+            in
+              base != ".lake" && (type == "directory" || pkgs.lib.hasSuffix ".lean" (toString path));
+        };
+
         siteNpmDepsHash = "sha256-XKrPh47pqxhViHe5jYvpK7kEkIsTWOjPbCOVSICUIt4=";
 
         sitePkg = pkgs.buildNpmPackage {
@@ -355,6 +364,7 @@
           ASTRO_TELEMETRY_DISABLED = "1";
           UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
           UALBF_BOUNDS_MANIFEST_PATH = ./ualbf-project/bounds_manifest.json;
+          UALBF_LEAN_PROOFS_DIR = leanProofSources;
 
           doCheck = true;
           checkPhase = ''

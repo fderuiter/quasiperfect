@@ -1,5 +1,5 @@
 ---
-import ProofGraphIsland from '../components/islands/ProofGraphIsland';
+import ProofGraphIsland, { type ProofGraphNode } from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, {
   type FfiBindingView,
   type FileModuleInfo,
@@ -9,7 +9,15 @@ import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveThe
 import { getTheoremByName, loadProofManifest, theoremSourceUrl } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
-const graphNodes = buildLeanProofGraph();
+const graphNodes: ProofGraphNode[] = buildLeanProofGraph().map(({ theorems, sourceUrl: _sourceUrl, ...rest }) => ({
+  ...rest,
+  compactTheorems: theorems
+    .map(
+      (t) =>
+        `${t.name}\t${t.status === 'conjectural' ? 'c' : 'p'}${t.hypothesis_dependency ? `\t${t.hypothesis_dependency}` : ''}`,
+    )
+    .join('\n'),
+}));
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');

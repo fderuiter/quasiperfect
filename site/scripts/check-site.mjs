@@ -11,6 +11,7 @@ const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
+const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || path.join(UALBF_DIR, 'lean4-proofs');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
@@ -416,6 +417,168 @@ for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
   }
 }
 
+// 10. Validate Lean proof graph coverage, EXTRA_FFI_FILES classification, and MODULE_SPECS import edges against Lean sources
+async function loadLeanGraphModule() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-lean-graph-check-'));
+  try {
+    const transpile = (srcPath) => {
+      const source = fs.readFileSync(srcPath, 'utf-8');
+      return ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+        },
+        fileName: path.basename(srcPath),
+      }).outputText;
+    };
+
+    const theoremUtilsJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'theoremUtils.ts'));
+    const manifestsJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'manifests.ts')).replace(
+      /from\s+['"]\.\/theoremUtils['"]/g,
+      "from './theoremUtils.mjs'",
+    );
+    const leanGraphJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'leanGraph.ts')).replace(
+      /from\s+['"]\.\/manifests['"]/g,
+      "from './manifests.mjs'",
+    );
+
+    const theoremUtilsTmp = path.join(tmpDir, 'theoremUtils.mjs');
+    const manifestsTmp = path.join(tmpDir, 'manifests.mjs');
+    const leanGraphTmp = path.join(tmpDir, 'leanGraph.mjs');
+    fs.writeFileSync(theoremUtilsTmp, theoremUtilsJs, 'utf-8');
+    fs.writeFileSync(manifestsTmp, manifestsJs, 'utf-8');
+    fs.writeFileSync(leanGraphTmp, leanGraphJs, 'utf-8');
+
+    const prevManifestEnv = process.env.UALBF_PROOF_MANIFEST_PATH;
+    process.env.UALBF_PROOF_MANIFEST_PATH = proofManifestPath;
+    try {
+      const leanGraph = await import(pathToFileURL(leanGraphTmp).href);
+      const graphNodes = leanGraph.buildLeanProofGraph();
+      return { leanGraph, graphNodes };
+    } finally {
+      if (prevManifestEnv === undefined) {
+        delete process.env.UALBF_PROOF_MANIFEST_PATH;
+      } else {
+        process.env.UALBF_PROOF_MANIFEST_PATH = prevManifestEnv;
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+const leanImportsCache = new Map();
+function readLeanUalbfImports(relFile) {
+  if (leanImportsCache.has(relFile)) {
+    return leanImportsCache.get(relFile);
+  }
+  const fullPath = path.join(LEAN_PROOFS_DIR, relFile);
+  if (!fs.existsSync(fullPath)) {
+    fail(`Lean source file referenced by leanGraph.ts not found: ${fullPath}`);
+    leanImportsCache.set(relFile, null);
+    return null;
+  }
+  const imports = new Set();
+  for (const line of fs.readFileSync(fullPath, 'utf-8').split(/\r?\n/)) {
+    const match = line.match(/^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b/);
+    if (match) {
+      imports.add(match[1]);
+    }
+  }
+  leanImportsCache.set(relFile, imports);
+  return imports;
+}
+
+function leanFileToModuleName(relFile) {
+  return relFile.replace(/\.lean$/, '').replace(/\//g, '.');
+}
+
+const { leanGraph, graphNodes } = await loadLeanGraphModule();
+
+// 10a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
+const theoremOwners = new Map();
+let totalGraphTheorems = 0;
+for (const node of graphNodes) {
+  for (const thm of node.theorems) {
+    totalGraphTheorems += 1;
+    const owners = theoremOwners.get(thm.name) ?? [];
+    owners.push(node.id);
+    theoremOwners.set(thm.name, owners);
+  }
+}
+const manifestTheoremNames = new Set(proofManifest.theorems.map((t) => t.name));
+for (const thm of proofManifest.theorems) {
+  const owners = theoremOwners.get(thm.name) ?? [];
+  if (owners.length === 0) {
+    fail(
+      `Manifest theorem "${thm.name}" (${thm.file}) is not mapped to any node in buildLeanProofGraph() (add a spec to MODULE_SPECS)`,
+    );
+  } else if (owners.length > 1) {
+    fail(
+      `Manifest theorem "${thm.name}" (${thm.file}) is mapped to multiple nodes in buildLeanProofGraph(): ${owners.join(', ')}`,
+    );
+  }
+}
+for (const [thmName, owners] of theoremOwners.entries()) {
+  if (!manifestTheoremNames.has(thmName)) {
+    fail(`Graph node(s) ${owners.join(', ')} contain theorem "${thmName}" not present in proof_manifest.json`);
+  }
+}
+if (totalGraphTheorems !== proofManifest.theorems.length) {
+  fail(
+    `buildLeanProofGraph() total theorem count (${totalGraphTheorems}) != proof_manifest.json (${proofManifest.theorems.length})`,
+  );
+}
+
+// 10b. Every file in EXTRA_FFI_FILES is either UALBF/FFI*.lean or directly imports UALBF.FFI
+for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
+  const imports = readLeanUalbfImports(ffiFile);
+  if (!imports) continue;
+  const isFfiCoreFile = /^UALBF\/FFI[^/]*\.lean$/.test(ffiFile);
+  if (!isFfiCoreFile && !imports.has('UALBF.FFI')) {
+    fail(`EXTRA_FFI_FILES entry "${ffiFile}" is neither an UALBF/FFI*.lean file nor directly imports UALBF.FFI`);
+  }
+}
+
+// 10c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
+const specById = new Map();
+for (const spec of leanGraph.MODULE_SPECS) {
+  if (specById.has(spec.id)) {
+    fail(`Duplicate MODULE_SPECS node id "${spec.id}"`);
+  }
+  specById.set(spec.id, spec);
+}
+for (const spec of leanGraph.MODULE_SPECS) {
+  const sourceFiles = spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file];
+  const actualImports = new Set();
+  let missingSource = false;
+  for (const srcFile of sourceFiles) {
+    const fileImports = readLeanUalbfImports(srcFile);
+    if (!fileImports) {
+      missingSource = true;
+      continue;
+    }
+    for (const imp of fileImports) {
+      actualImports.add(imp);
+    }
+  }
+  if (missingSource) continue;
+
+  for (const impId of spec.imports) {
+    const targetSpec = specById.get(impId);
+    if (!targetSpec) {
+      fail(`MODULE_SPECS node "${spec.id}" declares unknown import "${impId}"`);
+      continue;
+    }
+    const expectedLeanModule = leanFileToModuleName(targetSpec.file);
+    if (!actualImports.has(expectedLeanModule)) {
+      fail(
+        `MODULE_SPECS edge "${spec.id}" -> "${impId}" does not match any "import ${expectedLeanModule}" in ${sourceFiles.join(', ')}`,
+      );
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error(`Site check failed with ${errors.length} error(s):`);
   for (const err of errors) {
@@ -425,5 +588,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
+  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${graphNodes.length} Lean proof graph nodes (${totalGraphTheorems} theorems), ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
 );
