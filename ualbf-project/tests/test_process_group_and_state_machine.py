@@ -299,7 +299,10 @@ def test_run_lake_build_fetches_mathlib_cache_when_build_dir_missing(
     lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
     lps.run_lake_build(str(tmp_path), q)
 
-    assert commands == [["lake", "exe", "cache", "get"], ["lake", "build"]]
+    assert commands == [
+        ["lake", "exe", "cache", "get"],
+        ["lake", "build", "UALBF", "UALBF:static"],
+    ]
     assert lps.build_ok is True
     assert lps.build_warnings == []
     assert runner.active_process is None
@@ -330,7 +333,7 @@ def test_run_lake_build_skips_cache_when_build_dir_exists(tmp_path, monkeypatch)
     lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
     lps.run_lake_build(str(tmp_path), q)
 
-    assert commands == [["lake", "build"]]
+    assert commands == [["lake", "build", "UALBF", "UALBF:static"]]
     assert lps.build_ok is True
     assert runner.active_process is None
 
@@ -353,7 +356,7 @@ def test_run_lake_build_skips_cache_on_github_actions(tmp_path, monkeypatch):
     lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
     lps.run_lake_build(str(tmp_path), q)
 
-    assert commands == [["lake", "build"]]
+    assert commands == [["lake", "build", "UALBF", "UALBF:static"]]
     assert lps.build_ok is True
     assert runner.active_process is None
 
@@ -389,7 +392,10 @@ def test_run_lake_build_continues_when_cache_fetch_fails(tmp_path, monkeypatch):
     lps = run_gui.LeanProofStatus(str(tmp_path), runner=runner)
     lps.run_lake_build(str(tmp_path), q)
 
-    assert commands == [["lake", "exe", "cache", "get"], ["lake", "build"]]
+    assert commands == [
+        ["lake", "exe", "cache", "get"],
+        ["lake", "build", "UALBF", "UALBF:static"],
+    ]
     assert lps.build_ok is True
     assert len(lps.build_warnings) == 1
     assert "exited with code 1" in lps.build_warnings[0]
