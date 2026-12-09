@@ -9,18 +9,16 @@ mod tests;
 
 #[cfg(all(feature = "signing", test))]
 pub(crate) use certificate_emit::resolve_signing_trace_hash;
+pub(crate) use reporter::register_shutdown_signals;
 
 use bootstrap::{initialize_runtime_and_bounds, run_phase1_and_prepare_bounds};
 #[cfg(feature = "signing")]
 use certificate_emit::emit_formal_certificate;
-use certificate_emit::{
-    run_lean_cert_emission_mode, run_proof_tree_bundle_mode, run_proof_tree_mode,
-};
 use init_config::run_init_config_mode;
 use modes::{
     finalize_worker_receipt_and_exit, run_controller_mode, run_standalone_mode, run_worker_mode,
 };
-use reporter::{join_stdout_reporter, register_shutdown_signals, spawn_stdout_reporter};
+use reporter::{join_stdout_reporter, spawn_stdout_reporter};
 
 use crate::certificate::{resolve_merged_sidecar_and_hash, validate_certificate_readiness};
 use crate::cli::EngineCli;
@@ -29,22 +27,12 @@ use crate::startup::StartupError;
 use crate::startup::{EXIT_CONFIG_ERROR, EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS};
 use crate::{checkpoint, distributed, policy, sidecar_resolver, sieve};
 
-pub(crate) fn run_engine(cli: EngineCli) {
+pub(crate) fn run_engine(mut cli: EngineCli) {
     if let Some(init_target) = cli.init_config {
         run_init_config_mode(&init_target, cli.mode);
     }
 
-    if let Some(lean_args) = cli.emit_lean_cert {
-        run_lean_cert_emission_mode(lean_args, cli.shard_depth, cli.threads);
-    }
-
-    if let Some(bundle_args) = cli.emit_proof_tree_bundle {
-        run_proof_tree_bundle_mode(bundle_args, cli.shard_depth, cli.threads);
-    }
-
-    if let Some(proof_tree_args) = cli.emit_proof_tree {
-        run_proof_tree_mode(proof_tree_args);
-    }
+    crate::cert_modes::try_run_certificate_emission_mode(&mut cli);
 
     let config = match policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars()) {
         Ok(cfg) => cfg,

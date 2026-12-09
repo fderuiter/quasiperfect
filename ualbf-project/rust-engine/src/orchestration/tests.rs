@@ -1,8 +1,7 @@
-use super::certificate_emit::format_sharded_bundle_summary;
 use super::init_config::write_starter_config_file;
 use super::reporter::{run_buffered_reporter_loop, STDOUT_REPORTER_MAX_BATCH};
 use crate::events::{send_event, SearchEvent};
-use crate::{dfs_tree, policy};
+use crate::policy;
 use std::fs;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
@@ -213,26 +212,4 @@ fn test_write_starter_config_file_creates_new_and_refuses_overwrite() {
     );
 
     let _ = fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn test_format_sharded_bundle_summary_emits_telemetry() {
-    let summary = dfs_tree::ShardedBundleSummary {
-        bound: "10000".to_string(),
-        shard_count: 2,
-        total_nodes: 10,
-        total_leaves: 6,
-        eliminated_branches: 25,
-        manifest_path: std::path::PathBuf::from("/tmp/bundle/bundle_manifest.json"),
-        root_sha256: "abc123".to_string(),
-        manifest_sha256: "def456".to_string(),
-    };
-    let rendered = format_sharded_bundle_summary(&summary);
-    assert!(rendered.contains("shards=2"));
-    assert!(rendered.contains("total_nodes=10"));
-    assert!(rendered.contains("total_leaves=6"));
-    assert!(rendered.contains("eliminated_branches=25"));
-    assert!(rendered.contains("compression_ratio=2.50"));
-    assert!(rendered.contains("root_sha256=abc123"));
-    assert!(rendered.contains("manifest_sha256=def456"));
 }

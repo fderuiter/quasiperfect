@@ -152,6 +152,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/orchestration/modes.rs`
 - `src/orchestration/reporter.rs`
 - `src/orchestration/tests.rs`
+- `src/cert_modes.rs`
 - `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/startup.rs`
@@ -169,6 +170,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/eval.rs`
 - `src/dfs_tree/lean_callbacks.rs`
 - `src/dfs_tree/lean_cert.rs`
+- `src/dfs_tree/omega_cert.rs`
 - `src/dfs_tree/proof_tree.rs`
 - `src/dfs_tree/tests/mod.rs`
 - `src/dfs_tree/tests/active_mask_dfs.rs`

@@ -2,39 +2,19 @@
 use super::bootstrap::{Phase1Artifacts, RuntimeBootstrap};
 #[cfg(feature = "signing")]
 use super::modes::ModeExecutionOutcome;
-use super::reporter::register_shutdown_signals;
 #[cfg(feature = "signing")]
 use crate::certificate::{
     compute_required_trace_hash, load_signing_key, Certificate, CertificateCitations,
     ConjectureMetadata, SearchTelemetry, VerificationProfile,
 };
-use crate::startup::{EXIT_CONFIG_ERROR, EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS};
-use crate::types::{Uint, UintExt};
-use crate::{dfs_tree, parse_proof_tree_bound, parse_proof_tree_bundle_bound, proof_tree_io};
+#[cfg(feature = "signing")]
+use crate::startup::{EXIT_CONFIG_ERROR, EXIT_RUNTIME_IO_ERROR};
 #[cfg(feature = "signing")]
 use crate::{lean_ffi, policy};
 #[cfg(feature = "signing")]
 use ed25519_dalek::Signer;
 #[cfg(feature = "signing")]
 use std::fs;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-
-fn proof_tree_bound_log10(bound: u128) -> u32 {
-    if bound == 0 {
-        0
-    } else {
-        bound.ilog10()
-    }
-}
-
-fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
-    if bound == Uint::zero() {
-        0
-    } else {
-        bound.to_string().len().saturating_sub(1) as u32
-    }
-}
 
 #[cfg(feature = "signing")]
 pub(crate) fn resolve_signing_trace_hash(
@@ -45,207 +25,6 @@ pub(crate) fn resolve_signing_trace_hash(
         Some(hash) => Ok(hash),
         None => compute_required_trace_hash(trace_path),
     }
-}
-
-fn run_certificate_emission_mode<T, F, M>(
-    mode_label: &str,
-    interrupted_suffix: &str,
-    bound_log10: u32,
-    threads: Option<usize>,
-    emit_fn: F,
-    finalize_fn: M,
-) -> !
-where
-    F: FnOnce(&Arc<AtomicBool>) -> Result<T, dfs_tree::ProofTreeError>,
-    M: FnOnce(T, &Arc<AtomicBool>) -> String,
-{
-    if let Some(num_threads) = threads {
-        if let Err(e) = rayon::ThreadPoolBuilder::new()
-            .num_threads(num_threads)
-            .build_global()
-        {
-            eprintln!(
-                "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
-                num_threads, e
-            );
-            std::process::exit(EXIT_CONFIG_ERROR);
-        }
-    }
-
-    let start = std::time::Instant::now();
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-            exhaustive: true,
-            omitted_tail_coverage: None,
-        })
-        .unwrap()
-    );
-
-    let shutdown_flag = register_shutdown_signals();
-    let result = match emit_fn(&shutdown_flag) {
-        Ok(val) => val,
-        Err(dfs_tree::ProofTreeError::Interrupted {
-            nodes_visited,
-            leaves_pruned,
-        }) => {
-            eprintln!(
-                "{} interrupted by signal (nodes_visited={}, leaves_pruned={}){}",
-                mode_label, nodes_visited, leaves_pruned, interrupted_suffix
-            );
-            std::process::exit(130);
-        }
-        Err(err) => {
-            eprintln!("ERROR: {} failed: {}", mode_label, err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-    };
-
-    let summary_line = finalize_fn(result, &shutdown_flag);
-
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::Done {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            elapsed_ms: start.elapsed().as_millis() as u64,
-            exhaustive: true,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-        })
-        .unwrap()
-    );
-    println!("{}", summary_line);
-    std::process::exit(EXIT_SUCCESS);
-}
-
-pub(super) fn run_lean_cert_emission_mode(
-    lean_args: Vec<String>,
-    shard_depth: Option<usize>,
-    threads: Option<usize>,
-) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&lean_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_dir = std::path::Path::new(&lean_args[1]);
-    let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
-    let bound_log10 = proof_tree_uint_bound_log10(bound);
-
-    run_certificate_emission_mode(
-        "Lean certificate emission",
-        ".",
-        bound_log10,
-        threads,
-        |shutdown_flag| {
-            dfs_tree::emit_lean_sharded_cert(bound, out_dir, shard_depth, Some(shutdown_flag), true)
-        },
-        |summary, _shutdown_flag| {
-            format!(
-                "Emitted sharded Lean 4 certificate for N <= {} to {} (shards={}, module={}.{})",
-                summary.bound,
-                summary.assembly_path.display(),
-                summary.shard_count,
-                summary.namespace,
-                summary.module_prefix
-            )
-        },
-    )
-}
-
-pub(super) fn format_sharded_bundle_summary(summary: &dfs_tree::ShardedBundleSummary) -> String {
-    format!(
-        "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, total_nodes={}, total_leaves={}, eliminated_branches={}, compression_ratio={:.2}, root_sha256={}, manifest_sha256={})",
-        summary.bound,
-        summary.manifest_path.display(),
-        summary.shard_count,
-        summary.total_nodes,
-        summary.total_leaves,
-        summary.eliminated_branches,
-        summary.compression_ratio(),
-        summary.root_sha256,
-        summary.manifest_sha256
-    )
-}
-
-pub(super) fn run_proof_tree_bundle_mode(
-    bundle_args: Vec<String>,
-    shard_depth: Option<usize>,
-    threads: Option<usize>,
-) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_dir = std::path::Path::new(&bundle_args[1]);
-    let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
-    let bound_log10 = proof_tree_uint_bound_log10(bound);
-
-    run_certificate_emission_mode(
-        "Sharded proof-tree bundle emission",
-        ".",
-        bound_log10,
-        threads,
-        |shutdown_flag| {
-            dfs_tree::emit_sharded_proof_tree_bundle(
-                bound,
-                out_dir,
-                shard_depth,
-                Some(shutdown_flag),
-                true,
-            )
-        },
-        |summary, _shutdown_flag| format_sharded_bundle_summary(&summary),
-    )
-}
-
-pub(super) fn run_proof_tree_mode(proof_tree_args: Vec<String>) -> ! {
-    let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_path = &proof_tree_args[1];
-    if let Err(e) = proof_tree_io::preflight_proof_tree_output_path(out_path) {
-        eprintln!(
-            "ERROR: Cannot write proof-tree certificate to '{}': {}",
-            out_path, e
-        );
-        std::process::exit(EXIT_RUNTIME_IO_ERROR);
-    }
-
-    let bound_log10 = proof_tree_bound_log10(bound);
-    run_certificate_emission_mode(
-        "Proof-tree emission",
-        "; no output file was written.",
-        bound_log10,
-        None,
-        |shutdown_flag| dfs_tree::emit_bounded_proof_tree_checked(bound, Some(shutdown_flag), true),
-        |cert, shutdown_flag| {
-            if shutdown_flag.load(std::sync::atomic::Ordering::Relaxed) {
-                eprintln!(
-                    "Proof-tree emission interrupted by signal before write; no output file was written."
-                );
-                std::process::exit(130);
-            }
-            if let Err(e) = proof_tree_io::write_proof_tree_certificate(out_path, &cert) {
-                eprintln!(
-                    "ERROR: Failed to write proof-tree certificate to '{}': {}",
-                    out_path, e
-                );
-                std::process::exit(EXIT_RUNTIME_IO_ERROR);
-            }
-            format!(
-                "Emitted proof-tree certificate for N <= {} to {}",
-                bound, out_path
-            )
-        },
-    )
 }
 
 #[cfg(feature = "signing")]

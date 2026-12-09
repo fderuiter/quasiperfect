@@ -57,7 +57,7 @@ pub(super) fn join_stdout_reporter(stdout_reporter: &mut Option<StdoutReporter>)
     }
 }
 
-pub(super) fn register_shutdown_signals() -> Arc<AtomicBool> {
+pub(crate) fn register_shutdown_signals() -> Arc<AtomicBool> {
     let shutdown_flag = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     {
