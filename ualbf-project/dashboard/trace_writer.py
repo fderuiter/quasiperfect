@@ -2,7 +2,8 @@
 
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, TextIO
 
 import time_utils
 from dashboard.config import (
@@ -42,7 +43,7 @@ class TraceWriterMixin:
             event: Any,
         ) -> tuple[str | None, dict[str, Any] | None]: ...
 
-    def _trace_write_file_header(self, f):
+    def _trace_write_file_header(self, f: TextIO) -> None:
         """Write the one-time file header explaining the engine architecture."""
         lit_line = (
             f"LITERATURE BASELINE: Hagis & Cohen (1982) proved any QPN satisfies "
@@ -97,7 +98,7 @@ class TraceWriterMixin:
             "\n\n"
         )
 
-    def _trace_write_run_header(self, f, cmd):
+    def _trace_write_run_header(self, f: TextIO, cmd: Sequence[str]) -> None:
         """Write the run start header with full configuration."""
         effective_sieve = getattr(self, "scope_effective_sieve_limit", None)
         sieve_desc = format_trace_sieve_config(self.sieve_limit, effective_sieve)
@@ -139,7 +140,7 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_init_block(self, f, ts):
+    def _trace_write_init_block(self, f: TextIO, ts: str) -> None:
         """Write the Phase 0 initialization documentation."""
         f.write(
             "\n"
@@ -162,7 +163,9 @@ class TraceWriterMixin:
             f"{ts} === UALBF Engine Initializing ===\n"
         )
 
-    def _trace_write_phase1_start(self, f, ts, effective_sieve_limit=None):
+    def _trace_write_phase1_start(
+        self, f: TextIO, ts: str, effective_sieve_limit: int | None = None
+    ) -> None:
         """Write the Phase 1 sieve documentation block."""
         if effective_sieve_limit is None:
             effective_sieve_limit = getattr(self, "scope_effective_sieve_limit", None)
@@ -203,7 +206,14 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_sieve_results(self, f, ts, retained_line, elapsed_sec, sieve_diag):
+    def _trace_write_sieve_results(
+        self,
+        f: TextIO,
+        ts: str,
+        retained_line: str,
+        elapsed_sec: float,
+        sieve_diag: Mapping[str, str],
+    ) -> None:
         """Write the Phase 1 sieve results summary box."""
         m = RE_RETAINED_PRUNED.match(retained_line)
         retained = m.group(1) if m else "?"
@@ -239,7 +249,7 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_phase2_start(self, f, ts):
+    def _trace_write_phase2_start(self, f: TextIO, ts: str) -> None:
         """Write the Phase 2 DFS + ray-casting documentation block."""
         f.write(
             "\n"
@@ -272,13 +282,13 @@ class TraceWriterMixin:
 
     def _trace_write_dfs_results(
         self,
-        f,
-        ts,
-        dfs_line,
-        elapsed_sec,
-        raycast_pruned=None,
-        boundary_pruned=None,
-    ):
+        f: TextIO,
+        ts: str,
+        dfs_line: str,
+        elapsed_sec: float,
+        raycast_pruned: int | None = None,
+        boundary_pruned: int | None = None,
+    ) -> None:
         """Write the Phase 2 DFS completion results box."""
         m = RE_DFS_TRACE.match(dfs_line)
         branches = m.group(1) if m else "?"
@@ -306,17 +316,17 @@ class TraceWriterMixin:
 
     def _trace_write_verification_result(
         self,
-        f,
-        ts,
-        done_line,
-        total_elapsed,
-        phase1_dur,
-        phase2_dur,
-        exhaustive=None,
-        sieve_limit=None,
-        max_exponent=None,
-        effective_sieve_limit=None,
-    ):
+        f: TextIO,
+        ts: str,
+        done_line: str,
+        total_elapsed: float,
+        phase1_dur: float,
+        phase2_dur: float,
+        exhaustive: bool | None = None,
+        sieve_limit: int | None = None,
+        max_exponent: int | None = None,
+        effective_sieve_limit: int | None = None,
+    ) -> None:
         """Write the final search summary and timing breakdown."""
         parsed_done = {}
         if isinstance(done_line, str) and done_line.lstrip().startswith("{"):
@@ -449,7 +459,7 @@ class TraceWriterMixin:
         )
 
     @staticmethod
-    def _summarize_buffer(buf):
+    def _summarize_buffer(buf: Sequence[str]) -> str:
         n = len(buf)
         updates: list[tuple[str, dict[str, Any] | None]] = []
         others: list[str] = []

@@ -1,12 +1,15 @@
 """Recursive meta-certificate verification and candidate certificate discovery."""
 
+import argparse
 import fnmatch
 import json
 import os
 import sys
+from typing import Any
 
 import cert_util
 import cli_util
+from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.audit import audit_verified_certificates
 from verifier_lib.certificate import (
@@ -20,7 +23,7 @@ from verifier_lib.proof_tree import verify_proof_tree_file
 MAX_RECURSION_DEPTH = 5
 
 
-def _load_meta_cert_input(meta_cert):
+def _load_meta_cert_input(meta_cert: str | dict[str, Any]) -> dict[str, Any]:
     """Load meta-certificate data from a file path or validate dict input."""
     if isinstance(meta_cert, str):
         try:
@@ -41,7 +44,9 @@ def _load_meta_cert_input(meta_cert):
     raise cert_util.CertificateValidationError(msg)
 
 
-def _warn_if_meta_conjectural(meta_cert_data, loaded_certs):
+def _warn_if_meta_conjectural(
+    meta_cert_data: dict[str, Any], loaded_certs: list[Any]
+) -> None:
     """Print warning banner if the meta-certificate or any child is conjectural."""
     is_conditional = meta_cert_data.get("is_conditional", False) or any(
         isinstance(c, dict) and c.get("is_conditional", False) for c in loaded_certs
@@ -65,16 +70,16 @@ def _warn_if_meta_conjectural(meta_cert_data, loaded_certs):
 
 
 def _verify_node_entry(
-    nc,
-    index,
-    manifest_path,
-    current_depth,
-    max_depth,
-    allow_missing_sources,
-    allow_logic_mismatch,
-    manifest_ctx,
-    allow_truncated_bounds=False,
-):
+    nc: Any,
+    index: int,
+    manifest_path: str,
+    current_depth: int,
+    max_depth: int,
+    allow_missing_sources: bool,
+    allow_logic_mismatch: bool,
+    manifest_ctx: VerifiedManifestContext,
+    allow_truncated_bounds: bool = False,
+) -> list[dict[str, Any]]:
     """Verify a single entry in node_certificates and return a list of leaf certs."""
     verify_meta_fn = resolve_verify_cert_attr(
         "verify_meta_certificate", verify_meta_certificate
@@ -155,15 +160,15 @@ def _verify_node_entry(
 
 
 def verify_meta_certificate(
-    meta_cert,
-    manifest_path,
-    current_depth=0,
-    max_depth=MAX_RECURSION_DEPTH,
-    allow_missing_sources=False,
-    allow_logic_mismatch=None,
-    manifest_ctx=None,
-    allow_truncated_bounds=False,
-):
+    meta_cert: str | dict[str, Any],
+    manifest_path: str,
+    current_depth: int = 0,
+    max_depth: int = MAX_RECURSION_DEPTH,
+    allow_missing_sources: bool = False,
+    allow_logic_mismatch: bool | None = None,
+    manifest_ctx: VerifiedManifestContext | None = None,
+    allow_truncated_bounds: bool = False,
+) -> list[dict[str, Any]] | dict[str, Any]:
     """
     Recursively verifies a meta-certificate and its nested node certificates,
     tracking traversal depth and aborting if recursion depth exceeds max_depth (5 levels).
@@ -250,7 +255,7 @@ def verify_meta_certificate(
     return verified_leaf_certs
 
 
-def discover_candidate_certificates(search_dir="."):
+def discover_candidate_certificates(search_dir: str = ".") -> list[str]:
     """
     Scans search_dir non-recursively for candidate JSON certificate files.
     Matches standard certificate naming patterns such as meta_certificate.json,
@@ -289,13 +294,13 @@ def discover_candidate_certificates(search_dir="."):
 
 
 def _aggregate_node_certs(
-    cert_files,
-    args,
-    allow_missing_sources,
-    allow_logic_mismatch,
-    run_state,
-    min_rigor=0.0,
-):
+    cert_files: list[str],
+    args: argparse.Namespace,
+    allow_missing_sources: bool,
+    allow_logic_mismatch: bool,
+    run_state: dict[str, Any],
+    min_rigor: float = 0.0,
+) -> None:
     """Verify multiple node certificates, audit all leaves, and emit meta_certificate.json."""
     run_state["mode"] = "aggregate"
     summary = run_state["summary"]
