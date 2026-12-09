@@ -1019,6 +1019,7 @@ class TestEd25519FallbackAndSignedTestCert:
 
         cert_default, pub_default = cert_util.create_signed_test_cert(str(manifest))
         assert cert_default["public_key"] == pub_default
+        assert cert_default["is_synthetic"] is True
         assert len(cert_default["signature"]) == 128
         assert "telemetry" in cert_default
         assert cert_default["commit_hash"]

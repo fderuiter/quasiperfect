@@ -231,9 +231,9 @@ def _verify_tcb_and_cross_language_files(
     allow_logic_mismatch: bool,
 ) -> None:
     """Verify cross_language_bindings file_checksums and tcb_files digests when local sources exist."""
-    effective_allow_logic_mismatch = bool(allow_logic_mismatch) or os.getenv(
-        "UALBF_ALLOW_LOGIC_MISMATCH", ""
-    ).lower() in ("1", "true", "yes")
+    effective_allow_logic_mismatch = bool(allow_logic_mismatch) or cli_util.get_env_var(
+        "UALBF_ALLOW_LOGIC_MISMATCH", False
+    )
 
     base_dir = resolved_repo_root
     if base_dir is None and manifest_path:

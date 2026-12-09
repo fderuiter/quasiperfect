@@ -281,7 +281,7 @@ export function buildDfsTreeNodes({
       illustrativeComparison: 'Schematic branch — no concrete prefix abundancy evaluated',
       omegaRule: 'No Lean proof for engine forced-cascade / Rule B elimination',
       rule: 'Unverified prototype heuristic (rejected unconditionally by checkCert)',
-      theoremOrStatus: 'UNVERIFIED (TCB.md:L10, Schema.lean LeafReason.unsound)',
+      theoremOrStatus: 'UNVERIFIED (TCB.md §0, Schema.lean LeafReason.unsound)',
       explanation:
         'CDG forced-cascade treats primes dividing sigma(N) as forced into N, and Rule B pruning lacks proof-tree soundness. Both are explicitly marked unverified and unconditionally rejected by checkCert.',
     },

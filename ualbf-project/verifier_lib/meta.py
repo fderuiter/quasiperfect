@@ -18,7 +18,7 @@ from verifier_lib.certificate import (
     verify_telemetry_paths,
 )
 from verifier_lib.manifest import build_verified_manifest_context
-from verifier_lib.proof_tree import verify_proof_tree_file
+from verifier_lib.proof_tree import _verify_combined_proof_tree
 
 MAX_RECURSION_DEPTH = 5
 
@@ -181,11 +181,7 @@ def verify_meta_certificate(
     meta_cert_data = _load_meta_cert_input(meta_cert)
 
     if allow_logic_mismatch is None:
-        allow_logic_mismatch = os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in (
-            "1",
-            "true",
-            "yes",
-        )
+        allow_logic_mismatch = cli_util.get_env_var("UALBF_ALLOW_LOGIC_MISMATCH", False)
 
     if manifest_ctx is None:
         build_ctx_fn = resolve_verify_cert_attr(
@@ -315,9 +311,6 @@ def _aggregate_node_certs(
     )
     audit_fn = resolve_verify_cert_attr(
         "audit_verified_certificates", audit_verified_certificates
-    )
-    verify_proof_tree_fn = resolve_verify_cert_attr(
-        "verify_proof_tree_file", verify_proof_tree_file
     )
 
     allow_truncated_bounds = bool(getattr(args, "allow_truncated_bounds", False))
@@ -487,7 +480,5 @@ def _aggregate_node_certs(
     summary["target_min_log10"] = agg_tel["target_min_log10"]
     summary["target_max_log10"] = agg_tel["target_max_log10"]
     summary["output_path"] = "meta_certificate.json"
-    if args.proof_tree:
-        summary["proof_tree_path"] = args.proof_tree
-        verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
+    _verify_combined_proof_tree(args, summary)
     sys.exit(0)
