@@ -10,21 +10,42 @@ export interface ProofGraphProps {
   compactNodes: string;
   checkCertTheoremName: string;
   checkCertChecksum: string;
-  checkCertUrl: string;
-  schemaUrl: string;
-  checkerUrl: string;
+  checkCertFile: string;
+}
+
+const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
+  'Layer 0: Basic',
+  'Layer 1: Pure',
+  'Layer 2: QPN',
+  'Layer 3: Engine',
+  'FFI & Cert',
+];
+
+function decodeLayer(raw: string): ProofLayer {
+  const idx = Number(raw);
+  if (Number.isInteger(idx) && idx >= 0 && idx < PROOF_LAYERS_LIST.length) {
+    return PROOF_LAYERS_LIST[idx];
+  }
+  return raw as ProofLayer;
 }
 
 function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
   if (!compactNodes) return [];
-  return compactNodes.split('\n').map((line) => {
-    const [id, label, file, layer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
+  const rawNodes = compactNodes.split('\n').map((line) => {
+    const [rawId, label, rawFile, rawLayer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
       line.split('\t');
-    const prefix = file ? `${file.replace(/\.lean$/, '').replace(/\//g, '.')}.` : '';
+    const id = rawId || label.split('.').pop() || label;
+    const file = rawFile || `UALBF/${label.replace(/\./g, '/')}.lean`;
+    const layer = decodeLayer(rawLayer);
+    const prefix = `UALBF.${label}.`;
     const theorems: TheoremSummary[] = theoremsStr
       ? theoremsStr.split('|').map((entry) => {
-          const [rawName, statusCode, hyp] = entry.split(';');
-          const name = rawName.startsWith('.') ? `${prefix}${rawName.slice(1)}` : rawName;
+          const [rawName, statusCode = 'p', hyp] = entry.split(';');
+          const name = rawName.startsWith('~')
+            ? `${prefix}${rawName.slice(1)}`
+            : rawName.startsWith('^')
+              ? `UALBF.${rawName.slice(1)}`
+              : rawName;
           return {
             name,
             status: statusCode === 'c' ? 'conjectural' : 'proven',
@@ -36,7 +57,7 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
       id,
       label,
       file,
-      layer: layer as ProofLayer,
+      layer,
       col: Number(colStr),
       row: Number(rowStr),
       summary,
@@ -46,6 +67,13 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
       sourceUrl: theoremSourceUrl(file),
     };
   });
+  return rawNodes.map((node) => ({
+    ...node,
+    imports: node.imports.map((imp) => {
+      const idx = Number(imp);
+      return Number.isInteger(idx) && idx >= 0 && idx < rawNodes.length ? rawNodes[idx].id : imp;
+    }),
+  }));
 }
 
 const COL_X = [86, 260, 444, 628, 822];
@@ -82,10 +110,11 @@ export default function ProofGraphIsland({
   compactNodes,
   checkCertTheoremName,
   checkCertChecksum,
-  checkCertUrl,
-  schemaUrl,
-  checkerUrl,
+  checkCertFile,
 }: ProofGraphProps) {
+  const checkCertUrl = theoremSourceUrl(checkCertFile);
+  const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
+  const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
   const nodes = useMemo(() => parseCompactNodes(compactNodes), [compactNodes]);
   const [mode, setMode] = useState<ArchitectureMode>('proof-tree');
   const [selectedIndex, setSelectedIndex] = useState<number>(() => {

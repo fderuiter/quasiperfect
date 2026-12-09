@@ -27,35 +27,33 @@ export interface TheoremExplorerProps {
   compactTheorems: string;
   /** Compact TSV lines: file\tmoduleId\tmoduleLabel\tlayer\tchecksum */
   compactFiles: string;
-  /** Compact TSV lines: id\tlabel\tlayer\tcount */
-  compactModuleOptions: string;
-  /** Compact TSV lines: layer\tcount */
-  compactLayers: string;
   /** Compact TSV lines: section\tlean_symbols(|)\trust_functions(|)\tlean_files(|)\trust_files(|) */
   compactFfiBindings: string;
+}
+
+const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
+  'Layer 0: Basic',
+  'Layer 1: Pure',
+  'Layer 2: QPN',
+  'Layer 3: Engine',
+  'FFI & Cert',
+];
+
+function decodeLayer(raw: string): ProofLayer {
+  const idx = Number(raw);
+  if (Number.isInteger(idx) && idx >= 0 && idx < PROOF_LAYERS_LIST.length) {
+    return PROOF_LAYERS_LIST[idx];
+  }
+  return raw as ProofLayer;
 }
 
 function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
   if (!compactFiles) return [];
   return compactFiles.split('\n').map((line) => {
-    const [file, moduleId, moduleLabel, layer, checksum = ''] = line.split('\t');
-    return { file, moduleId, moduleLabel, layer: layer as ProofLayer, checksum };
-  });
-}
-
-function parseCompactModuleOptions(compactModuleOptions: string): ModuleFilterOption[] {
-  if (!compactModuleOptions) return [];
-  return compactModuleOptions.split('\n').map((line) => {
-    const [id, label, layer, countStr] = line.split('\t');
-    return { id, label, layer: layer as ProofLayer, count: Number(countStr) };
-  });
-}
-
-function parseCompactLayers(compactLayers: string): Array<{ layer: ProofLayer; count: number }> {
-  if (!compactLayers) return [];
-  return compactLayers.split('\n').map((line) => {
-    const [layer, countStr] = line.split('\t');
-    return { layer: layer as ProofLayer, count: Number(countStr) };
+    const [rawFile, rawModuleId, moduleLabel, rawLayer, checksum = ''] = line.split('\t');
+    const file = rawFile || `UALBF/${moduleLabel.replace(/\./g, '/')}.lean`;
+    const moduleId = rawModuleId || moduleLabel.split('.').pop() || moduleLabel;
+    return { file, moduleId, moduleLabel, layer: decodeLayer(rawLayer), checksum };
   });
 }
 
@@ -127,13 +125,9 @@ function matchesTheoremFilters(
 export default function TheoremExplorerIsland({
   compactTheorems,
   compactFiles,
-  compactModuleOptions,
-  compactLayers,
   compactFfiBindings,
 }: TheoremExplorerProps) {
   const files = useMemo(() => parseCompactFiles(compactFiles), [compactFiles]);
-  const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
-  const layerOptions = useMemo(() => parseCompactLayers(compactLayers), [compactLayers]);
   const ffiBindings = useMemo(() => parseCompactFfiBindings(compactFfiBindings), [compactFfiBindings]);
   const [query, setQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -150,15 +144,18 @@ export default function TheoremExplorerIsland({
   const theorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
     return compactTheorems.split('\n').map((line) => {
-      const [rawName, fileIdxStr, statusCode, checksumOverride = '', hyp = ''] = line.split('\t');
+      const [rawName, fileIdxStr, statusCode = 'p', checksumOverride = '', hyp = ''] = line.split('\t');
       const fileInfo = files[Number(fileIdxStr)] ?? {
         file: '',
         moduleId: '',
         moduleLabel: '',
         layer: 'Layer 0: Basic' as ProofLayer,
       };
-      const filePrefix = fileInfo.file ? `${fileInfo.file.replace(/\.lean$/, '').replace(/\//g, '.')}.` : '';
-      const name = rawName.startsWith('.') ? `${filePrefix}${rawName.slice(1)}` : rawName;
+      const name = rawName.startsWith('~')
+        ? `UALBF.${fileInfo.moduleLabel}.${rawName.slice(1)}`
+        : rawName.startsWith('^')
+          ? `UALBF.${rawName.slice(1)}`
+          : rawName;
       const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
       const searchText =
@@ -178,6 +175,32 @@ export default function TheoremExplorerIsland({
       };
     });
   }, [compactTheorems, files]);
+
+  const moduleOptions = useMemo<ModuleFilterOption[]>(() => {
+    const counts = new Map<string, number>();
+    for (const thm of theorems) {
+      counts.set(thm.moduleId, (counts.get(thm.moduleId) ?? 0) + 1);
+    }
+    const seen = new Set<string>();
+    const options: ModuleFilterOption[] = [];
+    for (const fileInfo of files) {
+      if (seen.has(fileInfo.moduleId)) continue;
+      const count = counts.get(fileInfo.moduleId) ?? 0;
+      if (count > 0) {
+        seen.add(fileInfo.moduleId);
+        options.push({ id: fileInfo.moduleId, label: fileInfo.moduleLabel, layer: fileInfo.layer, count });
+      }
+    }
+    return options;
+  }, [theorems, files]);
+
+  const layerOptions = useMemo<Array<{ layer: ProofLayer; count: number }>>(() => {
+    const counts = new Map<ProofLayer, number>();
+    for (const thm of theorems) {
+      counts.set(thm.layer, (counts.get(thm.layer) ?? 0) + 1);
+    }
+    return PROOF_LAYERS_LIST.map((layer) => ({ layer, count: counts.get(layer) ?? 0 })).filter((opt) => opt.count > 0);
+  }, [theorems]);
 
   const searchableFfi = useMemo(
     () =>

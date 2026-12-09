@@ -2,19 +2,27 @@
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
 import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
-import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
+import { buildLeanProofGraph, MODULE_SPECS, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
+import { getTheoremByName, loadProofManifest, REPO_BASE_URL } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
-const fileNamespacePrefix = (file: string): string => `${file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
+const nodeIndexMap = new Map<string, number>(graphNodes.map((node, idx) => [node.id, idx]));
+const layerIndexMap = new Map<string, number>(PROOF_LAYERS.map((layer, idx) => [layer, idx]));
+const compactTheoremName = (name: string, label: string): string => {
+  const prefix = `UALBF.${label}.`;
+  if (name.startsWith(prefix)) return `~${name.slice(prefix.length)}`;
+  if (name.startsWith('UALBF.')) return `^${name.slice(6)}`;
+  return name;
+};
+const defaultFileForLabel = (label: string): string => `UALBF/${label.replace(/\./g, '/')}.lean`;
+const defaultIdForLabel = (label: string): string => label.split('.').pop() ?? label;
 
 const compactGraphNodes = graphNodes
   .map((node) => {
-    const prefix = fileNamespacePrefix(node.file);
     const thms = node.theorems
       .map((t) => {
-        const shortName = t.name.startsWith(prefix) ? `.${t.name.slice(prefix.length)}` : t.name;
+        const shortName = compactTheoremName(t.name, node.label);
         const hyp = t.hypothesis_dependency ?? '';
         if (t.status !== 'conjectural' && !hyp) {
           return shortName;
@@ -22,15 +30,19 @@ const compactGraphNodes = graphNodes
         return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
       })
       .join('|');
+    const shortId = node.id === defaultIdForLabel(node.label) ? '' : node.id;
+    const shortFile = node.file === defaultFileForLabel(node.label) ? '' : node.file;
+    const layerIdx = layerIndexMap.get(node.layer) ?? 0;
+    const compactImports = node.imports.map((imp) => nodeIndexMap.get(imp) ?? imp).join(',');
     return [
-      node.id,
+      shortId,
       node.label,
-      node.file,
-      node.layer,
+      shortFile,
+      layerIdx,
       node.col,
       node.row,
       node.summary,
-      node.imports.join(','),
+      compactImports,
       node.fileChecksum,
       thms,
     ].join('\t');
@@ -42,36 +54,39 @@ const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sou
 if (!checkCertThm) {
   throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from proof_manifest.json');
 }
-const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
-const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
 
-const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
-const fileIndexMap = new Map<string, number>();
-const explorerFiles: FileModuleInfo[] = [];
-const layerCounts = new Map<string, number>();
+const moduleSpecRank = new Map<string, number>(MODULE_SPECS.map((spec, idx) => [spec.id, idx]));
+const explorerFileByPath = new Map<string, FileModuleInfo>();
+for (const thm of proofManifest.theorems) {
+  if (!explorerFileByPath.has(thm.file)) {
+    const mod = resolveTheoremModule(thm.file);
+    explorerFileByPath.set(thm.file, {
+      file: thm.file,
+      moduleId: mod.id,
+      moduleLabel: mod.label,
+      layer: mod.layer,
+      checksum: thm.checksum,
+    });
+  }
+}
+const explorerFiles: FileModuleInfo[] = Array.from(explorerFileByPath.values()).sort((a, b) => {
+  const rankA = moduleSpecRank.get(a.moduleId) ?? Number.MAX_SAFE_INTEGER;
+  const rankB = moduleSpecRank.get(b.moduleId) ?? Number.MAX_SAFE_INTEGER;
+  return rankA - rankB;
+});
+const fileIndexMap = new Map<string, number>(explorerFiles.map((entry, idx) => [entry.file, idx]));
 
 const compactTheorems = proofManifest.theorems
   .map((thm) => {
-    let fileIdx = fileIndexMap.get(thm.file);
-    if (fileIdx === undefined) {
-      const mod = resolveTheoremModule(thm.file);
-      fileIdx = explorerFiles.length;
-      fileIndexMap.set(thm.file, fileIdx);
-      explorerFiles.push({
-        file: thm.file,
-        moduleId: mod.id,
-        moduleLabel: mod.label,
-        layer: mod.layer,
-        checksum: thm.checksum,
-      });
-    }
-    const layer = explorerFiles[fileIdx].layer;
-    layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
-    const filePrefix = fileNamespacePrefix(thm.file);
-    const shortName = thm.name.startsWith(filePrefix) ? `.${thm.name.slice(filePrefix.length)}` : thm.name;
+    const fileIdx = fileIndexMap.get(thm.file) ?? 0;
+    const fileEntry = explorerFiles[fileIdx];
+    const shortName = compactTheoremName(thm.name, fileEntry.moduleLabel);
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
-    const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
+    const checksumOverride = thm.checksum === fileEntry.checksum ? '' : thm.checksum;
     const hyp = thm.hypothesis_dependency ?? '';
+    if (statusCode === 'p' && !checksumOverride && !hyp) {
+      return `${shortName}\t${fileIdx}`;
+    }
     if (!checksumOverride && !hyp) {
       return `${shortName}\t${fileIdx}\t${statusCode}`;
     }
@@ -80,16 +95,15 @@ const compactTheorems = proofManifest.theorems
   .join('\n');
 
 const compactExplorerFiles = explorerFiles
-  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer, f.checksum ?? ''].join('\t'))
-  .join('\n');
-const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
-
-const compactLayers = PROOF_LAYERS.map((layer) => ({
-  layer,
-  count: layerCounts.get(layer) ?? 0,
-}))
-  .filter((opt) => opt.count > 0)
-  .map((opt) => `${opt.layer}\t${opt.count}`)
+  .map((f) =>
+    [
+      f.file === defaultFileForLabel(f.moduleLabel) ? '' : f.file,
+      f.moduleId === defaultIdForLabel(f.moduleLabel) ? '' : f.moduleId,
+      f.moduleLabel,
+      layerIndexMap.get(f.layer) ?? 0,
+      f.checksum ?? '',
+    ].join('\t'),
+  )
   .join('\n');
 
 const compactFfiBindings = proofManifest.cross_language_bindings
@@ -132,17 +146,13 @@ const compactFfiBindings = proofManifest.cross_language_bindings
     compactNodes={compactGraphNodes}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
-    checkCertUrl={theoremSourceUrl(checkCertThm.file)}
-    schemaUrl={schemaUrl}
-    checkerUrl={checkerUrl}
+    checkCertFile={checkCertThm.file}
   />
 
   <TheoremExplorerIsland
     client:idle
     compactTheorems={compactTheorems}
     compactFiles={compactExplorerFiles}
-    compactModuleOptions={compactModuleOptions}
-    compactLayers={compactLayers}
     compactFfiBindings={compactFfiBindings}
   />
 
