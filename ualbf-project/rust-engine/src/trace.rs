@@ -463,55 +463,351 @@ impl TraceWriter {
     }
 }
 
-pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
-    let path = std::path::Path::new(file_path);
-    if !path.exists() {
-        return Ok(());
-    }
-    let content = std::fs::read_to_string(path)?;
-    if content.trim().is_empty() {
-        return Ok(());
-    }
+#[cfg(all(test, feature = "signing"))]
+thread_local! {
+    static CANONICALIZE_PASS_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-    struct Record {
+#[cfg(all(test, feature = "signing"))]
+pub(crate) fn reset_canonicalize_pass_count() {
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(all(test, feature = "signing"))]
+pub(crate) fn canonicalize_pass_count() -> usize {
+    CANONICALIZE_PASS_COUNT.with(|c| c.get())
+}
+
+struct TraceSortKey {
+    partition_rank: u8,
+    work_unit_id: usize,
+    step_index: u64,
+}
+
+enum TraceSortField {
+    Partition,
+    WorkUnitId,
+    StepIndex,
+    Ignore,
+}
+
+impl<'de> Deserialize<'de> for TraceSortField {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct FieldVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for FieldVisitor {
+            type Value = TraceSortField;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object key")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(match v {
+                    "partition" => TraceSortField::Partition,
+                    "work_unit_id" => TraceSortField::WorkUnitId,
+                    "step_index" => TraceSortField::StepIndex,
+                    _ => TraceSortField::Ignore,
+                })
+            }
+        }
+
+        deserializer.deserialize_identifier(FieldVisitor)
+    }
+}
+
+struct PartitionRankValue(u8);
+
+impl<'de> Deserialize<'de> for PartitionRankValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct PartitionVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for PartitionVisitor {
+            type Value = PartitionRankValue;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(match v {
+                    "divisible_by_3" => 0,
+                    "coprime_to_3" => 1,
+                    _ => 2,
+                }))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(PartitionRankValue(2))
+            }
+        }
+
+        deserializer.deserialize_any(PartitionVisitor)
+    }
+}
+
+struct OptionalU64Value(u64);
+
+impl<'de> Deserialize<'de> for OptionalU64Value {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct U64Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for U64Visitor {
+            type Value = OptionalU64Value;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(v))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(OptionalU64Value(0))
+            }
+        }
+
+        deserializer.deserialize_any(U64Visitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for TraceSortKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct TraceSortKeyVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for TraceSortKeyVisitor {
+            type Value = TraceSortKey;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON trace record")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut partition_rank: u8 = 2;
+                let mut work_unit_id: usize = 0;
+                let mut step_index: u64 = 0;
+
+                while let Some(field) = map.next_key::<TraceSortField>()? {
+                    match field {
+                        TraceSortField::Partition => {
+                            partition_rank = map.next_value::<PartitionRankValue>()?.0;
+                        }
+                        TraceSortField::WorkUnitId => {
+                            work_unit_id = map.next_value::<OptionalU64Value>()?.0 as usize;
+                        }
+                        TraceSortField::StepIndex => {
+                            step_index = map.next_value::<OptionalU64Value>()?.0;
+                        }
+                        TraceSortField::Ignore => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(TraceSortKey {
+                    partition_rank,
+                    work_unit_id,
+                    step_index,
+                })
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(TraceSortKeyVisitor)
+    }
+}
+
+pub fn canonicalize_trace_content_to_file(
+    content: &str,
+    file_path: &str,
+) -> std::io::Result<String> {
+    #[cfg(all(test, feature = "signing"))]
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(c.get() + 1));
+
+    let path = Path::new(file_path);
+
+    struct Record<'a> {
         partition_rank: u8,
         work_unit_id: usize,
         step_index: u64,
-        line: String,
+        line: &'a str,
     }
 
-    let mut records: Vec<Record> = Vec::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+    let mut records: Vec<Record<'_>> = Vec::new();
+    if !content.trim().is_empty() {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(key) = serde_json::from_str::<TraceSortKey>(trimmed) {
+                records.push(Record {
+                    partition_rank: key.partition_rank,
+                    work_unit_id: key.work_unit_id,
+                    step_index: key.step_index,
+                    line: trimmed,
+                });
+            }
         }
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            let partition_rank = match v.get("partition").and_then(|p| p.as_str()) {
-                Some("divisible_by_3") => 0,
-                Some("coprime_to_3") => 1,
-                _ => 2,
-            };
-            let work_unit_id = v.get("work_unit_id").and_then(|w| w.as_u64()).unwrap_or(0) as usize;
-            let step_index = v.get("step_index").and_then(|s| s.as_u64()).unwrap_or(0);
-            records.push(Record {
-                partition_rank,
-                work_unit_id,
-                step_index,
-                line: trimmed.to_string(),
-            });
-        }
+
+        records.sort_by(|a, b| {
+            a.partition_rank
+                .cmp(&b.partition_rank)
+                .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
+                .then_with(|| a.step_index.cmp(&b.step_index))
+                .then_with(|| a.line.cmp(b.line))
+        });
     }
 
-    records.sort_by(|a, b| {
-        a.partition_rank
-            .cmp(&b.partition_rank)
-            .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
-            .then_with(|| a.step_index.cmp(&b.step_index))
-            .then_with(|| a.line.cmp(&b.line))
-    });
-
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let filename = path
         .file_name()
         .and_then(|f| f.to_str())
@@ -519,7 +815,7 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     let temp_path = parent.join(format!(".{}.tmp.{}", filename, std::process::id()));
 
     struct TempFileGuard<'a> {
-        path: &'a std::path::Path,
+        path: &'a Path,
         committed: bool,
     }
     impl<'a> Drop for TempFileGuard<'a> {
@@ -535,17 +831,38 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
         committed: false,
     };
 
+    let mut hasher = Sha256::new();
     {
-        let mut file = File::create(&temp_path)?;
-        for r in records {
-            file.write_all(r.line.as_bytes())?;
-            file.write_all(b"\n")?;
+        let file = File::create(&temp_path)?;
+        let mut writer = BufWriter::with_capacity(256 * 1024, file);
+        for r in &records {
+            let bytes = r.line.as_bytes();
+            writer.write_all(bytes)?;
+            writer.write_all(b"\n")?;
+            hasher.update(bytes);
+            hasher.update(b"\n");
         }
-        file.sync_all()?;
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
     }
 
     std::fs::rename(&temp_path, path)?;
     guard.committed = true;
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub fn canonicalize_trace_file_with_hash(file_path: &str) -> std::io::Result<String> {
+    let path = Path::new(file_path);
+    if !path.exists() {
+        return Ok(hex::encode(Sha256::digest(b"")));
+    }
+    let content = std::fs::read_to_string(path)?;
+    canonicalize_trace_content_to_file(&content, file_path)
+}
+
+#[allow(dead_code)]
+pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
+    canonicalize_trace_file_with_hash(file_path)?;
     Ok(())
 }
 
@@ -1275,6 +1592,189 @@ mod tests {
             std::fs::read(&direct_path).unwrap(),
             "Direct TraceSink output must match TraceWriter byte-for-byte"
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn reference_two_pass_canonicalize_and_hash(content: &str) -> (String, String) {
+        if content.trim().is_empty() {
+            return (String::new(), hex::encode(Sha256::digest(b"")));
+        }
+
+        struct RefRecord {
+            partition_rank: u8,
+            work_unit_id: usize,
+            step_index: u64,
+            line: String,
+        }
+
+        let mut records: Vec<RefRecord> = Vec::new();
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+                let partition_rank = match v.get("partition").and_then(|p| p.as_str()) {
+                    Some("divisible_by_3") => 0,
+                    Some("coprime_to_3") => 1,
+                    _ => 2,
+                };
+                let work_unit_id =
+                    v.get("work_unit_id").and_then(|w| w.as_u64()).unwrap_or(0) as usize;
+                let step_index = v.get("step_index").and_then(|s| s.as_u64()).unwrap_or(0);
+                records.push(RefRecord {
+                    partition_rank,
+                    work_unit_id,
+                    step_index,
+                    line: trimmed.to_string(),
+                });
+            }
+        }
+
+        records.sort_by(|a, b| {
+            a.partition_rank
+                .cmp(&b.partition_rank)
+                .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
+                .then_with(|| a.step_index.cmp(&b.step_index))
+                .then_with(|| a.line.cmp(&b.line))
+        });
+
+        let mut out = String::new();
+        for r in records {
+            out.push_str(&r.line);
+            out.push('\n');
+        }
+        let digest = hex::encode(Sha256::digest(out.as_bytes()));
+        (out, digest)
+    }
+
+    #[test]
+    fn test_single_pass_canonicalize_and_merge_parity_with_reference_and_python_verifier() {
+        const EMPTY_SHA256: &str =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+        let unique = format!(
+            "ualbf_single_pass_parity_{}_{}",
+            std::process::id(),
+            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
+        );
+        let dir = std::env::temp_dir().join(&unique);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. Unsorted mixed-partition records across multiple per-unit files (valid JSON objects
+        //    so Python verifier_lib/trace.py can also canonicalize and hash the exact same file).
+        let unit1_content = concat!(
+            "  {\"partition\":\"coprime_to_3\",\"work_unit_id\":2,\"step_index\":1,\"reason\":\"target_bound\"}  \n",
+            "\n",
+            "{\"partition\":\"divisible_by_3\",\"work_unit_id\":1,\"step_index\":2,\"reason\":\"touchard\"}\n",
+            "{\"partition\":\"unknown_part\",\"work_unit_id\":0,\"step_index\":0,\"reason\":\"b_tie\"}\n",
+            "{\"partition\":null,\"work_unit_id\":0,\"step_index\":0,\"reason\":\"a_tie\"}" // intentionally no trailing newline
+        );
+        let unit0_content = concat!(
+            "{\"partition\":\"divisible_by_3\",\"work_unit_id\":0,\"step_index\":0,\"reason\":\"min_factors\"}\n",
+            "{\"work_unit_id\":3,\"step_index\":4,\"reason\":\"no_partition\"}\n",
+            "{\"partition\":\"coprime_to_3\",\"work_unit_id\":1,\"step_index\":0,\"reason\":\"raycast\"}\n",
+            "{\"partition\":123,\"reason\":\"non_string_partition_missing_ids\"}\n"
+        );
+        let combined_valid = format!("{}\n{}", unit0_content, unit1_content);
+
+        let u0_path = dir.join("unit_0.jsonl");
+        let u1_path = dir.join("unit_1.jsonl");
+        let missing_path = dir.join("missing_unit.jsonl");
+        std::fs::write(&u0_path, unit0_content).unwrap();
+        std::fs::write(&u1_path, unit1_content).unwrap();
+
+        let (ref_content, ref_digest) = reference_two_pass_canonicalize_and_hash(&combined_valid);
+
+        let single_file = dir.join("single.jsonl");
+        std::fs::write(&single_file, &combined_valid).unwrap();
+        let single_digest =
+            canonicalize_trace_file_with_hash(single_file.to_str().unwrap()).unwrap();
+        let single_content = std::fs::read_to_string(&single_file).unwrap();
+        assert_eq!(single_content, ref_content);
+        assert_eq!(single_digest, ref_digest);
+
+        let merged_file = dir.join("merged.jsonl");
+        let merged_digest = crate::distributed::merge_committed_traces_with_hash(
+            &[
+                (1, u1_path.to_str().unwrap().to_string()),
+                (2, missing_path.to_str().unwrap().to_string()),
+                (0, u0_path.to_str().unwrap().to_string()),
+            ],
+            merged_file.to_str().unwrap(),
+        )
+        .unwrap();
+        let merged_content = std::fs::read_to_string(&merged_file).unwrap();
+        assert_eq!(merged_content, ref_content);
+        assert_eq!(merged_digest, ref_digest);
+
+        // Verify parity against offline Python verifier_lib/trace.py when python3 is available.
+        let ualbf_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("rust-engine parent should be ualbf-project");
+        let py_check = std::process::Command::new("python3")
+            .arg("-c")
+            .arg(
+                "import json, sys; \
+                 sys.path.insert(0, sys.argv[1]); \
+                 from verifier_lib.trace import _canonicalize_and_parse_trace; \
+                 content, digest, _ = _canonicalize_and_parse_trace(sys.argv[2]); \
+                 print(json.dumps({'content': content, 'digest': digest}))",
+            )
+            .arg(ualbf_root)
+            .arg(&merged_file)
+            .output();
+        if let Ok(output) = py_check {
+            assert!(
+                output.status.success(),
+                "Python verifier_lib/trace.py failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let parsed: serde_json::Value =
+                serde_json::from_slice(&output.stdout).expect("valid JSON from python verifier");
+            assert_eq!(parsed["content"].as_str().unwrap(), merged_content);
+            assert_eq!(parsed["digest"].as_str().unwrap(), merged_digest);
+        }
+
+        // 2. Malformed field types, duplicate keys, non-object JSON, and invalid JSON lines.
+        let malformed_content = concat!(
+            "{\"partition\":\"divisible_by_3\",\"work_unit_id\":\"bad\",\"step_index\":-3,\"extra\":{\"a\":[1,2]}}\n",
+            "{\"partition\":[\"divisible_by_3\"],\"work_unit_id\":1.5,\"step_index\":null}\n",
+            "{\"partition\":\"divisible_by_3\",\"partition\":\"coprime_to_3\",\"work_unit_id\":9,\"work_unit_id\":1,\"step_index\":8,\"step_index\":2}\n",
+            "[1, 2, 3]\n",
+            "\"scalar_string\"\n",
+            "42\n",
+            "true\n",
+            "null\n",
+            "{invalid json line\n",
+            "{\"work_unit_id\":1} trailing_garbage\n"
+        );
+        let (ref_malformed_content, ref_malformed_digest) =
+            reference_two_pass_canonicalize_and_hash(malformed_content);
+        let malformed_file = dir.join("malformed.jsonl");
+        std::fs::write(&malformed_file, malformed_content).unwrap();
+        let malformed_digest =
+            canonicalize_trace_file_with_hash(malformed_file.to_str().unwrap()).unwrap();
+        let malformed_actual = std::fs::read_to_string(&malformed_file).unwrap();
+        assert_eq!(malformed_actual, ref_malformed_content);
+        assert_eq!(malformed_digest, ref_malformed_digest);
+
+        // 3. Empty and whitespace-only inputs produce an empty file and SHA-256 of empty bytes.
+        let empty_file = dir.join("empty.jsonl");
+        std::fs::write(&empty_file, "   \n\t \n").unwrap();
+        let empty_digest = canonicalize_trace_file_with_hash(empty_file.to_str().unwrap()).unwrap();
+        assert_eq!(std::fs::read_to_string(&empty_file).unwrap(), "");
+        assert_eq!(empty_digest, EMPTY_SHA256);
+
+        let empty_merged = dir.join("empty_merged.jsonl");
+        let empty_merged_digest = crate::distributed::merge_committed_traces_with_hash(
+            &[],
+            empty_merged.to_str().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&empty_merged).unwrap(), "");
+        assert_eq!(empty_merged_digest, EMPTY_SHA256);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

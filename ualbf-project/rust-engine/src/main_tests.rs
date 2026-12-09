@@ -324,6 +324,75 @@ fn test_compute_required_trace_hash_fails_when_missing_and_hashes_when_present()
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(feature = "signing")]
+#[test]
+fn test_signed_orchestration_reuses_merged_trace_digest_without_second_canonicalize_pass() {
+    let dir = std::env::temp_dir().join(format!(
+        "ualbf_test_single_pass_signing_{}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+
+    let u0_path = dir.join("unit_0.jsonl");
+    let u1_path = dir.join("unit_1.jsonl");
+    let merged_path = dir.join("trace.jsonl");
+
+    fs::write(
+        &u1_path,
+        "{\"partition\":\"coprime_to_3\",\"work_unit_id\":1,\"step_index\":0,\"reason\":\"target_bound\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        &u0_path,
+        "{\"partition\":\"divisible_by_3\",\"work_unit_id\":0,\"step_index\":0,\"reason\":\"touchard\"}\n",
+    )
+    .unwrap();
+
+    crate::trace::reset_canonicalize_pass_count();
+    let merged_digest = crate::distributed::merge_committed_traces_with_hash(
+        &[
+            (1, u1_path.to_str().unwrap().to_string()),
+            (0, u0_path.to_str().unwrap().to_string()),
+        ],
+        merged_path.to_str().unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::trace::canonicalize_pass_count(),
+        1,
+        "merge_committed_traces_with_hash must perform exactly one canonicalization pass"
+    );
+
+    let signing_digest = crate::orchestration::resolve_signing_trace_hash(
+        merged_path.to_str().unwrap(),
+        Some(merged_digest.clone()),
+    )
+    .unwrap();
+    assert_eq!(signing_digest, merged_digest);
+    assert_eq!(
+        crate::trace::canonicalize_pass_count(),
+        1,
+        "signed orchestration must reuse the merged trace digest without a second canonicalization pass"
+    );
+
+    // Confirm on-disk file bytes hash to the exact same digest.
+    let disk_digest = hex::encode(Sha256::digest(fs::read(&merged_path).unwrap()));
+    assert_eq!(signing_digest, disk_digest);
+
+    // Direct signing path without a precomputed digest falls back to one single-pass canonicalize+hash.
+    let direct_digest =
+        crate::orchestration::resolve_signing_trace_hash(merged_path.to_str().unwrap(), None)
+            .unwrap();
+    assert_eq!(direct_digest, merged_digest);
+    assert_eq!(
+        crate::trace::canonicalize_pass_count(),
+        2,
+        "direct compute_required_trace_hash fallback should perform exactly one canonicalization pass"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn test_validate_certificate_eligibility_gating() {
     assert!(
