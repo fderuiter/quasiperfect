@@ -98,11 +98,49 @@ class TraceWriterMixin:
             "\n\n"
         )
 
-    def _trace_write_run_header(self, f: TextIO, cmd: Sequence[str]) -> None:
+    def _trace_write_run_header(
+        self,
+        f: TextIO,
+        cmd: Sequence[str],
+        env: Mapping[str, str] | None = None,
+    ) -> None:
         """Write the run start header with full configuration."""
         effective_sieve = getattr(self, "scope_effective_sieve_limit", None)
         sieve_desc = format_trace_sieve_config(self.sieve_limit, effective_sieve)
         exp_desc = format_trace_exponent_config(self.max_exponent)
+        if env is None:
+            runtime_env: dict[str, str] = {
+                "UALBF_TARGET_MIN_LOG10": str(self.bound_min),
+                "UALBF_TARGET_MAX_LOG10": str(self.bound_max),
+                "UALBF_SIEVE_LIMIT": str(self.sieve_limit),
+                "UALBF_MAX_EXPONENT": str(self.max_exponent),
+                "UALBF_PREFIX_STOP_THRESHOLD": str(self.prefix_stop),
+            }
+            checkpoint_path = getattr(self, "checkpoint_path", None)
+            if checkpoint_path is not None:
+                runtime_env["UALBF_CHECKPOINT_PATH"] = str(checkpoint_path)
+            checkpoint_interval = getattr(self, "checkpoint_interval_sec", None)
+            if checkpoint_interval is not None:
+                runtime_env["UALBF_CHECKPOINT_INTERVAL_SEC"] = str(checkpoint_interval)
+            no_resume = getattr(self, "no_resume", None)
+            if no_resume is not None:
+                runtime_env["UALBF_NO_RESUME"] = "1" if no_resume else "0"
+            threads = getattr(self, "threads", None)
+            if threads is not None:
+                runtime_env["UALBF_THREADS"] = str(threads)
+            args = getattr(self, "args", None)
+            if getattr(args, "debug", False):
+                runtime_env["RUST_BACKTRACE"] = "1"
+        else:
+            runtime_env = {str(k): str(v) for k, v in env.items()}
+
+        env_lines = []
+        for key, value in runtime_env.items():
+            line_body = f"     {key:<29s} = {value}"
+            pad = " " * max(1, 81 - len(line_body))
+            env_lines.append(f"│{line_body}{pad}│\n")
+        env_block = "".join(env_lines)
+
         f.write(
             f"\n{'═' * 82}\n"
             f" RUN #{self.current_run} — {time.ctime()}\n"
@@ -124,18 +162,7 @@ class TraceWriterMixin:
             f"{' ' * max(1, 52 - len(' '.join(cmd)))}│\n"
             "│                                                                                 │\n"
             "│   Env vars passed:                                                              │\n"
-            f"│     UALBF_TARGET_MIN_LOG10      = {self.bound_min}"
-            f"{' ' * max(1, 45 - len(str(self.bound_min)))}│\n"
-            f"│     UALBF_TARGET_MAX_LOG10      = {self.bound_max}"
-            f"{' ' * max(1, 45 - len(str(self.bound_max)))}│\n"
-            f"│     UALBF_SIEVE_LIMIT           = {self.sieve_limit}"
-            f"{' ' * max(1, 45 - len(str(self.sieve_limit)))}│\n"
-            f"│     UALBF_MAX_EXPONENT          = {self.max_exponent}"
-            f"{' ' * max(1, 45 - len(str(self.max_exponent)))}│\n"
-            f"│     UALBF_PREFIX_STOP_THRESHOLD = {self.prefix_stop}"
-            f"{' ' * max(1, 45 - len(str(self.prefix_stop)))}│\n"
-            "│     RUST_BACKTRACE              = 1"
-            f"{' ' * 44}│\n"
+            f"{env_block}"
             "└─────────────────────────────────────────────────────────────────────────────────┘\n"
             "\n"
         )
