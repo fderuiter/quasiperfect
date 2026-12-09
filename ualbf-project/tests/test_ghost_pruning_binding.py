@@ -5,8 +5,9 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-import auditor
 import pytest
+
+import auditor
 
 project_dir = Path(__file__).parent.parent
 

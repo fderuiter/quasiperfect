@@ -7,9 +7,7 @@ import os
 import sys
 from unittest import mock
 
-import cert_util
 import pytest
-import verify_cert
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
@@ -17,6 +15,9 @@ from cryptography.hazmat.primitives.serialization import (
     Encoding,
     PublicFormat,
 )
+
+import cert_util
+import verify_cert
 
 
 class TestSinglePassTraceAndManifestReuse:

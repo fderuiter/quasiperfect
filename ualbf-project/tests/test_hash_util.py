@@ -1,8 +1,9 @@
 import hashlib
 import os
 
-import hash_util
 import pytest
+
+import hash_util
 from cert_util import CertificateValidationError
 
 

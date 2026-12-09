@@ -378,7 +378,9 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     ctx.hasExactVal p e &&
     ((Nat.beq (Nat.mod p 8) 3 && !(Nat.beq (Nat.mod (Nat.mul 2 e) 4) 0)) ||
      (Nat.beq (Nat.mod p 8) 5 && !(Nat.beq (Nat.mod (Nat.mul 2 e) 8) 0) &&
-       !(Nat.beq (Nat.mod (Nat.mul 2 e) 8) 6)))
+       !(Nat.beq (Nat.mod (Nat.mul 2 e) 8) 6)) ||
+     (Nat.beq (Nat.mod p 8) 1 && !(Nat.beq (Nat.mod (Nat.mul 2 e) 8) 0) &&
+       !(Nat.beq (Nat.mod (Nat.mul 2 e) 8) 2)))
   | .suffixCongruence =>
     match ctx.fixedSuffix with
     | some z =>

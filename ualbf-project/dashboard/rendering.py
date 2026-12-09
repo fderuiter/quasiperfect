@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import cert_util
 import time_utils
-
 from dashboard.cli import get_dashboard_telemetry_interval
 from dashboard.config import _MAX_EXP, MANIFEST_TARGET_MIN_EXP
 from dashboard.input_handler import InputMixin

@@ -4,7 +4,6 @@ import os
 
 import env_util
 import hash_util
-
 from cert_lib.json_loader import CertificateValidationError
 
 _SUM_FIELDS = (

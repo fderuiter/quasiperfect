@@ -6,7 +6,6 @@ from typing import Any
 
 import cert_util
 import hash_util
-
 from verifier_lib import resolve_verify_cert_attr
 
 NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(

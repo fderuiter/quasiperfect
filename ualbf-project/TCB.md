@@ -47,6 +47,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs`
     - `rust-engine/src/dfs_tree/tests/touchard_and_bounds.rs`
     - `rust-engine/src/dfs_tree/tests/trace_gating.rs`
+    - `rust-engine/src/distributed/tests/artifact_promotion.rs`
     - `rust-engine/src/distributed/tests/checkpoint.rs`
     - `rust-engine/src/distributed/tests/checkpoint_coalescing.rs`
     - `rust-engine/src/distributed/tests/controller_dispatch.rs`
@@ -76,6 +77,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/raycast/tests/candidate_verification.rs`
     - `rust-engine/src/raycast/tests/math_and_witness.rs`
     - `rust-engine/src/raycast/tests/mod.rs`
+    - `rust-engine/src/raycast/tests/prime_stride_sieve.rs`
     - `rust-engine/src/raycast/tests/sieve_and_raycast.rs`
     - `rust-engine/src/sidecar_resolver_tests.rs`
     - `rust-engine/src/sieve_tests.rs`
