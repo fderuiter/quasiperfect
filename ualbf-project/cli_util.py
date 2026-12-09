@@ -103,6 +103,81 @@ def load_json_file(
     return data
 
 
+def default_error_code_for_exit_code(exit_code: int) -> str:
+    """Map a non-zero typed exit code to a default machine-readable error code."""
+    if exit_code == EXIT_MANIFEST_ERROR:
+        return "manifest_error"
+    if exit_code == EXIT_CONFIG_ERROR:
+        return "config_error"
+    return "runtime_error"
+
+
+def build_json_envelope(
+    *,
+    tool: str,
+    mode: str,
+    exit_code: int,
+    summary: dict[str, Any] | None = None,
+    diagnostics: list[str] | None = None,
+    error_code: str | None = None,
+    message: str | None = None,
+    hint: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a unified structured JSON envelope shared across CLI tools."""
+    is_error = exit_code != EXIT_SUCCESS
+    diag_list = list(diagnostics) if diagnostics is not None else []
+    payload: dict[str, Any] = {
+        "status": "error" if is_error else "ok",
+        "tool": tool,
+        "mode": mode,
+        "exit_code": exit_code,
+        "summary": dict(summary) if summary is not None else {},
+        "diagnostics": diag_list,
+    }
+    if is_error:
+        payload["error_code"] = (
+            error_code
+            if error_code is not None
+            else default_error_code_for_exit_code(exit_code)
+        )
+        payload["message"] = (
+            message
+            if message is not None
+            else (
+                diag_list[0]
+                if diag_list
+                else f"{tool} failed with exit code {exit_code}."
+            )
+        )
+        if hint:
+            payload["hint"] = hint
+    else:
+        if error_code is not None:
+            payload["error_code"] = error_code
+        if message is not None:
+            payload["message"] = message
+        if hint is not None:
+            payload["hint"] = hint
+
+    if extra:
+        for key, value in extra.items():
+            payload.setdefault(key, value)
+
+    return payload
+
+
+def format_exit_codes_epilog() -> str:
+    """Return a shared, formatted exit-code table for CLI --help epilogs."""
+    return (
+        "Exit codes (typed in --json mode; default text mode exits 1 on failure):\n"
+        f"  {EXIT_SUCCESS}  Success\n"
+        f"  {EXIT_RUNTIME_IO_ERROR}  Runtime, I/O, or toolchain error (and all failures in text mode)\n"
+        f"  {EXIT_CONFIG_ERROR}  Configuration, input, or policy error\n"
+        f"  {EXIT_MANIFEST_ERROR}  Manifest integrity, drift, or formal verification failure"
+    )
+
+
 def emit_json_result(payload: dict[str, Any], *, stream: TextIO | None = None) -> None:
     """Serialize a structured CLI result as a single JSON document."""
     target = stream if stream is not None else sys.stdout
@@ -114,6 +189,7 @@ def run_cli(
     *,
     json_mode: bool = False,
     tool: str | None = None,
+    mode: str = "default",
 ) -> None:
     """
     Execute a CLI entrypoint function.
@@ -128,16 +204,16 @@ def run_cli(
         exit_code = main_fn()
     except CLIInputError as exc:
         if json_mode:
-            payload: dict[str, Any] = {
-                "status": "error",
-                "tool": tool or os.path.basename(sys.argv[0]) or "cli",
-                "exit_code": exc.exit_code,
-                "error_code": exc.error_code,
-                "message": exc.message,
-                "diagnostics": [exc.message],
-            }
-            if exc.hint:
-                payload["hint"] = exc.hint
+            payload = build_json_envelope(
+                tool=tool or os.path.basename(sys.argv[0]) or "cli",
+                mode=mode,
+                exit_code=exc.exit_code,
+                summary={},
+                diagnostics=[exc.message],
+                error_code=exc.error_code,
+                message=exc.message,
+                hint=exc.hint,
+            )
             emit_json_result(payload)
             sys.exit(exc.exit_code)
         print(str(exc), file=sys.stderr)

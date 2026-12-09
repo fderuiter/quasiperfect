@@ -82,13 +82,13 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/check_coverage_gates.py", 95, 100),
         ("scripts/check_literals.py", 67, 77),
         ("scripts/check_python_quality.py", 102, 114),
-        ("scripts/export_lean_specs.py", 66, 581),
+        ("scripts/export_lean_specs.py", 18, 22),
         ("scripts/export_site_data.py", 268, 311),
         ("scripts/parse_latex_log.py", 68, 150),
-        ("scripts/validate_docs.py", 499, 603),
+        ("scripts/validate_docs.py", 22, 26),
         ("scripts/validate_paper.py", 180, 189),
         ("scripts/validate_tuning_guide.py", 73, 87),
-        ("scripts/verify_paper_sync.py", 116, 192),
+        ("scripts/verify_paper_sync.py", 130, 192),
     ]
 
 

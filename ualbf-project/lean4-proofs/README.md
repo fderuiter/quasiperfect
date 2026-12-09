@@ -10,6 +10,24 @@ The Lean 4 project is structured in a **Four-Layer Architecture** strictly separ
 
 This strict separation ensures that purely mathematical theorems (Pure layer) do not depend on the specific hypotheses of Quasiperfect Numbers (QPN layer), and that the Rust engine's runtime checks (Engine and FFI layers) are directly backed by verified bounds.
 
+## Interactive Editing in VS Code and Dev Containers
+
+Because this Lean 4 package is nested inside the monorepo and `lakefile.lean` links against the Rust verification library, open the root multi-root workspace `ualbf.code-workspace` rather than only the repository root folder. This lets the **leanprover.lean4** extension detect `lean-toolchain` and `lakefile.lean` automatically, matching the [Lean 4 setup guide](https://leanprover.github.io/lean4/doc/setup.html) and [Mathlib4 project guide](https://leanprover-community.github.io/install/project.html).
+
+- **Dev Container / GitHub Codespaces:**
+  1. Reopen the repository in the Nix-backed devcontainer defined in `.devcontainer/devcontainer.json`.
+  2. Wait for the post-create setup to activate `flake.nix`, build the verification library (**make verification-lib**), and fetch the Mathlib4 cache (**make lean-cache**).
+  3. Open `ualbf.code-workspace`, then open `UALBF/Basic.lean` (or any proof module) to see live InfoView elaboration.
+
+- **Local Nix + Desktop VS Code:**
+  1. Launch VS Code from inside `nix develop` at the repository root:
+     ```bash
+     nix develop
+     code ualbf.code-workspace
+     ```
+  2. Accept the recommended **leanprover.lean4** and **rust-lang.rust-analyzer** extensions from `.vscode/extensions.json`.
+  3. Run the **Build verification-lib** and **Fetch Mathlib4 cache** tasks from `.vscode/tasks.json` (or **Prepare Lean 4 editor environment**), then open any file under `UALBF/` for interactive editing.
+
 ## Directory and File Structure
 
 Below is a comprehensive, file-by-file breakdown of the directory structure and the logical systems contained within each file.

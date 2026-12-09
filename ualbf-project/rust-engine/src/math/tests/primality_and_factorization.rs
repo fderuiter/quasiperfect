@@ -1,0 +1,588 @@
+use super::*;
+
+#[test]
+fn test_verified_is_prime_edge_cases() {
+    assert!(!verified_is_prime(Uint::zero()));
+    assert!(!verified_is_prime(Uint::one()));
+    assert!(verified_is_prime(Uint::from_u32(2)));
+    assert!(verified_is_prime(Uint::from_u32(3)));
+    assert!(!verified_is_prime(Uint::from_u32(4)));
+    assert!(verified_is_prime(Uint::from_u32(5)));
+    assert!(!verified_is_prime(Uint::from_u32(9)));
+    assert!(verified_is_prime(Uint::from_u32(71)));
+    assert!(!verified_is_prime(Uint::from_u32(72)));
+
+    assert!(verified_is_prime(Uint::from_u128(1_000_000_000_039)));
+    assert!(!verified_is_prime(Uint::from_u128(1_000_000_000_039 * 5)));
+
+    let prime_under_2_64 = Uint::from_u128(18446744073709551557_u128);
+    assert!(verified_is_prime(prime_under_2_64));
+
+    let composite_under_2_64 = Uint::from_u128(18446744073709551558_u128);
+    assert!(!verified_is_prime(composite_under_2_64));
+
+    let prime_over_2_64 = Uint::from_u128(18446744073709551629_u128);
+    assert!(verified_is_prime(prime_over_2_64));
+
+    let composite_over_2_64 = Uint::from_u128(18446744073709551617_u128);
+    assert!(!verified_is_prime(composite_over_2_64));
+}
+
+#[test]
+fn test_pocklington() {
+    let p = Uint::from_str_radix("1000000000039", 10).unwrap();
+    assert!(generate_and_verify_pocklington(p));
+
+    let composite = Uint::from_str_radix("1000000000037", 10).unwrap();
+    assert!(!generate_and_verify_pocklington(composite));
+}
+
+#[test]
+fn test_bls_fallback() {
+    let n_str = "2379738973818137587966091241708611381752917711408835932379608374701813936555867387813613052614017647793415905146965240226643968001";
+    let n = Uint::from_str_radix(n_str, 10).unwrap();
+    assert!(generate_and_verify_pocklington(n));
+    assert!(verified_is_prime(n));
+}
+
+#[test]
+fn test_sigma_cached_large_prime() {
+    let prime_over_2_64 = Uint::from_u128(18446744073709551629_u128);
+    let cache = HashMap::new();
+    let expected = prime_over_2_64
+        .checked_mul(prime_over_2_64)
+        .unwrap()
+        .checked_add(prime_over_2_64)
+        .unwrap()
+        .checked_add(Uint::one())
+        .unwrap();
+    let computed = sigma_cached(&cache, prime_over_2_64, 2);
+    assert_eq!(computed, expected);
+}
+
+#[test]
+fn test_quick_factor_u256_large_composite_remainder() {
+    // 10007 and 10009 are primes > 10,000.
+    // Their product 100160063 is > 10^8 (100,000,000).
+    // Trial division in quick_factor_u256 stops at d = 10000,
+    // leaving remaining = 100160063 >= 10^8.
+    // quick_factor_u256 must invoke Pollard's rho / ECM fallback to completely factor it.
+    let composite = Uint::from_u128(100160063);
+    match quick_factor_u256(composite) {
+        FactorizationResult::Complete(factors) => {
+            assert_eq!(
+                factors.to_vec(),
+                vec![Uint::from_u128(10007), Uint::from_u128(10009)]
+            );
+        }
+        res => panic!(
+            "Expected complete factorization for 100160063, got {:?}",
+            res
+        ),
+    }
+}
+
+#[test]
+fn test_rho_factor_u256_large_candidate() {
+    // 1. Power of two exceeding 128 bits (2^128)
+    let candidate_128 = Uint::one() << 128;
+    let res_128 = rho_factor_u256(candidate_128);
+    match res_128 {
+        FactorizationResult::Complete(factors) => {
+            assert_eq!(factors.len(), 128);
+            let mut prod = Uint::one();
+            for f in factors {
+                prod *= f;
+            }
+            assert_eq!(prod, candidate_128);
+        }
+        _ => panic!("Expected complete factorization for 2^128"),
+    }
+
+    // 2. Odd integer exceeding 256 bits (2^300 + 1)
+    let candidate_300 = (Uint::one() << 300) + Uint::one();
+    let res_300 = rho_factor_u256(candidate_300);
+    match res_300 {
+        FactorizationResult::Partial { remaining, .. } => {
+            assert_eq!(remaining, candidate_300);
+        }
+        _ => panic!("Expected partial factorization for 2^300 + 1 exceeding 256-bit limit"),
+    }
+}
+
+#[test]
+fn test_trial_sieve_spf_and_primitive_division() {
+    let limit = 10_000_000u64;
+    let trial_sieve = TrialSieve::new(limit);
+
+    // Verify SPF array size and memory limit (< 40 MB)
+    assert_eq!(trial_sieve.spf.len(), 10_000_001);
+    let memory_bytes = trial_sieve.spf.len() * std::mem::size_of::<u32>();
+    assert!(
+        memory_bytes <= 40 * 1024 * 1024,
+        "SPF array memory {} bytes exceeds 40 MB!",
+        memory_bytes
+    );
+
+    // Test O(1) factor retrieval for small inputs
+    let facs_12 = trial_sieve.get_spf_factors(12).unwrap();
+    assert_eq!(facs_12, vec![2, 2, 3]);
+
+    let facs_1k = trial_sieve.get_spf_factors(1000).unwrap();
+    assert_eq!(facs_1k, vec![2, 2, 2, 5, 5, 5]);
+
+    let facs_million = trial_sieve.get_spf_factors(1_000_000).unwrap();
+    assert_eq!(facs_million, vec![2, 2, 2, 2, 2, 2, 5, 5, 5, 5, 5, 5]);
+
+    let facs_prime = trial_sieve.get_spf_factors(9_999_991).unwrap();
+    assert_eq!(facs_prime, vec![9_999_991]);
+
+    // Test TrialSieve::trial_factor_only with SPF fast path
+    let (uint_facs_12, rem_12) = trial_sieve.trial_factor_only(Uint::from_u64(12));
+    assert_eq!(rem_12, Uint::one());
+    let u64_facs_12: Vec<u64> = uint_facs_12.iter().map(|f| f.as_u64()).collect();
+    assert_eq!(u64_facs_12, vec![2, 2, 3]);
+
+    // Test trial division for u64 inputs > 10^7
+    let big_composite = Uint::from_u64(10_000_019 * 2);
+    let (uint_facs_bc, rem_bc) = trial_sieve.trial_factor_only(big_composite);
+    assert_eq!(rem_bc, Uint::one());
+    let u64_facs_bc: Vec<u64> = uint_facs_bc.iter().map(|f| f.as_u64()).collect();
+    assert_eq!(u64_facs_bc, vec![2, 10_000_019]);
+
+    // Test 512-bit input that reduces to 64-bit during trial division
+    let uint_512_val = (Uint::one() << 100) * Uint::from_u64(12); // divisible by 2^102 * 3
+    let (facs_512, rem_512) = trial_sieve.trial_factor_only(uint_512_val);
+    assert!(facs_512.len() >= 2);
+    let prod: Uint = facs_512.iter().copied().fold(Uint::one(), |acc, x| acc * x) * rem_512;
+    assert_eq!(prod, uint_512_val);
+}
+
+#[test]
+fn test_quick_factor_u256_with_sieve_matches_baseline() {
+    let trial = TrialSieve::new(200_000);
+
+    let test_values: Vec<Uint> = vec![
+        // Trivial & small SPF inputs
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(2),
+        Uint::from_u64(12),
+        Uint::from_u64(199_999),
+        Uint::from_u64(200_000),
+        // Medium composites in (10^8, 10^14]
+        Uint::from_u64(10_007 * 10_009),
+        Uint::from_u64(100_003 * 100_019),
+        Uint::from_u64(3 * 10_007 * 10_009),
+        Uint::from_u64(10_007 * 1_000_000_007),
+        // Large 64-bit primes
+        Uint::from_u64(10_000_019),
+        Uint::from_u64(1_000_000_007),
+        Uint::from_u64(18_446_744_073_709_551_557),
+        // > u64::MAX prime
+        Uint::from_u128(18_446_744_073_709_551_629),
+        // > u64::MAX composite that drops into u64 during small-prime division
+        Uint::from_u64(10_007 * 10_009) * (Uint::one() << 40),
+        // > u64::MAX composite that remains > u64::MAX after small-prime division
+        Uint::from_u128(1_000_000_007) * Uint::from_u128(18_446_744_073_709_551_557),
+    ];
+
+    for val in &test_values {
+        assert_eq!(
+            quick_factor_u256_with_sieve(*val, &trial),
+            quick_factor_u256(*val),
+            "quick_factor_u256_with_sieve mismatch for {}",
+            val
+        );
+    }
+
+    // Verify custom small trial_division_limit values (including 2, 10, 100, 10_000)
+    // and an empty TrialSieve
+    let mut small_sieves: Vec<(u64, TrialSieve)> = [2u64, 10, 100, 10_000]
+        .into_iter()
+        .map(|limit| (limit, TrialSieve::new(limit)))
+        .collect();
+    small_sieves.push((
+        0,
+        TrialSieve {
+            small_primes: Vec::new(),
+            spf: Vec::new(),
+        },
+    ));
+    for (small_limit, small_trial) in small_sieves {
+        for val in [
+            Uint::from_u64(12),
+            Uint::from_u64(10_007 * 10_009),
+            Uint::from_u64(1_000_000_007),
+            Uint::from_u128(18_446_744_073_709_551_629),
+        ] {
+            assert_eq!(
+                quick_factor_u256_with_sieve(val, &small_trial),
+                quick_factor_u256(val),
+                "mismatch for val={} with limit={}",
+                val,
+                small_limit
+            );
+        }
+    }
+}
+
+#[test]
+fn test_factor_sigma_cyclotomic_with_sieve_matches_baseline() {
+    let trial = TrialSieve::new(200_000);
+
+    let cases = [
+        (3u64, 2u32),
+        (2, 4),
+        (3, 4),
+        (2, 5),
+        (5, 0),
+        (17, 2),
+        (10_007, 2),
+        (10_007, 4),
+        (100_003, 2),
+        (100_003, 4),
+        // > u64::MAX cyclotomic evaluation: Phi_5(249_989) ~ 3.9e21 > u64::MAX
+        (249_989, 4),
+        // > u64::MAX cyclotomic evaluation: Phi_7(100_003) ~ 10^30 > u64::MAX
+        (100_003, 6),
+    ];
+
+    for (p, two_e) in cases {
+        assert_eq!(
+            factor_sigma_cyclotomic_with_sieve(p, two_e, &trial),
+            factor_sigma_cyclotomic(p, two_e),
+            "factor_sigma_cyclotomic_with_sieve mismatch for p={}, two_e={}",
+            p,
+            two_e
+        );
+    }
+}
+
+#[test]
+fn test_quick_factor_u256_with_sieve_avoids_rho_for_medium_composites() {
+    let trial = TrialSieve::new(200_000);
+
+    // 10_007 * 10_009 = 100_160_063 in (10^8, 10^14]
+    let c1 = Uint::from_u64(10_007 * 10_009);
+    reset_rho_factor_call_count();
+    let res1 = quick_factor_u256_with_sieve(c1, &trial);
+    assert_eq!(
+        rho_factor_call_count(),
+        0,
+        "TrialSieve should resolve 10_007 * 10_009 without rho_factor_u256 fallback"
+    );
+    assert_eq!(
+        res1,
+        FactorizationResult::Complete(smallvec::smallvec![
+            Uint::from_u64(10_007),
+            Uint::from_u64(10_009),
+        ])
+    );
+
+    // 100_003 * 100_019 = 10_002_200_057 in (10^8, 10^14]
+    let c2 = Uint::from_u64(100_003 * 100_019);
+    reset_rho_factor_call_count();
+    let res2 = quick_factor_u256_with_sieve(c2, &trial);
+    assert_eq!(
+        rho_factor_call_count(),
+        0,
+        "TrialSieve should resolve 100_003 * 100_019 without rho_factor_u256 fallback"
+    );
+    assert_eq!(
+        res2,
+        FactorizationResult::Complete(smallvec::smallvec![
+            Uint::from_u64(100_003),
+            Uint::from_u64(100_019),
+        ])
+    );
+
+    // Confirm remainder <= limit^2 after full prime-table scan avoids rho_factor_u256
+    // (100_003 * 100_019 with limit = 100_010 leaves remainder 100_019 <= 100_003^2)
+    let narrow_trial = TrialSieve::new(100_010);
+    reset_rho_factor_call_count();
+    let res3 = quick_factor_u256_with_sieve(c2, &narrow_trial);
+    assert_eq!(
+        rho_factor_call_count(),
+        0,
+        "Remainder <= limit^2 should be recorded as prime without rho_factor_u256"
+    );
+    assert_eq!(res3, res2);
+
+    // Sanity check: baseline quick_factor_u256 does fall back to rho_factor_u256 on c1
+    reset_rho_factor_call_count();
+    let baseline_res = quick_factor_u256(c1);
+    assert!(
+        rho_factor_call_count() > 0,
+        "Baseline quick_factor_u256 should invoke rho_factor_u256 on 10_007 * 10_009"
+    );
+    assert_eq!(baseline_res, res1);
+}
+
+#[test]
+fn test_verified_is_prime_skips_pocklington_below_2_64_and_enforces_at_or_above() {
+    // Primes below 2^64 must return true via deterministic 12-base Miller-Rabin
+    // without invoking generate_and_verify_pocklington.
+    let primes_below_2_64 = [
+        Uint::from_u64(2),
+        Uint::from_u64(3),
+        Uint::from_u64(9_973),
+        Uint::from_u64(10_007),
+        Uint::from_u64(1_000_000_000_039),
+        Uint::from_u64(18_446_744_073_709_551_557), // 2^64 - 59 (largest prime < 2^64)
+    ];
+    for p in primes_below_2_64 {
+        reset_pocklington_call_count();
+        assert!(verified_is_prime(p), "Expected {} to be prime", p);
+        assert_eq!(
+            pocklington_call_count(),
+            0,
+            "verified_is_prime must not invoke generate_and_verify_pocklington for {} < 2^64",
+            p
+        );
+    }
+
+    // Composites below 2^64 (including 7-base strong pseudoprime 341550071728321 = 10670053 * 32010157)
+    let composites_below_2_64 = [
+        Uint::from_u64(10_007 * 10_009),
+        Uint::from_u64(341_550_071_728_321),
+        Uint::from_u64(18_446_744_073_709_551_558),
+        Uint::from_u64(u64::MAX), // 2^64 - 1
+    ];
+    for c in composites_below_2_64 {
+        reset_pocklington_call_count();
+        assert!(!verified_is_prime(c), "Expected {} to be composite", c);
+        assert_eq!(
+            pocklington_call_count(),
+            0,
+            "verified_is_prime must not invoke generate_and_verify_pocklington for composite {}",
+            c
+        );
+    }
+
+    // Boundary inputs at or above 2^64
+    let two_pow_64 = Uint::from_u128(1_u128 << 64);
+    assert!(!verified_is_prime(two_pow_64));
+    assert!(!verified_is_prime(two_pow_64 + Uint::one())); // 2^64 + 1 = 274177 * 67280421310721
+
+    let primes_above_2_64 = [
+        Uint::from_u128(18_446_744_073_709_551_629), // 2^64 + 13 (smallest prime > 2^64)
+        Uint::from_u128(18_446_744_073_709_551_653), // 2^64 + 37
+    ];
+    for p in primes_above_2_64 {
+        reset_pocklington_call_count();
+        assert!(verified_is_prime(p), "Expected {} >= 2^64 to be prime", p);
+        assert!(
+            pocklington_call_count() >= 1,
+            "verified_is_prime must invoke generate_and_verify_pocklington for {} >= 2^64",
+            p
+        );
+    }
+}
+
+#[test]
+fn test_quick_factor_u256_single_witness_and_small_prime_short_circuit() {
+    // 1. Semiprimes below 2^64 with factors > 10_000 should record exactly 1 witness
+    //    for the composite (no duplicate verified_is_prime in Pollard's rho).
+    for (p, q) in [(10_007u64, 10_009u64), (100_003u64, 100_019u64)] {
+        let composite = p * q;
+        let guard = ScopedCompositenessWitnessGuard::begin();
+        let res = quick_factor_u256(Uint::from_u64(composite));
+        let witnesses = guard.take();
+
+        assert_eq!(
+            res,
+            FactorizationResult::Complete(smallvec::smallvec![
+                Uint::from_u64(p),
+                Uint::from_u64(q),
+            ])
+        );
+        let matching: Vec<_> = witnesses
+            .iter()
+            .filter(|w| w.candidate == composite)
+            .collect();
+        assert_eq!(
+            matching.len(),
+            1,
+            "Expected exactly 1 compositeness witness for {}, got {:?}",
+            composite,
+            matching
+        );
+    }
+
+    // 2. Prime in (10_000, 100_000_000) short-circuits after trial division without rho or witnesses.
+    let small_prime = 99_999_989u64;
+    let guard = ScopedCompositenessWitnessGuard::begin();
+    reset_rho_factor_call_count();
+    let res = quick_factor_u256(Uint::from_u64(small_prime));
+    let witnesses = guard.take();
+    assert_eq!(
+        res,
+        FactorizationResult::Complete(smallvec::smallvec![Uint::from_u64(small_prime)])
+    );
+    assert_eq!(rho_factor_call_count(), 0);
+    assert!(witnesses.is_empty());
+}
+
+#[test]
+fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
+    use rayon::prelude::*;
+
+    assert!(is_compositeness_witness_recording_enabled());
+
+    // While disabled, witness recording skips shard mutex writes and restores on drop.
+    {
+        let _guard = CompositenessWitnessRecordingGuard::disable();
+        assert!(!is_compositeness_witness_recording_enabled());
+
+        add_compositeness_witness(CompositenessWitness {
+            candidate: 100_761_443,
+            witness_type: "disabled_gate_sentinel".to_string(),
+            witness: 10_037,
+        });
+        assert!(!verified_is_prime(Uint::from_u64(10_037 * 10_039)));
+
+        let recorded = get_compositeness_witnesses();
+        assert!(
+            !recorded
+                .iter()
+                .any(|w| w.witness_type == "disabled_gate_sentinel"),
+            "Witness must not be recorded while CompositenessWitnessRecordingGuard is active"
+        );
+    }
+
+    // Drop guard must restore recording to enabled.
+    assert!(is_compositeness_witness_recording_enabled());
+
+    // Parallel Rayon workers write to sharded buckets; get_compositeness_witnesses
+    // aggregates witnesses from every shard.
+    let sentinel_type = "sharded_parallel_sentinel";
+    let count = 256u64;
+    (0..count).into_par_iter().for_each(|i| {
+        add_compositeness_witness(CompositenessWitness {
+            candidate: 200_000_000 + i,
+            witness_type: sentinel_type.to_string(),
+            witness: 2,
+        });
+    });
+
+    let all = get_compositeness_witnesses();
+    let mut seen: Vec<u64> = all
+        .into_iter()
+        .filter(|w| w.witness_type == sentinel_type)
+        .map(|w| w.candidate)
+        .collect();
+    seen.sort_unstable();
+    let expected: Vec<u64> = (0..count).map(|i| 200_000_000 + i).collect();
+    assert_eq!(
+        seen, expected,
+        "get_compositeness_witnesses must return all witnesses recorded across parallel shards"
+    );
+
+    clear_compositeness_witnesses();
+    assert!(
+        !get_compositeness_witnesses()
+            .iter()
+            .any(|w| w.witness_type == sentinel_type),
+        "clear_compositeness_witnesses must clear all shards"
+    );
+}
+
+#[test]
+fn test_find_compositeness_witness_and_verified_is_prime_low_boundaries() {
+    // Out-of-range inputs (<= 1 and >= 2^64)
+    for x in [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u128(1u128 << 64),
+        Uint::from_u128(1u128 << 64) + Uint::from_u64(13),
+        Uint::MAX,
+    ] {
+        assert_eq!(find_compositeness_witness(x), None);
+        assert!(!verified_is_prime_low(x));
+    }
+
+    // Divisor witnesses preserve exact 12-base order
+    let w_even = find_compositeness_witness(Uint::from_u64(2 * 3 * 5)).unwrap();
+    assert_eq!(w_even.witness_type, "divisor");
+    assert_eq!(w_even.witness, 2);
+
+    let w_37 = find_compositeness_witness(Uint::from_u64(37 * 41)).unwrap();
+    assert_eq!(w_37.witness_type, "divisor");
+    assert_eq!(w_37.witness, 37);
+
+    // 341_550_071_728_321 = 10_670_053 * 32_010_157 is a strong pseudoprime to bases 2..=19,
+    // so the first Miller-Rabin witness in bases_12 must be 23.
+    let spsp = Uint::from_u64(341_550_071_728_321);
+    assert!(!verified_is_prime_low(spsp));
+    let w_mr = find_compositeness_witness(spsp).unwrap();
+    assert_eq!(
+        w_mr,
+        CompositenessWitness {
+            candidate: 341_550_071_728_321,
+            witness_type: "miller_rabin".to_string(),
+            witness: 23,
+        }
+    );
+
+    // Largest 64-bit prime 2^64 - 59
+    let largest_u64_prime = Uint::from_u64(18_446_744_073_709_551_557);
+    assert!(verified_is_prime_low(largest_u64_prime));
+    assert_eq!(find_compositeness_witness(largest_u64_prime), None);
+}
+
+#[test]
+fn test_pollard_rho_brent_and_quick_factor_downcast_boundaries() {
+    // Pollard's rho edge cases
+    assert_eq!(pollard_rho_brent_u256(Uint::one()), None);
+    assert_eq!(
+        pollard_rho_brent_u256(Uint::from_u64(100)),
+        Some(Uint::from_u64(2))
+    );
+
+    // 64-bit, 128-bit, and >128-bit semiprimes/composites
+    let rho_cases = [
+        Uint::from_u64(10_007 * 10_009),
+        Uint::from_u128(1_000_003u128 * 1_000_000_000_039u128),
+        Uint::from_u128(1_000_003u128) * Uint::from_u128(18_446_744_073_709_551_629u128),
+        ((Uint::one() << 128) + Uint::from_u64(51)) * Uint::from_u64(10_007),
+    ];
+    for &n in &rho_cases {
+        let d = pollard_rho_brent_u256(n).expect("pollard_rho_brent_u256 must find a factor");
+        assert!(d > Uint::one() && d < n);
+        assert_eq!(n % d, Uint::zero());
+    }
+
+    // quick_factor_u256 downcasting from >2^128 -> u128 -> u64, including repeated boundary primes
+    let p_64 = Uint::from_u64(18_446_744_073_709_551_557); // 2^64 - 59
+    let p_above_64 = Uint::from_u128(18_446_744_073_709_551_629); // 2^64 + 13
+    let cases = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(9_973 * 9_973),
+        Uint::from_u128(2 * 3 * 5 * 9_973 * 9_973) * p_64,
+        (Uint::one() << 130) * Uint::from_u64(9_973) * Uint::from_u64(10_007),
+        Uint::from_u64(2 * 3 * 7 * 9_973) * p_above_64,
+    ];
+
+    for &n in &cases {
+        match quick_factor_u256(n) {
+            FactorizationResult::Complete(facs) => {
+                if n <= Uint::one() {
+                    assert!(facs.is_empty());
+                } else {
+                    let mut prod = Uint::one();
+                    for window in facs.windows(2) {
+                        assert!(window[0] <= window[1], "factors must be sorted");
+                    }
+                    for &f in &facs {
+                        assert!(verified_is_prime(f), "factor {f} must be prime");
+                        prod *= f;
+                    }
+                    assert_eq!(prod, n, "product of factors must equal {n}");
+                }
+            }
+            other => panic!("Expected Complete factorization for {n}, got {other:?}"),
+        }
+    }
+}

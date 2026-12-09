@@ -37,7 +37,9 @@ from verifier_lib.proof_tree import (
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Verify UALBF Formal Exhaustion Certificate"
+        description="Verify UALBF Formal Exhaustion Certificate",
+        epilog=cli_util.format_exit_codes_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--version",
@@ -434,20 +436,22 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    sidecar_list = (
-        list(args.sidecar) if isinstance(args.sidecar, list) else [args.sidecar]
-    )
-    run_state: dict = {
-        "mode": (
-            "proof_tree_bundle"
-            if (args.proof_tree_bundle and args.cert is None)
-            else (
-                "proof_tree"
-                if (args.proof_tree and args.cert is None)
-                else "single_certificate"
-            )
-        ),
-        "summary": {
+    if args.proof_tree_bundle and args.cert is None:
+        initial_mode = "proof_tree_bundle"
+        initial_summary: dict = {
+            "proof_tree_bundle_path": args.proof_tree_bundle,
+        }
+    elif args.proof_tree and args.cert is None:
+        initial_mode = "proof_tree"
+        initial_summary = {
+            "proof_tree_path": args.proof_tree,
+        }
+    else:
+        initial_mode = "single_certificate"
+        sidecar_list = (
+            list(args.sidecar) if isinstance(args.sidecar, list) else [args.sidecar]
+        )
+        initial_summary = {
             "manifest_path": args.manifest,
             "trace_paths": (
                 list(args.trace) if isinstance(args.trace, list) else [args.trace]
@@ -458,7 +462,11 @@ def main(argv: list[str] | None = None) -> None:
             "sidecar_paths": list(sidecar_list),
             "proof_tree_path": args.proof_tree,
             "proof_tree_bundle_path": args.proof_tree_bundle,
-        },
+        }
+
+    run_state: dict = {
+        "mode": initial_mode,
+        "summary": initial_summary,
     }
 
     if not args.json:
@@ -493,14 +501,41 @@ def main(argv: list[str] | None = None) -> None:
     diagnostics = _extract_diagnostics(
         stdout_buf.getvalue(), stderr_buf.getvalue(), caught_exc
     )
-    payload = {
-        "status": "ok" if exit_code == cli_util.EXIT_SUCCESS else "error",
-        "tool": "verify_cert",
-        "mode": run_state["mode"],
-        "exit_code": exit_code,
-        "summary": run_state["summary"],
-        "diagnostics": diagnostics,
-    }
+    error_code: str | None = None
+    message: str | None = None
+    hint: str | None = None
+    if exit_code != cli_util.EXIT_SUCCESS:
+        if isinstance(caught_exc, cli_util.CLIInputError):
+            error_code = caught_exc.error_code
+            message = caught_exc.message
+            hint = caught_exc.hint
+        else:
+            error_code = cli_util.default_error_code_for_exit_code(exit_code)
+            non_warning = [
+                d
+                for d in diagnostics
+                if not d.lower().startswith("warning:")
+                and not d.lower().startswith("hint:")
+            ]
+            message = (
+                non_warning[0]
+                if non_warning
+                else (diagnostics[0] if diagnostics else None)
+            )
+            hint_lines = [d for d in diagnostics if d.lower().startswith("hint:")]
+            if hint_lines:
+                hint = hint_lines[0].split(":", 1)[1].strip() or None
+
+    payload = cli_util.build_json_envelope(
+        tool="verify_cert",
+        mode=run_state["mode"],
+        exit_code=exit_code,
+        summary=run_state["summary"],
+        diagnostics=diagnostics,
+        error_code=error_code,
+        message=message,
+        hint=hint,
+    )
     cli_util.emit_json_result(payload, stream=json_out)
     if exit_code != cli_util.EXIT_SUCCESS:
         sys.exit(exit_code)
