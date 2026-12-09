@@ -21,6 +21,10 @@ jobs:
   build:
     name: Build Static Site & Paper Bundle
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -45,6 +49,27 @@ jobs:
         run: |
           PAPER_OUT=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --no-link --print-out-paths)
           cp "$PAPER_OUT/main.pdf" _site/main.pdf
+
+      - name: Generate SHA-256 Checksums
+        run: |
+          set -euo pipefail
+          (
+            cd _site
+            find . -type f ! -path './SHA256SUMS' -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 -r sha256sum \
+              | sed 's|  \./|  |' > SHA256SUMS
+            sha256sum -c --quiet SHA256SUMS
+          )
+
+      - name: Attest Build Provenance for Site & Paper Artifacts
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            _site/main.pdf
+            _site/data/verified-manifests.json
+            _site/SHA256SUMS
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
