@@ -178,8 +178,8 @@ impl CertBranchState {
         }
     }
 
-    pub(super) fn to_cert_branch_ctx(&self) -> crate::trace::CertBranchCtx {
-        crate::trace::CertBranchCtx {
+    pub(super) fn to_cert_branch_ctx(&self) -> crate::proof_tree_io::CertBranchCtx {
+        crate::proof_tree_io::CertBranchCtx {
             exact_vals: self.exact_vals.clone(),
             prefix_prod: self.prefix_prod.to_string(),
             sigma_prefix: self.sigma_prefix.to_string(),
@@ -666,8 +666,8 @@ pub(super) fn cert_bipartition_leaf_reason(
     z: u64,
     prefix_prod: Uint,
     sigma_prefix: Uint,
-) -> Result<crate::trace::CertLeafReason, ProofTreeError> {
-    use crate::trace::CertLeafReason;
+) -> Result<crate::proof_tree_io::CertLeafReason, ProofTreeError> {
+    use crate::proof_tree_io::CertLeafReason;
 
     if sigma_prefix == Uint::zero() {
         return Err(ProofTreeError::ArithmeticOverflow {
@@ -723,8 +723,8 @@ fn try_close_as_leaf(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<Option<crate::trace::CertLeafReason>, ProofTreeError> {
-    use crate::trace::CertLeafReason;
+) -> Result<Option<crate::proof_tree_io::CertLeafReason>, ProofTreeError> {
+    use crate::proof_tree_io::CertLeafReason;
 
     // 1. Target-bound overflow (`UALBF.Engine.ruleA_safe`).
     // `None` means `forced_div()` exceeded `Uint::MAX`, which strictly exceeds any `bound: Uint`.
@@ -928,8 +928,10 @@ pub(super) fn build_proof_tree_node(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<crate::trace::CertTreeNode, ProofTreeError> {
-    use crate::trace::{CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode};
+) -> Result<crate::proof_tree_io::CertTreeNode, ProofTreeError> {
+    use crate::proof_tree_io::{
+        CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode,
+    };
 
     ctx.record_visit()?;
 
@@ -1073,8 +1075,10 @@ pub(super) fn build_skeleton_node(
     next_shard_idx: &mut usize,
     pending_shards: &mut Vec<PendingShard>,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<crate::trace::CertTreeNode, ProofTreeError> {
-    use crate::trace::{CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode};
+) -> Result<crate::proof_tree_io::CertTreeNode, ProofTreeError> {
+    use crate::proof_tree_io::{
+        CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode,
+    };
 
     ctx.record_visit()?;
 
@@ -1288,7 +1292,7 @@ pub fn emit_sharded_proof_tree_bundle(
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
     emit_progress: bool,
 ) -> Result<ShardedBundleSummary, ProofTreeError> {
-    let dir = crate::trace::preflight_proof_tree_bundle_dir(out_dir).map_err(|e| {
+    let dir = crate::proof_tree_io::preflight_proof_tree_bundle_dir(out_dir).map_err(|e| {
         ProofTreeError::IoError {
             message: format!(
                 "failed to prepare bundle directory '{}': {}",
@@ -1312,17 +1316,15 @@ pub fn emit_sharded_proof_tree_bundle(
     )?;
 
     let bound_str = bound.to_string();
-    let root_cert = crate::trace::ProofTreeCertificate {
+    let root_cert = crate::proof_tree_io::ProofTreeCertificate {
         bound: bound_str.clone(),
         tree: skeleton_tree,
     };
     let root_path = dir.join("root.json");
-    let root_sha256 =
-        crate::trace::write_json_atomic_with_sha256(&root_path, &root_cert).map_err(|e| {
-            ProofTreeError::IoError {
-                message: format!("failed to write '{}': {}", root_path.display(), e),
-            }
-        })?;
+    let root_sha256 = crate::proof_tree_io::write_json_atomic_with_sha256(&root_path, &root_cert)
+        .map_err(|e| ProofTreeError::IoError {
+        message: format!("failed to write '{}': {}", root_path.display(), e),
+    })?;
 
     if emit_progress {
         eprintln!(
@@ -1335,24 +1337,25 @@ pub fn emit_sharded_proof_tree_bundle(
     // Build and write each shard in parallel; Rayon preserves the deterministic
     // order of `pending_shards` in the collected `Vec<ProofTreeShardSpec>`.
     let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
-    let shard_specs: Vec<crate::trace::ProofTreeShardSpec> = pending_shards
+    let shard_specs: Vec<crate::proof_tree_io::ProofTreeShardSpec> = pending_shards
         .par_iter()
         .map(|pending| {
             let mut local_ctx = ProofTreeBuildCtx::new(shutdown_flag, false);
             let subtree = build_proof_tree_node(&pending.state, bound, &mut local_ctx)?;
             let expected_ctx = pending.state.to_cert_branch_ctx();
-            let shard_file = crate::trace::ProofTreeShardFile {
+            let shard_file = crate::proof_tree_io::ProofTreeShardFile {
                 shard_id: pending.shard_id.clone(),
                 bound: bound_str.clone(),
                 ctx: expected_ctx.clone(),
                 tree: subtree,
             };
             let shard_path = dir.join(&pending.rel_file);
-            let sha256 = crate::trace::write_json_atomic_with_sha256(&shard_path, &shard_file)
-                .map_err(|e| ProofTreeError::IoError {
-                    message: format!("failed to write '{}': {}", shard_path.display(), e),
-                })?;
-            Ok(crate::trace::ProofTreeShardSpec {
+            let sha256 =
+                crate::proof_tree_io::write_json_atomic_with_sha256(&shard_path, &shard_file)
+                    .map_err(|e| ProofTreeError::IoError {
+                        message: format!("failed to write '{}': {}", shard_path.display(), e),
+                    })?;
+            Ok(crate::proof_tree_io::ProofTreeShardSpec {
                 shard_id: pending.shard_id.clone(),
                 file: pending.rel_file.clone(),
                 sha256,
@@ -1361,17 +1364,19 @@ pub fn emit_sharded_proof_tree_bundle(
         })
         .collect::<Result<Vec<_>, ProofTreeError>>()?;
 
-    let manifest = crate::trace::ProofTreeBundleManifest {
+    let manifest = crate::proof_tree_io::ProofTreeBundleManifest {
         bound: bound_str.clone(),
         root_file: "root.json".to_string(),
         root_sha256: root_sha256.clone(),
         shards: shard_specs,
     };
     let manifest_path = dir.join("bundle_manifest.json");
-    let manifest_sha256 = crate::trace::write_json_atomic_with_sha256(&manifest_path, &manifest)
-        .map_err(|e| ProofTreeError::IoError {
-            message: format!("failed to write '{}': {}", manifest_path.display(), e),
-        })?;
+    let manifest_sha256 =
+        crate::proof_tree_io::write_json_atomic_with_sha256(&manifest_path, &manifest).map_err(
+            |e| ProofTreeError::IoError {
+                message: format!("failed to write '{}': {}", manifest_path.display(), e),
+            },
+        )?;
 
     Ok(ShardedBundleSummary {
         bound: bound_str,
@@ -1390,10 +1395,10 @@ pub fn emit_bounded_proof_tree_checked(
     bound: u128,
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
     emit_progress: bool,
-) -> Result<crate::trace::ProofTreeCertificate, ProofTreeError> {
+) -> Result<crate::proof_tree_io::ProofTreeCertificate, ProofTreeError> {
     let mut ctx = ProofTreeBuildCtx::new(shutdown_flag, emit_progress);
     let tree = build_proof_tree_node(&CertBranchState::root(), Uint::from_u128(bound), &mut ctx)?;
-    Ok(crate::trace::ProofTreeCertificate {
+    Ok(crate::proof_tree_io::ProofTreeCertificate {
         bound: bound.to_string(),
         tree,
     })
@@ -1403,7 +1408,7 @@ pub fn emit_bounded_proof_tree_checked(
 /// no quasiperfect number exists for `N <= bound`, using strictly sound split
 /// and leaf rules accepted by Lean 4's `UALBF.Certificate.checkCert`.
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn emit_bounded_proof_tree(bound: u128) -> crate::trace::ProofTreeCertificate {
+pub fn emit_bounded_proof_tree(bound: u128) -> crate::proof_tree_io::ProofTreeCertificate {
     emit_bounded_proof_tree_checked(bound, None, false)
         .expect("bounded proof-tree emission failed unexpectedly")
 }
