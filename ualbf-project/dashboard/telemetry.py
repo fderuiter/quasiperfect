@@ -9,7 +9,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import cert_util
-
 from dashboard.config import (
     MAX_THROUGHPUT_HIST,
     PHASE_ICONS,

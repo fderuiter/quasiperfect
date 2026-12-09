@@ -15,9 +15,10 @@ Orchestrates Python code quality, style, typing, and verification passes:
 By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while preserving test_verify_cert.py exclusions. Passing
---skip-literals skips scripts/check_literals.py when it has already been
-verified in an earlier CI stage (e.g., Nix checks.rust-literals).
+with warnings while still executing the unit test suite (including the 12
+test_verify_cert_*.py modules). Passing --skip-literals skips
+scripts/check_literals.py when it has already been verified in an earlier CI
+stage (e.g., Nix checks.rust-literals).
 """
 
 import argparse
@@ -182,14 +183,7 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
             "[WARNING] Coverage plugin 'pytest_cov' (pytest-cov) is not installed; "
             "skipping coverage enforcement because --allow-missing-tools was specified."
         )
-        cmd.extend(
-            [
-                "-o",
-                "addopts=",
-                "--ignore=ualbf-project/tests/test_verify_cert.py",
-                "--ignore=tests/test_verify_cert.py",
-            ]
-        )
+        cmd.extend(["-o", "addopts="])
     else:
         cov_config = (cwd.parent / "pyproject.toml").resolve()
         cmd.extend(

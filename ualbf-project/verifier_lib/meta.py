@@ -7,7 +7,6 @@ import sys
 
 import cert_util
 import cli_util
-
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.audit import audit_verified_certificates
 from verifier_lib.certificate import (

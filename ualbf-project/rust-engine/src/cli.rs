@@ -48,6 +48,24 @@ pub struct EngineCli {
     #[arg(long = "config")]
     pub config: Option<String>,
 
+    /// Generate a starter JSON configuration offline (stdout for '-', or write a new file at PATH) and exit
+    #[arg(
+        long = "init-config",
+        num_args = 0..=1,
+        default_missing_value = "-",
+        value_name = "PATH",
+        conflicts_with_all = [
+            "config",
+            "dry_run",
+            "verify_sidecar",
+            "inspect_checkpoint",
+            "emit_proof_tree",
+            "emit_proof_tree_bundle",
+            "emit_lean_cert",
+        ]
+    )]
+    pub init_config: Option<String>,
+
     /// Validate configuration, signing keys, proof manifest, and Lean FFI parity, print redacted config JSON, and exit without sieving
     #[arg(long = "dry-run")]
     pub dry_run: bool,
@@ -757,5 +775,80 @@ mod tests {
             "bundle_dir",
         ]);
         assert!(lean_conflict.is_err());
+    }
+
+    #[test]
+    fn test_init_config_flag_parsing_and_conflicts() {
+        let stdout_default = EngineCli::try_parse_from(["ualbf_engine", "--init-config"])
+            .expect("--init-config without value should default to stdout '-'");
+        assert_eq!(stdout_default.init_config.as_deref(), Some("-"));
+        assert_eq!(stdout_default.mode, None);
+
+        let explicit_stdout = EngineCli::try_parse_from(["ualbf_engine", "--init-config", "-"])
+            .expect("--init-config - should parse");
+        assert_eq!(explicit_stdout.init_config.as_deref(), Some("-"));
+
+        let stdout_with_mode =
+            EngineCli::try_parse_from(["ualbf_engine", "--init-config", "--mode", "controller"])
+                .expect("--init-config with --mode should parse");
+        assert_eq!(stdout_with_mode.init_config.as_deref(), Some("-"));
+        assert_eq!(stdout_with_mode.mode, Some(EngineModeArg::Controller));
+
+        let file_with_mode = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--init-config",
+            "worker.json",
+            "--mode",
+            "worker",
+        ])
+        .expect("--init-config <PATH> with --mode should parse");
+        assert_eq!(file_with_mode.init_config.as_deref(), Some("worker.json"));
+        assert_eq!(file_with_mode.mode, Some(EngineModeArg::Worker));
+
+        for conflicting_args in [
+            vec!["ualbf_engine", "--init-config", "--config", "run.json"],
+            vec!["ualbf_engine", "--init-config", "--dry-run"],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--verify-sidecar",
+                "sidecar.log",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--inspect-checkpoint",
+                "checkpoint.json",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-proof-tree",
+                "1000",
+                "out.json",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-proof-tree-bundle",
+                "1000",
+                "out_dir",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-lean-cert",
+                "1000",
+                "lean_dir",
+            ],
+        ] {
+            let err = EngineCli::try_parse_from(conflicting_args.clone()).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "Expected ArgumentConflict for {:?}",
+                conflicting_args
+            );
+        }
     }
 }

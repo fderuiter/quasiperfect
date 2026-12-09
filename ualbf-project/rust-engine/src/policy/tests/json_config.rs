@@ -93,7 +93,26 @@ fn test_json_config_loads_all_fields_and_profile() {
     assert_eq!(redacted_val["status_interval_sec"], 15);
     assert_eq!(redacted_val["drain_timeout_sec"], 45);
     assert_eq!(redacted_val["profile"]["pollard_rho_batch_size"], 256);
-    assert_eq!(redacted_val["dry_run"], true);
+    assert!(redacted_val.get("dry_run").is_none());
+    assert!(redacted_val.get("inspect_checkpoint").is_none());
+
+    let reloaded_path = dir.join("reloaded_redacted.json");
+    fs::write(&reloaded_path, &redacted_str).unwrap();
+    let reloaded = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--config".to_string(),
+            reloaded_path.to_str().unwrap().to_string(),
+        ],
+        vec![],
+    )
+    .expect("redacted dry-run JSON should reload cleanly via --config");
+    assert_eq!(reloaded.mode, "controller");
+    assert_eq!(reloaded.cluster_token, "<REDACTED>");
+    assert_eq!(reloaded.status_addr.as_deref(), Some("127.0.0.1:8081"));
+    assert_eq!(reloaded.status_interval_sec, 15);
+    assert_eq!(reloaded.drain_timeout_sec, 45);
+    assert_eq!(reloaded.perf_profile.pollard_rho_batch_size, 256);
 
     let mut empty_tok_cfg = cfg.clone();
     empty_tok_cfg.cluster_token = String::new();
@@ -601,4 +620,207 @@ fn test_status_and_inspect_checkpoint_policy_validation() {
         "Expected --inspect-checkpoint + --threads to fail with ConflictingOptions, got {:?}",
         inspect_conflict
     );
+}
+
+#[test]
+fn test_starter_config_roundtrip_all_modes() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "ualbf_test_starter_roundtrip_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    for mode in ["standalone", "controller", "worker"] {
+        let starter = ConfigFile::starter_for_mode(mode);
+        let json = starter
+            .to_json_pretty()
+            .expect("starter config should serialize to pretty JSON");
+        let val: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(val["mode"], mode);
+        assert!(val.get("dry_run").is_none());
+        assert!(val.get("inspect_checkpoint").is_none());
+
+        match mode {
+            "standalone" => {
+                assert!(val.get("controller_addr").is_none());
+                assert!(val.get("cluster_token").is_none());
+                assert!(val.get("status_addr").is_none());
+                assert!(val.get("status_interval_sec").is_none());
+                assert!(val.get("drain_timeout_sec").is_none());
+                assert!(val.get("heartbeat_timeout_sec").is_none());
+                assert!(val.get("heartbeat_interval_sec").is_none());
+                assert_eq!(val["checkpoint_interval_sec"], 30);
+                assert_eq!(val["no_resume"], false);
+            }
+            "controller" => {
+                assert_eq!(val["controller_addr"], "127.0.0.1:8080");
+                assert_eq!(val["cluster_token"], "");
+                assert_eq!(val["status_interval_sec"], 30);
+                assert_eq!(val["drain_timeout_sec"], 30);
+                assert!(val.get("checkpoint_interval_sec").is_none());
+                assert!(val.get("no_resume").is_none());
+            }
+            "worker" => {
+                assert_eq!(val["controller_addr"], "127.0.0.1:8080");
+                assert_eq!(val["cluster_token"], "");
+                assert!(val.get("status_addr").is_none());
+                assert!(val.get("status_interval_sec").is_none());
+                assert!(val.get("drain_timeout_sec").is_none());
+                assert!(val.get("checkpoint_path").is_none());
+                assert!(val.get("checkpoint_interval_sec").is_none());
+                assert!(val.get("no_resume").is_none());
+                assert!(val.get("signing_key_path").is_none());
+                assert!(val.get("allow_ephemeral_signing_key").is_none());
+                assert!(val.get("skip_cert").is_none());
+                assert!(val.get("sampling_rate").is_none());
+                assert!(val.get("deterministic_seed").is_none());
+            }
+            _ => unreachable!(),
+        }
+
+        let path = dir.join(format!("starter_{}.json", mode));
+        fs::write(&path, &json).unwrap();
+
+        let reloaded = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--config".to_string(),
+                path.to_str().unwrap().to_string(),
+            ],
+            vec![],
+        )
+        .unwrap_or_else(|e| panic!("starter config for mode '{}' should reload: {}", mode, e));
+
+        assert_eq!(reloaded.mode, mode);
+        assert_eq!(
+            reloaded.target_min_log10,
+            crate::manifest_constants::TARGET_MIN_LOG10
+        );
+        assert_eq!(
+            reloaded.target_max_log10,
+            crate::manifest_constants::TARGET_MAX_LOG10
+        );
+        assert_eq!(reloaded.sieve_limit, crate::manifest_constants::SIEVE_LIMIT);
+        assert_eq!(
+            reloaded.max_exponent,
+            crate::manifest_constants::MAX_EXPONENT
+        );
+        assert_eq!(
+            reloaded.prefix_stop,
+            crate::manifest_constants::PREFIX_STOP_THRESHOLD
+        );
+        assert_eq!(
+            reloaded.trial_division_limit,
+            crate::manifest_constants::TRIAL_DIVISION_LIMIT
+        );
+        let default_profile = crate::profile::PerformanceProfile::default();
+        assert_eq!(
+            reloaded.perf_profile.pollard_rho_batch_size,
+            default_profile.pollard_rho_batch_size
+        );
+        assert_eq!(
+            reloaded.perf_profile.active_prime_slots,
+            default_profile.active_prime_slots
+        );
+        assert_eq!(
+            reloaded.perf_profile.engine_telemetry_interval_ms,
+            default_profile.engine_telemetry_interval_ms
+        );
+        assert_eq!(
+            reloaded.perf_profile.dashboard_telemetry_interval_ms,
+            default_profile.dashboard_telemetry_interval_ms
+        );
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_dry_run_redacted_json_roundtrip_all_modes() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "ualbf_test_dry_run_roundtrip_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    for (mode, extra_args) in [
+        (
+            "standalone",
+            vec![
+                "--dry-run",
+                "--checkpoint-interval-sec",
+                "45",
+                "--no-resume",
+            ],
+        ),
+        (
+            "controller",
+            vec![
+                "--mode",
+                "controller",
+                "--dry-run",
+                "--controller-addr",
+                "127.0.0.1:9001",
+                "--status-addr",
+                "127.0.0.1:9002",
+                "--cluster-token",
+                "secret-ctrl-token",
+            ],
+        ),
+        (
+            "worker",
+            vec![
+                "--mode",
+                "worker",
+                "--dry-run",
+                "--controller-addr",
+                "127.0.0.1:9001",
+                "--cluster-token",
+                "secret-worker-token",
+            ],
+        ),
+    ] {
+        let mut args = vec!["engine".to_string()];
+        args.extend(extra_args.into_iter().map(String::from));
+
+        let cfg = parse_config_from(args, vec![])
+            .unwrap_or_else(|e| panic!("dry-run config for mode '{}' should parse: {}", mode, e));
+        assert!(cfg.dry_run);
+
+        let redacted = cfg
+            .to_redacted_json_pretty()
+            .expect("to_redacted_json_pretty should succeed");
+        let val: serde_json::Value = serde_json::from_str(&redacted).unwrap();
+        assert!(val.get("dry_run").is_none());
+        assert!(val.get("inspect_checkpoint").is_none());
+
+        let path = dir.join(format!("dry_run_{}.json", mode));
+        fs::write(&path, &redacted).unwrap();
+
+        let reloaded = parse_config_from(
+            vec![
+                "engine".to_string(),
+                "--config".to_string(),
+                path.to_str().unwrap().to_string(),
+            ],
+            vec![],
+        )
+        .unwrap_or_else(|e| panic!("dry-run JSON for mode '{}' should reload: {}", mode, e));
+
+        assert_eq!(reloaded.mode, mode);
+        assert!(!reloaded.dry_run);
+        if mode == "standalone" {
+            assert_eq!(reloaded.checkpoint_interval_sec, 45);
+            assert!(reloaded.no_resume);
+        } else {
+            assert_eq!(reloaded.controller_addr, "127.0.0.1:9001");
+            assert_eq!(reloaded.cluster_token, "<REDACTED>");
+        }
+    }
+
+    let _ = fs::remove_dir_all(&dir);
 }

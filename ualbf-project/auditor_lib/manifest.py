@@ -13,8 +13,6 @@ from typing import Any
 import cli_util
 import hash_util
 import lean_util
-from verify_metadata import extract_axioms_from_lean_source
-
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.bindings import parse_semantic_verification_report
 from auditor_lib.docs import check_documentation
@@ -42,6 +40,7 @@ from auditor_lib.manifest_lean import (
     _run_lean_verification_stage,
     _touch_lean_sources,
 )
+from verify_metadata import extract_axioms_from_lean_source
 
 
 def _populate_manifest_theorems(

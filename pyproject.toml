@@ -34,6 +34,7 @@ packages = [
 ]
 
 [tool.ruff]
+src = ["ualbf-project", "ualbf-project/scripts", "ualbf-project/paper"]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
 # (including venv, .venv, .direnv, test-env, test_env, env, .env) to keep lint and format scans highly performant.
 extend-exclude = [
@@ -52,7 +53,7 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP", "SIM", "I"]
+select = ["E", "F", "W", "B", "UP", "SIM", "I", "RUF100"]
 ignore = ["E501", "E203"]
 
 [tool.ruff.lint.per-file-ignores]
@@ -61,10 +62,6 @@ ignore = ["E501", "E203"]
 "ualbf-project/scripts/validate_docs.py" = ["E402"]
 "ualbf-project/scripts/validate_paper.py" = ["E402"]
 "ualbf-project/scripts/verify_paper_sync.py" = ["E402"]
-"ualbf-project/tests/test_env_manifest.py" = ["E402"]
-"ualbf-project/tests/test_export_site_data.py" = ["E402"]
-"ualbf-project/tests/test_verification_lib_lifecycle.py" = ["E402"]
-"ualbf-project/tests/test_zero_axiom_enforcement.py" = ["E402"]
 
 [tool.mypy]
 check_untyped_defs = true
@@ -124,7 +121,7 @@ show_missing = true
 # The local suite is fully decoupled and can be executed via `make check-python`.
 # Note: some unit tests compile rust-engine/z3-sys as subprocesses and require Z3 development headers (libz3-dev / pkgs.z3.dev).
 # Parallel quality gating workflows ensure robust testing without blockages.
-# Certificate verification tests in test_verify_cert.py run offline using local ephemeral Ed25519 keys.
+# Certificate verification tests across the 12 test_verify_cert_*.py modules run offline using local ephemeral Ed25519 keys.
 pythonpath = [
     "ualbf-project",
     "ualbf-project/scripts",

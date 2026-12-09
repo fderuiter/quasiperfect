@@ -18,12 +18,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-scripts_dir = os.path.join(project_root, "scripts")
-
 import auditor
 import env_util
 import validate_docs
+
+project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+scripts_dir = os.path.join(project_root, "scripts")
 
 
 class TestEnvManifestAndUtil(unittest.TestCase):

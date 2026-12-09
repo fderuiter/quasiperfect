@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Thin CLI and public re-export facade for UALBF certificate verification."""
 
-import subprocess  # noqa: F401  (re-exported for test monkeypatching)
+import subprocess
 
 import cert_util  # noqa: F401  (re-exported for test monkeypatching)
 import cli_util
 import hash_util  # noqa: F401  (re-exported for test monkeypatching)
 import lean_util  # noqa: F401  (re-exported for test monkeypatching)
-from cert_util import VerifiedManifestContext  # noqa: F401
+from cert_util import VerifiedManifestContext
 from verifier_lib.audit import (
     _check_rigor_profile,
     audit_verified_certificates,

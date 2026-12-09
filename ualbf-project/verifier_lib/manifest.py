@@ -9,7 +9,6 @@ import cli_util
 import hash_util
 import lean_util
 from cert_util import VerifiedManifestContext
-
 from verifier_lib.trace import _strip_lean_comments
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

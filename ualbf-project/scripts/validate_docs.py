@@ -14,6 +14,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from docs_validation_lib.alignment import (  # noqa: F401
+    AGENTS_CI_CHECK_TOKENS,
     DOC_DRIFT_RULES,
     HISTORICAL_NOTE_PATTERN,
     NIX_SYSTEM_ARCHS,
@@ -23,6 +24,7 @@ from docs_validation_lib.alignment import (  # noqa: F401
     extract_flake_checks,
     extract_parse_args_flags,
     validate_active_file_indices,
+    validate_agents_guide_parity,
     validate_auditor_doc_checks,
     validate_dashboard_cli_flags,
     validate_doc_drift,

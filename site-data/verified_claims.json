@@ -13,10 +13,10 @@
     "target_max_log10_ceiling": 30
   },
   "environment": {
-    "active_count": 38,
+    "active_count": 39,
     "deprecated_count": 6,
     "internal_count": 0,
-    "total_count": 44,
+    "total_count": 45,
     "variables": {
       "ALLOW_UNVERIFIED_BUILD": {
         "allowed_values": null,
@@ -368,6 +368,13 @@
         "status": "active",
         "type": "string"
       },
+      "UALBF_VALIDATOR_BIN": {
+        "allowed_values": null,
+        "default": null,
+        "description": "Path to a prebuilt Lean 4 proof-tree validator executable used when .lake/build/bin/validator is absent.",
+        "status": "active",
+        "type": "path"
+      },
       "UALBF_VERIFY_SIDECAR": {
         "allowed_values": null,
         "default": null,
@@ -430,10 +437,10 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
+      "env_manifest.json": "83abdccf065e45eae89c16930dc633c48ea0fd2c3fd434780983a57cd6f9e78e",
       "flake.nix": "3d1b8d3d89a266be1628c7cf7f4c33289319396588381bebdb233100f7f77bb4",
       "ualbf-project/bounds_manifest.json": "44776276df7ac710105d4063aedec7044563f82054e2785c1ea3652ce28f9530",
-      "ualbf-project/proof_manifest.json": "990c7f9d88e36ca1c0fc7b417835c549aaa1027740784faee5f18f3835c4077b",
+      "ualbf-project/proof_manifest.json": "3aedc913acf7bdfc68c42b41f531ba11b7f055a68aab8e4456eaa2619b978916",
       "ualbf-project/rust-engine/src/types.rs": "2483437cac00dc33d598d99b7970810ee6105eab55f0be971c2b45d3acbd3a7a"
     }
   },
@@ -478,13 +485,13 @@
     ],
     "proven": [
       {
-        "checksum": "2b8af8b7c2dba847edf2a22656a59a7c867242ba5215b9611a8c509d9a386de0",
+        "checksum": "143d4f75372c95a18f3880e8f003042af766d8a0cb70c6845f85da90a8545a0f",
         "file": "UALBF/Certificate/Soundness.lean",
         "name": "UALBF.Certificate.Soundness.checkCert_sound",
         "status": "proven"
       },
       {
-        "checksum": "2b8af8b7c2dba847edf2a22656a59a7c867242ba5215b9611a8c509d9a386de0",
+        "checksum": "143d4f75372c95a18f3880e8f003042af766d8a0cb70c6845f85da90a8545a0f",
         "file": "UALBF/Certificate/Soundness.lean",
         "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
         "status": "proven"
