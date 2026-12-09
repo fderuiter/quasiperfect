@@ -17,6 +17,9 @@ if (!mod8Thm || !bipartThm || !pocklingtonThm) {
 }
 
 const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/src/math/factorization.rs`;
+const prasadBound = bounds.omega_bounds.prasad_sunitha.proof_bound;
+const div5Coprime3Bound = bounds.omega_bounds.div_5_coprime_3.proof_bound;
+const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
 ---
 
 <BaseLayout
@@ -67,9 +70,9 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
     <p>
       Admissible prime powers from Phase 1 are combined into coprime odd-square prefixes <MathFormula tex={String.raw`N_L`} />.
       Branches are pruned using Lean-verified <MathFormula tex={String.raw`\omega(N)`} /> lower bounds (
-      <MathFormula tex={String.raw`\omega(N) \ge 15`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
-      <MathFormula tex={String.raw`\omega(N) \ge 7`} /> unconditionally) and exact rational abundancy ceilings from{' '}
-      <code>bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
+      <MathFormula tex={`\\omega(N) \\ge ${prasadBound}`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
+      <MathFormula tex={`\\omega(N) \\ge ${hagisBound}`} /> unconditionally) and exact rational abundancy ceilings from{' '}
+      <code>ualbf-project/bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
       explicitly flagged and rejected by <code>checkCert</code>.
     </p>
 
@@ -80,9 +83,9 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
       eulerCeilingDen={bounds.euler_ceiling.den}
       overflowNum={bounds.overflow_threshold.num}
       overflowDen={bounds.overflow_threshold.den}
-      prasadSunithaBound={bounds.omega_bounds.prasad_sunitha.proof_bound}
-      div5Coprime3Bound={bounds.omega_bounds.div_5_coprime_3.proof_bound}
-      hagis1982Bound={bounds.omega_bounds.hagis1982.proof_bound}
+      prasadSunithaBound={prasadBound}
+      div5Coprime3Bound={div5Coprime3Bound}
+      hagis1982Bound={hagisBound}
       conjecturalCeilingLog10={bounds.conjectural_bounds.target_max_log10_ceiling}
       conjecturalActive={bounds.conjectural_bounds.active}
       bipartitionTheorem={bipartThm.name}
@@ -104,7 +107,7 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
     />
     <p>
       When verifying large prime candidates in Phase 4, the engine rejects probabilistic 20-base Miller-Rabin sufficiency
-      as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = false</code>) and requires a verified
+      as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = {String(bounds.miller_rabin_20_base_sufficiency.is_axiomatic)}</code>) and requires a verified
       Pocklington certificate for all inputs <MathFormula tex={String.raw`n \ge 2^{64}`} />.
     </p>
 

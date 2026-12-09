@@ -88,13 +88,18 @@ def generate_rust_types(
             f.write("    }\n")
             f.write("}\n\n")
 
-            has_transport = any("ffi_transport_type" in field for field in fields)
+            transport_fields = [
+                field for field in fields if not field.get("rust_only", False)
+            ]
+            has_transport = any(
+                "ffi_transport_type" in field for field in transport_fields
+            )
             if has_transport:
                 transport_name = f"{rust_name}Transport"
                 f.write("#[repr(C)]\n")
                 f.write("#[derive(Clone, Debug)]\n")
                 f.write(f"pub struct {transport_name} {{\n")
-                for field in fields:
+                for field in transport_fields:
                     if "ffi_transport_type" in field:
                         ffi_t = field["ffi_transport_type"]
                         if ffi_t == "U512":
@@ -124,7 +129,7 @@ def generate_rust_types(
                 f.write(f"impl {rust_name} {{\n")
                 f.write(f"    pub fn to_transport(&self) -> {transport_name} {{\n")
                 f.write(f"        {transport_name} {{\n")
-                for field in fields:
+                for field in transport_fields:
                     if "ffi_transport_type" in field:
                         ffi_t = field["ffi_transport_type"]
                         if ffi_t == "U512":
@@ -160,7 +165,7 @@ def generate_rust_types(
                 f.write("    }\n")
                 f.write("}\n\n")
 
-                layout, total_size = compute_transport_layout(fields, schema)
+                layout, total_size = compute_transport_layout(transport_fields, schema)
                 f.write("const _: () = {\n")
                 for fname, _, offset in layout:
                     f.write(

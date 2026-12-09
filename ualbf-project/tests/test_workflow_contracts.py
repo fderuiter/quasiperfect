@@ -209,6 +209,13 @@ def test_ci_workflow_decoupled_linters_caches_gating_and_static_site() -> None:
             f"{output_name}: ${{{{ steps.changes.outputs.{output_name} }}}}"
             in detect_block
         )
+    assert "contents: read" in detect_block
+    assert "pull-requests: read" in detect_block
+    assert "write" not in detect_block
+    assert "if: github.event_name == 'pull_request'" in detect_block
+    assert "ref: ${{ github.event.pull_request.base.ref }}" in detect_block
+    assert "classify_ci_paths.py" in detect_block
+    assert 'case "$file" in' not in detect_block
     assert "enable_full_verification" in detect_block
 
     # verify-static-linters runs in Stage 1 unconditionally after detect-changes (not build-verification-lib)

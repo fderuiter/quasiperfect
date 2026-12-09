@@ -115,6 +115,9 @@ In addition to user-tunable performance configurations, the engine depends on ve
 - **static_suffix_bounds**
   - **Description**: Array of static limits mapping factors to their pre-calculated mathematical suffixes.
 
+- **static_suffix_bounds_offset**
+  - **Description**: 2D table of offset-indexed static Q64.64 suffix abundancy bounds for odd primes below `prime_split_threshold` (61), enabling unconditional pure-mode starvation pruning when the minimum remaining suffix prime is at least `oddPrime(offset)`.
+
 - **conjectural_bounds.active**
   - **Description**: Flag to enable or disable the use of conjectural bounds (e.g. from the ABC Conjecture) during target search.
 

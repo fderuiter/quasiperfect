@@ -6,7 +6,10 @@ use crate::startup::{
     EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS,
 };
 use crate::types::{Uint, UintExt};
-use crate::{dfs_tree, lean_ffi, policy, raycast, sieve, validate_suffix_bounds_sequence};
+use crate::{
+    dfs_tree, lean_ffi, policy, raycast, sieve, validate_suffix_bounds_offset_table,
+    validate_suffix_bounds_sequence,
+};
 
 pub(super) struct RuntimeBootstrap {
     pub(super) manifest_hash: String,
@@ -406,6 +409,24 @@ pub(super) fn run_phase1_and_prepare_bounds(
 
     println!("Executing Startup Invariant Validation checks on FFI bounds sequence...");
     if let Err(err_msg) = validate_suffix_bounds_sequence(&suffix_abundance) {
+        eprintln!("{}", err_msg);
+        sieve::finalize_sidecar_logger();
+        std::process::exit(1);
+    }
+    let offset_row_len = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN;
+    let offset_count = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT;
+    let mut suffix_abundance_offset = Vec::with_capacity(offset_count);
+    for offset in 0..offset_count {
+        let mut row = Vec::with_capacity(offset_row_len);
+        for k in 0..offset_row_len {
+            row.push(lean_ffi::get_static_suffix_bound_from(
+                offset as u32,
+                k as u32,
+            ));
+        }
+        suffix_abundance_offset.push(row);
+    }
+    if let Err(err_msg) = validate_suffix_bounds_offset_table(&suffix_abundance_offset) {
         eprintln!("{}", err_msg);
         sieve::finalize_sidecar_logger();
         std::process::exit(1);
