@@ -10,11 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   classify:
     name: Classify PR Eligibility
     runs-on: ubuntu-latest
-    if: github.event.pull_request.draft == false
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: read
@@ -84,7 +88,7 @@ jobs:
     name: Auto Approve and Merge
     runs-on: ubuntu-latest
     needs: classify
-    if: needs.classify.outputs.eligible == 'true'
+    if: needs.classify.outputs.eligible == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: write
       pull-requests: write
@@ -97,8 +101,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          ALREADY_APPROVED="$(gh api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/reviews" \
-            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and .state == \"APPROVED\" and .commit_id == \"${HEAD_SHA}\")] | length")"
+          ALREADY_APPROVED="$(gh api --paginate --slurp "repos/${REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
+            --jq "[(add // [])[] | select(.user.login == \"github-actions[bot]\" and .state == \"APPROVED\" and .commit_id == \"${HEAD_SHA}\")] | length")"
           if [ "${ALREADY_APPROVED}" -eq 0 ]; then
             gh pr review "${PR_NUMBER}" --repo "${REPO}" --approve -b "Automated approval for non-core changes."
           else

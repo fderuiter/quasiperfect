@@ -576,6 +576,14 @@ with open("pubkey.txt", "w") as f:
             fi
           '';
         };
+
+        devShells.frontend = pkgs.mkShell {
+          packages = [
+            pkgs.nodejs
+            pkgs.biome
+            pkgs.typescript
+          ];
+        };
       }
     );
 }
