@@ -60,29 +60,14 @@ def parse_tex_macros(content: str) -> dict[str, str]:
 def generate_paper_macros(
     manifest_path: str, bounds_path: str, target_dir: str
 ) -> None:
-    """Generate telemetry.tex and verification_manifest.tex in target_dir."""
-    with tempfile.TemporaryDirectory() as tmp_cert_dir:
-        test_cert_path = os.path.join(tmp_cert_dir, "test_cert.json")
-        cert_data, pub_hex = cert_util.create_signed_test_cert(
-            manifest_path=manifest_path, bounds_path=bounds_path
-        )
-        with open(test_cert_path, "w", encoding="utf-8") as f:
-            json.dump(cert_data, f)
-
-        orig_trusted_key = os.environ.get("UALBF_TRUSTED_PUBLIC_KEY")
-        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
-        try:
-            ingest_cert.write_telemetry_tex(
-                cert_path=test_cert_path,
-                manifest_path=manifest_path,
-                bounds_path=bounds_path,
-                output_dir=target_dir,
-            )
-        finally:
-            if orig_trusted_key is None:
-                os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
-            else:
-                os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = orig_trusted_key
+    """Generate publication-mode telemetry.tex and verification_manifest.tex in target_dir."""
+    ingest_cert.write_telemetry_tex(
+        cert_path=None,
+        manifest_path=manifest_path,
+        bounds_path=bounds_path,
+        output_dir=target_dir,
+        publication_mode=True,
+    )
 
 
 # Macros whose value depends on the commit being checked. A tracked file cannot
@@ -232,7 +217,7 @@ def verify_paper_macro_sync(
             return False
         macro_name = ingest_cert.make_macro_name(name)
         status_macro_name = f"{macro_name}Status"
-        table_entry = f"\\texttt{{\\{macro_name}}}"
+        table_entry = f"\\{macro_name}Wrapped"
 
         # Check checksum macro
         actual_checksum = disk_macros.get(macro_name)

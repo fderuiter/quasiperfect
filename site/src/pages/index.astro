@@ -99,6 +99,7 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
 
     <div class="cta-row">
       <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
+      <a class="btn btn-secondary" href={withBase('/explainer/')}>How the Math Works</a>
       <a class="btn btn-secondary" href={withBase('/foundations/')}>Explore Interactive Diagrams</a>
       <a class="btn btn-secondary" href={withBase('/proofs/')}>Inspect Lean 4 Theorems</a>
     </div>
@@ -130,6 +131,13 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
   <section aria-labelledby="explore-heading">
     <h2 id="explore-heading">Explore the Research Site</h2>
     <div class="card-grid">
+      <article class="card">
+        <h3><a href={withBase('/explainer/')}>How the Math Works (Plain-Language Guide)</a></h3>
+        <p>
+          New to quasiperfect numbers? Start with a five-step, jargon-free walkthrough from divisor sums and odd
+          squares to the mod-8 filter, prefix-suffix bipartition, and Lean 4 proof-tree checking.
+        </p>
+      </article>
       <article class="card">
         <h3><a href={withBase('/foundations/')}>Mathematical Foundations &amp; Interactive Diagrams</a></h3>
         <p>

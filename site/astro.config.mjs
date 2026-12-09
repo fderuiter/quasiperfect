@@ -3,6 +3,17 @@ import { defineConfig } from 'astro/config';
 
 const base = process.env.ASTRO_BASE || '/quasiperfect';
 
+const katexFontDisplayPlugin = {
+  name: 'katex-font-display-optional',
+  transform(code, id) {
+    if (!id.includes('katex.min.css')) return null;
+    return {
+      code: code.replaceAll(/font-display:\s*block/g, 'font-display:optional'),
+      map: null,
+    };
+  },
+};
+
 export default defineConfig({
   site: 'https://fderuiter.github.io',
   base,
@@ -11,5 +22,8 @@ export default defineConfig({
   integrations: [preact()],
   build: {
     format: 'directory',
+  },
+  vite: {
+    plugins: [katexFontDisplayPlugin],
   },
 });
