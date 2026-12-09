@@ -33,7 +33,11 @@ function extractRaycastPrefixPresets(sourceFile) {
   return presets;
 }
 
-export function verifyRaycastIsland({ siteDir, ualbfDir, bigintMath, foundationsHtml, fail }) {
+/**
+ * Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility)
+ * and verify factorization.rs / TCB.md line citations against repository sources when available.
+ */
+export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigintMath, fail }) {
   const raycastIslandPath = path.join(siteDir, 'src', 'components', 'islands', 'RaycastPocklingtonIsland.tsx');
   const raycastIslandSrc = fs.readFileSync(raycastIslandPath, 'utf-8');
   const raycastSourceFile = ts.createSourceFile(

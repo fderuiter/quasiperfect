@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { loadDfsModules, verifyDfsTree } from './check-dfs-tree.mjs';
-import { verifyRaycastIsland } from './check-raycast-island.mjs';
+import { loadDfsModules, verifyDfsTree } from './checks/dfs-tree.mjs';
+import { checkLeanGraph } from './checks/lean-graph.mjs';
+import { checkRaycastPresets } from './checks/raycast-presets.mjs';
 import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,6 +13,7 @@ const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
+const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || path.join(UALBF_DIR, 'lean4-proofs');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
@@ -294,7 +296,7 @@ for (const [page, html] of pageContents.entries()) {
   }
 }
 
-// 9. Validate Phase 2 DFS concrete nodes for Phase 1 mod-8 admissibility, exact BigInt abundancy, and threshold inequalities
+// 9. Modular domain checks (site/scripts/checks/ prevents monolithic merge conflicts)
 const { bigintMath, dfsTree } = await loadDfsModules(SITE_DIR);
 const { concreteCount, schematicCount } = verifyDfsTree({
   bigintMath,
@@ -305,12 +307,20 @@ const { concreteCount, schematicCount } = verifyDfsTree({
   fail,
 });
 
-// 10. Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility) and source citations
-const { presetCount } = verifyRaycastIsland({
+const { presetCount } = checkRaycastPresets({
   siteDir: SITE_DIR,
   ualbfDir: UALBF_DIR,
-  bigintMath,
   foundationsHtml,
+  bigintMath,
+  fail,
+});
+
+const { nodeCount, theoremCount } = await checkLeanGraph({
+  siteDir: SITE_DIR,
+  leanProofsDir: LEAN_PROOFS_DIR,
+  proofManifestPath,
+  proofManifest,
+  proofsHtml,
   fail,
 });
 
@@ -322,6 +332,16 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified, ${presetCount} raycast prefix presets verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${proofManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
-);
+const summaryParts = [
+  `${requiredPages.length} pages`,
+  '4 declarative SVG islands',
+  `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
+  `${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified`,
+  `${presetCount} raycast prefix presets verified`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${proofManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
+  'all JS chunks < 30 KB gzipped',
+  'zero broken links',
+  'zero JS on index.html',
+];
+
+console.log(`Site check passed: ${summaryParts.join(', ')}.`);

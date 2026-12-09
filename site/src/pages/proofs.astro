@@ -67,11 +67,10 @@ const compactTheorems = proofManifest.theorems
   })
   .join('\n');
 
-const compactFiles = explorerFiles
-  .map((f) => `${f.file}\t${f.moduleId}\t${f.moduleLabel}\t${f.layer}\t${f.checksum ?? ''}`)
+const compactExplorerFiles = explorerFiles
+  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer, f.checksum ?? ''].join('\t'))
   .join('\n');
-
-const compactModules = moduleOptions.map((opt) => `${opt.id}\t${opt.label}\t${opt.layer}\t${opt.count}`).join('\n');
+const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
 
 const compactLayers = PROOF_LAYERS.map((layer) => ({
   layer,
@@ -129,8 +128,8 @@ const compactFfiBindings = proofManifest.cross_language_bindings
   <TheoremExplorerIsland
     client:idle
     compactTheorems={compactTheorems}
-    compactFiles={compactFiles}
-    compactModules={compactModules}
+    compactFiles={compactExplorerFiles}
+    compactModuleOptions={compactModuleOptions}
     compactLayers={compactLayers}
     compactFfiBindings={compactFfiBindings}
   />
