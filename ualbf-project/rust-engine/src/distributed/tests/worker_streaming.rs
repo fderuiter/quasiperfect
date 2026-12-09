@@ -67,19 +67,21 @@ fn bench_multi_unit_worker_throughput_and_memory() {
     let shutdown = AtomicBool::new(false);
     let hwm_before = read_vm_hwm_kib().unwrap_or(0);
     let start = Instant::now();
-    let out = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        token,
-        ReconnectPolicy::default(),
-        &shutdown,
-    )
+    let out = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            ReconnectPolicy::default(),
+            &shutdown,
+        )
+    })
     .expect("benchmark worker should complete cleanly");
     let elapsed = start.elapsed();
     let hwm_after = read_vm_hwm_kib().unwrap_or(0);
@@ -491,19 +493,21 @@ fn test_worker_multi_unit_trace_assembly_and_reconnect_recovery() {
     };
     let shutdown = AtomicBool::new(false);
 
-    let out = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        token,
-        policy,
-        &shutdown,
-    )
+    let out = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            policy,
+            &shutdown,
+        )
+    })
     .expect("worker must recover across reconnect and complete all 3 units");
 
     let unit_traces = server_handle.join().unwrap();

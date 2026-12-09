@@ -1,4 +1,4 @@
-use crate::distributed_sidecar::{committed_sidecar_path, write_sidecar_records_atomic};
+use crate::distributed_sidecar::{committed_sidecar_path, write_sidecar_records_atomic_with_sync};
 use crate::math::factorization::CompositenessWitness;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -13,14 +13,15 @@ use std::time::{Duration, Instant};
 use super::checkpoint::{
     aggregate_committed_unit_artifacts, assign_canonical_work_unit_ids,
     capture_raw_checkpoint_snapshot, committed_trace_path, committed_witnesses_path,
-    discard_staged_attempt, staged_trace_path, write_checkpoint_schema, write_witnesses_atomic,
-    ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact, CommittedUnitTelemetry,
-    ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses, StagedSidecarMap,
-    StagedTraceMap, StagedTraceState, WitnessLoadPolicy, DEFAULT_MAX_RETRIES,
+    discard_staged_attempt, staged_trace_path, sync_staging_dir, write_checkpoint_schema,
+    write_witnesses_atomic_with_sync, ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact,
+    CommittedUnitTelemetry, ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses,
+    StagedSidecarMap, StagedTraceMap, StagedTraceState, WitnessLoadPolicy, DEFAULT_MAX_RETRIES,
 };
 use super::protocol::{
     compute_handshake_hmac, constant_time_eq, generate_controller_nonce, recv_message,
     send_message, ControllerError, HandshakeConfig, Message, RangeWorkUnit, WorkAssignment,
+    DEFAULT_WAIT_FOR_WORK_RETRY_MS,
 };
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -402,6 +403,9 @@ pub struct ControllerRunOptions<'a> {
     pub status_addr: Option<&'a str>,
     pub status_interval_sec: u64,
     pub checkpoint_interval_sec: u64,
+    pub event_sender: Option<&'a crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    #[cfg(test)]
+    pub heartbeat_timeout_override: Option<u64>,
 }
 
 impl Default for ControllerRunOptions<'_> {
@@ -413,6 +417,9 @@ impl Default for ControllerRunOptions<'_> {
             status_addr: None,
             status_interval_sec: 30,
             checkpoint_interval_sec: safe_cfg.checkpoint_interval_sec,
+            event_sender: None,
+            #[cfg(test)]
+            heartbeat_timeout_override: None,
         }
     }
 }
@@ -520,13 +527,10 @@ pub(super) fn promote_unit_artifacts(
             }
             if let Some(mut writer) = st.writer.take() {
                 writer.flush()?;
-                writer.get_ref().sync_all()?;
                 drop(writer);
             }
             has_staged_trace = st.has_written;
         } else if staged_trace.exists() {
-            let file = std::fs::File::open(&staged_trace)?;
-            file.sync_all()?;
             has_staged_trace = true;
         }
 
@@ -547,7 +551,7 @@ pub(super) fn promote_unit_artifacts(
             if !w.lattice_witnesses.is_empty() || !w.compositeness_witnesses.is_empty() {
                 std::fs::create_dir_all(staging_dir)?;
                 let dst = committed_witnesses_path(staging_dir, work_unit_id);
-                write_witnesses_atomic(&dst, attempt_id, &w)?;
+                write_witnesses_atomic_with_sync(&dst, attempt_id, &w, false)?;
                 promoted_witnesses = Some(dst.clone());
                 Some(dst.to_string_lossy().to_string())
             } else {
@@ -565,7 +569,7 @@ pub(super) fn promote_unit_artifacts(
             if !recs.is_empty() {
                 std::fs::create_dir_all(staging_dir)?;
                 let dst = committed_sidecar_path(staging_dir, work_unit_id);
-                write_sidecar_records_atomic(&dst, attempt_id, &recs)?;
+                write_sidecar_records_atomic_with_sync(&dst, attempt_id, &recs, false)?;
                 Some(dst.to_string_lossy().to_string())
             } else {
                 None
@@ -659,6 +663,18 @@ struct ControllerRuntime {
     expected_config: Arc<HandshakeConfig>,
     shared_token: Arc<String>,
     total_units: usize,
+    event_sender: Option<crossbeam_channel::Sender<crate::events::SearchEvent>>,
+}
+
+fn emit_controller_event(
+    event_sender: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    event: &crate::events::SearchEvent,
+) {
+    if let Some(tx) = event_sender {
+        let _ = tx.try_send(event.clone());
+    } else if let Ok(json) = serde_json::to_string(event) {
+        println!("{}", json);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -677,6 +693,7 @@ fn spawn_controller_checkpoint_writer(
     let committed_units_writer = Arc::clone(&runtime.committed_units);
     let attempt_id_writer = Arc::clone(&runtime.attempt_id_counter);
     let checkpoint_path_writer = checkpoint_path.to_string();
+    let staging_dir_writer = runtime.staging_dir.clone();
     let handshake_config_writer = handshake_config.clone();
     #[cfg(test)]
     let on_write_hook = on_checkpoint_write;
@@ -715,6 +732,16 @@ fn spawn_controller_checkpoint_writer(
             };
 
             let schema = raw_snapshot.into_checkpoint_schema(Some(handshake_config_writer.clone()));
+
+            // Coalesce staging durability into one barrier per checkpoint flush so no
+            // checkpoint ever references an unsynced promoted unit artifact.
+            if let Err(e) = sync_staging_dir(&staging_dir_writer) {
+                eprintln!(
+                    "WARNING: Failed to sync staging directory '{}' before checkpoint flush: {}",
+                    staging_dir_writer.display(),
+                    e
+                );
+            }
 
             write_checkpoint_schema(
                 &checkpoint_path_writer,
@@ -775,6 +802,7 @@ fn spawn_controller_status_logger(
     status_state: &Arc<ControllerStatusState>,
     is_finished: &Arc<AtomicBool>,
     status_interval_sec: u64,
+    event_sender: Option<crossbeam_channel::Sender<crate::events::SearchEvent>>,
     #[cfg(test)] on_status_emit: Option<StatusEmitHook>,
 ) -> thread::JoinHandle<()> {
     let status_state_log = Arc::clone(status_state);
@@ -793,9 +821,7 @@ fn spawn_controller_status_logger(
             if last_emit.elapsed() >= interval {
                 let snapshot = status_state_log.snapshot();
                 let event = snapshot.to_search_event();
-                if let Ok(json) = serde_json::to_string(&event) {
-                    println!("{}", json);
-                }
+                emit_controller_event(event_sender.as_ref(), &event);
                 #[cfg(test)]
                 if let Some(ref hook) = on_emit_hook {
                     hook(&event);
@@ -976,8 +1002,10 @@ fn handle_worker_request_work(
     stream_mutex: &Arc<Mutex<std::net::TcpStream>>,
     runtime: &ControllerRuntime,
 ) -> bool {
-    let draining_now = runtime.is_draining.load(Ordering::SeqCst);
-    let (old_state, assignment) = {
+    let draining_or_done = runtime.is_draining.load(Ordering::SeqCst)
+        || runtime.is_finished.load(Ordering::SeqCst)
+        || runtime.is_failed.load(Ordering::SeqCst);
+    let (old_state, reply, assigned) = {
         let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
         let mut workers = runtime
             .active_workers
@@ -987,26 +1015,58 @@ fn handle_worker_request_work(
         if let Some(ref old) = old_state {
             queue.push(old.active_task.clone());
         }
-        let work = if draining_now { None } else { queue.pop() };
-        let assignment = work.map(|w| {
-            let work_unit_id = *runtime.unit_id_map.get(&w).unwrap_or(&0);
-            let attempt_id = runtime.attempt_id_counter.fetch_add(1, Ordering::Relaxed);
-            workers.insert(
-                worker_id,
-                ActiveWorkerState {
+
+        if draining_or_done {
+            (old_state, Message::WorkUnit(None), false)
+        } else {
+            // Drain DivisibleBy3 units before dispatching CoprimeTo3 so multi-slot
+            // workers keep at most one SearchBackbone partition resident in memory.
+            let div3_idx = queue
+                .iter()
+                .rposition(|u| u.partition == crate::obstruction::Mod3Partition::DivisibleBy3);
+            let next_work = if let Some(idx) = div3_idx {
+                Some(queue.remove(idx))
+            } else {
+                let any_active_div3 = workers.values().any(|state| {
+                    state.active_task.partition == crate::obstruction::Mod3Partition::DivisibleBy3
+                });
+                if any_active_div3 {
+                    None
+                } else {
+                    queue.pop()
+                }
+            };
+
+            if let Some(w) = next_work {
+                let work_unit_id = *runtime.unit_id_map.get(&w).unwrap_or(&0);
+                let attempt_id = runtime.attempt_id_counter.fetch_add(1, Ordering::Relaxed);
+                workers.insert(
+                    worker_id,
+                    ActiveWorkerState {
+                        work_unit_id,
+                        attempt_id,
+                        active_task: w.clone(),
+                        last_heartbeat: Instant::now(),
+                    },
+                );
+                let assignment = WorkAssignment {
                     work_unit_id,
                     attempt_id,
-                    active_task: w.clone(),
-                    last_heartbeat: Instant::now(),
-                },
-            );
-            WorkAssignment {
-                work_unit_id,
-                attempt_id,
-                range: w,
+                    range: w,
+                };
+                (old_state, Message::WorkUnit(Some(assignment)), true)
+            } else if !workers.is_empty() {
+                (
+                    old_state,
+                    Message::WaitForWork {
+                        retry_after_ms: DEFAULT_WAIT_FOR_WORK_RETRY_MS,
+                    },
+                    false,
+                )
+            } else {
+                (old_state, Message::WorkUnit(None), false)
             }
-        });
-        (old_state, assignment)
+        }
     };
 
     if let Some(ref old) = old_state {
@@ -1029,18 +1089,17 @@ fn handle_worker_request_work(
             .worker_heartbeats
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if assignment.is_some() {
+        if assigned {
             heartbeats.insert(worker_id, Instant::now());
         } else {
             heartbeats.remove(&worker_id);
         }
     }
 
-    if old_state.is_some() || assignment.is_some() {
+    if old_state.is_some() || assigned {
         runtime.checkpoint_notifier.mark_dirty();
     }
 
-    let reply = Message::WorkUnit(assignment);
     send_message(stream_mutex, &reply).is_ok()
 }
 
@@ -1167,7 +1226,6 @@ fn handle_worker_trace_chunk(
                         writer.write_all(line.as_bytes())?;
                         writer.write_all(b"\n")?;
                     }
-                    writer.flush()?;
                     Ok(())
                 })();
                 if let Err(e) = write_res {
@@ -1420,12 +1478,13 @@ fn handle_worker_dfs_complete(
         }
         runtime.checkpoint_notifier.mark_dirty();
         if all_done {
-            if let Ok(p4_json) = serde_json::to_string(&crate::events::SearchEvent::Phase {
-                phase: 4,
-                name: "All work units completed".to_string(),
-            }) {
-                println!("{}", p4_json);
-            }
+            emit_controller_event(
+                runtime.event_sender.as_ref(),
+                &crate::events::SearchEvent::Phase {
+                    phase: 4,
+                    name: "All work units completed".to_string(),
+                },
+            );
             runtime.is_finished.store(true, Ordering::SeqCst);
         }
     } else {
@@ -1563,9 +1622,7 @@ fn handle_worker_search_event(
     event: crate::events::SearchEvent,
     runtime: &ControllerRuntime,
 ) {
-    if let Ok(event_json) = serde_json::to_string(&event) {
-        println!("{}", event_json);
-    }
+    emit_controller_event(runtime.event_sender.as_ref(), &event);
     match event {
         crate::events::SearchEvent::DFSComplete {
             total_branches,
@@ -1661,6 +1718,7 @@ fn handle_worker_connection(
             Message::HelloChallenge { .. }
             | Message::Hello { .. }
             | Message::HelloAck { .. }
+            | Message::WaitForWork { .. }
             | Message::WorkUnit(_) => {}
             Message::RequestWork => {
                 if !handle_worker_request_work(worker_id, &stream_mutex, &runtime) {
@@ -1915,6 +1973,9 @@ pub(super) fn run_controller_with_config_impl(
         status_addr,
         status_interval_sec,
         checkpoint_interval_sec,
+        event_sender,
+        #[cfg(test)]
+        heartbeat_timeout_override,
     } = options;
     let default_shutdown_flag = AtomicBool::new(false);
     let shutdown_flag = shutdown_flag.unwrap_or(&default_shutdown_flag);
@@ -1963,6 +2024,10 @@ pub(super) fn run_controller_with_config_impl(
         }
     };
 
+    #[cfg(test)]
+    let heartbeat_timeout = heartbeat_timeout_override
+        .unwrap_or_else(|| crate::policy::get_safe_config().heartbeat_timeout_sec);
+    #[cfg(not(test))]
     let heartbeat_timeout = crate::policy::get_safe_config().heartbeat_timeout_sec;
 
     println!("Controller listening on {}", addr);
@@ -2039,6 +2104,7 @@ pub(super) fn run_controller_with_config_impl(
         expected_config: Arc::new(handshake_config.clone()),
         shared_token: Arc::new(cluster_token.to_string()),
         total_units,
+        event_sender: event_sender.cloned(),
     };
 
     let checkpoint_writer_handle = spawn_controller_checkpoint_writer(
@@ -2075,6 +2141,7 @@ pub(super) fn run_controller_with_config_impl(
         &status_state,
         &runtime.is_finished,
         status_interval_sec,
+        runtime.event_sender.clone(),
         #[cfg(test)]
         on_status_emit,
     );

@@ -655,10 +655,11 @@ pub(super) type StagedSidecarMap =
     HashMap<(usize, u64), Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>>;
 pub(super) type PromotedUnitPaths = (Option<String>, Option<String>, Option<String>);
 
-pub(super) fn write_witnesses_atomic(
+pub(super) fn write_witnesses_atomic_with_sync(
     dest: &Path,
     attempt_id: u64,
     witnesses: &StagedAttemptWitnesses,
+    sync: bool,
 ) -> std::io::Result<()> {
     let json = serde_json::to_vec(witnesses)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
@@ -672,7 +673,9 @@ pub(super) fn write_witnesses_atomic(
             let mut file = std::fs::File::create(&tmp_path)?;
             file.write_all(&json)?;
             file.flush()?;
-            file.sync_all()?;
+            if sync {
+                file.sync_all()?;
+            }
         }
         std::fs::rename(&tmp_path, dest)?;
         Ok(())
@@ -681,6 +684,33 @@ pub(super) fn write_witnesses_atomic(
         let _ = std::fs::remove_file(&tmp_path);
     }
     write_res
+}
+
+#[cfg(test)]
+pub(super) fn write_witnesses_atomic(
+    dest: &Path,
+    attempt_id: u64,
+    witnesses: &StagedAttemptWitnesses,
+) -> std::io::Result<()> {
+    write_witnesses_atomic_with_sync(dest, attempt_id, witnesses, true)
+}
+
+/// Syncs the staging directory metadata so all promoted unit artifacts are durable
+/// before a checkpoint file referencing them is atomically renamed into place.
+pub(super) fn sync_staging_dir(staging_dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        match std::fs::File::open(staging_dir) {
+            Ok(dir) => dir.sync_all(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = staging_dir;
+        Ok(())
+    }
 }
 
 pub(super) fn discard_staged_attempt(
@@ -737,8 +767,9 @@ pub fn cleanup_staging_dir(staging_dir: &Path) {
 pub fn assign_canonical_work_unit_ids(units: &[RangeWorkUnit]) -> HashMap<RangeWorkUnit, usize> {
     let mut canonical: Vec<RangeWorkUnit> = units.to_vec();
     canonical.sort_by(|a, b| {
-        a.start_bound
-            .cmp(&b.start_bound)
+        a.partition
+            .cmp(&b.partition)
+            .then_with(|| a.start_bound.cmp(&b.start_bound))
             .then_with(|| a.end_bound.cmp(&b.end_bound))
     });
     canonical.dedup();
