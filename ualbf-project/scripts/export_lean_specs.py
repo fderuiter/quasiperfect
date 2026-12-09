@@ -26,7 +26,6 @@ from spec_export_lib.layout import (  # noqa: F401
 from spec_export_lib.lean_verus_gen import (  # noqa: F401
     generate_ffi_lean_spec,
     generate_lean_types,
-    generate_verus_specs,
     parse_lean_exports,
     parse_lean_externs,
 )

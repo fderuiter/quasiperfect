@@ -4,6 +4,8 @@ use crate::sidecar_resolver;
 use ed25519_dalek::SigningKey;
 #[cfg(feature = "signing")]
 use rand::rngs::OsRng;
+#[cfg(feature = "signing")]
+use rand::TryRngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 #[cfg(feature = "signing")]
@@ -186,8 +188,11 @@ pub(crate) fn load_signing_key(
         eprintln!(
             "WARNING: Generating ephemeral Ed25519 signing key (--allow-ephemeral-signing-key). Formal verification with a pinned UALBF_TRUSTED_PUBLIC_KEY will fail."
         );
-        let mut csprng = OsRng;
-        return Ok(SigningKey::generate(&mut csprng));
+        let mut secret = [0u8; 32];
+        OsRng.try_fill_bytes(&mut secret).map_err(|e| {
+            format!("Failed to generate ephemeral Ed25519 signing key from OS CSPRNG: {e}")
+        })?;
+        return Ok(SigningKey::from_bytes(&secret));
     }
 
     Err(

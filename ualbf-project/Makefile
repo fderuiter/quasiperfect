@@ -170,7 +170,7 @@ verify-site-data: ## Verify site-data/verified_claims.json matches authoritative
 .PHONY: refresh-tcb-hashes
 refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/verified_claims.json
 	cargo build --release --features signing,cli -p verification-lib --bin verification_cli
-	python3 -c 'import json; from auditor_lib.manifest import _populate_bindings, _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); failures=[]; _populate_bindings(m, ".", ".", lambda c, d=None: failures.append((c, d))); assert not failures, f"Binding refresh failed: {failures}"; _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
+	python3 scripts/refresh_tcb_hashes.py
 	python3 scripts/export_site_data.py
 
 .PHONY: site-build

@@ -365,15 +365,7 @@ pub struct ControllerRunOutput {
     pub completed_work_units: usize,
 }
 
-#[allow(dead_code)]
-pub fn run_controller(
-    addr: &str,
-    units: Vec<RangeWorkUnit>,
-) -> Result<(crate::dfs_tree::DfsTelemetry, Vec<RangeWorkUnit>, bool), ControllerError> {
-    run_controller_with_checkpoint(addr, units, "checkpoint.json")
-}
-
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn run_controller_with_checkpoint(
     addr: &str,
     units: Vec<RangeWorkUnit>,
@@ -424,7 +416,7 @@ impl Default for ControllerRunOptions<'_> {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn run_controller_with_config(
     addr: &str,
     units: Vec<RangeWorkUnit>,
@@ -446,8 +438,8 @@ pub fn run_controller_with_config(
     )
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-#[allow(dead_code)]
 pub fn run_controller_with_shutdown(
     addr: &str,
     units: Vec<RangeWorkUnit>,
@@ -470,33 +462,6 @@ pub fn run_controller_with_shutdown(
         ControllerRunOptions {
             shutdown_flag: Some(shutdown_flag.as_ref()),
             drain_timeout,
-            ..ControllerRunOptions::default()
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-#[allow(dead_code)]
-pub fn run_controller_with_status_config(
-    addr: &str,
-    units: Vec<RangeWorkUnit>,
-    checkpoint_cfg: &ControllerCheckpointConfig,
-    handshake_config: &HandshakeConfig,
-    cluster_token: &str,
-    shutdown_flag: &AtomicBool,
-    status_addr: Option<&str>,
-    status_interval_sec: u64,
-) -> Result<ControllerRunOutput, ControllerError> {
-    run_controller_with_options(
-        addr,
-        units,
-        checkpoint_cfg,
-        handshake_config,
-        cluster_token,
-        ControllerRunOptions {
-            shutdown_flag: Some(shutdown_flag),
-            status_addr,
-            status_interval_sec,
             ..ControllerRunOptions::default()
         },
     )
