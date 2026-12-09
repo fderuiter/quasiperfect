@@ -145,7 +145,13 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/main.rs`
 - `src/main_tests.rs`
 - `src/certificate.rs`
-- `src/orchestration.rs`
+- `src/orchestration/mod.rs`
+- `src/orchestration/bootstrap.rs`
+- `src/orchestration/certificate_emit.rs`
+- `src/orchestration/init_config.rs`
+- `src/orchestration/modes.rs`
+- `src/orchestration/reporter.rs`
+- `src/orchestration/tests.rs`
 - `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/startup.rs`
