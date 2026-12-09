@@ -523,6 +523,13 @@ pub fn get_static_suffix_bound(k: u32) -> u128 {
     ((w1 as u128) << 64) | (w0 as u128)
 }
 
+pub fn get_static_suffix_bound_from(offset: u32, k: u32) -> u128 {
+    initialize_lean_runtime();
+    let w0 = unsafe { ualbf_static_suffix_bound_from_w0(offset, k) };
+    let w1 = unsafe { ualbf_static_suffix_bound_from_w1(offset, k) };
+    ((w1 as u128) << 64) | (w0 as u128)
+}
+
 pub fn get_euler_ceiling() -> (Uint, Uint) {
     initialize_lean_runtime();
     unsafe {
