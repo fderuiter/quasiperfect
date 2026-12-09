@@ -566,3 +566,62 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
         div3_exact_node
     );
 }
+
+#[test]
+fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
+    use crate::trace::{CertLeafReason, CertTreeNode};
+
+    // p = 17 ≡ 1 (mod 8): Cattaneo allows 2e ≡ 0 or 2 (mod 8), i.e., e ≡ 0 or 1 (mod 4).
+    // Invalid exponents e = 2 (2e = 4) and e = 3 (2e = 6) must close immediately as
+    // Mod8ExpBound without populating sieve_cache (no sigma/factorization fallback).
+    let bound = Uint::from_u128(100_000_000_000_000_000_000u128);
+    for e in [2u32, 3u32] {
+        let state = CertBranchState::root()
+            .with_exact(17, e)
+            .expect("17^(2e) should fit in Uint");
+        let mut ctx = ProofTreeBuildCtx::new(None, false);
+        for _ in 0..2 {
+            let node = build_proof_tree_node(&state, bound, &mut ctx)
+                .expect("build_proof_tree_node should succeed for p=17 invalid exponent");
+            assert_eq!(
+                node,
+                CertTreeNode::Leaf {
+                    reason: CertLeafReason::Mod8ExpBound { p: 17, e },
+                },
+                "expected Leaf(Mod8ExpBound {{ p: 17, e: {} }}), got {:?}",
+                e,
+                node
+            );
+        }
+        assert_eq!(
+            ctx.sieve_cache_hits(),
+            0,
+            "Mod8ExpBound for p=17, e={} must fire before cert_sigma_prime_pow/cert_find_bad_mod8_prime_factor",
+            e
+        );
+    }
+
+    // Valid exponents e = 1 (2e = 2) and e = 4 (2e = 8) must NOT close as Mod8ExpBound.
+    for e in [1u32, 4u32] {
+        let state = CertBranchState::root()
+            .with_exact(17, e)
+            .expect("17^(2e) should fit in Uint");
+        // Bound = prefix_prod * 4 ensures immediate termination without hitting target_bound
+        // on the prefix itself (forced_div == prefix_prod <= bound).
+        let tight_bound = state.prefix_prod * Uint::from_u64(4);
+        let mut ctx = ProofTreeBuildCtx::new(None, false);
+        let node = build_proof_tree_node(&state, tight_bound, &mut ctx)
+            .expect("build_proof_tree_node should succeed for p=17 valid exponent");
+        assert!(
+            !matches!(
+                node,
+                CertTreeNode::Leaf {
+                    reason: CertLeafReason::Mod8ExpBound { p: 17, .. }
+                }
+            ),
+            "valid exponent e={} for p=17 must not emit Mod8ExpBound, got {:?}",
+            e,
+            node
+        );
+    }
+}
