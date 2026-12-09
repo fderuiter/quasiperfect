@@ -62,6 +62,7 @@ pub struct EngineCli {
             "emit_proof_tree",
             "emit_proof_tree_bundle",
             "emit_lean_cert",
+            "emit_omega_cert",
         ]
     )]
     pub init_config: Option<String>,
@@ -230,7 +231,7 @@ pub struct EngineCli {
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
         group = "sharded_emit",
-        conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
+        conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "emit_omega_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_proof_tree_bundle: Option<Vec<String>>,
 
@@ -241,11 +242,30 @@ pub struct EngineCli {
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
         group = "sharded_emit",
-        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "inspect_checkpoint", "verify_sidecar"]
+        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "emit_omega_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_lean_cert: Option<Vec<String>>,
 
-    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle or --emit-lean-cert; default: 2)
+    /// Emit sharded Mathlib-free Lean 4 certificate modules and SHA-256 JSON bundle refuting
+    /// `3 | N, omega(N) <= OMEGA_MAX` (or `gcd(N, 3) = 1` with `--coprime-3`) into OUT_DIR and exit.
+    #[arg(
+        long = "emit-omega-cert",
+        num_args = 2,
+        value_names = ["OMEGA_MAX", "OUT_DIR"],
+        group = "sharded_emit",
+        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
+    )]
+    pub emit_omega_cert: Option<Vec<String>>,
+
+    /// Target `gcd(N, 3) = 1` instead of `3 | N` when used with `--emit-omega-cert`.
+    #[arg(long = "coprime-3", requires = "emit_omega_cert")]
+    pub coprime_3: bool,
+
+    /// Maximum AST node budget per emitted Lean 4 shard module (used with `--emit-omega-cert`; default: 64).
+    #[arg(long = "max-shard-nodes", requires = "emit_omega_cert")]
+    pub max_shard_nodes: Option<usize>,
+
+    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle, --emit-lean-cert, or --emit-omega-cert; default: 2)
     #[arg(long = "shard-depth", requires = "sharded_emit")]
     pub shard_depth: Option<usize>,
 }
@@ -841,6 +861,46 @@ mod tests {
             "bundle_dir",
         ]);
         assert!(lean_conflict.is_err());
+
+        // --emit-omega-cert parses with --shard-depth, --max-shard-nodes, and --coprime-3
+        let omega_cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-omega-cert",
+            "7",
+            "lean4-proofs/UALBF/QPN",
+            "--shard-depth",
+            "3",
+            "--max-shard-nodes",
+            "48",
+            "--coprime-3",
+            "--threads",
+            "2",
+        ])
+        .expect("--emit-omega-cert with sharding flags should parse");
+        assert_eq!(
+            omega_cli.emit_omega_cert,
+            Some(vec!["7".to_string(), "lean4-proofs/UALBF/QPN".to_string()])
+        );
+        assert_eq!(omega_cli.shard_depth, Some(3));
+        assert_eq!(omega_cli.max_shard_nodes, Some(48));
+        assert!(omega_cli.coprime_3);
+        assert_eq!(omega_cli.threads, Some(2));
+
+        // --coprime-3 and --max-shard-nodes require --emit-omega-cert
+        assert!(EngineCli::try_parse_from(["ualbf_engine", "--coprime-3"]).is_err());
+        assert!(EngineCli::try_parse_from(["ualbf_engine", "--max-shard-nodes", "32"]).is_err());
+
+        // --emit-omega-cert conflicts with --emit-lean-cert
+        assert!(EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-omega-cert",
+            "7",
+            "out_omega",
+            "--emit-lean-cert",
+            "10000",
+            "out_lean",
+        ])
+        .is_err());
     }
 
     #[test]
