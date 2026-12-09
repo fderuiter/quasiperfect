@@ -503,6 +503,11 @@ def test_validate_active_file_indices_detects_missing_and_stale(tmp_path, capsys
             "Active pruning includes cdg_forced_cascade.",
             "removed-cdg-forced-cascade",
         ),
+        (
+            "AGENTS.md",
+            "Run pytest on tests/test_verify_cert.py.",
+            "removed-test-verify-cert",
+        ),
     ],
 )
 def test_validate_removed_identifiers_rejects_and_allows_historical_notes(
@@ -524,6 +529,87 @@ def test_validate_removed_identifiers_rejects_and_allows_historical_notes(
     # Confirm live repository passes
     real_repo_root = os.path.dirname(project_root)
     assert validate_docs.validate_removed_identifiers(real_repo_root) is True
+
+
+def test_validate_doc_drift_checks_agents_md(tmp_path, capsys):
+    """validate_doc_drift also inspects AGENTS.md for stale claims."""
+    (tmp_path / "AGENTS.md").write_text(
+        "# Guide\nRun nix build .#checks.${NIX_ARCH}.verus-proofs\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_doc_drift(str(tmp_path)) is False
+    assert "stale-verus-proofs" in capsys.readouterr().err
+
+
+def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
+    """validate_agents_guide_parity catches missing Makefile targets, pre-commit hooks, and CI gates."""
+    makefile = tmp_path / "ualbf-project" / "Makefile"
+    makefile.parent.mkdir(parents=True, exist_ok=True)
+    makefile.write_text(
+        "check: check-core check-python check-paper site-check ## Combined\n",
+        encoding="utf-8",
+    )
+
+    pre_commit = tmp_path / ".pre-commit-config.yaml"
+    pre_commit.write_text(
+        "repos:\n"
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: frontend-biome\n"
+        "      - id: frontend-typecheck\n",
+        encoding="utf-8",
+    )
+
+    ci_yml = tmp_path / ".github" / "workflows" / "ci.yml"
+    ci_yml.parent.mkdir(parents=True, exist_ok=True)
+    ci_yml.write_text(
+        "jobs:\n"
+        "  verify-rust-release-tests:\n"
+        "    steps:\n"
+        "      - run: ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 b\n"
+        "      - run: python3 verify_cert.py --proof-tree-bundle b\n"
+        "      - run: lake build UALBF.Certificate.Bound10Cert\n"
+        "  verify-frontend:\n"
+        "    steps:\n"
+        "      - run: nix build .#checks.${NIX_ARCH}.site\n"
+        "      - run: echo update siteNpmDepsHash\n"
+        "      - run: nix build .#checks.${NIX_ARCH}.frontend-static\n",
+        encoding="utf-8",
+    )
+
+    agents = tmp_path / "AGENTS.md"
+    # Missing site-check, frontend-typecheck, Bound10Cert, checks.${NIX_ARCH}.site, siteNpmDepsHash
+    agents.write_text(
+        "# Guide\n"
+        "Targets: check-core, check-python, check-paper.\n"
+        "Hooks: frontend-biome.\n"
+        "CI: --emit-proof-tree-bundle --proof-tree-bundle checks.${NIX_ARCH}.frontend-static\n",
+        encoding="utf-8",
+    )
+
+    assert validate_docs.validate_agents_guide_parity(str(tmp_path)) is False
+    err = capsys.readouterr().err
+    assert "site-check" in err
+    assert "frontend-typecheck" in err
+    assert "UALBF.Certificate.Bound10Cert" in err
+    assert "checks.${NIX_ARCH}.site" in err
+    assert "siteNpmDepsHash" in err
+
+    # Add all missing structured tokens and confirm pass
+    agents.write_text(
+        "# Guide\n"
+        "Targets: check-core, check-python, check-paper, site-check.\n"
+        "Hooks: frontend-biome, frontend-typecheck.\n"
+        "CI: --emit-proof-tree-bundle --proof-tree-bundle UALBF.Certificate.Bound10Cert "
+        "checks.${NIX_ARCH}.site checks.${NIX_ARCH}.frontend-static siteNpmDepsHash\n",
+        encoding="utf-8",
+    )
+    assert validate_docs.validate_agents_guide_parity(str(tmp_path)) is True
+
+    # Confirm live repository passes (from both monorepo root and ualbf-project)
+    real_repo_root = os.path.dirname(project_root)
+    assert validate_docs.validate_agents_guide_parity(real_repo_root) is True
+    assert validate_docs.validate_agents_guide_parity(project_root) is True
 
 
 if __name__ == "__main__":

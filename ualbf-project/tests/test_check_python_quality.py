@@ -157,8 +157,7 @@ def test_run_unit_tests_missing_pytest_cov_allowed_preserves_ignores(capsys):
         assert cmd[:3] == [sys.executable, "-m", "pytest"]
         assert "-o" in cmd
         assert "addopts=" in cmd
-        assert "--ignore=ualbf-project/tests/test_verify_cert.py" in cmd
-        assert "--ignore=tests/test_verify_cert.py" in cmd
+        assert not any("test_verify_cert.py" in arg for arg in cmd)
         assert cmd[-2:] == ["tests", "paper"]
         captured = capsys.readouterr()
         assert "[WARNING]" in captured.out
