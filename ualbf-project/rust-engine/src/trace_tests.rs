@@ -1,5 +1,10 @@
 use super::*;
+use crate::proof_tree_io::{
+    preflight_proof_tree_output_path, write_proof_tree_certificate, CertLeafReason, CertTreeNode,
+    ProofTreeCertificate, TEMP_FILE_SEQ,
+};
 use crate::types::UintExt;
+use std::sync::atomic::Ordering;
 
 #[test]
 fn test_trace_canonicalization_determinism() {

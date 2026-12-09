@@ -2,7 +2,7 @@
 
 import sys
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TextIO
 
 import cli_util
 
@@ -160,16 +160,16 @@ def _build_audit_json_payload(
 
 
 def _report_manifest_failures(
-    failure_categories,
+    failure_categories: dict[str, list[str]],
     *,
-    check_mode=False,
-    manifest=None,
-    json_mode=False,
-    json_out=None,
-    targeted_mode=False,
-    selected_theorems=None,
-    selected_files=None,
-):
+    check_mode: bool = False,
+    manifest: dict[str, Any] | None = None,
+    json_mode: bool = False,
+    json_out: TextIO | None = None,
+    targeted_mode: bool = False,
+    selected_theorems: Sequence[str] | None = None,
+    selected_files: Sequence[str] | None = None,
+) -> None:
     for category, details in failure_categories.items():
         print(_format_category_diagnostic(category, details), file=sys.stderr)
     if json_mode:

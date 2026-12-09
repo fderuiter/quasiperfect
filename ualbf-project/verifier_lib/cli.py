@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+from typing import Any
 
 import cert_util
 import cli_util
@@ -35,7 +36,7 @@ from verifier_lib.proof_tree import (
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = cli_util.JSONAwareArgumentParser(
         description="Verify UALBF Formal Exhaustion Certificate",
         epilog=cli_util.format_exit_codes_epilog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -149,7 +150,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return build_arg_parser().parse_args(argv)
 
 
-def _resolve_cert_inputs(cert_arg):
+def _resolve_cert_inputs(cert_arg: str | list[str] | None) -> list[str]:
     """Resolve --cert arguments or auto-discover a candidate certificate."""
     if cert_arg is not None:
         return cert_arg if isinstance(cert_arg, list) else [cert_arg]
@@ -193,13 +194,13 @@ def _resolve_cert_inputs(cert_arg):
 
 
 def _try_handle_single_meta_cert(
-    cert_path,
-    args,
-    allow_missing_sources,
-    allow_logic_mismatch,
-    run_state,
-    min_rigor=0.0,
-):
+    cert_path: str,
+    args: argparse.Namespace,
+    allow_missing_sources: bool,
+    allow_logic_mismatch: bool,
+    run_state: dict[str, Any],
+    min_rigor: float = 0.0,
+) -> None:
     """If cert_path is a meta-certificate JSON, verify it and exit."""
     summary = run_state["summary"]
     try:
@@ -434,7 +435,24 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    args = parse_args(argv)
+    json_requested = cli_util.has_json_flag(argv)
+    try:
+        args = parse_args(argv)
+    except cli_util.CLIInputError as exc:
+        if json_requested:
+            payload = cli_util.build_json_envelope(
+                tool="verify_cert",
+                mode="default",
+                exit_code=exc.exit_code,
+                summary={},
+                diagnostics=[exc.message],
+                error_code=exc.error_code,
+                message=exc.message,
+                hint=exc.hint,
+            )
+            cli_util.emit_json_result(payload)
+            sys.exit(exc.exit_code)
+        raise
     if args.proof_tree_bundle and args.cert is None:
         initial_mode = "proof_tree_bundle"
         initial_summary: dict = {
@@ -496,6 +514,22 @@ def main(argv: list[str] | None = None) -> None:
                 stdout_buf.getvalue(), stderr_buf.getvalue(), exc
             )
             exit_code = _classify_verify_cert_exit_code(diagnostics, exc)
+        except OSError as exc:
+            caught_exc = cli_util.CLIInputError(
+                f"ERROR: Filesystem or I/O error: {exc}",
+                hint="Check file permissions and paths, then retry.",
+                error_code="io_error",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+            exit_code = cli_util.EXIT_RUNTIME_IO_ERROR
+        except Exception as exc:
+            caught_exc = cli_util.CLIInputError(
+                f"ERROR: Unexpected {type(exc).__name__}: {exc}",
+                hint="Re-run without --json to inspect full diagnostic output if needed.",
+                error_code="runtime_error",
+                exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+            )
+            exit_code = cli_util.EXIT_RUNTIME_IO_ERROR
 
     diagnostics = _extract_diagnostics(
         stdout_buf.getvalue(), stderr_buf.getvalue(), caught_exc

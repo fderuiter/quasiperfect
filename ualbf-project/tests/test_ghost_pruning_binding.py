@@ -8,8 +8,37 @@ from unittest import mock
 import pytest
 
 import auditor
+import cert_util
+import cli_util
+from auditor_lib.manifest import _populate_bindings
 
 project_dir = Path(__file__).parent.parent
+
+
+def test_ghost_pruning_bindings_match_verification_lib_required_functions():
+    """
+    Verify exact set parity between GHOST_PRUNING_BINDINGS keys in auditor_lib/env.py
+    and the canonical REQUIRED_GHOST_FUNCTIONS exposed by verification_lib.
+    """
+    native_lib = cert_util.require_verification_lib()
+    canonical = native_lib.required_ghost_functions()
+    assert len(canonical) == len(set(canonical)), (
+        "verification_lib.required_ghost_functions() contains duplicate entries"
+    )
+    assert set(auditor.GHOST_PRUNING_BINDINGS.keys()) == set(canonical)
+    assert set(cert_util.required_ghost_functions()) == set(canonical)
+
+
+def test_populate_bindings_rejects_ghost_function_drift(tmp_path):
+    """Verify _populate_bindings fails fast if GHOST_PRUNING_BINDINGS drifts from verification_lib."""
+    drifted = dict(auditor.GHOST_PRUNING_BINDINGS)
+    drifted.pop("scale_bound_ceil")
+    manifest: dict[str, object] = {"theorems": []}
+    with (
+        mock.patch.object(auditor, "GHOST_PRUNING_BINDINGS", drifted),
+        pytest.raises(cli_util.CLIInputError, match="do not match"),
+    ):
+        _populate_bindings(manifest, str(tmp_path), str(tmp_path), lambda *_: None)
 
 
 def test_ghost_pruning_bindings_present_in_manifest():
