@@ -362,6 +362,12 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
 
     assert!(sum1.shard_count > 0, "expected at least one shard");
     assert_eq!(sum1.shard_count, sum2.shard_count);
+    assert_eq!(sum1.total_nodes, sum2.total_nodes);
+    assert_eq!(sum1.total_leaves, sum2.total_leaves);
+    assert_eq!(sum1.eliminated_branches, sum2.eliminated_branches);
+    assert!(sum1.total_nodes > 0);
+    assert!(sum1.total_leaves > 0);
+    assert!(sum1.eliminated_branches >= sum1.total_leaves);
     assert_eq!(sum1.root_sha256, sum2.root_sha256);
     assert_eq!(sum1.manifest_sha256, sum2.manifest_sha256);
 
@@ -377,6 +383,9 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
         hex::encode(Sha256::digest(&root_bytes)),
         manifest.root_sha256
     );
+    let root_cert: crate::trace::ProofTreeCertificate =
+        serde_json::from_slice(&root_bytes).unwrap();
+    let (mut json_nodes, mut json_leaves) = count_cert_tree_nodes_and_leaves(&root_cert.tree);
 
     for spec in &manifest.shards {
         let shard_bytes = std::fs::read(dir1.join(&spec.file)).unwrap();
@@ -385,7 +394,12 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
         assert_eq!(shard.shard_id, spec.shard_id);
         assert_eq!(shard.bound, manifest.bound);
         assert_eq!(shard.ctx, spec.expected_ctx);
+        let (sn, sl) = count_cert_tree_nodes_and_leaves(&shard.tree);
+        json_nodes += sn;
+        json_leaves += sl;
     }
+    assert_eq!(sum1.total_nodes, json_nodes);
+    assert_eq!(sum1.total_leaves, json_leaves);
 
     let _ = std::fs::remove_dir_all(&dir1);
     let _ = std::fs::remove_dir_all(&dir2);
@@ -565,4 +579,175 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
         "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
         div3_exact_node
     );
+}
+
+fn count_cert_tree_nodes_and_leaves(node: &crate::trace::CertTreeNode) -> (u64, u64) {
+    use crate::trace::CertTreeNode;
+
+    match node {
+        CertTreeNode::Leaf { .. } => (1, 1),
+        CertTreeNode::ShardRef { .. } => (1, 0),
+        CertTreeNode::SplitPrimePower {
+            not_div,
+            exact,
+            higher,
+            ..
+        } => {
+            let (n1, l1) = count_cert_tree_nodes_and_leaves(not_div);
+            let (n2, l2) = count_cert_tree_nodes_and_leaves(exact);
+            let (n3, l3) = count_cert_tree_nodes_and_leaves(higher);
+            (1 + n1 + n2 + n3, l1 + l2 + l3)
+        }
+        CertTreeNode::SplitMinPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        }
+        | CertTreeNode::BranchNextPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        } => {
+            let (mut nodes, mut leaves) = (1, 0);
+            let (n0, l0) = count_cert_tree_nodes_and_leaves(no_more);
+            nodes += n0;
+            leaves += l0;
+            for ch in children {
+                let (nc, lc) = count_cert_tree_nodes_and_leaves(&ch.tree);
+                nodes += nc;
+                leaves += lc;
+            }
+            let (nt, lt) = count_cert_tree_nodes_and_leaves(tail);
+            (nodes + nt, leaves + lt)
+        }
+        CertTreeNode::SplitBipartition { children, .. } => {
+            let (mut nodes, mut leaves) = (1, 0);
+            for ch in children {
+                let (nc, lc) = count_cert_tree_nodes_and_leaves(&ch.tree);
+                nodes += nc;
+                leaves += lc;
+            }
+            (nodes, leaves)
+        }
+    }
+}
+
+#[test]
+fn test_emit_sharded_proof_tree_bundle_telemetry_at_10000() {
+    let pid = std::process::id();
+    let dir_10k = std::env::temp_dir().join(format!("ualbf_bundle_telemetry_10k_{}", pid));
+    let _ = std::fs::remove_dir_all(&dir_10k);
+
+    let summary_10k =
+        emit_sharded_proof_tree_bundle(Uint::from_u64(10_000), &dir_10k, 2, None, false)
+            .expect("sharded bundle emission at 10000 should succeed");
+
+    assert!(
+        summary_10k.total_nodes > 0,
+        "expected non-zero total_nodes at bound 10000"
+    );
+    assert!(
+        summary_10k.total_leaves > 0,
+        "expected non-zero total_leaves at bound 10000"
+    );
+    assert!(
+        summary_10k.eliminated_branches >= summary_10k.total_leaves,
+        "expected eliminated_branches ({}) >= total_leaves ({})",
+        summary_10k.eliminated_branches,
+        summary_10k.total_leaves
+    );
+    assert!(
+        summary_10k.compression_ratio() > 0.0,
+        "expected positive compression_ratio at bound 10000"
+    );
+
+    // Verify bundle_manifest.json schema is unchanged (only bound, root_file, root_sha256, shards).
+    let manifest_raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&summary_10k.manifest_path).unwrap()).unwrap();
+    let manifest_obj = manifest_raw
+        .as_object()
+        .expect("bundle_manifest.json must be a JSON object");
+    let mut keys: Vec<&str> = manifest_obj.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["bound", "root_file", "root_sha256", "shards"],
+        "bundle_manifest.json schema must remain unchanged"
+    );
+
+    let manifest: crate::trace::ProofTreeBundleManifest =
+        serde_json::from_value(manifest_raw).unwrap();
+    let root_cert: crate::trace::ProofTreeCertificate =
+        serde_json::from_slice(&std::fs::read(dir_10k.join(&manifest.root_file)).unwrap()).unwrap();
+    let (mut json_nodes, mut json_leaves) = count_cert_tree_nodes_and_leaves(&root_cert.tree);
+    for spec in &manifest.shards {
+        let shard: crate::trace::ProofTreeShardFile =
+            serde_json::from_slice(&std::fs::read(dir_10k.join(&spec.file)).unwrap()).unwrap();
+        let (sn, sl) = count_cert_tree_nodes_and_leaves(&shard.tree);
+        json_nodes += sn;
+        json_leaves += sl;
+    }
+    assert_eq!(summary_10k.total_nodes, json_nodes);
+    assert_eq!(summary_10k.total_leaves, json_leaves);
+
+    let _ = std::fs::remove_dir_all(&dir_10k);
+}
+
+#[test]
+fn test_eliminated_branches_counts_algebraic_terminal_leaves_and_zero_node_ratio() {
+    use crate::trace::CertLeafReason;
+
+    // SinglePrimeQuadratic: prefix 3^2 * 5^2 = 225, min_prime = 7, bound = 225 * 7^4 - 1 = 540224.
+    // z_max = isqrt(540224 / 225) = isqrt(2400) = 48 -> odd candidates in [7, 48] = 21, plus z=1 => 22.
+    let state_spq = CertBranchState::root()
+        .with_exact(3, 1)
+        .unwrap()
+        .with_exact(5, 1)
+        .unwrap();
+    let bound_spq = Uint::from_u64(540_224);
+    assert!(cert_check_single_prime_quadratic(&state_spq, bound_spq));
+    let mut ctx_spq = ProofTreeBuildCtx::new(None, false);
+    let spq_count = count_leaf_eliminated_branches(
+        &state_spq,
+        bound_spq,
+        &CertLeafReason::SinglePrimeQuadratic,
+    );
+    assert!(
+        spq_count > 1,
+        "SinglePrimeQuadratic should eliminate multiple candidate branches, got {}",
+        spq_count
+    );
+    ctx_spq.record_eliminated_branches(spq_count);
+    assert_eq!(ctx_spq.eliminated_branches(), spq_count);
+
+    // TwoPrimeTerminal: prefix 3^2 = 9, min_prime = 5, bound = 100_000.
+    let state_tpt = CertBranchState::root().with_exact(3, 1).unwrap();
+    let bound_tpt = Uint::from_u64(100_000);
+    let p_max = cert_check_two_prime_terminal(&state_tpt, bound_tpt, 2000)
+        .expect("TwoPrimeTerminal should fire");
+    let tpt_count = count_leaf_eliminated_branches(
+        &state_tpt,
+        bound_tpt,
+        &CertLeafReason::TwoPrimeTerminal { p_max },
+    );
+    assert!(
+        tpt_count > 1,
+        "TwoPrimeTerminal should eliminate multiple candidate branches, got {}",
+        tpt_count
+    );
+
+    // Compression ratio gracefully returns 0.0 when total_nodes == 0.
+    let empty_summary = ShardedBundleSummary {
+        bound: "0".to_string(),
+        shard_count: 0,
+        total_nodes: 0,
+        total_leaves: 0,
+        eliminated_branches: 0,
+        manifest_path: std::path::PathBuf::from("bundle_manifest.json"),
+        root_sha256: String::new(),
+        manifest_sha256: String::new(),
+    };
+    assert_eq!(empty_summary.compression_ratio(), 0.0);
 }

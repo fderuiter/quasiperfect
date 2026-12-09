@@ -572,6 +572,7 @@ pub(super) struct ProofTreeBuildCtx<'a> {
     shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
     nodes_visited: u64,
     leaves_pruned: u64,
+    eliminated_branches: u64,
     start_time: std::time::Instant,
     last_progress_log: std::time::Instant,
     progress_interval: std::time::Duration,
@@ -591,6 +592,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
             shutdown_flag,
             nodes_visited: 0,
             leaves_pruned: 0,
+            eliminated_branches: 0,
             start_time: now,
             last_progress_log: now,
             progress_interval: std::time::Duration::from_secs(2),
@@ -609,6 +611,11 @@ impl<'a> ProofTreeBuildCtx<'a> {
     #[cfg(test)]
     pub(super) fn sieve_cache_hits(&self) -> u64 {
         self.sieve_cache_hits
+    }
+
+    #[cfg(test)]
+    pub(super) fn eliminated_branches(&self) -> u64 {
+        self.eliminated_branches
     }
 
     #[inline]
@@ -646,6 +653,11 @@ impl<'a> ProofTreeBuildCtx<'a> {
     #[inline]
     fn record_leaf(&mut self) {
         self.leaves_pruned = self.leaves_pruned.saturating_add(1);
+    }
+
+    #[inline]
+    pub(super) fn record_eliminated_branches(&mut self, count: u64) {
+        self.eliminated_branches = self.eliminated_branches.saturating_add(count);
     }
 
     fn maybe_emit_progress(&mut self) {
@@ -717,9 +729,80 @@ pub(super) fn cert_bipartition_leaf_reason(
     }
 }
 
+/// Counts the number of odd integer candidates in `[min_odd, z_max]`, saturating at `u64::MAX`.
+fn count_odd_candidates_in_range(min_odd: u64, z_max: Uint) -> u64 {
+    let min_u = Uint::from_u64(min_odd);
+    if z_max < min_u {
+        return 0;
+    }
+    let half: Uint = (z_max - min_u) >> 1u32;
+    half.try_as_u64().unwrap_or(u64::MAX).saturating_add(1)
+}
+
+/// Computes the number of candidate branches eliminated by a closed leaf rule,
+/// using saturating `u64` arithmetic to avoid overflow on large bounds.
+pub(super) fn count_leaf_eliminated_branches(
+    state: &CertBranchState,
+    bound: Uint,
+    reason: &crate::trace::CertLeafReason,
+) -> u64 {
+    use crate::trace::CertLeafReason;
+
+    match reason {
+        CertLeafReason::SinglePrimeQuadratic => {
+            let m = cert_next_odd(state.min_prime);
+            let z_max = cert_uint_isqrt(bound / state.prefix_prod);
+            1u64.saturating_add(count_odd_candidates_in_range(m, z_max))
+        }
+        CertLeafReason::TwoPrimeTerminal { p_max } => {
+            let m = cert_next_odd(state.min_prime);
+            let z_max = cert_uint_isqrt(bound / state.prefix_prod);
+            let mut total = 1u64.saturating_add(count_odd_candidates_in_range(m, z_max));
+            let mut p = m;
+            while p <= *p_max {
+                if cert_is_prime(p) && !state.has_exact_prime(p) && !state.has_excluded(p) {
+                    // Refutes p^4 as well as all p^2 * q^2 for odd q >= p + 2.
+                    total = total.saturating_add(1);
+                    if let Some(prefix_p2) = Uint::from_u64(p)
+                        .checked_mul(Uint::from_u64(p))
+                        .and_then(|p2| state.prefix_prod.checked_mul(p2))
+                    {
+                        if prefix_p2 <= bound {
+                            let q_max = cert_uint_isqrt(bound / prefix_p2);
+                            let q_min = p.saturating_add(2);
+                            total =
+                                total.saturating_add(count_odd_candidates_in_range(q_min, q_max));
+                        }
+                    }
+                }
+                match p.checked_add(2) {
+                    Some(np) => p = np,
+                    None => break,
+                }
+            }
+            total
+        }
+        _ => 1,
+    }
+}
+
 /// Evaluates all sound leaf refutation rules for `state` at `bound`.
-/// Returns `Ok(Some(reason))` if the branch closes immediately as a leaf.
+/// Returns `Ok(Some(reason))` if the branch closes immediately as a leaf,
+/// recording the eliminated-branch count in `ctx`.
 fn try_close_as_leaf(
+    state: &CertBranchState,
+    bound: Uint,
+    ctx: &mut ProofTreeBuildCtx<'_>,
+) -> Result<Option<crate::trace::CertLeafReason>, ProofTreeError> {
+    let Some(reason) = evaluate_leaf_reason(state, bound, ctx)? else {
+        return Ok(None);
+    };
+    let eliminated = count_leaf_eliminated_branches(state, bound, &reason);
+    ctx.record_eliminated_branches(eliminated);
+    Ok(Some(reason))
+}
+
+fn evaluate_leaf_reason(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,
@@ -944,6 +1027,9 @@ pub(super) fn build_proof_tree_node(
         let e = k / 2;
         let exact_state = state.with_exact(p, e)?;
         let higher_state = state.with_higher(p, e)?;
+        ctx.record_visit()?;
+        ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let exact = build_proof_tree_node(&exact_state, bound, ctx)?;
         let higher = build_proof_tree_node(&higher_state, bound, ctx)?;
         return Ok(CertTreeNode::SplitPrimePower {
@@ -963,7 +1049,9 @@ pub(super) fn build_proof_tree_node(
         let m = cert_next_odd(state.min_prime);
         let no_more_reason =
             cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        ctx.record_visit()?;
         ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
         };
@@ -1044,7 +1132,9 @@ pub(super) fn build_proof_tree_node(
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
             let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            ctx.record_visit()?;
             ctx.record_leaf();
+            ctx.record_eliminated_branches(1);
             children.push(CertBipartitionChild {
                 z,
                 tree: CertTreeNode::Leaf { reason },
@@ -1100,6 +1190,9 @@ pub(super) fn build_skeleton_node(
         let e = k / 2;
         let exact_state = state.with_exact(p, e)?;
         let higher_state = state.with_higher(p, e)?;
+        ctx.record_visit()?;
+        ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let exact = build_skeleton_node(
             &exact_state,
             bound,
@@ -1134,7 +1227,9 @@ pub(super) fn build_skeleton_node(
         let m = cert_next_odd(state.min_prime);
         let no_more_reason =
             cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        ctx.record_visit()?;
         ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
         };
@@ -1253,7 +1348,9 @@ pub(super) fn build_skeleton_node(
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
             let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            ctx.record_visit()?;
             ctx.record_leaf();
+            ctx.record_eliminated_branches(1);
             children.push(CertBipartitionChild {
                 z,
                 tree: CertTreeNode::Leaf { reason },
@@ -1273,9 +1370,23 @@ pub(super) fn build_skeleton_node(
 pub struct ShardedBundleSummary {
     pub bound: String,
     pub shard_count: usize,
+    pub total_nodes: u64,
+    pub total_leaves: u64,
+    pub eliminated_branches: u64,
     pub manifest_path: PathBuf,
     pub root_sha256: String,
     pub manifest_sha256: String,
+}
+
+impl ShardedBundleSummary {
+    /// Returns the ratio of eliminated candidate branches to total emitted proof-tree nodes.
+    pub fn compression_ratio(&self) -> f64 {
+        if self.total_nodes == 0 {
+            0.0
+        } else {
+            self.eliminated_branches as f64 / self.total_nodes as f64
+        }
+    }
 }
 
 /// Deterministically emits a SHA-256-indexed sharded proof-tree certificate bundle
@@ -1333,9 +1444,9 @@ pub fn emit_sharded_proof_tree_bundle(
     }
 
     // Build and write each shard in parallel; Rayon preserves the deterministic
-    // order of `pending_shards` in the collected `Vec<ProofTreeShardSpec>`.
+    // order of `pending_shards` in the collected results.
     let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
-    let shard_specs: Vec<crate::trace::ProofTreeShardSpec> = pending_shards
+    let shard_outputs: Vec<(crate::trace::ProofTreeShardSpec, u64, u64, u64)> = pending_shards
         .par_iter()
         .map(|pending| {
             let mut local_ctx = ProofTreeBuildCtx::new(shutdown_flag, false);
@@ -1352,14 +1463,30 @@ pub fn emit_sharded_proof_tree_bundle(
                 .map_err(|e| ProofTreeError::IoError {
                     message: format!("failed to write '{}': {}", shard_path.display(), e),
                 })?;
-            Ok(crate::trace::ProofTreeShardSpec {
-                shard_id: pending.shard_id.clone(),
-                file: pending.rel_file.clone(),
-                sha256,
-                expected_ctx,
-            })
+            Ok((
+                crate::trace::ProofTreeShardSpec {
+                    shard_id: pending.shard_id.clone(),
+                    file: pending.rel_file.clone(),
+                    sha256,
+                    expected_ctx,
+                },
+                local_ctx.nodes_visited,
+                local_ctx.leaves_pruned,
+                local_ctx.eliminated_branches,
+            ))
         })
         .collect::<Result<Vec<_>, ProofTreeError>>()?;
+
+    let mut total_nodes = skeleton_ctx.nodes_visited;
+    let mut total_leaves = skeleton_ctx.leaves_pruned;
+    let mut eliminated_branches = skeleton_ctx.eliminated_branches;
+    let mut shard_specs = Vec::with_capacity(shard_outputs.len());
+    for (spec, nodes, leaves, eliminated) in shard_outputs {
+        total_nodes = total_nodes.saturating_add(nodes);
+        total_leaves = total_leaves.saturating_add(leaves);
+        eliminated_branches = eliminated_branches.saturating_add(eliminated);
+        shard_specs.push(spec);
+    }
 
     let manifest = crate::trace::ProofTreeBundleManifest {
         bound: bound_str.clone(),
@@ -1376,6 +1503,9 @@ pub fn emit_sharded_proof_tree_bundle(
     Ok(ShardedBundleSummary {
         bound: bound_str,
         shard_count: manifest.shards.len(),
+        total_nodes,
+        total_leaves,
+        eliminated_branches,
         manifest_path,
         root_sha256,
         manifest_sha256,
