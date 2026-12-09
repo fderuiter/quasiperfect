@@ -327,10 +327,14 @@ def test_ci_workflow_guards_nix_site_npm_deps_hash():
     ci_path = _repo_root() / ".github" / "workflows" / "ci.yml"
     content = ci_path.read_text(encoding="utf-8")
 
-    # detect-changes tracks site/*, flake.nix, and site_lockfile_without_flake
+    # detect-changes delegates to classify_ci_paths.py and emits site_lockfile_without_flake
     assert "site_lockfile_without_flake" in content
-    assert 'if [ "$file" = "site/package-lock.json" ]; then' in content
-    assert 'elif [ "$file" = "flake.nix" ]; then' in content
+    assert "python3 ualbf-project/scripts/classify_ci_paths.py" in content
+    classifier_content = (
+        _repo_root() / "ualbf-project" / "scripts" / "classify_ci_paths.py"
+    ).read_text(encoding="utf-8")
+    assert '"site/package-lock.json"' in classifier_content
+    assert '"flake.nix"' in classifier_content
 
     # verify-python runs unconditionally on PRs and enforces the lockfile-without-flake guard
     assert "needs: [build-verification-lib, detect-changes]" in content

@@ -4,7 +4,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-from parse_latex_log import parse_blg, parse_log, unwrap_log_content
+from parse_latex_log import (
+    parse_blg,
+    parse_layout_warnings,
+    parse_log,
+    unwrap_log_content,
+)
 
 
 def test_unwrap_log_content():
@@ -302,3 +307,71 @@ def test_script_execution_missing_blg_failure():
         assert res_implicit.returncode == 1
         assert "LaTeX LOG VALIDATION FAILURE" in res_implicit.stdout
         assert "Missing BibTeX Log File" in res_implicit.stdout
+
+
+def test_parse_layout_warnings_detects_float_vbox_and_hbox_over_threshold():
+    mock_log = """
+LaTeX Warning: Float too large for page by 1420.5pt on input line 703.
+Overfull \\vbox (12.34pt too high) has occurred while \\output is active
+Overfull \\hbox (14.23456pt too wide) in paragraph at lines 100--105
+Overfull \\hbox (1.0pt too wide) in paragraph at lines 110--112
+Overfull \\hbox (0.85pt too wide) in paragraph at lines 120--122
+Underfull \\hbox (badness 10000) in paragraph at lines 12--15
+"""
+    warnings = parse_layout_warnings(mock_log)
+    assert len(warnings) == 3
+    assert any("Float too large for page" in w for w in warnings)
+    assert any("Overfull \\vbox (12.34pt too high)" in w for w in warnings)
+    assert any("Overfull \\hbox (14.23456pt too wide)" in w for w in warnings)
+    assert not any("1.0pt too wide" in w for w in warnings)
+    assert not any("0.85pt too wide" in w for w in warnings)
+
+
+def test_script_execution_fails_on_layout_overflow_warnings():
+    script_path = str(
+        Path(__file__).resolve().parent.parent / "scripts" / "parse_latex_log.py"
+    )
+    cases = [
+        (
+            "float_too_large",
+            "LaTeX Warning: Float too large for page by 512.0pt on input line 99.\n",
+            1,
+        ),
+        (
+            "overfull_vbox",
+            "Overfull \\vbox (3.25pt too high) has occurred while \\output is active\n",
+            1,
+        ),
+        (
+            "overfull_hbox_above_1pt",
+            "Overfull \\hbox (1.25pt too wide) in paragraph at lines 42--45\n",
+            1,
+        ),
+        (
+            "overfull_hbox_at_1pt_allowed",
+            "Overfull \\hbox (1.0pt too wide) in paragraph at lines 42--45\n",
+            0,
+        ),
+    ]
+    for _name, log_body, expected_rc in cases:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_name = os.path.join(tmpdir, "main.log")
+            blg_name = os.path.join(tmpdir, "main.blg")
+            with open(log_name, "w", encoding="utf-8") as f:
+                f.write(log_body)
+            with open(blg_name, "w", encoding="utf-8") as f:
+                f.write(
+                    "This is BibTeX, Version 0.99d (TeX Live 2024)\nwarning$ -- 0\n"
+                )
+
+            res = subprocess.run(
+                [sys.executable, script_path, log_name, blg_name],
+                capture_output=True,
+                text=True,
+            )
+            assert res.returncode == expected_rc, res.stdout
+            if expected_rc == 1:
+                assert "LaTeX LOG VALIDATION FAILURE" in res.stdout
+                assert "Layout Overflow Warnings" in res.stdout
+            else:
+                assert "LaTeX LOG VALIDATION SUCCESS" in res.stdout
