@@ -1,7 +1,16 @@
+#[allow(unused_imports)]
+use super::bounds::*;
+#[allow(unused_imports)]
+use super::eval::*;
+#[allow(unused_imports)]
+use super::lean_callbacks::*;
+#[allow(unused_imports)]
+use super::proof_tree::*;
 use super::*;
-use crate::types::{PrimePower, Uint, UintExt};
+use crate::schema_generated::Prefix;
+use crate::types::{Int, PrimePower, Uint, UintExt};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 // -----------------------------------------------------------------------
@@ -1375,7 +1384,7 @@ fn test_refactored_boolean_bounds_selection() {
                             );
                             assert_eq!(
                                 event.verification_status,
-                                "lean: UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3"
+                                "lean: UALBF.Engine.coprime_3_component_bound_qpn"
                             );
                         }
                         crate::trace::PruneReason::TargetBound => {
@@ -1410,6 +1419,11 @@ fn test_refactored_boolean_bounds_selection() {
                         }
                         crate::trace::PruneReason::Mod3Reachability { .. } => {
                             panic!("Case 1: Pruned by Mod3Reachability")
+                        }
+                        crate::trace::PruneReason::OmittedTailStarvation { .. }
+                        | crate::trace::PruneReason::OmittedTailMinFactors { .. }
+                        | crate::trace::PruneReason::OmittedTailRaycast { .. } => {
+                            panic!("Case 1: Pruned by OmittedTail")
                         }
                     }
                 } else {
@@ -1485,6 +1499,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::Mod3Reachability { .. } => {
                             panic!("Case 2: Pruned by Mod3Reachability")
                         }
+                        crate::trace::PruneReason::OmittedTailStarvation { .. }
+                        | crate::trace::PruneReason::OmittedTailMinFactors { .. }
+                        | crate::trace::PruneReason::OmittedTailRaycast { .. } => {
+                            panic!("Case 2: Pruned by OmittedTail")
+                        }
                     }
                 } else {
                     panic!("Expected a trace event to be emitted in Case 2");
@@ -1559,6 +1578,11 @@ fn test_refactored_boolean_bounds_selection() {
                         }
                         crate::trace::PruneReason::Mod3Reachability { .. } => {
                             panic!("Case 3: Pruned by Mod3Reachability")
+                        }
+                        crate::trace::PruneReason::OmittedTailStarvation { .. }
+                        | crate::trace::PruneReason::OmittedTailMinFactors { .. }
+                        | crate::trace::PruneReason::OmittedTailRaycast { .. } => {
+                            panic!("Case 3: Pruned by OmittedTail")
                         }
                     }
                 } else {
@@ -2015,7 +2039,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 
-    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 7-factor theorem
+    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 8-factor theorem
     let mut curr_c3 = make_prefix(100, 195, 4);
     curr_c3.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_c3, 2, 10, tb_6_rem);
@@ -2029,7 +2053,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         crate::trace::PruneReason::MinFactors {
             dynamic_min_factors,
             ..
-        } => assert_eq!(dynamic_min_factors, 7),
+        } => assert_eq!(dynamic_min_factors, 8),
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 
@@ -2983,9 +3007,9 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
     crate::lean_ffi::initialize_lean_runtime();
 
     let comps = build_small_standalone_components();
-    let stop_threshold = Uint::from_u64(1_000_000);
-    let target_min = Uint::from_u32(10).pow(35);
-    let target_bound = Uint::from_u32(10).pow(43);
+    let stop_threshold = Uint::from_u64(10_000);
+    let target_min = Uint::from_u32(10).pow(6);
+    let target_bound = Uint::from_u32(10).pow(9);
     let illegal_valuations: Vec<(Int, Int)> = vec![];
     let suffix_abundance: Vec<u128> = (0..=20)
         .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
@@ -3165,9 +3189,9 @@ fn test_phase2_and_4_fused_default_unsigned_skips_trace_file() {
     let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
 
     let comps = build_small_standalone_components();
-    let stop_threshold = Uint::from_u64(1_000_000);
-    let target_min = Uint::from_u32(10).pow(35);
-    let target_bound = Uint::from_u32(10).pow(43);
+    let stop_threshold = Uint::from_u64(10_000);
+    let target_min = Uint::from_u32(10).pow(6);
+    let target_bound = Uint::from_u32(10).pow(9);
     let illegal_valuations: Vec<(Int, Int)> = vec![];
     let suffix_abundance: Vec<u128> = (0..=20)
         .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
@@ -3669,6 +3693,378 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     assert_eq!(
         lines[1].get("tail_padded").and_then(|v| v.as_bool()),
         Some(true)
+    );
+}
+
+#[test]
+fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    // Table max prime = 101 => tail_multiplier_fp = 1 + ceil(2^64 / 101) ≈ 1.0099.
+    // Small prefix n_l = 9, s_l = 13 (abundancy 1.444...) with target_bound = 10^12 =>
+    // k_tail = 2 (103^2 * 107^2 = 121,462,441 <= 10^12 / 9 < 103^2 * 107^2 * 109^2).
+    // (13/9) * 1.0099^2 ≈ 1.473 < 2.0 => must prune via OmittedTailStarvation without raycast.
+    let comps = vec![
+        PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            needs_rho: vec![],
+            abundance_fp: ((13u128 << 64) / 9),
+        },
+        PrimePower {
+            p: 101,
+            two_e: 2,
+            val: Uint::from_u64(101 * 101),
+            sigma: Uint::from_u64(1 + 101 + 101 * 101),
+            sigma_factors: vec![],
+            needs_rho: vec![],
+            abundance_fp: (((1 + 101 + 101 * 101) as u128) << 64) / (101 * 101),
+        },
+    ];
+    let mut curr = Prefix {
+        n_l: Uint::from_u64(9),
+        s_l: Uint::from_u64(13),
+        last_idx: 1,
+        factors: vec![3],
+        sigma_factors: vec![Uint::from_u64(13)],
+        sigma_factors_u64: vec![13],
+        active_mask: vec![0b10].into(),
+        sigma_mod24: 13,
+    };
+    let stop_threshold = Uint::from_u64(1000);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u64(1_000_000_000_000);
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let boundary_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let active_primes: Arc<[AtomicU64]> = Arc::from(vec![AtomicU64::new(0)]);
+    let sigma_cache = std::collections::HashMap::new();
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(comps.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let (tx, rx) = crossbeam_channel::unbounded();
+
+    let mut ctx = DfsContext {
+        curr: &mut curr,
+        components: &comps,
+        stop_threshold: &stop_threshold,
+        target_min: &target_min,
+        target_bound: &target_bound,
+        illegal_valuations: &[],
+        suffix_abundance: &[1u128 << 64],
+        count: &count,
+        pruned_count: &pruned_count,
+        abundance_pruned: &abundance_pruned,
+        boundary_pruned: &boundary_pruned,
+        completed_weight_scaled: &completed_weight_scaled,
+        math_interruptions: &math_interruptions,
+        total_weight_scaled: 1,
+        active_primes: &active_primes,
+        sigma_cache: &sigma_cache,
+        reporter: None,
+        max_idx_3: 0,
+        max_idx_5: 0,
+        lazy_cache: &lazy_cache,
+        backbone: &backbone,
+        saved_states: Vec::new(),
+        dyn_min_factors: 0,
+        should_explore_memo: false,
+        trace_tx: Some(tx),
+        trace_sink: None,
+        start_bound: None,
+        end_bound: None,
+        work_unit_id: 0,
+        step_counter: AtomicU64::new(0),
+        shutdown_flag: None,
+        partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+    };
+
+    let ptr = &mut ctx as *mut DfsContext as u64;
+    __rust_dfs_evaluate_omitted_tail(ptr);
+    drop(ctx.trace_tx.take());
+
+    assert_eq!(
+        abundance_pruned.load(Ordering::Relaxed),
+        1,
+        "Pure-tail abundance pruning must reject prefix with (s_l/n_l) * tail_multiplier^k_tail < 2.0"
+    );
+    assert_eq!(
+        count.load(Ordering::Relaxed),
+        0,
+        "phase4_exact_ray_casting must NOT be invoked when pure-tail abundance pruning rejects"
+    );
+    assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+
+    let events: Vec<_> = rx.try_iter().collect();
+    assert_eq!(events.len(), 1);
+    assert!(
+        matches!(
+            events[0].reason,
+            crate::trace::PruneReason::OmittedTailStarvation { k_tail: 2, .. }
+        ),
+        "Expected OmittedTailStarvation trace event, got {:?}",
+        events[0].reason
+    );
+    let json = crate::trace::serialize_trace_event_to_json_line(&events[0]).unwrap();
+    assert!(json.contains("\"reason\":\"omitted_tail_starvation\""));
+}
+
+#[test]
+fn test_explore_prefix_finds_small_prefix_plus_omitted_prime_square() {
+    // prefix_stop = 100 => effective_sieve_limit = isqrt(100) = 10 (primes <= 7).
+    // Small prefix: n_l = 61 < 100, s_l = 111 = 3 * 37, with 6 prefix factors coprime to 11
+    // so 6 + k_tail(1) = 7 satisfies baseline_min in both pure and axiomatic proof modes.
+    // Omitted prime q = 11 > 7: N = 61 * 11^2 = 7381, s_l * sigma(11^2) = 111 * 133 = 14763 = 2*7381 + 1.
+    // Second component p = 7 ensures curr.last_idx (1) < components.len() (2), so check_and_evaluate_node
+    // does NOT raycast curr; only post-order omitted-tail evaluation can find N = 7381.
+    let comps = vec![
+        PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(61),
+            sigma: Uint::from_u64(111),
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
+            needs_rho: vec![],
+            abundance_fp: ((111u128 << 64) / 61),
+        },
+        PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(19)],
+            needs_rho: vec![],
+            abundance_fp: ((57u128 << 64) / 49),
+        },
+    ];
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(comps.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    assert_eq!(backbone.max_prime_in_sieve, 7);
+
+    let stop_threshold = Uint::from_u64(100);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u64(20_000);
+    let suffix_abundance = vec![1u128 << 64, 3u128 << 63, 2u128 << 64, 3u128 << 64];
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let boundary_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let active_primes: Arc<[AtomicU64]> = Arc::from(vec![AtomicU64::new(0)]);
+    let sigma_cache = std::collections::HashMap::new();
+    let (rep_tx, rep_rx) = crossbeam_channel::unbounded();
+    let (trace_tx, trace_rx) = crossbeam_channel::unbounded();
+
+    // Start from the small prefix (n_l = 61 < stop_threshold = 100, last_idx = 1 < len = 2)
+    // so both real Lean FFI builds and stub builds execute explore_prefix_sequential cleanly.
+    let mut curr = Prefix {
+        n_l: Uint::from_u64(61),
+        s_l: Uint::from_u64(111),
+        last_idx: 1,
+        factors: vec![3, 5, 13, 17, 19, 23],
+        sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
+        sigma_factors_u64: vec![3, 37],
+        active_mask: backbone.compatibility_matrix[0].clone().into(),
+        sigma_mod24: (111 % 24) as u32,
+    };
+
+    explore_prefix(
+        None,
+        None,
+        &mut curr,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &count,
+        &pruned_count,
+        &abundance_pruned,
+        &boundary_pruned,
+        &completed_weight_scaled,
+        &math_interruptions,
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        Some(&rep_tx),
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&trace_tx),
+        0,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+    let candidates: Vec<String> = rep_rx
+        .try_iter()
+        .filter_map(|ev| match ev {
+            crate::events::SearchEvent::Candidate { factors_str, .. } => Some(factors_str),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        candidates.contains(&"7381".to_string()),
+        "explore_prefix must find N = 61 * 11^2 = 7381 via post-order omitted-tail ray casting; got {:?}",
+        candidates
+    );
+
+    let trace_events: Vec<_> = trace_rx.try_iter().collect();
+    assert!(
+        trace_events.iter().any(|ev| matches!(
+            ev.reason,
+            crate::trace::PruneReason::OmittedTailRaycast {
+                min_suffix_prime: 7
+            }
+        )),
+        "Expected OmittedTailRaycast trace event with min_suffix_prime = 7"
+    );
+}
+
+#[test]
+fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    // Table contains prime 5 (effective_sieve_limit = 5), so CoprimeTo3 root prefix (n_l = 1, s_l = 1)
+    // must be evaluated by omitted-tail handling when start_bound.is_none(), and skipped when
+    // start_bound.is_some() or in DivisibleBy3.
+    let comps = vec![PrimePower {
+        p: 5,
+        two_e: 2,
+        val: Uint::from_u64(25),
+        sigma: Uint::from_u64(31),
+        sigma_factors: vec![Uint::from_u64(31)],
+        needs_rho: vec![],
+        abundance_fp: ((31u128 << 64) / 25),
+    }];
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(comps.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u64(100);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u64(10_000);
+    let suffix_abundance = vec![1u128 << 64, 3u128 << 63, 2u128 << 64];
+    let active_primes: Arc<[AtomicU64]> = Arc::from(vec![AtomicU64::new(0)]);
+    let sigma_cache = std::collections::HashMap::new();
+
+    // 1. CoprimeTo3 with start_bound = None => root prefix (n_l = 1, s_l = 1) IS evaluated.
+    let (tx1, rx1) = crossbeam_channel::unbounded();
+    let ab1 = AtomicUsize::new(0);
+    let mut root1 = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![1].into(),
+        sigma_mod24: 1,
+    };
+    explore_prefix(
+        None,
+        None,
+        &mut root1,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &ab1,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&tx1),
+        0,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    let events1: Vec<_> = rx1.try_iter().collect();
+    assert!(
+        events1.iter().any(|ev| ev.n_l == Uint::one()
+            && ev.s_l == Uint::one()
+            && matches!(
+                ev.reason,
+                crate::trace::PruneReason::OmittedTailStarvation { .. }
+            )),
+        "CoprimeTo3 root prefix with start_bound = None must be evaluated by omitted-tail handling"
+    );
+
+    // 2. CoprimeTo3 with start_bound = Some(&[5]) => root prefix must NOT be re-evaluated.
+    let (tx2, rx2) = crossbeam_channel::unbounded();
+    let mut root2 = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![1].into(),
+        sigma_mod24: 1,
+    };
+    explore_prefix(
+        Some(&[5]),
+        None,
+        &mut root2,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&tx2),
+        1,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    let events2: Vec<_> = rx2.try_iter().collect();
+    assert!(
+        !events2
+            .iter()
+            .any(|ev| ev.n_l == Uint::one() && ev.s_l == Uint::one()),
+        "CoprimeTo3 work unit with start_bound.is_some() must NOT double-evaluate root prefix"
     );
 }
 

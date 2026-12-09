@@ -9,6 +9,8 @@ pub enum SearchEvent {
         sieve_limit: usize,
         max_exponent: u32,
         exhaustive: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        omitted_tail_coverage: Option<bool>,
     },
     Phase {
         phase: u32,
@@ -86,6 +88,16 @@ pub enum SearchEvent {
         exhaustive: bool,
         sieve_limit: usize,
         max_exponent: u32,
+    },
+    ControllerStatus {
+        total_units: usize,
+        completed: usize,
+        pending: usize,
+        active_workers: usize,
+        retries: usize,
+        elapsed_sec: f64,
+        units_per_sec: f64,
+        eta_sec: Option<f64>,
     },
 }
 
@@ -244,12 +256,14 @@ mod tests {
             sieve_limit: 250_000,
             max_exponent: 4,
             exhaustive: false,
+            omitted_tail_coverage: Some(true),
         };
         let json = serde_json::to_string(&event).expect("Failed to serialize SearchScope");
         assert!(json.contains("\"event\":\"search_scope\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
+        assert!(json.contains("\"omitted_tail_coverage\":true"));
         assert_roundtrip(event);
     }
 
@@ -269,5 +283,40 @@ mod tests {
         assert!(json.contains("\"sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
         assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_controller_status_roundtrip() {
+        let event = SearchEvent::ControllerStatus {
+            total_units: 100,
+            completed: 25,
+            pending: 71,
+            active_workers: 4,
+            retries: 2,
+            elapsed_sec: 50.0,
+            units_per_sec: 0.5,
+            eta_sec: Some(150.0),
+        };
+        let json = serde_json::to_string(&event).expect("Failed to serialize ControllerStatus");
+        assert!(json.contains(r#""event":"controller_status""#));
+        assert!(json.contains(r#""completed":25"#));
+        assert!(json.contains(r#""pending":71"#));
+        assert!(json.contains(r#""active_workers":4"#));
+        assert!(json.contains(r#""retries":2"#));
+        assert!(json.contains(r#""elapsed_sec":50.0"#));
+        assert!(json.contains(r#""eta_sec":150.0"#));
+        assert_roundtrip(event);
+
+        let no_eta = SearchEvent::ControllerStatus {
+            total_units: 10,
+            completed: 0,
+            pending: 9,
+            active_workers: 1,
+            retries: 0,
+            elapsed_sec: 5.0,
+            units_per_sec: 0.0,
+            eta_sec: None,
+        };
+        assert_roundtrip(no_eta);
     }
 }

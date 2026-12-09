@@ -4,8 +4,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-import pytest
 
+import pytest
 from verify_cert import verify_certificate
 
 
@@ -63,7 +63,7 @@ def test_check_lean_environment_missing_fails():
         manifest_file = tmp_path / "proof_manifest.json"
         assert manifest_file.exists()
 
-        with open(manifest_file, "r") as f:
+        with open(manifest_file) as f:
             manifest = json.load(f)
 
         assert manifest.get("status") == "unverified"

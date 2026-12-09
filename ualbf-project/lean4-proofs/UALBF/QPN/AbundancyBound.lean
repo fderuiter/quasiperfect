@@ -126,7 +126,7 @@ lemma correction_factor_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_prime : ∀ p ∈ N.primeFactors, Nat.Prime p :=
     fun p hp => (Nat.mem_primeFactors.mp hp).1
   have h_v_ge2 : ∀ p ∈ N.primeFactors, N.factorization p ≥ 2 :=
-    fun p hp => qpn_factorization_ge_two h_qpn p hp
+    fun _p hp => qpn_factorization_ge_two h_qpn hp
 
   -- Each factor ≤ p³/(p³-1) since v_p ≥ 2 and p ≥ 7
   have h_cube_bound : ∏ p ∈ N.primeFactors,

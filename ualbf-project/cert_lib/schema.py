@@ -1,15 +1,16 @@
 """Sidecar schema validation, theorem constants, manifest chain, and checksum helpers."""
 
-from collections.abc import Mapping
 import dataclasses
 import json
 import os
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
 import env_util
 import hash_util
 import time_utils
+
 from cert_lib import resolve_cert_util_attr
 from cert_lib.json_loader import BoundedJSONLoader, CertificateValidationError
 
@@ -31,7 +32,7 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
         raise CertificateValidationError(f"Sidecar log file not found: {sidecar_path}")
 
     try:
-        with open(sidecar_path, "r", encoding="utf-8") as f:
+        with open(sidecar_path, encoding="utf-8") as f:
             for line_num, line in enumerate(f, start=1):
                 line_str = line.strip()
                 if not line_str:
@@ -41,7 +42,7 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
                 except json.JSONDecodeError as e:
                     raise CertificateValidationError(
                         f"Line {line_num}: invalid JSON syntax in record '{line_str}': {e}"
-                    )
+                    ) from e
                 if not isinstance(record, dict):
                     raise CertificateValidationError(
                         f"Line {line_num}: record is not a JSON object: '{line_str}'"
@@ -112,7 +113,7 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
     except UnicodeDecodeError as e:
         raise CertificateValidationError(
             f"Sidecar log contains invalid UTF-8 encoding: {e}"
-        )
+        ) from e
 
 
 @dataclasses.dataclass(frozen=True)
@@ -192,6 +193,14 @@ CORE_THEOREMS = [
     "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
     "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
     "UALBF.QPN.BasicProperties.qpn_is_odd_square",
+    "UALBF.QPN.BasicProperties.qpn_coprime_sigma",
+    "UALBF.QPN.BasicProperties.qpn_exact_val_sigma_not_dvd",
+    "UALBF.QPN.Valuation.val_3_ge_4",
+    "UALBF.QPN.Valuation.val_5_ge_4",
+    "UALBF.QPN.Valuation.val_7_ge_4",
+    "UALBF.QPN.Valuation.val_11_ge_4",
+    "UALBF.QPN.Valuation.val_13_ge_4",
+    "UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
     "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
     "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
     "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
@@ -284,9 +293,9 @@ def format_duration(seconds: float, style: str = "short") -> str:
 
     if style == "short":
         if total_hours > 0:
-            return f"{total_hours + m/60.0:.1f}h"
+            return f"{total_hours + m / 60.0:.1f}h"
         elif m > 0:
-            return f"{m + s/60.0:.1f}m"
+            return f"{m + s / 60.0:.1f}m"
         else:
             return f"{s}s"
     elif style == "full":
@@ -307,11 +316,12 @@ def verify_manifest_chain(
 
     Raises CertificateValidationError if any part of the chain of trust fails validation.
     """
-    if precomputed_manifest_hash is None or manifest_data is None:
-        if not os.path.exists(manifest_path):
-            raise CertificateValidationError(
-                f"Proof manifest '{manifest_path}' not found, cannot verify chain of trust."
-            )
+    if (
+        precomputed_manifest_hash is None or manifest_data is None
+    ) and not os.path.exists(manifest_path):
+        raise CertificateValidationError(
+            f"Proof manifest '{manifest_path}' not found, cannot verify chain of trust."
+        )
 
     computed_manifest_hash = (
         precomputed_manifest_hash

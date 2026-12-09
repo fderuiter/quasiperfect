@@ -619,3 +619,43 @@ fn test_rogue_lean_h_stub_header_absent() {
         verification_header.display()
     );
 }
+
+#[test]
+fn test_compile_time_and_runtime_tcb_hash_match_byte_for_byte() {
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir.join("..");
+
+    let compile_time_hash = include_str!(concat!(env!("OUT_DIR"), "/verified_logic_hash.txt"));
+    assert_eq!(
+        compile_time_hash.len(),
+        64,
+        "Compile-time TCB hash must be a 64-character hex SHA-256 digest"
+    );
+
+    let runtime_hash = verification_lib::compute_verified_core_hash_runtime(&repo_root)
+        .expect("Runtime TCB hash computation must succeed");
+    assert_eq!(
+        compile_time_hash, runtime_hash,
+        "Compile-time TCB hash embedded by build.rs must match runtime hash byte-for-byte"
+    );
+
+    let (helper_hash, directives) = compute_compile_time_tcb_directives(&repo_root)
+        .expect("compute_compile_time_tcb_directives must succeed");
+    assert_eq!(helper_hash, runtime_hash);
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/src".to_string()));
+    assert!(
+        directives.contains(&"cargo:rerun-if-changed=../rust-engine/ualbf-macros/src".to_string())
+    );
+    assert!(directives
+        .contains(&"cargo:rerun-if-changed=../rust-engine/ualbf-macros/src/lib.rs".to_string()));
+    assert!(directives
+        .contains(&"cargo:rerun-if-changed=../rust-engine/src/obstruction.rs".to_string()));
+    assert!(directives
+        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/factorization.rs".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/Cargo.toml".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build.rs".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../proof_manifest.json".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../bounds_manifest.json".to_string()));
+    assert!(!directives
+        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/tests.rs".to_string()));
+}

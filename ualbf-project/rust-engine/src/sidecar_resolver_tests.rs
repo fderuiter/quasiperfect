@@ -450,3 +450,56 @@ fn bench_sidecar_resolution_batch_64() {
     assert_eq!(summary.total_candidates, 64);
     assert_eq!(summary.unresolved_count, 0);
 }
+
+#[test]
+fn test_scoped_unresolved_candidate_guard_isolates_across_rayon_and_drops_cleanly() {
+    clear_pending_unresolved_candidates();
+
+    // 1. Dropping a guard without take() must discard captured records and not leak globally.
+    {
+        let _guard = ScopedUnresolvedCandidateGuard::begin();
+        record_unresolved_candidate(UnresolvedCandidateRecord {
+            n_l: "9".to_string(),
+            z: "15".to_string(),
+            required_s_r: "1".to_string(),
+            reason: "dropped_attempt".to_string(),
+        });
+    }
+    assert!(
+        drain_pending_unresolved_candidates().is_empty(),
+        "Dropped scoped guard must not leak records into global PENDING_UNRESOLVED"
+    );
+
+    // 2. Concurrent Rayon tasks must each capture exclusively their own records.
+    let per_unit_results: Vec<(usize, Vec<UnresolvedCandidateRecord>)> = (0..16usize)
+        .into_par_iter()
+        .map(|unit_id| {
+            let guard = ScopedUnresolvedCandidateGuard::begin();
+            for j in 0..4usize {
+                record_unresolved_candidate(UnresolvedCandidateRecord {
+                    n_l: format!("{}", unit_id * 10 + j),
+                    z: format!("{}", 1000 + unit_id * 100 + j),
+                    required_s_r: "42".to_string(),
+                    reason: format!("unit_{}", unit_id),
+                });
+            }
+            (unit_id, guard.take())
+        })
+        .collect();
+
+    for (unit_id, records) in per_unit_results {
+        assert_eq!(records.len(), 4);
+        let expected_reason = format!("unit_{}", unit_id);
+        assert!(
+            records.iter().all(|r| r.reason == expected_reason),
+            "Unit {} captured cross-thread records: {:?}",
+            unit_id,
+            records
+        );
+    }
+
+    assert!(
+        drain_pending_unresolved_candidates().is_empty(),
+        "Scoped Rayon tasks must not populate global PENDING_UNRESOLVED"
+    );
+}

@@ -44,6 +44,14 @@ impl ProofModeArg {
     about = "UALBF quasiperfect number search and formal certification engine"
 )]
 pub struct EngineCli {
+    /// Path to a JSON configuration file (env: UALBF_CONFIG)
+    #[arg(long = "config")]
+    pub config: Option<String>,
+
+    /// Validate configuration, signing keys, proof manifest, and Lean FFI parity, print redacted config JSON, and exit without sieving
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
+
     /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
     #[arg(long = "target-min-log10")]
     pub target_min_log10: Option<u32>,
@@ -75,6 +83,18 @@ pub struct EngineCli {
     /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
     #[arg(long = "controller-addr")]
     pub controller_addr: Option<String>,
+
+    /// Optional read-only HTTP status bind address host:port for controller mode (env: UALBF_STATUS_ADDR)
+    #[arg(long = "status-addr")]
+    pub status_addr: Option<String>,
+
+    /// Periodic controller status summary interval in seconds (env: UALBF_STATUS_INTERVAL_SEC)
+    #[arg(long = "status-interval-sec")]
+    pub status_interval_sec: Option<u64>,
+
+    /// Inspect a controller or standalone checkpoint JSON file offline and exit
+    #[arg(long = "inspect-checkpoint", exclusive = true)]
+    pub inspect_checkpoint: Option<String>,
 
     /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
     #[arg(long = "cluster-token")]
@@ -111,6 +131,10 @@ pub struct EngineCli {
     /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
     #[arg(long = "heartbeat-interval-sec")]
     pub heartbeat_interval_sec: Option<u64>,
+
+    /// Controller drain timeout in seconds after stop signal (env: UALBF_DRAIN_TIMEOUT_SEC)
+    #[arg(long = "drain-timeout-sec")]
+    pub drain_timeout_sec: Option<u64>,
 
     /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
     #[arg(long = "verify-sidecar", exclusive = true)]
@@ -155,7 +179,7 @@ pub struct EngineCli {
     #[arg(long = "checkpoint-interval-sec")]
     pub checkpoint_interval_sec: Option<u64>,
 
-    /// Disable automatic resume from an existing standalone checkpoint (env: UALBF_NO_RESUME)
+    /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
     #[arg(long = "no-resume")]
     pub no_resume: bool,
 
@@ -183,6 +207,12 @@ impl EngineCli {
         }
 
         let mut map = std::collections::HashMap::new();
+        if let Some(v) = self.config {
+            map.insert("--config".to_string(), v);
+        }
+        if self.dry_run {
+            map.insert("--dry-run".to_string(), "true".to_string());
+        }
         if let Some(v) = self.target_min_log10 {
             map.insert("--target-min-log10".to_string(), v.to_string());
         }
@@ -206,6 +236,15 @@ impl EngineCli {
         }
         if let Some(v) = self.controller_addr {
             map.insert("--controller-addr".to_string(), v);
+        }
+        if let Some(v) = self.status_addr {
+            map.insert("--status-addr".to_string(), v);
+        }
+        if let Some(v) = self.status_interval_sec {
+            map.insert("--status-interval-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.inspect_checkpoint {
+            map.insert("--inspect-checkpoint".to_string(), v);
         }
         if let Some(v) = self.cluster_token {
             map.insert("--cluster-token".to_string(), v);
@@ -232,6 +271,9 @@ impl EngineCli {
         }
         if let Some(v) = self.heartbeat_interval_sec {
             map.insert("--heartbeat-interval-sec".to_string(), v.to_string());
+        }
+        if let Some(v) = self.drain_timeout_sec {
+            map.insert("--drain-timeout-sec".to_string(), v.to_string());
         }
         if let Some(v) = self.verify_sidecar {
             map.insert("--verify-sidecar".to_string(), v);
@@ -300,6 +342,10 @@ mod tests {
             "controller",
             "--controller-addr",
             "127.0.0.1:8080",
+            "--status-addr",
+            "127.0.0.1:8081",
+            "--status-interval-sec",
+            "10",
             "--cluster-token",
             "tok",
             "--sampling-rate",
@@ -316,6 +362,8 @@ mod tests {
             "60",
             "--heartbeat-interval-sec",
             "15",
+            "--drain-timeout-sec",
+            "45",
             "--signing-key-path",
             "key.pem",
             "--enable-trace",
@@ -355,6 +403,14 @@ mod tests {
             map.get("--controller-addr").map(String::as_str),
             Some("127.0.0.1:8080")
         );
+        assert_eq!(
+            map.get("--status-addr").map(String::as_str),
+            Some("127.0.0.1:8081")
+        );
+        assert_eq!(
+            map.get("--status-interval-sec").map(String::as_str),
+            Some("10")
+        );
         assert_eq!(map.get("--cluster-token").map(String::as_str), Some("tok"));
         assert_eq!(map.get("--sampling-rate").map(String::as_str), Some("0.25"));
         assert_eq!(
@@ -382,6 +438,10 @@ mod tests {
             Some("15")
         );
         assert_eq!(
+            map.get("--drain-timeout-sec").map(String::as_str),
+            Some("45")
+        );
+        assert_eq!(
             map.get("--signing-key-path").map(String::as_str),
             Some("key.pem")
         );
@@ -405,6 +465,15 @@ mod tests {
         assert_eq!(
             verify_map.get("--verify-sidecar").map(String::as_str),
             Some("verify.jsonl")
+        );
+
+        let inspect_cli =
+            EngineCli::try_parse_from(["ualbf_engine", "--inspect-checkpoint", "checkpoint.json"])
+                .expect("--inspect-checkpoint alone should parse");
+        let inspect_map = inspect_cli.into_cli_map();
+        assert_eq!(
+            inspect_map.get("--inspect-checkpoint").map(String::as_str),
+            Some("checkpoint.json")
         );
 
         let ephemeral_cli =
@@ -496,9 +565,104 @@ mod tests {
             clap::error::ErrorKind::ArgumentConflict
         );
 
+        let inspect_checkpoint_exclusive = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--threads",
+            "4",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_checkpoint_exclusive.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
         // Negative sampling rate is accepted by clap so policy.rs can return BoundOutOfRange
         let neg_rate = EngineCli::try_parse_from(["ualbf_engine", "--sampling-rate", "-0.1"])
             .expect("negative sampling rate should parse for policy range validation");
         assert_eq!(neg_rate.sampling_rate, Some(-0.1));
+    }
+
+    #[test]
+    fn test_engine_cli_config_and_dry_run_flags() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--config",
+            "run.json",
+            "--dry-run",
+            "--threads",
+            "2",
+        ])
+        .expect("--config and --dry-run should parse together");
+        assert_eq!(cli.config.as_deref(), Some("run.json"));
+        assert!(cli.dry_run);
+        let map = cli.into_cli_map();
+        assert_eq!(map.get("--config").map(String::as_str), Some("run.json"));
+        assert_eq!(map.get("--dry-run").map(String::as_str), Some("true"));
+        assert_eq!(map.get("--threads").map(String::as_str), Some("2"));
+
+        let verify_with_dry_run = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--verify-sidecar",
+            "sidecar.jsonl",
+            "--dry-run",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            verify_with_dry_run.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let emit_with_config = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-proof-tree",
+            "1000",
+            "out.json",
+            "--config",
+            "run.json",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            emit_with_config.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_with_config = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--config",
+            "run.json",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_config.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+
+        let inspect_with_dry_run = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--inspect-checkpoint",
+            "checkpoint.json",
+            "--dry-run",
+        ])
+        .unwrap_err();
+        assert_eq!(
+            inspect_with_dry_run.kind(),
+            clap::error::ErrorKind::ArgumentConflict
+        );
+    }
+
+    #[test]
+    fn test_no_resume_help_text_covers_standalone_and_controller() {
+        use clap::CommandFactory;
+        let mut cmd = EngineCli::command();
+        let help = cmd.render_long_help().to_string();
+        assert!(
+            help.contains("standalone or controller checkpoint"),
+            "Expected --no-resume help text to document standalone and controller checkpoints, got:\n{}",
+            help
+        );
     }
 }

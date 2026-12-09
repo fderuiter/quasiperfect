@@ -34,18 +34,17 @@ def extract_bounds_leaf_paths(data, current_path=""):
             ) or "citation" in sub_path.split("."):
                 continue
             paths.update(extract_bounds_leaf_paths(v, sub_path))
-    elif isinstance(data, (list, int, float, bool, str)):
-        if current_path:
-            paths.add(current_path)
+    elif isinstance(data, (list, int, float, bool, str)) and current_path:
+        paths.add(current_path)
     return paths
 
 
 def extract_tuning_parameter_headers(tuning_path):
-    headers = []  # list of tuples: (key, line_number)
+    headers: list[tuple[str, int]] = []  # list of tuples: (key, line_number)
     if not os.path.exists(tuning_path):
         return headers
 
-    with open(tuning_path, "r", encoding="utf-8") as f:
+    with open(tuning_path, encoding="utf-8") as f:
         lines = f.readlines()
 
     # Match bullet lines like: - **parameter_name**
@@ -87,10 +86,10 @@ def validate_tuning_guide(project_root=None):
         return False
 
     # Load manifests
-    with open(bounds_manifest_path, "r", encoding="utf-8") as f:
+    with open(bounds_manifest_path, encoding="utf-8") as f:
         bounds_data = json.load(f)
 
-    with open(profile_template_path, "r", encoding="utf-8") as f:
+    with open(profile_template_path, encoding="utf-8") as f:
         profile_data = json.load(f)
 
     bounds_keys = extract_bounds_leaf_paths(bounds_data)
@@ -101,7 +100,7 @@ def validate_tuning_guide(project_root=None):
     headers = extract_tuning_parameter_headers(tuning_path)
 
     # 1. Check for duplicates
-    seen_headers = {}
+    seen_headers: dict[str, list[int]] = {}
     for key, line_no in headers:
         if key in seen_headers:
             seen_headers[key].append(line_no)

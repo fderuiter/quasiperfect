@@ -1,0 +1,261 @@
+use crate::dfs_tree;
+use crate::sidecar_resolver;
+#[cfg(feature = "signing")]
+use ed25519_dalek::SigningKey;
+#[cfg(feature = "signing")]
+use rand::rngs::OsRng;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+#[cfg(feature = "signing")]
+use std::fs;
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct VerificationProfile {
+    pub sampling_rate: f64,
+    pub deterministic_seed: u64,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+#[derive(Serialize, Debug)]
+pub(crate) struct SearchTelemetry {
+    pub(crate) target_min_log10: u32,
+    pub(crate) target_max_log10: u32,
+    pub(crate) sieve_limit: usize,
+    pub(crate) max_exponent: u32,
+    pub(crate) prefix_stop: u64,
+    pub(crate) total_branches_searched: usize,
+    pub(crate) abundance_pruned: usize,
+    pub(crate) raycast_pruned: usize,
+    pub(crate) boundary_pruned: usize,
+    pub(crate) phase1_retained: usize,
+    pub(crate) phase1_pruned: usize,
+    pub(crate) phase1_trial_only: usize,
+    pub(crate) phase1_ecm_fallback: usize,
+    pub(crate) phase1_execution_time_ms: u128,
+    pub(crate) search_space_density: f64,
+    pub(crate) math_interruptions: usize,
+    pub(crate) phase2_execution_time_ms: u128,
+    pub(crate) total_execution_time_ms: u128,
+    pub(crate) baseline_min_prime_factors: usize,
+    pub(crate) prasad_sunitha_bound: usize,
+    pub(crate) trace_hash: String,
+    #[serde(alias = "sidecar_log_digest")]
+    pub(crate) sidecar_hash: String,
+    pub(crate) factorization_depth: u32,
+    pub(crate) bounds_exceeded: bool,
+    pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) verification_profile: Option<VerificationProfile>,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub(crate) struct Citation {
+    author: String,
+    year: String,
+    title: String,
+    identifier: String,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+#[derive(Serialize, Debug)]
+pub(crate) struct CertificateCitations {
+    pub(crate) target_min_log10: Option<Citation>,
+    pub(crate) baseline_min_prime_factors: Option<Citation>,
+    pub(crate) prasad_sunitha_bound: Option<Citation>,
+    pub(crate) euler_ceiling: Option<Citation>,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub(crate) struct ConjectureMetadata {
+    pub conditional: bool,
+    pub conjecture_name: String,
+    pub conjectural_max_log10_ceiling: u32,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+#[derive(Serialize, Debug)]
+pub(crate) struct Certificate {
+    pub(crate) manifest_hash: String,
+    pub(crate) verified_logic_hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) verified_extension_hash: Option<String>,
+    pub is_conditional: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conjecture: Option<ConjectureMetadata>,
+    pub(crate) telemetry: SearchTelemetry,
+    pub(crate) citations: CertificateCitations,
+    pub(crate) signature: String,
+    pub(crate) public_key: String,
+    pub(crate) engine_version: String,
+    pub(crate) commit_hash: String,
+    pub(crate) verification_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lattice_witnesses: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gpu_witnesses: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compositeness_witnesses: Option<serde_json::Value>,
+}
+
+pub fn validate_certificate_readiness(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 || bounds_exceeded {
+        return Err(format!(
+            "Refusing to sign exhaustion certificate: math_interruptions={}, bounds_exceeded={}.",
+            math_interruptions, bounds_exceeded
+        ));
+    }
+    Ok(())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn validate_certificate_eligibility(
+    math_interruptions: usize,
+    bounds_exceeded: bool,
+) -> Result<(), String> {
+    if math_interruptions > 0 {
+        return Err(format!(
+            "Refusing to generate formal certificate: {} branch(es) were abandoned or interrupted (math_interruptions > 0).",
+            math_interruptions
+        ));
+    }
+    if bounds_exceeded {
+        return Err(
+            "Refusing to generate formal certificate: search bounds were exceeded (bounds_exceeded == true)."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(feature = "signing")]
+pub(crate) fn preflight_signing_key(
+    will_skip_cert: bool,
+    mode: &str,
+    signing_key_path: Option<&str>,
+    allow_ephemeral: bool,
+) -> Result<Option<SigningKey>, String> {
+    if !will_skip_cert && mode != "worker" {
+        load_signing_key(signing_key_path, allow_ephemeral).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+#[cfg(feature = "signing")]
+pub(crate) fn load_signing_key(
+    signing_key_path: Option<&str>,
+    allow_ephemeral: bool,
+) -> Result<SigningKey, String> {
+    if let Some(path) = signing_key_path {
+        let raw_bytes = fs::read(path).map_err(|e| {
+            format!(
+                "Refusing to generate formal certificate: failed to read signing key file '{}': {}",
+                path, e
+            )
+        })?;
+
+        if raw_bytes.len() == 32 {
+            let mut key_bytes = [0u8; 32];
+            key_bytes.copy_from_slice(&raw_bytes);
+            return Ok(SigningKey::from_bytes(&key_bytes));
+        }
+
+        if let Ok(text) = std::str::from_utf8(&raw_bytes) {
+            let trimmed = text.trim();
+            if trimmed.len() == 64 {
+                if let Ok(decoded) = hex::decode(trimmed) {
+                    if decoded.len() == 32 {
+                        let mut key_bytes = [0u8; 32];
+                        key_bytes.copy_from_slice(&decoded);
+                        return Ok(SigningKey::from_bytes(&key_bytes));
+                    }
+                }
+            }
+        }
+
+        return Err(format!(
+            "Refusing to generate formal certificate: invalid Ed25519 signing key format in '{}' (expected 32 raw bytes or 64 hex characters).",
+            path
+        ));
+    }
+
+    if allow_ephemeral {
+        eprintln!(
+            "WARNING: Generating ephemeral Ed25519 signing key (--allow-ephemeral-signing-key). Formal verification with a pinned UALBF_TRUSTED_PUBLIC_KEY will fail."
+        );
+        let mut csprng = OsRng;
+        return Ok(SigningKey::generate(&mut csprng));
+    }
+
+    Err(
+        "Refusing to generate formal certificate: no Ed25519 signing key configured. Set --signing-key-path or UALBF_SIGNING_KEY_PATH (or pass --allow-ephemeral-signing-key for local testing)."
+            .to_string(),
+    )
+}
+
+#[cfg(feature = "signing")]
+pub(crate) fn compute_required_trace_hash(trace_path: &str) -> Result<String, String> {
+    if !std::path::Path::new(trace_path).exists() {
+        return Err(format!(
+            "Refusing to generate formal certificate: required trace file '{}' is missing.",
+            trace_path
+        ));
+    }
+
+    crate::trace::canonicalize_trace_file(trace_path).map_err(|e| {
+        format!(
+            "Refusing to generate formal certificate: failed to canonicalize trace file '{}': {}",
+            trace_path, e
+        )
+    })?;
+
+    let bytes = fs::read(trace_path).map_err(|e| {
+        format!(
+            "Refusing to generate formal certificate: failed to read trace file '{}': {}",
+            trace_path, e
+        )
+    })?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    Ok(hex::encode(hasher.finalize()))
+}
+
+pub(crate) fn compute_sidecar_hash(sidecar_path: &str) -> String {
+    let mut hasher = Sha256::new();
+    if std::path::Path::new(sidecar_path).exists() {
+        let bytes = std::fs::read(sidecar_path).unwrap_or_default();
+        hasher.update(&bytes);
+    } else {
+        hasher.update(b"");
+    }
+    hex::encode(hasher.finalize())
+}
+
+pub(crate) fn resolve_merged_sidecar_and_hash(
+    sidecar_path: &str,
+    budget: sidecar_resolver::SidecarResolutionBudget,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    telemetry_data: &mut dfs_tree::DfsTelemetry,
+) -> (Option<sidecar_resolver::SidecarResolutionSummary>, String) {
+    let summary_opt = match sidecar_resolver::run_sidecar_post_pass(sidecar_path, budget, reporter)
+    {
+        Ok(summary) => {
+            telemetry_data.math_interruptions = telemetry_data
+                .math_interruptions
+                .saturating_add(summary.unresolved_count);
+            Some(summary)
+        }
+        Err(e) => {
+            eprintln!("ERROR: Sidecar post-pass failed: {}", e);
+            telemetry_data.math_interruptions = telemetry_data.math_interruptions.saturating_add(1);
+            None
+        }
+    };
+    let sidecar_hash = compute_sidecar_hash(sidecar_path);
+    (summary_opt, sidecar_hash)
+}

@@ -14,10 +14,17 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 import run_gui
 
 project_dir = Path(__file__).parent.parent
 rust_engine_dir = project_dir / "rust-engine"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_dashboard_script_dir(monkeypatch, tmp_path):
+    """Isolate run_gui._SCRIPT_DIR so persisted logs/bound_history.json never leaks between tests."""
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
 
 
 def _pid_alive(pid: int) -> bool:
@@ -846,9 +853,9 @@ run_gui.CursesGUI(None, args)
         deadline = time.monotonic() + 8.0
         while not ready_file.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
-        assert (
-            ready_file.exists()
-        ), "Headless dashboard did not reach active engine state"
+        assert ready_file.exists(), (
+            "Headless dashboard did not reach active engine state"
+        )
         grandchild_pid = int(pid_file.read_text(encoding="utf-8").strip())
         assert _pid_alive(grandchild_pid)
 
@@ -928,9 +935,9 @@ def test_dashboard_forwards_checkpoint_settings_and_flushes_on_quit(
 
     runner.terminate_active(grace_seconds=run_gui.SHUTDOWN_GRACE_SEC)
 
-    assert (
-        ckpt_path.exists()
-    ), "Engine must flush checkpoint.json before exit on SIGTERM"
+    assert ckpt_path.exists(), (
+        "Engine must flush checkpoint.json before exit on SIGTERM"
+    )
     import json
 
     saved = json.loads(ckpt_path.read_text(encoding="utf-8"))

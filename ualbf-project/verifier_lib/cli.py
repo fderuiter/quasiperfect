@@ -9,6 +9,7 @@ import sys
 
 import cert_util
 import cli_util
+
 from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.certificate import (
     verify_certificate,
@@ -89,6 +90,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--validator-bin",
         default=None,
         help="Optional path to the compiled Lean 4 validator executable",
+    )
+    parser.add_argument(
+        "--recovery-output",
+        default=None,
+        help="Optional path for recovery_work_units.json when telemetry path continuity gaps are detected",
     )
     parser.add_argument(
         "--json",
@@ -327,7 +333,10 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         allow_logic_mismatch=allow_logic_mismatch,
         manifest_ctx=manifest_ctx,
     )
-    verify_paths_fn([cert])
+    if getattr(args, "recovery_output", None) is not None:
+        verify_paths_fn([cert], recovery_output_path=args.recovery_output)
+    else:
+        verify_paths_fn([cert])
     tel = cert.get("telemetry", {})
     summary["target_min_log10"] = tel.get("target_min_log10")
     summary["target_max_log10"] = tel.get("target_max_log10")

@@ -27,6 +27,7 @@ Keybindings:
     p / P         — Pause / resume active engine subprocess (SIGSTOP / SIGCONT)
     r / R         — Retry same bounds after failure, or raise bounds & re-run after completion
     s / S / n / N — Skip & raise bounds after failure
+    e / E         — Export diagnostic snapshot to logs/dashboard_snapshot_<timestamp>.json
     l / L         — Toggle Lean proof status overlay
     ↑/↓/j/k/PgUp/PgDn/End — Scroll Event Stream logs (or Lean overlay when open)
 """
@@ -41,7 +42,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Optional, Union
+from typing import Any
 
 from dashboard import cli as _dashboard_cli
 from dashboard.cli import (
@@ -51,6 +52,10 @@ from dashboard.cli import (
     parse_args,
 )
 from dashboard.config import (
+    _MAX_EXP,
+    _MAX_EXPONENT,
+    _PREFIX_STOP,
+    _SIEVE_LIMIT,
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
     MAX_THROUGHPUT_HIST,
@@ -65,10 +70,6 @@ from dashboard.config import (
     RE_TARGET_BOUND,
     VERIFIED_BASELINE,
     VERIFIED_BASELINE_EXP,
-    _MAX_EXP,
-    _MAX_EXPONENT,
-    _PREFIX_STOP,
-    _SIEVE_LIMIT,
 )
 from dashboard.lean_status import LeanProofStatus
 from dashboard.lifecycle import (
@@ -78,6 +79,7 @@ from dashboard.lifecycle import (
     ProcessGroupRunner,
     RunState,
 )
+from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
     HEADER_ART,
@@ -111,7 +113,7 @@ def validate_bounds_against_manifest(args: argparse.Namespace) -> list[str]:
 
 
 def validate_preflight(
-    args: argparse.Namespace, env: Optional[dict[str, str]] = None
+    args: argparse.Namespace, env: dict[str, str] | None = None
 ) -> list[str]:
     """Run startup bound and signing key preflight checks before Phase 0 lake build."""
     return _dashboard_cli.validate_preflight(
@@ -130,9 +132,11 @@ __all__ = [
     "LOG_THROTTLE_SEC",
     "LeanProofStatus",
     "MANIFEST_TARGET_MIN_EXP",
+    "MAX_BOUND_HISTORY",
     "MAX_LOG_LINES",
     "MAX_THROUGHPUT_HIST",
     "PHASE_ICONS",
+    "PersistenceMixin",
     "PipelineAction",
     "ProcessGroupRunner",
     "REFRESH_HZ",
@@ -162,7 +166,9 @@ __all__ = [
 ]
 
 
-class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
+class CursesGUI(
+    PersistenceMixin, TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin
+):
     def __init__(self, stdscr, args):
         self.stdscr = stdscr
         self.args = args
@@ -204,11 +210,12 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
             self.C_LABEL = self.C_BOLD = self.C_BLUE = 0
 
         self.queue = queue.Queue()
-        self.log_lines: Union[
-            collections.deque[tuple[str, str, str]], list[tuple[str, str, str]]
-        ] = collections.deque(maxlen=MAX_LOG_LINES)
+        self.log_lines: (
+            collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
+        ) = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
+        self.script_dir = _SCRIPT_DIR
 
         # ── Bounds ──────────────────────────────────────────────────────
         self.bound_min = args.min
@@ -224,7 +231,9 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
         self.allow_ephemeral_signing_key = getattr(
             args, "allow_ephemeral_signing_key", False
         )
-        self.bound_history = []  # list of (min, max, result_str, elapsed)
+        self.bound_history = (
+            self._load_bound_history()
+        )  # list of (min, max, result_str, elapsed)
         self.current_run = 0
 
         # ── Engine State ────────────────────────────────────────────────
@@ -256,6 +265,8 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
 
         # Pruning stats
         self.abundance_pruned = 0
+        self.raycast_pruned = 0
+        self.boundary_pruned = 0
         self.overflow_count = 0
 
         # Lifecycle, state machine & process-group control
@@ -268,15 +279,14 @@ class CursesGUI(TraceWriterMixin, TelemetryMixin, PipelineMixin, RenderMixin):
             if getattr(args, "skip_lean_build", False)
             else RunState.RUNNING_LEAN
         )
-        self.last_run_success: Optional[bool] = None
-        self.last_engine_exit_code: Optional[int] = None
+        self.last_run_success: bool | None = None
+        self.last_engine_exit_code: int | None = None
         self.paused = False
         self._prev_sigint_handler: Any = None
         self._prev_sigterm_handler: Any = None
         self._signals_installed = False
 
         # Lean
-        self.script_dir = os.path.dirname(os.path.abspath(__file__))
         self.lean_project = os.path.normpath(
             os.path.join(self.script_dir, "..", "lean4-proofs")
         )
@@ -331,5 +341,5 @@ def main() -> None:
         curses.wrapper(lambda stdscr: CursesGUI(stdscr, args))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     main()
