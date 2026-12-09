@@ -446,10 +446,12 @@ fn test_end_to_end_controller_two_workers_real_dfs_and_trace_assembly() {
                 max_idx_5: cop3_max5,
             };
             let shutdown = AtomicBool::new(false);
-            run_worker(
-                &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal, &w_cfg,
-                token, &shutdown,
-            )
+            run_in_rayon_pool(2, || {
+                run_worker(
+                    &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
+                    &w_cfg, token, &shutdown,
+                )
+            })
         }));
     }
 
