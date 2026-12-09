@@ -2,7 +2,7 @@ use crate::math::factorization::CompositenessWitness;
 use crate::types::{PrimePower, Uint, UintExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufWriter, Read, Write};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -756,17 +756,7 @@ pub fn merge_committed_traces_with_hash(
     let mut sorted = trace_paths.to_vec();
     sorted.sort_by_key(|(unit_id, _)| *unit_id);
 
-    let mut total_bytes: usize = 0;
-    for (_, path_str) in &sorted {
-        let p = Path::new(path_str);
-        if let Ok(meta) = std::fs::metadata(p) {
-            total_bytes = total_bytes
-                .saturating_add(meta.len() as usize)
-                .saturating_add(1);
-        }
-    }
-
-    let mut buffer = String::with_capacity(total_bytes);
+    let mut input_paths: Vec<&Path> = Vec::with_capacity(sorted.len());
     for (_, path_str) in &sorted {
         let p = Path::new(path_str);
         if !p.exists() {
@@ -775,14 +765,10 @@ pub fn merge_committed_traces_with_hash(
                 format!("Committed trace artifact missing: '{}'", path_str),
             ));
         }
-        let mut in_file = std::fs::File::open(p)?;
-        in_file.read_to_string(&mut buffer)?;
-        if !buffer.is_empty() && !buffer.ends_with('\n') {
-            buffer.push('\n');
-        }
+        input_paths.push(p);
     }
 
-    crate::trace::canonicalize_trace_content_to_file(&buffer, output_path)
+    crate::trace::canonicalize_trace_files_with_hash(&input_paths, output_path)
 }
 
 #[cfg(test)]
