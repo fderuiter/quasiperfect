@@ -21,6 +21,7 @@ import UALBF.QPN.Valuation
 import UALBF.QPN.ValuationObstruction
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.SmallestPrimeBound

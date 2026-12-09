@@ -10,7 +10,7 @@ pub use eval::{explore_prefix_with_shutdown, resolve_lazy_factors, LazyFactorErr
 pub use lean_cert::emit_lean_sharded_cert;
 pub use omega_cert::{
     emit_omega_sharded_cert, OmegaCertError, OmegaSearchConfig, DEFAULT_OMEGA_MAX_SHARD_NODES,
-    DEFAULT_OMEGA_SHARD_DEPTH, MAX_SUPPORTED_OMEGA,
+    DEFAULT_OMEGA_SHARD_DEPTH, MAX_SUPPORTED_OMEGA, OMEGA_CHECKPOINT_DIR_NAME,
 };
 pub use proof_tree::{
     emit_bounded_proof_tree_checked, emit_sharded_proof_tree_bundle, proof_tree_bundle_max_bound,
