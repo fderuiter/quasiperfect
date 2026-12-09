@@ -47,18 +47,35 @@ from dashboard.lifecycle import (
 from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
+    COMPACT_HEADER_TEXT,
     HEADER_ART,
     LEAN_THEOREMS,
     MAX_LOG_LINES,
     REFRESH_HZ,
     RenderMixin,
+    build_compact_header,
+    build_header_art,
     safe_addstr,
+)
+from dashboard.scope_format import (
+    format_done_scope_status,
+    format_done_status,
+    format_max_exponent_label,
+    format_panel_scope_line,
+    format_scope_caps,
+    format_scope_notice,
+    format_scope_summary,
+    format_sieve_limit_label,
+    format_trace_exponent_config,
+    format_trace_phase1_loop,
+    format_trace_sieve_config,
 )
 from dashboard.telemetry import TelemetryMixin
 from dashboard.trace_writer import TraceWriterMixin
 
 __all__ = [
     "ActionOutcome",
+    "COMPACT_HEADER_TEXT",
     "DashboardLayout",
     "FooterLayout",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
@@ -97,10 +114,23 @@ __all__ = [
     "_ENGINE_NAME",
     "__version__",
     "_load_engine_metadata",
+    "build_compact_header",
+    "build_header_art",
     "compute_dashboard_layout",
     "compute_footer_layout",
     "compute_footer_text",
     "compute_lean_overlay_bounds",
+    "format_done_scope_status",
+    "format_done_status",
+    "format_max_exponent_label",
+    "format_panel_scope_line",
+    "format_scope_caps",
+    "format_scope_notice",
+    "format_scope_summary",
+    "format_sieve_limit_label",
+    "format_trace_exponent_config",
+    "format_trace_phase1_loop",
+    "format_trace_sieve_config",
     "get_dashboard_telemetry_interval",
     "parse_args",
     "safe_addstr",

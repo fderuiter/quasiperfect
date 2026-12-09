@@ -7,6 +7,8 @@ pub enum SearchEvent {
         target_min_log10: u32,
         target_max_log10: u32,
         sieve_limit: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effective_sieve_limit: Option<usize>,
         max_exponent: u32,
         exhaustive: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +89,8 @@ pub enum SearchEvent {
         elapsed_ms: u64,
         exhaustive: bool,
         sieve_limit: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effective_sieve_limit: Option<usize>,
         max_exponent: u32,
     },
     ControllerStatus {
@@ -254,6 +258,7 @@ mod tests {
             target_min_log10: 37,
             target_max_log10: 43,
             sieve_limit: 250_000,
+            effective_sieve_limit: Some(250_000),
             max_exponent: 4,
             exhaustive: false,
             omitted_tail_coverage: Some(true),
@@ -262,9 +267,62 @@ mod tests {
         assert!(json.contains("\"event\":\"search_scope\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"effective_sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
         assert!(json.contains("\"omitted_tail_coverage\":true"));
         assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_search_scope_effective_sieve_optional_and_backward_compat() {
+        let dynamic_event = SearchEvent::SearchScope {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            sieve_limit: 0,
+            effective_sieve_limit: Some(316_227),
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: Some(true),
+        };
+        let dynamic_json = serde_json::to_string(&dynamic_event).unwrap();
+        assert!(dynamic_json.contains("\"sieve_limit\":0"));
+        assert!(dynamic_json.contains("\"effective_sieve_limit\":316227"));
+        assert!(dynamic_json.contains("\"max_exponent\":0"));
+        assert!(dynamic_json.contains("\"exhaustive\":true"));
+        assert_roundtrip(dynamic_event);
+
+        let none_event = SearchEvent::SearchScope {
+            target_min_log10: 0,
+            target_max_log10: 3,
+            sieve_limit: 0,
+            effective_sieve_limit: None,
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: None,
+        };
+        let none_json = serde_json::to_string(&none_event).unwrap();
+        assert!(!none_json.contains("effective_sieve_limit"));
+        assert_roundtrip(none_event);
+
+        // Historical JSON without effective_sieve_limit must deserialize cleanly as None.
+        let legacy_json = r#"{"event":"search_scope","target_min_log10":37,"target_max_log10":43,"sieve_limit":0,"max_exponent":0,"exhaustive":true}"#;
+        let parsed: SearchEvent = serde_json::from_str(legacy_json)
+            .expect("Legacy SearchScope JSON without effective_sieve_limit must parse");
+        match parsed {
+            SearchEvent::SearchScope {
+                sieve_limit,
+                effective_sieve_limit,
+                max_exponent,
+                exhaustive,
+                ..
+            } => {
+                assert_eq!(sieve_limit, 0);
+                assert_eq!(effective_sieve_limit, None);
+                assert_eq!(max_exponent, 0);
+                assert!(exhaustive);
+            }
+            other => panic!("Expected SearchScope, got {:?}", other),
+        }
     }
 
     #[test]
@@ -275,14 +333,52 @@ mod tests {
             elapsed_ms: 12345678,
             exhaustive: false,
             sieve_limit: 250_000,
+            effective_sieve_limit: Some(250_000),
             max_exponent: 4,
         };
         let json = serde_json::to_string(&event).expect("Failed to serialize Done");
         assert!(json.contains("\"event\":\"done\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"effective_sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
         assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_done_effective_sieve_optional_and_backward_compat() {
+        let none_event = SearchEvent::Done {
+            target_min_log10: 0,
+            target_max_log10: 3,
+            elapsed_ms: 42,
+            exhaustive: true,
+            sieve_limit: 0,
+            effective_sieve_limit: None,
+            max_exponent: 0,
+        };
+        let none_json = serde_json::to_string(&none_event).unwrap();
+        assert!(!none_json.contains("effective_sieve_limit"));
+        assert_roundtrip(none_event);
+
+        // Historical Done JSON without effective_sieve_limit must deserialize cleanly as None.
+        let legacy_json = r#"{"event":"done","target_min_log10":37,"target_max_log10":43,"elapsed_ms":100,"exhaustive":false,"sieve_limit":250000,"max_exponent":4}"#;
+        let parsed: SearchEvent = serde_json::from_str(legacy_json)
+            .expect("Legacy Done JSON without effective_sieve_limit must parse");
+        match parsed {
+            SearchEvent::Done {
+                sieve_limit,
+                effective_sieve_limit,
+                max_exponent,
+                exhaustive,
+                ..
+            } => {
+                assert_eq!(sieve_limit, 250_000);
+                assert_eq!(effective_sieve_limit, None);
+                assert_eq!(max_exponent, 4);
+                assert!(!exhaustive);
+            }
+            other => panic!("Expected Done, got {:?}", other),
+        }
     }
 
     #[test]

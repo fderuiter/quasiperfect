@@ -98,6 +98,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 target_min_log10: 0,
                 target_max_log10: bound_log10,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
                 exhaustive: true,
                 omitted_tail_coverage: None,
@@ -150,6 +151,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 elapsed_ms: lean_start.elapsed().as_millis() as u64,
                 exhaustive: true,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
             })
             .unwrap()
@@ -194,6 +196,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 target_min_log10: 0,
                 target_max_log10: bound_log10,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
                 exhaustive: true,
                 omitted_tail_coverage: None,
@@ -246,6 +249,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 elapsed_ms: bundle_start.elapsed().as_millis() as u64,
                 exhaustive: true,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
             })
             .unwrap()
@@ -283,6 +287,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 target_min_log10: 0,
                 target_max_log10: bound_log10,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
                 exhaustive: true,
                 omitted_tail_coverage: None,
@@ -345,6 +350,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 elapsed_ms: proof_tree_start.elapsed().as_millis() as u64,
                 exhaustive: true,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
             })
             .unwrap()
@@ -595,6 +601,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
             target_min_log10,
             target_max_log10,
             sieve_limit,
+            effective_sieve_limit: Some(effective_sieve_limit),
             max_exponent,
             exhaustive: !truncated_bounds,
             omitted_tail_coverage: Some(true),
@@ -1131,6 +1138,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 && telemetry_data.math_interruptions == 0
                 && controller_is_complete,
             sieve_limit,
+            effective_sieve_limit: Some(effective_sieve_limit),
             max_exponent,
         })
         .unwrap()
