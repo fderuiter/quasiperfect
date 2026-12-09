@@ -11,7 +11,9 @@ use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnes
 use crate::math_utils::SigmaCache;
 use crate::schema_generated::Prefix;
 use crate::sidecar_resolver::{ScopedUnresolvedCandidateGuard, UnresolvedCandidateRecord};
-use crate::types::{Int, PrimePower, Uint, UintExt};
+#[cfg(test)]
+use crate::types::UintExt;
+use crate::types::{Int, PrimePower, Uint};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -303,19 +305,7 @@ pub fn run_standalone_with_checkpoint(
                 }
             };
 
-            let mut prefix = Prefix {
-                n_l: Uint::from_u32(1),
-                s_l: Uint::from_u32(1),
-                last_idx: 0,
-                factors: vec![],
-                sigma_factors: vec![],
-                sigma_factors_u64: vec![],
-                active_mask: vec![u64::MAX; mask_len].into(),
-                sigma_mod24: 1,
-                euler_num: Uint::one(),
-                euler_den: Uint::one(),
-                euler_overflowed: false,
-            };
+            let mut prefix = Prefix::root(mask_len);
 
             let count = AtomicUsize::new(0);
             let pruned_count = AtomicUsize::new(0);

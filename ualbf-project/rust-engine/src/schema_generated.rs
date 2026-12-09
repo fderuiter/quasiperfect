@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "398483e31d7df87516191c7f3c79d45c399f0baed32eb312fe606c1315706257";
+    "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -18,6 +18,9 @@ pub struct Prefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: BitSet,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
     pub euler_num: Uint,
     pub euler_den: Uint,
     pub euler_overflowed: bool,
@@ -33,6 +36,9 @@ pub struct SerializedPrefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: Vec<u64>,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
     pub euler_num: String,
     pub euler_den: String,
     pub euler_overflowed: bool,
@@ -49,6 +55,9 @@ impl SerializedPrefix {
             sigma_factors_u64: p.sigma_factors_u64.clone(),
             active_mask: p.active_mask.blocks.clone(),
             sigma_mod24: p.sigma_mod24.clone(),
+            sigma_mod72: p.sigma_mod72.clone(),
+            sigma_mod5: p.sigma_mod5.clone(),
+            special_factor_parity: p.special_factor_parity.clone(),
             euler_num: p.euler_num.to_string(),
             euler_den: p.euler_den.to_string(),
             euler_overflowed: p.euler_overflowed.clone(),
@@ -69,6 +78,9 @@ impl SerializedPrefix {
             sigma_factors_u64: self.sigma_factors_u64.clone(),
             active_mask: BitSet::from_blocks(self.active_mask.clone()),
             sigma_mod24: self.sigma_mod24.clone(),
+            sigma_mod72: self.sigma_mod72.clone(),
+            sigma_mod5: self.sigma_mod5.clone(),
+            special_factor_parity: self.special_factor_parity.clone(),
             euler_num: Uint::from_str_radix(&self.euler_num, 10).unwrap(),
             euler_den: Uint::from_str_radix(&self.euler_den, 10).unwrap(),
             euler_overflowed: self.euler_overflowed.clone(),
@@ -91,6 +103,9 @@ pub struct PrefixTransport {
     pub active_mask: *const u64,
     pub active_mask_len: usize,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
 }
 
 impl Prefix {
@@ -120,6 +135,9 @@ impl Prefix {
             active_mask: self.active_mask.as_ptr(),
             active_mask_len: self.active_mask.len(),
             sigma_mod24: self.sigma_mod24.clone(),
+            sigma_mod72: self.sigma_mod72.clone(),
+            sigma_mod5: self.sigma_mod5.clone(),
+            special_factor_parity: self.special_factor_parity.clone(),
         }
     }
 }
@@ -137,6 +155,9 @@ const _: () = {
     assert!(core::mem::offset_of!(PrefixTransport, active_mask) == 184);
     assert!(core::mem::offset_of!(PrefixTransport, active_mask_len) == 192);
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod24) == 200);
+    assert!(core::mem::offset_of!(PrefixTransport, sigma_mod72) == 204);
+    assert!(core::mem::offset_of!(PrefixTransport, sigma_mod5) == 205);
+    assert!(core::mem::offset_of!(PrefixTransport, special_factor_parity) == 206);
     assert!(core::mem::size_of::<PrefixTransport>() == 208);
 };
 

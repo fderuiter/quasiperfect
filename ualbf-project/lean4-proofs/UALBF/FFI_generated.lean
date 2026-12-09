@@ -196,6 +196,6 @@ def toU512 (n : Nat) : U512 :=
     ((n / 2^384) % 2^64).toUInt64
     ((n / 2^448) % 2^64).toUInt64
 
-def SCHEMA_MANIFEST_HASH : String := "398483e31d7df87516191c7f3c79d45c399f0baed32eb312fe606c1315706257"
+def SCHEMA_MANIFEST_HASH : String := "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1"
 
 end UALBF.FFI
