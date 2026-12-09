@@ -57,6 +57,17 @@ fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
     }
 }
 
+#[cfg(feature = "signing")]
+pub(crate) fn resolve_signing_trace_hash(
+    trace_path: &str,
+    precomputed_trace_hash: Option<String>,
+) -> Result<String, String> {
+    match precomputed_trace_hash {
+        Some(hash) => Ok(hash),
+        None => compute_required_trace_hash(trace_path),
+    }
+}
+
 pub(crate) fn run_engine(cli: EngineCli) {
     if let Some(bundle_args) = cli.emit_proof_tree_bundle {
         let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
@@ -623,6 +634,8 @@ pub(crate) fn run_engine(cli: EngineCli) {
 
     let mut controller_state: Option<crate::distributed::ControllerExecutionState> = None;
     #[cfg(feature = "signing")]
+    let mut merged_trace_hash: Option<String> = None;
+    #[cfg(feature = "signing")]
     let mut distributed_lattice_witnesses: Option<Vec<serde_json::Value>> = None;
     #[cfg(feature = "signing")]
     let mut distributed_compositeness_witnesses: Option<
@@ -740,13 +753,23 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 if std::path::Path::new(phase1_trace_path).exists() {
                     all_trace_paths.push((usize::MAX, phase1_trace_path.to_string()));
                 }
-                if let Err(e) = distributed::merge_committed_traces(&all_trace_paths, "trace.jsonl")
+                match distributed::merge_committed_traces_with_hash(&all_trace_paths, "trace.jsonl")
                 {
-                    eprintln!(
-                        "FATAL: Failed to merge committed worker traces into trace.jsonl: {}",
-                        e
-                    );
-                    std::process::exit(1);
+                    Ok(hash) => {
+                        #[cfg(feature = "signing")]
+                        {
+                            merged_trace_hash = Some(hash);
+                        }
+                        #[cfg(not(feature = "signing"))]
+                        let _ = hash;
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "FATAL: Failed to merge committed worker traces into trace.jsonl: {}",
+                            e
+                        );
+                        std::process::exit(1);
+                    }
                 }
                 let _ = fs::remove_file(phase1_trace_path);
                 if !ctrl_out.interruption_diagnostics.is_empty() {
@@ -899,14 +922,25 @@ pub(crate) fn run_engine(cli: EngineCli) {
                     if std::path::Path::new(phase1_trace_path).exists() {
                         all_trace_paths.push((usize::MAX, phase1_trace_path.to_string()));
                     }
-                    if let Err(e) =
-                        distributed::merge_committed_traces(&all_trace_paths, "trace.jsonl")
-                    {
-                        eprintln!(
-                            "FATAL: Failed to merge committed standalone traces into trace.jsonl: {}",
-                            e
-                        );
-                        std::process::exit(1);
+                    match distributed::merge_committed_traces_with_hash(
+                        &all_trace_paths,
+                        "trace.jsonl",
+                    ) {
+                        Ok(hash) => {
+                            #[cfg(feature = "signing")]
+                            {
+                                merged_trace_hash = Some(hash);
+                            }
+                            #[cfg(not(feature = "signing"))]
+                            let _ = hash;
+                        }
+                        Err(e) => {
+                            eprintln!(
+                                "FATAL: Failed to merge committed standalone traces into trace.jsonl: {}",
+                                e
+                            );
+                            std::process::exit(1);
+                        }
                     }
                 }
                 let _ = fs::remove_file(phase1_trace_path);
@@ -1101,7 +1135,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
         }
 
         let trace_path = "trace.jsonl";
-        let trace_hash = match compute_required_trace_hash(trace_path) {
+        let trace_hash = match resolve_signing_trace_hash(trace_path, merged_trace_hash) {
             Ok(h) => h,
             Err(e) => {
                 eprintln!("ERROR: {}", e);

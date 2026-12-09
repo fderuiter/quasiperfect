@@ -3,7 +3,7 @@ use crate::schema_generated::Prefix;
 use crate::types::{PrimePower, Uint, UintExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -603,36 +603,45 @@ pub fn assign_canonical_work_unit_ids(units: &[RangeWorkUnit]) -> HashMap<RangeW
         .collect()
 }
 
+pub fn merge_committed_traces_with_hash(
+    trace_paths: &[(usize, String)],
+    output_path: &str,
+) -> std::io::Result<String> {
+    let mut sorted = trace_paths.to_vec();
+    sorted.sort_by_key(|(unit_id, _)| *unit_id);
+
+    let mut total_bytes: usize = 0;
+    for (_, path_str) in &sorted {
+        let p = Path::new(path_str);
+        if let Ok(meta) = std::fs::metadata(p) {
+            total_bytes = total_bytes
+                .saturating_add(meta.len() as usize)
+                .saturating_add(1);
+        }
+    }
+
+    let mut buffer = String::with_capacity(total_bytes);
+    for (_, path_str) in &sorted {
+        let p = Path::new(path_str);
+        if !p.exists() {
+            continue;
+        }
+        let mut in_file = std::fs::File::open(p)?;
+        in_file.read_to_string(&mut buffer)?;
+        if !buffer.is_empty() && !buffer.ends_with('\n') {
+            buffer.push('\n');
+        }
+    }
+
+    crate::trace::canonicalize_trace_content_to_file(&buffer, output_path)
+}
+
+#[allow(dead_code)]
 pub fn merge_committed_traces(
     trace_paths: &[(usize, String)],
     output_path: &str,
 ) -> std::io::Result<()> {
-    let mut sorted = trace_paths.to_vec();
-    sorted.sort_by_key(|(unit_id, _)| *unit_id);
-
-    {
-        let out_file = std::fs::File::create(output_path)?;
-        let mut writer = BufWriter::new(out_file);
-        for (_, path_str) in &sorted {
-            let p = Path::new(path_str);
-            if !p.exists() {
-                continue;
-            }
-            let in_file = std::fs::File::open(p)?;
-            let reader = BufReader::new(in_file);
-            for line_res in reader.lines() {
-                let line = line_res?;
-                let trimmed = line.trim();
-                if !trimmed.is_empty() {
-                    writer.write_all(trimmed.as_bytes())?;
-                    writer.write_all(b"\n")?;
-                }
-            }
-        }
-        writer.flush()?;
-    }
-
-    crate::trace::canonicalize_trace_file(output_path)?;
+    merge_committed_traces_with_hash(trace_paths, output_path)?;
     Ok(())
 }
 
