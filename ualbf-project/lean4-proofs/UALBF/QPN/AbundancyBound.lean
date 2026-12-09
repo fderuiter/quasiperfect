@@ -4,6 +4,7 @@ import UALBF.Pure.RationalBounds
 import UALBF.Pure.Fixed64
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.AnalyticalLowerBound
 import UALBF.ManifestConstants
 import Mathlib.Data.Rat.Defs
 import Mathlib.Data.Nat.Totient
@@ -40,7 +41,8 @@ algebraic machinery with the IsQuasiperfect hypothesis.
 
 namespace UALBF.QPN.AbundancyBound
 
-open UALBF UALBF.QPN.BasicProperties UALBF.QPN.PrasadSunitha UALBF.QPN.Valuation UALBF.QPN.HagisCohen
+open UALBF UALBF.QPN.BasicProperties UALBF.QPN.PrasadSunitha UALBF.QPN.AnalyticalLowerBound
+open UALBF.QPN.Valuation UALBF.QPN.HagisCohen
 open UALBF.Pure.EulerProduct UALBF.Pure.RationalBounds
 open Nat Finset
 
@@ -257,22 +259,6 @@ private lemma full_correction_factor_pos {N : ℕ} :
   intro p hp
   exact correction_factor_pos (Nat.mem_primeFactors.mp hp).1
 
-/-- Helper: every quasiperfect number satisfies `∏ p ∈ N.primeFactors, p ^ 2 ≤ N`. -/
-private lemma qpn_prod_sq_le {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    ∏ p ∈ N.primeFactors, p ^ 2 ≤ N := by
-  have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
-  have h_fac : N = ∏ p ∈ N.primeFactors, p ^ N.factorization p := by
-    have h_prod := Nat.prod_factorization_pow_eq_self hN_ne
-    calc N = N.factorization.prod (fun p e => p ^ e) := h_prod.symm
-      _ = ∏ p ∈ N.factorization.support, p ^ N.factorization p := rfl
-      _ = ∏ p ∈ N.primeFactors, p ^ N.factorization p := rfl
-  conv_rhs => rw [h_fac]
-  apply Finset.prod_le_prod'
-  intro p hp
-  have hp_prime := (Nat.mem_primeFactors.mp hp).1
-  have hv2 := qpn_factorization_ge_two h_qpn hp
-  exact Nat.pow_le_pow_right hp_prime.pos hv2
-
 /-! ### Full Correction Factor Bounds (Partitioned) -/
 
 /-- The full correction factor C = ∏ p^{v+1}/(p^{v+1}-1) over all
@@ -488,27 +474,12 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound h_qpn h_coprime
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_omega := qpn_coprime_15_omega_bound h_qpn h_coprime
-  have h_prime_pos : ∀ p ∈ N.primeFactors, p ≥ 2 := by
-    intro p hp
-    exact (Nat.mem_primeFactors.mp hp).1.two_le
   have _hN_ge : (UALBF.Manifest.EULER_CEILING_DEN : ℚ) < (N : ℚ) := by
-    have h_prod_le : ∏ _p ∈ N.primeFactors, 2 ≤ ∏ p ∈ N.primeFactors, p := by
-      apply Finset.prod_le_prod
-      · intro i _; omega
-      · intro i hi; exact h_prime_pos i hi
-    have h_prod_2 : ∏ _p ∈ N.primeFactors, 2 = 2 ^ N.primeFactors.card := by
-      rw [Finset.prod_const]
-    have h_div_le : ∏ p ∈ N.primeFactors, p ≤ N :=
-      Nat.le_of_dvd (by omega) (Nat.prod_primeFactors_dvd N)
-    have h_bound : 2 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N := by
-      calc 2 ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ 2 ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h_omega
-        _ = ∏ _p ∈ N.primeFactors, 2 := h_prod_2.symm
-        _ ≤ ∏ p ∈ N.primeFactors, p := h_prod_le
-        _ ≤ N := h_div_le
-    have h_cast : (2 : ℚ) ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (UALBF.Manifest.EULER_CEILING_DEN : ℚ) < (2 : ℚ) ^ UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND := by
-          norm_num [UALBF.Manifest.EULER_CEILING_DEN, UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND]
+    have h_cast : (15285071557677427358507559514565648611799881 : ℚ) ≤ (N : ℚ) := by
+      exact_mod_cast qpn_lower_bound_coprime_15_sq h_qpn h_coprime
+    calc (UALBF.Manifest.EULER_CEILING_DEN : ℚ)
+        < (15285071557677427358507559514565648611799881 : ℚ) := by
+          norm_num [UALBF.Manifest.EULER_CEILING_DEN]
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / (UALBF.Manifest.EULER_CEILING_DEN : ℚ) := by
     rw [h_abund]
@@ -538,22 +509,11 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_omega := qpn_coprime_3_omega_ge_8 h_qpn h_coprime_3
-  have h_sq_le := qpn_prod_sq_le h_qpn
   have h_N_ge : (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ) < (N : ℚ) := by
-    have h_prod_le : ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) ≤ ∏ p ∈ N.primeFactors, p ^ 2 := by
-      apply Finset.prod_le_prod'
-      intro p hp
-      exact Nat.pow_le_pow_left (Nat.mem_primeFactors.mp hp).1.two_le 2
-    have h_prod_const : ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) = (2 ^ 2) ^ N.primeFactors.card :=
-      Finset.prod_const _
-    have h_bound : (2 ^ 2) ^ 8 ≤ N := by
-      calc (2 ^ 2) ^ 8 ≤ (2 ^ 2) ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h_omega
-        _ = ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) := h_prod_const.symm
-        _ ≤ ∏ p ∈ N.primeFactors, p ^ 2 := h_prod_le
-        _ ≤ N := h_sq_le
-    have h_cast : ((2 ^ 2 : ℕ) ^ 8 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ) < ((2 ^ 2 : ℕ) ^ 8 : ℚ) := by
+    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by
+      exact_mod_cast qpn_lower_bound_unconditional_sq h_qpn
+    calc (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ)
+        < (23520996524025 : ℚ) := by
           norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN : ℚ) := by
@@ -606,22 +566,11 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_abund := qpn_abundancy_target h_qpn
   have h_corr := correction_factor_bound_div_3 h_qpn h_div_3
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
-  have h_omega := qpn_div_3_omega_bound h_qpn h_div_3
-  have h_sq_le := qpn_prod_sq_le h_qpn
   have h_N_ge : (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ) < (N : ℚ) := by
-    have h_prod_le : ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) ≤ ∏ p ∈ N.primeFactors, p ^ 2 := by
-      apply Finset.prod_le_prod'
-      intro p hp
-      exact Nat.pow_le_pow_left (Nat.mem_primeFactors.mp hp).1.two_le 2
-    have h_prod_const : ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) = (2 ^ 2) ^ N.primeFactors.card :=
-      Finset.prod_const _
-    have h_bound : (2 ^ 2) ^ 7 ≤ N := by
-      calc (2 ^ 2) ^ 7 ≤ (2 ^ 2) ^ N.primeFactors.card := Nat.pow_le_pow_right (by omega) h_omega
-        _ = ∏ _p ∈ N.primeFactors, (2 ^ 2 : ℕ) := h_prod_const.symm
-        _ ≤ ∏ p ∈ N.primeFactors, p ^ 2 := h_prod_le
-        _ ≤ N := h_sq_le
-    have h_cast : ((2 ^ 2 : ℕ) ^ 7 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
-    calc (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ) < ((2 ^ 2 : ℕ) ^ 7 : ℚ) := by
+    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by
+      exact_mod_cast qpn_lower_bound_unconditional_sq h_qpn
+    calc (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ)
+        < (23520996524025 : ℚ) := by
           norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_DEN]
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / (UALBF.Manifest.EULER_CEILING_DIV_3_DEN : ℚ) := by

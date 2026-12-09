@@ -7,12 +7,13 @@ pub fn committed_sidecar_path(staging_dir: &Path, work_unit_id: usize) -> PathBu
 }
 
 /// Atomically write a unit's unresolved candidate records as deterministic JSONL
-/// (`SearchEvent::UnresolvedCandidate` per line) using write-fsync-rename with an
-/// attempt-scoped temporary filename.
-pub fn write_sidecar_records_atomic(
+/// (`SearchEvent::UnresolvedCandidate` per line) using write-rename with an
+/// attempt-scoped temporary filename, optionally fsyncing the file before rename.
+pub fn write_sidecar_records_atomic_with_sync(
     dest: &Path,
     attempt_id: u64,
     records: &[crate::sidecar_resolver::UnresolvedCandidateRecord],
+    sync: bool,
 ) -> std::io::Result<()> {
     let mut sorted = records.to_vec();
     sorted.sort();
@@ -40,7 +41,9 @@ pub fn write_sidecar_records_atomic(
                 writer.write_all(b"\n")?;
             }
             writer.flush()?;
-            writer.get_ref().sync_all()?;
+            if sync {
+                writer.get_ref().sync_all()?;
+            }
         }
         std::fs::rename(&tmp_path, dest)?;
         Ok(())
@@ -49,6 +52,17 @@ pub fn write_sidecar_records_atomic(
         let _ = std::fs::remove_file(&tmp_path);
     }
     write_res
+}
+
+/// Atomically write a unit's unresolved candidate records as deterministic JSONL
+/// (`SearchEvent::UnresolvedCandidate` per line) using write-fsync-rename with an
+/// attempt-scoped temporary filename.
+pub fn write_sidecar_records_atomic(
+    dest: &Path,
+    attempt_id: u64,
+    records: &[crate::sidecar_resolver::UnresolvedCandidateRecord],
+) -> std::io::Result<()> {
+    write_sidecar_records_atomic_with_sync(dest, attempt_id, records, true)
 }
 
 /// Deterministically merge Phase 1 `SearchEvent::Overflow` entries already present in

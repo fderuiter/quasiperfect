@@ -10,6 +10,7 @@ use super::checkpoint::{
 use super::controller::ControllerRunOutput;
 use super::protocol::{ControllerError, RangeWorkUnit};
 
+use crate::distributed_sidecar::write_sidecar_records_atomic_with_sync;
 pub use crate::distributed_sidecar::{
     committed_sidecar_path, merge_committed_sidecars, write_sidecar_records_atomic,
 };
@@ -46,10 +47,11 @@ pub(super) type StagedSidecarMap =
     HashMap<(usize, u64), Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>>;
 pub(super) type PromotedUnitPaths = (Option<String>, Option<String>, Option<String>);
 
-pub(super) fn write_witnesses_atomic(
+pub(super) fn write_witnesses_atomic_with_sync(
     dest: &Path,
     attempt_id: u64,
     witnesses: &StagedAttemptWitnesses,
+    sync: bool,
 ) -> std::io::Result<()> {
     let json = serde_json::to_vec(witnesses)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
@@ -63,7 +65,9 @@ pub(super) fn write_witnesses_atomic(
             let mut file = std::fs::File::create(&tmp_path)?;
             file.write_all(&json)?;
             file.flush()?;
-            file.sync_all()?;
+            if sync {
+                file.sync_all()?;
+            }
         }
         std::fs::rename(&tmp_path, dest)?;
         Ok(())
@@ -72,6 +76,33 @@ pub(super) fn write_witnesses_atomic(
         let _ = std::fs::remove_file(&tmp_path);
     }
     write_res
+}
+
+#[cfg(test)]
+pub(super) fn write_witnesses_atomic(
+    dest: &Path,
+    attempt_id: u64,
+    witnesses: &StagedAttemptWitnesses,
+) -> std::io::Result<()> {
+    write_witnesses_atomic_with_sync(dest, attempt_id, witnesses, true)
+}
+
+/// Syncs the staging directory metadata so all promoted unit artifacts are durable
+/// before a checkpoint file referencing them is atomically renamed into place.
+pub(super) fn sync_staging_dir(staging_dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        match std::fs::File::open(staging_dir) {
+            Ok(dir) => dir.sync_all(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = staging_dir;
+        Ok(())
+    }
 }
 
 pub(super) fn discard_staged_attempt(
@@ -154,13 +185,10 @@ pub(super) fn promote_unit_artifacts(
             }
             if let Some(mut writer) = st.writer.take() {
                 writer.flush()?;
-                writer.get_ref().sync_all()?;
                 drop(writer);
             }
             has_staged_trace = st.has_written;
         } else if staged_trace.exists() {
-            let file = std::fs::File::open(&staged_trace)?;
-            file.sync_all()?;
             has_staged_trace = true;
         }
 
@@ -181,7 +209,7 @@ pub(super) fn promote_unit_artifacts(
             if !w.lattice_witnesses.is_empty() || !w.compositeness_witnesses.is_empty() {
                 std::fs::create_dir_all(staging_dir)?;
                 let dst = committed_witnesses_path(staging_dir, work_unit_id);
-                write_witnesses_atomic(&dst, attempt_id, &w)?;
+                write_witnesses_atomic_with_sync(&dst, attempt_id, &w, false)?;
                 promoted_witnesses = Some(dst.clone());
                 Some(dst.to_string_lossy().to_string())
             } else {
@@ -199,7 +227,7 @@ pub(super) fn promote_unit_artifacts(
             if !recs.is_empty() {
                 std::fs::create_dir_all(staging_dir)?;
                 let dst = committed_sidecar_path(staging_dir, work_unit_id);
-                write_sidecar_records_atomic(&dst, attempt_id, &recs)?;
+                write_sidecar_records_atomic_with_sync(&dst, attempt_id, &recs, false)?;
                 Some(dst.to_string_lossy().to_string())
             } else {
                 None

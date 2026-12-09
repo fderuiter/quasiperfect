@@ -133,11 +133,21 @@ export async function checkLeanGraph({ siteDir, leanProofsDir, proofManifestPath
 
   // c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
   const specById = new Map();
+  const specByCoord = new Map();
   for (const spec of leanGraph.MODULE_SPECS) {
     if (specById.has(spec.id)) {
       fail(`Duplicate MODULE_SPECS node id "${spec.id}"`);
     }
     specById.set(spec.id, spec);
+    const coordKey = `${spec.col},${spec.row}`;
+    const existingAtCoord = specByCoord.get(coordKey);
+    if (existingAtCoord) {
+      fail(
+        `Duplicate MODULE_SPECS grid coordinate (col=${spec.col}, row=${spec.row}) shared by "${existingAtCoord}" and "${spec.id}"`,
+      );
+    } else {
+      specByCoord.set(coordKey, spec.id);
+    }
   }
   for (const spec of leanGraph.MODULE_SPECS) {
     const sourceFiles = spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file];

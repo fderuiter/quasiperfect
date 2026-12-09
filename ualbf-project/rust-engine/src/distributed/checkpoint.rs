@@ -356,8 +356,9 @@ pub fn run_inspect_checkpoint(path: &str) -> Result<(), String> {
 pub fn assign_canonical_work_unit_ids(units: &[RangeWorkUnit]) -> HashMap<RangeWorkUnit, usize> {
     let mut canonical: Vec<RangeWorkUnit> = units.to_vec();
     canonical.sort_by(|a, b| {
-        a.start_bound
-            .cmp(&b.start_bound)
+        a.partition
+            .cmp(&b.partition)
+            .then_with(|| a.start_bound.cmp(&b.start_bound))
             .then_with(|| a.end_bound.cmp(&b.end_bound))
     });
     canonical.dedup();
