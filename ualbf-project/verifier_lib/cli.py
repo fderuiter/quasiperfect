@@ -30,6 +30,7 @@ from verifier_lib.meta import (
     verify_meta_certificate,
 )
 from verifier_lib.proof_tree import (
+    _verify_combined_proof_tree,
     verify_proof_tree_bundle,
     verify_proof_tree_file,
 )
@@ -236,9 +237,6 @@ def _try_handle_single_meta_cert(
     audit_fn = resolve_verify_cert_attr(
         "audit_verified_certificates", audit_verified_certificates
     )
-    verify_proof_tree_fn = resolve_verify_cert_attr(
-        "verify_proof_tree_file", verify_proof_tree_file
-    )
     try:
         manifest_ctx = build_ctx_fn(
             args.manifest,
@@ -268,10 +266,11 @@ def _try_handle_single_meta_cert(
             summary=summary,
             single_mode=False,
         )
-        proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
-        if proof_tree_path:
-            summary["proof_tree_path"] = proof_tree_path
-            verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+        _verify_combined_proof_tree(
+            args,
+            summary,
+            embedded_proof_tree_path=content_json.get("proof_tree_path"),
+        )
         sys.exit(0)
     except cert_util.CertificateError as e:
         print(f"ERROR: {e}", file=sys.stderr)
@@ -318,8 +317,8 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
             verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
-    allow_logic_mismatch = args.allow_logic_mismatch or (
-        os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in ("1", "true", "yes")
+    allow_logic_mismatch = args.allow_logic_mismatch or cli_util.get_env_var(
+        "UALBF_ALLOW_LOGIC_MISMATCH", False
     )
 
     min_rigor = args.min_rigor
@@ -428,10 +427,11 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         single_mode=True,
     )
 
-    proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
-    if proof_tree_path:
-        summary["proof_tree_path"] = proof_tree_path
-        verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+    _verify_combined_proof_tree(
+        args,
+        summary,
+        embedded_proof_tree_path=cert.get("proof_tree_path"),
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

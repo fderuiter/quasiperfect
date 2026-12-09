@@ -44,6 +44,11 @@ DOC_DRIFT_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         ),
         "Stale claim that all manifest theorems are proven detected; proof_manifest.json contains 90 proven and 2 conjectural theorems.",
     ),
+    (
+        "stale-libualbf-engine",
+        re.compile(r"\blibualbf_engine\.a\b", re.IGNORECASE),
+        "Stale `libualbf_engine.a` reference detected; Lean static library is `libualbf_UALBF.a` in rust-engine/build/lean.rs.",
+    ),
 )
 
 NIX_SYSTEM_ARCHS: frozenset[str] = frozenset(
@@ -74,9 +79,11 @@ REMOVED_IDENTIFIER_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
 )
 
 AGENTS_CI_CHECK_TOKENS: tuple[tuple[str, str], ...] = (
+    ("detect-changes", "classify_ci_paths.py"),
     ("verify-rust-release-tests", "--emit-proof-tree-bundle"),
     ("verify-rust-release-tests", "--proof-tree-bundle"),
     ("verify-rust-release-tests", "UALBF.Certificate.Bound10Cert"),
+    ("verify-rust-release-tests", "check_cert_axioms.py"),
     ("verify-frontend", "checks.${NIX_ARCH}.site"),
     ("verify-frontend", "checks.${NIX_ARCH}.frontend-static"),
     ("verify-frontend", "siteNpmDepsHash"),
