@@ -737,3 +737,56 @@ class TestCLIAndPackagingIntegration:
         assert re.search(r"^reference-proof-tree:\s*lean\s*##", makefile, re.MULTILINE)
         assert "python3 reference_search.py" in makefile
         assert "verify_cert.py --proof-tree" in makefile
+
+    @pytest.mark.parametrize(
+        "e,expected_ok", [(2, True), (3, True), (1, False), (4, False)]
+    )
+    def test_verify_tree_locally_mod8_exp_bound_p17(
+        self, e: int, expected_ok: bool
+    ) -> None:
+        leaf_target = {"node": "leaf", "reason": {"kind": "target_bound"}}
+        leaf_mod8 = {
+            "node": "leaf",
+            "reason": {"kind": "mod8_exp_bound", "p": 17, "e": e},
+        }
+        not_div_root = {
+            "node": "split_bipartition",
+            "z_max": 2,
+            "children": [
+                {
+                    "z": 1,
+                    "tree": {"node": "leaf", "reason": {"kind": "direct_check"}},
+                }
+            ],
+        }
+        subtree: dict = leaf_target
+        for cur_e in range(e, 0, -1):
+            subtree = {
+                "node": "split_prime_power",
+                "p": 17,
+                "e": cur_e,
+                "not_div": not_div_root if cur_e == 1 else leaf_target,
+                "exact": leaf_mod8 if cur_e == e else leaf_target,
+                "higher": subtree,
+            }
+        ok, msg = rs.verify_tree_locally({"bound": "8", "tree": subtree})
+        assert ok is expected_ok, f"p=17, e={e}: got ok={ok}, msg={msg}"
+
+    def test_emit_proof_tree_emits_mod8_exp_bound_before_factorization(self) -> None:
+        factored_values: list[int] = []
+
+        def tracking_factor(
+            n: int, *, max_steps: int = 200_000, prefix: str = "1"
+        ) -> dict[int, int]:
+            factored_values.append(n)
+            return rs.factor_integer_verified(n, max_steps=max_steps, prefix=prefix)
+
+        cert = rs.emit_proof_tree(10**5, factor_fn=tracking_factor)
+        ok, msg = rs.verify_tree_locally(cert)
+        assert ok, msg
+        serialized = json.dumps(cert)
+        assert '"mod8_exp_bound"' in serialized
+        # sigma(3^2) = 13 and sigma(5^2) = 31 must NOT be factored because
+        # mod8_exp_bound closes (3, 1) and (5, 1) before get_sigma_and_bad_mod8.
+        assert rs.sigma_prime_power(3, 2) not in factored_values
+        assert rs.sigma_prime_power(5, 2) not in factored_values

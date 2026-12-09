@@ -147,6 +147,67 @@ class TestStandaloneProofTreeVerification:
             f"Expected '{expected_fragment}' in:\n{combined}"
         )
 
+    @staticmethod
+    def _p17_mod8_exp_bound_tree(target_e: int) -> dict:
+        """Build a minimal proof tree placing mod8_exp_bound(17, target_e) at exact_vals=[(17, target_e)]."""
+        leaf_target = {"node": "leaf", "reason": {"kind": "target_bound"}}
+        leaf_mod8 = {
+            "node": "leaf",
+            "reason": {"kind": "mod8_exp_bound", "p": 17, "e": target_e},
+        }
+        subtree: dict = leaf_target
+        for e in range(target_e, 0, -1):
+            subtree = {
+                "node": "split_prime_power",
+                "p": 17,
+                "e": e,
+                "not_div": _valid_small_tree()["tree"] if e == 1 else leaf_target,
+                "exact": leaf_mod8 if e == target_e else leaf_target,
+                "higher": subtree,
+            }
+        return {"bound": "8", "tree": subtree}
+
+    @pytest.mark.parametrize("e", [2, 3])
+    def test_mod8_exp_bound_p17_invalid_exponents_accepted(self, tmp_path, e):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        cert_file = tmp_path / f"mod8_p17_e{e}_ok.json"
+        cert_file.write_text(
+            json.dumps(self._p17_mod8_exp_bound_tree(e)), encoding="utf-8"
+        )
+
+        proc = subprocess.run(
+            [sys.executable, _verify_cert_script(), "--proof-tree", str(cert_file)],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, (
+            f"Expected pass for p=17, e={e}, got rc={proc.returncode}\n"
+            f"stdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        )
+
+    @pytest.mark.parametrize("e", [1, 4])
+    def test_mod8_exp_bound_p17_valid_exponents_rejected(self, tmp_path, e):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        cert_file = tmp_path / f"mod8_p17_e{e}_bad.json"
+        cert_file.write_text(
+            json.dumps(self._p17_mod8_exp_bound_tree(e)), encoding="utf-8"
+        )
+
+        proc = subprocess.run(
+            [sys.executable, _verify_cert_script(), "--proof-tree", str(cert_file)],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode != 0, f"Expected failure for p=17, e={e}"
+        combined = proc.stdout + proc.stderr
+        assert f"mod8_exp_bound(p=17, e={e})" in combined, (
+            f"Expected 'mod8_exp_bound(p=17, e={e})' in:\n{combined}"
+        )
+
 
 class TestProofTreeWorkflowDiscovery:
     def _project_root(self) -> Path:
