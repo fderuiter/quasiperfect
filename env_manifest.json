@@ -238,7 +238,7 @@
   },
   "UALBF_PROOF_MODE": {
     "type": "string",
-    "default": "axiomatic",
+    "default": "pure",
     "allowed_values": [
       "pure",
       "axiomatic"

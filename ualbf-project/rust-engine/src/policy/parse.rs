@@ -52,7 +52,7 @@ where
     } else if let Some(m) = vars_map.get("UALBF_PROOF_MODE") {
         m.clone()
     } else {
-        "axiomatic".to_string()
+        "pure".to_string()
     };
 
     match raw_mode.to_lowercase().as_str() {

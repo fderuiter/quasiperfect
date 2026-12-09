@@ -83,7 +83,7 @@ fn test_get_proof_mode() {
 
     let cfg = parse_config_from(vec!["engine".to_string()], Vec::<(String, String)>::new())
         .expect("default proof mode should parse");
-    assert_eq!(cfg.proof_mode, "axiomatic");
+    assert_eq!(cfg.proof_mode, "pure");
 
     assert_eq!(
         get_proof_mode_from(
@@ -271,7 +271,7 @@ fn test_harness_flags_ignored() {
     ];
     let vars = vec![];
     let cfg = parse_config_from(args, vars).expect("harness flags should be ignored");
-    assert_eq!(cfg.proof_mode, "axiomatic");
+    assert_eq!(cfg.proof_mode, "pure");
 }
 
 #[test]
@@ -1425,7 +1425,7 @@ fn test_json_config_precedence_cli_over_env_over_file_over_defaults() {
     assert_eq!(cfg.target_min_log10, 38); // file overrides Lean default
     assert_eq!(cfg.target_max_log10, 41); // file overrides Lean default
     assert_eq!(cfg.mode, "worker"); // file overrides default
-    assert_eq!(cfg.proof_mode, "axiomatic"); // Lean/built-in default
+    assert_eq!(cfg.proof_mode, "pure"); // Lean/built-in default
 
     let _ = fs::remove_dir_all(&dir);
 }

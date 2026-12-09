@@ -3535,7 +3535,17 @@ fn test_suffix_scratch_matches_collector_across_edge_cases() {
 
 #[test]
 fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
     crate::lean_ffi::initialize_lean_runtime();
+
+    struct ProofModeReset;
+    impl Drop for ProofModeReset {
+        fn drop(&mut self) {
+            std::env::remove_var("UALBF_PROOF_MODE");
+        }
+    }
+    let _reset = ProofModeReset;
+    std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
 
     // Build a sorted descending table of odd prime squares for primes 3..=47.
     let mut comps = Vec::new();
@@ -4055,5 +4065,217 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
             .iter()
             .any(|ev| ev.n_l == Uint::one() && ev.s_l == Uint::one()),
         "CoprimeTo3 work unit with start_bound.is_some() must NOT double-evaluate root prefix"
+    );
+}
+
+#[test]
+fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvation() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    crate::lean_ffi::initialize_lean_runtime();
+
+    struct ProofModeReset;
+    impl Drop for ProofModeReset {
+        fn drop(&mut self) {
+            std::env::remove_var("UALBF_PROOF_MODE");
+        }
+    }
+    let _reset = ProofModeReset;
+
+    // Default (unset) proof mode must be `pure`.
+    std::env::remove_var("UALBF_PROOF_MODE");
+    assert_eq!(crate::policy::get_proof_mode(), "pure");
+    assert!(!is_axiomatic_proof_mode());
+
+    // Build a sorted descending table of odd prime squares for primes 3..=47.
+    let mut comps = Vec::new();
+    let mut cand = 3u64;
+    while cand <= 47 {
+        if primal::is_prime(cand) {
+            comps.push(make_test_prime_power(cand, 2));
+        }
+        cand += 2;
+    }
+    comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u128(u128::MAX);
+    let target_min = Uint::from_u32(10).pow(35);
+    let target_bound = Uint::from_u64(10_000_000);
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let active_primes = make_active_primes();
+    let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+    let make_prefix_case = || Prefix {
+        n_l: Uint::from_u64(1000),
+        s_l: Uint::from_u64(1050),
+        last_idx: 4,
+        factors: vec![3, 5, 7, 11],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
+        sigma_mod24: 19,
+    };
+
+    // 1. Default `pure` mode: static UnconditionalStarvation triggers with the proven Lean theorem tag.
+    let mut suffix_abundance: Vec<u128> = Vec::with_capacity(129);
+    for k in 0..=128u32 {
+        suffix_abundance.push(crate::lean_ffi::get_static_suffix_bound(k));
+    }
+    let tmp_dir_static = TempTestDir::new("static_starvation_pure");
+    let trace_static_path = tmp_dir_static.path().join("trace.jsonl");
+    let tw_static = crate::trace::TraceWriter::new(trace_static_path.to_str().unwrap());
+    let tx_static = tw_static.sender.clone();
+    let mut curr_static = make_prefix_case();
+    let explore_static = check_and_evaluate_node(
+        &mut curr_static,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        Some(&tx_static),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    drop(tx_static);
+    let _ = tw_static.finish();
+    assert!(!explore_static, "Static starvation must prune in pure mode");
+    let static_lines: Vec<serde_json::Value> = std::fs::read_to_string(&trace_static_path)
+        .expect("read static trace.jsonl")
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid JSON"))
+        .collect();
+    assert_eq!(static_lines.len(), 1);
+    assert_eq!(
+        static_lines[0].get("reason").and_then(|v| v.as_str()),
+        Some("unconditional_starvation")
+    );
+    assert_eq!(
+        static_lines[0]
+            .get("verification_status")
+            .and_then(|v| v.as_str()),
+        Some("lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional")
+    );
+
+    // 2. Default `pure` mode with huge static suffix bound: DynamicStarvation must be skipped.
+    let huge_suffix: Vec<u128> = vec![4u128 << 64; 129];
+    let tmp_dir_pure_dyn = TempTestDir::new("dynamic_starvation_skipped_pure");
+    let trace_pure_dyn_path = tmp_dir_pure_dyn.path().join("trace.jsonl");
+    let tw_pure_dyn = crate::trace::TraceWriter::new(trace_pure_dyn_path.to_str().unwrap());
+    let tx_pure_dyn = tw_pure_dyn.sender.clone();
+    let mut curr_pure_dyn = make_prefix_case();
+    let _explore_pure_dyn = check_and_evaluate_node(
+        &mut curr_pure_dyn,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &huge_suffix,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        Some(&tx_pure_dyn),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    drop(tx_pure_dyn);
+    let _ = tw_pure_dyn.finish();
+    let pure_dyn_lines: Vec<serde_json::Value> = std::fs::read_to_string(&trace_pure_dyn_path)
+        .expect("read pure dyn trace.jsonl")
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid JSON"))
+        .collect();
+    assert!(
+        !pure_dyn_lines
+            .iter()
+            .any(|l| l.get("reason").and_then(|v| v.as_str()) == Some("dynamic_starvation")),
+        "Pure mode must skip DynamicStarvation, got: {:?}",
+        pure_dyn_lines
+    );
+
+    // 3. `axiomatic` mode with huge static suffix bound: DynamicStarvation triggers with conditional tag.
+    std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
+    assert!(is_axiomatic_proof_mode());
+    let tmp_dir_ax_dyn = TempTestDir::new("dynamic_starvation_axiomatic");
+    let trace_ax_dyn_path = tmp_dir_ax_dyn.path().join("trace.jsonl");
+    let tw_ax_dyn = crate::trace::TraceWriter::new(trace_ax_dyn_path.to_str().unwrap());
+    let tx_ax_dyn = tw_ax_dyn.sender.clone();
+    let mut curr_ax_dyn = make_prefix_case();
+    let explore_ax_dyn = check_and_evaluate_node(
+        &mut curr_ax_dyn,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &huge_suffix,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        Some(&tx_ax_dyn),
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    drop(tx_ax_dyn);
+    let _ = tw_ax_dyn.finish();
+    assert!(
+        !explore_ax_dyn,
+        "Axiomatic mode must prune via DynamicStarvation"
+    );
+    let ax_dyn_lines: Vec<serde_json::Value> = std::fs::read_to_string(&trace_ax_dyn_path)
+        .expect("read ax dyn trace.jsonl")
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid JSON"))
+        .collect();
+    let dyn_event = ax_dyn_lines
+        .iter()
+        .find(|l| l.get("reason").and_then(|v| v.as_str()) == Some("dynamic_starvation"))
+        .expect("Axiomatic mode must emit dynamic_starvation trace event");
+    assert_eq!(
+        dyn_event
+            .get("verification_status")
+            .and_then(|v| v.as_str()),
+        Some("conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)")
     );
 }

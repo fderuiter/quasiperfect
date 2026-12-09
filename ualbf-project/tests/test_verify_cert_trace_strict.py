@@ -28,6 +28,7 @@ from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
 from verify_cert import (  # noqa: E402, F401
     check_continuity,
     verify_certificate,
+    verify_meta_certificate_traces,
     verify_telemetry_paths,
     verify_trace_file,
 )
@@ -351,7 +352,16 @@ class TestStrictTraceAuditing:
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "verify_cert.py",
         )
-        manifest = make_manifest()
+        manifest = make_manifest(
+            theorems=[
+                {
+                    "name": "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+                    "file": "UALBF/QPN/AbundancyBound.lean",
+                    "status": "proven",
+                    "checksum": "x",
+                }
+            ]
+        )
         bounds_content = b'{"dummy": "bounds"}'
         (tmp_path / "bounds_manifest.json").write_bytes(bounds_content)
         write_mock_manifest_files(str(tmp_path), manifest)
@@ -488,3 +498,99 @@ class TestStrictTraceAuditing:
             f"stdout:\n{proc_ok.stdout}\nstderr:\n{proc_ok.stderr}"
         )
         assert "meta-certificate leaf trace digest(s) verified." in proc_ok.stdout
+
+    def test_meta_certificate_traces_rejects_unknown_lean_theorem_with_manifest(
+        self, tmp_path, capsys
+    ):
+        manifest = make_manifest(
+            theorems=[
+                {
+                    "name": "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                    "file": "UALBF/QPN/AbundancyBound.lean",
+                    "status": "proven",
+                    "checksum": "x",
+                }
+            ]
+        )
+        manifest_path = tmp_path / "proof_manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        trace_path, digest = self._write_trace(
+            tmp_path,
+            [
+                {
+                    "work_unit_id": 0,
+                    "step_index": 0,
+                    "reason": "unconditional_starvation",
+                    "event_kind": "prune",
+                    "verification_status": "lean: UALBF.QPN.AbundancyBound.nonexistent_theorem",
+                    "n_l": "9",
+                    "s_l": "13",
+                    "factors": [3],
+                    "max_allowed": 1,
+                    "static_best_remaining": "27670116110564327424",
+                    "lhs": "359711509437336256512",
+                    "rhs": "332041393326771929088",
+                }
+            ],
+            filename="unknown_thm_leaf.jsonl",
+        )
+        leaf = {"telemetry": {"trace_hash": digest}}
+        with pytest.raises(SystemExit) as exc_info:
+            verify_meta_certificate_traces(
+                [leaf],
+                [trace_path],
+                allow_conditional_traces=False,
+                manifest_path=str(manifest_path),
+            )
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "nonexistent_theorem" in captured.out
+
+    def test_meta_certificate_traces_accepts_proven_static_starvation_theorem(
+        self, tmp_path, capsys
+    ):
+        manifest = make_manifest(
+            theorems=[
+                {
+                    "name": "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                    "file": "UALBF/QPN/AbundancyBound.lean",
+                    "status": "proven",
+                    "checksum": "x",
+                }
+            ]
+        )
+        manifest_path = tmp_path / "proof_manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        trace_path, digest = self._write_trace(
+            tmp_path,
+            [
+                {
+                    "work_unit_id": 0,
+                    "step_index": 0,
+                    "reason": "unconditional_starvation",
+                    "event_kind": "prune",
+                    "verification_status": (
+                        "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional"
+                    ),
+                    "n_l": "9",
+                    "s_l": "13",
+                    "factors": [3],
+                    "max_allowed": 1,
+                    "static_best_remaining": "27670116110564327424",
+                    "lhs": "359711509437336256512",
+                    "rhs": "332041393326771929088",
+                }
+            ],
+            filename="proven_starvation_leaf.jsonl",
+        )
+        leaf = {"telemetry": {"trace_hash": digest}}
+        verify_meta_certificate_traces(
+            [leaf],
+            [trace_path],
+            allow_conditional_traces=False,
+            manifest_path=str(manifest_path),
+        )
+        captured = capsys.readouterr()
+        assert "All 1 meta-certificate leaf trace digest(s) verified." in captured.out
