@@ -210,11 +210,10 @@ class TelemetryMixin:
             elif t == "lean_log":
                 text_log = msg.get("text", "")
                 self.status_text = text_log[:120]
-                if (
-                    "error" in text_log.lower()
-                    or "warning" in text_log.lower()
-                    or "Building" in text_log
-                ):
+                lower_log = text_log.lower()
+                if "error" in lower_log:
+                    self._log(f"  {text_log[:100]}", "error")
+                elif "warning" in lower_log or "Building" in text_log:
                     self._log(f"  {text_log[:100]}", "phase")
             elif t == "lean_scan":
                 scan_ok = msg.get("scan_ok", True)

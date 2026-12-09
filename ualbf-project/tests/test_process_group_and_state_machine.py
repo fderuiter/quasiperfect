@@ -1253,3 +1253,94 @@ def test_interactive_ceiling_lean_failure_blocked_skip_then_retry(
     assert seen_engine_bounds == [
         (run_gui.VERIFIED_BASELINE_EXP, run_gui._MAX_EXP),
     ]
+
+
+def test_failed_lean_skip_bypasses_lake_build_once_then_resets_for_retry(
+    monkeypatch, tmp_path
+):
+    """
+    Simulate:
+      1. Lake build fails -> FAILED_LEAN -> press 's' -> raises bounds and launches engine
+         WITHOUT calling run_lake_build on that rerun.
+      2. Engine fails -> FAILED_ENGINE -> press 'r' -> retries same bounds and DOES call
+         run_lake_build again (one-shot skip flag was reset).
+      3. Build + engine succeed -> COMPLETED -> press 'q' -> clean exit.
+    """
+    monkeypatch.chdir(tmp_path)
+    _patch_curses_for_fake_stdscr(monkeypatch)
+
+    seen_lean_bounds: list[tuple[int, int]] = []
+    seen_engine_bounds: list[tuple[int, int]] = []
+    gui_holder: list[run_gui.CursesGUI] = []
+    stage = [0]
+
+    def mock_run_lake_build(self, _lean_project_dir, q):
+        seen_lean_bounds.append((gui_holder[0].bound_min, gui_holder[0].bound_max))
+        if len(seen_lean_bounds) == 1:
+            self.build_ok = False
+            q.put({"type": "lean_build", "sub": "FAIL", "reason": "exit code 1"})
+        else:
+            self.build_ok = True
+            q.put({"type": "lean_build", "sub": "OK"})
+
+    def mock_scan(self):
+        self.sorry_count = 0
+        self.axiom_count = 0
+        self.theorems = {}
+
+    def mock_run_engine(self, _release):
+        seen_engine_bounds.append((self.bound_min, self.bound_max))
+        if len(seen_engine_bounds) == 1:
+            self.queue.put({"type": "crash_exit", "code": "101"})
+            return False
+        self.queue.put({"type": "success_exit"})
+        return True
+
+    def key_provider():
+        if not gui_holder:
+            return -1
+        gui = gui_holder[0]
+        if stage[0] == 0 and gui.run_state == run_gui.RunState.FAILED_LEAN:
+            stage[0] = 1
+            return ord("s")
+        if (
+            stage[0] == 1
+            and gui.run_state == run_gui.RunState.FAILED_ENGINE
+            and len(seen_engine_bounds) == 1
+        ):
+            stage[0] = 2
+            return ord("r")
+        if (
+            stage[0] == 2
+            and gui.run_state == run_gui.RunState.COMPLETED
+            and len(seen_engine_bounds) == 2
+        ):
+            stage[0] = 3
+            return ord("q")
+        return -1
+
+    monkeypatch.setattr(run_gui.LeanProofStatus, "run_lake_build", mock_run_lake_build)
+    monkeypatch.setattr(run_gui.LeanProofStatus, "scan", mock_scan)
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_engine", mock_run_engine)
+
+    orig_init = run_gui.CursesGUI.__init__
+
+    def capture_init(self, stdscr, args):
+        gui_holder.append(self)
+        orig_init(self, stdscr, args)
+
+    monkeypatch.setattr(run_gui.CursesGUI, "__init__", capture_init)
+
+    stdscr = FakeStdscr(key_provider)
+    gui = run_gui.CursesGUI(
+        stdscr=stdscr,
+        args=_make_args(min=37, max=39, raise_step=2, skip_lean_build=False),
+    )
+
+    assert not gui._pipeline_thread.is_alive()
+    # Run 1: lake build failed on (37, 39)
+    # Run 2 (after 's'): skipped lake build, ran engine on (39, 41)
+    # Run 3 (after 'r'): ran lake build again on (39, 41), then engine on (39, 41)
+    assert seen_lean_bounds == [(37, 39), (39, 41)]
+    assert seen_engine_bounds == [(39, 41), (39, 41)]
+    assert gui.skip_next_lean_build is False
