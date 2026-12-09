@@ -510,8 +510,9 @@ pub struct DfsTelemetry {
     pub boundary_pruned: usize,
 }
 
+pub(super) const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
 pub(super) static LAST_TELEMETRY: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+    std::sync::atomic::AtomicU64::new(TELEMETRY_UNINITIALIZED);
 static CONJECTURAL_LIMIT: std::sync::OnceLock<Uint> = std::sync::OnceLock::new();
 
 pub fn get_conjectural_limit() -> Uint {

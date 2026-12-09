@@ -681,7 +681,7 @@ pub fn phase4_exact_ray_casting(
                                                                     rem_str: String::new(),
                                                                 };
                                                             if let Some(r) = reporter {
-                                                                let _ = r.send(event);
+                                                                crate::events::send_event(r, event);
                                                             }
                                                         }
                                                         CandidateCheckOutcome::ProvenNonMatch => {}
@@ -746,7 +746,7 @@ pub fn phase4_exact_ray_casting(
                                                                     rem_str: "".to_string(),
                                                                 };
                                                             if let Some(r) = reporter {
-                                                                let _ = r.send(event);
+                                                                crate::events::send_event(r, event);
                                                             }
                                                         }
                                                         CandidateCheckOutcome::ProvenNonMatch => {}

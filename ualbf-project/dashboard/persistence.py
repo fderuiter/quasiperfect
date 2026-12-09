@@ -38,6 +38,7 @@ class PersistenceMixin:
     bound_max: int
     target_bound: str
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     search_exhaustive: bool
     search_scope_status: str
@@ -197,6 +198,16 @@ class PersistenceMixin:
                 "bound_max": self.bound_max,
                 "target_bound": self.target_bound,
                 "sieve_limit": self.scope_sieve_limit,
+                **(
+                    {"effective_sieve_limit": effective_sieve}
+                    if (
+                        effective_sieve := getattr(
+                            self, "scope_effective_sieve_limit", None
+                        )
+                    )
+                    is not None
+                    else {}
+                ),
                 "max_exponent": self.scope_max_exponent,
                 "exhaustive": self.search_exhaustive,
                 "search_scope_status": self.search_scope_status,
