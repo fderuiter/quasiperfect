@@ -160,6 +160,10 @@ refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes
 	cargo build --release --features signing,cli -p verification-lib --bin verification_cli
 	python3 scripts/refresh_tcb_hashes.py
 
+.PHONY: sync-active-file-indices
+sync-active-file-indices: ## Synchronize Active Proof/Source Files Index sections in subproject READMEs
+	python3 scripts/sync_active_file_indices.py
+
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \

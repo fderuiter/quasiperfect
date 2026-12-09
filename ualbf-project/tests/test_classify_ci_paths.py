@@ -76,6 +76,7 @@ def test_every_script_in_ualbf_scripts_routes_to_exact_required_flags() -> None:
         "ualbf-project/scripts/check_action_pins.py": PYTHON_ONLY,
         "ualbf-project/scripts/check_python_quality.py": PYTHON_ONLY,
         "ualbf-project/scripts/refresh_tcb_hashes.py": PYTHON_ONLY,
+        "ualbf-project/scripts/sync_active_file_indices.py": PYTHON_ONLY,
         "ualbf-project/scripts/validate_docs.py": PYTHON_ONLY,
         "ualbf-project/scripts/validate_tuning_guide.py": PYTHON_ONLY,
     }

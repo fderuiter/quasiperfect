@@ -84,6 +84,7 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/export_lean_specs.py", 18, 22),
         ("scripts/parse_latex_log.py", 68, 150),
         ("scripts/refresh_tcb_hashes.py", 27, 29),
+        ("scripts/sync_active_file_indices.py", 62, 68),
         ("scripts/validate_docs.py", 22, 26),
         ("scripts/validate_paper.py", 180, 189),
         ("scripts/validate_tuning_guide.py", 73, 87),
@@ -319,7 +320,7 @@ def test_python_core_drop_below_80_fails_gate(tmp_path):
 
 def test_python_new_script_automatically_enters_active_tier(tmp_path):
     entries = _baseline_python_entries() + [
-        ("scripts/brand_new_untested_script.py", 0, 500),
+        ("scripts/brand_new_untested_script.py", 0, 700),
     ]
     xml_path = _write_cobertura_xml(tmp_path / "coverage.xml", entries)
     result = check_coverage_gates.evaluate_python_coverage_xml(
