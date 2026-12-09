@@ -555,34 +555,85 @@ pub fn check_and_evaluate_node(
         return false;
     }
 
-    // Euler Ceiling diagnostic telemetry from the logic layer (trace-only, non-pruning).
-    if let Some(tx) = trace_tx {
-        let (euler_num, euler_den) = crate::lean_ffi::get_euler_ceiling();
+    // Partition-matched Euler Ceiling pruning backed by Lean 4 totient bounds:
+    // - 3 | N:              UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3
+    // - gcd(N, 15) = 1:     UALBF.QPN.AbundancyBound.qpn_totient_bound
+    // - 3 ∤ N ∧ 5 | N:      UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3
+    // - 3 ∤ N (5 undecided): UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3
+    {
+        let (euler_num, euler_den, euler_status) =
+            if partition == crate::obstruction::Mod3Partition::DivisibleBy3 {
+                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_3();
+                (
+                    n,
+                    d,
+                    "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+                )
+            } else {
+                let has_5 = curr.factors.contains(&5);
+                let starved_5 = !has_5 && curr.last_idx > max_idx_5;
+                if starved_5 {
+                    let (n, d) = crate::lean_ffi::get_euler_ceiling();
+                    (n, d, "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound")
+                } else if has_5 {
+                    let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                    (
+                        n,
+                        d,
+                        "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
+                    )
+                } else {
+                    let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                    (
+                        n,
+                        d,
+                        "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3",
+                    )
+                }
+            };
         let mut num = Uint::one();
         let mut den = Uint::one();
+        let mut overflowed = false;
         for &p in &curr.factors {
-            num *= Uint::from_u64(p);
-            den *= Uint::from_u64(p - 1);
+            match (
+                num.checked_mul(Uint::from_u64(p)),
+                den.checked_mul(Uint::from_u64(p - 1)),
+            ) {
+                (Some(next_num), Some(next_den)) => {
+                    num = next_num;
+                    den = next_den;
+                }
+                _ => {
+                    overflowed = true;
+                    break;
+                }
+            }
         }
-        if !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den) {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::EulerCeiling {
-                    num,
-                    den,
-                    euler_num,
-                    euler_den,
-                },
-                verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
-            });
+        if !overflowed
+            && !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den)
+        {
+            abundance_pruned.fetch_add(1, Ordering::Relaxed);
+            if let Some(tx) = trace_tx {
+                let mut f_vec = smallvec::SmallVec::new();
+                f_vec.extend_from_slice(&curr.factors);
+                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
+                tx.emit_trace_event(crate::trace::TraceEvent {
+                    work_unit_id,
+                    step_index,
+                    partition: Some(partition),
+                    factors: f_vec,
+                    n_l: curr.n_l,
+                    s_l: curr.s_l,
+                    reason: crate::trace::PruneReason::EulerCeiling {
+                        num,
+                        den,
+                        euler_num,
+                        euler_den,
+                    },
+                    verification_status: euler_status,
+                });
+            }
+            return false;
         }
     }
 

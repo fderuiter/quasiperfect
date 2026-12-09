@@ -1402,6 +1402,55 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 for q in sieve_odd_primes(prime_limit):
                     if q not in excluded and q not in comp_set:
                         return False, f"{path}: prasad_sunitha missing odd prime {q}"
+            elif kind == "euler_ceiling":
+                assigned = {p for p, _ in exact_vals} | {hp for hp, _ in higher_divs}
+                prod_num = 1
+                prod_den = 1
+                for ap in assigned:
+                    prod_num *= ap
+                    prod_den *= ap - 1
+                c_num, c_den = (20442, 10000) if 3 in excluded else (20522, 10000)
+                if not (prod_num * c_den >= prod_den * c_num):
+                    return False, f"{path}: euler_ceiling failed"
+            elif kind == "coprime3_omega8":
+                prime_limit = int(reason["prime_limit"])
+                components = [int(c) for c in reason["components"]]
+                comp_set = set(components)
+                if not (
+                    3 in excluded
+                    and (prime_limit + 1) * (prime_limit + 1) > bound // prefix_prod
+                    and len(components) < 8
+                    and all(p in comp_set for p, _ in exact_vals)
+                ):
+                    return False, f"{path}: coprime3_omega8 preconditions failed"
+                for q in sieve_odd_primes(prime_limit):
+                    if q not in excluded and q not in comp_set:
+                        return False, f"{path}: coprime3_omega8 missing odd prime {q}"
+            elif kind == "div3_omega7":
+                prime_limit = int(reason["prime_limit"])
+                components = [int(c) for c in reason["components"]]
+                comp_set = set(components)
+                div3 = any(ep == 3 for ep, _ in exact_vals) or any(
+                    hp == 3 for hp, _ in higher_divs
+                )
+                if not (
+                    div3
+                    and (prime_limit + 1) * (prime_limit + 1) > bound // prefix_prod
+                    and len(components) < 7
+                    and all(p in comp_set for p, _ in exact_vals)
+                ):
+                    return False, f"{path}: div3_omega7 preconditions failed"
+                for q in sieve_odd_primes(prime_limit):
+                    if q not in excluded and q not in comp_set:
+                        return False, f"{path}: div3_omega7 missing odd prime {q}"
+            elif kind == "mod8_exp_bound":
+                p = int(reason["p"])
+                e = int(reason["e"])
+                if not (
+                    (p, e) in exact_vals
+                    and ((p % 8 == 3 and e % 2 == 1) or (p % 8 == 5 and e % 3 != 0))
+                ):
+                    return False, f"{path}: mod8_exp_bound(p={p}, e={e}) invalid"
             elif kind == "suffix_congruence":
                 if fixed_suffix is None:
                     return False, f"{path}: suffix_congruence requires fixed suffix"

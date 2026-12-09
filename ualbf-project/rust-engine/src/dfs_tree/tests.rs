@@ -1865,11 +1865,12 @@ fn test_raycast_inconclusive_fallback_to_dfs_search() {
 
     let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
 
-    // Case 1: s_l = 0 triggers Inconclusive -> check_and_evaluate_node returns true for DFS fallback
+    // Case 1: s_l = 0 triggers Inconclusive -> check_and_evaluate_node returns true for DFS fallback.
+    // Use primes whose Euler product is below the div_3 ceiling (2.0522) so EulerCeiling does not prune first.
     let stop_threshold_zero = Uint::zero();
     let mut curr_inconclusive = make_prefix(0, 0, 0);
     curr_inconclusive.active_mask = vec![1; 1].into();
-    curr_inconclusive.factors = vec![3, 5, 7, 11, 13, 17, 19];
+    curr_inconclusive.factors = vec![3, 17, 19, 23, 29, 31, 37];
     curr_inconclusive.sigma_mod24 = 3;
 
     let res_inconclusive = check_and_evaluate_node(
@@ -2131,8 +2132,12 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
         "Emitted proof tree must never contain unverified ruleB_pruning"
     );
     assert!(
-        json.contains("split_prime_power") && json.contains("split_bipartition"),
-        "Emitted proof tree should exercise both prime-power and bipartition splits"
+        json.contains("split_prime_power"),
+        "Emitted proof tree should exercise prime-power splits"
+    );
+    assert!(
+        json.contains("mod8_exp_bound") && json.contains("div3_omega7"),
+        "Emitted proof tree should exercise the new verified leaf rules before bipartition fallback"
     );
 }
 
@@ -3574,10 +3579,9 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
     // Prefix with factors [3, 5, 7, 11]:
-    // - Euler product = (3/2)*(5/4)*(7/6)*(11/10) = 2.40625 >= euler_ceiling,
-    //   so EulerCeiling diagnostic fires when trace_tx is Some.
+    // - Euler product = (3/2)*(5/4)*(7/6)*(11/10) = 2.40625 >= 2.0522 (div_3 ceiling),
+    //   so EulerCeiling prunes the branch unconditionally (whether trace_tx is None or Some).
     // - s_l / n_l = 1500 / 1000 = 1.5 < 2.0, so OverflowKill does NOT fire.
-    // - active_mask is empty, so DynamicStarvation fires with tail_padded = true.
     let make_prefix_case = || Prefix {
         n_l: Uint::from_u64(1000),
         s_l: Uint::from_u64(1500),
@@ -3672,28 +3676,184 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     assert_eq!(none_ab.load(Ordering::Relaxed), 1);
     assert_eq!(some_ab.load(Ordering::Relaxed), 1);
     assert_eq!(none_steps.load(Ordering::Relaxed), 0);
-    assert_eq!(some_steps.load(Ordering::Relaxed), 2);
+    assert_eq!(some_steps.load(Ordering::Relaxed), 1);
 
-    // Verify JSONL trace contains EulerCeiling followed by DynamicStarvation with tail_padded=true
+    // Verify JSONL trace records verified EulerCeiling prune event
     let content = std::fs::read_to_string(&trace_path).expect("read trace.jsonl");
     let lines: Vec<serde_json::Value> = content
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(|l| serde_json::from_str(l).expect("valid JSON trace line"))
         .collect();
-    assert_eq!(lines.len(), 2);
+    assert_eq!(lines.len(), 1);
     assert_eq!(
         lines[0].get("reason").and_then(|v| v.as_str()),
         Some("euler_ceiling")
     );
     assert_eq!(
-        lines[1].get("reason").and_then(|v| v.as_str()),
-        Some("dynamic_starvation")
+        lines[0].get("event_kind").and_then(|v| v.as_str()),
+        Some("prune")
     );
     assert_eq!(
-        lines[1].get("tail_padded").and_then(|v| v.as_bool()),
-        Some(true)
+        lines[0].get("verification_status").and_then(|v| v.as_str()),
+        Some("lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3")
     );
+}
+
+#[test]
+fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    crate::lean_ffi::initialize_lean_runtime();
+    let mut comps = vec![
+        make_test_prime_power(3, 4),
+        make_test_prime_power(5, 6),
+        make_test_prime_power(7, 2),
+        make_test_prime_power(11, 4),
+        make_test_prime_power(13, 6),
+        make_test_prime_power(17, 2),
+        make_test_prime_power(19, 4),
+        make_test_prime_power(23, 2),
+        make_test_prime_power(29, 6),
+        make_test_prime_power(31, 2),
+        make_test_prime_power(37, 6),
+        make_test_prime_power(41, 2),
+        make_test_prime_power(43, 4),
+    ];
+    comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u64(1_000_000_000);
+    let target_min = Uint::from_u64(10_000_000_000);
+    let target_bound = Uint::from_u64(100_000_000_000);
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let suffix_abundance: Vec<u128> = vec![4u128 << 64; 129];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let active_primes = make_active_primes();
+    let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+    // Three partition cases where the Euler product strictly exceeds the partition ceiling:
+    // 1. 3 | N: [3, 5, 7, 11] -> 3/2 * 5/4 * 7/6 * 11/10 = 2.40625 >= 2.0522
+    // 2. 3 ∤ N ∧ 5 | N: [5, 7, 11, 13, 17, 19, 23, 29, 31, 37] -> ~2.0504 >= 2.0442
+    // 3. gcd(N, 15) = 1: [7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131] -> > 2.0442
+    let cases: Vec<(
+        &str,
+        crate::obstruction::Mod3Partition,
+        usize,
+        Vec<u64>,
+        &str,
+    )> = vec![
+        (
+            "div3",
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+            4,
+            vec![3, 5, 7, 11],
+            "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+        ),
+        (
+            "div5_cop3",
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+            10,
+            vec![5, 7, 11, 13, 17, 19, 23, 29, 31, 37],
+            "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
+        ),
+        (
+            "cop15",
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+            max_idx_5 + 1,
+            vec![
+                7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89,
+                97, 101, 103, 107, 109, 113, 127, 131,
+            ],
+            "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound",
+        ),
+    ];
+
+    for (label, partition, last_idx, factors, expected_status) in cases {
+        let tmp_dir = TempTestDir::new(&format!("euler_part_{}", label));
+        let trace_path = tmp_dir.path().join("trace.jsonl");
+        let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
+        let tx = tw.sender.clone();
+
+        let count = AtomicUsize::new(0);
+        let pruned = AtomicUsize::new(0);
+        let ab_pruned = AtomicUsize::new(0);
+        let steps = AtomicU64::new(0);
+        let mut curr = Prefix {
+            n_l: Uint::from_u64(1000),
+            s_l: Uint::from_u64(1500),
+            last_idx,
+            factors,
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
+            sigma_mod24: 19,
+        };
+        let keep_exploring = check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned,
+            &ab_pruned,
+            &AtomicUsize::new(0),
+            &AtomicUsize::new(0),
+            1000,
+            &active_primes,
+            &sigma_cache,
+            None,
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            Some(&tx),
+            0,
+            &steps,
+            partition,
+        );
+        drop(tx);
+        let _ = tw.finish();
+
+        assert!(
+            !keep_exploring,
+            "Expected Euler ceiling to prune partition '{}'",
+            label
+        );
+        assert_eq!(
+            ab_pruned.load(Ordering::Relaxed),
+            1,
+            "partition '{}'",
+            label
+        );
+        let content = std::fs::read_to_string(&trace_path).expect("read trace.jsonl");
+        let lines: Vec<serde_json::Value> = content
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| serde_json::from_str(l).expect("valid JSON trace line"))
+            .collect();
+        assert_eq!(lines.len(), 1, "partition '{}'", label);
+        assert_eq!(
+            lines[0].get("reason").and_then(|v| v.as_str()),
+            Some("euler_ceiling"),
+            "partition '{}'",
+            label
+        );
+        assert_eq!(
+            lines[0].get("event_kind").and_then(|v| v.as_str()),
+            Some("prune"),
+            "partition '{}'",
+            label
+        );
+        assert_eq!(
+            lines[0].get("verification_status").and_then(|v| v.as_str()),
+            Some(expected_status),
+            "partition '{}'",
+            label
+        );
+    }
 }
 
 #[test]
@@ -4112,7 +4272,8 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
         n_l: Uint::from_u64(1000),
         s_l: Uint::from_u64(1050),
         last_idx: 4,
-        factors: vec![3, 5, 7, 11],
+        // Euler product = (3/2)*(7/6)*(13/12)*(17/16) = 2.0136 < 2.0522 so EulerCeiling does not prune first.
+        factors: vec![3, 7, 13, 17],
         sigma_factors: vec![],
         sigma_factors_u64: vec![],
         active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
@@ -4278,4 +4439,74 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
             .and_then(|v| v.as_str()),
         Some("conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)")
     );
+}
+
+#[test]
+fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
+    fn collect_reasons(node: &crate::trace::CertTreeNode, out: &mut Vec<String>) {
+        match node {
+            crate::trace::CertTreeNode::Leaf { reason } => {
+                let v = serde_json::to_value(reason).expect("serialize leaf reason");
+                if let Some(kind) = v.get("kind").and_then(|k| k.as_str()) {
+                    out.push(kind.to_string());
+                }
+            }
+            crate::trace::CertTreeNode::SplitPrimePower {
+                not_div,
+                exact,
+                higher,
+                ..
+            } => {
+                collect_reasons(not_div, out);
+                collect_reasons(exact, out);
+                collect_reasons(higher, out);
+            }
+            crate::trace::CertTreeNode::SplitBipartition { children, .. } => {
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+            }
+        }
+    }
+
+    // Bound 1_000_000 allows 5^6 = 15625 <= bound on the 3 ∤ N branch, exercising
+    // Mod8ExpBound, Coprime3Omega8, and Div3Omega7 in a single emitted proof tree.
+    let cert = emit_bounded_proof_tree(1_000_000);
+    let mut kinds = Vec::new();
+    collect_reasons(&cert.tree, &mut kinds);
+    assert!(
+        kinds.iter().any(|k| k == "mod8_exp_bound"),
+        "expected mod8_exp_bound leaf in tree, got: {:?}",
+        kinds
+    );
+    assert!(
+        kinds.iter().any(|k| k == "coprime3_omega8"),
+        "expected coprime3_omega8 leaf in tree, got: {:?}",
+        kinds
+    );
+    assert!(
+        kinds.iter().any(|k| k == "div3_omega7"),
+        "expected div3_omega7 leaf in tree, got: {:?}",
+        kinds
+    );
+
+    // Direct EulerCeiling leaf emission on a branch with [3, 5, 7, 11] (Euler prod = 2.40625 >= 2.0522).
+    let state = CertBranchState::root()
+        .with_higher(3, 1)
+        .unwrap()
+        .with_higher(5, 1)
+        .unwrap()
+        .with_higher(7, 1)
+        .unwrap()
+        .with_higher(11, 1)
+        .unwrap();
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&state, 10u128.pow(14), &mut ctx)
+        .expect("build_proof_tree_node should succeed");
+    match node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::EulerCeiling,
+        } => {}
+        other => panic!("expected Leaf(EulerCeiling), got: {:?}", other),
+    }
 }

@@ -244,12 +244,26 @@ theorem val_3_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFact
   have h4 := qpn_exp_mod8_3 h_qpn h_3 (by decide)
   omega
 
+/-- Cattaneo (1951): if `p ∣ N` for a QPN `N` with `p ≡ 5 (mod 8)`, then `v_p(N) ≥ 6`
+    (directly from `qpn_exp_mod8_5`, which proves `v_p(N) % 8 ∈ {0, 6}`). -/
+theorem val_ge_6_of_mod8_5 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod : p % 8 = 5) :
+    N.factorization p ≥ 6 := by
+  have hge2 := qpn_factorization_ge_two h_qpn hp
+  have h8 := qpn_exp_mod8_5 h_qpn hp hmod
+  omega
+
+/-- Cattaneo (1951) / Hagis & Cohen (1982): if `5 ∣ N` for a QPN `N`, then `v_5(N) ≥ 6`
+    (since `5 ≡ 5 (mod 8)`). -/
+theorem val_5_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
+    N.factorization 5 ≥ 6 :=
+  val_ge_6_of_mod8_5 h_qpn h_5 (by decide)
+
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `5 ∣ N` for a QPN `N`, then `v_5(N) ≥ 4`
-    (in fact `v_5(N) ≥ 6`, since `5 ≡ 5 (mod 8)`, equivalently `σ(5^2) = 31 ≡ 7 (mod 8)`). -/
+    (retained for backward compatibility; see `val_5_ge_6` for the sharper bound). -/
 theorem val_5_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
     N.factorization 5 ≥ 4 := by
-  have hge2 := qpn_factorization_ge_two h_qpn h_5
-  have h8 := qpn_exp_mod8_5 h_qpn h_5 (by decide)
+  have h6 := val_5_ge_6 h_qpn h_5
   omega
 
 /-- Hagis & Cohen (1982): if `3 ∣ N` and `7 ∣ N` for a QPN `N`, then `v_7(N) ≥ 4`
@@ -270,13 +284,17 @@ theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeF
   have h4 := qpn_exp_mod8_3 h_qpn h_11 (by decide)
   omega
 
+/-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 6`
+    (since `13 ≡ 5 (mod 8)`). -/
+theorem val_13_ge_6 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeFactors) :
+    N.factorization 13 ≥ 6 :=
+  val_ge_6_of_mod8_5 h_qpn h_13 (by decide)
+
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 4`
-    (in fact `v_13(N) ≥ 6`, since `13 ≡ 5 (mod 8)`, equivalently `61 ∣ σ(13^2) = 183`
-    with `61 ≡ 5 (mod 8)`). -/
+    (retained for backward compatibility; see `val_13_ge_6` for the sharper bound). -/
 theorem val_13_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeFactors) :
     N.factorization 13 ≥ 4 := by
-  have hge2 := qpn_factorization_ge_two h_qpn h_13
-  have h8 := qpn_exp_mod8_5 h_qpn h_13 (by decide)
+  have h6 := val_13_ge_6 h_qpn h_13
   omega
 
 end UALBF.QPN.Valuation

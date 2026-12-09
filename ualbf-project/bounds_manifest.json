@@ -83,6 +83,14 @@
   "euler_ceiling": {
     "num": 20442,
     "den": 10000,
+    "div_5_coprime_3": {
+      "num": 20442,
+      "den": 10000
+    },
+    "div_3": {
+      "num": 20522,
+      "den": 10000
+    },
     "is_axiomatic": false
   },
   "overflow_threshold": {

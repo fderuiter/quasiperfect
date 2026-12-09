@@ -585,6 +585,18 @@ def ualbf_euler_ceiling_num_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Man
 @[export ualbf_euler_ceiling_den]
 def ualbf_euler_ceiling_den_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DEN.toUInt64
 
+@[export ualbf_euler_ceiling_div_5_coprime_3_num]
+def ualbf_euler_ceiling_div_5_coprime_3_num_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM.toUInt64
+
+@[export ualbf_euler_ceiling_div_5_coprime_3_den]
+def ualbf_euler_ceiling_div_5_coprime_3_den_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN.toUInt64
+
+@[export ualbf_euler_ceiling_div_3_num]
+def ualbf_euler_ceiling_div_3_num_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DIV_3_NUM.toUInt64
+
+@[export ualbf_euler_ceiling_div_3_den]
+def ualbf_euler_ceiling_div_3_den_impl : UInt64 := ((1 : UInt64) <<< 63) ||| UALBF.Manifest.EULER_CEILING_DIV_3_DEN.toUInt64
+
 /-! ### Unified Minimum Prime Factor Bounds -/
 
 @[export ualbf_baseline_min_prime_factors_proof_bound]

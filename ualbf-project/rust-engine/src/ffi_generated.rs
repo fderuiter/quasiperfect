@@ -96,6 +96,10 @@ extern "C" {
     ) -> u32;
     pub static ualbf_euler_ceiling_num: u64;
     pub static ualbf_euler_ceiling_den: u64;
+    pub static ualbf_euler_ceiling_div_5_coprime_3_num: u64;
+    pub static ualbf_euler_ceiling_div_5_coprime_3_den: u64;
+    pub static ualbf_euler_ceiling_div_3_num: u64;
+    pub static ualbf_euler_ceiling_div_3_den: u64;
     pub static ualbf_baseline_min_prime_factors_proof_bound: u64;
     pub static ualbf_baseline_min_prime_factors: u64;
     pub static ualbf_prasad_sunitha_bound: u64;

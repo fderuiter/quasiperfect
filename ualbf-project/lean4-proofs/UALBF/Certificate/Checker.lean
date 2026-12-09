@@ -144,6 +144,27 @@ def allUnexcludedOddPrimesIn (limit : Nat) (excluded components : List Nat) : Bo
     else
       true
 
+/-- List of all primes guaranteed to divide `N` in this branch (`exactVals` plus `higherDivs`). -/
+def BranchCtx.assignedPrimes (ctx : BranchCtx) : List Nat :=
+  ctx.exactVals.map Prod.fst ++ ctx.higherDivs.map Prod.fst
+
+/-- Numerator `∏ p` of the partial Euler product over `ps`. -/
+def eulerProdNum (ps : List Nat) : Nat :=
+  ps.foldl (fun acc p => acc * p) 1
+
+/-- Denominator `∏ (p - 1)` of the partial Euler product over `ps`. -/
+def eulerProdDen (ps : List Nat) : Nat :=
+  ps.foldl (fun acc p => acc * (p - 1)) 1
+
+/-- Partition-matched Euler ceiling `(num, den)` proven for all QPNs in this branch context. -/
+def BranchCtx.eulerCeilingRat (ctx : BranchCtx) : Nat × Nat :=
+  if ctx.excluded.any (fun p => p == 3) && ctx.excluded.any (fun p => p == 5) then
+    (UALBF.Manifest.EULER_CEILING_NUM, UALBF.Manifest.EULER_CEILING_DEN)
+  else if ctx.excluded.any (fun p => p == 3) then
+    (UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN)
+  else
+    (UALBF.Manifest.EULER_CEILING_DIV_3_NUM, UALBF.Manifest.EULER_CEILING_DIV_3_DEN)
+
 /-- Check whether a leaf refutation is valid in the given branch context and bound. -/
 def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match reason with
@@ -181,6 +202,26 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     components.length < UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND &&
     ctx.exactVals.all (fun pe => components.any (fun c => c == pe.1)) &&
     allUnexcludedOddPrimesIn primeLimit ctx.excluded components
+  | .eulerCeiling =>
+    let ps := ctx.assignedPrimes
+    let (cNum, cDen) := ctx.eulerCeilingRat
+    eulerProdNum ps * cDen >= eulerProdDen ps * cNum
+  | .coprime3Omega8 primeLimit components =>
+    ctx.excluded.any (fun p => p == 3) &&
+    (primeLimit + 1) * (primeLimit + 1) > bound / ctx.prefixProd &&
+    components.length < UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND &&
+    ctx.exactVals.all (fun pe => components.any (fun c => c == pe.1)) &&
+    allUnexcludedOddPrimesIn primeLimit ctx.excluded components
+  | .div3Omega7 primeLimit components =>
+    ctx.primeDivides 3 &&
+    (primeLimit + 1) * (primeLimit + 1) > bound / ctx.prefixProd &&
+    components.length < UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND &&
+    ctx.exactVals.all (fun pe => components.any (fun c => c == pe.1)) &&
+    allUnexcludedOddPrimesIn primeLimit ctx.excluded components
+  | .mod8ExpBound p e =>
+    ctx.hasExactVal p e &&
+    ((p % 8 == 3 && (2 * e) % 4 != 0) ||
+     (p % 8 == 5 && (2 * e) % 8 != 0 && (2 * e) % 8 != 6))
   | .suffixCongruence =>
     match ctx.fixedSuffix with
     | some z =>
@@ -266,6 +307,16 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
       Except.error s!"{path}: touchard_mod24 failed (prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .prasadSunitha primeLimit components =>
       Except.error s!"{path}: prasad_sunitha failed (prime limit {primeLimit}, {components.length} component(s))"
+    | .eulerCeiling =>
+      let ps := ctx.assignedPrimes
+      let (cNum, cDen) := ctx.eulerCeilingRat
+      Except.error s!"{path}: euler_ceiling failed (product {eulerProdNum ps}/{eulerProdDen ps} < ceiling {cNum}/{cDen})"
+    | .coprime3Omega8 primeLimit components =>
+      Except.error s!"{path}: coprime3_omega8 failed (prime limit {primeLimit}, {components.length} component(s))"
+    | .div3Omega7 primeLimit components =>
+      Except.error s!"{path}: div3_omega7 failed (prime limit {primeLimit}, {components.length} component(s))"
+    | .mod8ExpBound p e =>
+      Except.error s!"{path}: mod8_exp_bound(p={p}, e={e}) witness invalid"
     | .suffixCongruence =>
       Except.error s!"{path}: suffix_congruence failed (prefix product N_L={ctx.prefixProd}, prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .directCheck =>

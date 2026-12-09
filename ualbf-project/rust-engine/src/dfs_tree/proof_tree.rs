@@ -202,7 +202,7 @@ impl CertBranchState {
         Ok(next)
     }
 
-    fn with_higher(&self, p: u64, e: u32) -> Result<Self, ProofTreeError> {
+    pub(super) fn with_higher(&self, p: u64, e: u32) -> Result<Self, ProofTreeError> {
         let next_exp = e.checked_mul(2).and_then(|v| v.checked_add(2)).ok_or(
             ProofTreeError::ArithmeticOverflow {
                 context: "with_higher exponent 2*e + 2",
@@ -359,12 +359,21 @@ pub(super) fn build_proof_tree_node(
         });
     }
 
-    // 2. Modular sieve obstructions on assigned exact prime-power valuations.
+    // 2. Direct mod-8 exponent bounds (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`) and
+    //    modular sieve obstructions on assigned exact prime-power valuations.
     let div_by_3 = state.prime_divides(3);
     for &(p, e) in &state.exact_vals {
         let two_e = e.checked_mul(2).ok_or(ProofTreeError::ArithmeticOverflow {
             context: "sieve exponent 2*e",
         })?;
+        if (p % 8 == 3 && !two_e.is_multiple_of(4))
+            || (p % 8 == 5 && two_e % 8 != 0 && two_e % 8 != 6)
+        {
+            ctx.record_leaf();
+            return Ok(CertTreeNode::Leaf {
+                reason: CertLeafReason::Mod8ExpBound { p, e },
+            });
+        }
         let s_pe = cert_sigma_prime_pow(p, two_e).ok_or(ProofTreeError::ArithmeticOverflow {
             context: "sieve sigma(p^(2e))",
         })?;
@@ -388,6 +397,61 @@ pub(super) fn build_proof_tree_node(
         }
     }
 
+    // 2b. Partition-aware Euler ceiling (`qpn_totient_bound*`).
+    {
+        let (c_num, c_den) = if state.has_excluded(3) && state.has_excluded(5) {
+            (
+                u128::from(crate::manifest_constants::EULER_CEILING_NUM),
+                u128::from(crate::manifest_constants::EULER_CEILING_DEN),
+            )
+        } else if state.has_excluded(3) {
+            (
+                u128::from(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_NUM),
+                u128::from(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_DEN),
+            )
+        } else {
+            (
+                u128::from(crate::manifest_constants::EULER_CEILING_DIV_3_NUM),
+                u128::from(crate::manifest_constants::EULER_CEILING_DIV_3_DEN),
+            )
+        };
+        let mut prod_num = 1u128;
+        let mut prod_den = 1u128;
+        let mut euler_overflow = false;
+        for p in state
+            .exact_vals
+            .iter()
+            .map(|&(p, _)| p)
+            .chain(state.higher_divs.iter().map(|&(p, _)| p))
+        {
+            match (
+                prod_num.checked_mul(u128::from(p)),
+                prod_den.checked_mul(u128::from(p - 1)),
+            ) {
+                (Some(nn), Some(dd)) => {
+                    prod_num = nn;
+                    prod_den = dd;
+                }
+                _ => {
+                    euler_overflow = true;
+                    break;
+                }
+            }
+        }
+        if !euler_overflow {
+            if let (Some(lhs), Some(rhs)) =
+                (prod_num.checked_mul(c_den), prod_den.checked_mul(c_num))
+            {
+                if lhs >= rhs {
+                    ctx.record_leaf();
+                    return Ok(CertTreeNode::Leaf {
+                        reason: CertLeafReason::EulerCeiling,
+                    });
+                }
+            }
+        }
+    }
+
     // 3. Global Touchard mod-24 reachability (`reachability_soundness`).
     let sigma_mod_24 = state.sigma_prefix % 24;
     let touchard_dead = (0u128..24).all(|r| {
@@ -403,12 +467,25 @@ pub(super) fn build_proof_tree_node(
 
     let z_max = cert_isqrt_u128(bound / state.prefix_prod);
 
-    // 4. Prasad-Sunitha omega bound (`prasad_sunitha_component_bound_qpn`) when gcd(N, 15) = 1.
-    if state.has_excluded(3) && state.has_excluded(5) {
+    // 4. Partition-matched omega bounds:
+    //    - gcd(N, 15) = 1: Prasad-Sunitha (`ω(N) ≥ 15`)
+    //    - 3 ∤ N:          Coprime3Omega8 (`ω(N) ≥ 8`)
+    //    - 3 ∣ N:          Div3Omega7     (`ω(N) ≥ 7`)
+    let omega_target: Option<usize> = if state.has_excluded(3) && state.has_excluded(5) {
+        Some(crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize)
+    } else if state.has_excluded(3) {
+        Some(crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as usize)
+    } else if div_by_3 {
+        Some(crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as usize)
+    } else {
+        None
+    };
+
+    if let Some(required_omega) = omega_target {
         let mut components: Vec<u64> = state.exact_vals.iter().map(|&(p, _)| p).collect();
         let mut q = 3u64;
         let mut iter = 0u64;
-        while q <= z_max {
+        while q <= z_max && components.len() < required_omega {
             iter += 1;
             if (iter & 0x3FF) == 0 {
                 ctx.tick()?;
@@ -421,15 +498,26 @@ pub(super) fn build_proof_tree_node(
                 None => break,
             }
         }
-        components.sort_unstable();
-        if components.len() < crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as usize {
+        if components.len() < required_omega {
+            components.sort_unstable();
             ctx.record_leaf();
-            return Ok(CertTreeNode::Leaf {
-                reason: CertLeafReason::PrasadSunitha {
+            let reason = if state.has_excluded(3) && state.has_excluded(5) {
+                CertLeafReason::PrasadSunitha {
                     prime_limit: z_max,
                     components,
-                },
-            });
+                }
+            } else if state.has_excluded(3) {
+                CertLeafReason::Coprime3Omega8 {
+                    prime_limit: z_max,
+                    components,
+                }
+            } else {
+                CertLeafReason::Div3Omega7 {
+                    prime_limit: z_max,
+                    components,
+                }
+            };
+            return Ok(CertTreeNode::Leaf { reason });
         }
     }
 

@@ -305,6 +305,10 @@ uint64_t ualbf_static_suffix_bound_w1(uint32_t k) {
 
 uint64_t ualbf_euler_ceiling_num = (1ULL << 63) | EULER_CEILING_NUM;
 uint64_t ualbf_euler_ceiling_den = (1ULL << 63) | EULER_CEILING_DEN;
+uint64_t ualbf_euler_ceiling_div_5_coprime_3_num = (1ULL << 63) | EULER_CEILING_DIV_5_COPRIME_3_NUM;
+uint64_t ualbf_euler_ceiling_div_5_coprime_3_den = (1ULL << 63) | EULER_CEILING_DIV_5_COPRIME_3_DEN;
+uint64_t ualbf_euler_ceiling_div_3_num = (1ULL << 63) | EULER_CEILING_DIV_3_NUM;
+uint64_t ualbf_euler_ceiling_div_3_den = (1ULL << 63) | EULER_CEILING_DIV_3_DEN;
 uint64_t ualbf_baseline_min_prime_factors_proof_bound = (1ULL << 63) | BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND;
 uint64_t ualbf_baseline_min_prime_factors = (1ULL << 63) | BASELINE_MIN_PRIME_FACTORS;
 uint64_t ualbf_prasad_sunitha_bound = (1ULL << 63) | PRASAD_SUNITHA_PROOF_BOUND;

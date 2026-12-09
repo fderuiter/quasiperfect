@@ -4,6 +4,8 @@ import Mathlib.Data.Nat.Sqrt
 import Mathlib.Data.ZMod.Basic
 import UALBF.Basic
 import UALBF.QPN.BasicProperties
+import UALBF.QPN.Valuation
+import UALBF.QPN.AbundancyBound
 import UALBF.Engine.SearchMonad
 import UALBF.Engine.SieveSoundness
 import UALBF.Engine.TouchardBridge
@@ -28,6 +30,12 @@ Every leaf refutation is backed strictly by existing proven Lean theorems:
 - `sieveMod5`: `UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_5`
 - `touchardMod24`: `UALBF.Engine.TouchardBridge.reachability_soundness`
 - `prasadSunitha`: `UALBF.Engine.prasad_sunitha_component_bound_qpn`
+- `eulerCeiling`: `UALBF.QPN.AbundancyBound.qpn_totient_bound`,
+  `UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3`,
+  `UALBF.QPN.AbundancyBound.qpn_totient_bound_unconditional`
+- `coprime3Omega8`: `UALBF.Engine.coprime_3_component_bound_qpn`
+- `div3Omega7`: `UALBF.Engine.baseline_component_bound_qpn`
+- `mod8ExpBound`: `UALBF.QPN.Valuation.qpn_exp_mod8_3`, `UALBF.QPN.Valuation.qpn_exp_mod8_5`
 - `suffixCongruence`: `UALBF.Engine.Bipartition.no_solution_no_qpn`
 - `directCheck`: direct negation of `IsQuasiperfect` via `sigmaNat_eq_sigma`
 
@@ -36,7 +44,7 @@ Zero new axioms and zero `sorry`s are introduced.
 
 namespace UALBF.Certificate.Soundness
 
-open UALBF UALBF.Certificate UALBF.QPN.BasicProperties
+open UALBF UALBF.Certificate UALBF.QPN.BasicProperties UALBF.QPN.Valuation UALBF.QPN.AbundancyBound
 open UALBF.Engine UALBF.Engine.SieveSoundness UALBF.Engine.TouchardBridge UALBF.Engine.Bipartition
 
 /-! ## Arithmetic Helper Soundness Proofs -/
@@ -200,6 +208,7 @@ theorem sigmaNat_eq_sigma {n : Nat} (hn : 0 < n) : sigmaNat n = sigma n := by
 structure CtxHolds (ctx : BranchCtx) (N : Nat) : Prop where
   exact_valid : ∀ p e, (p, e) ∈ ctx.exactVals →
     p.Prime ∧ p % 2 = 1 ∧ 1 ≤ e ∧ ExactValuation p (2 * e) N
+  exact_nodup : (ctx.exactVals.map Prod.fst).Nodup
   prefix_pos : 0 < ctx.prefixProd
   prefix_sq : ∃ a, ctx.prefixProd = a ^ 2
   prefix_dvd : ctx.prefixProd ∣ N
@@ -214,6 +223,7 @@ structure CtxHolds (ctx : BranchCtx) (N : Nat) : Prop where
 
 private lemma ctxHolds_root (N : Nat) : CtxHolds BranchCtx.root N where
   exact_valid := by intro _ _ h; simp [BranchCtx.root] at h
+  exact_nodup := by simp [BranchCtx.root]
   prefix_pos := by decide
   prefix_sq := ⟨1, by decide⟩
   prefix_dvd := one_dvd N
@@ -305,6 +315,7 @@ private lemma ctxHolds_withExcluded {ctx : BranchCtx} {N p : Nat}
     (hctx : CtxHolds ctx N) (hnotdvd : ¬ (p ∣ N)) :
     CtxHolds (ctx.withExcluded p) N where
   exact_valid := hctx.exact_valid
+  exact_nodup := hctx.exact_nodup
   prefix_pos := hctx.prefix_pos
   prefix_sq := hctx.prefix_sq
   prefix_dvd := hctx.prefix_dvd
@@ -350,6 +361,7 @@ private lemma ctxHolds_withHigher {ctx : BranchCtx} {N p e : Nat}
     (hp_dvd : p ^ (2 * e + 2) ∣ N) :
     CtxHolds (ctx.withHigher p e) N where
   exact_valid := hctx.exact_valid
+  exact_nodup := hctx.exact_nodup
   prefix_pos := hctx.prefix_pos
   prefix_sq := hctx.prefix_sq
   prefix_dvd := hctx.prefix_dvd
@@ -434,6 +446,19 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
         · rcases Prod.mk.inj h_eq with ⟨rfl, rfl⟩
           exact ⟨hp_prime, hp_odd, he1, hexact⟩
         · exact hctx.exact_valid q e' h_old
+      exact_nodup := by
+        simp only [BranchCtx.withExact, List.map_cons, List.nodup_cons]
+        refine ⟨?_, hctx.exact_nodup⟩
+        intro hmem
+        rw [List.mem_map] at hmem
+        rcases hmem with ⟨⟨q, e'⟩, hq, heq⟩
+        simp only at heq
+        subst heq
+        have : ctx.hasExactPrime q = true := by
+          unfold BranchCtx.hasExactPrime
+          exact List.any_eq_true.mpr ⟨(q, e'), hq, by simp⟩
+        rw [this] at hp_not_exact
+        exact Bool.noConfusion hp_not_exact
       prefix_pos := hnew_pos
       prefix_sq := by
         rcases hctx.prefix_sq with ⟨a, ha⟩
@@ -759,6 +784,311 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     have hps := prasad_sunitha_component_bound_qpn h_qpn hcop15 hsub
     have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
     omega
+  | eulerCeiling =>
+    unfold checkLeaf at hleaf
+    simp only [decide_eq_true_eq] at hleaf
+    have hN_gt1 : N > 1 := by
+      by_contra hle
+      have hp_cases : N = 0 ∨ N = 1 := by omega
+      rcases hp_cases with rfl | rfl
+      · have h_eq : sigma 0 = 2 * 0 + 1 := h_qpn.2; revert h_eq; decide
+      · have h_eq : sigma 1 = 2 * 1 + 1 := h_qpn.2; revert h_eq; decide
+    have hps_nodup : ctx.assignedPrimes.Nodup := by
+      unfold BranchCtx.assignedPrimes
+      rw [List.nodup_append]
+      refine ⟨hctx.exact_nodup, hctx.higher_nodup, ?_⟩
+      intro p hp_ex q hq_hi h_eq
+      subst h_eq
+      rw [List.mem_map] at hp_ex hq_hi
+      rcases hp_ex with ⟨⟨p1, e1⟩, hm1, rfl⟩
+      rcases hq_hi with ⟨⟨p2, k2⟩, hm2, hp_eq⟩
+      simp only at hp_eq
+      subst hp_eq
+      rcases hctx.higher_valid p2 k2 hm2 with ⟨hp_prime, _, _, hnot_pref⟩
+      exact hnot_pref ((hctx.prefix_prime_dvd p2 hp_prime).mpr ⟨e1, hm1⟩)
+    have hps_sub : ctx.assignedPrimes.toFinset ⊆ N.primeFactors := by
+      intro p hp
+      rw [List.mem_toFinset] at hp
+      unfold BranchCtx.assignedPrimes at hp
+      rw [List.mem_append, List.mem_map, List.mem_map] at hp
+      rcases hp with ⟨⟨p1, e1⟩, hm1, rfl⟩ | ⟨⟨p2, k2⟩, hm2, rfl⟩
+      · rcases hctx.exact_valid p1 e1 hm1 with ⟨hp_prime, _, he1, hexact⟩
+        exact Nat.mem_primeFactors.mpr ⟨hp_prime, dvd_trans (dvd_pow_self p1 (by omega)) hexact.1, Nat.ne_of_gt h_qpn.1⟩
+      · rcases hctx.higher_valid p2 k2 hm2 with ⟨hp_prime, hk2, hdvd, _⟩
+        exact Nat.mem_primeFactors.mpr ⟨hp_prime, dvd_trans (dvd_pow_self p2 (by omega)) hdvd, Nat.ne_of_gt h_qpn.1⟩
+    have hnum_fold : ∀ (l : List Nat) (init : Nat),
+        l.foldl (fun acc p => acc * p) init = init * l.prod := by
+      intro l
+      induction l with
+      | nil => intro init; simp
+      | cons a rest ih =>
+        intro init
+        simp only [List.foldl_cons, List.prod_cons]
+        rw [ih (init * a), Nat.mul_assoc]
+    have hden_fold : ∀ (l : List Nat) (init : Nat),
+        l.foldl (fun acc p => acc * (p - 1)) init = init * (l.map (fun p => p - 1)).prod := by
+      intro l
+      induction l with
+      | nil => intro init; simp
+      | cons a rest ih =>
+        intro init
+        simp only [List.foldl_cons, List.map_cons, List.prod_cons]
+        rw [ih (init * (a - 1)), Nat.mul_assoc]
+    have hmap_prod : ∀ (f : Nat → Nat) (l : List Nat),
+        l.Nodup → (l.map f).prod = ∏ p ∈ l.toFinset, f p := by
+      intro f l
+      induction l with
+      | nil => intro _; simp
+      | cons a rest ih =>
+        intro hnd
+        rw [List.nodup_cons] at hnd
+        simp only [List.map_cons, List.prod_cons, List.toFinset_cons]
+        rw [Finset.prod_insert (by simp [hnd.1]), ih hnd.2]
+    have hnum_q : (eulerProdNum ctx.assignedPrimes : ℚ) =
+        ∏ p ∈ ctx.assignedPrimes.toFinset, (p : ℚ) := by
+      unfold eulerProdNum
+      rw [hnum_fold, Nat.one_mul]
+      have h_nat : ctx.assignedPrimes.prod = ∏ p ∈ ctx.assignedPrimes.toFinset, p := by
+        have h := hmap_prod id ctx.assignedPrimes hps_nodup
+        simpa using h
+      rw [h_nat, Nat.cast_prod]
+    have hden_q : (eulerProdDen ctx.assignedPrimes : ℚ) =
+        ∏ p ∈ ctx.assignedPrimes.toFinset, ((p : ℚ) - 1) := by
+      unfold eulerProdDen
+      rw [hden_fold, Nat.one_mul, hmap_prod (fun p => p - 1) ctx.assignedPrimes hps_nodup,
+        Nat.cast_prod]
+      apply Finset.prod_congr rfl
+      intro p hp
+      have hp_ge1 : 1 ≤ p := by have := (Nat.mem_primeFactors.mp (hps_sub hp)).1.two_le; omega
+      rw [Nat.cast_sub hp_ge1, Nat.cast_one]
+    have hden_pos : (0 : ℚ) < (eulerProdDen ctx.assignedPrimes : ℚ) := by
+      rw [hden_q]
+      apply Finset.prod_pos
+      intro p hp
+      have hp_ge2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.mem_primeFactors.mp (hps_sub hp)).1.two_le
+      linarith
+    have hratio_eq :
+        (eulerProdNum ctx.assignedPrimes : ℚ) / (eulerProdDen ctx.assignedPrimes : ℚ) =
+        ∏ p ∈ ctx.assignedPrimes.toFinset, ((p : ℚ) / ((p : ℚ) - 1)) := by
+      rw [hnum_q, hden_q, Finset.prod_div_distrib]
+    have h_mono :
+        (eulerProdNum ctx.assignedPrimes : ℚ) / (eulerProdDen ctx.assignedPrimes : ℚ) ≤
+        (N : ℚ) / (N.totient : ℚ) := by
+      rw [hratio_eq]
+      exact prefix_euler_prod_le_totient_ratio hN_gt1 hps_sub
+    have h_ceil :
+        (N : ℚ) / (N.totient : ℚ) <
+        ((ctx.eulerCeilingRat.1 : ℚ) / (ctx.eulerCeilingRat.2 : ℚ)) ∧
+        (0 : ℚ) < (ctx.eulerCeilingRat.2 : ℚ) := by
+      unfold BranchCtx.eulerCeilingRat
+      split
+      · rename_i hex35
+        simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex35
+        rcases hex35 with ⟨⟨p3, hm3, rfl⟩, ⟨p5, hm5, rfl⟩⟩
+        have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
+        have hnot5 : ¬ (5 ∣ N) := hctx.excluded_not_dvd 5 hm5
+        have hcop15 : N.gcd 15 = 1 := by
+          have hcop3 : Nat.Coprime 3 N := (Nat.prime_three.coprime_iff_not_dvd).mpr hnot3
+          have hcop5 : Nat.Coprime 5 N := (Nat.prime_five.coprime_iff_not_dvd).mpr hnot5
+          exact (Nat.Coprime.mul_left hcop3 hcop5).symm.gcd_eq_one
+        exact ⟨qpn_totient_bound h_qpn hcop15, by norm_num [UALBF.Manifest.EULER_CEILING_DEN]⟩
+      · split
+        · rename_i hex3
+          rw [List.any_eq_true] at hex3
+          rcases hex3 with ⟨p3, hm3, hp3⟩
+          simp only [beq_iff_eq] at hp3
+          subst hp3
+          have hnot3 : ¬ (3 ∣ N) := hctx.excluded_not_dvd 3 hm3
+          have hcop3 : N.gcd 3 = 1 :=
+            ((Nat.prime_three.coprime_iff_not_dvd).mpr hnot3).symm.gcd_eq_one
+          exact ⟨qpn_totient_bound_coprime_3 h_qpn hcop3,
+            by norm_num [UALBF.Manifest.EULER_CEILING_DIV_5_COPRIME_3_DEN]⟩
+        · exact ⟨qpn_totient_bound_unconditional h_qpn,
+            by norm_num [UALBF.Manifest.EULER_CEILING_DIV_3_DEN]⟩
+    have h_lt : (eulerProdNum ctx.assignedPrimes : ℚ) / (eulerProdDen ctx.assignedPrimes : ℚ) <
+        (ctx.eulerCeilingRat.1 : ℚ) / (ctx.eulerCeilingRat.2 : ℚ) :=
+      lt_of_le_of_lt h_mono h_ceil.1
+    rw [div_lt_div_iff₀ hden_pos h_ceil.2] at h_lt
+    have h_ge_q : ((eulerProdDen ctx.assignedPrimes : ℚ) * (ctx.eulerCeilingRat.1 : ℚ)) ≤
+        ((eulerProdNum ctx.assignedPrimes : ℚ) * (ctx.eulerCeilingRat.2 : ℚ)) := by
+      exact_mod_cast hleaf
+    linarith
+  | coprime3Omega8 primeLimit components =>
+    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    rcases hleaf with ⟨⟨⟨⟨hex3, hplim⟩, hlen⟩, hex_in⟩, hall_odd⟩
+    have hnot3 : ¬ (3 ∣ N) := by
+      rw [List.any_eq_true] at hex3
+      rcases hex3 with ⟨p, hpmem, hp3⟩
+      simp only [beq_iff_eq] at hp3
+      subst hp3
+      exact hctx.excluded_not_dvd 3 hpmem
+    have hcop3 : N.gcd 3 = 1 :=
+      ((Nat.prime_three.coprime_iff_not_dvd).mpr hnot3).symm.gcd_eq_one
+    have hsub : N.primeFactors ⊆ components.toFinset := by
+      intro q hq
+      rw [Nat.mem_primeFactors] at hq
+      rcases hq with ⟨hq_prime, hq_dvd, _⟩
+      rw [List.mem_toFinset]
+      by_cases hq_pref : q ∣ ctx.prefixProd
+      · rcases (hctx.prefix_prime_dvd q hq_prime).mp hq_pref with ⟨e, he⟩
+        rw [List.all_eq_true] at hex_in
+        have hmem_c := hex_in (q, e) he
+        rw [List.any_eq_true] at hmem_c
+        rcases hmem_c with ⟨c, hcmem, hcq⟩
+        simp only [beq_iff_eq] at hcq
+        subst hcq
+        exact hcmem
+      · have hq_odd : q % 2 = 1 := by
+          rcases qpn_is_odd_square h_qpn with ⟨hodd, _⟩
+          have hq_ne2 : q ≠ 2 := by
+            intro h2; subst h2
+            rcases hodd with ⟨k, hk⟩; rcases hq_dvd with ⟨j, hj⟩; omega
+          rcases hq_prime.eq_two_or_odd with h2 | h1
+          · exact absurd h2 hq_ne2
+          · exact h1
+        have hq_not_ex : ctx.excluded.any (fun p => p == q) = false := by
+          cases h : ctx.excluded.any (fun p => p == q)
+          · rfl
+          · exfalso
+            rw [List.any_eq_true] at h
+            rcases h with ⟨p, hpmem, hpq⟩
+            simp only [beq_iff_eq] at hpq; subst hpq
+            exact hctx.excluded_not_dvd p hpmem hq_dvd
+        have hq_sq_dvd : q ^ 2 ∣ N / ctx.prefixProd := by
+          rcases qpn_is_odd_square h_qpn with ⟨_, m, hm⟩
+          have hq_dvd_m : q ∣ m := hq_prime.dvd_of_dvd_pow (by rw [← hm]; exact hq_dvd)
+          have hq2_dvd_N : q ^ 2 ∣ N := by
+            rcases hq_dvd_m with ⟨r, hr⟩
+            exact ⟨r ^ 2, by rw [hm, hr]; ring⟩
+          have hcop_q_pref : (q ^ 2).Coprime ctx.prefixProd :=
+            Nat.Coprime.pow_left 2 (hq_prime.coprime_iff_not_dvd.mpr hq_pref)
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          rw [hN_eq] at hq2_dvd_N
+          exact hcop_q_pref.dvd_of_dvd_mul_left hq2_dvd_N
+        have hNR_pos : 0 < N / ctx.prefixProd := by
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          have hpos := h_qpn.1; rw [hN_eq] at hpos
+          exact Nat.pos_of_mul_pos_left hpos
+        have hq_sq_le : q * q ≤ bound / ctx.prefixProd := by
+          have h1 : q * q ≤ N / ctx.prefixProd := by
+            have := Nat.le_of_dvd hNR_pos hq_sq_dvd; simpa [sq] using this
+          have h2 : N / ctx.prefixProd ≤ bound / ctx.prefixProd := Nat.div_le_div_right hN_le
+          omega
+        have hq_le_lim : q ≤ primeLimit := by
+          by_contra hgt
+          have h1 : primeLimit + 1 ≤ q := by omega
+          have h2 : (primeLimit + 1) * (primeLimit + 1) ≤ q * q := Nat.mul_le_mul h1 h1
+          omega
+        unfold allUnexcludedOddPrimesIn at hall_odd
+        rw [List.all_eq_true] at hall_odd
+        have hmem_c := hall_odd q (List.mem_range.mpr (by omega))
+        simp only [isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true, hq_not_ex,
+          Bool.not_false, Bool.and_self, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hmem_c
+        rcases hmem_c with ⟨c, hcmem, rfl⟩
+        exact hcmem
+    have hps := coprime_3_component_bound_qpn h_qpn hcop3 hsub
+    have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
+    omega
+  | div3Omega7 primeLimit components =>
+    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    rcases hleaf with ⟨⟨⟨⟨_, hplim⟩, hlen⟩, hex_in⟩, hall_odd⟩
+    have hsub : N.primeFactors ⊆ components.toFinset := by
+      intro q hq
+      rw [Nat.mem_primeFactors] at hq
+      rcases hq with ⟨hq_prime, hq_dvd, _⟩
+      rw [List.mem_toFinset]
+      by_cases hq_pref : q ∣ ctx.prefixProd
+      · rcases (hctx.prefix_prime_dvd q hq_prime).mp hq_pref with ⟨e, he⟩
+        rw [List.all_eq_true] at hex_in
+        have hmem_c := hex_in (q, e) he
+        rw [List.any_eq_true] at hmem_c
+        rcases hmem_c with ⟨c, hcmem, hcq⟩
+        simp only [beq_iff_eq] at hcq
+        subst hcq
+        exact hcmem
+      · have hq_odd : q % 2 = 1 := by
+          rcases qpn_is_odd_square h_qpn with ⟨hodd, _⟩
+          have hq_ne2 : q ≠ 2 := by
+            intro h2; subst h2
+            rcases hodd with ⟨k, hk⟩; rcases hq_dvd with ⟨j, hj⟩; omega
+          rcases hq_prime.eq_two_or_odd with h2 | h1
+          · exact absurd h2 hq_ne2
+          · exact h1
+        have hq_not_ex : ctx.excluded.any (fun p => p == q) = false := by
+          cases h : ctx.excluded.any (fun p => p == q)
+          · rfl
+          · exfalso
+            rw [List.any_eq_true] at h
+            rcases h with ⟨p, hpmem, hpq⟩
+            simp only [beq_iff_eq] at hpq; subst hpq
+            exact hctx.excluded_not_dvd p hpmem hq_dvd
+        have hq_sq_dvd : q ^ 2 ∣ N / ctx.prefixProd := by
+          rcases qpn_is_odd_square h_qpn with ⟨_, m, hm⟩
+          have hq_dvd_m : q ∣ m := hq_prime.dvd_of_dvd_pow (by rw [← hm]; exact hq_dvd)
+          have hq2_dvd_N : q ^ 2 ∣ N := by
+            rcases hq_dvd_m with ⟨r, hr⟩
+            exact ⟨r ^ 2, by rw [hm, hr]; ring⟩
+          have hcop_q_pref : (q ^ 2).Coprime ctx.prefixProd :=
+            Nat.Coprime.pow_left 2 (hq_prime.coprime_iff_not_dvd.mpr hq_pref)
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          rw [hN_eq] at hq2_dvd_N
+          exact hcop_q_pref.dvd_of_dvd_mul_left hq2_dvd_N
+        have hNR_pos : 0 < N / ctx.prefixProd := by
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          have hpos := h_qpn.1; rw [hN_eq] at hpos
+          exact Nat.pos_of_mul_pos_left hpos
+        have hq_sq_le : q * q ≤ bound / ctx.prefixProd := by
+          have h1 : q * q ≤ N / ctx.prefixProd := by
+            have := Nat.le_of_dvd hNR_pos hq_sq_dvd; simpa [sq] using this
+          have h2 : N / ctx.prefixProd ≤ bound / ctx.prefixProd := Nat.div_le_div_right hN_le
+          omega
+        have hq_le_lim : q ≤ primeLimit := by
+          by_contra hgt
+          have h1 : primeLimit + 1 ≤ q := by omega
+          have h2 : (primeLimit + 1) * (primeLimit + 1) ≤ q * q := Nat.mul_le_mul h1 h1
+          omega
+        unfold allUnexcludedOddPrimesIn at hall_odd
+        rw [List.all_eq_true] at hall_odd
+        have hmem_c := hall_odd q (List.mem_range.mpr (by omega))
+        simp only [isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true, hq_not_ex,
+          Bool.not_false, Bool.and_self, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hmem_c
+        rcases hmem_c with ⟨c, hcmem, rfl⟩
+        exact hcmem
+    have hps := baseline_component_bound_qpn h_qpn hsub
+    have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
+    omega
+  | mod8ExpBound p e =>
+    simp only [checkLeaf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hleaf
+    rcases hleaf with ⟨hhas, hcond⟩
+    unfold BranchCtx.hasExactVal at hhas
+    rw [List.any_eq_true] at hhas
+    rcases hhas with ⟨⟨p', e'⟩, hmem, hpe⟩
+    simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+    rcases hpe with ⟨rfl, rfl⟩
+    rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, he1, hexact⟩
+    have hp_dvd : p' ∣ N := dvd_trans (dvd_pow_self p' (by omega)) hexact.1
+    have hp_pf : p' ∈ N.primeFactors :=
+      Nat.mem_primeFactors.mpr ⟨hp_prime, hp_dvd, Nat.ne_of_gt h_qpn.1⟩
+    have hfac_eq : N.factorization p' = 2 * e' := by
+      have hge : 2 * e' ≤ N.factorization p' :=
+        (hp_prime.pow_dvd_iff_le_factorization (Nat.ne_of_gt h_qpn.1)).mp hexact.1
+      have hlt : ¬ (2 * e' + 1 ≤ N.factorization p') := by
+        intro hle
+        exact hexact.2 ((hp_prime.pow_dvd_iff_le_factorization (Nat.ne_of_gt h_qpn.1)).mpr hle)
+      omega
+    rcases hcond with ⟨hmod3, hne4⟩ | ⟨⟨hmod5, hne0⟩, hne6⟩
+    · have h4 := qpn_exp_mod8_3 h_qpn hp_pf hmod3
+      rw [hfac_eq] at h4
+      exact hne4 h4
+    · have h8 := qpn_exp_mod8_5 h_qpn hp_pf hmod5
+      rw [hfac_eq] at h8
+      rcases h8 with h0 | h6
+      · exact hne0 h0
+      · exact hne6 h6
   | suffixCongruence =>
     unfold checkLeaf at hleaf
     cases hfs : ctx.fixedSuffix with
@@ -1056,6 +1386,33 @@ theorem negative_cdg_forced_cascade_rejected :
 /-- Negative test: emitting unverified `ruleB_pruning` causes rejection. -/
 theorem negative_ruleB_pruning_rejected :
     checkCert (.leaf (.unsound "ruleB_pruning")) 100 = false := by
+  decide
+
+/-- Positive kernel test exercising `mod8ExpBound`, `coprime3Omega8`, and `div3Omega7`. -/
+private def sampleNewRulesTree100 : CertTree :=
+  .splitPrimePower 3 1
+    (.leaf (.coprime3Omega8 10 [5, 7]))
+    (.leaf (.mod8ExpBound 3 1))
+    (.leaf (.div3Omega7 10 [3, 5, 7]))
+
+theorem sampleNewRulesTree100_passes : checkCert sampleNewRulesTree100 100 = true := by
+  decide
+
+/-- Positive kernel test exercising `eulerCeiling` on `{3, 5, 7, 11}` (`3/2*5/4*7/6*11/10 = 77/32 = 2.40625 >= 20522/10000`). -/
+theorem sampleEulerCeiling_passes :
+    checkLeaf .eulerCeiling
+      { exactVals := [(3, 2), (5, 3), (7, 2), (11, 2)] } 1000000000000 = true := by
+  decide
+
+/-- Negative kernel test: `eulerCeiling` rejects `{3, 5}` (`3/2 * 5/4 = 15/8 = 1.875 < 2.0522`). -/
+theorem negative_eulerCeiling_rejected :
+    checkLeaf .eulerCeiling
+      { exactVals := [(3, 2), (5, 3)] } 1000000000000 = false := by
+  decide
+
+/-- Negative kernel test: `mod8ExpBound` rejects valid exponent `e = 2` (`2e = 4`) for `p = 3`. -/
+theorem negative_mod8ExpBound_rejected :
+    checkLeaf (.mod8ExpBound 3 2) { exactVals := [(3, 2)] } 1000 = false := by
   decide
 
 end UALBF.Certificate.Soundness

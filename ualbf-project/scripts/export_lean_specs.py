@@ -1114,6 +1114,10 @@ def _run_export(repo_root):
 #define BASELINE_MIN_PRIME_FACTORS {cfg.baseline_min}
 #define EULER_CEILING_NUM {cfg.euler_num}
 #define EULER_CEILING_DEN {cfg.euler_den}
+#define EULER_CEILING_DIV_5_COPRIME_3_NUM {cfg.euler_div_5_coprime_3_num}
+#define EULER_CEILING_DIV_5_COPRIME_3_DEN {cfg.euler_div_5_coprime_3_den}
+#define EULER_CEILING_DIV_3_NUM {cfg.euler_div_3_num}
+#define EULER_CEILING_DIV_3_DEN {cfg.euler_div_3_den}
 #define TARGET_MIN_LOG10 {cfg.target_min_log10}
 #define TARGET_MAX_LOG10 {cfg.target_max_log10}
 #define SIEVE_LIMIT {cfg.sieve_limit}
@@ -1159,6 +1163,10 @@ def BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND : Nat := {cfg.hagis1982_proof}
 def BASELINE_MIN_PRIME_FACTORS : Nat := {cfg.baseline_min}
 def EULER_CEILING_NUM : Nat := {cfg.euler_num}
 def EULER_CEILING_DEN : Nat := {cfg.euler_den}
+def EULER_CEILING_DIV_5_COPRIME_3_NUM : Nat := {cfg.euler_div_5_coprime_3_num}
+def EULER_CEILING_DIV_5_COPRIME_3_DEN : Nat := {cfg.euler_div_5_coprime_3_den}
+def EULER_CEILING_DIV_3_NUM : Nat := {cfg.euler_div_3_num}
+def EULER_CEILING_DIV_3_DEN : Nat := {cfg.euler_div_3_den}
 def TARGET_MIN_LOG10 : Nat := {cfg.target_min_log10}
 def TARGET_MAX_LOG10 : Nat := {cfg.target_max_log10}
 def SIEVE_LIMIT : Nat := {cfg.sieve_limit}
