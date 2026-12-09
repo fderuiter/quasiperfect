@@ -21,6 +21,7 @@ const navItems = [
 ];
 
 const pdfHref = withBase('/main.pdf');
+const searchHref = withBase('/proofs/#theorem-search');
 ---
 
 <!doctype html>
@@ -56,6 +57,11 @@ const pdfHref = withBase('/main.pdf');
                 </li>
               ))
             }
+            <li>
+              <a class="nav-link" href={searchHref} aria-label="Search theorems and FFI bindings">
+                Search
+              </a>
+            </li>
             <li>
               <a class="nav-link nav-pdf" href={pdfHref}>Paper (PDF)</a>
             </li>

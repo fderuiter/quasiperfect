@@ -1,6 +1,8 @@
 """JSON result envelope, failure reporting, and typed exit-code classification for auditor."""
 
 import sys
+from collections.abc import Sequence
+from typing import Any
 
 import cli_util
 
@@ -115,17 +117,24 @@ def _build_audit_json_payload(
     hint: str | None = None,
     error_code: str | None = None,
     diagnostics: list[str] | None = None,
+    targeted_mode: bool = False,
+    selected_theorems: Sequence[str] | None = None,
+    selected_files: Sequence[str] | None = None,
 ) -> dict:
     normalized_failures = {
         cat: list(details) for cat, details in failure_categories.items()
     }
-    legacy_fields = {
+    legacy_fields: dict[str, Any] = {
         "check_mode": bool(check_mode),
         "theorem_count": theorem_count,
         "verified_logic_hash": verified_logic_hash,
         "verified_extension_hash": verified_extension_hash,
         "failure_categories": normalized_failures,
     }
+    if targeted_mode:
+        legacy_fields["targeted_mode"] = True
+        legacy_fields["selected_theorems"] = list(selected_theorems or [])
+        legacy_fields["selected_files"] = list(selected_files or [])
     resolved_diagnostics = (
         list(diagnostics)
         if diagnostics is not None
@@ -135,9 +144,11 @@ def _build_audit_json_payload(
     if exit_code != cli_util.EXIT_SUCCESS and resolved_error_code is None:
         resolved_error_code = _select_audit_error_code(normalized_failures, exit_code)
 
+    mode = "targeted" if targeted_mode else ("check" if check_mode else "generate")
+
     return cli_util.build_json_envelope(
         tool="auditor",
-        mode="check" if check_mode else "generate",
+        mode=mode,
         exit_code=exit_code,
         summary=legacy_fields,
         diagnostics=resolved_diagnostics,
@@ -155,19 +166,30 @@ def _report_manifest_failures(
     manifest=None,
     json_mode=False,
     json_out=None,
+    targeted_mode=False,
+    selected_theorems=None,
+    selected_files=None,
 ):
     for category, details in failure_categories.items():
         print(_format_category_diagnostic(category, details), file=sys.stderr)
     if json_mode:
         exit_code = _classify_audit_exit_code(failure_categories)
         manifest_dict = manifest or {}
+        theorem_count = (
+            len(selected_theorems)
+            if targeted_mode and selected_theorems is not None
+            else len(manifest_dict.get("theorems", []))
+        )
         payload = _build_audit_json_payload(
             check_mode=check_mode,
             exit_code=exit_code,
-            theorem_count=len(manifest_dict.get("theorems", [])),
+            theorem_count=theorem_count,
             verified_logic_hash=manifest_dict.get("verified_logic_hash"),
             verified_extension_hash=manifest_dict.get("verified_extension_hash"),
             failure_categories=failure_categories,
+            targeted_mode=targeted_mode,
+            selected_theorems=selected_theorems,
+            selected_files=selected_files,
         )
         cli_util.emit_json_result(payload, stream=json_out)
         sys.exit(exit_code)

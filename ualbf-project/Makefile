@@ -100,9 +100,15 @@ reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python 
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
 
+THEOREM ?=
+FILE ?=
+AUDIT_IS_TARGETED := $(strip $(THEOREM)$(FILE))
+AUDIT_DEPS := $(if $(AUDIT_IS_TARGETED),,verification-lib)
+AUDIT_ARGS := $(strip $(foreach t,$(THEOREM),--theorem "$(t)") $(foreach f,$(FILE),--file "$(f)"))
+
 .PHONY: audit
-audit: verification-lib ## Run safety and proof audit checks
-	python3 auditor.py
+audit: $(AUDIT_DEPS) ## Run safety and proof audit checks (supports optional THEOREM=... and FILE=... filters)
+	python3 auditor.py$(if $(AUDIT_ARGS), $(AUDIT_ARGS),)
 
 .PHONY: check
 check: check-core check-python check-paper site-check ## Runs check-core, check-python, check-paper, and site-check targets

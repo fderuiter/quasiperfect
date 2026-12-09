@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REPO_BASE_URL, theoremSlug, theoremSourceUrl } from './theoremUtils';
+
+export { REPO_BASE_URL, theoremSlug, theoremSourceUrl };
 
 export interface TheoremEntry {
   name: string;
@@ -108,8 +111,6 @@ export const PROTOTYPE_CAVEATS = {
   ],
 } as const;
 
-export const REPO_BASE_URL = 'https://github.com/fderuiter/quasiperfect';
-
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const UALBF_DIR = path.resolve(__dirname, '../../../ualbf-project');
@@ -162,14 +163,6 @@ export function loadBoundsManifest(): BoundsManifest {
   }
   cachedBoundsManifest = data;
   return data;
-}
-
-export function theoremSourceUrl(file: string): string {
-  return `${REPO_BASE_URL}/blob/main/ualbf-project/lean4-proofs/${file}`;
-}
-
-export function theoremSlug(name: string): string {
-  return `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 }
 
 export function getTheoremByName(name: string): TheoremEntry | undefined {
