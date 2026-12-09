@@ -3,7 +3,6 @@ use crate::math_utils::SigmaCache;
 use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint};
 use std::cell::RefCell;
-use std::io::Write;
 use std::net::TcpStream;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -11,110 +10,13 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::batching::{encode_sidecar_batches_with, encode_witness_batches_with};
 use super::protocol::{
     perform_worker_handshake, recv_message, send_framed_payload, send_message, HandshakeConfig,
     Message, ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
     STREAM_CHUNK_TARGET_BYTES,
 };
 use super::RangeWorkUnit;
-
-pub(super) fn encode_witness_batches_with<F>(
-    work_unit_id: usize,
-    attempt_id: u64,
-    lattice_witnesses: &[serde_json::Value],
-    compositeness_witnesses: &[CompositenessWitness],
-    target_chunk_bytes: usize,
-    mut emit: F,
-) -> std::io::Result<()>
-where
-    F: FnMut(&[u8]) -> std::io::Result<()>,
-{
-    if lattice_witnesses.is_empty() && compositeness_witnesses.is_empty() {
-        return Ok(());
-    }
-
-    const LATTICE_ONLY_SUFFIX: &[u8] = b"],\"compositeness_witnesses\":[]}}";
-    const MID_SEPARATOR: &[u8] = b"],\"compositeness_witnesses\":[";
-    const FINAL_SUFFIX: &[u8] = b"]}}";
-
-    let mut frame_buf = Vec::with_capacity(target_chunk_bytes.min(64 * 1024));
-    let mut item_buf = Vec::with_capacity(256);
-
-    let write_lattice_header = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let _ = write!(
-            buf,
-            "{{\"WitnessBatch\":{{\"work_unit_id\":{},\"attempt_id\":{},\"lattice_witnesses\":[",
-            work_unit_id, attempt_id
-        );
-    };
-    let write_comp_header = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let _ = write!(
-            buf,
-            "{{\"WitnessBatch\":{{\"work_unit_id\":{},\"attempt_id\":{},\"lattice_witnesses\":[],\"compositeness_witnesses\":[",
-            work_unit_id, attempt_id
-        );
-    };
-
-    let mut lattice_count = 0usize;
-    let mut comp_count = 0usize;
-
-    if !lattice_witnesses.is_empty() {
-        write_lattice_header(&mut frame_buf);
-        for lw in lattice_witnesses {
-            item_buf.clear();
-            serde_json::to_writer(&mut item_buf, lw)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-            let comma = usize::from(lattice_count > 0);
-            if lattice_count > 0
-                && frame_buf.len() + comma + item_buf.len() + LATTICE_ONLY_SUFFIX.len()
-                    > target_chunk_bytes
-            {
-                frame_buf.extend_from_slice(LATTICE_ONLY_SUFFIX);
-                emit(&frame_buf)?;
-                write_lattice_header(&mut frame_buf);
-                lattice_count = 0;
-            }
-            if lattice_count > 0 {
-                frame_buf.push(b',');
-            }
-            frame_buf.extend_from_slice(&item_buf);
-            lattice_count += 1;
-        }
-        frame_buf.extend_from_slice(MID_SEPARATOR);
-    } else {
-        write_comp_header(&mut frame_buf);
-    }
-
-    for cw in compositeness_witnesses {
-        item_buf.clear();
-        serde_json::to_writer(&mut item_buf, cw)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-        let comma = usize::from(comp_count > 0);
-        if (lattice_count > 0 || comp_count > 0)
-            && frame_buf.len() + comma + item_buf.len() + FINAL_SUFFIX.len() > target_chunk_bytes
-        {
-            frame_buf.extend_from_slice(FINAL_SUFFIX);
-            emit(&frame_buf)?;
-            write_comp_header(&mut frame_buf);
-            lattice_count = 0;
-            comp_count = 0;
-        }
-        if comp_count > 0 {
-            frame_buf.push(b',');
-        }
-        frame_buf.extend_from_slice(&item_buf);
-        comp_count += 1;
-    }
-
-    if lattice_count > 0 || comp_count > 0 {
-        frame_buf.extend_from_slice(FINAL_SUFFIX);
-        emit(&frame_buf)?;
-    }
-
-    Ok(())
-}
 
 pub(super) fn stream_witnesses_in_batches(
     stream_mutex: &Arc<Mutex<TcpStream>>,
@@ -131,65 +33,6 @@ pub(super) fn stream_witnesses_in_batches(
         STREAM_CHUNK_TARGET_BYTES,
         |payload| send_framed_payload(stream_mutex, payload),
     )
-}
-
-pub(super) fn encode_sidecar_batches_with<F>(
-    work_unit_id: usize,
-    attempt_id: u64,
-    candidates: &[crate::sidecar_resolver::UnresolvedCandidateRecord],
-    target_chunk_bytes: usize,
-    mut emit: F,
-) -> std::io::Result<()>
-where
-    F: FnMut(&[u8]) -> std::io::Result<()>,
-{
-    if candidates.is_empty() {
-        return Ok(());
-    }
-
-    const FINAL_SUFFIX: &[u8] = b"]}}";
-
-    let mut frame_buf = Vec::with_capacity(target_chunk_bytes.min(64 * 1024));
-    let mut item_buf = Vec::with_capacity(256);
-
-    let write_header = |buf: &mut Vec<u8>| {
-        buf.clear();
-        let _ = write!(
-            buf,
-            "{{\"SidecarBatch\":{{\"work_unit_id\":{},\"attempt_id\":{},\"candidates\":[",
-            work_unit_id, attempt_id
-        );
-    };
-
-    write_header(&mut frame_buf);
-    let mut count = 0usize;
-
-    for rec in candidates {
-        item_buf.clear();
-        serde_json::to_writer(&mut item_buf, rec)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
-        let comma = usize::from(count > 0);
-        if count > 0
-            && frame_buf.len() + comma + item_buf.len() + FINAL_SUFFIX.len() > target_chunk_bytes
-        {
-            frame_buf.extend_from_slice(FINAL_SUFFIX);
-            emit(&frame_buf)?;
-            write_header(&mut frame_buf);
-            count = 0;
-        }
-        if count > 0 {
-            frame_buf.push(b',');
-        }
-        frame_buf.extend_from_slice(&item_buf);
-        count += 1;
-    }
-
-    if count > 0 {
-        frame_buf.extend_from_slice(FINAL_SUFFIX);
-        emit(&frame_buf)?;
-    }
-
-    Ok(())
 }
 
 pub(super) fn stream_sidecar_candidates_in_batches(

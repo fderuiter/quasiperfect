@@ -1,19 +1,18 @@
 DOC = main
+INGEST_FLAGS ?= --publication-mode
 
-.PHONY: all clean telemetry execute-engine
+.PHONY: all clean telemetry
 
-all: execute-engine telemetry $(DOC).pdf
+all: telemetry $(DOC).pdf
 
-execute-engine:
-	@if [ -f "$${UALBF_CERT_PATH:-../rust-engine/formal_certificate.json}" ]; then \
-		echo "Using certificate at $${UALBF_CERT_PATH:-../rust-engine/formal_certificate.json}"; \
+telemetry:
+	@if [ -n "$${UALBF_CERT_PATH:-}" ]; then \
+		echo "Using certificate at $${UALBF_CERT_PATH}"; \
+		PYTHONPATH="..:$$PYTHONPATH" python3 ingest_cert.py $(INGEST_FLAGS) --cert "$${UALBF_CERT_PATH}"; \
 	else \
-		echo "Generating signed test certificate..."; \
-		PYTHONPATH="..:$$PYTHONPATH" python3 -c "import cert_util, json, os; cert, pub = cert_util.create_signed_test_cert('../proof_manifest.json', '../bounds_manifest.json'); os.makedirs('../rust-engine', exist_ok=True); open('../rust-engine/formal_certificate.json', 'w').write(json.dumps(cert, indent=2))" ; \
+		echo "Generating publication-mode macros from verified Lean 4 manifests..."; \
+		PYTHONPATH="..:$$PYTHONPATH" python3 ingest_cert.py --publication-mode; \
 	fi
-
-telemetry: execute-engine
-	UALBF_CERT_PATH="$${UALBF_CERT_PATH:-../rust-engine/formal_certificate.json}" PYTHONPATH="..:$$PYTHONPATH" python3 ingest_cert.py
 
 PARSE_LATEX_LOG ?= $(CURDIR)/../scripts/parse_latex_log.py
 
