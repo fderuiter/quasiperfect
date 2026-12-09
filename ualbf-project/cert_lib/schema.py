@@ -224,6 +224,8 @@ CORE_THEOREMS = [
     "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
     "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
+    "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
     "UALBF.Engine.TouchardBridge.touchard_bridge",
     "UALBF.Engine.TouchardBridge.reachability_soundness",
     "UALBF.FFI.fromU512_toU512",

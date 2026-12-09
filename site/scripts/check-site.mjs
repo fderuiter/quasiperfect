@@ -78,6 +78,20 @@ if (!fs.existsSync(generatedDataPath)) {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
   if (fs.existsSync(verifiedManifestsSchemaPath)) {
     const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaBoundsProps = schema.properties?.bounds?.properties || {};
+    const schemaBoundsRequired = new Set(schema.properties?.bounds?.required || []);
+    for (const topKey of Object.keys(boundsManifest)) {
+      if (!Object.hasOwn(schemaBoundsProps, topKey)) {
+        fail(
+          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.properties)`,
+        );
+      }
+      if (!schemaBoundsRequired.has(topKey)) {
+        fail(
+          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.required)`,
+        );
+      }
+    }
     const schemaErrors = validateJsonSchema(generated, schema);
     for (const err of schemaErrors) {
       fail(`verified-manifests.json schema violation: ${err}`);
@@ -155,6 +169,7 @@ const expectedBoundTokens = [
   'prasad_sunitha',
   'hagis1982',
   'euler_ceiling.div_3',
+  'static_suffix_bounds_offset',
 ];
 for (const token of expectedBoundTokens) {
   if (!boundsHtml.includes(token)) {
@@ -175,10 +190,22 @@ for (const milestone of boundsManifest.verified_bounds.milestones || []) {
   }
 }
 
-// 3. Verify zero client JavaScript on static-only homepage
+// 3. Verify zero client JavaScript on static-only homepage and milestone claim traceability
 const indexHtml = pageContents.get('index.html') || '';
 if (/<script\b/i.test(indexHtml)) {
   fail('Homepage index.html must ship zero client JavaScript (<script> tag detected)');
+}
+const expectedIndexMilestones = [
+  'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19',
+  'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
+  'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
+  'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
+  'omega_cert.rs',
+];
+for (const token of expectedIndexMilestones) {
+  if (!indexHtml.includes(token)) {
+    fail(`Expected milestone reference "${token}" missing from index.html`);
+  }
 }
 
 // 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
