@@ -20,7 +20,7 @@
 #  endif
 #endif
 
-#define EXPORTED_SCHEMA_MANIFEST_HASH "398483e31d7df87516191c7f3c79d45c399f0baed32eb312fe606c1315706257"
+#define EXPORTED_SCHEMA_MANIFEST_HASH "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1"
 
 typedef struct U512Data {
     uint64_t limbs[8];
@@ -39,6 +39,9 @@ typedef struct PrefixTransport {
     const uint64_t* active_mask;
     size_t active_mask_len;
     uint32_t sigma_mod24;
+    uint8_t sigma_mod72;
+    uint8_t sigma_mod5;
+    uint8_t special_factor_parity;
 } PrefixTransport;
 
 typedef PrefixTransport SearchStateTransport;
@@ -55,6 +58,9 @@ _Static_assert(offsetof(PrefixTransport, sigma_factors_u64_len) == 176, "PrefixT
 _Static_assert(offsetof(PrefixTransport, active_mask) == 184, "PrefixTransport.active_mask offset mismatch");
 _Static_assert(offsetof(PrefixTransport, active_mask_len) == 192, "PrefixTransport.active_mask_len offset mismatch");
 _Static_assert(offsetof(PrefixTransport, sigma_mod24) == 200, "PrefixTransport.sigma_mod24 offset mismatch");
+_Static_assert(offsetof(PrefixTransport, sigma_mod72) == 204, "PrefixTransport.sigma_mod72 offset mismatch");
+_Static_assert(offsetof(PrefixTransport, sigma_mod5) == 205, "PrefixTransport.sigma_mod5 offset mismatch");
+_Static_assert(offsetof(PrefixTransport, special_factor_parity) == 206, "PrefixTransport.special_factor_parity offset mismatch");
 _Static_assert(sizeof(PrefixTransport) == 208, "PrefixTransport size mismatch");
 
 #endif // SCHEMA_GENERATED_H

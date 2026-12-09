@@ -181,6 +181,9 @@ fn test_phase4_exact_ray_casting_matches_reference_pruned_count() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(3),
         euler_den: Uint::from_u64(2),
         euler_overflowed: false,
@@ -268,6 +271,9 @@ fn test_phase4_exact_ray_casting_defers_unresolved_candidate_to_sidecar() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -358,6 +364,9 @@ fn test_phase4_exact_ray_casting_512_bit_overflow_cold_path() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
         euler_num: Uint::from_u64(5),
         euler_den: Uint::from_u64(4),
         euler_overflowed: false,
@@ -405,6 +414,9 @@ fn test_phase4_exact_ray_casting_rejects_high_bit_s_l() {
             sigma_factors_u64: vec![],
             active_mask: vec![0u64].into(),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
             euler_num: Uint::from_u64(3),
             euler_den: Uint::from_u64(2),
             euler_overflowed: false,
@@ -546,6 +558,9 @@ fn test_phase4_exact_ray_casting_min_suffix_prime_filters_small_and_verifies_lar
         sigma_factors_u64: vec![3, 37],
         active_mask: vec![1].into(),
         sigma_mod24: (111 % 24) as u32,
+        sigma_mod72: 39,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
         euler_num: Uint::one(),
         euler_den: Uint::one(),
         euler_overflowed: false,
@@ -630,6 +645,7 @@ fn test_phase4_exact_ray_casting_min_suffix_prime_filters_small_and_verifies_lar
         Uint::from_u64(1),
         &sigma_cache,
         Some(257),
+        crate::math::factorization::shared_trial_sieve(),
     );
     assert_eq!(outcome_post, CandidateCheckOutcome::ProvenNonMatch);
     assert!(
@@ -650,6 +666,9 @@ fn test_phase4_exact_ray_casting_handles_empty_root_prefix_s_l_eq_1() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
         euler_num: Uint::one(),
         euler_den: Uint::one(),
         euler_overflowed: false,
@@ -680,4 +699,379 @@ fn test_phase4_exact_ray_casting_handles_empty_root_prefix_s_l_eq_1() {
         pruned_count.load(Ordering::Relaxed) > 0,
         "Empty root prefix raycast with min_suffix_prime = Some(7) must scan odd z and prune multiples of primes <= 7"
     );
+}
+
+/// Pure reference Phase 4 evaluator using direct per-offset 512-bit / BigUint `div_rem`
+/// and full factorization, used as ground truth for differential verification.
+fn reference_phase4_eval(
+    prefix: &Prefix,
+    target_min: Uint,
+    target_max: Uint,
+    illegal_z_valuations: &[(Int, Int)],
+    min_suffix_prime: Option<u64>,
+) -> (usize, Vec<String>) {
+    use num_integer::Integer;
+
+    let s_l_uint = prefix.s_l;
+    let s_l_int = s_l_uint.as_int();
+    let (x_l_uint, roots): (Uint, Vec<Int>) = if s_l_uint == Uint::one() {
+        (Uint::zero(), vec![Int::zero()])
+    } else {
+        let r = prefix.n_l % s_l_uint;
+        let s_minus_r = s_l_uint - r;
+        let a_uint = if r < s_minus_r { r + r } else { r - s_minus_r };
+        let Some(x_l_inv) = crate::math_utils::mod_inverse_big(a_uint.as_int(), s_l_int) else {
+            return (0, Vec::new());
+        };
+        let x_l = crate::math_utils::mod_negate_big(x_l_inv, s_l_int);
+        let iter = composite_tonelli_shanks(x_l, &prefix.sigma_factors);
+        (x_l.as_uint(), iter.collect())
+    };
+
+    let n_l_big = crate::biguint_verify::uint_to_biguint(prefix.n_l);
+    let s_l_big = crate::biguint_verify::uint_to_biguint(s_l_uint);
+    let z_max_big = if target_max > prefix.n_l {
+        isqrt_uint(target_max / prefix.n_l)
+    } else {
+        Uint::zero()
+    };
+    let z_min_big = if target_min > prefix.n_l {
+        isqrt_uint(target_min / prefix.n_l)
+    } else {
+        Uint::zero()
+    };
+    let z_max = z_max_big.as_int();
+    let c_max = z_max_big / s_l_uint;
+    let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
+
+    let mut pruned = 0usize;
+    let mut discoveries = Vec::new();
+
+    for r_i in roots {
+        if z_max < r_i {
+            continue;
+        }
+        let r_i_uint = r_i.as_uint();
+        let c_hi = ((z_max_big - r_i_uint) / s_l_uint).min(c_max);
+        let c_min = if z_min_big > r_i_uint {
+            ((z_min_big - r_i_uint - Uint::one()) / s_l_uint) + Uint::one()
+        } else {
+            Uint::zero()
+        };
+        if c_min > c_hi {
+            continue;
+        }
+        let mut c = c_min;
+        while c <= c_hi {
+            let z_uint = r_i_uint + c * s_l_uint;
+            if z_uint.bit(0) {
+                let z = z_uint.as_int();
+                if (!illegal_z_valuations.is_empty() && is_rejected_direct(z, illegal_z_valuations))
+                    || (s_l_is_multiple_1155
+                        && !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint))
+                {
+                    pruned += 1;
+                } else if prefix
+                    .factors
+                    .iter()
+                    .any(|&p| p != 0 && z_uint % Uint::from_u64(p) == Uint::zero())
+                {
+                    // coprime skip does not increment pruned
+                } else {
+                    let z_big = crate::biguint_verify::uint_to_biguint(z_uint);
+                    let mut suffix_pruned = false;
+                    if let Some(min_p) = min_suffix_prime {
+                        if z_uint <= Uint::from_u64(min_p)
+                            || primal::Primes::all()
+                                .skip(1)
+                                .take_while(|&p| (p as u64) <= min_p)
+                                .any(|p| num_traits::Zero::is_zero(&(&z_big % (p as u64))))
+                        {
+                            pruned += 1;
+                            suffix_pruned = true;
+                        }
+                    }
+                    if !suffix_pruned {
+                        let n_r = &z_big * &z_big;
+                        let two_n_plus_1 = &n_l_big * &n_r * num_bigint::BigUint::from(2u32) + 1u32;
+                        let (req, rem) = two_n_plus_1.div_rem(&s_l_big);
+                        if num_traits::Zero::is_zero(&rem)
+                            && req > n_r
+                            && req <= &n_r * num_bigint::BigUint::from(3u32)
+                            && req.bit(0)
+                        {
+                            if let CandidateCheckOutcome::Match =
+                                crate::biguint_verify::verify_candidate_biguint(&z_big, &req, None)
+                            {
+                                discoveries.push((&n_l_big * &n_r).to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            if c == c_hi {
+                break;
+            }
+            c += Uint::one();
+        }
+    }
+    discoveries.sort();
+    (pruned, discoveries)
+}
+
+fn make_test_prefix(
+    n_l: u64,
+    s_l: u64,
+    last_idx: usize,
+    factors: Vec<u64>,
+    sigma_factors_u64: Vec<u64>,
+) -> Prefix {
+    Prefix {
+        n_l: Uint::from_u64(n_l),
+        s_l: Uint::from_u64(s_l),
+        last_idx,
+        factors,
+        sigma_factors: sigma_factors_u64
+            .iter()
+            .map(|&f| Uint::from_u64(f))
+            .collect(),
+        sigma_factors_u64,
+        active_mask: vec![1].into(),
+        sigma_mod24: (s_l % 24) as u32,
+        sigma_mod72: (s_l % 72) as u8,
+        sigma_mod5: (s_l % 5) as u8,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
+    }
+}
+
+#[test]
+fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let sigma_cache = std::collections::HashMap::new();
+    let illegal = generate_illegal_z_valuations(50, 2);
+
+    // 1. Odd s_l with synthetic exact prime z match: n_l = 61, s_l = 111 = 3 * 37, z = 11 (prime)
+    // 2. Odd s_l with synthetic exact composite z match: z = 15 (3 * 5), sigma(225) = 13 * 31 = 403,
+    //    choose s_l = 13, n_l = 11 => 2 * 11 * 225 + 1 = 4951 (not div by 13), instead:
+    //    for z = 15 (sigma(z^2) = 403), s_l = 11, 2 * n_l * 225 + 1 = 11 * 403 = 4433 -> 450 * n_l = 4432 (no).
+    //    For z = 35 = 5 * 7 (sigma(35^2) = 31 * 57 = 1767), s_l = 7, 1767 * 7 = 12369, (12369 - 1) / (2 * 1225) = 5.04 (no).
+    //    General construction: pick z = 15 (z^2 = 225, sigma(z^2) = 403), pick n_l = 1, s_l = 1 (unit),
+    //    and also check even s_l = 6 (factors 2, 3), 1155 | s_l (s_l = 1155 = 3 * 5 * 7 * 11).
+    type DiffCase<'a> = (&'a str, Prefix, Uint, Uint, &'a [(Int, Int)], Option<u64>);
+    let cases: Vec<DiffCase<'_>> = vec![
+        (
+            "odd_s_l_prime_match",
+            make_test_prefix(61, 111, 1, vec![], vec![3, 37]),
+            Uint::from_u64(1),
+            Uint::from_u64(61 * 500 * 500),
+            &illegal,
+            Some(7),
+        ),
+        (
+            "odd_s_l_general",
+            make_test_prefix(9, 13, 1, vec![3], vec![13]),
+            Uint::from_u64(1),
+            Uint::from_u64(9 * 3000 * 3000),
+            &illegal,
+            None,
+        ),
+        (
+            "even_s_l",
+            make_test_prefix(5, 6, 1, vec![5], vec![2, 3]),
+            Uint::from_u64(1),
+            Uint::from_u64(5 * 1000 * 1000),
+            &illegal,
+            None,
+        ),
+        (
+            "unit_s_l_eq_1",
+            make_test_prefix(1, 1, 0, vec![], vec![]),
+            Uint::from_u64(1),
+            Uint::from_u64(2000 * 2000),
+            &illegal,
+            Some(5),
+        ),
+        (
+            "s_l_multiple_1155",
+            make_test_prefix(17, 1155, 1, vec![17], vec![3, 5, 7, 11]),
+            Uint::from_u64(1),
+            Uint::from_u64(17 * 15000 * 15000),
+            &illegal,
+            None,
+        ),
+    ];
+
+    for (name, prefix, tmin, tmax, ill, min_p) in cases {
+        let (ref_pruned, ref_disc) = reference_phase4_eval(&prefix, tmin, tmax, ill, min_p);
+        let pruned_count = AtomicUsize::new(0);
+        let math_interruptions = AtomicUsize::new(0);
+        let (tx, rx) = crossbeam_channel::unbounded();
+
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &tmin,
+            &tmax,
+            ill,
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            Some(&tx),
+            0,
+            0,
+            1,
+            min_p,
+        );
+        drop(tx);
+        let mut opt_disc: Vec<String> = rx
+            .into_iter()
+            .filter_map(|ev| match ev {
+                crate::events::SearchEvent::Candidate { factors_str, .. } => Some(factors_str),
+                _ => None,
+            })
+            .collect();
+        opt_disc.sort();
+
+        assert_eq!(outcome, RaycastOutcome::Handled, "case {name}");
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0, "case {name}");
+        assert_eq!(
+            pruned_count.load(Ordering::Relaxed),
+            ref_pruned,
+            "pruned_count mismatch on case {name}"
+        );
+        assert_eq!(opt_disc, ref_disc, "discoveries mismatch on case {name}");
+    }
+
+    // Prime fast-path & lower bound unit checks:
+    // Prime z = 101: z^2 + z + 1 = 10303 -> Match; 10301 (< 10303) -> ProvenNonMatch
+    assert_eq!(
+        verify_candidate_cpu_only(Uint::from_u64(101), Uint::from_u64(10303), &sigma_cache),
+        CandidateCheckOutcome::Match
+    );
+    assert_eq!(
+        verify_candidate_cpu_only(Uint::from_u64(101), Uint::from_u64(10301), &sigma_cache),
+        CandidateCheckOutcome::ProvenNonMatch
+    );
+    // Composite z = 15: z^2 + z + 1 = 241 -> ProvenNonMatch (not prime!); sigma(225) = 403 -> Match
+    assert_eq!(
+        verify_candidate_cpu_only(Uint::from_u64(15), Uint::from_u64(241), &sigma_cache),
+        CandidateCheckOutcome::ProvenNonMatch
+    );
+    assert_eq!(
+        verify_candidate_cpu_only(Uint::from_u64(15), Uint::from_u64(403), &sigma_cache),
+        CandidateCheckOutcome::Match
+    );
+}
+
+#[test]
+fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witness_gating() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let sigma_cache = std::collections::HashMap::new();
+    let illegal = generate_illegal_z_valuations(100, 2);
+
+    // 1. Multi-tile chunk (> 2 * RAYCAST_TILE_SIZE = 131,072 offsets) with 1155 | s_l:
+    //    Verify:
+    //    - 0 inner survivor div_rem calls
+    //    - <= root_count check_crt_1155 calls (at most 1 per root r_i)
+    //    - per-thread tile bitset memory <= 32 KB
+    //    - 0 witness shard mutex acquisitions during unsigned Phase 4 execution
+    let prefix = make_test_prefix(17, 1155, 1, vec![17], vec![3, 5, 7, 11]);
+
+    // Choose z_max so each root spans ~150,000 odd offsets (> 2 full 65,536-offset tiles)
+    let z_max_target = 150_000u64 * 2 * 1155;
+    let target_min = Uint::from_u64(1);
+    let target_max = Uint::from_u128(17u128 * (z_max_target as u128) * (z_max_target as u128));
+
+    let pruned_count = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+
+    super::stride_sieve::reset_thread_local_tile_bitsets();
+    super::exact::reset_raycast_perf_counters();
+
+    {
+        let outcome = phase4_exact_ray_casting(
+            &prefix,
+            &target_min,
+            &target_max,
+            &illegal,
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+            Some(13),
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+
+        // Zero 512-bit divisions inside the inner survivor loop
+        assert_eq!(
+            super::exact::inner_survivor_div_rem_calls(),
+            0,
+            "Inner survivor loop must perform zero 512-bit div_rem calls"
+        );
+
+        // At most 1 check_crt_1155 FFI call per root r_i (for s_l = 1155 = 3*5*7*11, at most 2^4 = 16 roots)
+        let crt_calls = super::exact::crt_1155_calls();
+        assert!(
+            crt_calls <= 16,
+            "check_crt_1155 must be hoisted to at most 1 call per root r_i, got {crt_calls}"
+        );
+
+        // Per-thread tile bitset memory <= 32 KB (3 * 8 KB = 24 KB)
+        let bitset_bytes = super::stride_sieve::thread_local_tile_bitset_bytes();
+        assert!(
+            bitset_bytes <= 32 * 1024,
+            "Per-thread tile bitset memory must be <= 32 KB, got {bitset_bytes} bytes"
+        );
+    }
+
+    // 2. Verify zero witness shard mutex acquisitions during unsigned Phase 4 execution
+    {
+        let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
+        crate::math::factorization::reset_witness_shard_mutex_acquisitions();
+
+        let small_prefix = make_test_prefix(9, 13, 1, vec![3], vec![13]);
+        let small_max = Uint::from_u64(9 * 2_000 * 2_000);
+        let outcome = phase4_exact_ray_casting(
+            &small_prefix,
+            &target_min,
+            &small_max,
+            &illegal,
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+            None,
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
+        assert_eq!(
+            crate::math::factorization::witness_shard_mutex_acquisitions(),
+            0,
+            "Unsigned Phase 4 execution must acquire zero witness shard mutexes"
+        );
+    }
+
+    // 3. Verify signed / witness-capturing runs still record witnesses via ScopedCompositenessWitnessGuard
+    {
+        let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
+        let scoped = crate::math::factorization::ScopedCompositenessWitnessGuard::begin();
+        // Composite z = 10007 * 10009 with required_s_r = z^2 + z + 1 hits prime fast-path -> verified_is_prime
+        let z_comp = Uint::from_u64(10_007 * 10_009);
+        let prime_sigma = z_comp * z_comp + z_comp + Uint::one();
+        let outcome = verify_candidate_cpu_only(z_comp, prime_sigma, &sigma_cache);
+        assert_eq!(outcome, CandidateCheckOutcome::ProvenNonMatch);
+        let captured = scoped.take();
+        assert!(
+            !captured.is_empty(),
+            "ScopedCompositenessWitnessGuard must still capture compositeness witnesses"
+        );
+    }
 }
