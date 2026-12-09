@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::checkpoint::{
-    assign_canonical_work_unit_ids, build_checkpoint_schema, committed_trace_path,
+    assign_canonical_work_unit_ids, capture_raw_checkpoint_snapshot, committed_trace_path,
     committed_witnesses_path, discard_staged_attempt, staged_trace_path, write_checkpoint_schema,
     ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact, CommittedUnitTelemetry,
     ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses, StagedSidecarMap,
@@ -401,21 +401,25 @@ pub fn run_controller_with_checkpoint(
 }
 
 /// Runtime configuration options for controller execution, unifying signal-driven
-/// drain controls and periodic/HTTP status reporting into a single extensible struct.
+/// drain controls, checkpoint flush throttling, and periodic/HTTP status reporting
+/// into a single extensible struct.
 pub struct ControllerRunOptions<'a> {
     pub shutdown_flag: Option<&'a AtomicBool>,
     pub drain_timeout: Duration,
     pub status_addr: Option<&'a str>,
     pub status_interval_sec: u64,
+    pub checkpoint_interval_sec: u64,
 }
 
 impl Default for ControllerRunOptions<'_> {
     fn default() -> Self {
+        let safe_cfg = crate::policy::get_safe_config();
         Self {
             shutdown_flag: None,
-            drain_timeout: Duration::from_secs(crate::policy::get_safe_config().drain_timeout_sec),
+            drain_timeout: Duration::from_secs(safe_cfg.drain_timeout_sec),
             status_addr: None,
             status_interval_sec: 30,
+            checkpoint_interval_sec: safe_cfg.checkpoint_interval_sec,
         }
     }
 }
@@ -622,6 +626,7 @@ pub(super) fn run_controller_with_config_impl(
         drain_timeout,
         status_addr,
         status_interval_sec,
+        checkpoint_interval_sec,
     } = options;
     let default_shutdown_flag = AtomicBool::new(false);
     let shutdown_flag = shutdown_flag.unwrap_or(&default_shutdown_flag);
@@ -737,9 +742,10 @@ pub(super) fn run_controller_with_config_impl(
 
     // Dedicated coalescing background checkpoint writer thread.
     // If loaded from disk, mark dirty version 1 so the normalized schema is persisted asynchronously.
+    let flush_interval = Duration::from_secs(checkpoint_interval_sec);
     let checkpoint_notifier = CheckpointNotifier::new(prepared.loaded_from_disk);
     let checkpoint_writer_handle = {
-        let writer_state = Arc::clone(&checkpoint_notifier.state);
+        let notifier = checkpoint_notifier.clone();
         let work_queue_writer = Arc::clone(&work_queue);
         let active_workers_writer = Arc::clone(&active_workers);
         let completed_set_writer = Arc::clone(&completed_set);
@@ -753,22 +759,13 @@ pub(super) fn run_controller_with_config_impl(
 
         thread::spawn(move || {
             let mut written_version: u64 = 0;
-            loop {
-                let target_version = {
-                    let (lock, cvar) = &*writer_state;
-                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    while st.dirty_version == written_version && !st.shutdown {
-                        st = cvar.wait(st).unwrap_or_else(|e| e.into_inner());
-                    }
-                    if st.dirty_version == written_version && st.shutdown {
-                        break;
-                    }
-                    st.dirty_version
-                };
-
-                // Acquire all state locks in exact lock order, snapshot in memory, and drop
-                // all locks before JSON serialization and disk I/O.
-                let schema = {
+            let mut last_flush = Instant::now();
+            while let Some(target_version) =
+                notifier.wait_for_flush(written_version, flush_interval, last_flush)
+            {
+                // Acquire all state locks in exact lock order, clone raw collections in memory,
+                // and drop all locks before off-lock sorting, JSON serialization, and disk I/O.
+                let raw_snapshot = {
                     let queue = work_queue_writer.lock().unwrap_or_else(|e| e.into_inner());
                     let workers = active_workers_writer
                         .lock()
@@ -783,16 +780,18 @@ pub(super) fn run_controller_with_config_impl(
                         .lock()
                         .unwrap_or_else(|e| e.into_inner());
                     let next_attempt_id = attempt_id_writer.load(Ordering::Relaxed);
-                    build_checkpoint_schema(
+                    capture_raw_checkpoint_snapshot(
                         &queue,
                         &workers,
                         &completed,
                         &retries,
                         &committed,
                         next_attempt_id,
-                        Some(handshake_config_writer.clone()),
                     )
                 };
+
+                let schema =
+                    raw_snapshot.into_checkpoint_schema(Some(handshake_config_writer.clone()));
 
                 write_checkpoint_schema(
                     &checkpoint_path_writer,
@@ -800,6 +799,7 @@ pub(super) fn run_controller_with_config_impl(
                     #[cfg(test)]
                     on_write_hook.as_deref(),
                 );
+                last_flush = Instant::now();
                 written_version = target_version;
             }
         })
