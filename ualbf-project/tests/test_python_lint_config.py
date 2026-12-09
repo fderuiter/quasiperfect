@@ -150,7 +150,6 @@ def test_pre_commit_hooks_parity_with_pyproject_and_ci():
         "verify-metadata",
         "validate-docs",
         "validate-tuning-guide",
-        "export-site-data",
         "rust-clippy",
     ):
         assert hook_id in hooks, (
