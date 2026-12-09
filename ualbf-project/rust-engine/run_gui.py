@@ -226,6 +226,8 @@ class CursesGUI(
         self.filter_query = getattr(args, "filter", "") or ""
         self.level_filter = "all"
         self.search_match_index: int | None = None
+        self.toast_text: str = ""
+        self.toast_expires_at: float = 0.0
         self.script_dir = _SCRIPT_DIR
 
         # ── Bounds ──────────────────────────────────────────────────────
@@ -311,6 +313,7 @@ class CursesGUI(
             stop_event=self.stop_event,
         )
         self.lean_initialized = False
+        self.skip_next_lean_build = False
         self.show_lean_overlay = False
         self.lean_scroll_offset = 0
 

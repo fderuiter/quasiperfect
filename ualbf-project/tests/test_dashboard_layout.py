@@ -239,3 +239,80 @@ def test_footer_modal_prompt_never_collides_with_timestamp(
         assert "TAIL_" in fl.text
     else:
         assert f"{query}_" in fl.text
+
+
+@pytest.mark.parametrize("width", range(70, 121))
+@pytest.mark.parametrize("state", [RunState.FAILED_LEAN, RunState.FAILED_ENGINE])
+@pytest.mark.parametrize("can_raise", [False, True])
+@pytest.mark.parametrize("log_rows", [0, 1])
+def test_failure_footers_include_lean_and_scroll_hints_without_clipping(
+    width: int, state: RunState, can_raise: bool, log_rows: int
+):
+    """FAILED_LEAN and FAILED_ENGINE footers include l=Lean and scroll hints and stay < max_text_w across 70..120."""
+    ts = " 12:34:56 "
+    raw = compute_footer_text(
+        state,
+        width=width,
+        can_raise_bounds=can_raise,
+        log_visible_rows=log_rows,
+    )
+    fl = compute_footer_layout(
+        24,
+        width,
+        state,
+        timestamp=ts,
+        can_raise_bounds=can_raise,
+        log_visible_rows=log_rows,
+    )
+    assert len(raw) < fl.max_text_w
+    assert fl.text == raw
+    assert fl.text_x + len(fl.text) < fl.timestamp_x
+    assert "l=Lean" in fl.text
+    assert "r=Retry" in fl.text
+    if can_raise:
+        assert "s=Skip" in fl.text
+    has_scroll = any(tok in fl.text for tok in ("j/k", "↑/↓"))
+    assert has_scroll is (log_rows > 0)
+
+
+def test_lean_overlay_footer_advertises_l_and_esc_and_toast_priority():
+    """Lean overlay footer advertises l/Esc, and toast_text yields only to SHUTTING_DOWN and modal prompts."""
+    for width in (70, 100):
+        overlay_text = compute_footer_text(
+            RunState.RUNNING_ENGINE,
+            width=width,
+            show_lean_overlay=True,
+        )
+        assert "l/Esc" in overlay_text
+
+    toast = " ✓ Saved logs/dashboard_snapshot_20261209_120000.json "
+    fl_toast = compute_footer_layout(
+        24,
+        70,
+        RunState.FAILED_LEAN,
+        timestamp=" 12:34:56 ",
+        show_lean_overlay=True,
+        toast_text=toast,
+    )
+    assert "logs/dashboard_snapshot_20261209_120000.json" in fl_toast.text
+    assert fl_toast.text_x + len(fl_toast.text) < fl_toast.timestamp_x
+
+    fl_search = compute_footer_layout(
+        24,
+        70,
+        RunState.RUNNING_ENGINE,
+        timestamp=" 12:34:56 ",
+        input_mode="search",
+        input_query="err",
+        toast_text=toast,
+    )
+    assert "Search: err_" in fl_search.text
+
+    fl_shutdown = compute_footer_layout(
+        24,
+        70,
+        RunState.SHUTTING_DOWN,
+        timestamp=" 12:34:56 ",
+        toast_text=toast,
+    )
+    assert "Shutting down" in fl_shutdown.text

@@ -60,6 +60,7 @@ class PipelineMixin:
     script_dir: str
     lean_project: str
     lean_status: Any
+    skip_next_lean_build: bool
     current_run: int
     last_run_success: bool | None
     last_engine_exit_code: int | None
@@ -232,6 +233,7 @@ class PipelineMixin:
             self.request_shutdown()
             return ActionOutcome.EXIT
         if action == PipelineAction.RETRY:
+            self.skip_next_lean_build = False
             self._enqueue_log(
                 f"↻ Retrying bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                 "phase",
@@ -245,6 +247,7 @@ class PipelineMixin:
                     "phase",
                 )
                 return ActionOutcome.STAY_IDLE
+            self.skip_next_lean_build = self.run_state == RunState.FAILED_LEAN
             self.bound_min = self.bound_max
             self.bound_max = min(self.bound_max + self.args.raise_step, _MAX_EXP)
             self._enqueue_log(
@@ -281,7 +284,11 @@ class PipelineMixin:
                 run_start = time.time()
 
                 # Phase 0a: Lean Build
-                if not self.args.skip_lean_build:
+                skip_lean = self.args.skip_lean_build or getattr(
+                    self, "skip_next_lean_build", False
+                )
+                self.skip_next_lean_build = False
+                if not skip_lean:
                     self.run_state = RunState.RUNNING_LEAN
                     self.queue.put(
                         {

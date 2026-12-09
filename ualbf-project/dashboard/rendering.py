@@ -100,6 +100,8 @@ class RenderMixin(InputMixin):
     log_lines: collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
     log_scroll_offset: int
     auto_follow: bool
+    toast_text: str
+    toast_expires_at: float
     throughput_hist: list[float]
     bound_history: list[tuple[int, int, str, float]]
     lean_status: Any
@@ -230,6 +232,18 @@ class RenderMixin(InputMixin):
             return 0
         return self._compute_layout().log_visible_rows
 
+    def _active_toast_text(self) -> str:
+        """Return active footer toast text if unexpired, clearing expired state."""
+        toast = getattr(self, "toast_text", "")
+        if not toast:
+            return ""
+        expires_at = getattr(self, "toast_expires_at", 0.0)
+        if time.monotonic() >= expires_at:
+            self.toast_text = ""
+            self.toast_expires_at = 0.0
+            return ""
+        return toast
+
     def get_footer_text(
         self,
         width: int | None = None,
@@ -262,6 +276,7 @@ class RenderMixin(InputMixin):
             max_exp=_MAX_EXP,
             input_mode=input_mode,
             input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
 
     def _draw_loop(self):
@@ -781,6 +796,7 @@ class RenderMixin(InputMixin):
             max_exp=_MAX_EXP,
             input_mode=input_mode,
             input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
         safe_addstr(
             self.stdscr,
@@ -835,7 +851,7 @@ class RenderMixin(InputMixin):
             panel_x,
             panel_w,
             panel_h,
-            f"Lean 4 Proof Status [{range_str}] (press 'l' to close)",
+            f"Lean 4 Proof Status [{range_str}] (l/Esc to close)",
             self.C_MAGENTA,
         )
 
