@@ -252,7 +252,6 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
         "scripts/check_literals.py",
         "scripts/check_python_quality.py",
         "scripts/export_lean_specs.py",
-        "scripts/export_site_data.py",
         "scripts/parse_latex_log.py",
         "scripts/validate_docs.py",
         "scripts/validate_paper.py",

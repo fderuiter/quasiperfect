@@ -378,7 +378,7 @@ LEAN
         if: github.event_name == 'pull_request' && needs.detect-changes.outputs.site_lockfile_without_flake == 'true'
         run: |
           echo "::error::site/package-lock.json was modified without updating siteNpmDepsHash in flake.nix."
-          echo "Update siteNpmDepsHash in flake.nix (see the 'Got: sha256-...' hash from verify-frontend) and run 'python3 ualbf-project/scripts/export_site_data.py'."
+          echo "Update siteNpmDepsHash in flake.nix (see the 'Got: sha256-...' hash from verify-frontend)."
           exit 1
 
       - name: Setup Nix & Cache
@@ -404,9 +404,6 @@ LEAN
 
       - name: Run Python Quality Checks
         run: nix develop --command bash -c "cd ualbf-project && make check-python SKIP_LITERALS_CHECK=1 SKIP_VERIFICATION_LIB=1"
-
-      - name: Verify Site Data Bundle
-        run: nix develop --command bash -c "cd ualbf-project && make verify-site-data"
 
       - name: Upload Python Coverage Report
         if: always()
@@ -457,7 +454,7 @@ LEAN
       - name: Build and Check Static Site (Nix)
         run: |
           if ! SITE_OUT=$(nix build ".#checks.${NIX_ARCH}.site" --no-link --print-out-paths); then
-            echo "::error::Nix build of .#checks.${NIX_ARCH}.site failed. If site/package-lock.json changed, update siteNpmDepsHash in flake.nix to the 'Got: sha256-...' hash above and run 'python3 ualbf-project/scripts/export_site_data.py'."
+            echo "::error::Nix build of .#checks.${NIX_ARCH}.site failed. If site/package-lock.json changed, update siteNpmDepsHash in flake.nix to the 'Got: sha256-...' hash above."
             exit 1
           fi
           rm -rf site/dist

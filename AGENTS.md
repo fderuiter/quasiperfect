@@ -40,7 +40,7 @@ The commit hooks run fast static checks:
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
-- **Metadata, docs, tuning guide, and site data** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`, `export-site-data`): run fast manifest, spec, tuning-guide, and site-data integrity checks on `pre-commit`.
+- **Metadata, docs, and tuning guide** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`): run fast manifest, spec, and tuning-guide integrity checks on `pre-commit`.
 - **Rust Clippy** (`rust-clippy`, `pre-push` stage): runs the workspace and feature-gated `cargo clippy ... -- -D warnings` checks before pushing.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
@@ -89,10 +89,6 @@ make check-core
 # when invoking pytest directly from ualbf-project/ with coverage enabled, pass
 # `--cov-config=../pyproject.toml`.
 make check-python
-
-# Site data bundle consistency check (ci.yml: verify-python)
-# Runs: python3 scripts/export_site_data.py --check
-make verify-site-data
 
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
 make check-paper
@@ -212,7 +208,7 @@ make site-build
 make site-check
 ```
 
-For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-python` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix` and re-running `python3 ualbf-project/scripts/export_site_data.py`:
+For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-python` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix`:
 
 ```bash
 NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
