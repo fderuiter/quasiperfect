@@ -37,8 +37,9 @@ def _setup_staging_workspace(
             "dist",
             ".astro",
             "target",
-            "build",
         }
+        if os.path.basename(path) != "rust-engine":
+            ignored.add("build")
         if ".lake" in names:
             ignored.add(".lake")
         return list(ignored)

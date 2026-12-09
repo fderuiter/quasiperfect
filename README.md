@@ -444,7 +444,7 @@ python3 verify_cert.py --proof-tree-bundle target/bundle_10e10 --workers 4 --che
 
 **Zero-compilation pure-Python reference search (`reference_search.py`):**
 
-To experiment with exact proof-tree certificate emission or run the reference search without compiling the Rust engine, use `ualbf-project/reference_search.py` (exact Python integer and rational arithmetic, fail-closed, outside the TCB). You can emit and Lean-verify a reference proof tree with the **reference-proof-tree** Make target (override **REF_PROOF_TREE_BOUND**, default 1000000, and **REF_PROOF_TREE_OUT**) or run `reference_search.py` directly with zero compilation:
+To experiment with exact proof-tree certificate emission or run the reference search without compiling the Rust engine, use `ualbf-project/reference_search.py` (exact Python integer and rational arithmetic, fail-closed, outside the TCB). You can emit and Lean-verify a reference proof tree with **make reference-proof-tree** (override **REF_PROOF_TREE_BOUND**, default 1000000, and **REF_PROOF_TREE_OUT**) or run `reference_search.py` directly with zero compilation:
 
 ```bash
 cd ualbf-project
@@ -596,7 +596,7 @@ cd ualbf-project
 make verify-sync
 ```
 
-To run targeted read-only theorem audits without staging copies, TCB hashing, rebuilding `verification-lib`, or modifying `proof_manifest.json`, pass **THEOREM** and/or **FILE** overrides to the **audit** Make target (or invoke `auditor.py` directly with repeatable **--theorem** / **--file** flags):
+To run targeted read-only theorem audits without staging copies, TCB hashing, rebuilding `verification-lib`, or modifying `proof_manifest.json`, pass **THEOREM=...** and/or **FILE=...** to **make audit** (or invoke `auditor.py` directly with repeatable **--theorem** / **--file** flags):
 ```bash
 cd ualbf-project
 make audit THEOREM=UALBF.Engine.ruleA_safe
