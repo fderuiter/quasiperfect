@@ -1,13 +1,8 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import Math from '../components/Math.astro';
+import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
-import {
-  loadBoundsManifest,
-  loadProofManifest,
-  theoremSlug,
-  theoremSourceUrl,
-} from '../lib/manifests';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { loadBoundsManifest, loadProofManifest, theoremSlug, theoremSourceUrl } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 const proofManifest = loadProofManifest();
@@ -36,7 +31,8 @@ const keyClaims = [
   },
   {
     claim: `Coprime-to-15 factor bound (omega(N) >= ${boundsManifest.omega_bounds.prasad_sunitha.proof_bound})`,
-    statement: 'Any quasiperfect number with gcd(N, 15) = 1 has at least 15 distinct prime factors (Prasad & Sunitha, 2017).',
+    statement:
+      'Any quasiperfect number with gcd(N, 15) = 1 has at least 15 distinct prime factors (Prasad & Sunitha, 2017).',
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
   },
   {
@@ -68,12 +64,12 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
     <p class="eyebrow">Unified Algebraic-Lattice Bipartition Framework (UALBF)</p>
     <h1 id="hero-heading">Formal Verification &amp; Bipartition Methods for Quasiperfect Numbers</h1>
     <p class="lead">
-      A <strong>quasiperfect number</strong> is a positive integer <Math tex="N" /> whose sum of divisors satisfies
-      <Math tex={String.raw`\sigma(N) = 2N + 1`} />. No quasiperfect number has ever been found, nor has their non-existence been
-      proved for all <Math tex="N" />. UALBF pairs machine-checked Lean 4 proofs with a prototype Rust bipartition
+      A <strong>quasiperfect number</strong> is a positive integer <MathFormula tex="N" /> whose sum of divisors satisfies
+      <MathFormula tex={String.raw`\sigma(N) = 2N + 1`} />. No quasiperfect number has ever been found, nor has their non-existence been
+      proved for all <MathFormula tex="N" />. UALBF pairs machine-checked Lean 4 proofs with a prototype Rust bipartition
       search engine.
     </p>
-    <Math tex={String.raw`\sigma(N) = 2N + 1, \quad N = m^2 \text{ odd}, \quad \forall q \mid \sigma(N)\ (q \text{ odd prime}) \implies q \equiv 1, 3 \pmod{8}`} display={true} label="Quasiperfect defining equation and Cattaneo-Legendre conditions" />
+    <MathFormula tex={String.raw`\sigma(N) = 2N + 1, \quad N = m^2 \text{ odd}, \quad \forall q \mid \sigma(N)\ (q \text{ odd prime}) \implies q \equiv 1, 3 \pmod{8}`} display={true} label="Quasiperfect defining equation and Cattaneo-Legendre conditions" />
 
     <div class="cta-row">
       <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
@@ -137,8 +133,8 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
     <h2 id="verified-claims-heading">Verified Mathematical Claims Traceable to Lean 4</h2>
     <p>
       Every mathematical claim below traces directly to a machine-checked entry in <code>ualbf-project/proof_manifest.json</code>.
-      Historical external bounds (Alekseyev 2026: no QPN below <Math tex="10^{45}" />; Hagis &amp; Cohen 1982:
-      <Math tex="N > 10^{35}" />) are cited for context and are distinct from the UALBF prototype engine.
+      Historical external bounds (Alekseyev 2026: no QPN below <MathFormula tex="10^{45}" />; Hagis &amp; Cohen 1982:
+      <MathFormula tex="N > 10^{35}" />) are cited for context and are distinct from the UALBF prototype engine.
     </p>
 
     <div class="table-wrap" tabindex="0">

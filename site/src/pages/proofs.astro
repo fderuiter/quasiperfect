@@ -1,13 +1,8 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
+import BaseLayout from '../layouts/BaseLayout.astro';
 import { buildLeanProofGraph } from '../lib/leanGraph';
-import {
-  getTheoremByName,
-  loadProofManifest,
-  theoremSlug,
-  theoremSourceUrl,
-} from '../lib/manifests';
+import { getTheoremByName, loadProofManifest, theoremSlug, theoremSourceUrl } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();

@@ -8,7 +8,12 @@
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview",
-    "check": "node scripts/check-site.mjs"
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check && tsc --noEmit",
+    "check": "node scripts/check-site.mjs",
+    "check:static": "node scripts/check-frontend-static.mjs",
+    "check:css": "node scripts/check-frontend-static.mjs --css-only"
   },
   "dependencies": {
     "@astrojs/preact": "^6.1.6",
@@ -17,6 +22,7 @@
     "preact": "^10.26.5"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.12",
     "@types/katex": "^0.16.7",
     "typescript": "^5.8.3"
   }
