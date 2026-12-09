@@ -331,8 +331,8 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
         n_l: Uint::from_u64(1000),
         s_l: Uint::from_u64(1050),
         last_idx: 4,
-        // Euler product = (3/2)*(7/6)*(13/12)*(17/16) = 2.0136 < 2.0522 so EulerCeiling does not prune first.
-        factors: vec![3, 7, 13, 17],
+        // Euler product = (3/2)*(7/6)*(13/12)*(19/18) = 2.0012 < 2.0094 so EulerCeiling does not prune first.
+        factors: vec![3, 7, 13, 19],
         sigma_factors: vec![],
         sigma_factors_u64: vec![],
         active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
