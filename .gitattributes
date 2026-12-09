@@ -12,6 +12,7 @@
 *.h diff=cpp
 *.css diff=css
 *.html diff=html
+*.astro diff=html
 
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)

@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import ts from 'typescript';
+import { checkLeanGraph } from './checks/lean-graph.mjs';
+import { checkRaycastPresets } from './checks/raycast-presets.mjs';
 import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -450,356 +452,23 @@ for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
   }
 }
 
-// 10. Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility) and source citations
-const raycastIslandPath = path.join(SITE_DIR, 'src', 'components', 'islands', 'RaycastPocklingtonIsland.tsx');
-const raycastIslandSrc = fs.readFileSync(raycastIslandPath, 'utf-8');
-const raycastSourceFile = ts.createSourceFile(
-  path.basename(raycastIslandPath),
-  raycastIslandSrc,
-  ts.ScriptTarget.ES2022,
-  true,
-  ts.ScriptKind.TSX,
-);
+// 10. Modular domain checks (extracted to site/scripts/checks/ to avoid monolithic merge conflicts)
+const { presetCount } = checkRaycastPresets({
+  siteDir: SITE_DIR,
+  ualbfDir: UALBF_DIR,
+  foundationsHtml,
+  bigintMath,
+  fail,
+});
 
-function extractRaycastPrefixPresets(sourceFile) {
-  const presets = [];
-  function visit(node) {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === 'PREFIX_PRESETS' &&
-      node.initializer &&
-      ts.isArrayLiteralExpression(node.initializer)
-    ) {
-      for (const elem of node.initializer.elements) {
-        if (!ts.isObjectLiteralExpression(elem)) continue;
-        const entry = {};
-        for (const prop of elem.properties) {
-          if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) continue;
-          const key = prop.name.text;
-          if (ts.isStringLiteral(prop.initializer)) {
-            entry[key] = prop.initializer.text;
-          } else if (ts.isBigIntLiteral(prop.initializer)) {
-            entry[key] = BigInt(prop.initializer.text.slice(0, -1));
-          }
-        }
-        presets.push(entry);
-      }
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(sourceFile);
-  return presets;
-}
-
-const raycastPresets = extractRaycastPrefixPresets(raycastSourceFile);
-if (raycastPresets.length === 0) {
-  fail('No PREFIX_PRESETS found in site/src/components/islands/RaycastPocklingtonIsland.tsx');
-}
-
-for (const preset of raycastPresets) {
-  if (
-    typeof preset.id !== 'string' ||
-    typeof preset.label !== 'string' ||
-    typeof preset.nL !== 'bigint' ||
-    typeof preset.sigmaNL !== 'bigint'
-  ) {
-    fail(`Malformed PREFIX_PRESETS entry in RaycastPocklingtonIsland.tsx: ${JSON.stringify(preset)}`);
-    continue;
-  }
-
-  if (preset.nL <= 1n) {
-    fail(`Raycast prefix preset "${preset.id}" must have nL > 1, got ${preset.nL}`);
-    continue;
-  }
-
-  const nLFactors = bigintMath.factorizeExact(preset.nL);
-  let expectedSigmaNL = 1n;
-  for (const { prime, exp } of nLFactors) {
-    if (prime < 3n) {
-      fail(`Raycast prefix preset "${preset.id}" contains non-odd prime factor ${prime}`);
-    }
-    if (!Number.isInteger(exp) || exp < 2 || exp % 2 !== 0) {
-      fail(`Raycast prefix preset "${preset.id}" prime ${prime} has non-positive-even exponent ${exp}`);
-    }
-    const sigma = bigintMath.computeSigmaPrimePower(prime, exp);
-    const invalidFactors = bigintMath.factorizeExact(sigma).filter((f) => !f.validMod8);
-    if (invalidFactors.length > 0) {
-      const detail = invalidFactors.map((f) => `${f.prime} (mod 8 = ${f.mod8})`).join(', ');
-      fail(`Raycast prefix preset "${preset.id}" fails Phase 1 mod-8 sieve at ${prime}^${exp}: ${detail}`);
-    }
-    expectedSigmaNL *= sigma;
-  }
-
-  if (preset.sigmaNL !== expectedSigmaNL) {
-    fail(`Raycast prefix preset "${preset.id}" sigmaNL mismatch: got ${preset.sigmaNL}, expected ${expectedSigmaNL}`);
-  }
-
-  const congruence = bigintMath.computeBipartitionCongruence(preset.nL, preset.sigmaNL);
-  if (congruence.gcdTwoNLSigma !== 1n) {
-    fail(
-      `Raycast prefix preset "${preset.id}" is non-invertible: gcd(2 * ${preset.nL}, ${preset.sigmaNL}) = ${congruence.gcdTwoNLSigma} (expected 1)`,
-    );
-  }
-  if (congruence.inverseModSigma === null || congruence.targetResidue === null) {
-    fail(`Raycast prefix preset "${preset.id}" produced null modular inverse or target residue`);
-  }
-}
-
-if (raycastIslandSrc.includes("?? 'none'")) {
-  fail('RaycastPocklingtonIsland.tsx still uses unexplained bare "none" fallback');
-}
-if (!raycastIslandSrc.includes('congruence.gcdTwoNLSigma')) {
-  fail('RaycastPocklingtonIsland.tsx must surface congruence.gcdTwoNLSigma in non-invertible fallback strings');
-}
-
-for (const staleCitation of ['factorization.rs:L851', 'factorization.rs:L709', 'TCB.md:L31-L32']) {
-  if (raycastIslandSrc.includes(staleCitation)) {
-    fail(`RaycastPocklingtonIsland.tsx still contains stale citation "${staleCitation}"`);
-  }
-  if (foundationsHtml.includes(staleCitation)) {
-    fail(`Built foundations/index.html still contains stale citation "${staleCitation}"`);
-  }
-}
-
-const factorizationCitations = [...raycastIslandSrc.matchAll(/factorization\.rs:L(\d+)/g)];
-if (factorizationCitations.length === 0) {
-  fail('RaycastPocklingtonIsland.tsx has no factorization.rs line citations to verify');
-}
-const tcbCitations = [...raycastIslandSrc.matchAll(/TCB\.md:L(\d+)(?:-L(\d+))?/g)];
-if (tcbCitations.length === 0) {
-  fail('RaycastPocklingtonIsland.tsx has no TCB.md line citations to verify');
-}
-
-const ualbfDirAvailable = fs.existsSync(UALBF_DIR);
-const factorizationRsPath =
-  process.env.UALBF_FACTORIZATION_RS_PATH || path.join(UALBF_DIR, 'rust-engine', 'src', 'math', 'factorization.rs');
-const tcbMdPath = process.env.UALBF_TCB_MD_PATH || path.join(UALBF_DIR, 'TCB.md');
-
-if (ualbfDirAvailable || process.env.UALBF_FACTORIZATION_RS_PATH) {
-  if (!fs.existsSync(factorizationRsPath)) {
-    fail(`Missing factorization.rs at ${factorizationRsPath} for citation verification`);
-  } else {
-    const factorizationLines = fs.readFileSync(factorizationRsPath, 'utf-8').split(/\r?\n/);
-    const raycastLines = raycastIslandSrc.split(/\r?\n/);
-    for (const match of factorizationCitations) {
-      const citedLine = Number(match[1]);
-      const actualLine = factorizationLines[citedLine - 1] ?? '';
-      const srcLineIndex = raycastIslandSrc.slice(0, match.index).split(/\r?\n/).length - 1;
-      const currentLine = raycastLines[srcLineIndex] ?? '';
-      const contextWindow = raycastLines.slice(Math.max(0, srcLineIndex - 3), srcLineIndex + 1).join('\n');
-      const scope =
-        currentLine.includes('verified_is_prime') || currentLine.includes('generate_and_verify_pocklington')
-          ? currentLine
-          : contextWindow;
-
-      const expectsVerifiedIsPrime =
-        scope.includes('verified_is_prime') && !scope.includes('generate_and_verify_pocklington');
-      const expectsPocklington = scope.includes('generate_and_verify_pocklington') || scope.includes('Pocklington');
-
-      if (expectsVerifiedIsPrime) {
-        if (!actualLine.includes('pub fn verified_is_prime(')) {
-          fail(
-            `Stale citation factorization.rs:L${citedLine}: expected "pub fn verified_is_prime(" at line ${citedLine}, found "${actualLine.trim()}"`,
-          );
-        }
-      } else if (expectsPocklington) {
-        if (!actualLine.includes('pub fn generate_and_verify_pocklington(')) {
-          fail(
-            `Stale citation factorization.rs:L${citedLine}: expected "pub fn generate_and_verify_pocklington(" at line ${citedLine}, found "${actualLine.trim()}"`,
-          );
-        }
-      } else if (
-        !actualLine.includes('pub fn verified_is_prime(') &&
-        !actualLine.includes('pub fn generate_and_verify_pocklington(')
-      ) {
-        fail(
-          `Stale citation factorization.rs:L${citedLine}: line ${citedLine} does not define a cited primality function ("${actualLine.trim()}")`,
-        );
-      }
-    }
-  }
-}
-
-if (ualbfDirAvailable || process.env.UALBF_TCB_MD_PATH) {
-  if (!fs.existsSync(tcbMdPath)) {
-    fail(`Missing TCB.md at ${tcbMdPath} for citation verification`);
-  } else {
-    const tcbLines = fs.readFileSync(tcbMdPath, 'utf-8').split(/\r?\n/);
-    for (const match of tcbCitations) {
-      const startLine = Number(match[1]);
-      const endLine = match[2] ? Number(match[2]) : startLine;
-      const excerpt = tcbLines.slice(startLine - 1, endLine).join('\n');
-      if (!excerpt.includes('Inputs Below 2^64') || !excerpt.includes('12-base screening assumption')) {
-        fail(
-          `Stale citation ${match[0]}: lines ${startLine}-${endLine} of TCB.md do not cover the Inputs Below 2^64 / 12-base screening assumption boundary`,
-        );
-      }
-    }
-  }
-}
-
-// 11. Validate Lean proof graph coverage, EXTRA_FFI_FILES classification, and MODULE_SPECS import edges against Lean sources
-async function loadLeanGraphModule() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-lean-graph-check-'));
-  try {
-    const transpile = (srcPath) => {
-      const source = fs.readFileSync(srcPath, 'utf-8');
-      return ts.transpileModule(source, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: path.basename(srcPath),
-      }).outputText;
-    };
-
-    const theoremUtilsJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'theoremUtils.ts'));
-    const manifestsJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'manifests.ts')).replace(
-      /from\s+['"]\.\/theoremUtils['"]/g,
-      "from './theoremUtils.mjs'",
-    );
-    const leanGraphJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'leanGraph.ts')).replace(
-      /from\s+['"]\.\/manifests['"]/g,
-      "from './manifests.mjs'",
-    );
-
-    const theoremUtilsTmp = path.join(tmpDir, 'theoremUtils.mjs');
-    const manifestsTmp = path.join(tmpDir, 'manifests.mjs');
-    const leanGraphTmp = path.join(tmpDir, 'leanGraph.mjs');
-    fs.writeFileSync(theoremUtilsTmp, theoremUtilsJs, 'utf-8');
-    fs.writeFileSync(manifestsTmp, manifestsJs, 'utf-8');
-    fs.writeFileSync(leanGraphTmp, leanGraphJs, 'utf-8');
-
-    const prevManifestEnv = process.env.UALBF_PROOF_MANIFEST_PATH;
-    process.env.UALBF_PROOF_MANIFEST_PATH = proofManifestPath;
-    try {
-      const leanGraph = await import(pathToFileURL(leanGraphTmp).href);
-      const graphNodes = leanGraph.buildLeanProofGraph();
-      return { leanGraph, graphNodes };
-    } finally {
-      if (prevManifestEnv === undefined) {
-        delete process.env.UALBF_PROOF_MANIFEST_PATH;
-      } else {
-        process.env.UALBF_PROOF_MANIFEST_PATH = prevManifestEnv;
-      }
-    }
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-}
-
-const leanImportsCache = new Map();
-function readLeanUalbfImports(relFile) {
-  if (leanImportsCache.has(relFile)) {
-    return leanImportsCache.get(relFile);
-  }
-  const fullPath = path.join(LEAN_PROOFS_DIR, relFile);
-  if (!fs.existsSync(fullPath)) {
-    fail(`Lean source file referenced by leanGraph.ts not found: ${fullPath}`);
-    leanImportsCache.set(relFile, null);
-    return null;
-  }
-  const imports = new Set();
-  for (const line of fs.readFileSync(fullPath, 'utf-8').split(/\r?\n/)) {
-    const match = line.match(/^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b/);
-    if (match) {
-      imports.add(match[1]);
-    }
-  }
-  leanImportsCache.set(relFile, imports);
-  return imports;
-}
-
-function leanFileToModuleName(relFile) {
-  return relFile.replace(/\.lean$/, '').replace(/\//g, '.');
-}
-
-const { leanGraph, graphNodes } = await loadLeanGraphModule();
-
-// 11a. Every theorem in proof_manifest.json maps to exactly one node in buildLeanProofGraph()
-const theoremOwners = new Map();
-let totalGraphTheorems = 0;
-for (const node of graphNodes) {
-  for (const thm of node.theorems) {
-    totalGraphTheorems += 1;
-    const owners = theoremOwners.get(thm.name) ?? [];
-    owners.push(node.id);
-    theoremOwners.set(thm.name, owners);
-  }
-}
-const manifestTheoremNames = new Set(proofManifest.theorems.map((t) => t.name));
-for (const thm of proofManifest.theorems) {
-  const owners = theoremOwners.get(thm.name) ?? [];
-  if (owners.length === 0) {
-    fail(
-      `Manifest theorem "${thm.name}" (${thm.file}) is not mapped to any node in buildLeanProofGraph() (add a spec to MODULE_SPECS)`,
-    );
-  } else if (owners.length > 1) {
-    fail(
-      `Manifest theorem "${thm.name}" (${thm.file}) is mapped to multiple nodes in buildLeanProofGraph(): ${owners.join(', ')}`,
-    );
-  }
-}
-for (const [thmName, owners] of theoremOwners.entries()) {
-  if (!manifestTheoremNames.has(thmName)) {
-    fail(`Graph node(s) ${owners.join(', ')} contain theorem "${thmName}" not present in proof_manifest.json`);
-  }
-}
-if (totalGraphTheorems !== proofManifest.theorems.length) {
-  fail(
-    `buildLeanProofGraph() total theorem count (${totalGraphTheorems}) != proof_manifest.json (${proofManifest.theorems.length})`,
-  );
-}
-
-// 11b. Every file in EXTRA_FFI_FILES is either UALBF/FFI*.lean or directly imports UALBF.FFI
-for (const ffiFile of leanGraph.EXTRA_FFI_FILES) {
-  const imports = readLeanUalbfImports(ffiFile);
-  if (!imports) continue;
-  const isFfiCoreFile = /^UALBF\/FFI[^/]*\.lean$/.test(ffiFile);
-  if (!isFfiCoreFile && !imports.has('UALBF.FFI')) {
-    fail(`EXTRA_FFI_FILES entry "${ffiFile}" is neither an UALBF/FFI*.lean file nor directly imports UALBF.FFI`);
-  }
-}
-
-// 11c. Every declared edge in MODULE_SPECS matches an `import UALBF.*` line in the corresponding Lean file
-const specById = new Map();
-for (const spec of leanGraph.MODULE_SPECS) {
-  if (specById.has(spec.id)) {
-    fail(`Duplicate MODULE_SPECS node id "${spec.id}"`);
-  }
-  specById.set(spec.id, spec);
-}
-for (const spec of leanGraph.MODULE_SPECS) {
-  const sourceFiles = spec.id === 'FFI' ? [...leanGraph.EXTRA_FFI_FILES] : [spec.file];
-  const actualImports = new Set();
-  let missingSource = false;
-  for (const srcFile of sourceFiles) {
-    const fileImports = readLeanUalbfImports(srcFile);
-    if (!fileImports) {
-      missingSource = true;
-      continue;
-    }
-    for (const imp of fileImports) {
-      actualImports.add(imp);
-    }
-  }
-  if (missingSource) continue;
-
-  for (const impId of spec.imports) {
-    const targetSpec = specById.get(impId);
-    if (!targetSpec) {
-      fail(`MODULE_SPECS node "${spec.id}" declares unknown import "${impId}"`);
-      continue;
-    }
-    const expectedLeanModule = leanFileToModuleName(targetSpec.file);
-    if (!actualImports.has(expectedLeanModule)) {
-      fail(
-        `MODULE_SPECS edge "${spec.id}" -> "${impId}" does not match any "import ${expectedLeanModule}" in ${sourceFiles.join(', ')}`,
-      );
-    }
-  }
-}
+const { nodeCount, theoremCount } = await checkLeanGraph({
+  siteDir: SITE_DIR,
+  leanProofsDir: LEAN_PROOFS_DIR,
+  proofManifestPath,
+  proofManifest,
+  proofsHtml,
+  fail,
+});
 
 if (errors.length > 0) {
   console.error(`Site check failed with ${errors.length} error(s):`);
@@ -809,6 +478,16 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${graphNodes.length} Lean proof graph nodes (${totalGraphTheorems} theorems), ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, ${raycastPresets.length} raycast prefix presets verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
-);
+const summaryParts = [
+  `${requiredPages.length} pages`,
+  '4 declarative SVG islands',
+  `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
+  `${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified`,
+  `${presetCount} raycast prefix presets verified`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems)`,
+  'all JS chunks < 30 KB gzipped',
+  'zero broken links',
+  'zero JS on index.html',
+];
+
+console.log(`Site check passed: ${summaryParts.join(', ')}.`);
