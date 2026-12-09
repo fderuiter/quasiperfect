@@ -11,6 +11,7 @@
       "src/**/*.ts",
       "src/**/*.tsx",
       "src/**/*.css",
+      "src/**/*.astro",
       "!node_modules",
       "!dist",
       "!.astro"
@@ -39,5 +40,18 @@
         "noImportantStyles": "off"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedImports": "off",
+            "noUnusedVariables": "off"
+          }
+        }
+      }
+    }
+  ]
 }

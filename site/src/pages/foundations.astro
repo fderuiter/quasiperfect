@@ -1,16 +1,11 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import Math from '../components/Math.astro';
-import PrototypeCaveats from '../components/PrototypeCaveats.astro';
-import Mod8SieveIsland from '../components/islands/Mod8SieveIsland';
 import BipartitionTreeIsland from '../components/islands/BipartitionTreeIsland';
+import Mod8SieveIsland from '../components/islands/Mod8SieveIsland';
 import RaycastPocklingtonIsland from '../components/islands/RaycastPocklingtonIsland';
-import {
-  REPO_BASE_URL,
-  getTheoremByName,
-  loadBoundsManifest,
-  theoremSourceUrl,
-} from '../lib/manifests';
+import MathFormula from '../components/Math.astro';
+import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getTheoremByName, loadBoundsManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
 
 const bounds = loadBoundsManifest();
 const mod8Thm = getTheoremByName('UALBF.QPN.Obstruction.legendre_cattaneo_obstruction');
@@ -42,20 +37,20 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
   <section aria-labelledby="mod8-section-heading">
     <h2 id="mod8-section-heading">1. Phase 1: Legendre-Cattaneo Modulo-8 Obstruction</h2>
     <p>
-      Because every quasiperfect number is an odd perfect square <Math tex="N = m^2" />, we have
-      <Math tex={String.raw`\sigma(N) = 2m^2 + 1`} />. If an odd prime <Math tex="q" /> divides <Math tex={String.raw`\sigma(N)`} />, then
-      <Math tex={String.raw`2m^2 \equiv -1 \pmod{q}`} />, which implies <Math tex="-2" /> is a quadratic residue modulo
-      <Math tex="q" />. By quadratic reciprocity:
+      Because every quasiperfect number is an odd perfect square <MathFormula tex="N = m^2" />, we have
+      <MathFormula tex={String.raw`\sigma(N) = 2m^2 + 1`} />. If an odd prime <MathFormula tex="q" /> divides <MathFormula tex={String.raw`\sigma(N)`} />, then
+      <MathFormula tex={String.raw`2m^2 \equiv -1 \pmod{q}`} />, which implies <MathFormula tex="-2" /> is a quadratic residue modulo
+      <MathFormula tex="q" />. By quadratic reciprocity:
     </p>
-    <Math
+    <MathFormula
       tex={String.raw`\left(\frac{-2}{q}\right) = 1 \iff q \equiv 1 \text{ or } 3 \pmod{8}`}
       display={true}
       label="Legendre symbol of minus 2 over q equals 1 if and only if q is congruent to 1 or 3 modulo 8"
     />
     <p>
-      Because <Math tex={String.raw`\sigma`} /> is multiplicative over prime powers, any prime power <Math tex="p^{2e}" /> whose
-      divisor sum <Math tex={String.raw`\sigma(p^{2e}) = \sum_{k=0}^{2e} p^k`} /> has a prime factor
-      <Math tex={String.raw`q \equiv 5 \text{ or } 7 \pmod{8}`} /> is immediately excluded from any quasiperfect factorization.
+      Because <MathFormula tex={String.raw`\sigma`} /> is multiplicative over prime powers, any prime power <MathFormula tex="p^{2e}" /> whose
+      divisor sum <MathFormula tex={String.raw`\sigma(p^{2e}) = \sum_{k=0}^{2e} p^k`} /> has a prime factor
+      <MathFormula tex={String.raw`q \equiv 5 \text{ or } 7 \pmod{8}`} /> is immediately excluded from any quasiperfect factorization.
     </p>
 
     <Mod8SieveIsland
@@ -70,10 +65,10 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
   <section aria-labelledby="dfs-section-heading">
     <h2 id="dfs-section-heading">2. Phase 2: Prefix DFS &amp; Pruning Bounds</h2>
     <p>
-      Admissible prime powers from Phase 1 are combined into coprime odd-square prefixes <Math tex={String.raw`N_L`} />.
-      Branches are pruned using Lean-verified <Math tex={String.raw`\omega(N)`} /> lower bounds (
-      <Math tex={String.raw`\omega(N) \ge 15`} /> for <Math tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
-      <Math tex={String.raw`\omega(N) \ge 7`} /> unconditionally) and exact rational abundancy ceilings from{' '}
+      Admissible prime powers from Phase 1 are combined into coprime odd-square prefixes <MathFormula tex={String.raw`N_L`} />.
+      Branches are pruned using Lean-verified <MathFormula tex={String.raw`\omega(N)`} /> lower bounds (
+      <MathFormula tex={String.raw`\omega(N) \ge 15`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
+      <MathFormula tex={String.raw`\omega(N) \ge 7`} /> unconditionally) and exact rational abundancy ceilings from{' '}
       <code>bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
       explicitly flagged and rejected by <code>checkCert</code>.
     </p>
@@ -99,10 +94,10 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
   <section aria-labelledby="raycast-section-heading">
     <h2 id="raycast-section-heading">3. Phase 4: Exact Ray-Casting &amp; Pocklington Primality</h2>
     <p>
-      Factor a candidate odd square into coprime prefix and suffix parts <Math tex={String.raw`N = N_L \cdot N_R`} /> with
-      <Math tex={String.raw`\gcd(N_L, N_R) = 1`} />. By multiplicativity of <Math tex={String.raw`\sigma`} />:
+      Factor a candidate odd square into coprime prefix and suffix parts <MathFormula tex={String.raw`N = N_L \cdot N_R`} /> with
+      <MathFormula tex={String.raw`\gcd(N_L, N_R) = 1`} />. By multiplicativity of <MathFormula tex={String.raw`\sigma`} />:
     </p>
-    <Math
+    <MathFormula
       tex={String.raw`\sigma(N_L) \cdot \sigma(N_R) = 2 N_L N_R + 1 \implies N_R \cdot 2 N_L \equiv -1 \pmod{\sigma(N_L)}`}
       display={true}
       label="Bipartition congruence: N_R times 2 N_L is congruent to -1 modulo sigma(N_L)"
@@ -110,7 +105,7 @@ const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/s
     <p>
       When verifying large prime candidates in Phase 4, the engine rejects probabilistic 20-base Miller-Rabin sufficiency
       as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = false</code>) and requires a verified
-      Pocklington certificate for all inputs <Math tex={String.raw`n \ge 2^{64}`} />.
+      Pocklington certificate for all inputs <MathFormula tex={String.raw`n \ge 2^{64}`} />.
     </p>
 
     <RaycastPocklingtonIsland

@@ -21,6 +21,62 @@ on:
   workflow_dispatch:
 
 jobs:
+  detect-changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ steps.changes.outputs.frontend }}
+      site_lockfile_without_flake: ${{ steps.changes.outputs.site_lockfile_without_flake }}
+    steps:
+      - name: Classify Changed Files
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "Non-PR event (${EVENT_NAME}); enabling frontend verification."
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "site_lockfile_without_flake=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_FILES="$(gh api --paginate \
+            "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
+
+          frontend=false
+          site_lockfile_touched=false
+          flake_nix_touched=false
+          while IFS= read -r file; do
+            case "$file" in
+              site/*|site-audit/*|flake.nix|flake.lock|ualbf-project/proof_manifest.json|ualbf-project/bounds_manifest.json|.github/workflows/ci.yml)
+                frontend=true
+                ;;
+            esac
+            if [ "$file" = "site/package-lock.json" ]; then
+              site_lockfile_touched=true
+            elif [ "$file" = "flake.nix" ]; then
+              flake_nix_touched=true
+            fi
+          done <<< "$PR_FILES"
+
+          site_lockfile_without_flake=false
+          if [ "$site_lockfile_touched" = "true" ] && [ "$flake_nix_touched" != "true" ]; then
+            site_lockfile_without_flake=true
+          fi
+
+          echo "Detected frontend-relevant changes: ${frontend}"
+          echo "Detected site/package-lock.json without flake.nix: ${site_lockfile_without_flake}"
+          echo "frontend=${frontend}" >> "$GITHUB_OUTPUT"
+          echo "site_lockfile_without_flake=${site_lockfile_without_flake}" >> "$GITHUB_OUTPUT"
+
   # Stage 1: Environment Gating & Evaluation
   core-gating:
     name: Core Nix Verification Gating
@@ -78,14 +134,40 @@ jobs:
         run: |
           OUT_PATH=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --print-out-paths)
           cp "$OUT_PATH/main.pdf" ./main.pdf
+          sha256sum main.pdf > main.pdf.sha256
 
       - name: Upload Compiled PDF
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compiled-paper
-          path: main.pdf
+          path: |
+            main.pdf
+            main.pdf.sha256
           if-no-files-found: error
+
+  attest-paper:
+    name: Attest Compiled Paper Provenance
+    runs-on: ubuntu-latest
+    needs: [core-gating]
+    if: github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - name: Download Compiled PDF Artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: compiled-paper
+
+      - name: Verify Paper SHA-256 Checksum
+        run: sha256sum -c main.pdf.sha256
+
+      - name: Attest Build Provenance for Compiled Paper
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: main.pdf
 
   build-verification-lib:
     name: Build verification-lib Extension
@@ -156,12 +238,9 @@ jobs:
           path: ualbf-project
 
       - name: Populate Pre-built Lean Objects
-        run: |
-          chmod -R +w ualbf-project/lean4-proofs || true
-          rm -rf ualbf-project/lean4-proofs/.lake || true
-          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
-          chmod -R +w ualbf-project/lean4-proofs/.lake || true
-          python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
+        uses: ./.github/actions/populate-lean-objects
+        with:
+          archive-path: ${{ runner.temp }}/lean-artifact/lean-lake.tar.gz
 
       - name: Run Unified Quality Checks
         run: |
@@ -239,12 +318,9 @@ jobs:
           path: ualbf-project
 
       - name: Populate Pre-built Lean Objects
-        run: |
-          chmod -R +w ualbf-project/lean4-proofs || true
-          rm -rf ualbf-project/lean4-proofs/.lake || true
-          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
-          chmod -R +w ualbf-project/lean4-proofs/.lake || true
-          python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
+        uses: ./.github/actions/populate-lean-objects
+        with:
+          archive-path: ${{ runner.temp }}/lean-artifact/lean-lake.tar.gz
 
       - name: Run Cargo Test Workspace
         run: |
@@ -267,15 +343,43 @@ jobs:
             python3 verify_cert.py --proof-tree-bundle \"\$TMP_BUNDLE/bundle\" --workers 2 --checkpoint \"\$TMP_BUNDLE/ckpt.json\" --json
           "
 
+      - name: Verify Pure-Kernel Sharded Lean Certificate (B = 10)
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            cd ualbf-project/lean4-proofs
+            lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
+            AXIOM_OUT=$(lake env lean --stdin <<'\''LEAN'\''
+import UALBF.Certificate.Bound10Cert
+#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : ∀ N < 10 ^ 10, ¬ IsQuasiperfect N)
+#print axioms UALBF.Certificate.Soundness.checkCert_sound
+#print axioms UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10
+LEAN
+            )
+            echo "$AXIOM_OUT"
+            if echo "$AXIOM_OUT" | grep -qE "Lean\.ofReduceBool|sorryAx|native_decide"; then
+              echo "ERROR: Forbidden axiom detected in pure-kernel certificate!"
+              exit 1
+            fi
+            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Soundness.checkCert_sound.*\[propext, Classical.choice, Quot.sound\]"
+            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10.*\[propext, Classical.choice, Quot.sound\]"
+          '
+
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
-    needs: [build-verification-lib]
+    needs: [build-verification-lib, detect-changes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify GitHub Action SHA Pins
         run: python3 ualbf-project/scripts/check_action_pins.py
+
+      - name: Guard Against Nix siteNpmDepsHash Drift
+        if: github.event_name == 'pull_request' && needs.detect-changes.outputs.site_lockfile_without_flake == 'true'
+        run: |
+          echo "::error::site/package-lock.json was modified without updating siteNpmDepsHash in flake.nix."
+          echo "Update siteNpmDepsHash in flake.nix (see the 'Got: sha256-...' hash from verify-frontend) and run 'python3 ualbf-project/scripts/export_site_data.py'."
+          exit 1
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -291,12 +395,6 @@ jobs:
             actionlint
             yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
           '
-
-      - name: Setup Rust Cache
-        uses: ./.github/actions/setup-rust-cache
-        with:
-          workspaces: ualbf-project
-          shared-key: verification-lib
 
       - name: Download Pre-built verification-lib
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -344,6 +442,8 @@ jobs:
   verify-frontend:
     name: Verify Frontend (Static, Playwright Axe, Lighthouse)
     runs-on: ubuntu-latest
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.frontend == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -354,16 +454,19 @@ jobs:
           gc-max-store-size-linux: 3G
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Run Nix Frontend Static Check
-        run: nix build ".#checks.${NIX_ARCH}.frontend-static"
-
-      - name: Build Static Site (Nix)
+      - name: Build and Check Static Site (Nix)
         run: |
-          SITE_OUT=$(nix build ".#packages.${NIX_ARCH}.site" --no-link --print-out-paths)
+          if ! SITE_OUT=$(nix build ".#checks.${NIX_ARCH}.site" --no-link --print-out-paths); then
+            echo "::error::Nix build of .#checks.${NIX_ARCH}.site failed. If site/package-lock.json changed, update siteNpmDepsHash in flake.nix to the 'Got: sha256-...' hash above and run 'python3 ualbf-project/scripts/export_site_data.py'."
+            exit 1
+          fi
           rm -rf site/dist
           mkdir -p site/dist
           cp -rL "$SITE_OUT"/. site/dist/
           chmod -R u+w site/dist
+
+      - name: Run Nix Frontend Static Check
+        run: nix build ".#checks.${NIX_ARCH}.frontend-static"
 
       - name: Export Nix Frontend Node.js to PATH
         run: |

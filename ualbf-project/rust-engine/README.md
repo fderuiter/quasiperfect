@@ -154,6 +154,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/bounds.rs`
 - `src/dfs_tree/eval.rs`
 - `src/dfs_tree/lean_callbacks.rs`
+- `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/proof_tree.rs`
 - `src/dfs_tree/tests.rs`
 - `src/pruning_dispatch.rs`

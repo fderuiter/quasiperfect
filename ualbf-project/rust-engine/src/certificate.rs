@@ -94,8 +94,6 @@ pub(crate) struct Certificate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lattice_witnesses: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpu_witnesses: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub compositeness_witnesses: Option<serde_json::Value>,
 }
 

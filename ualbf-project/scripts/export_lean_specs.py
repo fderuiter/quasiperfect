@@ -977,7 +977,6 @@ def _run_export(repo_root):
 #define POLLARD_RHO_BATCH_SIZE {cfg.pollard_rho_batch_size}
 #define OVERFLOW_THRESHOLD_NUM {cfg.overflow_num}
 #define OVERFLOW_THRESHOLD_DEN {cfg.overflow_den}
-#define RAYCAST_GPU_THRESHOLD {cfg.raycast_gpu_threshold}
 #define RAYCAST_CHUNK_SIZE {cfg.raycast_chunk_size}
 #define CONJECTURAL_ACTIVE {1 if cfg.conjectural_active else 0}
 #define CONJECTURE_NAME "{cfg.conjecture_name}"
@@ -1026,7 +1025,6 @@ def POLLARD_RHO_ITERATION_LIMIT : Nat := {cfg.pollard_rho_iteration_limit}
 def POLLARD_RHO_BATCH_SIZE : Nat := {cfg.pollard_rho_batch_size}
 def OVERFLOW_THRESHOLD_NUM : Nat := {cfg.overflow_num}
 def OVERFLOW_THRESHOLD_DEN : Nat := {cfg.overflow_den}
-def RAYCAST_GPU_THRESHOLD : Nat := {cfg.raycast_gpu_threshold}
 def RAYCAST_CHUNK_SIZE : Nat := {cfg.raycast_chunk_size}
 
 def CONJECTURAL_ACTIVE : Bool := {"true" if cfg.conjectural_active else "false"}

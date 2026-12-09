@@ -31,6 +31,8 @@ def _setup_staging_workspace(host_dir, staging_dir):
             "venv",
             ".direnv",
             "node_modules",
+            "dist",
+            ".astro",
             "target",
             "build",
         }
@@ -84,7 +86,12 @@ def _setup_staging_workspace(host_dir, staging_dir):
                             shutil.copy2(h_f, s_f)
 
     find_root_fn = resolve_auditor_attr("_find_root_file", _find_root_file)
-    for parent_item in TOP_LEVEL_MANIFESTS + (".jules", ".github"):
+    for parent_item in TOP_LEVEL_MANIFESTS + (
+        ".jules",
+        ".github",
+        "site",
+        "site-audit",
+    ):
         parent_path = find_root_fn(host_dir, parent_item)
         staging_target = os.path.join(staging_dir, parent_item)
         if os.path.exists(parent_path):

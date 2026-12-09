@@ -29,7 +29,7 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make reference-proof-tree — Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
-#   make check    — Runs check-core, check-python, and check-paper targets
+#   make check    — Runs check-core, check-python, check-paper, and site-check targets
 #   make check-core — Runs Rust formatting and Clippy, and Lean formatting
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
 #   make check-paper — Verifies paper unit tests and LaTeX macro synchronization
@@ -38,7 +38,7 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make verify-sync — Verify generated specifications alignment and workspace cleanliness
 #   make site-build — Build the Astro Islands static research site in ../site
 #   make site-dev   — Run the Astro local development server for ../site
-#   make site-check — Build and validate the static site (links, manifests, zero-JS, accessibility)
+#   make site-check — Build and validate the static site (Biome, Astro/TS typecheck, links, manifests, static budgets)
 #
 # IMPORTANT: Lean must be built BEFORE Rust, as the Rust engine
 # links against the Lean C-IR static library produced by `lake build`.
@@ -105,7 +105,7 @@ audit: verification-lib ## Run safety and proof audit checks
 	python3 auditor.py
 
 .PHONY: check
-check: check-core check-python check-paper ## Runs check-core, check-python, and check-paper targets
+check: check-core check-python check-paper site-check ## Runs check-core, check-python, check-paper, and site-check targets
 
 RUST_COV_IGNORE_REGEX := (ffi_generated|schema_generated)\.rs$$
 
@@ -163,26 +163,37 @@ verify-site-data: ## Verify site-data/verified_claims.json matches authoritative
 
 .PHONY: refresh-tcb-hashes
 refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/verified_claims.json
-	python3 -c 'import json; from auditor_lib.manifest import _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
+	python3 -c 'import json; from auditor_lib.bindings import parse_semantic_verification_report; from auditor_lib.manifest import _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); m["cross_language_bindings"]=parse_semantic_verification_report("semantic_verification_report.md", m, "."); _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
 	python3 scripts/export_site_data.py
 
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \
+	proof_manifest="$(CURDIR)/proof_manifest.json"; \
+	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	npm run build
+	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run build
 
 .PHONY: site-dev
 site-dev: ## Run the Astro local development server for ../site
 	@set -eu; \
+	proof_manifest="$(CURDIR)/proof_manifest.json"; \
+	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	npm run dev
+	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run dev
 
 .PHONY: site-check
-site-check: site-build ## Validate static site links, manifests, KaTeX, and accessibility
-	cd ../site && npm run check
+site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links, manifests, static budgets)
+	@set -eu; \
+	proof_manifest="$(CURDIR)/proof_manifest.json"; \
+	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	(cd ../site && npm run lint); \
+	(cd ../site-audit && npm run lint); \
+	(cd ../site && npm run typecheck); \
+	(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run check); \
+	(cd ../site && npm run check:static)
 
 .PHONY: verify-sync
 verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
@@ -238,7 +249,7 @@ ifneq ($(SKIP_LEAN_CACHE),1)
 		(cd lean4-proofs && lake exe cache get) || echo "Warning: lake exe cache get failed; falling back to building Mathlib from source."; \
 	fi
 endif
-	cd lean4-proofs && lake build UALBF validator
+	cd lean4-proofs && lake build UALBF UALBF:static validator
 
 .PHONY: rust
 rust: lean ## Build only Rust (requires prior `make lean`)

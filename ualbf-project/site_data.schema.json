@@ -311,15 +311,10 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "gpu_threshold",
             "chunk_size",
             "is_axiomatic"
           ],
           "properties": {
-            "gpu_threshold": {
-              "type": "integer",
-              "minimum": 1
-            },
             "chunk_size": {
               "type": "integer",
               "minimum": 1

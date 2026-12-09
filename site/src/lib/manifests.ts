@@ -67,7 +67,7 @@ export interface BoundsManifest {
     prime_split_threshold: { value: number; is_axiomatic: boolean };
     trial_division_limit: { value: number; is_axiomatic: boolean };
     pollard_rho: { iteration_limit: number; batch_size: number; is_axiomatic: boolean };
-    raycast: { gpu_threshold: number; chunk_size: number; is_axiomatic: boolean };
+    raycast: { chunk_size: number; is_axiomatic: boolean };
   };
   euler_ceiling: { num: number; den: number; is_axiomatic: boolean };
   overflow_threshold: { num: number; den: number; is_axiomatic: boolean };
