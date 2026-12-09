@@ -1,7 +1,7 @@
 use crate::dfs_tree::proof_tree::{
     build_proof_tree_node, build_skeleton_node, CertBranchState, ProofTreeBuildCtx, ProofTreeError,
 };
-use crate::trace::{CertBranchCtx, CertLeafReason, CertTreeNode};
+use crate::proof_tree_io::{CertBranchCtx, CertLeafReason, CertTreeNode};
 use crate::types::Uint;
 use rayon::prelude::*;
 use std::fmt::Write as FmtWrite;

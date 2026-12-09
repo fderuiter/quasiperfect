@@ -180,11 +180,11 @@ def test_export_diagnostic_snapshot_keybinding_and_error_recovery(
     ]
     assert any(entry["text"] == "sample event line" for entry in data["log_lines"])
     assert any(
-        "Exported diagnostic snapshot" in text and level == "success"
+        f"logs/{snapshots[0].name}" in text and level == "success"
         for _, text, level in gui.log_lines
     )
 
-    # Simulate os.replace failure -> cleans up temp file, logs error, does not crash
+    # Simulate os.replace failure -> cleans up temp file, logs error, sets error toast, does not crash
     def fail_replace(_src, _dst):
         raise OSError("disk full")
 
@@ -196,3 +196,75 @@ def test_export_diagnostic_snapshot_keybinding_and_error_recovery(
         "Snapshot export failed" in text and "disk full" in text and level == "error"
         for _, text, level in gui.log_lines
     )
+    assert "Snapshot export failed" in gui.get_footer_text()
+
+
+@pytest.mark.parametrize("width", [70, 80, 95, 100, 120])
+def test_snapshot_export_toast_visible_across_views_never_collides_and_expires(
+    monkeypatch, tmp_path, width: int
+):
+    """Pressing 'e' renders a 5s footer toast across overlays/scroll/filters without colliding with the clock."""
+    import dashboard.persistence as persistence_mod
+    import dashboard.rendering as rendering_mod
+
+    now = [100.0]
+    monkeypatch.setattr(persistence_mod.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(rendering_mod.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
+
+    for mode in ("overlay", "scrolled", "error_filter"):
+        gui, win = _make_gui_with_window(monkeypatch, height=24, width=width)
+        gui.run_state = run_gui.RunState.RUNNING_ENGINE
+        if mode == "overlay":
+            gui.show_lean_overlay = True
+        elif mode == "scrolled":
+            gui.auto_follow = False
+            for idx in range(10):
+                gui._log(f"older line {idx}", "info")
+            gui.log_scroll_offset = 0
+        elif mode == "error_filter":
+            gui.level_filter = "error"
+
+        gui.handle_key(ord("e"))
+        snapshots = sorted((tmp_path / "logs").glob("dashboard_snapshot_*.json"))
+        assert snapshots
+        expected_rel = f"logs/{snapshots[-1].name}"
+
+        gui._render()
+        footer_writes = [(x, t) for (y, x, t, _) in win.writes if y == 23]
+        assert len(footer_writes) == 2
+        toast_x, toast_text = footer_writes[0]
+        clock_x, _ = footer_writes[1]
+        assert expected_rel in toast_text
+        assert toast_x + len(toast_text) < clock_x
+
+        # Modal search/filter and SHUTTING_DOWN still take priority over active toast
+        gui.input_mode = "search"
+        assert "Search:" in gui.get_footer_text(width=width)
+        gui.input_mode = "none"
+        gui.run_state = run_gui.RunState.SHUTTING_DOWN
+        assert "Shutting down" in gui.get_footer_text(width=width)
+        gui.run_state = run_gui.RunState.RUNNING_ENGINE
+
+        # After 5 seconds, toast expires and normal footer returns
+        now[0] += persistence_mod.TOAST_DURATION_SEC
+        assert expected_rel not in gui.get_footer_text(width=width)
+        assert gui.toast_text == ""
+
+
+def test_snapshot_export_event_stream_entry_not_clipped_at_70_columns(
+    monkeypatch, tmp_path
+):
+    """At 70 columns, the Event Stream displays the full snapshot filename without clipping."""
+    monkeypatch.setattr(run_gui, "_SCRIPT_DIR", str(tmp_path))
+    gui, win = _make_gui_with_window(monkeypatch, height=24, width=70)
+    gui.run_state = run_gui.RunState.RUNNING_ENGINE
+
+    gui.handle_key(ord("e"))
+    snapshots = sorted((tmp_path / "logs").glob("dashboard_snapshot_*.json"))
+    assert len(snapshots) == 1
+    expected_rel = f"logs/{snapshots[0].name}"
+
+    gui._render()
+    non_footer_writes = [t for (y, _, t, _) in win.writes if y < 23]
+    assert any(expected_rel in text for text in non_footer_writes)

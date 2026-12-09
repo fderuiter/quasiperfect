@@ -12,6 +12,7 @@
 *.h diff=cpp
 *.css diff=css
 *.html diff=html
+*.astro diff=html
 
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
@@ -31,7 +32,6 @@ ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.h linguist-generated=true
 ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
 ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
-site-data/verified_claims.json linguist-generated=true
 site/package-lock.json linguist-generated=true
 site-audit/package-lock.json linguist-generated=true
 flake.lock linguist-generated=true

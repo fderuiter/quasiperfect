@@ -5,12 +5,16 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import ts from 'typescript';
+import { checkLeanGraph } from './checks/lean-graph.mjs';
+import { checkRaycastPresets } from './checks/raycast-presets.mjs';
+import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
+const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || path.join(UALBF_DIR, 'lean4-proofs');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
@@ -48,17 +52,41 @@ const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
 
-// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
+// 2b. Verify build-time generated JSON manifest bundle against its formal schema and authoritative manifests
 const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
+const verifiedManifestsSchemaPath = path.join(SITE_DIR, 'schemas', 'verified-manifests.schema.json');
+if (!fs.existsSync(verifiedManifestsSchemaPath)) {
+  fail('Missing formal JSON Schema: schemas/verified-manifests.schema.json');
+}
 if (!fs.existsSync(generatedDataPath)) {
   fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
 } else {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
+  if (fs.existsSync(verifiedManifestsSchemaPath)) {
+    const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaErrors = validateJsonSchema(generated, schema);
+    for (const err of schemaErrors) {
+      fail(`verified-manifests.json schema violation: ${err}`);
+    }
+  }
   if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
     fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
   }
+  if (generated.hashes?.verified_extension_hash !== proofManifest.verified_extension_hash) {
+    fail('verified-manifests.json verified_extension_hash does not match proof_manifest.json');
+  }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+  }
+  if (generated.proof_files_count !== proofManifest.proof_files.length) {
+    fail(
+      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
+    );
+  }
+  if (generated.cross_language_bindings_count !== proofManifest.cross_language_bindings.length) {
+    fail(
+      `verified-manifests.json cross_language_bindings_count (${generated.cross_language_bindings_count}) != proof_manifest.json (${proofManifest.cross_language_bindings.length})`,
+    );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
     fail(
@@ -86,10 +114,18 @@ if (!fs.existsSync(generatedDataPath)) {
   }
 }
 
+const theoremSlug = (name) => `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 const proofsHtml = pageContents.get('proofs/index.html') || '';
 for (const thm of proofManifest.theorems) {
+  const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
     fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`id="${slug}"`)) {
+    fail(`Theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`href="#${slug}"`)) {
+    fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
   }
 }
 
@@ -416,6 +452,24 @@ for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
   }
 }
 
+// 10. Modular domain checks (extracted to site/scripts/checks/ to avoid monolithic merge conflicts)
+const { presetCount } = checkRaycastPresets({
+  siteDir: SITE_DIR,
+  ualbfDir: UALBF_DIR,
+  foundationsHtml,
+  bigintMath,
+  fail,
+});
+
+const { nodeCount, theoremCount } = await checkLeanGraph({
+  siteDir: SITE_DIR,
+  leanProofsDir: LEAN_PROOFS_DIR,
+  proofManifestPath,
+  proofManifest,
+  proofsHtml,
+  fail,
+});
+
 if (errors.length > 0) {
   console.error(`Site check failed with ${errors.length} error(s):`);
   for (const err of errors) {
@@ -424,6 +478,16 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
-);
+const summaryParts = [
+  `${requiredPages.length} pages`,
+  '4 declarative SVG islands',
+  `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
+  `${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified`,
+  `${presetCount} raycast prefix presets verified`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems)`,
+  'all JS chunks < 30 KB gzipped',
+  'zero broken links',
+  'zero JS on index.html',
+];
+
+console.log(`Site check passed: ${summaryParts.join(', ')}.`);

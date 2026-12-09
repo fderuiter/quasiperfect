@@ -206,8 +206,8 @@ pub struct EngineCli {
     pub checkpoint_interval_sec: Option<u64>,
 
     /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
-    #[arg(long = "no-resume")]
-    pub no_resume: bool,
+    #[arg(long = "no-resume", num_args = 0..=1, default_missing_value = "true")]
+    pub no_resume: Option<bool>,
 
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
     #[arg(long = "allow-unverified-gpu")]
@@ -357,8 +357,8 @@ impl EngineCli {
         if let Some(v) = self.checkpoint_interval_sec {
             map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
         }
-        if self.no_resume {
-            map.insert("--no-resume".to_string(), "true".to_string());
+        if let Some(v) = self.no_resume {
+            map.insert("--no-resume".to_string(), v.to_string());
         }
         map
     }
@@ -724,6 +724,55 @@ mod tests {
             help.contains("standalone or controller checkpoint"),
             "Expected --no-resume help text to document standalone and controller checkpoints, got:\n{}",
             help
+        );
+    }
+
+    #[test]
+    fn test_no_resume_optional_bool_parsing() {
+        let omitted =
+            EngineCli::try_parse_from(["ualbf_engine"]).expect("omitted --no-resume should parse");
+        assert_eq!(omitted.no_resume, None);
+        assert!(!omitted.into_cli_map().contains_key("--no-resume"));
+
+        let bare = EngineCli::try_parse_from(["ualbf_engine", "--no-resume"])
+            .expect("bare --no-resume should parse as true");
+        assert_eq!(bare.no_resume, Some(true));
+        assert_eq!(
+            bare.into_cli_map().get("--no-resume").map(String::as_str),
+            Some("true")
+        );
+
+        let eq_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=false"])
+            .expect("--no-resume=false should parse");
+        assert_eq!(eq_false.no_resume, Some(false));
+        assert_eq!(
+            eq_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let sep_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume", "false"])
+            .expect("--no-resume false should parse");
+        assert_eq!(sep_false.no_resume, Some(false));
+        assert_eq!(
+            sep_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let eq_true = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=true"])
+            .expect("--no-resume=true should parse");
+        assert_eq!(eq_true.no_resume, Some(true));
+        assert_eq!(
+            eq_true
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("true")
         );
     }
 

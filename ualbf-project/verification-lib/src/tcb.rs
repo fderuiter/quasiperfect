@@ -1,10 +1,15 @@
-pub const CORE_TCB_SOURCE_DIRS: &[&str] = &["rust-engine/src", "rust-engine/ualbf-macros/src"];
+pub const CORE_TCB_SOURCE_DIRS: &[&str] = &[
+    "rust-engine/build",
+    "rust-engine/src",
+    "rust-engine/ualbf-macros/src",
+];
 
 pub const CORE_TCB_EXTRA_FILES: &[&str] = &[
     "bounds_manifest.json",
     "proof_manifest.json",
     "rust-engine/Cargo.toml",
     "rust-engine/build.rs",
+    "verification-lib/src/manifest.rs",
 ];
 
 /// Explicitly documented test-only Rust source files excluded from the core TCB hash.

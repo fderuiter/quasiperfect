@@ -22,6 +22,7 @@ mod math_utils;
 mod orchestration;
 mod policy;
 mod profile;
+pub mod proof_tree_io;
 pub mod pruning_dispatch;
 mod raycast;
 pub mod residue;

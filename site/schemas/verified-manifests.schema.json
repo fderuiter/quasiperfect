@@ -1,0 +1,408 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "UALBF Verified Manifests Site Bundle Schema",
+  "description": "Formal schema for the build-time dist/data/verified-manifests.json artifact published and SLSA-attested on GitHub Pages.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source_manifests",
+    "hashes",
+    "bounds",
+    "theorems",
+    "proof_files_count",
+    "cross_language_bindings_count"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "source_manifests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bounds_manifest", "proof_manifest"],
+      "properties": {
+        "bounds_manifest": {
+          "type": "string",
+          "const": "ualbf-project/bounds_manifest.json"
+        },
+        "proof_manifest": {
+          "type": "string",
+          "const": "ualbf-project/proof_manifest.json"
+        }
+      }
+    },
+    "hashes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified_logic_hash", "verified_extension_hash", "bounds_manifest_hash"],
+      "properties": {
+        "verified_logic_hash": {
+          "$ref": "#/definitions/sha256Hex"
+        },
+        "verified_extension_hash": {
+          "$ref": "#/definitions/sha256Hex"
+        },
+        "bounds_manifest_hash": {
+          "$ref": "#/definitions/sha256Hex"
+        }
+      }
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "omega_bounds",
+        "euler_ceiling",
+        "overflow_threshold",
+        "search_bounds",
+        "crt_obstruction",
+        "touchard_mod_24",
+        "miller_rabin_20_base_sufficiency",
+        "conjectural_bounds",
+        "prime_factor_list"
+      ],
+      "properties": {
+        "omega_bounds": {
+          "type": "object",
+          "required": ["prasad_sunitha", "div_5_coprime_3", "hagis1982"],
+          "additionalProperties": {
+            "$ref": "#/definitions/omegaBoundEntry"
+          }
+        },
+        "euler_ceiling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["num", "den", "is_axiomatic"],
+          "properties": {
+            "num": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "den": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "div_5_coprime_3": {
+              "$ref": "#/definitions/positiveRational"
+            },
+            "div_3": {
+              "$ref": "#/definitions/positiveRational"
+            },
+            "is_axiomatic": {
+              "type": "boolean"
+            }
+          }
+        },
+        "overflow_threshold": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["num", "den", "is_axiomatic"],
+          "properties": {
+            "num": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "den": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "is_axiomatic": {
+              "type": "boolean"
+            }
+          }
+        },
+        "search_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "modular_obstructions",
+            "target_max_log10",
+            "sieve_limit",
+            "max_exponent",
+            "prefix_stop_threshold",
+            "target_min_log10",
+            "prime_split_threshold",
+            "trial_division_limit",
+            "pollard_rho",
+            "raycast"
+          ],
+          "properties": {
+            "modular_obstructions": {
+              "$ref": "#/definitions/axiomaticFlag"
+            },
+            "target_max_log10": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "sieve_limit": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "max_exponent": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "prefix_stop_threshold": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "target_min_log10": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "prime_split_threshold": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "trial_division_limit": {
+              "$ref": "#/definitions/integerBoundParam"
+            },
+            "pollard_rho": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["iteration_limit", "batch_size", "is_axiomatic"],
+              "properties": {
+                "iteration_limit": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "batch_size": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "is_axiomatic": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "raycast": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["chunk_size", "is_axiomatic"],
+              "properties": {
+                "chunk_size": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "is_axiomatic": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        "crt_obstruction": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["moduli", "modulus_product", "is_axiomatic"],
+          "properties": {
+            "moduli": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 2
+              }
+            },
+            "modulus_product": {
+              "type": "integer",
+              "minimum": 2
+            },
+            "is_axiomatic": {
+              "type": "boolean"
+            }
+          }
+        },
+        "touchard_mod_24": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["modulus", "residues", "is_axiomatic", "justification", "citation"],
+          "properties": {
+            "modulus": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "residues": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "is_axiomatic": {
+              "type": "boolean"
+            },
+            "justification": {
+              "type": "string",
+              "minLength": 1
+            },
+            "citation": {
+              "$ref": "#/definitions/citation"
+            }
+          }
+        },
+        "miller_rabin_20_base_sufficiency": {
+          "$ref": "#/definitions/axiomaticFlag"
+        },
+        "conjectural_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["active", "conjecture_name", "target_max_log10_ceiling"],
+          "properties": {
+            "active": {
+              "type": "boolean"
+            },
+            "conjecture_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "target_max_log10_ceiling": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "prime_factor_list": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 2
+          }
+        }
+      }
+    },
+    "theorems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/theoremEntry"
+      }
+    },
+    "proof_files_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cross_language_bindings_count": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "definitions": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "axiomaticFlag": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is_axiomatic"],
+      "properties": {
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "integerBoundParam": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "is_axiomatic"],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "positiveRational": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["num", "den"],
+      "properties": {
+        "num": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "den": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "citation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["author", "year", "title", "identifier"],
+      "properties": {
+        "author": {
+          "type": "string",
+          "minLength": 1
+        },
+        "year": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identifier": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "omegaBoundEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proof_bound", "engine_justified_gap", "justification", "is_axiomatic", "citation"],
+      "properties": {
+        "proof_bound": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "engine_justified_gap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        },
+        "citation": {
+          "$ref": "#/definitions/citation"
+        }
+      }
+    },
+    "theoremEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "file", "status", "checksum"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\.lean$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["proven", "conjectural"]
+        },
+        "checksum": {
+          "$ref": "#/definitions/sha256Hex"
+        },
+        "hypothesis_dependency": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

@@ -25,11 +25,14 @@ The engine was configured to search up to $10^{\TelemetryMaxLog}$, but
 this target is not a result.  The coverage of the search is incomplete
 for the following reasons.
 \begin{enumerate}
-  \item \textbf{Bounded component list.}  Phase~1 only generates prime
-    powers $p^{2e}$ with $p < 250{,}000$ and $2e \le 8$
-    (\cref{subsec:global_sieve}).  Any QPN with a prime factor of at
-    least $250{,}000$, or with a prime appearing to an exponent above~8,
-    lies outside the search.
+  \item \textbf{Bounded component list.}  Phase~1 is configured in
+    \ManifestSieveLimitMode\ mode from
+    \texttt{bounds\_\allowbreak{}manifest.json} (prefix stop threshold
+    \ManifestPrefixStopThreshold), generating prime powers $p^{2e}$ for
+    odd primes $p \le \ManifestEffectiveSieveLimit$ with per-prime
+    exponents dynamically bounded by $p^{2e} \le 10^{\TelemetryMaxLog}$
+    (\cref{subsec:global_sieve}).  Any prefix factor with a prime above
+    \ManifestEffectiveSieveLimit\ lies outside the Phase~1 prefix table.
   \item \textbf{Misapplied forced-inclusion rule.}  The cyclotomic
     dependency graph (CDG) ``forced cascade'' treats certain primes as
     components that must appear in~$N$, and prunes a branch when those
