@@ -1,0 +1,697 @@
+use super::*;
+
+#[test]
+fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    std::env::remove_var("UALBF_PROOF_MODE");
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Target interval [1, 2e19] allows >= 9 prime factors so prefixes survive MinFactors
+    // and reach live exact ray-casting at stop_threshold = 200 (or prefix table exhaustion).
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u128(20_000_000_000_000_000_000u128);
+    let stop_threshold = Uint::from_u64(200);
+
+    let effective_limit =
+        crate::sieve::compute_effective_sieve_limit(0, stop_threshold, target_bound);
+    assert!(
+        effective_limit >= 13,
+        "Expected effective_limit >= 13 for stop_threshold=200, got {}",
+        effective_limit
+    );
+
+    let partition = crate::obstruction::Mod3Partition::DivisibleBy3;
+    let sieve_res =
+        crate::sieve::phase1_global_annihilation_sieve(effective_limit, 0, target_bound, partition);
+    let comps = sieve_res.components;
+    let sigma_cache = sieve_res.sigma_cache;
+    assert!(
+        !comps.is_empty(),
+        "Dynamic sieve must produce valid prime powers"
+    );
+    assert!(
+        comps.iter().any(|c| c.two_e > 8),
+        "Dynamic sieve must enumerate high exponents (2e > 8) without fixed truncation"
+    );
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let max_idx_3 = comps
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.p == 3)
+        .map(|(i, _)| i)
+        .max()
+        .unwrap_or(0);
+    let max_idx_5 = comps
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.p == 5)
+        .map(|(i, _)| i)
+        .max()
+        .unwrap_or(0);
+
+    // Universe-sound suffix_abundance table (independent of components.len())
+    let suffix_abundance: Vec<u128> = (0..=64)
+        .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
+        .collect();
+
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let active_primes = make_active_primes();
+    let step_counter = AtomicU64::new(0);
+    let mask_words = comps.len().div_ceil(64).max(1);
+
+    // Run a real Rust DFS over the prefix table invoking check_and_evaluate_node
+    // (which triggers live phase4_exact_ray_casting at stop_threshold or table exhaustion).
+    let mut stack: Vec<(Prefix, usize)> = Vec::new();
+    for (i, comp) in comps.iter().enumerate() {
+        let mut active_mask = vec![0u64; mask_words];
+        for (w_idx, w) in backbone.compatibility_matrix[i].iter().enumerate() {
+            if w_idx < active_mask.len() {
+                active_mask[w_idx] = *w;
+            }
+        }
+        let sigma_u64: Vec<u64> = comp
+            .sigma_factors
+            .iter()
+            .filter_map(|f| u64::try_from(*f).ok())
+            .collect();
+        let prefix = Prefix {
+            n_l: comp.val,
+            s_l: comp.sigma,
+            last_idx: i + 1,
+            factors: vec![comp.p],
+            sigma_factors: comp.sigma_factors.clone(),
+            sigma_factors_u64: sigma_u64,
+            active_mask: active_mask.into(),
+            sigma_mod24: u32::try_from(comp.sigma % Uint::from_u64(24)).unwrap_or(0),
+        };
+        stack.push((prefix, i + 1));
+    }
+
+    while let Some((mut curr, next_start)) = stack.pop() {
+        let should_explore = check_and_evaluate_node(
+            &mut curr,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            None,
+            max_idx_3,
+            max_idx_5,
+            &backbone,
+            None,
+            0,
+            &step_counter,
+            partition,
+        );
+        if !should_explore {
+            continue;
+        }
+        for j in next_start..comps.len() {
+            let word = j / 64;
+            let bit = j % 64;
+            if word >= curr.active_mask.len() || (curr.active_mask[word] & (1u64 << bit)) == 0 {
+                continue;
+            }
+            let c = &comps[j];
+            let (Some(new_n), Some(new_s)) =
+                (curr.n_l.checked_mul(c.val), curr.s_l.checked_mul(c.sigma))
+            else {
+                continue;
+            };
+            if new_n > target_bound {
+                continue;
+            }
+            let mut new_mask = curr.active_mask.to_vec();
+            for (w_idx, w) in backbone.compatibility_matrix[j].iter().enumerate() {
+                if w_idx < new_mask.len() {
+                    new_mask[w_idx] &= *w;
+                }
+            }
+            let mut new_factors = curr.factors.clone();
+            new_factors.push(c.p);
+            let mut new_sf = curr.sigma_factors.clone();
+            new_sf.extend_from_slice(&c.sigma_factors);
+            let mut new_sf64 = curr.sigma_factors_u64.clone();
+            for f in &c.sigma_factors {
+                if let Ok(v) = u64::try_from(*f) {
+                    new_sf64.push(v);
+                }
+            }
+            let next_prefix = Prefix {
+                n_l: new_n,
+                s_l: new_s,
+                last_idx: j + 1,
+                factors: new_factors,
+                sigma_factors: new_sf,
+                sigma_factors_u64: new_sf64,
+                active_mask: new_mask.into(),
+                sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+            };
+            stack.push((next_prefix, j + 1));
+        }
+    }
+
+    let raycast_invocations = count.load(Ordering::Relaxed);
+    let interruptions = math_interruptions.load(Ordering::Relaxed);
+    assert!(
+        raycast_invocations > 0,
+        "Exact ray-casting must execute on live prefixes during complete interval search"
+    );
+    assert_eq!(
+        interruptions, 0,
+        "Complete interval bipartition search must finish with zero math_interruptions"
+    );
+}
+
+#[test]
+fn test_suffix_scratch_matches_collector_across_edge_cases() {
+    // Build 80 unique odd primes (> 32 SmallVec spill threshold) with multiple exponents,
+    // intentionally interleaved/unsorted by abundance_fp.
+    let mut primes = Vec::with_capacity(80);
+    let mut cand = 3u64;
+    while primes.len() < 80 {
+        if primal::is_prime(cand) {
+            primes.push(cand);
+        }
+        cand += 2;
+    }
+    let mut comps = Vec::with_capacity(primes.len() * 3);
+    for &p in primes.iter().rev() {
+        comps.push(make_test_prime_power(p, 2));
+    }
+    for &p in &primes {
+        comps.push(make_test_prime_power(p, 6));
+    }
+    for &p in primes.iter().step_by(2) {
+        comps.push(make_test_prime_power(p, 4));
+    }
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    assert_eq!(backbone.num_unique_primes, 80);
+
+    // Padded mask with trailing 1-bits beyond comps.len() to verify bounds guard.
+    let mask = vec![u64::MAX; comps.len().div_ceil(64) + 1];
+
+    let reference_eval = |start_idx: usize, max_allowed: usize| -> (u128, bool) {
+        if max_allowed == 0 {
+            return (1u128 << 64, false);
+        }
+        let mut collector = SuffixPrimeCollector::new();
+        collector.collect_from_mask(&mask, start_idx, &comps);
+        let best_abundances = collector.get_abundances_sorted_descending();
+        let num_available = best_abundances.len();
+        let top_k = max_allowed.min(num_available);
+        compute_best_15_from_top_abundances(
+            &best_abundances[..top_k],
+            num_available,
+            max_allowed,
+            backbone.tail_multiplier_fp,
+        )
+    };
+
+    // 1. max_allowed == 0 short-circuit
+    let res_zero = compute_dynamic_best_achievable_fp(&mask, 0, &comps, &backbone, 0);
+    assert_eq!(res_zero, (1u128 << 64, false));
+    assert_eq!(res_zero, reference_eval(0, 0));
+
+    // 2. > 32 unique primes with max_allowed < num_available (triggers select_nth_unstable_by)
+    for &(start_idx, max_allowed) in &[(0, 15), (0, 32), (0, 64), (40, 10), (120, 25)] {
+        let got =
+            compute_dynamic_best_achievable_fp(&mask, start_idx, &comps, &backbone, max_allowed);
+        let expected = reference_eval(start_idx, max_allowed);
+        assert_eq!(
+            got, expected,
+            "mismatch for start_idx={}, max_allowed={}",
+            start_idx, max_allowed
+        );
+        assert!(
+            !got.1,
+            "expected tail_padded == false for start_idx={}, max_allowed={}",
+            start_idx, max_allowed
+        );
+    }
+
+    // 3. tail_padded == true (max_allowed > available unique primes)
+    let res_padded = compute_dynamic_best_achievable_fp(&mask, 0, &comps, &backbone, 95);
+    assert_eq!(res_padded, reference_eval(0, 95));
+    assert!(
+        res_padded.1,
+        "expected tail_padded == true when max_allowed > 80"
+    );
+
+    // 4. Generation wraparound from u32::MAX -> 0 -> 1 must not collide with stale entries
+    let mut scratch = SuffixScratch::new();
+    scratch.generation = u32::MAX - 1;
+    let before_wrap = scratch.compute_best_achievable_fp(&mask, 0, &comps, &backbone, 12);
+    assert_eq!(scratch.generation, u32::MAX);
+    // Next call wraps u32::MAX -> 0 -> resets seen_gen and sets generation = 1
+    let after_wrap = scratch.compute_best_achievable_fp(&mask, 100, &comps, &backbone, 12);
+    assert_eq!(scratch.generation, 1);
+    assert_eq!(before_wrap, reference_eval(0, 12));
+    assert_eq!(after_wrap, reference_eval(100, 12));
+
+    // 5. Fallback path when backbone.component_prime_id.len() != components.len()
+    let small_comps = &comps[..50];
+    let fallback_res = compute_dynamic_best_achievable_fp(&mask, 0, small_comps, &backbone, 10);
+    let mut fallback_col = SuffixPrimeCollector::new();
+    fallback_col.collect_from_mask(&mask, 0, small_comps);
+    let fb_ab = fallback_col.get_abundances_sorted_descending();
+    let fb_expected = compute_best_15_from_top_abundances(
+        &fb_ab[..10.min(fb_ab.len())],
+        fb_ab.len(),
+        10,
+        backbone.tail_multiplier_fp,
+    );
+    assert_eq!(fallback_res, fb_expected);
+}
+
+#[test]
+fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    crate::lean_ffi::initialize_lean_runtime();
+
+    struct ProofModeReset;
+    impl Drop for ProofModeReset {
+        fn drop(&mut self) {
+            std::env::remove_var("UALBF_PROOF_MODE");
+        }
+    }
+    let _reset = ProofModeReset;
+    std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
+
+    // Build a sorted descending table of odd prime squares for primes 3..=47.
+    let mut comps = Vec::new();
+    let mut cand = 3u64;
+    while cand <= 47 {
+        if primal::is_prime(cand) {
+            comps.push(make_test_prime_power(cand, 2));
+        }
+        cand += 2;
+    }
+    comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u128(u128::MAX);
+    let target_min = Uint::from_u32(10).pow(35);
+    // Tight target_bound so max_allowed_universe is small (1 or 2) for n_l = 1000,
+    // ensuring DynamicStarvation triggers when active_mask is empty (tail_padded = true).
+    let target_bound = Uint::from_u64(10_000_000);
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    // Huge static suffix bound so UnconditionalStarvation does not fire before EulerCeiling / DynamicStarvation.
+    let suffix_abundance: Vec<u128> = vec![4u128 << 64; 129];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let active_primes = make_active_primes();
+    let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
+    let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
+
+    // Prefix with factors [3, 5, 7, 11]:
+    // - Euler product = (3/2)*(5/4)*(7/6)*(11/10) = 2.40625 >= 2.0522 (div_3 ceiling),
+    //   so EulerCeiling prunes the branch unconditionally (whether trace_tx is None or Some).
+    // - s_l / n_l = 1500 / 1000 = 1.5 < 2.0, so OverflowKill does NOT fire.
+    let make_prefix_case = || Prefix {
+        n_l: Uint::from_u64(1000),
+        s_l: Uint::from_u64(1500),
+        last_idx: 4,
+        factors: vec![3, 5, 7, 11],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
+        sigma_mod24: 19,
+    };
+
+    let none_count = AtomicUsize::new(0);
+    let none_pruned = AtomicUsize::new(0);
+    let none_ab = AtomicUsize::new(0);
+    let none_steps = AtomicU64::new(0);
+    let mut curr_none = make_prefix_case();
+    let explore_none = check_and_evaluate_node(
+        &mut curr_none,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &none_count,
+        &none_pruned,
+        &none_ab,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        None,
+        0,
+        &none_steps,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    let tmp_dir = TempTestDir::new("trace_equiv_euler_dyn");
+    let trace_path = tmp_dir.path().join("trace.jsonl");
+    let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
+    let tx = tw.sender.clone();
+
+    let some_count = AtomicUsize::new(0);
+    let some_pruned = AtomicUsize::new(0);
+    let some_ab = AtomicUsize::new(0);
+    let some_steps = AtomicU64::new(0);
+    let mut curr_some = make_prefix_case();
+    let explore_some = check_and_evaluate_node(
+        &mut curr_some,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &some_count,
+        &some_pruned,
+        &some_ab,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1000,
+        &active_primes,
+        &sigma_cache,
+        None,
+        max_idx_3,
+        max_idx_5,
+        &backbone,
+        Some(&tx),
+        0,
+        &some_steps,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    drop(tx);
+    let _ = tw.finish();
+
+    // Identical pruning decision and telemetry counters
+    assert!(!explore_none);
+    assert_eq!(explore_none, explore_some);
+    assert_eq!(
+        none_count.load(Ordering::Relaxed),
+        some_count.load(Ordering::Relaxed)
+    );
+    assert_eq!(
+        none_pruned.load(Ordering::Relaxed),
+        some_pruned.load(Ordering::Relaxed)
+    );
+    assert_eq!(none_ab.load(Ordering::Relaxed), 1);
+    assert_eq!(some_ab.load(Ordering::Relaxed), 1);
+    assert_eq!(none_steps.load(Ordering::Relaxed), 0);
+    assert_eq!(some_steps.load(Ordering::Relaxed), 1);
+
+    // Verify JSONL trace records verified EulerCeiling prune event
+    let content = std::fs::read_to_string(&trace_path).expect("read trace.jsonl");
+    let lines: Vec<serde_json::Value> = content
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).expect("valid JSON trace line"))
+        .collect();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        lines[0].get("reason").and_then(|v| v.as_str()),
+        Some("euler_ceiling")
+    );
+    assert_eq!(
+        lines[0].get("event_kind").and_then(|v| v.as_str()),
+        Some("prune")
+    );
+    assert_eq!(
+        lines[0].get("verification_status").and_then(|v| v.as_str()),
+        Some("lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3")
+    );
+}
+
+#[test]
+fn test_explore_prefix_finds_small_prefix_plus_omitted_prime_square() {
+    // prefix_stop = 100 => effective_sieve_limit = isqrt(100) = 10 (primes <= 7).
+    // Small prefix: n_l = 61 < 100, s_l = 111 = 3 * 37, with 6 prefix factors coprime to 11
+    // so 6 + k_tail(1) = 7 satisfies baseline_min in both pure and axiomatic proof modes.
+    // Omitted prime q = 11 > 7: N = 61 * 11^2 = 7381, s_l * sigma(11^2) = 111 * 133 = 14763 = 2*7381 + 1.
+    // Second component p = 7 ensures curr.last_idx (1) < components.len() (2), so check_and_evaluate_node
+    // does NOT raycast curr; only post-order omitted-tail evaluation can find N = 7381.
+    let comps = vec![
+        PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(61),
+            sigma: Uint::from_u64(111),
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
+            needs_rho: vec![],
+            abundance_fp: ((111u128 << 64) / 61),
+        },
+        PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(57),
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(19)],
+            needs_rho: vec![],
+            abundance_fp: ((57u128 << 64) / 49),
+        },
+    ];
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(comps.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    assert_eq!(backbone.max_prime_in_sieve, 7);
+
+    let stop_threshold = Uint::from_u64(100);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u64(20_000);
+    let suffix_abundance = vec![1u128 << 64, 3u128 << 63, 2u128 << 64, 3u128 << 64];
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let boundary_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let active_primes: Arc<[AtomicU64]> = Arc::from(vec![AtomicU64::new(0)]);
+    let sigma_cache = std::collections::HashMap::new();
+    let (rep_tx, rep_rx) = crossbeam_channel::unbounded();
+    let (trace_tx, trace_rx) = crossbeam_channel::unbounded();
+
+    // Start from the small prefix (n_l = 61 < stop_threshold = 100, last_idx = 1 < len = 2)
+    // so both real Lean FFI builds and stub builds execute explore_prefix_sequential cleanly.
+    let mut curr = Prefix {
+        n_l: Uint::from_u64(61),
+        s_l: Uint::from_u64(111),
+        last_idx: 1,
+        factors: vec![3, 5, 13, 17, 19, 23],
+        sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
+        sigma_factors_u64: vec![3, 37],
+        active_mask: backbone.compatibility_matrix[0].clone().into(),
+        sigma_mod24: (111 % 24) as u32,
+    };
+
+    explore_prefix(
+        None,
+        None,
+        &mut curr,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &count,
+        &pruned_count,
+        &abundance_pruned,
+        &boundary_pruned,
+        &completed_weight_scaled,
+        &math_interruptions,
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        Some(&rep_tx),
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&trace_tx),
+        0,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+    let candidates: Vec<String> = rep_rx
+        .try_iter()
+        .filter_map(|ev| match ev {
+            crate::events::SearchEvent::Candidate { factors_str, .. } => Some(factors_str),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        candidates.contains(&"7381".to_string()),
+        "explore_prefix must find N = 61 * 11^2 = 7381 via post-order omitted-tail ray casting; got {:?}",
+        candidates
+    );
+
+    let trace_events: Vec<_> = trace_rx.try_iter().collect();
+    assert!(
+        trace_events.iter().any(|ev| matches!(
+            ev.reason,
+            crate::trace::PruneReason::OmittedTailRaycast {
+                min_suffix_prime: 7
+            }
+        )),
+        "Expected OmittedTailRaycast trace event with min_suffix_prime = 7"
+    );
+}
+
+#[test]
+fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    // Table contains prime 5 (effective_sieve_limit = 5), so CoprimeTo3 root prefix (n_l = 1, s_l = 1)
+    // must be evaluated by omitted-tail handling when start_bound.is_none(), and skipped when
+    // start_bound.is_some() or in DivisibleBy3.
+    let comps = vec![PrimePower {
+        p: 5,
+        two_e: 2,
+        val: Uint::from_u64(25),
+        sigma: Uint::from_u64(31),
+        sigma_factors: vec![Uint::from_u64(31)],
+        needs_rho: vec![],
+        abundance_fp: ((31u128 << 64) / 25),
+    }];
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(comps.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let stop_threshold = Uint::from_u64(100);
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u64(10_000);
+    let suffix_abundance = vec![1u128 << 64, 3u128 << 63, 2u128 << 64];
+    let active_primes: Arc<[AtomicU64]> = Arc::from(vec![AtomicU64::new(0)]);
+    let sigma_cache = std::collections::HashMap::new();
+
+    // 1. CoprimeTo3 with start_bound = None => root prefix (n_l = 1, s_l = 1) IS evaluated.
+    let (tx1, rx1) = crossbeam_channel::unbounded();
+    let ab1 = AtomicUsize::new(0);
+    let mut root1 = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![1].into(),
+        sigma_mod24: 1,
+    };
+    explore_prefix(
+        None,
+        None,
+        &mut root1,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &ab1,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&tx1),
+        0,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    let events1: Vec<_> = rx1.try_iter().collect();
+    assert!(
+        events1.iter().any(|ev| ev.n_l == Uint::one()
+            && ev.s_l == Uint::one()
+            && matches!(
+                ev.reason,
+                crate::trace::PruneReason::OmittedTailStarvation { .. }
+            )),
+        "CoprimeTo3 root prefix with start_bound = None must be evaluated by omitted-tail handling"
+    );
+
+    // 2. CoprimeTo3 with start_bound = Some(&[5]) => root prefix must NOT be re-evaluated.
+    let (tx2, rx2) = crossbeam_channel::unbounded();
+    let mut root2 = Prefix {
+        n_l: Uint::one(),
+        s_l: Uint::one(),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![1].into(),
+        sigma_mod24: 1,
+    };
+    explore_prefix(
+        Some(&[5]),
+        None,
+        &mut root2,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &[],
+        &suffix_abundance,
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        &AtomicUsize::new(0),
+        1,
+        &active_primes,
+        0,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        &lazy_cache,
+        &backbone,
+        Some(&tx2),
+        1,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    let events2: Vec<_> = rx2.try_iter().collect();
+    assert!(
+        !events2
+            .iter()
+            .any(|ev| ev.n_l == Uint::one() && ev.s_l == Uint::one()),
+        "CoprimeTo3 work unit with start_bound.is_some() must NOT double-evaluate root prefix"
+    );
+}

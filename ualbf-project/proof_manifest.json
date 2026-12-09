@@ -1258,7 +1258,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/eval.rs",
-      "checksum": "f108d6fb7b2d84c5b98a9eedf6b02dbfb118495e3ab8e2f33695835d44f53bef"
+      "checksum": "1d494736f53f2f90649c21efc48306981a9ae0d43409e93c710b646e9de7cbfa"
     },
     {
       "file": "rust-engine/src/dfs_tree/lean_callbacks.rs",
@@ -1282,7 +1282,7 @@
     },
     {
       "file": "rust-engine/src/distributed/controller.rs",
-      "checksum": "e7e3ba210c6c98ef1bad5a6022250b65f7fa26af8364a6beed882f1a0e3dcaac"
+      "checksum": "c9d4fa7ec4a8daebec48f168672ec482a8b368172d589b855eb9deb2027eb7bc"
     },
     {
       "file": "rust-engine/src/distributed/mod.rs",
@@ -1294,7 +1294,7 @@
     },
     {
       "file": "rust-engine/src/distributed/worker.rs",
-      "checksum": "a4f293a8de7f9224f4aff8055fb1f6ff1a2be412ec040da96c8f4f7a85e89faa"
+      "checksum": "6e2ac5d4fa1309c7a5f5ba5f3ee8c09687fec86f3b71dbf5fe0e080354d8accd"
     },
     {
       "file": "rust-engine/src/distributed_sidecar.rs",
@@ -1362,7 +1362,7 @@
     },
     {
       "file": "rust-engine/src/orchestration.rs",
-      "checksum": "5423848559e96a12c2c14833e3c97d14379542ccb235d5c4e9cb8912f2375d4c"
+      "checksum": "ee248b81b34f82c106bf91a5933fe1ede44dda6678f374377376f685a63cedf5"
     },
     {
       "file": "rust-engine/src/policy/mod.rs",
@@ -1414,7 +1414,7 @@
     },
     {
       "file": "rust-engine/src/standalone.rs",
-      "checksum": "efebfaf63f80ad606cc8a98b7d669e79603301155deb38455637caa60f248a81"
+      "checksum": "d629ab55e4b07ed49b8560ef59c59da97a680c050fb461f3cf66db5c53ecb62a"
     },
     {
       "file": "rust-engine/src/startup.rs",
@@ -1426,7 +1426,7 @@
     },
     {
       "file": "rust-engine/src/trace.rs",
-      "checksum": "0adc0e77b79055dd3a8b3bdc73d3cb98e9fc1c06d62f9aabceb79866944e5cd3"
+      "checksum": "f17acc59d681ab7585f70dd52cec32e751f385cd9a3c5222437e1adefd0db7eb"
     },
     {
       "file": "rust-engine/src/types.rs",
@@ -1445,6 +1445,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "0d67edba1ab047b7fd498c55dab6ae488a70a118d77ab706f8a82d35b9883d8f",
+  "verified_logic_hash": "b1668c6bdeb36a98d96c7d4f02128621209628b39b974054ad3c79a25e2361ee",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
