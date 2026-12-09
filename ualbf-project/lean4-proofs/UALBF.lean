@@ -45,3 +45,5 @@ import UALBF.Certificate.Core
 import UALBF.Certificate.Checker
 import UALBF.Certificate.Soundness
 import UALBF.Certificate.Bound10Cert
+import UALBF.Certificate.WitnessCore
+import UALBF.Certificate.WitnessSoundness

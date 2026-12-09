@@ -17,6 +17,7 @@ pub fn format_payload(
     sidecar_hash: Option<&str>,
     math_interruptions: Option<u64>,
     bounds_exceeded: Option<bool>,
+    sidecar_resolution_hash: Option<&str>,
 ) -> String {
     let mut map = std::collections::BTreeMap::new();
     map.insert(
@@ -51,6 +52,12 @@ pub fn format_payload(
     );
     if let Some(sh) = sidecar_hash {
         map.insert("sidecar_hash", serde_json::Value::String(sh.to_string()));
+    }
+    if let Some(srh) = sidecar_resolution_hash {
+        map.insert(
+            "sidecar_resolution_hash",
+            serde_json::Value::String(srh.to_string()),
+        );
     }
     if let Some(mi) = math_interruptions {
         map.insert(
@@ -343,6 +350,11 @@ pub(crate) fn verify_certificate_core(
         .or_else(|| obj.get("sidecar_log_digest"))
         .and_then(|v| v.as_str());
 
+    let sidecar_resolution_hash = telemetry
+        .get("sidecar_resolution_hash")
+        .or_else(|| obj.get("sidecar_resolution_hash"))
+        .and_then(|v| v.as_str());
+
     let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
 
     // Reconstruct payload
@@ -364,6 +376,7 @@ pub(crate) fn verify_certificate_core(
         sidecar_hash,
         math_interruptions_opt,
         bounds_exceeded_opt,
+        sidecar_resolution_hash,
     );
 
     // Verify signature strictly against the verified trusted key

@@ -115,6 +115,150 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
         ) from e
 
 
+def _validate_nonneg_int_or_decimal(val: Any, field_name: str, path: str) -> None:
+    if isinstance(val, bool):
+        raise CertificateValidationError(
+            f"{path}.{field_name}: boolean is not a valid non-negative integer"
+        )
+    if isinstance(val, int):
+        if val < 0:
+            raise CertificateValidationError(
+                f"{path}.{field_name}: expected non-negative integer, got {val}"
+            )
+        return
+    if isinstance(val, str) and val.isdigit():
+        return
+    raise CertificateValidationError(
+        f"{path}.{field_name}: expected non-negative integer or decimal string, got {type(val).__name__}"
+    )
+
+
+def _validate_factor_power_list(factors: Any, path: str) -> None:
+    if not isinstance(factors, list) or not factors:
+        raise CertificateValidationError(
+            f"{path}: expected non-empty list of prime factor powers"
+        )
+    for idx, fac in enumerate(factors):
+        fpath = f"{path}[{idx}]"
+        if isinstance(fac, list) and len(fac) == 2:
+            _validate_nonneg_int_or_decimal(fac[0], "0", fpath)
+            _validate_nonneg_int_or_decimal(fac[1], "1", fpath)
+            continue
+        if not isinstance(fac, dict):
+            raise CertificateValidationError(
+                f"{fpath}: factor entry must be a JSON object or 2-element array"
+            )
+        for req in ("p", "e"):
+            if req not in fac:
+                raise CertificateValidationError(
+                    f"{fpath}: missing required field '{req}'"
+                )
+            _validate_nonneg_int_or_decimal(fac[req], req, fpath)
+
+
+def validate_primality_cert_schema(cert_obj: Any, path: str = "$") -> None:
+    """Validate the JSON schema of a Lean 4 PrimalityCert witness object."""
+    if not isinstance(cert_obj, dict):
+        raise CertificateValidationError(
+            f"{path}: primality certificate must be a JSON object"
+        )
+    kind = cert_obj.get("kind")
+    if kind == "small_prime":
+        if "n" not in cert_obj:
+            raise CertificateValidationError(f"{path}: small_prime missing 'n' field")
+        _validate_nonneg_int_or_decimal(cert_obj["n"], "n", path)
+        return
+    if kind in ("pocklington", "bls"):
+        req_nums: tuple[str, ...] = ("n", "a", "f", "r")
+        if kind == "bls":
+            req_nums = ("n", "a", "f", "r", "bls_s", "bls_r")
+        for req in req_nums:
+            if req not in cert_obj:
+                raise CertificateValidationError(
+                    f"{path}: {kind} certificate missing '{req}' field"
+                )
+            _validate_nonneg_int_or_decimal(cert_obj[req], req, path)
+        if "factors" not in cert_obj:
+            raise CertificateValidationError(
+                f"{path}: {kind} certificate missing 'factors' field"
+            )
+        _validate_factor_power_list(cert_obj["factors"], f"{path}.factors")
+        sub_certs = cert_obj.get("sub_certs")
+        if not isinstance(sub_certs, list):
+            raise CertificateValidationError(
+                f"{path}.sub_certs: expected JSON array of sub-certificates"
+            )
+        for idx, sub in enumerate(sub_certs):
+            validate_primality_cert_schema(sub, f"{path}.sub_certs[{idx}]")
+        return
+    raise CertificateValidationError(
+        f"{path}.kind: expected 'small_prime', 'pocklington', or 'bls', got {kind!r}"
+    )
+
+
+def validate_sidecar_resolution_bundle_schema(bundle_path: str) -> dict[str, Any]:
+    """Load and validate the JSON schema of a sidecar resolution witness bundle."""
+    if not os.path.exists(bundle_path):
+        raise CertificateValidationError(
+            f"Sidecar resolution bundle not found: {bundle_path}"
+        )
+    data = BoundedJSONLoader(max_depth=128).load_file(bundle_path)
+    if not isinstance(data, dict):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle root must be a JSON object"
+        )
+    raw_sha = data.get("raw_sidecar_sha256")
+    if (
+        not isinstance(raw_sha, str)
+        or len(raw_sha) != 64
+        or any(c not in "0123456789abcdefABCDEF" for c in raw_sha)
+    ):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle 'raw_sidecar_sha256' must be a 64-character hex string"
+        )
+    entries = data.get("entries")
+    if not isinstance(entries, list):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle 'entries' must be a JSON array"
+        )
+    for idx, entry in enumerate(entries):
+        epath = f"$.entries[{idx}]"
+        if not isinstance(entry, dict):
+            raise CertificateValidationError(f"{epath}: entry must be a JSON object")
+        kind = entry.get("kind")
+        if kind == "unresolved_candidate":
+            for req in ("n_l", "z", "required_s_r", "computed_s_r"):
+                if req not in entry:
+                    raise CertificateValidationError(
+                        f"{epath}: unresolved_candidate missing '{req}'"
+                    )
+                _validate_nonneg_int_or_decimal(entry[req], req, epath)
+            if "factors" not in entry:
+                raise CertificateValidationError(
+                    f"{epath}: unresolved_candidate missing 'factors'"
+                )
+            _validate_factor_power_list(entry["factors"], f"{epath}.factors")
+            prime_certs = entry.get("prime_certs")
+            if not isinstance(prime_certs, list):
+                raise CertificateValidationError(
+                    f"{epath}.prime_certs: expected JSON array of primality certificates"
+                )
+            for pidx, pcert in enumerate(prime_certs):
+                validate_primality_cert_schema(pcert, f"{epath}.prime_certs[{pidx}]")
+        elif kind == "overflow":
+            for req in ("p", "pow", "p_pow", "sigma_p_pow", "threshold_bound"):
+                if req not in entry:
+                    raise CertificateValidationError(
+                        f"{epath}: overflow missing '{req}'"
+                    )
+                _validate_nonneg_int_or_decimal(entry[req], req, epath)
+        else:
+            raise CertificateValidationError(
+                f"{epath}.kind: expected 'unresolved_candidate' or 'overflow', got {kind!r}"
+            )
+    return data
+
+
 @dataclasses.dataclass(frozen=True)
 class VerifiedManifestContext:
     """
@@ -286,9 +430,16 @@ CORE_THEOREMS = [
     "UALBF.Pure.Arithmetic.lemma_square_comparison_contradiction",
     "UALBF.Pure.Arithmetic.lemma_f_squared_gt_n_minus_1",
     "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
+    "UALBF.Pure.Arithmetic.lemma_bls_certificate",
+    "UALBF.Pure.Arithmetic.lemma_divisor_composite",
+    "UALBF.Pure.Arithmetic.lemma_miller_rabin_composite",
     "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
     "UALBF.Certificate.Soundness.checkCert_sound",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
+    "UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound",
+    "UALBF.Certificate.WitnessSoundness.checkSidecarResolution_sound",
+    "UALBF.Certificate.WitnessSoundness.checkSidecarResolutionBundle_sound",
 ]
 
 CONJECTURAL_THEOREMS = [

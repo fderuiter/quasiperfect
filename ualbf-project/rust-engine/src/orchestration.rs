@@ -1160,6 +1160,7 @@ fn emit_formal_certificate(
     phase1: &Phase1Artifacts,
     outcome: ModeExecutionOutcome,
     sidecar_hash: String,
+    sidecar_resolution_hash: Option<String>,
     bounds_exceeded: bool,
     phase2_elapsed: std::time::Duration,
     total_start: std::time::Instant,
@@ -1222,6 +1223,7 @@ fn emit_formal_certificate(
             Some(&sidecar_hash),
             Some(outcome.telemetry_data.math_interruptions as u64),
             Some(bounds_exceeded),
+            sidecar_resolution_hash.as_deref(),
         );
         let signature = signing_key.sign(payload_to_sign.as_bytes());
         (
@@ -1259,6 +1261,7 @@ fn emit_formal_certificate(
         prasad_sunitha_bound: lean_ffi::get_prasad_sunitha_bound(),
         trace_hash: trace_hash.clone(),
         sidecar_hash: sidecar_hash.clone(),
+        sidecar_resolution_hash: sidecar_resolution_hash.clone(),
         factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
         bounds_exceeded,
         explored_ranges: outcome.explored_ranges_out,
@@ -1527,7 +1530,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
 
     sieve::finalize_sidecar_logger();
 
-    let sidecar_hash = if mode != "worker" {
+    let (sidecar_hash, sidecar_resolution_hash) = if mode != "worker" {
         if let Err(e) = distributed::merge_committed_sidecars(
             &outcome.committed_sidecar_paths,
             &config.sidecar_path,
@@ -1549,20 +1552,24 @@ pub(crate) fn run_engine(cli: EngineCli) {
             None,
             &mut outcome.telemetry_data,
         );
+        let resolution_hash = summary_opt
+            .as_ref()
+            .and_then(|s| s.resolution_bundle_sha256.clone());
         if let Some(summary) = summary_opt {
-            if summary.total_candidates > 0 {
+            if summary.total_candidates > 0 || summary.overflow_count > 0 {
                 println!(
-                    "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                    "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={}, overflows={} ===",
                     summary.total_candidates,
                     summary.resolved_non_matches,
                     summary.matches_found,
-                    summary.unresolved_count
+                    summary.unresolved_count,
+                    summary.overflow_count
                 );
             }
         }
-        hash
+        (hash, resolution_hash)
     } else {
-        String::new()
+        (String::new(), None)
     };
 
     #[cfg(not(feature = "signing"))]
@@ -1640,6 +1647,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
             &total_start,
             &bootstrap.verified_extension_hash,
             &sidecar_hash,
+            &sidecar_resolution_hash,
             &trace_hash,
             &bootstrap.manifest_hash,
             &bootstrap.verified_logic_hash,
@@ -1659,6 +1667,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
             &phase1,
             outcome,
             sidecar_hash,
+            sidecar_resolution_hash,
             bounds_exceeded,
             phase2_elapsed,
             total_start,

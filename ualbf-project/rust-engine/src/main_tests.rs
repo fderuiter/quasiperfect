@@ -34,6 +34,7 @@ fn sample_telemetry(baseline: usize, ps_bound: usize) -> SearchTelemetry {
         prasad_sunitha_bound: ps_bound,
         trace_hash: "dummy_hash".to_string(),
         sidecar_hash: "dummy_sidecar_hash".to_string(),
+        sidecar_resolution_hash: None,
         factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
         bounds_exceeded: false,
         verification_profile: None,

@@ -339,9 +339,9 @@ fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget(
 
             // Inject a stale witness to verify worker clears local witness store on reconnect.
             crate::math::factorization::add_compositeness_witness(CompositenessWitness {
-                candidate: 15,
+                candidate: "15".to_string(),
                 witness_type: "stale_test".to_string(),
-                witness: 3,
+                witness: "3".to_string(),
             });
 
             let req2: Message = recv_message(&mut stream).unwrap();
@@ -370,7 +370,7 @@ fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget(
                 !crate::math_utils::get_compositeness_witnesses()
                     .iter()
                     .any(|w| {
-                        w.witness_type == "stale_test" && w.candidate == 15 && w.witness == 3
+                        w.witness_type == "stale_test" && w.candidate == "15" && w.witness == "3"
                     }),
                 "stale compositeness witnesses must be cleared before requesting new work"
             );

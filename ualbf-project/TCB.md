@@ -97,16 +97,22 @@ The Bloom filter's wrapping double-hashing logic is formally verified in Lean 4 
 - **Current State:** The Lean 4 formalization guarantees that the index generation step maps inputs securely to the bitset, but relies on Rust-side unverified implementations of SHA-256 and FNV-1a.
 - **Verification Status:** The hash primitives themselves form part of the TCB and remain unverified.
 
-## 3. Miller-Rabin Verification Boundaries
-The verification pipeline does not treat the 20-base Miller-Rabin sufficiency test as an active, trusted mathematical axiom. To preserve performance guarantees while maintaining complete mathematical certitude and transparency, the system configuration manifest and verification layer reject the assumption that any 20-base probabilistic check is axiomatically sufficient for primality. This is formally represented in the system bounds manifest `bounds_manifest.json`, where the `is_axiomatic` status is set to `false`.
+## 3. Formally Verified Primality, Compositeness, and Sidecar Resolution Witness Checking
+The verification pipeline does not treat any probabilistic Miller-Rabin sufficiency test as an active, trusted mathematical axiom (is_axiomatic: false in `bounds_manifest.json`), and **removes both the Rust search engine and the Python verifier from the mathematical Trusted Computing Base (TCB)** for all high-bit (>= 2^64) primality, compositeness, and sidecar resolution claims.
 
-Instead of probabilistic sufficiency assumptions, the framework employs a hybrid tiered primality pipeline in the `verified_is_prime` function:
-
-- **Inputs Below 2^64 (Smaller Candidate Primes):**
-  All candidate pruning decisions for numbers under 2^64 emit explicit, machine-checkable compositeness witness certificates (verifiable divisor factors or Miller-Rabin witness bases). The proof validation pipeline ingests and mathematically verifies each compositeness witness certificate, refuting primality without relying on an unverified 12-base screening assumption in the Trusted Computing Base.
-  
-- **Inputs Equal to or Exceeding 2^64 (Larger Candidate Primes):**
-  Inputs at or above this boundary cannot be verified solely using probabilistic Miller-Rabin checks. Instead, they are subjected to a rigorous certificate-backed verification pathway. The 20-base Miller-Rabin check is used strictly as a fast, non-binding pre-filter to reject composite candidates. Any candidate that passes this pre-filter must be validated using a mathematically rigorous, verified Pocklington certificate via `generate_and_verify_pocklington` for absolute certitude. This certificate-backed pathway is the mandatory mechanism for all inputs equal to or exceeding 2^64.
+- **Pure-Init Witness Checkers & Soundness Theorems (`UALBF/Certificate/WitnessCore.lean`, `UALBF/Certificate/WitnessSoundness.lean`):**
+  - `checkPrimalityCert` verifies recursive Pocklington (1914) and Brillhart–Lehmer–Selfridge (BLS 1975, F^3 > n - 1) primality certificates down to small-prime base cases, proved sound by `checkPrimalityCert_sound` (`checkPrimalityCert c = true → Nat.Prime (PrimalityCert.target c)`).
+  - `checkCompositenessWitness` verifies arbitrary-precision divisor and Miller-Rabin compositeness witnesses (supporting both legacy < 2^64 JSON integers and arbitrary-precision decimal strings for >= 2^64), proved sound by `checkCompositenessWitness_sound` (`checkCompositenessWitness w = true → ¬ Nat.Prime w.candidate ∧ w.candidate > 1`).
+  - `checkSidecarResolution` and `checkSidecarResolutionBundle` verify every discharged sidecar unresolved_candidate record (exact prime factorization of z, recursive primality certificates for every prime factor, exact σ(z^2) computation, and computed_s_r ≠ required_s_r) and every overflow record (p^pow / σ(p^pow) exceeding 512 bits or threshold_bound), proved sound by `checkSidecarResolution_sound` and `checkSidecarResolutionBundle_sound`.
+  - All soundness theorems depend exclusively on Lean's three standard logical axioms (propext, Classical.choice, Quot.sound) with zero sorry, zero custom axioms, and zero native_decide.
+- **Untrusted Witness Production in Rust (`rust-engine/`):**
+  - `generate_pocklington_certificate` and `biguint_pocklington_prove_prime_cert` emit explicit recursive Pocklington/BLS `PrimalityCertificate`s (without any 64-bit Miller-Rabin skip). Third-party prime_factorization outputs are treated strictly as untrusted hints verified by exact product check and Pocklington/BLS certificate generation for every factor.
+  - `verified_is_prime` and `find_compositeness_witness` emit arbitrary-precision decimal-string `CompositenessWitness` records for composite candidates at all bit widths, including n >= 2^64.
+  - `run_sidecar_post_pass` processes both unresolved_candidate and overflow sidecar records, emits the companion .resolution.json witness bundle, and binds both sidecar_hash (raw sidecar log) and sidecar_resolution_hash (resolution witness bundle) into the canonical signed Ed25519 certificate payload (`verification-lib/src/certificate.rs`).
+  - `run_offline_verification` fails closed (`Err(...)`) on any Unresolved, Match, missing/invalid witness, or Overflow failing both 512-bit and threshold_bound checks.
+- **Standalone Lean 4 Validator CLI & Python Delegation (`Validator.lean`, `verify_cert.py`):**
+  - The compiled Lean 4 validator binary supports `--primality-witness`, `--compositeness-witness`, and `--sidecar-resolution <bundle> --raw-sidecar <sidecar> --expected-sha256 <hex>` to verify witness files, SHA-256 digests, and full raw sidecar line coverage directly in compiled Lean 4.
+  - `verify_cert.py` (`verifier_lib/witnesses.py`, `verifier_lib/trace.py`) delegates primality witnesses, high-bit (>= 2^64) compositeness witnesses, and sidecar resolution bundles to the compiled Lean 4 validator binary and fails closed if the binary is unavailable or rejects any witness.
 
 ## 4. CRT Tensor Sieve and Witness Verification Gateway
 Legacy hardware OpenCL/Metal GPU kernels and the unverified Rust GPU sieve module have been completely removed from the repository.
