@@ -76,7 +76,7 @@ The unified math module (`src/math/` re-exported via `src/math_utils.rs` and `sr
 - **`src/math/factorization.rs`**: Robust integer factorization (`pollard_rho_brent_u256`, `quick_factor_u256`) and primality tests (`verified_is_prime`).
 - **`src/math/sigma.rs`**: Cached divisor sum evaluation (`sigma_cached`).
 - **`src/math/residue.rs`**: Modular residue pre-filters (`is_valid_mod_8`).
-- **`src/math/tests.rs`**: Comprehensive test coverage for all unified mathematical sub-modules.
+- **`src/math/tests/`**: Comprehensive topic-scoped test coverage for all unified mathematical sub-modules.
 
 ## 🚦 Testing and Integrity Validation
 
@@ -146,6 +146,10 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/cli.rs`
 - `src/startup.rs`
 - `src/standalone.rs`
+- `src/standalone_tests/mod.rs`
+- `src/standalone_tests/checkpoint_resume.rs`
+- `src/standalone_tests/durability_and_errors.rs`
+- `src/standalone_tests/sidecar_and_retries.rs`
 - `src/worker_receipt.rs`
 - `src/types.rs`
 - `src/sieve.rs`
@@ -156,14 +160,27 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/lean_callbacks.rs`
 - `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/proof_tree.rs`
-- `src/dfs_tree/tests.rs`
+- `src/dfs_tree/tests/mod.rs`
+- `src/dfs_tree/tests/active_mask_dfs.rs`
+- `src/dfs_tree/tests/bounds_ffi.rs`
+- `src/dfs_tree/tests/candidate_and_raycast.rs`
+- `src/dfs_tree/tests/context_stack.rs`
+- `src/dfs_tree/tests/evaluation_e2e.rs`
+- `src/dfs_tree/tests/proof_tree.rs`
+- `src/dfs_tree/tests/pruning_and_reachability.rs`
+- `src/dfs_tree/tests/pruning_rules_euler.rs`
+- `src/dfs_tree/tests/touchard_and_bounds.rs`
+- `src/dfs_tree/tests/trace_gating.rs`
 - `src/pruning_dispatch.rs`
 - `src/pruning_dispatch_tests.rs`
 - `src/lattice.rs`
 - `src/raycast/mod.rs`
 - `src/raycast/exact.rs`
 - `src/raycast/stride_sieve.rs`
-- `src/raycast/tests.rs`
+- `src/raycast/tests/mod.rs`
+- `src/raycast/tests/candidate_verification.rs`
+- `src/raycast/tests/math_and_witness.rs`
+- `src/raycast/tests/sieve_and_raycast.rs`
 - `src/math_utils.rs`
 - `src/lean_ffi.rs`
 - `src/lean_ffi_tests.rs`
@@ -173,7 +190,11 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/policy/mod.rs`
 - `src/policy/parse.rs`
 - `src/policy/validate.rs`
-- `src/policy/tests.rs`
+- `src/policy/tests/mod.rs`
+- `src/policy/tests/bounds_and_modes.rs`
+- `src/policy/tests/cli_and_env.rs`
+- `src/policy/tests/json_config.rs`
+- `src/policy/tests/validation_rules.rs`
 - `src/profile.rs`
 - `src/state.rs`
 - `src/backbone.rs`
@@ -183,12 +204,25 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/schema_generated.rs`
 - `src/events.rs`
 - `src/trace.rs`
+- `src/trace_tests.rs`
 - `src/distributed/mod.rs`
 - `src/distributed/checkpoint.rs`
 - `src/distributed/controller.rs`
 - `src/distributed/protocol.rs`
 - `src/distributed/worker.rs`
-- `src/distributed/tests.rs`
+- `src/distributed/tests/mod.rs`
+- `src/distributed/tests/checkpoint.rs`
+- `src/distributed/tests/checkpoint_coalescing.rs`
+- `src/distributed/tests/controller_dispatch.rs`
+- `src/distributed/tests/drain_shutdown.rs`
+- `src/distributed/tests/framing.rs`
+- `src/distributed/tests/handshake_and_trace.rs`
+- `src/distributed/tests/sidecar.rs`
+- `src/distributed/tests/status_http.rs`
+- `src/distributed/tests/work_units.rs`
+- `src/distributed/tests/worker_reconnect.rs`
+- `src/distributed/tests/worker_shutdown.rs`
+- `src/distributed/tests/worker_streaming.rs`
 - `src/distributed_sidecar.rs`
 - `src/biguint_verify.rs`
 - `src/biguint_verify_tests.rs`
@@ -199,5 +233,9 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/math/modular.rs`
 - `src/math/residue.rs`
 - `src/math/sigma.rs`
-- `src/math/tests.rs`
+- `src/math/tests/mod.rs`
+- `src/math/tests/crt_and_tonelli.rs`
+- `src/math/tests/modular_arithmetic.rs`
+- `src/math/tests/primality_and_factorization.rs`
+- `src/math/tests/proptests.rs`
 

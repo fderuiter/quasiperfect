@@ -52,15 +52,18 @@ def build_arg_parser():
         description=(
             "Audit UALBF Lean 4 proofs, Verus specifications, and bounds manifests. "
             "By default, runs the full audit and regenerates proof_manifest.json in-place."
-        )
+        ),
+        epilog=cli_util.format_exit_codes_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--check",
         action="store_true",
         default=False,
         help=(
-            "Run the full audit in staging without modifying proof_manifest.json, "
-            "and exit 1 if proof_manifest.json is missing, out of sync, or if any audit check fails."
+            "Run the full audit in staging without modifying proof_manifest.json. "
+            "Exits 1 in default text mode, or with typed exit codes in --json mode "
+            "(2 for config/policy errors, 3 for manifest drift or verification failures, 1 for runtime/toolchain errors)."
         ),
     )
     parser.add_argument(
@@ -111,6 +114,13 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
         effective_repo_root = script_dir
     cli_exc: cli_util.CLIInputError | None = None
     try:
+        if args.repo_root is not None and not os.path.isdir(args.repo_root):
+            raise cli_util.CLIInputError(
+                f"ERROR: --repo-root directory does not exist: '{args.repo_root}'.",
+                hint="Pass an existing workspace root directory to --repo-root.",
+                error_code="config_error",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
         if effective_repo_root is not None:
             generate_manifest(
                 check=args.check,
@@ -171,6 +181,7 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
                 verified_logic_hash=None,
                 verified_extension_hash=None,
                 failure_categories={cli_exc.error_code: [cli_exc.message]},
+                error_code=cli_exc.error_code,
                 message=cli_exc.message,
                 hint=cli_exc.hint,
             )
