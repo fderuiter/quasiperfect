@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
@@ -196,20 +196,6 @@ pub fn run_standalone_with_checkpoint(
         .iter()
         .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
         .sum();
-    let div3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(div3_components.len())
-            .collect(),
-    );
-    let div3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        div3_components,
-        &div3_lazy_cache,
-    ));
-    let div3_mask_len = if !div3_components.is_empty() {
-        div3_backbone.compatibility_matrix[0].len()
-    } else {
-        1
-    };
 
     let coprime3_max_idx_5 = coprime3_components
         .iter()
@@ -219,20 +205,19 @@ pub fn run_standalone_with_checkpoint(
         .iter()
         .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
         .sum();
-    let coprime3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(coprime3_components.len())
-            .collect(),
-    );
-    let coprime3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        coprime3_components,
-        &coprime3_lazy_cache,
-    ));
-    let coprime3_mask_len = if !coprime3_components.is_empty() {
-        coprime3_backbone.compatibility_matrix[0].len()
-    } else {
-        1
-    };
+
+    struct ActivePartitionBackbone {
+        partition: crate::obstruction::Mod3Partition,
+        lazy_cache: crate::backbone::LazyFactorCache,
+        backbone: Arc<crate::backbone::SearchBackbone>,
+        mask_len: usize,
+    }
+
+    // Hold at most one partition's SearchBackbone in memory at a time.
+    // Because `run_standalone_with_executor_impl` drains DivisibleBy3 before starting
+    // CoprimeTo3, replacing the slot drops the prior partition's last Arc reference
+    // before allocating the next partition's compatibility_matrix.
+    let active_backbone: RwLock<Option<ActivePartitionBackbone>> = RwLock::new(None);
 
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
         .take(crate::profile::get_profile().active_prime_slots)
@@ -244,36 +229,78 @@ pub fn run_standalone_with_checkpoint(
         handshake_config,
         shutdown_flag,
         |work_unit_id, _attempt_id, range_bound, staged_trace, flag| {
-            let (
-                components,
-                sigma_cache,
-                max_idx_3,
-                max_idx_5,
-                total_weight_scaled,
-                lazy_cache,
-                backbone,
-                mask_len,
-            ) = match range_bound.partition {
-                crate::obstruction::Mod3Partition::DivisibleBy3 => (
-                    div3_components,
-                    div3_sigma_cache,
-                    div3_max_idx_3,
-                    div3_max_idx_5,
-                    div3_total_weight_scaled,
-                    &div3_lazy_cache,
-                    &div3_backbone,
-                    div3_mask_len,
-                ),
-                crate::obstruction::Mod3Partition::CoprimeTo3 => (
-                    coprime3_components,
-                    coprime3_sigma_cache,
-                    0,
-                    coprime3_max_idx_5,
-                    coprime3_total_weight_scaled,
-                    &coprime3_lazy_cache,
-                    &coprime3_backbone,
-                    coprime3_mask_len,
-                ),
+            let (components, sigma_cache, max_idx_3, max_idx_5, total_weight_scaled) =
+                match range_bound.partition {
+                    crate::obstruction::Mod3Partition::DivisibleBy3 => (
+                        div3_components,
+                        div3_sigma_cache,
+                        div3_max_idx_3,
+                        div3_max_idx_5,
+                        div3_total_weight_scaled,
+                    ),
+                    crate::obstruction::Mod3Partition::CoprimeTo3 => (
+                        coprime3_components,
+                        coprime3_sigma_cache,
+                        0,
+                        coprime3_max_idx_5,
+                        coprime3_total_weight_scaled,
+                    ),
+                };
+
+            let (lazy_cache, backbone, mask_len) = {
+                let fast_hit = {
+                    let guard = active_backbone.read().unwrap_or_else(|e| e.into_inner());
+                    guard
+                        .as_ref()
+                        .filter(|slot| slot.partition == range_bound.partition)
+                        .map(|slot| {
+                            (
+                                Arc::clone(&slot.lazy_cache),
+                                Arc::clone(&slot.backbone),
+                                slot.mask_len,
+                            )
+                        })
+                };
+                if let Some(hit) = fast_hit {
+                    hit
+                } else {
+                    let mut guard = active_backbone.write().unwrap_or_else(|e| e.into_inner());
+                    let needs_build = guard
+                        .as_ref()
+                        .is_none_or(|slot| slot.partition != range_bound.partition);
+                    if needs_build {
+                        // Explicitly drop the previous partition's backbone before allocating the next.
+                        *guard = None;
+                        let new_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+                            std::iter::repeat_with(std::sync::OnceLock::new)
+                                .take(components.len())
+                                .collect(),
+                        );
+                        let new_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+                            components,
+                            &new_lazy_cache,
+                        ));
+                        let new_mask_len = if !components.is_empty() {
+                            new_backbone.compatibility_matrix[0].len()
+                        } else {
+                            1
+                        };
+                        *guard = Some(ActivePartitionBackbone {
+                            partition: range_bound.partition,
+                            lazy_cache: new_lazy_cache,
+                            backbone: new_backbone,
+                            mask_len: new_mask_len,
+                        });
+                    }
+                    let slot = guard
+                        .as_ref()
+                        .expect("active partition backbone initialized");
+                    (
+                        Arc::clone(&slot.lazy_cache),
+                        Arc::clone(&slot.backbone),
+                        slot.mask_len,
+                    )
+                }
             };
 
             let mut prefix = Prefix {
@@ -285,6 +312,9 @@ pub fn run_standalone_with_checkpoint(
                 sigma_factors_u64: vec![],
                 active_mask: vec![u64::MAX; mask_len].into(),
                 sigma_mod24: 1,
+                euler_num: Uint::one(),
+                euler_den: Uint::one(),
+                euler_overflowed: false,
             };
 
             let count = AtomicUsize::new(0);
@@ -343,8 +373,8 @@ pub fn run_standalone_with_checkpoint(
                 reporter,
                 max_idx_3,
                 max_idx_5,
-                lazy_cache,
-                backbone,
+                &lazy_cache,
+                &backbone,
                 trace_sink.as_ref(),
                 work_unit_id,
                 range_bound.partition,
@@ -824,86 +854,114 @@ where
 
     let num_workers = rayon::current_num_threads().max(1);
 
-    rayon::scope(|s| {
-        for _ in 0..num_workers {
-            s.spawn(|_| loop {
-                if shutdown_flag.load(Ordering::Acquire)
-                    || persist_abort.load(Ordering::Acquire)
-                    || retry_exhausted.load(Ordering::Acquire)
-                {
-                    break;
-                }
+    // Execute DivisibleBy3 and CoprimeTo3 in sequential partition phases so standalone
+    // mode holds at most one SearchBackbone in memory at a time.
+    let partition_phases = [
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ];
+    for phase_partition in partition_phases {
+        if shutdown_flag.load(Ordering::Acquire)
+            || persist_abort.load(Ordering::Acquire)
+            || retry_exhausted.load(Ordering::Acquire)
+        {
+            break;
+        }
+        let has_phase_work = {
+            let st = state.lock().unwrap_or_else(|e| e.into_inner());
+            st.pending.iter().any(|u| u.partition == phase_partition)
+        };
+        if !has_phase_work {
+            continue;
+        }
 
-                let popped = {
-                    let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+        rayon::scope(|s| {
+            for _ in 0..num_workers {
+                s.spawn(|_| loop {
                     if shutdown_flag.load(Ordering::Acquire)
                         || persist_abort.load(Ordering::Acquire)
                         || retry_exhausted.load(Ordering::Acquire)
                     {
-                        None
-                    } else if let Some(unit) = st.pending.pop() {
-                        let work_unit_id = *unit_id_map.get(&unit).unwrap_or(&0);
-                        let attempt_id = st.next_attempt_id;
-                        st.next_attempt_id = st.next_attempt_id.saturating_add(1);
-                        st.active.insert(work_unit_id, unit.clone());
-                        Some((work_unit_id, attempt_id, unit))
-                    } else {
-                        None
+                        break;
                     }
-                };
 
-                let Some((work_unit_id, attempt_id, unit)) = popped else {
-                    break;
-                };
+                    let popped = {
+                        let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
+                        if shutdown_flag.load(Ordering::Acquire)
+                            || persist_abort.load(Ordering::Acquire)
+                            || retry_exhausted.load(Ordering::Acquire)
+                        {
+                            None
+                        } else if let Some(idx) = st
+                            .pending
+                            .iter()
+                            .rposition(|u| u.partition == phase_partition)
+                        {
+                            let unit = st.pending.remove(idx);
+                            let work_unit_id = *unit_id_map.get(&unit).unwrap_or(&0);
+                            let attempt_id = st.next_attempt_id;
+                            st.next_attempt_id = st.next_attempt_id.saturating_add(1);
+                            st.active.insert(work_unit_id, unit.clone());
+                            Some((work_unit_id, attempt_id, unit))
+                        } else {
+                            None
+                        }
+                    };
 
-                let staged_trace = checkpoint_cfg
-                    .trace_enabled
-                    .then(|| staged_trace_path(&staging_dir, work_unit_id, attempt_id));
+                    let Some((work_unit_id, attempt_id, unit)) = popped else {
+                        break;
+                    };
 
-                let outcome = executor(
-                    work_unit_id,
-                    attempt_id,
-                    &unit,
-                    staged_trace.as_deref(),
-                    shutdown_flag,
-                );
+                    let staged_trace = checkpoint_cfg
+                        .trace_enabled
+                        .then(|| staged_trace_path(&staging_dir, work_unit_id, attempt_id));
 
-                let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
-                let aborted_by_persist = persist_abort.load(Ordering::Acquire);
-                if interrupted_by_signal || aborted_by_persist || outcome.math_interruptions > 0 {
-                    if handle_standalone_unit_interruption(
+                    let outcome = executor(
+                        work_unit_id,
+                        attempt_id,
+                        &unit,
+                        staged_trace.as_deref(),
+                        shutdown_flag,
+                    );
+
+                    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
+                    let aborted_by_persist = persist_abort.load(Ordering::Acquire);
+                    if interrupted_by_signal || aborted_by_persist || outcome.math_interruptions > 0
+                    {
+                        if handle_standalone_unit_interruption(
+                            &state,
+                            &checkpoint_notifier,
+                            &retry_exhausted,
+                            work_unit_id,
+                            unit,
+                            staged_trace.as_deref(),
+                            outcome.math_interruptions,
+                            interrupted_by_signal,
+                            aborted_by_persist,
+                        ) {
+                            break;
+                        }
+                        continue;
+                    }
+
+                    if !commit_standalone_unit_artifacts(
                         &state,
                         &checkpoint_notifier,
-                        &retry_exhausted,
+                        &persist_error,
+                        &persist_abort,
+                        &staging_dir,
                         work_unit_id,
+                        attempt_id,
                         unit,
                         staged_trace.as_deref(),
-                        outcome.math_interruptions,
-                        interrupted_by_signal,
-                        aborted_by_persist,
+                        outcome,
                     ) {
                         break;
                     }
-                    continue;
-                }
-
-                if !commit_standalone_unit_artifacts(
-                    &state,
-                    &checkpoint_notifier,
-                    &persist_error,
-                    &persist_abort,
-                    &staging_dir,
-                    work_unit_id,
-                    attempt_id,
-                    unit,
-                    staged_trace.as_deref(),
-                    outcome,
-                ) {
-                    break;
-                }
-            });
-        }
-    });
+                });
+            }
+        });
+    }
 
     let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
     if !persist_abort.load(Ordering::Acquire) {
