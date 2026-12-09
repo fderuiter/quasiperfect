@@ -118,7 +118,6 @@ try:
     )
     hash_extension_tcb = verification_lib.hash_extension_tcb
     check_path_continuity = verification_lib.check_path_continuity
-    compute_verus_hashes = verification_lib.compute_verus_hashes
 except ModuleNotFoundError as exc:
     _has_verification_lib = False
     _verification_lib_missing = exc.name == "verification_lib"
@@ -127,7 +126,6 @@ except ModuleNotFoundError as exc:
     list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
-    compute_verus_hashes = _missing_verification_lib
 except (ImportError, OSError) as exc:
     _has_verification_lib = False
     _verification_lib_missing = False
@@ -136,7 +134,6 @@ except (ImportError, OSError) as exc:
     list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
-    compute_verus_hashes = _missing_verification_lib
 
 
 def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
@@ -150,7 +147,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         _verification_lib_missing, \
         _verification_lib_load_error
     global _verification_lib_module, hash_tcb, list_tcb_files, hash_extension_tcb
-    global check_path_continuity, compute_verus_hashes
+    global check_path_continuity
 
     if search_dir is not None:
         search_str = str(search_dir)
@@ -166,7 +163,6 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = getattr(mod, "list_tcb_files", _missing_verification_lib)
         hash_extension_tcb = mod.hash_extension_tcb
         check_path_continuity = mod.check_path_continuity
-        compute_verus_hashes = mod.compute_verus_hashes
         _has_verification_lib = True
         _verification_lib_missing = False
         _verification_lib_load_error = None
@@ -180,7 +176,6 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
-        compute_verus_hashes = _missing_verification_lib
         return False
     except (ImportError, OSError) as exc:
         _verification_lib_module = None
@@ -191,7 +186,6 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
-        compute_verus_hashes = _missing_verification_lib
         return False
 
 
@@ -267,20 +261,3 @@ def load_and_validate_cert(
         trusted_public_key=trusted_public_key,
         expected_manifest_hash=expected_manifest_hash,
     )
-
-
-def get_verus_proof_hashes(rust_src_dir: str | Path) -> dict[str, str]:
-    """
-    Scans Rust source files (verus_proofs.rs, lean_export.rs) in rust_src_dir
-    and returns computed function digest maps.
-    """
-    require_verification_lib()
-    verus_hashes: dict[str, str] = {}
-    rust_src_path = Path(rust_src_dir)
-    loader = BoundedJSONLoader()
-    for verus_file in ["verus_proofs.rs", "lean_export.rs"]:
-        file_path = rust_src_path / verus_file
-        if file_path.is_file():
-            rf_text = loader.read_file_text(file_path)
-            verus_hashes.update(compute_verus_hashes(rf_text))
-    return dict(sorted(verus_hashes.items()))

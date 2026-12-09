@@ -131,8 +131,6 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
         manifest_thm_statuses[short_name] = status
         manifest_symbols.update((name, short_name))
 
-    for fn in manifest.get("verus_hashes", {}):
-        manifest_symbols.update((fn, fn.split("::")[-1]))
     for fn in manifest.get("ghost_pruning_bindings", {}):
         manifest_symbols.add(fn)
     for binding in manifest.get("cross_language_bindings", []):
@@ -146,8 +144,6 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
     strict_manifest_symbols: set[str] = set()
     for thm_name in list(core_theorems) + list(conjectural_theorems):
         strict_manifest_symbols.update((thm_name, thm_name.split(".")[-1]))
-    for spec_name in manifest.get("verus_hashes", {}):
-        strict_manifest_symbols.update((spec_name, spec_name.split("::")[-1]))
 
     valid_symbols = set(manifest_symbols) | set(strict_manifest_symbols)
     for root, dirs, files in os.walk(manifest_dir):

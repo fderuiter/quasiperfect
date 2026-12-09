@@ -5,6 +5,7 @@ import argparse
 import os
 import shutil  # noqa: F401
 import subprocess
+import sys
 
 import cli_util
 from auditor_lib.bindings import (  # noqa: F401
@@ -24,7 +25,6 @@ from auditor_lib.env import (  # noqa: F401
     _find_compiled_verification_lib,
     _find_root_file,
     check_lean_environment,
-    compute_verus_hashes,
     ensure_verification_lib,
     fetch_proofwidgets_assets,
     get_repo_root,
@@ -53,15 +53,18 @@ def build_arg_parser():
         description=(
             "Audit UALBF Lean 4 proofs, Verus specifications, and bounds manifests. "
             "By default, runs the full audit and regenerates proof_manifest.json in-place."
-        )
+        ),
+        epilog=cli_util.format_exit_codes_epilog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--check",
         action="store_true",
         default=False,
         help=(
-            "Run the full audit in staging without modifying proof_manifest.json, "
-            "and exit 1 if proof_manifest.json is missing, out of sync, or if any audit check fails."
+            "Run the full audit in staging without modifying proof_manifest.json. "
+            "Exits 1 in default text mode, or with typed exit codes in --json mode "
+            "(2 for config/policy errors, 3 for manifest drift or verification failures, 1 for runtime/toolchain errors)."
         ),
     )
     parser.add_argument(
@@ -71,6 +74,28 @@ def build_arg_parser():
         help=(
             "Emit a machine-readable JSON audit result on stdout (keeping stage logs on stderr) "
             "and exit with typed exit codes."
+        ),
+    )
+    parser.add_argument(
+        "--theorem",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=(
+            "Audit only the specified Lean theorem (exact fully qualified name or "
+            "unambiguous short name from CORE_THEOREMS) in read-only mode without "
+            "staging copies, TCB hashing, or modifying proof_manifest.json. Repeatable."
+        ),
+    )
+    parser.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help=(
+            "Audit only CORE_THEOREMS declared in the specified .lean file under "
+            "lean4-proofs/ in read-only mode without staging copies, TCB hashing, "
+            "or modifying proof_manifest.json. Repeatable."
         ),
     )
     parser.add_argument(
@@ -110,9 +135,43 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
         and os.path.exists(os.path.join(script_dir, "proof_manifest.json"))
     ):
         effective_repo_root = script_dir
+    is_targeted = bool(args.theorem or args.file)
     cli_exc: cli_util.CLIInputError | None = None
     try:
-        if effective_repo_root is not None:
+        if args.repo_root is not None and not os.path.isdir(args.repo_root):
+            raise cli_util.CLIInputError(
+                f"ERROR: --repo-root directory does not exist: '{args.repo_root}'.",
+                hint="Pass an existing workspace root directory to --repo-root.",
+                error_code="config_error",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
+        if is_targeted and args.check:
+            raise cli_util.CLIInputError(
+                "ERROR: '--check' cannot be combined with '--theorem' or '--file'.",
+                hint=(
+                    "Targeted audit mode is always read-only and never modifies proof_manifest.json; "
+                    "omit '--check' for targeted runs or omit filters for full manifest drift checks."
+                ),
+                error_code="config_error",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
+        if is_targeted:
+            if effective_repo_root is not None:
+                generate_manifest(
+                    check=args.check,
+                    json_mode=args.json,
+                    repo_root=effective_repo_root,
+                    theorems=args.theorem,
+                    files=args.file,
+                )
+            else:
+                generate_manifest(
+                    check=args.check,
+                    json_mode=args.json,
+                    theorems=args.theorem,
+                    files=args.file,
+                )
+        elif effective_repo_root is not None:
             generate_manifest(
                 check=args.check,
                 json_mode=args.json,
@@ -172,10 +231,17 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
                 verified_logic_hash=None,
                 verified_extension_hash=None,
                 failure_categories={cli_exc.error_code: [cli_exc.message]},
+                error_code=cli_exc.error_code,
                 message=cli_exc.message,
                 hint=cli_exc.hint,
+                targeted_mode=is_targeted,
+                selected_theorems=[] if is_targeted else None,
+                selected_files=[] if is_targeted else None,
             )
             cli_util.emit_json_result(payload)
+            return cli_exc.exit_code
+        if is_targeted and cli_exc.exit_code == cli_util.EXIT_CONFIG_ERROR:
+            print(str(cli_exc), file=sys.stderr)
             return cli_exc.exit_code
         raise cli_exc
 
@@ -184,10 +250,16 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
 
 def main(argv=None):
     args = parse_args(argv)
+    mode = (
+        "targeted"
+        if (args.theorem or args.file)
+        else ("check" if args.check else "generate")
+    )
     cli_util.run_cli(
         lambda: _run_audit_cli(argv, parsed_args=args),
         json_mode=args.json,
         tool="auditor",
+        mode=mode,
     )
 
 

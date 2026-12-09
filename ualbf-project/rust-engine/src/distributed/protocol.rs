@@ -19,7 +19,7 @@ pub struct RangeWorkUnit {
 
 /// Verifies that both disjoint Mod-3 partitions (`DivisibleBy3` and `CoprimeTo3`)
 /// are present and each forms a complete, continuous path cover (`[] -> []`).
-#[allow(dead_code)]
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
 pub fn verify_both_partitions_complete(ranges: &[RangeWorkUnit]) -> Result<(), String> {
     let has_div3 = ranges
         .iter()
@@ -60,7 +60,7 @@ pub struct HandshakeConfig {
 }
 
 impl HandshakeConfig {
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn default_from_policy() -> Self {
         let cfg = crate::policy::get_safe_config();
         Self {
