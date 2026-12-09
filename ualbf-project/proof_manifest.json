@@ -226,37 +226,49 @@
       "name": "UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
+    },
+    {
+      "name": "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
+      "file": "UALBF/QPN/PrasadSunitha.lean",
+      "status": "proven",
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
+    },
+    {
+      "name": "UALBF.QPN.PrasadSunitha.qpn_omega7_p1_le_3",
+      "file": "UALBF/QPN/PrasadSunitha.lean",
+      "status": "proven",
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_3",
@@ -568,7 +580,7 @@
       "name": "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "status": "proven",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
       "name": "UALBF.QPN.TouchardQPN.screen_mod_8",
@@ -714,7 +726,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "b61ad5827dfdcc581424f2065a09f08809d30e4cf201a8d925810a375a74f86b"
+      "checksum": "f0ee5221ff83632ee7ea64178bcd1e32594787d6b8b9f41c120a568c23cd3c62"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -906,7 +918,11 @@
     },
     {
       "file": "UALBF/QPN/PrasadSunitha.lean",
-      "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
+    },
+    {
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -981,11 +997,11 @@
     },
     "prasad_sunitha_bound_satisfied": {
       "lean_theorem": "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
-      "theorem_hash": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "theorem_hash": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     "verify_prasad_sunitha": {
       "lean_theorem": "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
-      "theorem_hash": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+      "theorem_hash": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     "screen_mod_8": {
       "lean_theorem": "UALBF.QPN.TouchardQPN.screen_mod_8",
@@ -1485,6 +1501,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "2a56ac5306129e499b0e93efb9bf89c7e562325565733b496938bd32251620cf",
+  "verified_logic_hash": "a71e6cf58428dad0af2f17e5d7dbb41c201f00cc4b57a45da56b50402ded7800",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
