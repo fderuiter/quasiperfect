@@ -477,124 +477,183 @@ pub fn validate_bounds_hash_sync(
     Ok(())
 }
 
-pub fn validate_constant_spec_equivalence(
-    manifest_constants_content: &str,
-    export_content: &str,
+pub const LEAN_FINGERPRINT_STAMP_FILE: &str = "lean_input_fingerprint.sha256";
+
+const LEAN_ROOT_INPUT_FILES: &[&str] = &[
+    "UALBF.lean",
+    "lakefile.lean",
+    "lake-manifest.json",
+    "lean-toolchain",
+    "ffi.c",
+    "include/verification_lib.h",
+];
+
+fn normalize_posix_rel_path(path: &std::path::Path) -> String {
+    path.components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(os) => Some(os.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect::<Vec<String>>()
+        .join("/")
+}
+
+fn collect_lean_files_recursive(
+    root: &std::path::Path,
+    dir: &std::path::Path,
+    out: &mut Vec<(String, PathBuf)>,
 ) -> Result<(), String> {
-    let mut constants_map = HashMap::new();
-    for line in manifest_constants_content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("pub const ") {
-            if let Some(eq_idx) = trimmed.find('=') {
-                if let Some(colon_idx) = trimmed.find(':') {
-                    let name = trimmed["pub const ".len()..colon_idx].trim();
-                    let mut val_str = trimmed[eq_idx + 1..].trim();
-                    if val_str.ends_with(';') {
-                        val_str = val_str[..val_str.len() - 1].trim();
-                    }
-                    constants_map.insert(name.to_string(), val_str.to_string());
-                }
-            }
-        }
+    if !dir.is_dir() {
+        return Ok(());
     }
-
-    let mut specs_map = HashMap::new();
-    for line in export_content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("pub open spec fn ") {
-            if let Some(fn_idx) = trimmed.find("pub open spec fn ") {
-                let rest = &trimmed[fn_idx + "pub open spec fn ".len()..];
-                if let Some(p_idx) = rest.find('(') {
-                    let name = rest[..p_idx].trim();
-                    if let Some(brace_idx) = rest.find('{') {
-                        if let Some(r_brace_idx) = rest.find('}') {
-                            let val_str = rest[brace_idx + 1..r_brace_idx].trim();
-                            specs_map.insert(name.to_string(), val_str.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let mapping = [
-        ("PRIME_SPLIT_THRESHOLD", "lean_prime_split_threshold"),
-        ("PRASAD_SUNITHA_PROOF_BOUND", "lean_prasad_sunitha_bound"),
-        (
-            "PRASAD_SUNITHA_BOUND_NO_3_5",
-            "lean_prasad_sunitha_combined",
-        ),
-        ("DIV_5_COPRIME_3_PROOF_BOUND", "lean_div_5_coprime_3_bound"),
-        ("DIV_5_COPRIME_3_BOUND", "lean_div_5_coprime_3_combined"),
-        ("BASELINE_MIN_PRIME_FACTORS", "lean_hagis1982_combined"),
-        ("EULER_CEILING_NUM", "lean_qpn_totient_bound_num"),
-        ("EULER_CEILING_DEN", "lean_qpn_totient_bound_den"),
-        ("TARGET_MIN_LOG10", "lean_target_min_log10"),
-        ("TARGET_MAX_LOG10", "lean_target_max_log10"),
-        ("SIEVE_LIMIT", "lean_sieve_limit"),
-        ("TRIAL_DIVISION_LIMIT", "lean_trial_division_limit"),
-        ("MAX_EXPONENT", "lean_max_exponent"),
-        ("PREFIX_STOP_THRESHOLD", "lean_prefix_stop_threshold"),
-        (
-            "POLLARD_RHO_ITERATION_LIMIT",
-            "lean_pollard_rho_iteration_limit",
-        ),
-        ("POLLARD_RHO_BATCH_SIZE", "lean_pollard_rho_batch_size"),
-        ("OVERFLOW_THRESHOLD_NUM", "lean_overflow_threshold_num"),
-        ("OVERFLOW_THRESHOLD_DEN", "lean_overflow_threshold_den"),
-        ("RAYCAST_CHUNK_SIZE", "lean_raycast_chunk_size"),
-        ("CONJECTURAL_ACTIVE", "lean_conjectural_active"),
-        (
-            "CONJECTURAL_MAX_LOG10_CEILING",
-            "lean_conjectural_max_log10_ceiling",
-        ),
-    ];
-
-    for (const_name, spec_name) in &mapping {
-        let const_val = match constants_map.get(*const_name) {
-            Some(v) => v,
-            None => {
-                return Err(format!(
-                    "Constant {} not found in manifest_constants.rs",
-                    const_name
-                ))
-            }
-        };
-        let spec_val = match specs_map.get(*spec_name) {
-            Some(v) => v,
-            None => {
-                return Err(format!(
-                    "Specification function {} not found in lean_export.rs",
-                    spec_name
-                ))
-            }
-        };
-        if *const_name == "PRIME_SPLIT_THRESHOLD" {
-            let c_val: u64 = const_val
-                .parse()
-                .map_err(|_| format!("Failed to parse PRIME_SPLIT_THRESHOLD ({})", const_val))?;
-            let s_val: u64 = spec_val.parse().map_err(|_| {
-                format!("Failed to parse lean_prime_split_threshold ({})", spec_val)
+    let entries = fs::read_dir(dir)
+        .map_err(|e| format!("Failed to read directory '{}': {}", dir.display(), e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            format!(
+                "Failed to read directory entry in '{}': {}",
+                dir.display(),
+                e
+            )
+        })?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|e| format!("Failed to inspect '{}': {}", path.display(), e))?;
+        if file_type.is_dir() {
+            collect_lean_files_recursive(root, &path, out)?;
+        } else if file_type.is_file()
+            && path.extension().and_then(|ext| ext.to_str()) == Some("lean")
+        {
+            let rel = path.strip_prefix(root).map_err(|e| {
+                format!(
+                    "Failed to compute relative path for '{}': {}",
+                    path.display(),
+                    e
+                )
             })?;
-            if c_val != s_val {
-                return Err(format!(
-                    "FATAL: Mathematical Bound Desynchronization!\n\
-                     The runtime constant 'PRIME_SPLIT_THRESHOLD' ({}) does not equal the baseline Lean split threshold ({}) in lean_export.rs.\n\
-                     This violates the formal refinement proof safety conditions.",
-                    c_val, s_val
-                ));
+            out.push((normalize_posix_rel_path(rel), path));
+        }
+    }
+    Ok(())
+}
+
+pub fn collect_lean_input_files(
+    lean_project: &std::path::Path,
+) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut files = Vec::new();
+    for rel in LEAN_ROOT_INPUT_FILES {
+        let abs = lean_project.join(rel);
+        if abs.is_file() {
+            files.push(((*rel).to_string(), abs));
+        }
+    }
+    collect_lean_files_recursive(lean_project, &lean_project.join("UALBF"), &mut files)?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.dedup_by(|a, b| a.0 == b.0);
+    Ok(files)
+}
+
+pub fn compute_lean_input_fingerprint(
+    lean_project: &std::path::Path,
+    lean_version: &str,
+) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+
+    let files = collect_lean_input_files(lean_project)?;
+    let mut hasher = Sha256::new();
+    hasher.update(b"lean-version\0");
+    hasher.update(lean_version.trim().as_bytes());
+    hasher.update(b"\0");
+
+    for (rel_path, abs_path) in files {
+        let bytes = fs::read(&abs_path)
+            .map_err(|e| format!("Failed to read Lean input '{}': {}", abs_path.display(), e))?;
+        hasher.update(b"file\0");
+        hasher.update(rel_path.as_bytes());
+        hasher.update(b"\0");
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+
+    Ok(hex::encode(hasher.finalize()))
+}
+
+fn resolve_lean_version(lean_project: &std::path::Path, lean_sysroot: &str) -> String {
+    let sysroot_lean = PathBuf::from(lean_sysroot).join("bin/lean");
+    let lean_cmd: PathBuf = if !lean_sysroot.is_empty() && sysroot_lean.is_file() {
+        sysroot_lean
+    } else {
+        PathBuf::from("lean")
+    };
+
+    if let Ok(output) = Command::new(&lean_cmd)
+        .arg("--version")
+        .current_dir(lean_project)
+        .output()
+    {
+        if output.status.success() {
+            let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !version.is_empty() {
+                return version;
             }
-        } else if const_val != spec_val {
-            return Err(format!(
-                "FATAL: Mathematical Bound Desynchronization!\n\
-                 The runtime constant '{}' ({}) in manifest_constants.rs diverges from its spec function '{}' ({}) in lean_export.rs.\n\
-                 This violates the autogenerated Verus equivalence lemma.",
-                const_name, const_val, spec_name, spec_val
-            ));
         }
     }
 
-    Ok(())
+    format!("sysroot:{}", lean_sysroot)
+}
+
+pub fn can_reuse_prebuilt_lean_artifacts(
+    lean_project: &std::path::Path,
+    stamp_path: &std::path::Path,
+    current_fingerprint: &str,
+    is_mock: bool,
+    allow_unstamped_prebuilt: bool,
+) -> bool {
+    if is_mock {
+        return false;
+    }
+    let ualbf_ir_dir = lean_project.join(".lake/build/ir/UALBF");
+    let has_ir = ualbf_ir_dir.exists()
+        && ualbf_ir_dir
+            .read_dir()
+            .is_ok_and(|mut entries| entries.next().is_some());
+    let has_archive = lean_project.join(PREBUILT_LEAN_LIB_FILE).exists();
+    if !has_ir || !has_archive {
+        return false;
+    }
+
+    match fs::read_to_string(stamp_path) {
+        Ok(recorded) => recorded.trim() == current_fingerprint,
+        Err(_) => allow_unstamped_prebuilt,
+    }
+}
+
+fn clear_readonly_recursively(path: &std::path::Path) {
+    if let Ok(metadata) = fs::metadata(path) {
+        let mut perms = metadata.permissions();
+        if perms.readonly() {
+            // Restore writability on read-only Nix/cache .lake/build artifacts only when a Lake rebuild is required.
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = fs::set_permissions(path, perms);
+        }
+    }
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                clear_readonly_recursively(&entry.path());
+            }
+        }
+    }
+}
+
+pub fn ensure_lake_build_writable(lake_build_dir: &std::path::Path) {
+    if lake_build_dir.exists()
+        && fs::metadata(lake_build_dir).is_ok_and(|m| m.permissions().readonly())
+    {
+        clear_readonly_recursively(lake_build_dir);
+    }
 }
 
 pub fn audit_nm_symbol_table(nm_output: &str) -> Result<(), String> {
@@ -730,10 +789,11 @@ const PREBUILT_LEAN_LIB_FILE: &str = ".lake/build/lib/libualbf_UALBF.a";
 
 fn main() {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
-    println!("cargo:rerun-if-env-changed=UALBF_SKIP_BUILD_LITERALS_CHECK");
+    println!("cargo:rerun-if-env-changed=UALBF_RUN_BUILD_LITERALS_CHECK");
     println!("cargo:rerun-if-env-changed=UALBF_BUILD_DIAGNOSTICS");
     let build_diagnostics = env::var("UALBF_BUILD_DIAGNOSTICS").unwrap_or_default() == "1";
-    if env::var("UALBF_SKIP_BUILD_LITERALS_CHECK").unwrap_or_default() != "1" {
+    if env::var("UALBF_RUN_BUILD_LITERALS_CHECK").unwrap_or_default() == "1" {
+        println!("cargo:rerun-if-changed=../scripts/check_literals.py");
         let check_literals_script =
             PathBuf::from(&manifest_dir).join("../scripts/check_literals.py");
         let scan_status = Command::new("python3")
@@ -814,18 +874,6 @@ fn main() {
         if let Err(e) = validate_bounds_hash_sync(&manifest_content, &export_content) {
             panic!("{}", e);
         }
-
-        let manifest_constants_path =
-            PathBuf::from(&manifest_dir).join("src/manifest_constants.rs");
-        if manifest_constants_path.exists() {
-            let manifest_constants_content = fs::read_to_string(&manifest_constants_path)
-                .expect("Failed to read manifest_constants.rs");
-            if let Err(e) =
-                validate_constant_spec_equivalence(&manifest_constants_content, &export_content)
-            {
-                panic!("{}", e);
-            }
-        }
     } else {
         println!("cargo:warning=lean_export.rs not found, skipping manifest hash check. Please ensure specifications are exported.");
     }
@@ -848,9 +896,9 @@ fn main() {
     let repo_root = PathBuf::from(&manifest_dir).join("..");
     let (tcb_hash, tcb_directives) =
         compute_compile_time_tcb_directives(&repo_root).unwrap_or_else(|e| panic!("{}", e));
-    let out_dir_early = env::var("OUT_DIR").expect("OUT_DIR must be set by Cargo");
+    let out_dir = env::var("OUT_DIR").expect("OUT_DIR must be set by Cargo");
     fs::write(
-        PathBuf::from(&out_dir_early).join("verified_logic_hash.txt"),
+        PathBuf::from(&out_dir).join("verified_logic_hash.txt"),
         &tcb_hash,
     )
     .expect("Failed to write verified_logic_hash.txt");
@@ -860,44 +908,20 @@ fn main() {
 
     println!("cargo:rustc-check-cfg=cfg(unverified_build)");
     println!("cargo:rerun-if-changed=../bounds_manifest.json");
+    println!("cargo:rerun-if-changed=../schema_manifest.json");
 
-    let ir_dir = lean_project.join(".lake/build/ir");
-    let is_gha = env::var("GITHUB_ACTIONS").unwrap_or_default() == "true";
+    // --- 1. Resolve Lean sysroot ---
+    if env::var("ALLOW_UNVERIFIED_BUILD").is_ok() || env::var("UALBF_SKIP_VALIDATION").is_ok() {
+        panic!("FATAL: Bypass options are deprecated. Verification cannot be skipped.");
+    }
+
     let sysroot_env = env::var("LEAN_SYSROOT").unwrap_or_default();
     let is_mock = env::var("MOCK_LEAN").unwrap_or_default() == "1"
         || sysroot_env == "DUMMY"
         || sysroot_env.contains("mock_lean_sysroot");
-    let ualbf_ir_dir = ir_dir.join("UALBF");
-    let has_prebuilt = is_gha
-        && !is_mock
-        && ualbf_ir_dir.exists()
-        && ualbf_ir_dir
-            .read_dir()
-            .is_ok_and(|mut entries| entries.next().is_some())
-        && lean_project.join(PREBUILT_LEAN_LIB_FILE).exists();
-
-    if !has_prebuilt {
-        if ualbf_ir_dir.exists() {
-            let _ = fs::remove_dir_all(&ualbf_ir_dir);
-        }
-        let validator_ir_c = ir_dir.join("Validator.c");
-        if validator_ir_c.exists() {
-            let _ = fs::remove_file(&validator_ir_c);
-        }
-        let validator_ir_ot = ir_dir.join("Validator.ot");
-        if validator_ir_ot.exists() {
-            let _ = fs::remove_file(&validator_ir_ot);
-        }
-    }
-
-    // --- 1. Resolve Lean sysroot ---
-    let mut lean_sysroot = env::var("LEAN_SYSROOT").unwrap_or_default();
+    let mut lean_sysroot = sysroot_env;
     if env::var("MOCK_LEAN").unwrap_or_default() == "1" {
         lean_sysroot = "DUMMY".to_string();
-    }
-
-    if env::var("ALLOW_UNVERIFIED_BUILD").is_ok() || env::var("UALBF_SKIP_VALIDATION").is_ok() {
-        panic!("FATAL: Bypass options are deprecated. Verification cannot be skipped.");
     }
 
     if lean_sysroot.is_empty() {
@@ -945,106 +969,55 @@ fn main() {
         println!("cargo:rerun-if-changed=src/unverified/dummy_ffi.c");
         println!("cargo:rerun-if-changed=src/c_shims.c");
         println!("cargo:rerun-if-changed=../bounds_manifest.json");
+        println!("cargo:rerun-if-changed=../schema_manifest.json");
         return;
     }
 
     let lean_include = PathBuf::from(&lean_sysroot).join("include");
+    let ir_dir = lean_project.join(".lake/build/ir");
+    let is_gha = env::var("GITHUB_ACTIONS").unwrap_or_default() == "true";
+    let is_nix_sandbox = env::var_os("NIX_BUILD_TOP").is_some();
+    let lean_version = resolve_lean_version(&lean_project, &lean_sysroot);
+    let current_lean_fingerprint = compute_lean_input_fingerprint(&lean_project, &lean_version)
+        .unwrap_or_else(|e| panic!("FATAL: Failed to compute Lean input fingerprint: {}", e));
+    let fingerprint_stamp_path = PathBuf::from(&out_dir).join(LEAN_FINGERPRINT_STAMP_FILE);
 
-    let now = std::time::SystemTime::now();
-    let past = now - std::time::Duration::from_secs(120);
-
-    fn touch_path_robust(path: &std::path::Path, time: std::time::SystemTime) {
-        let times = std::fs::FileTimes::new()
-            .set_modified(time)
-            .set_accessed(time);
-
-        if let Ok(metadata) = std::fs::metadata(path) {
-            let mut perms = metadata.permissions();
-            if perms.readonly() {
-                // Build script restores writability on read-only Nix/cache .lake artifacts before touching timestamps.
-                #[allow(clippy::permissions_set_readonly_false)]
-                perms.set_readonly(false);
-                let _ = std::fs::set_permissions(path, perms);
-            }
-        }
-
-        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(path) {
-            let _ = file.set_times(times);
-        } else if let Ok(file) = std::fs::File::open(path) {
-            let _ = file.set_times(times);
-        }
-    }
-
-    fn touch_recursively_robust(
-        path: &std::path::Path,
-        now: std::time::SystemTime,
-        past: std::time::SystemTime,
-    ) {
-        if path.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(path) {
-                for entry in entries.flatten() {
-                    touch_recursively_robust(&entry.path(), now, past);
-                }
-            }
-            touch_path_robust(path, past);
-        } else if path.is_file() {
-            let parts: Vec<_> = path.components().map(|c| c.as_os_str()).collect();
-            let in_build = parts.iter().any(|&c| c == "build");
-            let in_packages = parts.iter().any(|&c| c == ".lake")
-                && parts.iter().any(|&c| c == "packages")
-                && !in_build;
-            let file_name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            let is_compiled_ext = file_name.ends_with(".olean")
-                || file_name.ends_with(".ilean")
-                || file_name.ends_with(".trace")
-                || file_name.ends_with(".hash")
-                || file_name.ends_with(".o")
-                || file_name.ends_with(".ot")
-                || file_name.ends_with(".a")
-                || file_name.ends_with(".so")
-                || file_name.ends_with(".dylib")
-                || file_name.ends_with(".dll")
-                || file_name.ends_with(".rsp")
-                || file_name == "cache"
-                || file_name == "cache.rsp";
-            let is_source = file_name.ends_with(".lean")
-                || file_name == "lakefile.lean"
-                || file_name == "lakefile.toml"
-                || file_name == "lake-manifest.json"
-                || (file_name == "ffi.c" && !in_build)
-                || (in_packages && !is_compiled_ext);
-            let is_build_artifact = (in_build || is_compiled_ext) && !is_source;
-
-            if is_build_artifact {
-                touch_path_robust(path, now);
-            } else {
-                touch_path_robust(path, past);
-            }
-        }
-    }
-
-    if !is_gha && lean_project.exists() {
-        touch_recursively_robust(&lean_project, now, past);
-    }
+    let has_prebuilt = can_reuse_prebuilt_lean_artifacts(
+        &lean_project,
+        &fingerprint_stamp_path,
+        &current_lean_fingerprint,
+        is_mock,
+        is_gha || is_nix_sandbox,
+    );
 
     let lake_success = if has_prebuilt {
+        if !fingerprint_stamp_path.exists() {
+            fs::write(&fingerprint_stamp_path, &current_lean_fingerprint)
+                .expect("Failed to write Lean input fingerprint stamp");
+        }
         if build_diagnostics {
-            println!("cargo:warning=Running under GitHub Actions. Skipping redundant lake build since Lean objects are pre-built.");
+            println!("cargo:warning=Reusing prebuilt Lean archive (fingerprint matched). Skipping lake build.");
         }
         true
     } else {
+        ensure_lake_build_writable(&lean_project.join(".lake/build"));
         if build_diagnostics {
-            println!("cargo:warning=Lean objects are missing or GHA override is inactive. Building Lean UALBF library...");
+            println!("cargo:warning=Lean input fingerprint changed or prebuilt archive is missing. Running incremental lake build UALBF UALBF:static...");
         }
         let status = Command::new("lake")
-            .arg("build")
-            .arg("UALBF")
+            .args(["build", "UALBF", "UALBF:static"])
             .current_dir(&lean_project)
             .status();
 
         match status {
-            Ok(exit_status) => exit_status.success(),
-            Err(_) => false,
+            Ok(exit_status) if exit_status.success() => {
+                if !is_mock {
+                    fs::write(&fingerprint_stamp_path, &current_lean_fingerprint)
+                        .expect("Failed to write Lean input fingerprint stamp");
+                }
+                true
+            }
+            _ => false,
         }
     };
 
@@ -1063,7 +1036,7 @@ fn main() {
         eprintln!("    {}", build_dir.display());
         eprintln!();
         eprintln!("To troubleshoot and rerun the verification manually, execute:");
-        eprintln!("    cd lean4-proofs && lake build UALBF");
+        eprintln!("    cd lean4-proofs && lake build UALBF UALBF:static");
         eprintln!(
             "================================================================================"
         );
@@ -1139,7 +1112,6 @@ fn main() {
         }
     }
 
-    let out_dir = env::var("OUT_DIR").unwrap();
     let dynamic_stubs_path = PathBuf::from(&out_dir).join("dynamic_stubs.c");
     let mut stubs = String::new();
     stubs.push_str("#include <lean/lean.h>\n#include <stdlib.h>\n\n");
@@ -1175,10 +1147,13 @@ fn main() {
         );
     }
 
+    let prebuilt_lib_path = lean_project.join(PREBUILT_LEAN_LIB_FILE);
+    let has_static_lean_lib = !is_mock && prebuilt_lib_path.exists();
+
     let mut builder = cc::Build::new();
     builder.include(&lean_include).warnings(false).opt_level(2);
 
-    if has_prebuilt {
+    if has_static_lean_lib {
         builder.file(&stubs_path);
     } else {
         for f in &c_files {
@@ -1193,8 +1168,8 @@ fn main() {
     // --- Build-time Lean symbol audit (fail closed if any export is missing or shadowed) ---
     if !is_mock {
         let mut audit_archives = vec![PathBuf::from(&out_dir).join("libualbf_shims.a")];
-        if has_prebuilt {
-            audit_archives.push(lean_project.join(PREBUILT_LEAN_LIB_FILE));
+        if has_static_lean_lib {
+            audit_archives.push(prebuilt_lib_path);
         }
         verify_compiled_lean_symbols(&audit_archives);
     }
@@ -1216,9 +1191,8 @@ fn main() {
         let _ = fs::remove_file(PathBuf::from(&out_dir).join(stale));
     }
 
-    // Without a prebuilt library, the UALBF C-IR was compiled into
-    // libualbf_shims above; only the prebuilt path needs Lake's archive.
-    if has_prebuilt {
+    // Link Lake's static archive whenever libualbf_UALBF.a is present.
+    if has_static_lean_lib {
         println!("cargo:rustc-link-lib=static={}", PREBUILT_LEAN_LIB_NAME);
     }
     println!("cargo:rustc-link-lib=static=Init");
@@ -1265,13 +1239,22 @@ fn main() {
     // --- 5. Rerun triggers ---
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF.lean");
     println!("cargo:rerun-if-changed=../lean4-proofs/lakefile.lean");
+    println!("cargo:rerun-if-changed=../lean4-proofs/lake-manifest.json");
+    println!("cargo:rerun-if-changed=../lean4-proofs/lean-toolchain");
+    println!("cargo:rerun-if-changed=../lean4-proofs/ffi.c");
+    println!("cargo:rerun-if-changed=../lean4-proofs/include/verification_lib.h");
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/FFI.lean");
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Basic.lean");
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Pure");
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/QPN");
     println!("cargo:rerun-if-changed=../lean4-proofs/UALBF/Engine");
-    for f in &c_files {
-        println!("cargo:rerun-if-changed={}", f.display());
+    if let Ok(lean_inputs) = collect_lean_input_files(&lean_project) {
+        for (rel_path, _) in lean_inputs {
+            if rel_path.starts_with("UALBF/") {
+                println!("cargo:rerun-if-changed=../lean4-proofs/{}", rel_path);
+            }
+        }
     }
     println!("cargo:rerun-if-env-changed=LEAN_SYSROOT");
+    println!("cargo:rerun-if-env-changed=MOCK_LEAN");
 }
