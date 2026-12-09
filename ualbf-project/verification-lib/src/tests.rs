@@ -700,6 +700,76 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
     );
 }
 
+#[cfg(feature = "signing")]
+#[test]
+fn test_verify_certificate_core_binds_is_synthetic() {
+    use crate::certificate::format_payload_with_synthetic;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let verified_logic_hash = "deadbeef";
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+    let payload = format_payload_with_synthetic(
+        manifest_hash,
+        verified_logic_hash,
+        None,
+        1000,
+        37,
+        43,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(true),
+    );
+    assert!(payload.contains("\"is_synthetic\":true"));
+    let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
+
+    let synthetic_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": verified_logic_hash,
+        "public_key": pub_hex,
+        "signature": sig_hex,
+        "is_synthetic": true,
+        "telemetry": {
+            "total_branches_searched": 1000,
+            "target_min_log10": 37,
+            "target_max_log10": 43,
+            "trace_hash": "",
+            "factorization_depth": 0
+        }
+    });
+    assert!(
+        verify_certificate_core(&synthetic_cert.to_string(), &pub_hex, Some(manifest_hash)).is_ok()
+    );
+
+    // Stripping is_synthetic must invalidate the signature
+    let mut stripped = synthetic_cert.clone();
+    stripped.as_object_mut().unwrap().remove("is_synthetic");
+    let stripped_err =
+        verify_certificate_core(&stripped.to_string(), &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(stripped_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+
+    // Flipping is_synthetic to false must also invalidate the signature
+    let mut flipped = synthetic_cert;
+    flipped["is_synthetic"] = serde_json::Value::Bool(false);
+    let flipped_err =
+        verify_certificate_core(&flipped.to_string(), &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(flipped_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+}
+
 #[test]
 fn test_core_tcb_excluded_files_covers_all_test_modules() {
     let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

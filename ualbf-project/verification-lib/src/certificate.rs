@@ -18,6 +18,49 @@ pub fn format_payload(
     math_interruptions: Option<u64>,
     bounds_exceeded: Option<bool>,
 ) -> String {
+    format_payload_with_synthetic(
+        manifest_hash,
+        verified_logic_hash,
+        verified_extension_hash,
+        total_branches_searched,
+        target_min_log10,
+        target_max_log10,
+        trace_hash,
+        factorization_depth,
+        sampling_rate,
+        deterministic_seed,
+        is_conditional,
+        conjecture_name,
+        path_ranges,
+        verification_mode,
+        sidecar_hash,
+        math_interruptions,
+        bounds_exceeded,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_payload_with_synthetic(
+    manifest_hash: &str,
+    verified_logic_hash: &str,
+    verified_extension_hash: Option<&str>,
+    total_branches_searched: usize,
+    target_min_log10: u32,
+    target_max_log10: u32,
+    trace_hash: &str,
+    factorization_depth: u32,
+    sampling_rate: Option<f64>,
+    deterministic_seed: Option<u64>,
+    is_conditional: Option<bool>,
+    conjecture_name: Option<&str>,
+    path_ranges: Option<serde_json::Value>,
+    verification_mode: Option<&str>,
+    sidecar_hash: Option<&str>,
+    math_interruptions: Option<u64>,
+    bounds_exceeded: Option<bool>,
+    is_synthetic: Option<bool>,
+) -> String {
     let mut map = std::collections::BTreeMap::new();
     map.insert(
         "manifest_hash",
@@ -95,6 +138,9 @@ pub fn format_payload(
             "verification_mode",
             serde_json::Value::String(mode.to_string()),
         );
+    }
+    if let Some(synthetic) = is_synthetic {
+        map.insert("is_synthetic", serde_json::Value::Bool(synthetic));
     }
 
     serde_json::to_string(&map).unwrap()
@@ -344,9 +390,10 @@ pub(crate) fn verify_certificate_core(
         .and_then(|v| v.as_str());
 
     let verification_mode = obj.get("verification_mode").and_then(|v| v.as_str());
+    let is_synthetic = obj.get("is_synthetic").and_then(|v| v.as_bool());
 
     // Reconstruct payload
-    let payload = format_payload(
+    let payload = format_payload_with_synthetic(
         manifest_hash,
         verified_logic_hash,
         verified_extension_hash,
@@ -364,6 +411,7 @@ pub(crate) fn verify_certificate_core(
         sidecar_hash,
         math_interruptions_opt,
         bounds_exceeded_opt,
+        is_synthetic,
     );
 
     // Verify signature strictly against the verified trusted key
