@@ -99,6 +99,9 @@ lean4-proofs/
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
+- **`UALBF/QPN/AnalyticalLowerBound.lean`**
+  Formalizes exact valuation-floor analytical lower bounds on quasiperfect numbers across all divisibility branches via finite-threshold product minimization at cutoff $p = 131$ (`qpn_lower_bound_div_3`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$; `qpn_lower_bound_div_5_coprime_3` and `qpn_lower_bound_coprime_3`: $N \ge 2{,}105{,}586{,}731{,}733{,}234{,}000{,}015{,}625$; `qpn_lower_bound_coprime_15`: $N \ge 10^{51} \cdot 10.685\ldots$; and `qpn_lower_bound_unconditional`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$).
+
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
@@ -181,6 +184,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/AbundancyBound.lean`
+- `UALBF/QPN/AnalyticalLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/Div3Omega8Core.lean`

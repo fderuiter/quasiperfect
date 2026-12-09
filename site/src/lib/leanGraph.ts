@@ -149,7 +149,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 2,
     row: 4,
     summary: 'Integrated abundancy bound N/phi(N) < 2.0442, starvation pruning, and overflow kill soundness.',
-    imports: ['BasicProperties', 'PrasadSunitha'],
+    imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
   },
   {
     id: 'Valuation',
@@ -170,6 +170,16 @@ export const MODULE_SPECS: ModuleSpec[] = [
     row: 6,
     summary: 'Unconditional lower bound P^+(2N+1) >= 19 via 18-smoothness exclusion, Zsigmondy, and Touchard mod-24.',
     imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
+  },
+  {
+    id: 'AnalyticalLowerBound',
+    label: 'QPN.AnalyticalLowerBound',
+    file: 'UALBF/QPN/AnalyticalLowerBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 7,
+    summary: 'Exact valuation-floor analytical lower bounds (N >= 5.56e20 unconditionally, >= 1.06e52 when gcd(N,15)=1).',
+    imports: ['Basic', 'BasicProperties', 'Valuation', 'PrasadSunitha'],
   },
   {
     id: 'Bipartition',
