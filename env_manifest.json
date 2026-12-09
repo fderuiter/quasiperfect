@@ -349,6 +349,13 @@
     "status": "active",
     "description": "Hex-encoded Ed25519 public key pinned for formal certificate signature verification."
   },
+  "UALBF_VALIDATOR_BIN": {
+    "type": "path",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Path to a prebuilt Lean 4 proof-tree validator executable used when .lake/build/bin/validator is absent."
+  },
   "UALBF_VERIFY_SIDECAR": {
     "type": "path",
     "default": null,

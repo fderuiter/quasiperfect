@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -17,7 +18,14 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def find_lean_validator(base_dir=None):
-    """Locate the compiled Lean 4 validator executable."""
+    """Locate the compiled Lean 4 validator executable.
+
+    Resolution order:
+    1. Local Lake build output under `base_dir` or its parent directory.
+    2. Explicit `UALBF_VALIDATOR_BIN` environment variable (fails closed if set
+       to a non-existent or non-executable path).
+    3. `validator` executable on `PATH`.
+    """
     if base_dir is None:
         base_dir = _PROJECT_ROOT
     candidates = [
@@ -34,6 +42,17 @@ def find_lean_validator(base_dir=None):
     for candidate in candidates:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
+
+    env_bin = os.environ.get("UALBF_VALIDATOR_BIN", "").strip()
+    if env_bin:
+        if os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+            return env_bin
+        return None
+
+    path_bin = shutil.which("validator")
+    if path_bin and os.path.isfile(path_bin) and os.access(path_bin, os.X_OK):
+        return path_bin
+
     return None
 
 
@@ -155,7 +174,10 @@ def _resolve_validator_binary(validator_bin=None) -> tuple[str, str]:
     if not validator_path or not os.path.isfile(validator_path):
         raise cli_util.CLIInputError(
             "ERROR: Compiled Lean 4 validator binary not found.",
-            hint="Build it with: cd ualbf-project && make lean",
+            hint=(
+                "Build it with: cd ualbf-project && make lean "
+                "(or ./scripts/setup_lean_validator.sh), or set UALBF_VALIDATOR_BIN"
+            ),
         )
     return base_dir, validator_path
 
