@@ -80,7 +80,6 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/check_literals.py", 67, 77),
         ("scripts/check_python_quality.py", 102, 114),
         ("scripts/export_lean_specs.py", 18, 22),
-        ("scripts/export_site_data.py", 268, 311),
         ("scripts/parse_latex_log.py", 68, 150),
         ("scripts/validate_docs.py", 22, 26),
         ("scripts/validate_paper.py", 180, 189),

@@ -1,7 +1,7 @@
 import time
 
 
-def decompose_duration(seconds):
+def decompose_duration(seconds: int | float) -> tuple[int, int, int, int]:
     """
     Decompose a duration in seconds into (days, hours, minutes, seconds).
     Core shared algorithm for both UI and LaTeX rendering.
@@ -18,7 +18,7 @@ def decompose_duration(seconds):
     return d, h, m, s_out
 
 
-def format_hhmmss(seconds):
+def format_hhmmss(seconds: int | float) -> str:
     """
     Format a duration as [D days, ]HH:MM:SS.
     Replaces duplicate string logic for timedelta conversions.
@@ -29,7 +29,7 @@ def format_hhmmss(seconds):
     return f"{h:02d}:{m:02d}:{s:02d}"
 
 
-def get_current_timestamp(fmt="%H:%M:%S"):
+def get_current_timestamp(fmt: str = "%H:%M:%S") -> str:
     """
     Get the current time formatted with the given format string.
     """

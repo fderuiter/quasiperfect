@@ -6,6 +6,7 @@ import os
 import shutil  # noqa: F401
 import subprocess
 import sys
+from collections.abc import Sequence
 
 import cli_util
 from auditor_lib.bindings import (  # noqa: F401
@@ -48,7 +49,7 @@ from auditor_lib.staging import (  # noqa: F401
 __version__ = "0.1.0"
 
 
-def build_arg_parser():
+def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
             "Audit UALBF Lean 4 proofs, Verus specifications, and bounds manifests. "
@@ -111,17 +112,20 @@ def build_arg_parser():
     return parser
 
 
-def parse_args(argv=None):
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return build_arg_parser().parse_args(argv)
 
 
-def _format_cli_command(cmd) -> str:
+def _format_cli_command(cmd: object) -> str:
     if isinstance(cmd, (list, tuple)):
         return " ".join(str(part) for part in cmd)
     return str(cmd)
 
 
-def _run_audit_cli(argv=None, parsed_args=None) -> int:
+def _run_audit_cli(
+    argv: Sequence[str] | None = None,
+    parsed_args: argparse.Namespace | None = None,
+) -> int:
     args = parsed_args if parsed_args is not None else parse_args(argv)
     script_dir = os.path.dirname(os.path.abspath(__file__))
     effective_repo_root = args.repo_root
@@ -248,7 +252,7 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
     return 0
 
 
-def main(argv=None):
+def main(argv: Sequence[str] | None = None) -> None:
     args = parse_args(argv)
     mode = (
         "targeted"

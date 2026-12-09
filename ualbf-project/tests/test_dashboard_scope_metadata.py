@@ -42,6 +42,7 @@ def test_parse_snake_case_tagged_json_events():
         }
     )
     res_scope = run_gui.CursesGUI._parse_line_for_ui(None, scope_line)
+    assert res_scope is not None
     assert res_scope["type"] == "json_progress"
     assert res_scope["event"]["event"] == "search_scope"
 
@@ -49,6 +50,7 @@ def test_parse_snake_case_tagged_json_events():
         {"event": "phase", "phase": 1, "name": "Legendre-Cattaneo Sieve"}
     )
     res_phase = run_gui.CursesGUI._parse_line_for_ui(None, phase_line)
+    assert res_phase is not None
     assert res_phase["type"] == "json_progress"
     assert res_phase["event"]["event"] == "phase"
 
@@ -65,6 +67,7 @@ def test_parse_snake_case_tagged_json_events():
         }
     )
     res_status = run_gui.CursesGUI._parse_line_for_ui(None, status_line)
+    assert res_status is not None
     assert res_status["type"] == "json_progress"
     assert res_status["event"]["event"] == "status_update"
 
@@ -79,6 +82,7 @@ def test_parse_snake_case_tagged_json_events():
         }
     )
     res_dfs = run_gui.CursesGUI._parse_line_for_ui(None, dfs_line)
+    assert res_dfs is not None
     assert res_dfs["type"] == "json_progress"
     assert res_dfs["event"]["event"] == "d_f_s_complete"
 
@@ -94,6 +98,7 @@ def test_parse_snake_case_tagged_json_events():
         }
     )
     res_done = run_gui.CursesGUI._parse_line_for_ui(None, done_line)
+    assert res_done is not None
     assert res_done["type"] == "json_progress"
     assert res_done["event"]["event"] == "done"
 
