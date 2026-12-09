@@ -62,6 +62,7 @@ pub struct EngineCli {
             "emit_proof_tree",
             "emit_proof_tree_bundle",
             "emit_lean_cert",
+            "emit_omega_cert",
         ]
     )]
     pub init_config: Option<String>,
@@ -185,6 +186,14 @@ pub struct EngineCli {
     #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
     pub enable_trace: Option<bool>,
 
+    /// Enable buffered DATA|COMP| stdout export of retained Phase 1 components (env: UALBF_EXPORT_COMPONENTS)
+    #[arg(
+        long = "export-components",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    pub export_components: Option<bool>,
+
     /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
     #[arg(long = "threads")]
     pub threads: Option<usize>,
@@ -198,8 +207,8 @@ pub struct EngineCli {
     pub checkpoint_interval_sec: Option<u64>,
 
     /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
-    #[arg(long = "no-resume")]
-    pub no_resume: bool,
+    #[arg(long = "no-resume", num_args = 0..=1, default_missing_value = "true")]
+    pub no_resume: Option<bool>,
 
     /// Emit a complete recursive proof-tree certificate for N <= BOUND to OUT_PATH and exit.
     /// BOUND must be a non-negative base-10 integer in 0..=1000000000000000000 (10^18).
@@ -218,7 +227,7 @@ pub struct EngineCli {
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
         group = "sharded_emit",
-        conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
+        conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "emit_omega_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_proof_tree_bundle: Option<Vec<String>>,
 
@@ -229,11 +238,30 @@ pub struct EngineCli {
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
         group = "sharded_emit",
-        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "inspect_checkpoint", "verify_sidecar"]
+        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "emit_omega_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_lean_cert: Option<Vec<String>>,
 
-    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle or --emit-lean-cert; default: 2)
+    /// Emit sharded Mathlib-free Lean 4 certificate modules and SHA-256 JSON bundle refuting
+    /// `3 | N, omega(N) <= OMEGA_MAX` (or `gcd(N, 3) = 1` with `--coprime-3`) into OUT_DIR and exit.
+    #[arg(
+        long = "emit-omega-cert",
+        num_args = 2,
+        value_names = ["OMEGA_MAX", "OUT_DIR"],
+        group = "sharded_emit",
+        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
+    )]
+    pub emit_omega_cert: Option<Vec<String>>,
+
+    /// Target `gcd(N, 3) = 1` instead of `3 | N` when used with `--emit-omega-cert`.
+    #[arg(long = "coprime-3", requires = "emit_omega_cert")]
+    pub coprime_3: bool,
+
+    /// Maximum AST node budget per emitted Lean 4 shard module (used with `--emit-omega-cert`; default: 64).
+    #[arg(long = "max-shard-nodes", requires = "emit_omega_cert")]
+    pub max_shard_nodes: Option<usize>,
+
+    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle, --emit-lean-cert, or --emit-omega-cert; default: 2)
     #[arg(long = "shard-depth", requires = "sharded_emit")]
     pub shard_depth: Option<usize>,
 }
@@ -327,6 +355,9 @@ impl EngineCli {
         if let Some(v) = self.enable_trace {
             map.insert("--enable-trace".to_string(), v.to_string());
         }
+        if let Some(v) = self.export_components {
+            map.insert("--export-components".to_string(), v.to_string());
+        }
         if let Some(v) = self.threads {
             map.insert("--threads".to_string(), v.to_string());
         }
@@ -336,8 +367,8 @@ impl EngineCli {
         if let Some(v) = self.checkpoint_interval_sec {
             map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
         }
-        if self.no_resume {
-            map.insert("--no-resume".to_string(), "true".to_string());
+        if let Some(v) = self.no_resume {
+            map.insert("--no-resume".to_string(), v.to_string());
         }
         map
     }
@@ -402,6 +433,8 @@ mod tests {
             "key.pem",
             "--enable-trace",
             "false",
+            "--export-components",
+            "true",
             "--threads",
             "4",
             "--checkpoint-path",
@@ -479,6 +512,10 @@ mod tests {
             Some("key.pem")
         );
         assert_eq!(map.get("--enable-trace").map(String::as_str), Some("false"));
+        assert_eq!(
+            map.get("--export-components").map(String::as_str),
+            Some("true")
+        );
         assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
         assert_eq!(
             map.get("--checkpoint-path").map(String::as_str),
@@ -700,6 +737,55 @@ mod tests {
     }
 
     #[test]
+    fn test_no_resume_optional_bool_parsing() {
+        let omitted =
+            EngineCli::try_parse_from(["ualbf_engine"]).expect("omitted --no-resume should parse");
+        assert_eq!(omitted.no_resume, None);
+        assert!(!omitted.into_cli_map().contains_key("--no-resume"));
+
+        let bare = EngineCli::try_parse_from(["ualbf_engine", "--no-resume"])
+            .expect("bare --no-resume should parse as true");
+        assert_eq!(bare.no_resume, Some(true));
+        assert_eq!(
+            bare.into_cli_map().get("--no-resume").map(String::as_str),
+            Some("true")
+        );
+
+        let eq_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=false"])
+            .expect("--no-resume=false should parse");
+        assert_eq!(eq_false.no_resume, Some(false));
+        assert_eq!(
+            eq_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let sep_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume", "false"])
+            .expect("--no-resume false should parse");
+        assert_eq!(sep_false.no_resume, Some(false));
+        assert_eq!(
+            sep_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let eq_true = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=true"])
+            .expect("--no-resume=true should parse");
+        assert_eq!(eq_true.no_resume, Some(true));
+        assert_eq!(
+            eq_true
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("true")
+        );
+    }
+
+    #[test]
     fn test_emit_proof_tree_bundle_flags_and_conflicts() {
         let cli = EngineCli::try_parse_from([
             "ualbf_engine",
@@ -764,6 +850,46 @@ mod tests {
             "bundle_dir",
         ]);
         assert!(lean_conflict.is_err());
+
+        // --emit-omega-cert parses with --shard-depth, --max-shard-nodes, and --coprime-3
+        let omega_cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-omega-cert",
+            "7",
+            "lean4-proofs/UALBF/QPN",
+            "--shard-depth",
+            "3",
+            "--max-shard-nodes",
+            "48",
+            "--coprime-3",
+            "--threads",
+            "2",
+        ])
+        .expect("--emit-omega-cert with sharding flags should parse");
+        assert_eq!(
+            omega_cli.emit_omega_cert,
+            Some(vec!["7".to_string(), "lean4-proofs/UALBF/QPN".to_string()])
+        );
+        assert_eq!(omega_cli.shard_depth, Some(3));
+        assert_eq!(omega_cli.max_shard_nodes, Some(48));
+        assert!(omega_cli.coprime_3);
+        assert_eq!(omega_cli.threads, Some(2));
+
+        // --coprime-3 and --max-shard-nodes require --emit-omega-cert
+        assert!(EngineCli::try_parse_from(["ualbf_engine", "--coprime-3"]).is_err());
+        assert!(EngineCli::try_parse_from(["ualbf_engine", "--max-shard-nodes", "32"]).is_err());
+
+        // --emit-omega-cert conflicts with --emit-lean-cert
+        assert!(EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-omega-cert",
+            "7",
+            "out_omega",
+            "--emit-lean-cert",
+            "10000",
+            "out_lean",
+        ])
+        .is_err());
     }
 
     #[test]

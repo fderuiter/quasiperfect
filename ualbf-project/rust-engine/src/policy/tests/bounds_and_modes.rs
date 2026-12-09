@@ -244,3 +244,29 @@ fn test_policy_allows_dynamic_and_large_sieve_caps() {
     assert_eq!(large_cfg.sieve_limit, 500_000);
     assert_eq!(large_cfg.max_exponent, 12);
 }
+
+#[test]
+fn test_sub_manifest_benchmark_range_under_stub_fallback() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+    let res = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--target-max-log10".to_string(),
+            "10".to_string(),
+        ],
+        vec![],
+    );
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        let cfg = res.expect(
+            "Sub-manifest benchmark range --target-max-log10 10 should succeed under allow-unverified-stub-fallback",
+        );
+        assert_eq!(cfg.target_min_log10, 0);
+        assert_eq!(cfg.target_max_log10, 10);
+    } else {
+        assert!(
+            matches!(res, Err(ConfigError::EmptySearchRange { max: 10, .. })),
+            "Sub-manifest benchmark range must be rejected in verified builds, got {:?}",
+            res
+        );
+    }
+}

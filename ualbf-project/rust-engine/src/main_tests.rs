@@ -211,6 +211,42 @@ fn test_validate_suffix_bounds_empty() {
     assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
 }
 
+#[test]
+fn test_validate_suffix_bounds_offset_table_valid_from_ffi() {
+    let offset_count = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT;
+    let offset_len = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN;
+    let rows: Vec<Vec<u128>> = (0..offset_count)
+        .map(|off| {
+            (0..offset_len)
+                .map(|k| crate::lean_ffi::get_static_suffix_bound_from(off as u32, k as u32))
+                .collect()
+        })
+        .collect();
+    assert!(validate_suffix_bounds_offset_table(&rows).is_ok());
+}
+
+#[test]
+fn test_validate_suffix_bounds_offset_table_rejects_violations() {
+    let k0 = 1u128 << 64;
+    let row0_k1 = (k0 * 3).div_ceil(2);
+    let row1_k1 = (k0 * 5).div_ceil(4);
+
+    assert!(validate_suffix_bounds_offset_table(&[]).is_err());
+    assert!(validate_suffix_bounds_offset_table(&[vec![]]).is_err());
+    // Wrong k0
+    assert!(validate_suffix_bounds_offset_table(&[vec![0, row0_k1]]).is_err());
+    // Wrong k1
+    assert!(validate_suffix_bounds_offset_table(&[vec![k0, row0_k1 + 1]]).is_err());
+    // Non-monotonic within row
+    assert!(validate_suffix_bounds_offset_table(&[vec![k0, row0_k1, row0_k1 - 1]]).is_err());
+    // Cross-row ordering violation (row 1 > row 0 at k=2)
+    assert!(validate_suffix_bounds_offset_table(&[
+        vec![k0, row0_k1, row0_k1 + 10],
+        vec![k0, row1_k1, row0_k1 + 11],
+    ])
+    .is_err());
+}
+
 #[cfg(feature = "signing")]
 #[test]
 fn test_preflight_signing_key_gating_and_preload() {

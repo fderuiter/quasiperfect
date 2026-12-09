@@ -129,6 +129,7 @@ fn create_minimal_tcb_fixture(root: &std::path::Path) {
         "proof_manifest.json",
         "rust-engine/Cargo.toml",
         "rust-engine/build.rs",
+        "rust-engine/build/bounds.rs",
         "rust-engine/src/backbone.rs",
         "rust-engine/src/biguint_verify.rs",
         "rust-engine/src/pruning_dispatch.rs",
@@ -142,6 +143,7 @@ fn create_minimal_tcb_fixture(root: &std::path::Path) {
         "rust-engine/src/sidecar_resolver.rs",
         "rust-engine/src/universal_bounds.rs",
         "rust-engine/ualbf-macros/src/lib.rs",
+        "verification-lib/src/manifest.rs",
     ];
     for rel in files {
         let path = root.join(rel);
@@ -173,6 +175,12 @@ fn test_hash_tcb_runtime() {
     assert!(discovery
         .files
         .contains(&"rust-engine/ualbf-macros/src/lib.rs".to_string()));
+    assert!(discovery
+        .files
+        .contains(&"rust-engine/build/bounds.rs".to_string()));
+    assert!(discovery
+        .files
+        .contains(&"verification-lib/src/manifest.rs".to_string()));
     assert!(!discovery
         .files
         .contains(&"rust-engine/src/math/tests/mod.rs".to_string()));
@@ -202,6 +210,7 @@ fn test_single_byte_edit_changes_core_tcb_hash_for_all_critical_modules() {
     let baseline = compute_verified_core_hash_runtime(&temp_dir).unwrap();
 
     let critical_modules = [
+        "rust-engine/build/bounds.rs",
         "rust-engine/src/obstruction.rs",
         "rust-engine/src/raycast.rs",
         "rust-engine/src/backbone.rs",
@@ -211,6 +220,7 @@ fn test_single_byte_edit_changes_core_tcb_hash_for_all_critical_modules() {
         "rust-engine/src/pruning_dispatch.rs",
         "rust-engine/src/lattice.rs",
         "rust-engine/ualbf-macros/src/lib.rs",
+        "verification-lib/src/manifest.rs",
     ];
 
     for rel in critical_modules {

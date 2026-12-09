@@ -1,7 +1,7 @@
 // AUTO-GENERATED from Lean metadata. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "d21baf13d18fefe70bcfe847daa7a881b20e0e80b3b133094319e7b3a83e2e0b";
+    "a02adba736a0161bc9fddea2585d0e1d9fe702caa1447e5988642dc1900ccc28";
 
 pub const LIMB_COUNT: usize = 8;
 
@@ -45,6 +45,8 @@ extern "C" {
     ) -> *mut crate::lean_ffi::lean_object;
     pub fn ualbf_static_suffix_bound_w0(k: u32) -> u64;
     pub fn ualbf_static_suffix_bound_w1(k: u32) -> u64;
+    pub fn ualbf_static_suffix_bound_from_w0(offset: u32, k: u32) -> u64;
+    pub fn ualbf_static_suffix_bound_from_w1(offset: u32, k: u32) -> u64;
     pub fn ualbf_dfs_loop(
         ctx: u64,
         w: *mut crate::lean_ffi::lean_object,

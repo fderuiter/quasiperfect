@@ -1,75 +1,15 @@
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use verification_lib::manifest::{
+    parse_proof_manifest, validate_proof_manifest, ManifestValidationError,
+    ProofManifest as Manifest,
+};
 
 pub const EXIT_SUCCESS: i32 = 0;
 pub const EXIT_RUNTIME_IO_ERROR: i32 = 1;
 pub const EXIT_CONFIG_ERROR: i32 = 2;
 pub const EXIT_MANIFEST_ERROR: i32 = 3;
-
-#[derive(Deserialize, Debug)]
-pub struct Theorem {
-    pub name: String,
-    pub file: String,
-    pub status: String,
-    pub checksum: String,
-}
-
-#[derive(Deserialize, Debug)]
-pub struct GhostBinding {
-    pub lean_theorem: String,
-    pub theorem_hash: String,
-}
-
-#[derive(Deserialize, Debug)]
-pub struct Manifest {
-    pub theorems: Vec<Theorem>,
-    pub ghost_pruning_bindings: Option<HashMap<String, GhostBinding>>,
-    pub bounds_manifest_hash: String,
-}
-
-const REQUIRED_GHOST_FUNCTIONS: &[&str] = &[
-    "ruleA_safe",
-    "ruleB_safe",
-    "ruleA_pruning",
-    "ruleB_pruning",
-    "check_starvation_kill",
-    "check_abundancy_overflow",
-    "check_cdg_forced_kill",
-    "lean_abundancy_starvation_theorem",
-    "verify_starvation_pruning",
-    "is_starved",
-    "is_cdg_forced_pruned",
-    "lemma_sigma_multiplicative",
-    "lemma_coprime_implies_multiplicative_nonlinear",
-    "lemma_coprime_implies_multiplicative",
-    "lemma_disjoint_by_construction",
-    "prasad_sunitha_bound_satisfied",
-    "verify_prasad_sunitha",
-    "screen_mod_8",
-    "reachability_soundness",
-    "is_valid_mod_8",
-    "passes_raycast_sieve_spec",
-    "verified_passes_raycast_sieve",
-    "zsigmondy_preconditions_satisfied",
-    "proof_verify_zsigmondy_preconditions",
-    "lemma_composite_has_prime_factor_le_sqrt",
-    "lemma_smallest_factor_is_prime",
-    "lemma_modpow_mod_divisibility",
-    "lemma_modpow_add_mul",
-    "lemma_order_exists",
-    "lemma_order_prime_factor",
-    "lemma_divisibility_bounds",
-    "lemma_fermat_little_theorem",
-    "lemma_order_le_p_minus_1",
-    "lemma_square_comparison_contradiction",
-    "lemma_f_squared_gt_n_minus_1",
-    "lemma_pocklington_certificate",
-    "lemma_divisibility_transitive",
-    "scale_bound_ceil",
-];
 
 #[derive(Debug)]
 pub enum StartupError {
@@ -87,6 +27,10 @@ pub enum StartupError {
         runtime_hash: String,
     },
     TheoremChecksumMismatch {
+        theorem: String,
+        file: String,
+    },
+    MissingConjecturalDependency {
         theorem: String,
         file: String,
     },
@@ -114,6 +58,63 @@ pub enum StartupError {
     },
 }
 
+impl From<ManifestValidationError> for StartupError {
+    fn from(err: ManifestValidationError) -> Self {
+        match err {
+            ManifestValidationError::BoundsHashMismatch {
+                manifest_hash,
+                expected_hash,
+            } => StartupError::BoundsHashMismatch {
+                manifest_hash,
+                runtime_hash: expected_hash,
+            },
+            ManifestValidationError::MissingConjecturalDependency { theorem, file } => {
+                StartupError::MissingConjecturalDependency { theorem, file }
+            }
+            ManifestValidationError::IncompleteTheorem {
+                theorem,
+                file,
+                status,
+            } => StartupError::IncompleteProofs {
+                theorems: vec![(theorem, file, status)],
+            },
+            ManifestValidationError::MissingGhostPruningBindings => {
+                StartupError::MissingGhostPruningBindings
+            }
+            ManifestValidationError::MissingGhostBinding { function } => {
+                StartupError::MissingGhostBinding { function }
+            }
+            ManifestValidationError::UnknownGhostTheorem {
+                function,
+                lean_theorem,
+            } => StartupError::UnknownGhostTheorem {
+                function,
+                lean_theorem,
+            },
+            ManifestValidationError::IncompleteGhostTheorem {
+                function,
+                lean_theorem,
+                status,
+            } => StartupError::IncompleteGhostTheorem {
+                function,
+                lean_theorem,
+                status,
+            },
+            ManifestValidationError::GhostTheoremHashMismatch {
+                function,
+                lean_theorem,
+                expected,
+                found,
+            } => StartupError::GhostTheoremHashMismatch {
+                function,
+                lean_theorem,
+                expected,
+                found,
+            },
+        }
+    }
+}
+
 impl StartupError {
     pub fn exit_code(&self) -> i32 {
         match self {
@@ -122,6 +123,7 @@ impl StartupError {
             | StartupError::ManifestParse { .. }
             | StartupError::BoundsHashMismatch { .. }
             | StartupError::TheoremChecksumMismatch { .. }
+            | StartupError::MissingConjecturalDependency { .. }
             | StartupError::IncompleteProofs { .. }
             | StartupError::MissingGhostPruningBindings
             | StartupError::MissingGhostBinding { .. }
@@ -168,6 +170,12 @@ impl std::fmt::Display for StartupError {
                 f,
                 "ERROR: Checksum mismatch for theorem '{}' (file '{}'). The proof manifest does not match the Lean sources.\n\
                  Hint: Rebuild Lean proofs and regenerate proof_manifest.json via `cd ualbf-project && make lean && make verify-sync`.",
+                theorem, file
+            ),
+            StartupError::MissingConjecturalDependency { theorem, file } => write!(
+                f,
+                "ERROR: Conjectural theorem '{}' in '{}' lacks required 'hypothesis_dependency'.\n\
+                 Hint: Declare a non-empty 'hypothesis_dependency' for every conjectural theorem and regenerate proof_manifest.json via `cd ualbf-project && make verify-sync`.",
                 theorem, file
             ),
             StartupError::IncompleteProofs { theorems } => {
@@ -305,8 +313,8 @@ pub fn load_and_verify_manifest(
             path: manifest_path.to_string(),
             source,
         })?;
-    let manifest: Manifest =
-        serde_json::from_str(&manifest_content).map_err(|source| StartupError::ManifestParse {
+    let manifest =
+        parse_proof_manifest(&manifest_content).map_err(|source| StartupError::ManifestParse {
             path: manifest_path.to_string(),
             source,
         })?;
@@ -324,7 +332,6 @@ pub fn load_and_verify_manifest(
         });
     }
 
-    let mut incomplete_theorems = Vec::new();
     for thm in &manifest.theorems {
         let mut matched = false;
         if let Some(file_path) = find_lean_file(&thm.file, manifest_path) {
@@ -351,60 +358,9 @@ pub fn load_and_verify_manifest(
                 file: thm.file.clone(),
             });
         }
-
-        // No Lean axioms are whitelisted, so an axiom is as incomplete as a sorry.
-        if thm.status == "sorry" || thm.status == "unverified" || thm.status == "axiom" {
-            incomplete_theorems.push((thm.name.clone(), thm.file.clone(), thm.status.clone()));
-        }
-    }
-    if !incomplete_theorems.is_empty() {
-        return Err(StartupError::IncompleteProofs {
-            theorems: incomplete_theorems,
-        });
     }
 
-    let bindings = manifest
-        .ghost_pruning_bindings
-        .as_ref()
-        .ok_or(StartupError::MissingGhostPruningBindings)?;
-
-    let thm_map: HashMap<String, &Theorem> = manifest
-        .theorems
-        .iter()
-        .map(|t| (t.name.clone(), t))
-        .collect();
-
-    for fn_name in REQUIRED_GHOST_FUNCTIONS {
-        let binding = bindings
-            .get(*fn_name)
-            .ok_or_else(|| StartupError::MissingGhostBinding {
-                function: (*fn_name).to_string(),
-            })?;
-
-        let target_thm = thm_map.get(&binding.lean_theorem).ok_or_else(|| {
-            StartupError::UnknownGhostTheorem {
-                function: (*fn_name).to_string(),
-                lean_theorem: binding.lean_theorem.clone(),
-            }
-        })?;
-
-        if target_thm.status != "proven" {
-            return Err(StartupError::IncompleteGhostTheorem {
-                function: (*fn_name).to_string(),
-                lean_theorem: target_thm.name.clone(),
-                status: target_thm.status.clone(),
-            });
-        }
-
-        if target_thm.checksum != binding.theorem_hash {
-            return Err(StartupError::GhostTheoremHashMismatch {
-                function: (*fn_name).to_string(),
-                lean_theorem: target_thm.name.clone(),
-                expected: target_thm.checksum.clone(),
-                found: binding.theorem_hash.clone(),
-            });
-        }
-    }
+    validate_proof_manifest(&manifest, runtime_bounds_hash).map_err(StartupError::from)?;
 
     Ok((manifest, manifest_hash))
 }
@@ -412,6 +368,7 @@ pub fn load_and_verify_manifest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use verification_lib::manifest::REQUIRED_GHOST_FUNCTIONS;
 
     #[test]
     fn test_check_signing_preflight_behavior() {
@@ -550,6 +507,83 @@ mod tests {
             load_and_verify_manifest(no_ghost_path.to_str().unwrap(), bounds_hash).unwrap_err();
         assert!(matches!(err, StartupError::MissingGhostPruningBindings));
         assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
+
+        // 8. Unknown theorem status -> IncompleteProofs (exit code 3)
+        let mut unknown_status_val = valid_val.clone();
+        unknown_status_val["theorems"][0]["status"] = serde_json::json!("draft");
+        let mut hasher = Sha256::new();
+        hasher.update(b"UALBF.Test.proven_theorem|nonexistent_test_file.lean|draft");
+        unknown_status_val["theorems"][0]["checksum"] =
+            serde_json::json!(hex::encode(hasher.finalize()));
+        let unknown_status_path = dir.join("unknown_status.json");
+        fs::write(
+            &unknown_status_path,
+            serde_json::to_string_pretty(&unknown_status_val).unwrap(),
+        )
+        .unwrap();
+        let err = load_and_verify_manifest(unknown_status_path.to_str().unwrap(), bounds_hash)
+            .unwrap_err();
+        assert!(matches!(err, StartupError::IncompleteProofs { .. }));
+        assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
+
+        // 9. Conjectural theorem without hypothesis_dependency -> MissingConjecturalDependency (exit code 3)
+        let mut unchecked_conj_val = valid_val.clone();
+        let mut hasher = Sha256::new();
+        hasher.update(b"UALBF.Test.conjectural_thm|nonexistent_conj.lean|conjectural");
+        let conj_checksum = hex::encode(hasher.finalize());
+        unchecked_conj_val["theorems"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "name": "UALBF.Test.conjectural_thm",
+                "file": "nonexistent_conj.lean",
+                "status": "conjectural",
+                "checksum": conj_checksum,
+            }));
+        let unchecked_conj_path = dir.join("unchecked_conj.json");
+        fs::write(
+            &unchecked_conj_path,
+            serde_json::to_string_pretty(&unchecked_conj_val).unwrap(),
+        )
+        .unwrap();
+        let err = load_and_verify_manifest(unchecked_conj_path.to_str().unwrap(), bounds_hash)
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            StartupError::MissingConjecturalDependency { .. }
+        ));
+        assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
+        assert!(err.to_string().contains("hypothesis_dependency"));
+
+        // 10. Conjectural theorem with whitespace-only hypothesis_dependency -> MissingConjecturalDependency
+        let mut blank_conj_val = unchecked_conj_val.clone();
+        blank_conj_val["theorems"][1]["hypothesis_dependency"] = serde_json::json!("   ");
+        let blank_conj_path = dir.join("blank_conj.json");
+        fs::write(
+            &blank_conj_path,
+            serde_json::to_string_pretty(&blank_conj_val).unwrap(),
+        )
+        .unwrap();
+        let err =
+            load_and_verify_manifest(blank_conj_path.to_str().unwrap(), bounds_hash).unwrap_err();
+        assert!(matches!(
+            err,
+            StartupError::MissingConjecturalDependency { .. }
+        ));
+        assert_eq!(err.exit_code(), EXIT_MANIFEST_ERROR);
+
+        // 11. Conjectural theorem with non-empty hypothesis_dependency succeeds
+        let mut valid_conj_val = unchecked_conj_val.clone();
+        valid_conj_val["theorems"][1]["hypothesis_dependency"] =
+            serde_json::json!("ABCConjectureStatement");
+        let valid_conj_path = dir.join("valid_conj.json");
+        fs::write(
+            &valid_conj_path,
+            serde_json::to_string_pretty(&valid_conj_val).unwrap(),
+        )
+        .unwrap();
+        load_and_verify_manifest(valid_conj_path.to_str().unwrap(), bounds_hash)
+            .expect("conjectural theorem with hypothesis_dependency should verify");
 
         let _ = fs::remove_dir_all(&dir);
     }

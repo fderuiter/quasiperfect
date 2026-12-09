@@ -116,6 +116,9 @@ try:
     )
     hash_extension_tcb = verification_lib.hash_extension_tcb
     check_path_continuity = verification_lib.check_path_continuity
+    required_ghost_functions = getattr(
+        verification_lib, "required_ghost_functions", _missing_verification_lib
+    )
 except ModuleNotFoundError as exc:
     _has_verification_lib = False
     _verification_lib_missing = exc.name == "verification_lib"
@@ -124,6 +127,7 @@ except ModuleNotFoundError as exc:
     list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
+    required_ghost_functions = _missing_verification_lib
 except (ImportError, OSError) as exc:
     _has_verification_lib = False
     _verification_lib_missing = False
@@ -132,6 +136,7 @@ except (ImportError, OSError) as exc:
     list_tcb_files = _missing_verification_lib
     hash_extension_tcb = _missing_verification_lib
     check_path_continuity = _missing_verification_lib
+    required_ghost_functions = _missing_verification_lib
 
 
 def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
@@ -145,7 +150,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         _verification_lib_missing, \
         _verification_lib_load_error
     global _verification_lib_module, hash_tcb, list_tcb_files, hash_extension_tcb
-    global check_path_continuity
+    global check_path_continuity, required_ghost_functions
 
     if search_dir is not None:
         search_str = str(search_dir)
@@ -161,6 +166,9 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = getattr(mod, "list_tcb_files", _missing_verification_lib)
         hash_extension_tcb = mod.hash_extension_tcb
         check_path_continuity = mod.check_path_continuity
+        required_ghost_functions = getattr(
+            mod, "required_ghost_functions", _missing_verification_lib
+        )
         _has_verification_lib = True
         _verification_lib_missing = False
         _verification_lib_load_error = None
@@ -174,6 +182,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
+        required_ghost_functions = _missing_verification_lib
         return False
     except (ImportError, OSError) as exc:
         _verification_lib_module = None
@@ -184,6 +193,7 @@ def reload_verification_lib(search_dir: str | Path | None = None) -> bool:
         list_tcb_files = _missing_verification_lib
         hash_extension_tcb = _missing_verification_lib
         check_path_continuity = _missing_verification_lib
+        required_ghost_functions = _missing_verification_lib
         return False
 
 
@@ -239,8 +249,10 @@ def validate_cert_json(
 
 
 def load_and_validate_cert(
-    cert_path, trusted_public_key=None, expected_manifest_hash=None
-):
+    cert_path: str,
+    trusted_public_key: str | None = None,
+    expected_manifest_hash: str | None = None,
+) -> dict[str, Any]:
     """
     Loads and validates an exhaustion certificate from the given path.
     Delegates to the shared Rust native library to ensure 100% schema parity

@@ -39,51 +39,10 @@ fn sample_valid_bounds_manifest_json() -> &'static str {
 }
 
 fn sample_valid_proof_manifest_json(bounds_hash: &str) -> String {
-    let fns = [
-        "ruleA_safe",
-        "ruleB_safe",
-        "ruleA_pruning",
-        "ruleB_pruning",
-        "check_starvation_kill",
-        "check_abundancy_overflow",
-        "check_cdg_forced_kill",
-        "lean_abundancy_starvation_theorem",
-        "verify_starvation_pruning",
-        "is_starved",
-        "is_cdg_forced_pruned",
-        "lemma_sigma_multiplicative",
-        "lemma_coprime_implies_multiplicative_nonlinear",
-        "lemma_coprime_implies_multiplicative",
-        "lemma_disjoint_by_construction",
-        "prasad_sunitha_bound_satisfied",
-        "verify_prasad_sunitha",
-        "screen_mod_8",
-        "reachability_soundness",
-        "is_valid_mod_8",
-        "passes_raycast_sieve_spec",
-        "verified_passes_raycast_sieve",
-        "zsigmondy_preconditions_satisfied",
-        "proof_verify_zsigmondy_preconditions",
-        "lemma_composite_has_prime_factor_le_sqrt",
-        "lemma_smallest_factor_is_prime",
-        "lemma_modpow_mod_divisibility",
-        "lemma_modpow_add_mul",
-        "lemma_order_exists",
-        "lemma_order_prime_factor",
-        "lemma_divisibility_bounds",
-        "lemma_fermat_little_theorem",
-        "lemma_order_le_p_minus_1",
-        "lemma_square_comparison_contradiction",
-        "lemma_f_squared_gt_n_minus_1",
-        "lemma_pocklington_certificate",
-        "lemma_divisibility_transitive",
-        "scale_bound_ceil",
-    ];
-
     let mut thms_json = Vec::new();
     let mut bindings_json = Vec::new();
 
-    for fn_name in fns {
+    for fn_name in verification_lib::manifest::REQUIRED_GHOST_FUNCTIONS {
         let thm_name = format!("{}_thm", fn_name);
         let hash = format!("hash_{}", fn_name);
         thms_json.push(format!(
@@ -604,6 +563,28 @@ fn test_audit_nm_symbol_table_detects_shadowing_and_missing() {
     assert!(err.contains("missing from linked archive"));
 }
 
+#[test]
+fn test_generate_dynamic_stubs_source_deterministic_order() {
+    let tmp = TempTestDir::new("dynamic_stubs");
+    let ir_file = tmp.path().join("Sample.c");
+    std::fs::write(
+        &ir_file,
+        "lean_object* initialize_Z_Mod(uint8_t builtin);\n\
+         lean_object* initialize_A_Mod(uint8_t builtin);\n\
+         extern lean_object* lp_z_fn(lean_object* x);\n\
+         extern lean_object* lp_a_fn(lean_object* x);\n",
+    )
+    .unwrap();
+
+    let stubs = generate_dynamic_stubs_source(&[ir_file]);
+    let pos_init_a = stubs.find("initialize_A_Mod").expect("A_Mod stub missing");
+    let pos_init_z = stubs.find("initialize_Z_Mod").expect("Z_Mod stub missing");
+    let pos_lp_a = stubs.find("lp_a_fn").expect("lp_a_fn stub missing");
+    let pos_lp_z = stubs.find("lp_z_fn").expect("lp_z_fn stub missing");
+    assert!(pos_init_a < pos_init_z);
+    assert!(pos_lp_a < pos_lp_z);
+}
+
 // =========================================================================
 // Verified FFI Hygiene Regression Tests
 // =========================================================================
@@ -871,6 +852,13 @@ fn test_compile_time_and_runtime_tcb_hash_match_byte_for_byte() {
     let (helper_hash, directives) = compute_compile_time_tcb_directives(&repo_root)
         .expect("compute_compile_time_tcb_directives must succeed");
     assert_eq!(helper_hash, runtime_hash);
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build".to_string()));
+    assert!(
+        directives.contains(&"cargo:rerun-if-changed=../rust-engine/build/bounds.rs".to_string())
+    );
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build/c_ir.rs".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build/lean.rs".to_string()));
+    assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build/link.rs".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/src".to_string()));
     assert!(
         directives.contains(&"cargo:rerun-if-changed=../rust-engine/ualbf-macros/src".to_string())
@@ -883,6 +871,8 @@ fn test_compile_time_and_runtime_tcb_hash_match_byte_for_byte() {
         .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/factorization.rs".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/Cargo.toml".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../rust-engine/build.rs".to_string()));
+    assert!(directives
+        .contains(&"cargo:rerun-if-changed=../verification-lib/src/manifest.rs".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../proof_manifest.json".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../bounds_manifest.json".to_string()));
     assert!(!directives

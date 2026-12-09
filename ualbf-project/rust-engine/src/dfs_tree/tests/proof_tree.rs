@@ -37,7 +37,7 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
 
 #[test]
 fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
-    use crate::trace::{CertLeafReason, CertTreeNode};
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
 
     // 3^324 > Uint::MAX (512-bit), so checked_pow overflows and forced_div returns None.
     let mut overflow_pow_state = CertBranchState::root();
@@ -201,15 +201,15 @@ fn test_generate_recursive_work_units_covers_both_partitions_without_components(
 
 #[test]
 fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
-    fn collect_reasons(node: &crate::trace::CertTreeNode, out: &mut Vec<String>) {
+    fn collect_reasons(node: &crate::proof_tree_io::CertTreeNode, out: &mut Vec<String>) {
         match node {
-            crate::trace::CertTreeNode::Leaf { reason } => {
+            crate::proof_tree_io::CertTreeNode::Leaf { reason } => {
                 let v = serde_json::to_value(reason).expect("serialize leaf reason");
                 if let Some(kind) = v.get("kind").and_then(|k| k.as_str()) {
                     out.push(kind.to_string());
                 }
             }
-            crate::trace::CertTreeNode::SplitPrimePower {
+            crate::proof_tree_io::CertTreeNode::SplitPrimePower {
                 not_div,
                 exact,
                 higher,
@@ -219,7 +219,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 collect_reasons(exact, out);
                 collect_reasons(higher, out);
             }
-            crate::trace::CertTreeNode::SplitMinPrime {
+            crate::proof_tree_io::CertTreeNode::SplitMinPrime {
                 no_more,
                 children,
                 tail,
@@ -231,12 +231,12 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 }
                 collect_reasons(tail, out);
             }
-            crate::trace::CertTreeNode::SplitBipartition { children, .. } => {
+            crate::proof_tree_io::CertTreeNode::SplitBipartition { children, .. } => {
                 for ch in children {
                     collect_reasons(&ch.tree, out);
                 }
             }
-            crate::trace::CertTreeNode::BranchNextPrime {
+            crate::proof_tree_io::CertTreeNode::BranchNextPrime {
                 no_more,
                 children,
                 tail,
@@ -248,7 +248,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 }
                 collect_reasons(tail, out);
             }
-            crate::trace::CertTreeNode::ShardRef { .. } => {}
+            crate::proof_tree_io::CertTreeNode::ShardRef { .. } => {}
         }
     }
 
@@ -279,8 +279,8 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
     let div3_node = build_proof_tree_node(&div3_state, div3_bound, &mut ctx)
         .expect("build_proof_tree_node should succeed for Div3Omega7");
     match div3_node {
-        crate::trace::CertTreeNode::Leaf {
-            reason: crate::trace::CertLeafReason::Div3Omega7 { .. },
+        crate::proof_tree_io::CertTreeNode::Leaf {
+            reason: crate::proof_tree_io::CertLeafReason::Div3Omega7 { .. },
         } => {}
         other => panic!("expected Leaf(Div3Omega7), got: {:?}", other),
     }
@@ -308,8 +308,8 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
     let cop3_node = build_proof_tree_node(&cop3_state, cop3_bound, &mut ctx)
         .expect("build_proof_tree_node should succeed for Coprime3Omega8");
     match cop3_node {
-        crate::trace::CertTreeNode::Leaf {
-            reason: crate::trace::CertLeafReason::Coprime3Omega8 { .. },
+        crate::proof_tree_io::CertTreeNode::Leaf {
+            reason: crate::proof_tree_io::CertLeafReason::Coprime3Omega8 { .. },
         } => {}
         other => panic!("expected Leaf(Coprime3Omega8), got: {:?}", other),
     }
@@ -328,8 +328,8 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
     let node = build_proof_tree_node(&state, Uint::from_u128(10u128.pow(14)), &mut ctx)
         .expect("build_proof_tree_node should succeed");
     match node {
-        crate::trace::CertTreeNode::Leaf {
-            reason: crate::trace::CertLeafReason::EulerCeiling,
+        crate::proof_tree_io::CertTreeNode::Leaf {
+            reason: crate::proof_tree_io::CertLeafReason::EulerCeiling,
         } => {}
         other => panic!("expected Leaf(EulerCeiling), got: {:?}", other),
     }
@@ -362,11 +362,17 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
 
     assert!(sum1.shard_count > 0, "expected at least one shard");
     assert_eq!(sum1.shard_count, sum2.shard_count);
+    assert_eq!(sum1.total_nodes, sum2.total_nodes);
+    assert_eq!(sum1.total_leaves, sum2.total_leaves);
+    assert_eq!(sum1.eliminated_branches, sum2.eliminated_branches);
+    assert!(sum1.total_nodes > 0);
+    assert!(sum1.total_leaves > 0);
+    assert!(sum1.eliminated_branches >= sum1.total_leaves);
     assert_eq!(sum1.root_sha256, sum2.root_sha256);
     assert_eq!(sum1.manifest_sha256, sum2.manifest_sha256);
 
     let manifest_bytes = std::fs::read(&sum1.manifest_path).unwrap();
-    let manifest: crate::trace::ProofTreeBundleManifest =
+    let manifest: crate::proof_tree_io::ProofTreeBundleManifest =
         serde_json::from_slice(&manifest_bytes).unwrap();
     assert_eq!(manifest.bound, "1000000000000");
     assert_eq!(manifest.root_file, "root.json");
@@ -377,15 +383,24 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
         hex::encode(Sha256::digest(&root_bytes)),
         manifest.root_sha256
     );
+    let root_cert: crate::proof_tree_io::ProofTreeCertificate =
+        serde_json::from_slice(&root_bytes).unwrap();
+    let (mut json_nodes, mut json_leaves) = count_cert_tree_nodes_and_leaves(&root_cert.tree);
 
     for spec in &manifest.shards {
         let shard_bytes = std::fs::read(dir1.join(&spec.file)).unwrap();
         assert_eq!(hex::encode(Sha256::digest(&shard_bytes)), spec.sha256);
-        let shard: crate::trace::ProofTreeShardFile = serde_json::from_slice(&shard_bytes).unwrap();
+        let shard: crate::proof_tree_io::ProofTreeShardFile =
+            serde_json::from_slice(&shard_bytes).unwrap();
         assert_eq!(shard.shard_id, spec.shard_id);
         assert_eq!(shard.bound, manifest.bound);
         assert_eq!(shard.ctx, spec.expected_ctx);
+        let (sn, sl) = count_cert_tree_nodes_and_leaves(&shard.tree);
+        json_nodes += sn;
+        json_leaves += sl;
     }
+    assert_eq!(sum1.total_nodes, json_nodes);
+    assert_eq!(sum1.total_leaves, json_leaves);
 
     let _ = std::fs::remove_dir_all(&dir1);
     let _ = std::fs::remove_dir_all(&dir2);
@@ -513,8 +528,8 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
     assert!(
         !matches!(
             coprime3_node,
-            crate::trace::CertTreeNode::Leaf {
-                reason: crate::trace::CertLeafReason::SieveMod3 { .. }
+            crate::proof_tree_io::CertTreeNode::Leaf {
+                reason: crate::proof_tree_io::CertLeafReason::SieveMod3 { .. }
             }
         ),
         "SieveMod3 must not fire when 3 does not divide the branch; got {:?}",
@@ -534,8 +549,8 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
     assert!(
         matches!(
             div3_higher_node,
-            crate::trace::CertTreeNode::Leaf {
-                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            crate::proof_tree_io::CertTreeNode::Leaf {
+                reason: crate::proof_tree_io::CertLeafReason::SieveMod3 { p: 7, e: 1 }
             }
         ),
         "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
@@ -558,8 +573,8 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
     assert!(
         matches!(
             div3_exact_node,
-            crate::trace::CertTreeNode::Leaf {
-                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            crate::proof_tree_io::CertTreeNode::Leaf {
+                reason: crate::proof_tree_io::CertLeafReason::SieveMod3 { p: 7, e: 1 }
             }
         ),
         "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
@@ -567,9 +582,180 @@ fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
     );
 }
 
+fn count_cert_tree_nodes_and_leaves(node: &crate::proof_tree_io::CertTreeNode) -> (u64, u64) {
+    use crate::proof_tree_io::CertTreeNode;
+
+    match node {
+        CertTreeNode::Leaf { .. } => (1, 1),
+        CertTreeNode::ShardRef { .. } => (1, 0),
+        CertTreeNode::SplitPrimePower {
+            not_div,
+            exact,
+            higher,
+            ..
+        } => {
+            let (n1, l1) = count_cert_tree_nodes_and_leaves(not_div);
+            let (n2, l2) = count_cert_tree_nodes_and_leaves(exact);
+            let (n3, l3) = count_cert_tree_nodes_and_leaves(higher);
+            (1 + n1 + n2 + n3, l1 + l2 + l3)
+        }
+        CertTreeNode::SplitMinPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        }
+        | CertTreeNode::BranchNextPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        } => {
+            let (mut nodes, mut leaves) = (1, 0);
+            let (n0, l0) = count_cert_tree_nodes_and_leaves(no_more);
+            nodes += n0;
+            leaves += l0;
+            for ch in children {
+                let (nc, lc) = count_cert_tree_nodes_and_leaves(&ch.tree);
+                nodes += nc;
+                leaves += lc;
+            }
+            let (nt, lt) = count_cert_tree_nodes_and_leaves(tail);
+            (nodes + nt, leaves + lt)
+        }
+        CertTreeNode::SplitBipartition { children, .. } => {
+            let (mut nodes, mut leaves) = (1, 0);
+            for ch in children {
+                let (nc, lc) = count_cert_tree_nodes_and_leaves(&ch.tree);
+                nodes += nc;
+                leaves += lc;
+            }
+            (nodes, leaves)
+        }
+    }
+}
+
+#[test]
+fn test_emit_sharded_proof_tree_bundle_telemetry_at_10000() {
+    let pid = std::process::id();
+    let dir_10k = std::env::temp_dir().join(format!("ualbf_bundle_telemetry_10k_{}", pid));
+    let _ = std::fs::remove_dir_all(&dir_10k);
+
+    let summary_10k =
+        emit_sharded_proof_tree_bundle(Uint::from_u64(10_000), &dir_10k, 2, None, false)
+            .expect("sharded bundle emission at 10000 should succeed");
+
+    assert!(
+        summary_10k.total_nodes > 0,
+        "expected non-zero total_nodes at bound 10000"
+    );
+    assert!(
+        summary_10k.total_leaves > 0,
+        "expected non-zero total_leaves at bound 10000"
+    );
+    assert!(
+        summary_10k.eliminated_branches >= summary_10k.total_leaves,
+        "expected eliminated_branches ({}) >= total_leaves ({})",
+        summary_10k.eliminated_branches,
+        summary_10k.total_leaves
+    );
+    assert!(
+        summary_10k.compression_ratio() > 0.0,
+        "expected positive compression_ratio at bound 10000"
+    );
+
+    // Verify bundle_manifest.json schema is unchanged (only bound, root_file, root_sha256, shards).
+    let manifest_raw: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&summary_10k.manifest_path).unwrap()).unwrap();
+    let manifest_obj = manifest_raw
+        .as_object()
+        .expect("bundle_manifest.json must be a JSON object");
+    let mut keys: Vec<&str> = manifest_obj.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec!["bound", "root_file", "root_sha256", "shards"],
+        "bundle_manifest.json schema must remain unchanged"
+    );
+
+    let manifest: crate::proof_tree_io::ProofTreeBundleManifest =
+        serde_json::from_value(manifest_raw).unwrap();
+    let root_cert: crate::proof_tree_io::ProofTreeCertificate =
+        serde_json::from_slice(&std::fs::read(dir_10k.join(&manifest.root_file)).unwrap()).unwrap();
+    let (mut json_nodes, mut json_leaves) = count_cert_tree_nodes_and_leaves(&root_cert.tree);
+    for spec in &manifest.shards {
+        let shard: crate::proof_tree_io::ProofTreeShardFile =
+            serde_json::from_slice(&std::fs::read(dir_10k.join(&spec.file)).unwrap()).unwrap();
+        let (sn, sl) = count_cert_tree_nodes_and_leaves(&shard.tree);
+        json_nodes += sn;
+        json_leaves += sl;
+    }
+    assert_eq!(summary_10k.total_nodes, json_nodes);
+    assert_eq!(summary_10k.total_leaves, json_leaves);
+
+    let _ = std::fs::remove_dir_all(&dir_10k);
+}
+
+#[test]
+fn test_eliminated_branches_counts_algebraic_terminal_leaves_and_zero_node_ratio() {
+    use crate::proof_tree_io::CertLeafReason;
+
+    // SinglePrimeQuadratic: prefix 3^2 * 5^2 = 225, min_prime = 7, bound = 225 * 7^4 - 1 = 540224.
+    // z_max = isqrt(540224 / 225) = isqrt(2400) = 48 -> odd candidates in [7, 48] = 21, plus z=1 => 22.
+    let state_spq = CertBranchState::root()
+        .with_exact(3, 1)
+        .unwrap()
+        .with_exact(5, 1)
+        .unwrap();
+    let bound_spq = Uint::from_u64(540_224);
+    assert!(cert_check_single_prime_quadratic(&state_spq, bound_spq));
+    let mut ctx_spq = ProofTreeBuildCtx::new(None, false);
+    let spq_count = count_leaf_eliminated_branches(
+        &state_spq,
+        bound_spq,
+        &CertLeafReason::SinglePrimeQuadratic,
+    );
+    assert!(
+        spq_count > 1,
+        "SinglePrimeQuadratic should eliminate multiple candidate branches, got {}",
+        spq_count
+    );
+    ctx_spq.record_eliminated_branches(spq_count);
+    assert_eq!(ctx_spq.eliminated_branches(), spq_count);
+
+    // TwoPrimeTerminal: prefix 3^2 = 9, min_prime = 5, bound = 100_000.
+    let state_tpt = CertBranchState::root().with_exact(3, 1).unwrap();
+    let bound_tpt = Uint::from_u64(100_000);
+    let p_max = cert_check_two_prime_terminal(&state_tpt, bound_tpt, 2000)
+        .expect("TwoPrimeTerminal should fire");
+    let tpt_count = count_leaf_eliminated_branches(
+        &state_tpt,
+        bound_tpt,
+        &CertLeafReason::TwoPrimeTerminal { p_max },
+    );
+    assert!(
+        tpt_count > 1,
+        "TwoPrimeTerminal should eliminate multiple candidate branches, got {}",
+        tpt_count
+    );
+
+    // Compression ratio gracefully returns 0.0 when total_nodes == 0.
+    let empty_summary = ShardedBundleSummary {
+        bound: "0".to_string(),
+        shard_count: 0,
+        total_nodes: 0,
+        total_leaves: 0,
+        eliminated_branches: 0,
+        manifest_path: std::path::PathBuf::from("bundle_manifest.json"),
+        root_sha256: String::new(),
+        manifest_sha256: String::new(),
+    };
+    assert_eq!(empty_summary.compression_ratio(), 0.0);
+}
+
 #[test]
 fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
-    use crate::trace::{CertLeafReason, CertTreeNode};
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
 
     // p = 17 ≡ 1 (mod 8): Cattaneo allows 2e ≡ 0 or 2 (mod 8), i.e., e ≡ 0 or 1 (mod 4).
     // Invalid exponents e = 2 (2e = 4) and e = 3 (2e = 6) must close immediately as
@@ -622,6 +808,263 @@ fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
             "valid exponent e={} for p=17 must not emit Mod8ExpBound, got {:?}",
             e,
             node
+        );
+    }
+}
+
+fn reconstruct_sharded_tree(
+    node: &crate::proof_tree_io::CertTreeNode,
+    shards: &mut std::collections::HashMap<String, crate::proof_tree_io::CertTreeNode>,
+) -> crate::proof_tree_io::CertTreeNode {
+    use crate::proof_tree_io::{CertBipartitionChild, CertMinPrimeChild, CertTreeNode};
+
+    match node {
+        CertTreeNode::Leaf { reason } => CertTreeNode::Leaf {
+            reason: reason.clone(),
+        },
+        CertTreeNode::ShardRef { shard_id } => shards
+            .remove(shard_id)
+            .unwrap_or_else(|| panic!("missing or duplicate shard_id '{}'", shard_id)),
+        CertTreeNode::SplitPrimePower {
+            p,
+            e,
+            not_div,
+            exact,
+            higher,
+        } => CertTreeNode::SplitPrimePower {
+            p: *p,
+            e: *e,
+            not_div: Box::new(reconstruct_sharded_tree(not_div, shards)),
+            exact: Box::new(reconstruct_sharded_tree(exact, shards)),
+            higher: Box::new(reconstruct_sharded_tree(higher, shards)),
+        },
+        CertTreeNode::SplitMinPrime {
+            p_max,
+            no_more,
+            children,
+            tail,
+        } => CertTreeNode::SplitMinPrime {
+            p_max: *p_max,
+            no_more: Box::new(reconstruct_sharded_tree(no_more, shards)),
+            children: children
+                .iter()
+                .map(|c| CertMinPrimeChild {
+                    p: c.p,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+            tail: Box::new(reconstruct_sharded_tree(tail, shards)),
+        },
+        CertTreeNode::BranchNextPrime {
+            p_max,
+            no_more,
+            children,
+            tail,
+        } => CertTreeNode::BranchNextPrime {
+            p_max: *p_max,
+            no_more: Box::new(reconstruct_sharded_tree(no_more, shards)),
+            children: children
+                .iter()
+                .map(|c| CertMinPrimeChild {
+                    p: c.p,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+            tail: Box::new(reconstruct_sharded_tree(tail, shards)),
+        },
+        CertTreeNode::SplitBipartition { z_max, children } => CertTreeNode::SplitBipartition {
+            z_max: *z_max,
+            children: children
+                .iter()
+                .map(|c| CertBipartitionChild {
+                    z: c.z,
+                    tree: reconstruct_sharded_tree(&c.tree, shards),
+                })
+                .collect(),
+        },
+    }
+}
+
+#[test]
+fn test_sharded_bundle_reconstructs_monolithic_tree_identically() {
+    use crate::proof_tree_io::{ProofTreeBundleManifest, ProofTreeCertificate, ProofTreeShardFile};
+
+    for (bound, shard_depth, expect_shards) in [
+        (10_000u128, 2usize, false),
+        (100_000u128, 1usize, true),
+        (1_000_000u128, 2usize, true),
+        (1_000_000_000_000u128, 2usize, true),
+    ] {
+        let dir = TempTestDir::new(&format!("sharded_equiv_{}_{}", bound, shard_depth));
+        let summary = emit_sharded_proof_tree_bundle(
+            Uint::from_u128(bound),
+            dir.path(),
+            shard_depth,
+            None,
+            false,
+        )
+        .expect("sharded bundle emission should succeed");
+
+        if expect_shards {
+            assert!(
+                summary.shard_count > 0,
+                "expected at least one shard for bound={} at shard_depth={}",
+                bound,
+                shard_depth
+            );
+        }
+
+        let manifest: ProofTreeBundleManifest =
+            serde_json::from_slice(&std::fs::read(&summary.manifest_path).unwrap()).unwrap();
+        let root_cert: ProofTreeCertificate =
+            serde_json::from_slice(&std::fs::read(dir.path().join(&manifest.root_file)).unwrap())
+                .unwrap();
+
+        let mut shard_map = std::collections::HashMap::with_capacity(manifest.shards.len());
+        for spec in &manifest.shards {
+            let shard: ProofTreeShardFile =
+                serde_json::from_slice(&std::fs::read(dir.path().join(&spec.file)).unwrap())
+                    .unwrap();
+            assert_eq!(shard.shard_id, spec.shard_id);
+            shard_map.insert(shard.shard_id, shard.tree);
+        }
+
+        let reconstructed = reconstruct_sharded_tree(&root_cert.tree, &mut shard_map);
+        assert!(
+            shard_map.is_empty(),
+            "all emitted shards must be referenced in root skeleton; unused={:?}",
+            shard_map.keys().collect::<Vec<_>>()
+        );
+
+        let monolithic = emit_bounded_proof_tree(bound);
+        assert_eq!(
+            reconstructed, monolithic.tree,
+            "reconstructed sharded bundle tree must match monolithic tree for bound={} (shard_depth={})",
+            bound, shard_depth
+        );
+    }
+}
+
+#[test]
+fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    // 67^4 has sigma(67^4) = 20456441 = 761 * 26881, and 761^2 has sigma(761^2) = 579883 (prime ≡ 3 mod 8).
+    // Both pass Mod8ExpBound, SieveMod5, SieveMod3, and SieveMod8; 761 | sigma_prefix closes as PrefixSigmaCoprime { d: 761 }.
+    let state = CertBranchState::root()
+        .with_exact(67, 2)
+        .expect("67^4 fits")
+        .with_exact(761, 1)
+        .expect("761^2 fits");
+    let bound = Uint::from_u128(100_000_000_000_000_000_000u128);
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&state, bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed");
+    assert_eq!(
+        node,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::PrefixSigmaCoprime { d: 761 },
+        },
+        "expected PrefixSigmaCoprime {{ d: 761 }} when 761 | sigma(67^4), got {:?}",
+        node
+    );
+}
+
+#[test]
+fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() {
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    // 1. TouchardMod72 on fixed suffix with 3 | N:
+    //    3^4 = 81 (sigma = 121) and z = 167 satisfy 121 | (2 * 81 * 167^2 + 1) so
+    //    SuffixCongruence does not fire, while sigma(81 * 167^2) % 72 = 25 != 19.
+    let state_mod72 = CertBranchState::root().with_exact(3, 2).expect("3^4 fits");
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let fixed_reason = cert_bipartition_leaf_reason_with_state(&state_mod72, 167)
+        .expect("fixed suffix mod72 leaf reason should succeed");
+    assert_eq!(
+        fixed_reason,
+        CertLeafReason::TouchardMod72,
+        "expected TouchardMod72 for 3^4 * 167^2 (sigma % 72 = 25 != 19), got {:?}",
+        fixed_reason
+    );
+
+    // 2. Mod5Reachability on fixed suffix with 3 ∤ N, 5 ∤ N:
+    //    7^2 = 49 (sigma = 57) and prime z = 2969 satisfy 57 | (2 * 49 * 2969^2 + 1) and
+    //    sigma(49 * 2969^2) % 24 = 3 (passes TouchardMod72), while sigma % 5 = 2 (not in {1,3,4}).
+    let state_mod5 = CertBranchState::root()
+        .with_excluded(3)
+        .with_excluded(5)
+        .with_exact(7, 1)
+        .expect("7^2 fits");
+    let mod5_reason = cert_bipartition_leaf_reason_with_state(&state_mod5, 2969)
+        .expect("fixed suffix mod5 leaf reason should succeed");
+    assert_eq!(
+        mod5_reason,
+        CertLeafReason::Mod5Reachability,
+        "expected Mod5Reachability for 7^2 * 2969^2 (sigma % 24 = 3, sigma % 5 = 2), got {:?}",
+        mod5_reason
+    );
+
+    // 3. SpecialFactorParity on open suffix where no prime p ≡ 1 (mod 4) fits below bound:
+    //    3^2 (sigma = 13 ≡ 13 mod 72, 13 mod 24, 3 mod 5; 0 special factors) with omitted >= 5:
+    //    bound = 9 * 24 = 216 => 5^2 = 25 does not fit (9 * 25 = 225 > 216), so no p ≡ 1 (mod 4) fits.
+    //    On fixed suffix, SpecialFactorParity fires for even count; on open suffix, bound=216 forces
+    //    TargetBound or SpecialFactorParity. Use 3^2 * 7^2? No, 3 | sigma(7^2)=57.
+    //    Use 11^2 (val=121, sigma=133; 133 % 24 = 13, 133 % 5 = 3; 0 special factors), exclude 3 and 5,
+    //    bound = 121 * 168 = 20328 (next prime ≡ 1 mod 4 is 13, 13^2 = 169 => 121 * 169 = 20449 > 20328,
+    //    while 7^2 = 49 fits so TargetBound does NOT fire).
+    let state_parity = CertBranchState::root()
+        .with_excluded(3)
+        .with_excluded(5)
+        .with_exact(7, 1)
+        .expect("7^2 fits");
+    let parity_bound = Uint::from_u64(49 * 168);
+    let node_parity = build_proof_tree_node(&state_parity, parity_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for parity open suffix");
+    assert_eq!(
+        node_parity,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::SpecialFactorParity,
+        },
+        "expected SpecialFactorParity when even special factors and 13^2 exceeds bound, got {:?}",
+        node_parity
+    );
+
+    // 4. Verify JSON serialization and Lean AST rendering for all 3 new constructors.
+    for (reason, expected_json_tag, expected_lean_ctor) in [
+        (
+            CertLeafReason::TouchardMod72,
+            "\"touchard_mod72\"",
+            ".touchardMod72",
+        ),
+        (
+            CertLeafReason::Mod5Reachability,
+            "\"mod5_reachability\"",
+            ".mod5Reachability",
+        ),
+        (
+            CertLeafReason::SpecialFactorParity,
+            "\"special_factor_parity\"",
+            ".specialFactorParity",
+        ),
+    ] {
+        let json = serde_json::to_string(&reason).expect("serialize CertLeafReason");
+        assert!(
+            json.contains(expected_json_tag),
+            "JSON {} must contain {}",
+            json,
+            expected_json_tag
+        );
+        let roundtrip: CertLeafReason =
+            serde_json::from_str(&json).expect("deserialize CertLeafReason");
+        assert_eq!(roundtrip, reason);
+
+        let mut lean_rendered = String::new();
+        crate::dfs_tree::lean_cert::write_leaf_reason(&mut lean_rendered, &reason);
+        assert_eq!(
+            lean_rendered, expected_lean_ctor,
+            "Lean rendering {} must equal {}",
+            lean_rendered, expected_lean_ctor
         );
     }
 }

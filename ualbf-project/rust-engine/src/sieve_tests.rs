@@ -493,6 +493,71 @@ fn test_dual_partition_sort_order_and_trace_precedence() {
     );
 }
 
+#[allow(clippy::type_complexity)]
+fn component_key(
+    c: &PrimePower,
+) -> (
+    std::cmp::Reverse<u128>,
+    u64,
+    u32,
+    Uint,
+    Uint,
+    Vec<Uint>,
+    Vec<Uint>,
+) {
+    (
+        std::cmp::Reverse(c.abundance_fp),
+        c.p,
+        c.two_e,
+        c.val,
+        c.sigma,
+        c.sigma_factors.clone(),
+        c.needs_rho.clone(),
+    )
+}
+
+fn assert_sieve_results_equivalent(label: &str, expected: &SieveResult, actual: &SieveResult) {
+    assert_eq!(
+        actual.pruned, expected.pruned,
+        "{}: pruned count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.trial_only, expected.trial_only,
+        "{}: trial_only count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.ecm_fallback, expected.ecm_fallback,
+        "{}: ecm_fallback count mismatch",
+        label
+    );
+    assert_eq!(
+        actual.sigma_cache, expected.sigma_cache,
+        "{}: sigma_cache mismatch",
+        label
+    );
+    assert_eq!(
+        actual.components.len(),
+        expected.components.len(),
+        "{}: component count mismatch",
+        label
+    );
+    // Verify descending abundance_fp sort order
+    for win in actual.components.windows(2) {
+        assert!(
+            win[0].abundance_fp >= win[1].abundance_fp,
+            "{}: components not sorted by Reverse(abundance_fp)",
+            label
+        );
+    }
+    let mut expected_keys: Vec<_> = expected.components.iter().map(component_key).collect();
+    let mut actual_keys: Vec<_> = actual.components.iter().map(component_key).collect();
+    expected_keys.sort();
+    actual_keys.sort();
+    assert_eq!(actual_keys, expected_keys, "{}: components mismatch", label);
+}
+
 #[test]
 fn test_dual_partition_no_duplicate_trial_sieve_or_factorization() {
     crate::lean_ffi::initialize_lean_runtime();
@@ -504,11 +569,30 @@ fn test_dual_partition_no_duplicate_trial_sieve_or_factorization() {
     let (div3, cop3) =
         phase1_dual_partition_sieve_inner(limit, max_e, target_bound, None, None, Some(&metrics));
 
-    assert_eq!(
-        metrics.trial_sieve_builds.load(Ordering::Relaxed),
-        1,
-        "TrialSieve must be constructed exactly once across both partitions"
+    let first_builds = metrics.trial_sieve_builds.load(Ordering::Relaxed);
+    assert!(
+        first_builds <= 1,
+        "TrialSieve must be constructed at most once across both partitions (got {})",
+        first_builds
     );
+
+    // A second call with the same trial_division_limit must reuse the cached TrialSieve.
+    let second_metrics = Phase1WorkMetrics::default();
+    let (div3_second, cop3_second) = phase1_dual_partition_sieve_inner(
+        limit,
+        max_e,
+        target_bound,
+        None,
+        None,
+        Some(&second_metrics),
+    );
+    assert_eq!(
+        second_metrics.trial_sieve_builds.load(Ordering::Relaxed),
+        0,
+        "Second dual-partition sieve call must reuse cached TrialSieve without rebuilding"
+    );
+    assert_sieve_results_equivalent("repeat dual (DivisibleBy3)", &div3, &div3_second);
+    assert_sieve_results_equivalent("repeat dual (CoprimeTo3)", &cop3, &cop3_second);
 
     let factored = metrics.factored_candidates.lock().unwrap();
     assert!(!factored.is_empty());
@@ -580,4 +664,137 @@ fn test_dual_partition_sieve_emits_search_events() {
         )),
         "Dual-partition Phase 1 must emit at least one SearchEvent::SieveProgress event"
     );
+}
+
+#[test]
+fn test_sieve_telemetry_clock_gated_by_mod_128() {
+    let last = AtomicU64::new(TELEMETRY_UNINITIALIZED);
+    let clock_calls = AtomicUsize::new(0);
+
+    // Non-multiples of 128 must never invoke the clock closure
+    for count in 1..128 {
+        let emitted = should_emit_sieve_telemetry_with(count, &last, 100, || {
+            clock_calls.fetch_add(1, Ordering::Relaxed);
+            500
+        });
+        assert!(!emitted);
+    }
+    assert_eq!(
+        clock_calls.load(Ordering::Relaxed),
+        0,
+        "Clock helper must not be called when current_count is not a multiple of 128"
+    );
+
+    // First multiple of 128 emits even at t=0ms when uninitialized
+    assert!(should_emit_sieve_telemetry_with(128, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        0
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 1);
+
+    // Next multiple of 128 within interval_ms reads clock once but does not emit
+    assert!(!should_emit_sieve_telemetry_with(256, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        50
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 2);
+
+    // Next multiple of 128 at or beyond interval_ms emits
+    assert!(should_emit_sieve_telemetry_with(384, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        100
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn test_component_export_disabled_by_default_and_buffered_when_enabled() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let target_bound = Uint::from_u32(10).pow(10);
+    let (div3, cop3) = phase1_dual_partition_sieve_with_trace(80, 4, target_bound, None, None);
+
+    // Default config must have export_components disabled
+    assert!(!crate::policy::get_safe_config().export_components);
+
+    // Disabled mode emits zero bytes
+    let mut disabled_buf = Vec::new();
+    maybe_export_components_to(
+        false,
+        &mut disabled_buf,
+        div3.components.iter().chain(cop3.components.iter()),
+    )
+    .unwrap();
+    assert!(
+        disabled_buf.is_empty(),
+        "Disabled component export must emit zero DATA|COMP| bytes"
+    );
+
+    // Enabled mode matches legacy formatting byte-for-byte (including empty, 1, and >1 factors)
+    let mut enabled_buf = Vec::new();
+    let synthetic_empty = PrimePower {
+        p: 3,
+        two_e: 2,
+        val: Uint::from_u64(9),
+        sigma: Uint::from_u64(13),
+        sigma_factors: vec![],
+        needs_rho: vec![],
+        abundance_fp: 123456,
+    };
+    let all_components: Vec<&PrimePower> = std::iter::once(&synthetic_empty)
+        .chain(div3.components.iter())
+        .chain(cop3.components.iter())
+        .collect();
+
+    maybe_export_components_to(true, &mut enabled_buf, all_components.iter().copied()).unwrap();
+    let actual = String::from_utf8(enabled_buf).unwrap();
+
+    let mut expected = String::new();
+    for comp in &all_components {
+        let factors_str = comp
+            .sigma_factors
+            .iter()
+            .map(|f| f.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        expected.push_str(&format!(
+            "DATA|COMP|{}|{}|{:.6}|{}\n",
+            comp.p, comp.two_e, comp.abundance_fp, factors_str
+        ));
+    }
+    assert_eq!(actual, expected);
+    assert!(actual.starts_with("DATA|COMP|3|2|123456|\n"));
+}
+
+#[test]
+fn test_phase1_dual_repeat_calls_reuse_cached_trial_sieve() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let limit = 150;
+    let max_e = 4;
+    let target_bound = Uint::from_u128(100_000_000_000);
+
+    // Warm the cache via dual-partition call, then verify a second dual-partition call
+    // hits the cached TrialSieve and produces identical results for both partitions.
+    let (first_div3, first_cop3) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, None, None);
+
+    let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
+    let (cached_a, built_a) = TrialSieve::cached_with_status(trial_limit);
+    let (cached_b, built_b) = TrialSieve::cached_with_status(trial_limit);
+    assert!(
+        !built_a,
+        "Cache must already be warm after dual-partition sieve"
+    );
+    assert!(!built_b, "Repeated cache lookup must be a cache hit");
+    assert!(std::sync::Arc::ptr_eq(&cached_a, &cached_b));
+
+    let metrics = Phase1WorkMetrics::default();
+    let (second_div3, second_cop3) =
+        phase1_dual_partition_sieve_inner(limit, max_e, target_bound, None, None, Some(&metrics));
+    assert_eq!(
+        metrics.trial_sieve_builds.load(Ordering::Relaxed),
+        0,
+        "Repeated dual-partition sieve must reuse cached TrialSieve"
+    );
+    assert_sieve_results_equivalent("repeat dual (DivisibleBy3)", &first_div3, &second_div3);
+    assert_sieve_results_equivalent("repeat dual (CoprimeTo3)", &first_cop3, &second_cop3);
 }

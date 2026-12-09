@@ -242,6 +242,8 @@ pub(crate) struct ConfigFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     enable_trace: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    export_components: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     checkpoint_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     checkpoint_interval_sec: Option<u64>,
@@ -289,9 +291,10 @@ impl ConfigFile {
             allow_ephemeral_signing_key: uses_checkpoints_and_certs.then_some(false),
             skip_cert: uses_checkpoints_and_certs.then_some(false),
             enable_trace: Some(false),
+            export_components: Some(false),
             checkpoint_path: uses_checkpoints_and_certs.then(|| "checkpoint.json".to_string()),
-            checkpoint_interval_sec: is_standalone.then_some(30),
-            no_resume: is_standalone.then_some(false),
+            checkpoint_interval_sec: uses_checkpoints_and_certs.then_some(30),
+            no_resume: uses_checkpoints_and_certs.then_some(false),
             threads: None,
         }
     }
@@ -422,6 +425,7 @@ struct RedactedEngineConfig<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     skip_cert: Option<bool>,
     enable_trace: bool,
+    export_components: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     checkpoint_path: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -464,6 +468,7 @@ pub struct EngineConfig {
     pub allow_ephemeral_signing_key: bool,
     pub skip_cert: bool,
     pub enable_trace: bool,
+    pub export_components: bool,
     pub checkpoint_path: String,
     pub checkpoint_interval_sec: u64,
     pub no_resume: bool,
@@ -478,7 +483,6 @@ impl EngineConfig {
         } else {
             "<REDACTED>"
         };
-        let is_standalone = self.mode == "standalone";
         let is_controller = self.mode == "controller";
         let is_worker = self.mode == "worker";
         let is_distributed = is_controller || is_worker;
@@ -519,9 +523,11 @@ impl EngineConfig {
                 .then_some(self.allow_ephemeral_signing_key),
             skip_cert: uses_checkpoints_and_certs.then_some(self.skip_cert),
             enable_trace: self.enable_trace,
+            export_components: self.export_components,
             checkpoint_path: uses_checkpoints_and_certs.then_some(self.checkpoint_path.as_str()),
-            checkpoint_interval_sec: is_standalone.then_some(self.checkpoint_interval_sec),
-            no_resume: is_standalone.then_some(self.no_resume),
+            checkpoint_interval_sec: uses_checkpoints_and_certs
+                .then_some(self.checkpoint_interval_sec),
+            no_resume: uses_checkpoints_and_certs.then_some(self.no_resume),
             threads: self.threads,
         };
         serde_json::to_string_pretty(&view)
@@ -563,6 +569,7 @@ const ENGINE_BOOL_FLAGS: &[&str] = &[
     "--allow-ephemeral-signing-key",
     "--dry-run",
     "--enable-trace",
+    "--export-components",
     "--no-resume",
     "--skip-cert",
 ];

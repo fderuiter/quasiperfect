@@ -54,10 +54,10 @@ const PREFIX_PRESETS: PrefixPreset[] = [
     sampleZ: 11n,
   },
   {
-    id: 'p3_4_7_2',
-    label: 'N_L = 3^4 · 7^2 = 3969',
-    nL: 3969n,
-    sigmaNL: 6897n,
+    id: 'p7_2_17_2',
+    label: 'N_L = 7^2 · 17^2 = 14161',
+    nL: 14161n,
+    sigmaNL: 17499n,
     sampleZ: 13n,
   },
 ];
@@ -107,7 +107,7 @@ const STEPS = [
     id: 'threshold',
     label: 'Check hybrid primality threshold at 2^64 (verified_is_prime)',
     summary:
-      'In factorization.rs:L851, candidates below 2^64 use explicit compositeness witness certificates; candidates ≥ 2^64 cannot rely on probabilistic Miller-Rabin alone.',
+      'In factorization.rs:L978, candidates below 2^64 use explicit compositeness witness certificates; candidates ≥ 2^64 cannot rely on probabilistic Miller-Rabin alone.',
   },
   {
     id: 'prefilter',
@@ -117,7 +117,7 @@ const STEPS = [
   },
   {
     id: 'certificate',
-    label: 'Certify via generate_and_verify_pocklington (factorization.rs:L709)',
+    label: 'Certify via generate_and_verify_pocklington (factorization.rs:L836)',
     summary:
       'Verifies F | (n−1) with F^2 > n−1, a^(n−1) ≡ 1 (mod n), and gcd(a^((n−1)/q) − 1, n) = 1 for every prime q | F using exact BigInt arithmetic.',
   },
@@ -216,14 +216,17 @@ export default function RaycastPocklingtonIsland({
       stepIdx: 0,
       stage: '1. Bipartition Congruence',
       codeRef: 'no_solution_no_qpn (README.md:L74)',
-      value: `N_R · ${congruence.twoNL.toString()} ≡ -1 (mod ${congruence.sigmaNL.toString()}) ⇒ N_R ≡ ${congruence.targetResidue?.toString() ?? 'none'}`,
+      value:
+        congruence.targetResidue !== null
+          ? `N_R · ${congruence.twoNL.toString()} ≡ -1 (mod ${congruence.sigmaNL.toString()}) ⇒ N_R ≡ ${congruence.targetResidue.toString()}`
+          : `N_R · ${congruence.twoNL.toString()} ≡ -1 (mod ${congruence.sigmaNL.toString()}) ⇒ no inverse (gcd = ${congruence.gcdTwoNLSigma.toString()})`,
       badge: '✓ PROVEN (single-suffix)',
       badgeClass: 'pill pill-proven',
     },
     {
       stepIdx: 1,
       stage: '2. 2^64 Hybrid Gate',
-      codeRef: 'verified_is_prime (factorization.rs:L851)',
+      codeRef: 'verified_is_prime (factorization.rs:L978)',
       value: isAboveThreshold ? 'n ≥ 2^64 ⇒ Certificate pathway required' : 'n < 2^64 ⇒ Compositeness witness pathway',
       badge: isAboveThreshold ? '→ POCKLINGTON PATH' : '→ LOW-RANGE PATH',
       badgeClass: 'pill pill-tcb',
@@ -239,7 +242,7 @@ export default function RaycastPocklingtonIsland({
     {
       stepIdx: 3,
       stage: '4. Primality Certificate',
-      codeRef: 'generate_and_verify_pocklington (factorization.rs:L709)',
+      codeRef: 'generate_and_verify_pocklington (factorization.rs:L836)',
       value: isAboveThreshold
         ? pocklington?.certified
           ? `Certified prime (base a=${pocklington.base}, F^2 > n-1, all gcd=1)`
@@ -275,8 +278,8 @@ export default function RaycastPocklingtonIsland({
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
         Trace how surviving prefixes (<code>N_L &ge; {prefixStopThreshold.toLocaleString()}</code> in production) solve{' '}
         <code>N_R · 2N_L ≡ −1 (mod σ(N_L))</code> and route candidate primes through the hybrid <code>2^64</code>{' '}
-        primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L851</code>) and{' '}
-        <code>generate_and_verify_pocklington</code> (<code>factorization.rs:L709</code>).
+        primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L978</code>) and{' '}
+        <code>generate_and_verify_pocklington</code> (<code>factorization.rs:L836</code>).
       </p>
 
       <div class="island-controls">
@@ -397,7 +400,7 @@ export default function RaycastPocklingtonIsland({
               x="103"
               y="118"
               text-anchor="middle"
-              font-size="12"
+              font-size="10.5"
               font-family="monospace"
               font-weight="700"
               fill="#0f172a"
@@ -416,7 +419,9 @@ export default function RaycastPocklingtonIsland({
               font-weight="700"
               fill="#0f172a"
             >
-              N_R ≡ {congruence.targetResidue?.toString() ?? 'none'} (mod σ)
+              {congruence.targetResidue !== null
+                ? `N_R ≡ ${congruence.targetResidue.toString()} (mod σ)`
+                : `no inverse (gcd = ${congruence.gcdTwoNLSigma.toString()})`}
             </text>
             <text x="103" y="180" text-anchor="middle" font-size="10" fill="#334155">
               no_solution_no_qpn
@@ -466,7 +471,7 @@ export default function RaycastPocklingtonIsland({
               verified_is_prime
             </text>
             <text x="317" y="138" text-anchor="middle" font-size="11" fill="#334155">
-              factorization.rs:L851
+              factorization.rs:L978
             </text>
             <text
               x="317"
@@ -531,7 +536,7 @@ export default function RaycastPocklingtonIsland({
                 : 'Emits divisor / MR base witness if composite'}
             </text>
             <text x="635" y="86" text-anchor="middle" font-size="10" fill="#475569">
-              No unverified 12-base assumption in TCB (TCB.md:L31-L32)
+              No unverified 12-base assumption in TCB (TCB.md:L105-L106)
             </text>
           </g>
 
@@ -619,7 +624,7 @@ export default function RaycastPocklingtonIsland({
               Pocklington
             </text>
             <text x="725" y="210" text-anchor="middle" font-size="10" font-family="monospace" fill="#14532d">
-              {isAboveThreshold && pocklington?.certified ? '✓ F^2 > n-1, gcd=1' : 'factorization.rs:L709'}
+              {isAboveThreshold && pocklington?.certified ? '✓ F^2 > n-1, gcd=1' : 'factorization.rs:L836'}
             </text>
             <text x="725" y="232" text-anchor="middle" font-size="10" fill="#14532d">
               Mandatory ≥ 2^64
@@ -656,8 +661,9 @@ export default function RaycastPocklingtonIsland({
           <div>
             <strong>Exact Inverse:</strong>{' '}
             <code>
-              (2 · {prefix.nL.toString()})^(-1) ≡ {congruence.inverseModSigma?.toString() ?? 'none'} (mod{' '}
-              {prefix.sigmaNL.toString()})
+              {congruence.inverseModSigma !== null
+                ? `(2 · ${prefix.nL.toString()})^(-1) ≡ ${congruence.inverseModSigma.toString()} (mod ${prefix.sigmaNL.toString()})`
+                : `(2 · ${prefix.nL.toString()})^(-1): no inverse (gcd = ${congruence.gcdTwoNLSigma.toString()}) (mod ${prefix.sigmaNL.toString()})`}
             </code>
           </div>
           <div>

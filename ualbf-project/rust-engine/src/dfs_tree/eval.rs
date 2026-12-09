@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use super::bounds::{
-    compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
+    compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_euler_ceiling,
+    get_euler_ceiling_div_3, get_euler_ceiling_div_5_coprime_3, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
     get_target_abundance_num, is_axiomatic_proof_mode, LAST_TELEMETRY, TELEMETRY_UNINITIALIZED,
 };
@@ -58,32 +59,26 @@ pub(super) fn read_active_primes(slots: &[AtomicU64]) -> Vec<u64> {
     primes
 }
 
-/// Checks whether any remaining active component `j >= start_idx` in `mask` has `3 | σ(p^(2e))`.
+/// Checks whether any remaining active component `j >= start_idx` in `mask` has `3 | σ(p^(2e))`
+/// using a word-wise bitwise AND against the precomputed `sigma_div_by_3_mask` starting at `start_idx / 64`.
 /// Used in the `CoprimeTo3` (`3 ∤ N`) partition where `σ(N) = 2N + 1 ≡ 0 (mod 3)` requires
 /// at least one component with `3 | σ(p^(2e))` (`coprime_3_reachability_soundness`).
 pub(super) fn can_reach_sigma_div_by_3(
     mask: &[u64],
     start_idx: usize,
-    components: &[PrimePower],
+    sigma_div_by_3_mask: &[u64],
 ) -> bool {
-    let three = Uint::from_u64(3);
-    let mut block_idx = start_idx / 64;
-    if block_idx < mask.len() {
-        let mut block = mask[block_idx] & (!0u64 << (start_idx % 64));
-        loop {
-            while block != 0 {
-                let tz = block.trailing_zeros();
-                let j = block_idx * 64 + tz as usize;
-                if j < components.len() && components[j].sigma % three == Uint::zero() {
-                    return true;
-                }
-                block &= block - 1;
-            }
-            block_idx += 1;
-            if block_idx >= mask.len() {
-                break;
-            }
-            block = mask[block_idx];
+    let len = mask.len().min(sigma_div_by_3_mask.len());
+    let start_word = start_idx / 64;
+    if start_word >= len {
+        return false;
+    }
+    if ((mask[start_word] & (!0u64 << (start_idx % 64))) & sigma_div_by_3_mask[start_word]) != 0 {
+        return true;
+    }
+    for k in (start_word + 1)..len {
+        if (mask[k] & sigma_div_by_3_mask[k]) != 0 {
+            return true;
         }
     }
     false
@@ -210,19 +205,25 @@ fn stage_touchard_and_mod3_reachability(
         return false;
     }
 
+    let next_omitted_p_val = backbone.max_prime_in_sieve.max(3).saturating_add(2);
+    let next_omitted_p = Uint::from_u64(next_omitted_p_val);
+    let omitted_prime_fits = next_omitted_p
+        .checked_mul(next_omitted_p)
+        .and_then(|sq| curr.n_l.checked_mul(sq))
+        .is_some_and(|prod| prod <= *target_bound);
+
     // CoprimeTo3 (3 ∤ N) reachability check: N = m^2 ≡ 1 (mod 3) => σ(N) = 2N + 1 ≡ 0 (mod 3),
     // so if 3 ∤ σ(n_l), no omitted prime q > max_prime_in_sieve can fit within target_bound,
     // and no remaining active component satisfies 3 | σ(p^(2e)), prune.
     if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
-        let s_l_mod3 = (curr.s_l % Uint::from_u64(3)).as_u32() as u8;
-        let next_omitted_p = Uint::from_u64(backbone.max_prime_in_sieve.max(3).saturating_add(2));
-        let omitted_prime_fits = next_omitted_p
-            .checked_mul(next_omitted_p)
-            .and_then(|sq| curr.n_l.checked_mul(sq))
-            .is_some_and(|prod| prod <= *target_bound);
+        let s_l_mod3 = (curr.sigma_mod24 % 3) as u8;
         if s_l_mod3 != 0
             && !omitted_prime_fits
-            && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
+            && !can_reach_sigma_div_by_3(
+                &curr.active_mask,
+                curr.last_idx,
+                &backbone.sigma_div_by_3_mask,
+            )
         {
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
             emit_node_trace_event(
@@ -237,6 +238,90 @@ fn stage_touchard_and_mod3_reachability(
             return false;
         }
     }
+
+    // Partition-conditioned mod-72 (3 | N => σ(N) ≡ 19 mod 72) / mod-24 (3 ∤ N => σ(N) ≡ 3 mod 24)
+    // reachability check backed by `qpn_mod_9_eq_1` and `reachability_soundness`.
+    let div_by_3_committed = curr.factors.contains(&3);
+    if crate::pruning_dispatch::dispatch_conditioned_mod72_reachability_check(
+        curr.sigma_mod72,
+        partition,
+        div_by_3_committed,
+        omitted_prime_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::Mod72Reachability {
+                sigma_mod72: curr.sigma_mod72,
+            },
+            "lean: UALBF.QPN.Obstruction.qpn_mod_9_eq_1",
+        );
+        return false;
+    }
+
+    // Mod-5 reachability check backed by `qpn_mod_5_eq_1` and `qpn_mod_5_neq`.
+    let div_by_5_committed = curr.factors.contains(&5);
+    if crate::pruning_dispatch::dispatch_mod5_reachability_check(
+        curr.sigma_mod5,
+        div_by_5_committed,
+        omitted_prime_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::Mod5Reachability {
+                sigma_mod5: curr.sigma_mod5,
+            },
+            "lean: UALBF.QPN.Obstruction.qpn_mod_5_neq",
+        );
+        return false;
+    }
+
+    // Special-factor parity check backed by `qpn_odd_special_factors`.
+    let next_omitted_mod4_eq1_val = match next_omitted_p_val.max(5) % 4 {
+        1 => next_omitted_p_val.max(5),
+        0 => next_omitted_p_val.max(5).saturating_add(1),
+        2 => next_omitted_p_val.max(5).saturating_add(3),
+        _ => next_omitted_p_val.max(5).saturating_add(2),
+    };
+    let next_omitted_mod4_eq1 = Uint::from_u64(next_omitted_mod4_eq1_val);
+    let omitted_mod4_eq1_fits = next_omitted_mod4_eq1
+        .checked_mul(next_omitted_mod4_eq1)
+        .and_then(|sq| curr.n_l.checked_mul(sq))
+        .is_some_and(|prod| prod <= *target_bound);
+    if crate::pruning_dispatch::dispatch_special_factor_parity_check(
+        curr.special_factor_parity,
+        omitted_mod4_eq1_fits,
+        &curr.active_mask,
+        curr.last_idx,
+        components,
+    ) {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::SpecialFactorParity,
+            "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
+        );
+        return false;
+    }
     true
 }
 
@@ -248,15 +333,71 @@ fn stage_static_starvation_and_overflow(
     max_allowed_universe: usize,
     abundance_pruned: &AtomicUsize,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&dyn crate::trace::TraceEmitter>,
     work_unit_id: usize,
     step_counter: &AtomicU64,
     partition: crate::obstruction::Mod3Partition,
 ) -> Option<u128> {
-    // Only execute static unconditional starvation when suffix_abundance covers max_allowed_universe.
-    // Never clamp max_allowed_universe downward, as doing so would underestimate static_best_remaining.
-    let static_best_remaining = if max_allowed_universe < suffix_abundance.len() {
-        let bound = suffix_abundance[max_allowed_universe];
+    // Derive a sound lower bound on every odd prime factor remaining in the suffix
+    // from the precomputed suffix minimum prime and the CoprimeTo3 partition rule.
+    let mut min_suffix_p = backbone.min_suffix_prime(curr.last_idx).max(3);
+    if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
+        min_suffix_p = min_suffix_p.max(5);
+    }
+
+    // Only execute static unconditional starvation when the chosen bound table covers
+    // max_allowed_universe (never clamp max_allowed_universe downward).
+    // Preserve synthetic test overrides where suffix_abundance[0] != 2^64.
+    let use_certified_offset_bounds = suffix_abundance.first() == Some(&(1u128 << 64));
+    let (candidate_bound, starvation_status) = if !use_certified_offset_bounds {
+        if max_allowed_universe < suffix_abundance.len() {
+            (
+                Some(suffix_abundance[max_allowed_universe]),
+                "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+            )
+        } else {
+            (None, "")
+        }
+    } else if let Some(offset) = super::bounds::offset_index_for_min_prime(min_suffix_p) {
+        if offset == 0 {
+            if max_allowed_universe < suffix_abundance.len() {
+                (
+                    Some(suffix_abundance[max_allowed_universe]),
+                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                )
+            } else {
+                (None, "")
+            }
+        } else {
+            let offset_table = super::bounds::get_static_suffix_bounds_offset_table();
+            let row = &offset_table[offset];
+            if max_allowed_universe < row.len() {
+                (
+                    Some(row[max_allowed_universe]),
+                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
+                )
+            } else {
+                (None, "")
+            }
+        }
+    } else {
+        // min_suffix_p >= PRIME_SPLIT_THRESHOLD (61): every remaining suffix prime q
+        // satisfies q >= min_suffix_p > min_suffix_p - 1, justified by
+        // abundancy_starvation_omitted_tail_unconditional and omittedTailBoundFPSat.
+        let tail_mult_fp =
+            super::bounds::compute_omitted_tail_multiplier_fp(min_suffix_p.saturating_sub(1));
+        let bound = super::lean_callbacks::compute_pure_tail_best_achievable_fp(
+            max_allowed_universe,
+            tail_mult_fp,
+        );
+        (
+            Some(bound),
+            "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
+        )
+    };
+
+    let static_best_remaining = if let Some(bound) = candidate_bound {
         let target_num = get_target_abundance_num();
         let target_den = get_target_abundance_den();
 
@@ -284,7 +425,7 @@ fn stage_static_starvation_and_overflow(
                         lhs,
                         rhs,
                     },
-                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                    starvation_status,
                 );
             }
             return None;
@@ -364,7 +505,7 @@ fn stage_euler_ceiling_prune(
     // - 3 ∤ N (5 undecided): UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3
     let (euler_num, euler_den, euler_status) =
         if partition == crate::obstruction::Mod3Partition::DivisibleBy3 {
-            let (n, d) = crate::lean_ffi::get_euler_ceiling_div_3();
+            let (n, d) = get_euler_ceiling_div_3();
             (
                 n,
                 d,
@@ -374,17 +515,17 @@ fn stage_euler_ceiling_prune(
             let has_5 = curr.factors.contains(&5);
             let starved_5 = !has_5 && curr.last_idx > max_idx_5;
             if starved_5 {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling();
+                let (n, d) = get_euler_ceiling();
                 (n, d, "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound")
             } else if has_5 {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                let (n, d) = get_euler_ceiling_div_5_coprime_3();
                 (
                     n,
                     d,
                     "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
                 )
             } else {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                let (n, d) = get_euler_ceiling_div_5_coprime_3();
                 (
                     n,
                     d,
@@ -392,25 +533,9 @@ fn stage_euler_ceiling_prune(
                 )
             }
         };
-    let mut num = Uint::one();
-    let mut den = Uint::one();
-    let mut overflowed = false;
-    for &p in &curr.factors {
-        match (
-            num.checked_mul(Uint::from_u64(p)),
-            den.checked_mul(Uint::from_u64(p - 1)),
-        ) {
-            (Some(next_num), Some(next_den)) => {
-                num = next_num;
-                den = next_den;
-            }
-            _ => {
-                overflowed = true;
-                break;
-            }
-        }
-    }
-    if !overflowed
+    let num = curr.euler_num;
+    let den = curr.euler_den;
+    if !curr.euler_overflowed
         && !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den)
     {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
@@ -756,6 +881,7 @@ pub fn check_and_evaluate_node(
         max_allowed_universe,
         abundance_pruned,
         reporter,
+        backbone,
         trace_tx,
         work_unit_id,
         step_counter,
@@ -995,6 +1121,7 @@ pub(super) fn explore_prefix_sequential(
     partition: crate::obstruction::Mod3Partition,
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
 ) {
+    let undo_stride = curr.active_mask.len();
     let mut ctx = DfsContext {
         curr,
         components,
@@ -1018,6 +1145,8 @@ pub(super) fn explore_prefix_sequential(
         lazy_cache,
         backbone,
         saved_states: Vec::with_capacity(64),
+        undo_slab: vec![0u64; 64 * undo_stride],
+        undo_stride,
         dyn_min_factors: 0,
         should_explore_memo: false,
         trace_tx: None,
@@ -1043,8 +1172,8 @@ pub(super) fn explore_prefix_sequential(
             .shutdown_flag
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
         {
-            while let Some(parent) = ctx.saved_states.pop() {
-                ctx.curr.restore_state(&parent);
+            while !ctx.saved_states.is_empty() {
+                ctx.pop_state();
             }
             break;
         }
@@ -1090,8 +1219,8 @@ pub(super) fn explore_prefix_sequential(
                     stack.push(i);
                     pushed = true;
                     break;
-                } else if let Some(parent) = ctx.saved_states.pop() {
-                    ctx.curr.restore_state(&parent);
+                } else {
+                    ctx.pop_state();
                 }
             }
         }
@@ -1101,9 +1230,7 @@ pub(super) fn explore_prefix_sequential(
         // This preserves the post-order backtracking invariant from UALBF/FFI.lean.
         if !pushed && !stack.is_empty() {
             super::lean_callbacks::evaluate_omitted_tail(&mut ctx);
-            if let Some(parent) = ctx.saved_states.pop() {
-                ctx.curr.restore_state(&parent);
-            }
+            ctx.pop_state();
         }
     }
 
@@ -1157,64 +1284,65 @@ pub enum LazyFactorError {
 /// let extra = resolve_lazy_factors(&comp, &slot).unwrap();
 /// assert!(extra.is_empty());
 /// ```
-pub fn resolve_lazy_factors(
+pub fn resolve_lazy_factors<'a>(
     comp: &PrimePower,
-    cache_slot: &std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>,
-) -> Result<Vec<Uint>, LazyFactorError> {
-    cache_slot
-        .get_or_init(|| {
-            if comp.needs_rho.is_empty() {
-                return Ok(Vec::new());
-            }
-            let mut extra = Vec::new();
-            for &rem in &comp.needs_rho {
-                let fact_res = crate::math_utils::rho_factor_u256(rem);
+    cache_slot: &'a std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>,
+) -> Result<&'a [Uint], LazyFactorError> {
+    match cache_slot.get_or_init(|| {
+        if comp.needs_rho.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut extra = Vec::new();
+        for &rem in &comp.needs_rho {
+            let fact_res = crate::math_utils::rho_factor_u256(rem);
 
-                // Validate known prime factors
-                let factors = fact_res.factors();
-                for &q in factors {
+            // Validate known prime factors
+            let factors = fact_res.factors();
+            for &q in factors {
+                use crate::residue::IsValidMod8;
+                if !q.is_valid_mod_8() {
+                    return Err(LazyFactorError::Mod8Obstruction);
+                }
+            }
+            extra.extend_from_slice(factors);
+
+            // Handle unresolved cofactors for incomplete factorizations
+            match fact_res {
+                crate::math_utils::FactorizationResult::Complete(_) => {
+                    // All factors were found and validated above.
+                }
+                crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
+                    // Verify cofactor primality
+                    if !crate::math_utils::verified_is_prime(remaining) {
+                        return Err(LazyFactorError::FactorizationIncomplete);
+                    }
+                    // Validate modulo-8 congruence
                     use crate::residue::IsValidMod8;
-                    if !q.is_valid_mod_8() {
+                    if !remaining.is_valid_mod_8() {
                         return Err(LazyFactorError::Mod8Obstruction);
                     }
+                    // Integrate prime cofactor
+                    extra.push(remaining);
                 }
-                extra.extend_from_slice(factors);
-
-                // Handle unresolved cofactors for incomplete factorizations
-                match fact_res {
-                    crate::math_utils::FactorizationResult::Complete(_) => {
-                        // All factors were found and validated above.
+                crate::math_utils::FactorizationResult::Failure(u) => {
+                    // Verify cofactor primality
+                    if !crate::math_utils::verified_is_prime(u) {
+                        return Err(LazyFactorError::FactorizationIncomplete);
                     }
-                    crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
-                        // Verify cofactor primality
-                        if !crate::math_utils::verified_is_prime(remaining) {
-                            return Err(LazyFactorError::FactorizationIncomplete);
-                        }
-                        // Validate modulo-8 congruence
-                        use crate::residue::IsValidMod8;
-                        if !remaining.is_valid_mod_8() {
-                            return Err(LazyFactorError::Mod8Obstruction);
-                        }
-                        // Integrate prime cofactor
-                        extra.push(remaining);
+                    // Validate modulo-8 congruence
+                    use crate::residue::IsValidMod8;
+                    if !u.is_valid_mod_8() {
+                        return Err(LazyFactorError::Mod8Obstruction);
                     }
-                    crate::math_utils::FactorizationResult::Failure(u) => {
-                        // Verify cofactor primality
-                        if !crate::math_utils::verified_is_prime(u) {
-                            return Err(LazyFactorError::FactorizationIncomplete);
-                        }
-                        // Validate modulo-8 congruence
-                        use crate::residue::IsValidMod8;
-                        if !u.is_valid_mod_8() {
-                            return Err(LazyFactorError::Mod8Obstruction);
-                        }
-                        // Integrate prime cofactor
-                        extra.push(u);
-                    }
+                    // Integrate prime cofactor
+                    extra.push(u);
                 }
             }
-            extra.sort_unstable();
-            Ok(extra)
-        })
-        .clone()
+        }
+        extra.sort_unstable();
+        Ok(extra)
+    }) {
+        Ok(factors) => Ok(factors.as_slice()),
+        Err(err) => Err(*err),
+    }
 }

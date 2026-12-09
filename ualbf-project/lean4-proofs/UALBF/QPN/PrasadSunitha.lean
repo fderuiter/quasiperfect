@@ -620,6 +620,41 @@ theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_hagis1982_omega_bound h_qpn
 
+/-- Any quasiperfect number `N` with `ω(N) = 7` is divisible by 3 and has smallest
+    prime factor `p₁(N) = N.minFac = 3`. Combines `qpn_coprime_3_omega_bound`
+    (which forces `ω(N) ≥ 8` when `3 ∤ N`) with `qpn_is_odd_square` (which excludes
+    `2 ∣ N`). -/
+theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    3 ∣ N ∧ N.minFac = 3 := by
+  have h3 : 3 ∣ N := by
+    by_contra h_not_dvd
+    have h_coprime : N.gcd 3 = 1 :=
+      ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
+    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
+    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    omega
+  have h_le : N.minFac ≤ 3 := Nat.minFac_le_of_dvd (by decide : 2 ≤ 3) h3
+  have hN_ne_1 : N ≠ 1 := by
+    intro h1
+    rw [h1] at h3
+    revert h3
+    decide
+  have h_ge_2 : 2 ≤ N.minFac := (Nat.minFac_prime hN_ne_1).two_le
+  have h_ne_2 : N.minFac ≠ 2 := by
+    intro h2
+    have h2_dvd : 2 ∣ N := h2 ▸ Nat.minFac_dvd N
+    obtain ⟨k, hk⟩ := (qpn_is_odd_square h_qpn).1
+    omega
+  exact ⟨h3, by omega⟩
+
+/-- Upper bound `p₁(N) ≤ 3` on the smallest prime factor of any quasiperfect number `N`
+    with `ω(N) = 7`. -/
+theorem qpn_omega7_p1_le_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_omega : N.primeFactors.card = 7) :
+    N.minFac ≤ 3 :=
+  le_of_eq (qpn_omega7_minFac_eq_3 h_qpn h_omega).2
+
 theorem verify_prasad_sunitha {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_coprime : N.gcd 15 = 1) : UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND ≤ N.primeFactors.card :=
   qpn_coprime_15_omega_bound h_qpn h_coprime

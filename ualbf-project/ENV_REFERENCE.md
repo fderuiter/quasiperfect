@@ -11,7 +11,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_ALLOW_LOGIC_MISMATCH` | boolean | `null` | Active | Allows execution to proceed despite logic or manifest hash mismatch during certificate verification |
 | `UALBF_ALLOW_MISSING_SOURCES` | boolean | `null` | Active | Allows certificate verification without requiring local Lean 4 proof source files |
 | `UALBF_CERT_PATH` | path | `null` | Active | Custom path to the formal certificate JSON file for ingest and verification |
-| `UALBF_CHECKPOINT_INTERVAL_SEC` | integer | `30` | Active | Periodic checkpoint flush interval in seconds during standalone execution |
+| `UALBF_CHECKPOINT_INTERVAL_SEC` | integer | `30` | Active | Periodic checkpoint flush interval in seconds during standalone and controller execution |
 | `UALBF_CHECKPOINT_PATH` | path | `"checkpoint.json"` | Active | Path to the atomic JSON checkpoint file used for crash-safe standalone and controller resume |
 | `UALBF_CLUSTER_TOKEN` | string | `""` | Active | Shared authentication token used for distributed controller and worker cluster RPCs |
 | `UALBF_CONFIG` | path | `null` | Active | Path to a JSON configuration file supplying default engine parameters overridden by environment variables and CLI flags |
@@ -19,6 +19,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
 | `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |
 | `UALBF_ENABLE_TRACE` | boolean | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
+| `UALBF_EXPORT_COMPONENTS` | boolean | `false` | Active | Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off) |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | integer | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | integer | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
 | `UALBF_IN_STAGING_WORKSPACE` | boolean | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
@@ -26,7 +27,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_MAX_EXPONENT` | integer | `0` | Active | Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound) |
 | `UALBF_MIN_RIGOR` | float | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
 | `UALBF_MODE` | string | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
-| `UALBF_NO_RESUME` | boolean | `false` | Active | Disables automatic resume from an existing standalone checkpoint file and starts a fresh search |
+| `UALBF_NO_RESUME` | boolean | `false` | Active | Disables automatic resume from an existing standalone or controller checkpoint file and starts a fresh search |
 | `UALBF_PREFIX_STOP_THRESHOLD` | integer | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
 | `UALBF_PROOF_MANIFEST` | path | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
 | `UALBF_PROOF_MODE` | string | `"pure"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |

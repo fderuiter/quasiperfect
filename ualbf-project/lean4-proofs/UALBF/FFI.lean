@@ -462,6 +462,16 @@ def ualbf_static_suffix_bound_w1_impl (k : UInt32) : UInt64 :=
   let bound := UALBF.Fixed64.getStaticSuffixBound k
   ((bound >>> 64) &&& 0xFFFFFFFFFFFFFFFF).toUInt64
 
+@[export ualbf_static_suffix_bound_from_w0]
+def ualbf_static_suffix_bound_from_w0_impl (offset k : UInt32) : UInt64 :=
+  let bound := UALBF.Fixed64.getStaticSuffixBoundFrom offset k
+  (bound &&& 0xFFFFFFFFFFFFFFFF).toUInt64
+
+@[export ualbf_static_suffix_bound_from_w1]
+def ualbf_static_suffix_bound_from_w1_impl (offset k : UInt32) : UInt64 :=
+  let bound := UALBF.Fixed64.getStaticSuffixBoundFrom offset k
+  ((bound >>> 64) &&& 0xFFFFFFFFFFFFFFFF).toUInt64
+
 @[extern "_rust_dfs_get_components_len"]
 opaque rust_dfs_get_components_len (ctx : UInt64) : IO UInt32
 

@@ -478,10 +478,8 @@ def extract_active_files_index(readme_content: str) -> set[str] | None:
     return entries
 
 
-def validate_active_file_indices(repo_root: str) -> bool:
-    """Compare Active Files Index entries in lean4-proofs/README.md and rust-engine/README.md against files on disk."""
-    monorepo_root = _resolve_monorepo_root(repo_root)
-    exclude_dirs = {
+ACTIVE_FILES_INDEX_EXCLUDE_DIRS = frozenset(
+    {
         "target",
         ".lake",
         "lake-packages",
@@ -493,9 +491,44 @@ def validate_active_file_indices(repo_root: str) -> bool:
         "venv",
         ".venv",
     }
+)
+
+ACTIVE_FILES_INDEX_TARGETS: tuple[tuple[str, str], ...] = (
+    ("ualbf-project/lean4-proofs", ".lean"),
+    ("ualbf-project/rust-engine", ".rs"),
+)
+
+
+def discover_active_files(subproject_dir: str, ext: str) -> list[str]:
+    """Return sorted POSIX relative paths of active source/proof files with extension `ext`."""
+    on_disk_files: set[str] = set()
+    for root_dir, dirs, files in os.walk(subproject_dir):
+        is_rust_engine = os.path.basename(root_dir) == "rust-engine"
+        dirs[:] = [
+            d
+            for d in dirs
+            if (
+                d not in ACTIVE_FILES_INDEX_EXCLUDE_DIRS
+                or (is_rust_engine and d == "build")
+            )
+            and not d.startswith(".")
+            and not d.startswith("lake-")
+        ]
+        for filename in files:
+            if filename.endswith(ext):
+                rel_path = os.path.relpath(
+                    os.path.join(root_dir, filename), subproject_dir
+                ).replace("\\", "/")
+                on_disk_files.add(rel_path)
+    return sorted(on_disk_files)
+
+
+def validate_active_file_indices(repo_root: str) -> bool:
+    """Compare Active Files Index entries in lean4-proofs/README.md and rust-engine/README.md against files on disk."""
+    monorepo_root = _resolve_monorepo_root(repo_root)
     targets = [
-        (os.path.join(monorepo_root, "ualbf-project", "lean4-proofs"), ".lean"),
-        (os.path.join(monorepo_root, "ualbf-project", "rust-engine"), ".rs"),
+        (os.path.join(monorepo_root, rel_dir), ext)
+        for rel_dir, ext in ACTIVE_FILES_INDEX_TARGETS
     ]
 
     valid = True
@@ -515,21 +548,7 @@ def validate_active_file_indices(repo_root: str) -> bool:
         if indexed_files is None:
             continue
 
-        on_disk_files: set[str] = set()
-        for root_dir, dirs, files in os.walk(subproject_dir):
-            dirs[:] = [
-                d
-                for d in dirs
-                if d not in exclude_dirs
-                and not d.startswith(".")
-                and not d.startswith("lake-")
-            ]
-            for filename in files:
-                if filename.endswith(ext):
-                    rel_path = os.path.relpath(
-                        os.path.join(root_dir, filename), subproject_dir
-                    ).replace("\\", "/")
-                    on_disk_files.add(rel_path)
+        on_disk_files = set(discover_active_files(subproject_dir, ext))
 
         missing_from_index = sorted(on_disk_files - indexed_files)
         stale_in_index = sorted(indexed_files - on_disk_files)
@@ -550,7 +569,7 @@ def validate_active_file_indices(repo_root: str) -> bool:
                     file=sys.stderr,
                 )
             print(
-                f"\nRemedy: Sync the Active Files Index in '{rel_readme}' with tracked {ext} files on disk.",
+                f"\nRemedy: Run `make -C ualbf-project sync-active-file-indices` to sync '{rel_readme}' with tracked {ext} files on disk.",
                 file=sys.stderr,
             )
             valid = False
