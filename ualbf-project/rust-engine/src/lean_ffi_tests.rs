@@ -601,3 +601,70 @@ fn test_run_runtime_parity_check_under_stub_fallback() {
         assert!(!is_unverified_stub_runtime());
     }
 }
+
+#[test]
+fn test_bottom_up_cyclotomic_eval_and_batch_divisors_parity() {
+    setup();
+
+    // Edge cases
+    let p0 = Uint::zero();
+    let p1 = Uint::one();
+    let p3 = Uint::from_u64(3);
+    assert_eq!(native_cyclotomic_eval(0, &p3), None);
+    assert_eq!(native_cyclotomic_eval(1, &p0), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval(1, &p1), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval(1, &p3), Some(Uint::from_u64(2)));
+    assert_eq!(native_cyclotomic_eval(2, &p0), None);
+    assert_eq!(native_cyclotomic_eval(2, &p1), None);
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 6), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 7), Some(Uint::zero()));
+    assert_eq!(native_cyclotomic_eval_aux(6, &p3, 0), Some(Uint::one()));
+    assert_eq!(native_cyclotomic_eval_all_divisors(0, &p3), None);
+    assert_eq!(native_cyclotomic_eval_all_divisors(1, &p3), Some(vec![]));
+
+    // Verify batch helper matches individual native_cyclotomic_eval calls and
+    // product_{d | n, d > 1} Phi_d(p) == (p^n - 1) / (p - 1) across composite n.
+    for p_val in [2u64, 3, 5, 7, 11] {
+        let p = Uint::from_u64(p_val);
+        for n in 2u32..=30 {
+            let batch = native_cyclotomic_eval_all_divisors(n, &p)
+                .expect("batch cyclotomic eval must succeed within 512 bits");
+            let divisors = crate::math::factorization::small_divisors_pub(n);
+            let expected: Vec<Uint> = divisors
+                .iter()
+                .copied()
+                .filter(|&d| d > 1)
+                .map(|d| native_cyclotomic_eval(d, &p).unwrap())
+                .collect();
+            assert_eq!(
+                batch, expected,
+                "Batch cyclotomic eval mismatch for p={}, n={}",
+                p_val, n
+            );
+
+            // Check multiplicative identity: prod_{d|n, d>1} Phi_d(p) * (p - 1) == p^n - 1
+            let prod = batch
+                .iter()
+                .copied()
+                .fold(p - Uint::one(), |acc, v| acc * v);
+            assert_eq!(
+                prod,
+                p.pow(n) - Uint::one(),
+                "Cyclotomic product identity failed for p={}, n={}",
+                p_val,
+                n
+            );
+
+            // Check native_cyclotomic_eval_aux(n, &p, n - 1) == (p^n - 1) / Phi_n(p)
+            let aux = native_cyclotomic_eval_aux(n, &p, n - 1).unwrap();
+            let phi_n = native_cyclotomic_eval(n, &p).unwrap();
+            assert_eq!(
+                aux * phi_n,
+                p.pow(n) - Uint::one(),
+                "native_cyclotomic_eval_aux mismatch for p={}, n={}",
+                p_val,
+                n
+            );
+        }
+    }
+}
