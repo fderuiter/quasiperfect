@@ -28,6 +28,7 @@
   "site/src/components/Math.astro": "authoritative",
   "site/src/components/PrototypeCaveats.astro": "authoritative",
   "site/src/pages/index.astro": "authoritative",
+  "site/src/pages/explainer.astro": "authoritative",
   "site/src/pages/foundations.astro": "authoritative",
   "site/src/pages/proofs.astro": "authoritative",
   "site/src/pages/bounds.astro": "authoritative",
