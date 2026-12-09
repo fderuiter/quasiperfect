@@ -325,9 +325,7 @@ instance : FromJson LeafReason where
     | "prefix_sigma_coprime" =>
       let d ← getNatField j "d"
       pure (.prefixSigmaCoprime d)
-    | "last_prime_discriminant" =>
-      let s ← getNatField j "s"
-      pure (.lastPrimeDiscriminant s)
+    | "last_prime_discriminant" => pure .lastPrimeDiscriminant
     | "single_prime_quadratic" => pure .singlePrimeQuadratic
     | "two_prime_terminal" =>
       let pMax ← getNatField j "p_max"

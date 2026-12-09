@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Thin CLI and public re-export facade for UALBF certificate verification."""
 
-import subprocess  # noqa: F401  (re-exported for test monkeypatching)
+import subprocess
 
 import cert_util  # noqa: F401  (re-exported for test monkeypatching)
 import cli_util
 import hash_util  # noqa: F401  (re-exported for test monkeypatching)
 import lean_util  # noqa: F401  (re-exported for test monkeypatching)
-from cert_util import VerifiedManifestContext  # noqa: F401
+from cert_util import VerifiedManifestContext
 from verifier_lib.audit import (
     _check_rigor_profile,
     audit_verified_certificates,
@@ -50,7 +50,6 @@ from verifier_lib.trace import (
 )
 from verifier_lib.witnesses import (
     verify_compositeness_witnesses,
-    verify_gpu_witnesses,
     verify_lattice_witnesses,
 )
 
@@ -85,7 +84,6 @@ __all__ = [
     "subprocess",
     "verify_certificate",
     "verify_compositeness_witnesses",
-    "verify_gpu_witnesses",
     "verify_lattice_witnesses",
     "verify_meta_certificate",
     "verify_meta_certificate_sidecars",

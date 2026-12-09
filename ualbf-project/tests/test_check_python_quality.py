@@ -2,8 +2,9 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import check_python_quality
 import pytest
+
+import check_python_quality
 
 project_root = Path(__file__).resolve().parent.parent
 
@@ -156,8 +157,7 @@ def test_run_unit_tests_missing_pytest_cov_allowed_preserves_ignores(capsys):
         assert cmd[:3] == [sys.executable, "-m", "pytest"]
         assert "-o" in cmd
         assert "addopts=" in cmd
-        assert "--ignore=ualbf-project/tests/test_verify_cert.py" in cmd
-        assert "--ignore=tests/test_verify_cert.py" in cmd
+        assert not any("test_verify_cert.py" in arg for arg in cmd)
         assert cmd[-2:] == ["tests", "paper"]
         captured = capsys.readouterr()
         assert "[WARNING]" in captured.out
@@ -252,7 +252,6 @@ def test_pyproject_coverage_config_includes_production_and_omits_non_production(
         "scripts/check_literals.py",
         "scripts/check_python_quality.py",
         "scripts/export_lean_specs.py",
-        "scripts/export_site_data.py",
         "scripts/parse_latex_log.py",
         "scripts/validate_docs.py",
         "scripts/validate_paper.py",
@@ -420,3 +419,34 @@ def test_main_skip_literals_skips_check_literals(monkeypatch, capsys, ci_value):
         captured = capsys.readouterr()
         assert "[SKIPPED]" in captured.out
         assert "Check Literals" in captured.out
+
+
+@pytest.mark.parametrize("ci_value", [None, "true"])
+def test_main_skip_static_linters_skips_linters_and_doc_validators(
+    monkeypatch, capsys, ci_value
+):
+    if ci_value is None:
+        monkeypatch.delenv("CI", raising=False)
+    else:
+        monkeypatch.setenv("CI", ci_value)
+
+    with (
+        patch(
+            "check_python_quality.run_mandatory_script", return_value=True
+        ) as mock_mandatory,
+        patch(
+            "check_python_quality.run_optional_linter", return_value=True
+        ) as mock_linter,
+        patch("check_python_quality.run_unit_tests", return_value=True) as mock_tests,
+    ):
+        exit_code = check_python_quality.main(
+            ["--skip-literals", "--skip-static-linters"]
+        )
+        assert exit_code == 0
+        called_cmds = [call.args[0] for call in mock_mandatory.call_args_list]
+        assert called_cmds == [[sys.executable, "verify_metadata.py"]]
+        mock_linter.assert_not_called()
+        mock_tests.assert_called_once()
+        captured = capsys.readouterr()
+        assert "[SKIPPED]" in captured.out
+        assert "Static Linters & Doc Validators" in captured.out

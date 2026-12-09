@@ -1,6 +1,12 @@
 # Keep the GitHub Actions used by CI on supported versions.
 # Updates arrive as PRs; auto-merge.yml never auto-merges .github/ changes,
 # so each one waits for CI and a manual merge.
+#
+# Scheduled npm version updates for site/ are intentionally omitted because any
+# change to site/package-lock.json requires updating siteNpmDepsHash in
+# flake.nix. Dependabot security updates touching site/package-lock.json are
+# blocked from auto-merge (ualbf-project/scripts/auto_merge_policy.py) and
+# gated by CI (ci.yml).
 version: 2
 updates:
   - package-ecosystem: "github-actions"

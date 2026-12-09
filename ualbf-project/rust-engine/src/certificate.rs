@@ -4,6 +4,8 @@ use crate::sidecar_resolver;
 use ed25519_dalek::SigningKey;
 #[cfg(feature = "signing")]
 use rand::rngs::OsRng;
+#[cfg(feature = "signing")]
+use rand::TryRngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 #[cfg(feature = "signing")]
@@ -94,9 +96,18 @@ pub(crate) struct Certificate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lattice_witnesses: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpu_witnesses: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub compositeness_witnesses: Option<serde_json::Value>,
+}
+
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+pub(crate) fn ensure_certificate_signing_allowed() -> Result<(), String> {
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        return Err(
+            "Refusing to sign or emit exhaustion certificate: engine was built with unverified stub fallback (`allow-unverified-stub-fallback`)."
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 pub fn validate_certificate_readiness(
@@ -188,8 +199,11 @@ pub(crate) fn load_signing_key(
         eprintln!(
             "WARNING: Generating ephemeral Ed25519 signing key (--allow-ephemeral-signing-key). Formal verification with a pinned UALBF_TRUSTED_PUBLIC_KEY will fail."
         );
-        let mut csprng = OsRng;
-        return Ok(SigningKey::generate(&mut csprng));
+        let mut secret = [0u8; 32];
+        OsRng.try_fill_bytes(&mut secret).map_err(|e| {
+            format!("Failed to generate ephemeral Ed25519 signing key from OS CSPRNG: {e}")
+        })?;
+        return Ok(SigningKey::from_bytes(&secret));
     }
 
     Err(
@@ -207,22 +221,12 @@ pub(crate) fn compute_required_trace_hash(trace_path: &str) -> Result<String, St
         ));
     }
 
-    crate::trace::canonicalize_trace_file(trace_path).map_err(|e| {
+    crate::trace::canonicalize_trace_file_with_hash(trace_path).map_err(|e| {
         format!(
             "Refusing to generate formal certificate: failed to canonicalize trace file '{}': {}",
             trace_path, e
         )
-    })?;
-
-    let bytes = fs::read(trace_path).map_err(|e| {
-        format!(
-            "Refusing to generate formal certificate: failed to read trace file '{}': {}",
-            trace_path, e
-        )
-    })?;
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    Ok(hex::encode(hasher.finalize()))
+    })
 }
 
 pub(crate) fn compute_sidecar_hash(sidecar_path: &str) -> String {
@@ -287,7 +291,7 @@ mod tests {
             required_s_r: "123456789".to_string(),
             reason: "factorization_failure".to_string(),
         };
-        crate::distributed::write_sidecar_records_atomic(&sidecar_path, &[rec]).unwrap();
+        crate::distributed::write_sidecar_records_atomic(&sidecar_path, 1, &[rec]).unwrap();
 
         let tiny_budget = SidecarResolutionBudget {
             trial_division_limit: 100,
@@ -329,5 +333,26 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ensure_certificate_signing_allowed_blocks_unverified_stub_fallback() {
+        let res = ensure_certificate_signing_allowed();
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            let err = res.expect_err(
+                "Certificate signing must be refused when allow-unverified-stub-fallback is enabled",
+            );
+            assert!(
+                err.contains("allow-unverified-stub-fallback"),
+                "Expected error to mention allow-unverified-stub-fallback, got: {}",
+                err
+            );
+        } else {
+            assert!(
+                res.is_ok(),
+                "Certificate signing should be allowed in verified builds, got: {:?}",
+                res
+            );
+        }
     }
 }

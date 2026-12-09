@@ -11,7 +11,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import time_utils
-
 from dashboard.config import _MAX_EXP
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
@@ -19,6 +18,11 @@ from dashboard.lifecycle import (
     PipelineAction,
     ProcessGroupRunner,
     RunState,
+)
+from dashboard.scope_format import (
+    format_done_scope_status,
+    format_scope_notice,
+    format_scope_summary,
 )
 
 LOG_THROTTLE_SEC = 5.0  # minimum interval between log file writes
@@ -56,6 +60,7 @@ class PipelineMixin:
     script_dir: str
     lean_project: str
     lean_status: Any
+    skip_next_lean_build: bool
     current_run: int
     last_run_success: bool | None
     last_engine_exit_code: int | None
@@ -63,6 +68,7 @@ class PipelineMixin:
     verified_floor: str
     search_exhaustive: bool
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     scope_notice: str
     search_scope_status: str
@@ -227,6 +233,7 @@ class PipelineMixin:
             self.request_shutdown()
             return ActionOutcome.EXIT
         if action == PipelineAction.RETRY:
+            self.skip_next_lean_build = False
             self._enqueue_log(
                 f"↻ Retrying bounds → 10^{self.bound_min} < N < 10^{self.bound_max}",
                 "phase",
@@ -240,6 +247,7 @@ class PipelineMixin:
                     "phase",
                 )
                 return ActionOutcome.STAY_IDLE
+            self.skip_next_lean_build = self.run_state == RunState.FAILED_LEAN
             self.bound_min = self.bound_max
             self.bound_max = min(self.bound_max + self.args.raise_step, _MAX_EXP)
             self._enqueue_log(
@@ -263,7 +271,7 @@ class PipelineMixin:
             return code if code > 0 else 128 + abs(code)
         return 1
 
-    def _run_pipeline(self):
+    def _run_pipeline(self) -> None:
         """Orchestrate the full Lean+Rust pipeline."""
         try:
             while not self.stop_event.is_set():
@@ -276,7 +284,11 @@ class PipelineMixin:
                 run_start = time.time()
 
                 # Phase 0a: Lean Build
-                if not self.args.skip_lean_build:
+                skip_lean = self.args.skip_lean_build or getattr(
+                    self, "skip_next_lean_build", False
+                )
+                self.skip_next_lean_build = False
+                if not skip_lean:
                     self.run_state = RunState.RUNNING_LEAN
                     self.queue.put(
                         {
@@ -332,11 +344,8 @@ class PipelineMixin:
                 if run_success:
                     result = "✓ Complete"
                     self.verified_floor = f"10^{self.bound_max} (this session)"
-                    scope_kind = (
-                        "exhaustive" if self.search_exhaustive else "non-exhaustive"
-                    )
-                    self.search_scope_status = (
-                        f"10^{self.bound_min}..10^{self.bound_max} ({scope_kind})"
+                    self.search_scope_status = format_done_scope_status(
+                        self.bound_min, self.bound_max, self.search_exhaustive
                     )
                 elif (
                     self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN
@@ -400,19 +409,25 @@ class PipelineMixin:
                 self.stop_event.set()
 
     @staticmethod
-    def _format_scope_notice(sieve_limit, max_exponent, exhaustive):
-        if exhaustive:
-            return f"Search scope (exhaustive): p < {sieve_limit}, e <= {max_exponent}."
-        return (
-            f"Search scope (non-exhaustive): p < {sieve_limit}, e <= {max_exponent}. "
-            "This run is NOT an exhaustive search of the target interval."
+    def _format_scope_notice(
+        sieve_limit: int,
+        max_exponent: int,
+        exhaustive: bool,
+        effective_sieve_limit: int | None = None,
+    ) -> str:
+        return format_scope_notice(
+            sieve_limit, max_exponent, exhaustive, effective_sieve_limit
         )
 
-    def _format_scope_summary(self):
-        scope_kind = "exhaustive" if self.search_exhaustive else "non-exhaustive"
-        return f"p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} ({scope_kind})"
+    def _format_scope_summary(self) -> str:
+        return format_scope_summary(
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            getattr(self, "scope_effective_sieve_limit", None),
+        )
 
-    def _reset_engine_stats(self):
+    def _reset_engine_stats(self) -> None:
         self.paused = False
         self.abundance_pruned = 0
         self.raycast_pruned = 0
@@ -425,9 +440,13 @@ class PipelineMixin:
         self.pruned_comps = "—"
         self.search_exhaustive = False
         self.scope_sieve_limit = self.sieve_limit
+        self.scope_effective_sieve_limit = None
         self.scope_max_exponent = self.max_exponent
         self.scope_notice = self._format_scope_notice(
-            self.scope_sieve_limit, self.scope_max_exponent, self.search_exhaustive
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            self.scope_effective_sieve_limit,
         )
         self.search_scope_status = self._format_scope_summary()
         self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
@@ -436,7 +455,7 @@ class PipelineMixin:
     #  Engine subprocess + structured trace log writer
     # ═══════════════════════════════════════════════════════════════════
 
-    def _run_engine(self, release: bool):
+    def _run_engine(self, release: bool) -> bool:
         cmd = ["cargo", "run"]
         if release:
             cmd.append("--release")
@@ -469,6 +488,7 @@ class PipelineMixin:
         phase2_start_time = None
         run_exhaustive = False
         run_sieve_limit = self.sieve_limit
+        run_effective_sieve_limit: int | None = None
         run_max_exponent = self.max_exponent
 
         log_file = None
@@ -660,7 +680,11 @@ class PipelineMixin:
                         summary = self._summarize_buffer(log_buffer)  # type: ignore[attr-defined]
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
-                    self._trace_write_phase1_start(log_file, ts_full)  # type: ignore[attr-defined]
+                    self._trace_write_phase1_start(  # type: ignore[attr-defined]
+                        log_file,
+                        ts_full,
+                        effective_sieve_limit=run_effective_sieve_limit,
+                    )
                     log_file.flush()
                     last_log_time = now
 
@@ -763,6 +787,10 @@ class PipelineMixin:
                         run_sieve_limit = int(
                             done_data.get("sieve_limit", run_sieve_limit)
                         )
+                        if done_data.get("effective_sieve_limit") is not None:
+                            run_effective_sieve_limit = int(
+                                done_data["effective_sieve_limit"]
+                            )
                         run_max_exponent = int(
                             done_data.get("max_exponent", run_max_exponent)
                         )
@@ -783,6 +811,7 @@ class PipelineMixin:
                         exhaustive=run_exhaustive,
                         sieve_limit=run_sieve_limit,
                         max_exponent=run_max_exponent,
+                        effective_sieve_limit=run_effective_sieve_limit,
                     )
                     log_file.flush()
                     last_log_time = now
@@ -798,6 +827,10 @@ class PipelineMixin:
                     run_sieve_limit = int(
                         scope_data.get("sieve_limit", run_sieve_limit)
                     )
+                    if scope_data.get("effective_sieve_limit") is not None:
+                        run_effective_sieve_limit = int(
+                            scope_data["effective_sieve_limit"]
+                        )
                     run_max_exponent = int(
                         scope_data.get("max_exponent", run_max_exponent)
                     )

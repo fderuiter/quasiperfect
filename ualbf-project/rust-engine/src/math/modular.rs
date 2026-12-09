@@ -26,17 +26,22 @@ pub fn mul_mod_u128(a: u128, b: u128, m: u128) -> u128 {
 
 /// Compute modular exponentiation: base^exp modulo m.
 pub fn pow_mod_u128(mut base: u128, mut exp: u128, m: u128) -> u128 {
+    assert!(m > 0, "m must be greater than 0");
     if m == 1 {
         return 0;
     }
     let mut res = 1u128;
-    base %= m;
+    if base >= m {
+        base %= m;
+    }
     while exp > 0 {
-        if exp % 2 == 1 {
+        if exp & 1 == 1 {
             res = mul_mod_u128(res, base, m);
         }
-        base = mul_mod_u128(base, base, m);
-        exp /= 2;
+        exp >>= 1;
+        if exp > 0 {
+            base = mul_mod_u128(base, base, m);
+        }
     }
     res
 }
@@ -113,8 +118,9 @@ pub fn mul_mod_u256(a: Uint, b: Uint, m: Uint) -> Uint {
 }
 
 pub fn add_mod_u256(a: Uint, b: Uint, m: Uint) -> Uint {
-    let a = a % m;
-    let b = b % m;
+    assert!(m > Uint::zero(), "m must be greater than 0");
+    let a = if a >= m { a % m } else { a };
+    let b = if b >= m { b % m } else { b };
     if a >= m - b {
         a - (m - b)
     } else {
@@ -130,20 +136,68 @@ pub fn modpow_u256(mut base: Uint, mut exp: Uint, modulus: Uint) -> Uint {
     if modulus <= Uint::one() {
         return Uint::zero();
     }
+    if let (Some(m_128), Some(e_128)) = (modulus.try_as_u128(), exp.try_as_u128()) {
+        let base_128 = if let Some(b_128) = base.try_as_u128() {
+            if b_128 >= m_128 {
+                b_128 % m_128
+            } else {
+                b_128
+            }
+        } else {
+            (base % modulus).as_u128()
+        };
+        return Uint::from_u128(pow_mod_u128(base_128, e_128, m_128));
+    }
+    if base >= modulus {
+        base %= modulus;
+    }
     let mut result = Uint::one();
-    base %= modulus;
     while exp > Uint::zero() {
         if exp & Uint::one() == Uint::one() {
             result = mul_mod_u256(result, base, modulus);
         }
         exp >>= 1;
-        base = mul_mod_u256(base, base, modulus);
+        if exp > Uint::zero() {
+            base = mul_mod_u256(base, base, modulus);
+        }
     }
     result
 }
 
+#[inline]
+pub(crate) fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let temp = b;
+        b = a % b;
+        a = temp;
+    }
+    a
+}
+
+#[inline]
+pub(crate) fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        if (a | b) <= u64::MAX as u128 {
+            return gcd_u64(a as u64, b as u64) as u128;
+        }
+        let temp = b;
+        b = a % b;
+        a = temp;
+    }
+    a
+}
+
 pub fn gcd_u256(mut a: Uint, mut b: Uint) -> Uint {
+    if let (Some(a64), Some(b64)) = (a.try_as_u64(), b.try_as_u64()) {
+        return Uint::from_u64(gcd_u64(a64, b64));
+    }
+    if let (Some(a128), Some(b128)) = (a.try_as_u128(), b.try_as_u128()) {
+        return Uint::from_u128(gcd_u128(a128, b128));
+    }
     while b != Uint::zero() {
+        if let (Some(a128), Some(b128)) = (a.try_as_u128(), b.try_as_u128()) {
+            return Uint::from_u128(gcd_u128(a128, b128));
+        }
         let temp = b;
         b = a % b;
         a = temp;
@@ -256,42 +310,31 @@ pub fn tonelli_shanks(n: Int, p: Int) -> Option<Int> {
         return Some(n_mod_p);
     }
 
-    let p_minus_one = p - Int::one();
-    let mut q = p_minus_one;
+    let p_u = p.as_uint();
+    let n_u = n_mod_p.as_uint();
+    let p_minus_one_u = p_u - Uint::one();
+    let half_p_minus_one = p_minus_one_u >> 1;
+
+    let mut q_u = p_minus_one_u;
     let mut s = 0u32;
-    while q % Int::from_u128((2u32) as u128) == Int::zero() {
-        q /= Int::from_u128((2u32) as u128);
+    while q_u & Uint::one() == Uint::zero() {
+        q_u >>= 1;
         s += 1;
     }
 
-    if modpow_u256(
-        n_mod_p.as_uint(),
-        (p_minus_one / Int::from_u128((2u32) as u128)).as_uint(),
-        p.as_uint(),
-    ) != Uint::one()
-    {
+    if modpow_u256(n_u, half_p_minus_one, p_u) != Uint::one() {
         return None;
     }
 
-    let mut z = Uint::from_u128((2u32) as u128);
-    while modpow_u256(
-        z,
-        (p_minus_one / Int::from_u128((2u32) as u128)).as_uint(),
-        p.as_uint(),
-    ) != p_minus_one.as_uint()
-    {
+    let mut z = Uint::from_u32(2);
+    while modpow_u256(z, half_p_minus_one, p_u) != p_minus_one_u {
         z += Uint::one();
     }
 
     let mut m = s;
-    let mut c = modpow_u256(z, q.as_uint(), p.as_uint()).as_int();
-    let mut t = modpow_u256(n_mod_p.as_uint(), q.as_uint(), p.as_uint()).as_int();
-    let mut r = modpow_u256(
-        n_mod_p.as_uint(),
-        ((q + Int::one()) / Int::from_u128((2u32) as u128)).as_uint(),
-        p.as_uint(),
-    )
-    .as_int();
+    let mut c = modpow_u256(z, q_u, p_u).as_int();
+    let mut t = modpow_u256(n_u, q_u, p_u).as_int();
+    let mut r = modpow_u256(n_u, (q_u + Uint::one()) >> 1, p_u).as_int();
 
     loop {
         if t == Int::zero() {
@@ -362,7 +405,6 @@ pub fn hensels_lift(root: Int, n: Int, p: Int, k: u32) -> Option<Int> {
 
 struct CrtCache {
     total_mod: Uint,
-    total_mod_int: Int,
     weights: Vec<Uint>,
 }
 
@@ -379,7 +421,7 @@ fn precompute_crt_cache(moduli: &[Int]) -> Option<CrtCache> {
         total_mod = total_mod.checked_mul(m.as_uint())?;
     }
 
-    let total_mod_int = Int::try_from(total_mod).ok()?;
+    let _ = Int::try_from(total_mod).ok()?;
 
     let mut weights = Vec::with_capacity(moduli.len());
     for &m in moduli {
@@ -390,11 +432,7 @@ fn precompute_crt_cache(moduli: &[Int]) -> Option<CrtCache> {
         weights.push(mul_mod_u512(y_i, m_i, total_mod));
     }
 
-    Some(CrtCache {
-        total_mod,
-        total_mod_int,
-        weights,
-    })
+    Some(CrtCache { total_mod, weights })
 }
 
 fn combine_cached_crt(
@@ -407,20 +445,21 @@ fn combine_cached_crt(
     for (i, &idx) in indices.iter().enumerate() {
         let r = prime_roots[i][idx];
         let m = moduli[i];
-        let mut val = r % m;
-        if val < Int::zero() {
-            val += m;
-        }
+        let val = if r >= Int::zero() && r < m {
+            r
+        } else {
+            let mut v = r % m;
+            if v < Int::zero() {
+                v += m;
+            }
+            v
+        };
         let term = mul_mod_u512(val.as_uint(), cache.weights[i], cache.total_mod);
         x = add_mod_u256(x, term, cache.total_mod);
     }
 
-    let res_int = x.as_int();
-    let mut normalized = res_int % cache.total_mod_int;
-    if normalized < Int::zero() {
-        normalized += cache.total_mod_int;
-    }
-    normalized
+    debug_assert!(x < cache.total_mod);
+    x.as_int()
 }
 
 pub struct RootIterator {
@@ -452,7 +491,7 @@ impl RootIterator {
 
     /// Yield the next CRT root as an arbitrary-precision `BigUint`.
     /// Sets `self.math_interruption = true` and stops if CRT solving fails (fail-closed).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn next_big(&mut self) -> Option<num_bigint::BigUint> {
         if self.done || self.prime_roots.is_empty() {
             return None;

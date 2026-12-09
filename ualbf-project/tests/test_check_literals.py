@@ -16,8 +16,9 @@ import os
 import re
 import sys
 
-import check_literals
 import pytest
+
+import check_literals
 from check_literals import FORBIDDEN_PATTERNS, strip_comments
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,9 +110,6 @@ def test_forbidden_patterns_matching():
     # Test positive matches
     sample_bad_1 = "pub const TARGET_ABUNDANCE : f64 = 2.0;"
     assert any(re.search(pat, sample_bad_1) for pat in FORBIDDEN_PATTERNS)
-
-    sample_bad_2 = "let gpu_threshold = 1000;"
-    assert any(re.search(pat, sample_bad_2) for pat in FORBIDDEN_PATTERNS)
 
     sample_bad_3 = "let c = chunk_size = std::cmp::min(len, 10);"
     assert any(re.search(pat, sample_bad_3) for pat in FORBIDDEN_PATTERNS)

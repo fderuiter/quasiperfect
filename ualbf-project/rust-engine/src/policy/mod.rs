@@ -164,50 +164,145 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-#[derive(Deserialize, Debug, Default)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 #[serde(deny_unknown_fields)]
-struct ProfileConfigFile {
+pub(crate) struct ProfileConfigFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pollard_rho_batch_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     active_prime_slots: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     engine_telemetry_interval_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     dashboard_telemetry_interval_ms: Option<u64>,
 }
 
-#[derive(Deserialize, Debug, Default)]
+impl From<PerformanceProfile> for ProfileConfigFile {
+    fn from(profile: PerformanceProfile) -> Self {
+        Self {
+            pollard_rho_batch_size: Some(profile.pollard_rho_batch_size),
+            active_prime_slots: Some(profile.active_prime_slots),
+            engine_telemetry_interval_ms: Some(profile.engine_telemetry_interval_ms),
+            dashboard_telemetry_interval_ms: Some(profile.dashboard_telemetry_interval_ms),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Default)]
 #[serde(deny_unknown_fields)]
-struct ConfigFile {
+pub(crate) struct ConfigFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
     target_min_log10: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     target_max_log10: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sieve_limit: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     max_exponent: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     prefix_stop: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     proof_manifest: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     controller_addr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     status_addr: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     status_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cluster_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     profile: Option<ProfileConfigFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sampling_rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     deterministic_seed: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     trial_division_limit: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     proof_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sidecar_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     heartbeat_timeout_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     heartbeat_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     drain_timeout_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     verify_sidecar: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     signing_key_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     allow_ephemeral_signing_key: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     skip_cert: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     enable_trace: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    export_components: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     checkpoint_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     checkpoint_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     no_resume: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
 }
 
 impl ConfigFile {
+    pub(crate) fn starter_for_mode(mode: &str) -> Self {
+        let normalized_mode = match mode.to_ascii_lowercase().as_str() {
+            "controller" => "controller",
+            "worker" => "worker",
+            _ => "standalone",
+        };
+        let is_standalone = normalized_mode == "standalone";
+        let is_controller = normalized_mode == "controller";
+        let is_distributed = is_controller || normalized_mode == "worker";
+        let uses_checkpoints_and_certs = is_standalone || is_controller;
+
+        Self {
+            target_min_log10: Some(crate::manifest_constants::TARGET_MIN_LOG10),
+            target_max_log10: Some(crate::manifest_constants::TARGET_MAX_LOG10),
+            sieve_limit: Some(crate::manifest_constants::SIEVE_LIMIT),
+            max_exponent: Some(crate::manifest_constants::MAX_EXPONENT),
+            prefix_stop: Some(crate::manifest_constants::PREFIX_STOP_THRESHOLD),
+            proof_manifest: Some("../proof_manifest.json".to_string()),
+            mode: Some(normalized_mode.to_string()),
+            controller_addr: is_distributed.then(|| "127.0.0.1:8080".to_string()),
+            status_addr: None,
+            status_interval_sec: is_controller.then_some(30),
+            cluster_token: is_distributed.then(String::new),
+            profile: Some(ProfileConfigFile::from(PerformanceProfile::default())),
+            sampling_rate: None,
+            deterministic_seed: None,
+            trial_division_limit: Some(crate::manifest_constants::TRIAL_DIVISION_LIMIT),
+            proof_mode: Some("pure".to_string()),
+            sidecar_path: Some("overflow_sidecar.log".to_string()),
+            heartbeat_timeout_sec: is_distributed.then_some(15),
+            heartbeat_interval_sec: is_distributed.then_some(5),
+            drain_timeout_sec: is_controller.then_some(30),
+            verify_sidecar: None,
+            signing_key_path: None,
+            allow_ephemeral_signing_key: uses_checkpoints_and_certs.then_some(false),
+            skip_cert: uses_checkpoints_and_certs.then_some(false),
+            enable_trace: Some(false),
+            export_components: Some(false),
+            checkpoint_path: uses_checkpoints_and_certs.then(|| "checkpoint.json".to_string()),
+            checkpoint_interval_sec: uses_checkpoints_and_certs.then_some(30),
+            no_resume: uses_checkpoints_and_certs.then_some(false),
+            threads: None,
+        }
+    }
+
+    pub(crate) fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
     fn load_from_path(path: &str) -> Result<Self, ConfigError> {
         let content = fs::read_to_string(path).map_err(|e| ConfigError::ConfigFileRead {
             path: path.to_string(),
@@ -299,30 +394,46 @@ struct RedactedEngineConfig<'a> {
     prefix_stop: u64,
     proof_manifest: &'a str,
     mode: &'a str,
-    controller_addr: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    controller_addr: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     status_addr: Option<&'a str>,
-    status_interval_sec: u64,
-    cluster_token: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cluster_token: Option<&'a str>,
     profile: &'a PerformanceProfile,
+    #[serde(skip_serializing_if = "Option::is_none")]
     sampling_rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     deterministic_seed: Option<u64>,
     trial_division_limit: usize,
     proof_mode: &'a str,
     sidecar_path: &'a str,
-    heartbeat_timeout_sec: u64,
-    heartbeat_interval_sec: u64,
-    drain_timeout_sec: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heartbeat_timeout_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    heartbeat_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drain_timeout_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     verify_sidecar: Option<&'a str>,
-    inspect_checkpoint: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     signing_key_path: Option<&'a str>,
-    allow_ephemeral_signing_key: bool,
-    skip_cert: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allow_ephemeral_signing_key: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    skip_cert: Option<bool>,
     enable_trace: bool,
-    checkpoint_path: &'a str,
-    checkpoint_interval_sec: u64,
-    no_resume: bool,
+    export_components: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkpoint_path: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checkpoint_interval_sec: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    no_resume: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
-    dry_run: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -338,7 +449,6 @@ pub struct EngineConfig {
     pub status_addr: Option<String>,
     pub status_interval_sec: u64,
     pub cluster_token: String,
-    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub perf_profile: PerformanceProfile,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub sampling_rate: Option<f64>,
@@ -358,6 +468,7 @@ pub struct EngineConfig {
     pub allow_ephemeral_signing_key: bool,
     pub skip_cert: bool,
     pub enable_trace: bool,
+    pub export_components: bool,
     pub checkpoint_path: String,
     pub checkpoint_interval_sec: u64,
     pub no_resume: bool,
@@ -372,6 +483,11 @@ impl EngineConfig {
         } else {
             "<REDACTED>"
         };
+        let is_controller = self.mode == "controller";
+        let is_worker = self.mode == "worker";
+        let is_distributed = is_controller || is_worker;
+        let uses_checkpoints_and_certs = !is_worker;
+
         let view = RedactedEngineConfig {
             target_min_log10: self.target_min_log10,
             target_max_log10: self.target_max_log10,
@@ -380,30 +496,39 @@ impl EngineConfig {
             prefix_stop: self.prefix_stop,
             proof_manifest: &self.proof_manifest,
             mode: &self.mode,
-            controller_addr: &self.controller_addr,
-            status_addr: self.status_addr.as_deref(),
-            status_interval_sec: self.status_interval_sec,
-            cluster_token: redacted_token,
+            controller_addr: is_distributed.then_some(self.controller_addr.as_str()),
+            status_addr: is_controller
+                .then_some(self.status_addr.as_deref())
+                .flatten(),
+            status_interval_sec: is_controller.then_some(self.status_interval_sec),
+            cluster_token: is_distributed.then_some(redacted_token),
             profile: &self.perf_profile,
-            sampling_rate: self.sampling_rate,
-            deterministic_seed: self.deterministic_seed,
+            sampling_rate: uses_checkpoints_and_certs
+                .then_some(self.sampling_rate)
+                .flatten(),
+            deterministic_seed: uses_checkpoints_and_certs
+                .then_some(self.deterministic_seed)
+                .flatten(),
             trial_division_limit: self.trial_division_limit,
             proof_mode: &self.proof_mode,
             sidecar_path: &self.sidecar_path,
-            heartbeat_timeout_sec: self.heartbeat_timeout_sec,
-            heartbeat_interval_sec: self.heartbeat_interval_sec,
-            drain_timeout_sec: self.drain_timeout_sec,
+            heartbeat_timeout_sec: is_distributed.then_some(self.heartbeat_timeout_sec),
+            heartbeat_interval_sec: is_distributed.then_some(self.heartbeat_interval_sec),
+            drain_timeout_sec: is_controller.then_some(self.drain_timeout_sec),
             verify_sidecar: self.verify_sidecar.as_deref(),
-            inspect_checkpoint: self.inspect_checkpoint.as_deref(),
-            signing_key_path: self.signing_key_path.as_deref(),
-            allow_ephemeral_signing_key: self.allow_ephemeral_signing_key,
-            skip_cert: self.skip_cert,
+            signing_key_path: uses_checkpoints_and_certs
+                .then_some(self.signing_key_path.as_deref())
+                .flatten(),
+            allow_ephemeral_signing_key: uses_checkpoints_and_certs
+                .then_some(self.allow_ephemeral_signing_key),
+            skip_cert: uses_checkpoints_and_certs.then_some(self.skip_cert),
             enable_trace: self.enable_trace,
-            checkpoint_path: &self.checkpoint_path,
-            checkpoint_interval_sec: self.checkpoint_interval_sec,
-            no_resume: self.no_resume,
+            export_components: self.export_components,
+            checkpoint_path: uses_checkpoints_and_certs.then_some(self.checkpoint_path.as_str()),
+            checkpoint_interval_sec: uses_checkpoints_and_certs
+                .then_some(self.checkpoint_interval_sec),
+            no_resume: uses_checkpoints_and_certs.then_some(self.no_resume),
             threads: self.threads,
-            dry_run: self.dry_run,
         };
         serde_json::to_string_pretty(&view)
     }
@@ -444,6 +569,7 @@ const ENGINE_BOOL_FLAGS: &[&str] = &[
     "--allow-ephemeral-signing-key",
     "--dry-run",
     "--enable-trace",
+    "--export-components",
     "--no-resume",
     "--skip-cert",
 ];
@@ -453,10 +579,9 @@ static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
 pub mod parse;
 pub mod validate;
 
-#[allow(unused_imports)]
-pub use parse::*;
-#[allow(unused_imports)]
-pub use validate::*;
+#[cfg(test)]
+pub use parse::parse_config_from;
+pub use parse::{get_proof_mode, get_safe_config, init_config_from_cli_map};
 
 #[cfg(test)]
 mod tests;

@@ -1,16 +1,34 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
-import { buildLeanProofGraph } from '../lib/leanGraph';
-import {
-  getTheoremByName,
-  loadProofManifest,
-  theoremSlug,
-  theoremSourceUrl,
-} from '../lib/manifests';
+import TheoremExplorerIsland, {
+  type FfiBindingView,
+  type FileModuleInfo,
+} from '../components/islands/TheoremExplorerIsland';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
+import { getTheoremByName, loadProofManifest, theoremSourceUrl } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
+const compactGraphNodes = graphNodes
+  .map((node) => {
+    const thms = node.theorems
+      .map((t) => `${t.name};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`)
+      .join('|');
+    return [
+      node.id,
+      node.label,
+      node.file,
+      node.layer,
+      node.col,
+      node.row,
+      node.summary,
+      node.imports.join(','),
+      node.fileChecksum,
+      thms,
+    ].join('\t');
+  })
+  .join('\n');
 const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
@@ -19,6 +37,50 @@ if (!checkCertThm) {
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
 const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
+
+const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
+const fileIndexMap = new Map<string, number>();
+const explorerFiles: FileModuleInfo[] = [];
+const layerCounts = new Map<string, number>();
+
+const compactTheorems = proofManifest.theorems
+  .map((thm) => {
+    let fileIdx = fileIndexMap.get(thm.file);
+    if (fileIdx === undefined) {
+      const mod = resolveTheoremModule(thm.file);
+      fileIdx = explorerFiles.length;
+      fileIndexMap.set(thm.file, fileIdx);
+      explorerFiles.push({
+        file: thm.file,
+        moduleId: mod.id,
+        moduleLabel: mod.label,
+        layer: mod.layer,
+      });
+    }
+    const layer = explorerFiles[fileIdx].layer;
+    layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+    const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
+    return `${thm.name}\t${fileIdx}\t${statusCode}\t${thm.checksum}\t${thm.hypothesis_dependency ?? ''}`;
+  })
+  .join('\n');
+
+const compactExplorerFiles = explorerFiles
+  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer].join('\t'))
+  .join('\n');
+const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
+
+const layerOptions = PROOF_LAYERS.map((layer) => ({
+  layer,
+  count: layerCounts.get(layer) ?? 0,
+})).filter((opt) => opt.count > 0);
+
+const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map((b) => ({
+  section: b.section,
+  lean_symbols: b.lean_symbols,
+  rust_functions: b.rust_functions,
+  lean_files: b.lean_files,
+  rust_files: b.rust_files,
+}));
 ---
 
 <BaseLayout
@@ -44,7 +106,7 @@ const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
 
   <ProofGraphIsland
     client:visible
-    nodes={graphNodes}
+    compactNodes={compactGraphNodes}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
     checkCertUrl={theoremSourceUrl(checkCertThm.file)}
@@ -52,93 +114,12 @@ const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
     checkerUrl={checkerUrl}
   />
 
-  <section aria-labelledby="theorem-table-heading">
-    <h2 id="theorem-table-heading">Complete Theorem Manifest ({proofManifest.theorems.length} Entries)</h2>
-    <div class="table-wrap" tabindex="0">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Theorem Name</th>
-            <th scope="col">Lean Source File</th>
-            <th scope="col">Status</th>
-            <th scope="col">SHA-256 Checksum</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            proofManifest.theorems.map((thm) => (
-              <tr id={theoremSlug(thm.name)}>
-                <td>
-                  <code>{thm.name}</code>
-                  {thm.hypothesis_dependency && (
-                    <div style={{ fontSize: '0.82rem', color: 'var(--purple-text)', marginTop: '0.2rem' }}>
-                      Hypothesis: <code>{thm.hypothesis_dependency}</code>
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <a href={theoremSourceUrl(thm.file)} rel="noopener noreferrer">
-                    <code>{thm.file}</code>
-                  </a>
-                </td>
-                <td>
-                  <span class={thm.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
-                    {thm.status}
-                  </span>
-                </td>
-                <td>
-                  <span class="hash" title={thm.checksum}>{thm.checksum.slice(0, 16)}…</span>
-                </td>
-              </tr>
-            ))
-          }
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section aria-labelledby="ffi-bindings-heading">
-    <h2 id="ffi-bindings-heading">Cross-Language Lean ↔ Rust FFI Bindings</h2>
-    <p>
-      The entries below trace individual verified arithmetic and modular-obstruction routines compiled from Lean 4
-      into C-FFI symbols called by the Rust prototype engine. As documented in the scope notice, these bridge
-      theorems verify individual routines only—not global search completeness.
-    </p>
-    <div class="table-wrap" tabindex="0">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Binding Section</th>
-            <th scope="col">Lean Symbols</th>
-            <th scope="col">Rust Functions</th>
-            <th scope="col">Files</th>
-          </tr>
-        </thead>
-        <tbody>
-          {
-            proofManifest.cross_language_bindings.map((binding) => (
-              <tr>
-                <td><strong>{binding.section}</strong></td>
-                <td>
-                  {binding.lean_symbols.map((sym) => (
-                    <div><code>{sym}</code></div>
-                  ))}
-                </td>
-                <td>
-                  {binding.rust_functions.map((fn) => (
-                    <div><code>{fn}</code></div>
-                  ))}
-                </td>
-                <td>
-                  {[...binding.lean_files, ...binding.rust_files].map((f) => (
-                    <div><span class="hash">{f}</span></div>
-                  ))}
-                </td>
-              </tr>
-            ))
-          }
-        </tbody>
-      </table>
-    </div>
-  </section>
+  <TheoremExplorerIsland
+    client:idle
+    compactTheorems={compactTheorems}
+    compactFiles={compactExplorerFiles}
+    compactModuleOptions={compactModuleOptions}
+    layerOptions={layerOptions}
+    ffiBindings={ffiBindings}
+  />
 </BaseLayout>

@@ -379,7 +379,7 @@ def test_auditor_rejects_fake_qualified_module(tmp_path):
             patch("auditor.os.path.exists", return_value=True),
             patch("sys.stderr") as mock_stderr,
         ):
-            result = check_documentation({"verus_hashes": {}})
+            result = check_documentation({})
 
             assert result is False
 
@@ -447,7 +447,7 @@ def test_check_documentation_fqn_rules(tmp_path):
             patch("auditor.os.path.exists", return_value=True),
             patch("sys.stderr") as mock_stderr,
         ):
-            result = check_documentation({"verus_hashes": {}})
+            result = check_documentation({})
 
             assert result is False
 

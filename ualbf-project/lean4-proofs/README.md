@@ -10,6 +10,24 @@ The Lean 4 project is structured in a **Four-Layer Architecture** strictly separ
 
 This strict separation ensures that purely mathematical theorems (Pure layer) do not depend on the specific hypotheses of Quasiperfect Numbers (QPN layer), and that the Rust engine's runtime checks (Engine and FFI layers) are directly backed by verified bounds.
 
+## Interactive Editing in VS Code and Dev Containers
+
+Because this Lean 4 package is nested inside the monorepo and `lakefile.lean` links against the Rust verification library, open the root multi-root workspace `ualbf.code-workspace` rather than only the repository root folder. This lets the **leanprover.lean4** extension detect `lean-toolchain` and `lakefile.lean` automatically, matching the [Lean 4 setup guide](https://leanprover.github.io/lean4/doc/setup.html) and [Mathlib4 project guide](https://leanprover-community.github.io/install/project.html).
+
+- **Dev Container / GitHub Codespaces:**
+  1. Reopen the repository in the Nix-backed devcontainer defined in `.devcontainer/devcontainer.json`.
+  2. Wait for the post-create setup to activate `flake.nix`, build the verification library (**make verification-lib**), and fetch the Mathlib4 cache (**make lean-cache**).
+  3. Open `ualbf.code-workspace`, then open `UALBF/Basic.lean` (or any proof module) to see live InfoView elaboration.
+
+- **Local Nix + Desktop VS Code:**
+  1. Launch VS Code from inside `nix develop` at the repository root:
+     ```bash
+     nix develop
+     code ualbf.code-workspace
+     ```
+  2. Accept the recommended **leanprover.lean4** and **rust-lang.rust-analyzer** extensions from `.vscode/extensions.json`.
+  3. Run the **Build verification-lib** and **Fetch Mathlib4 cache** tasks from `.vscode/tasks.json` (or **Prepare Lean 4 editor environment**), then open any file under `UALBF/` for interactive editing.
+
 ## Directory and File Structure
 
 Below is a comprehensive, file-by-file breakdown of the directory structure and the logical systems contained within each file.
@@ -87,6 +105,9 @@ lean4-proofs/
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
 
+- **`UALBF/QPN/SmoothnessBound.lean`**
+  Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
+
 ---
 
 ### Layer 3: Engine Verification (`UALBF/Engine/`)
@@ -104,13 +125,19 @@ lean4-proofs/
 *Standalone, TCB-minimizing proof-tree certificate verification.*
 
 - **`UALBF/Certificate/Schema.lean`**
-  Defines the inductive proof-tree certificate types (`LeafReason`, `CertTree`, `CertFile`) encoding exhaustive prime-power and bipartition case splits together with verified leaf refutations.
+  Defines the inductive proof-tree certificate types (`LeafReason`, `CertTree`, `CertFile`, `ShardSpec`, `BundleManifest`) encoding exhaustive prime-power, next-prime, and bipartition case splits together with verified leaf refutations.
+
+- **`UALBF/Certificate/Core.lean`**
+  Zero-Mathlib executable reflective certificate checker built strictly on Lean 4 Init primitives (binary-tree `noDivRange` and pure `natSqrt`) so shards reduce directly in the Lean 4 kernel via decide.
 
 - **`UALBF/Certificate/Checker.lean`**
-  Implements the executable proof-tree checker (`checkCert`) invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
+  Re-exports `UALBF/Certificate/Core.lean` and provides diagnostic failure-reporting checkers invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
 
 - **`UALBF/Certificate/Soundness.lean`**
-  Proves kernel-checked soundness of `checkCert`: whenever `checkCert` accepts a certificate for bound $B$, no quasiperfect number $N \le B$ exists (zero new axioms, zero sorry).
+  Proves kernel-checked soundness of `checkCert` and `checkShardedCert`: whenever accepted for bound $B$, no quasiperfect number $N \le B$ exists (zero custom axioms, zero Lean.ofReduceBool, zero sorry).
+
+- **`UALBF/Certificate/Bound10Cert.lean`**, **`UALBF/Certificate/Bound10CertShard0.lean`**..**`UALBF/Certificate/Bound10CertShard2.lean`**
+  Pure-kernel sharded Lean 4 certificate proving `no_qpn_lt_10_10` ($\forall N < 10^{10}, \neg \text{IsQuasiperfect } N$) using only kernel decide (zero Mathlib imports in shards, zero native_decide, zero sorry).
 
 ---
 
@@ -153,6 +180,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
+- `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/SieveSoundness.lean`
 - `UALBF/Engine/Mod3Bridge.lean`
@@ -167,7 +195,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Checker.lean`
 - `UALBF/Certificate/Soundness.lean`
-- `UALBF/Certificate/Bound10_10.lean`
-- `UALBF/Certificate/Bound10_10/Shard00.lean`
-- `UALBF/Certificate/Bound10_10/Shard01.lean`
+- `UALBF/Certificate/Bound10Cert.lean`
+- `UALBF/Certificate/Bound10CertShard0.lean`
+- `UALBF/Certificate/Bound10CertShard1.lean`
+- `UALBF/Certificate/Bound10CertShard2.lean`
 

@@ -7,8 +7,9 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-import auditor
 import pytest
+
+import auditor
 
 
 def test_proof_audit_staging_workspace_immutability(isolated_workspace):
@@ -184,18 +185,13 @@ def test_staging_workspace_env_manifest_self_contained_and_doc_checks():
             shutil.rmtree(staging_dir, ignore_errors=True)
 
 
-def test_check_documentation_verus_and_module_qualification():
+def test_check_documentation_module_qualification():
     """
-    Verify that auditor.check_documentation correctly recognizes Verus spec/proof
-    functions (with open/closed modifiers) and qualified module symbols like
-    math_utils::tests as valid code symbols in documentation checks.
+    Verify that auditor.check_documentation correctly recognizes qualified module
+    symbols like math_utils::tests as valid code symbols in documentation checks.
     """
-    manifest = {
+    manifest: dict[str, object] = {
         "theorems": [],
-        "verus_hashes": {
-            "scale_bound_spec": "dummy_hash",
-            "lean_miller_rabin_20_base_sufficiency": "dummy_hash",
-        },
     }
     # Run check_documentation on real repository files
     assert auditor.check_documentation(manifest) is True

@@ -54,19 +54,35 @@ def test_flake8_config_removed_and_black_replaced_by_ruff():
     assert "ruff" in config.get("tool", {})
 
 
+EXPECTED_RUFF_SRC = [
+    "ualbf-project",
+    "ualbf-project/scripts",
+    "ualbf-project/paper",
+]
+
+EXPECTED_E402_PER_FILE_IGNORES = {
+    "ualbf-project/paper/ingest_cert.py": ["E402"],
+    "ualbf-project/scripts/export_lean_specs.py": ["E402"],
+    "ualbf-project/scripts/validate_docs.py": ["E402"],
+    "ualbf-project/scripts/validate_paper.py": ["E402"],
+    "ualbf-project/scripts/verify_paper_sync.py": ["E402"],
+}
+
+
 def test_ruff_rules_and_excludes_match_requirements():
     config = _load_pyproject()
     ruff_cfg = config["tool"]["ruff"]
+    assert ruff_cfg["src"] == EXPECTED_RUFF_SRC
     assert ruff_cfg["extend-exclude"] == EXPECTED_EXCLUDED_DIRS
 
     lint_cfg = ruff_cfg["lint"]
-    assert lint_cfg["select"] == ["E", "F", "W", "B", "UP", "SIM", "I"]
+    assert lint_cfg["select"] == ["E", "F", "W", "B", "UP", "SIM", "I", "RUF100"]
     assert lint_cfg["ignore"] == ["E501", "E203"]
     assert "E402" not in lint_cfg["ignore"]
 
     per_file = lint_cfg["per-file-ignores"]
-    assert per_file, (
-        "Expected explicit E402 per-file ignores for path-bootstrapping scripts/tests"
+    assert per_file == EXPECTED_E402_PER_FILE_IGNORES, (
+        "Expected explicit E402 per-file ignores only for path-bootstrapping CLI scripts"
     )
     for path_key, codes in per_file.items():
         assert codes == ["E402"], f"Unexpected per-file ignore for {path_key}: {codes}"
@@ -83,6 +99,54 @@ def test_mypy_strict_options_and_excludes():
     assert mypy_cfg["warn_redundant_casts"] is True
     assert mypy_cfg.get("disallow_untyped_defs") is not True
     assert len(mypy_cfg["exclude"]) == len(EXPECTED_EXCLUDED_DIRS)
+
+
+def test_mypy_strict_overrides_cover_all_core_modules_and_packages():
+    config = _load_pyproject()
+    setuptools_cfg = config["tool"]["setuptools"]
+    mypy_cfg = config["tool"]["mypy"]
+
+    strict_modules: set[str] = set()
+    for override in mypy_cfg.get("overrides", []):
+        if override.get("disallow_untyped_defs") is True:
+            mod_spec = override.get("module", [])
+            if isinstance(mod_spec, str):
+                strict_modules.add(mod_spec)
+            else:
+                strict_modules.update(mod_spec)
+
+    expected_core_modules = set(setuptools_cfg["py-modules"])
+    expected_core_packages = set(setuptools_cfg["packages"])
+    expected_strict_scripts = {
+        "validate_docs",
+        "export_lean_specs",
+        "verify_metadata",
+        "verify_paper_sync",
+    }
+
+    missing_modules = sorted(expected_core_modules - strict_modules)
+    assert not missing_modules, (
+        f"Core py-modules missing from mypy disallow_untyped_defs overrides: {missing_modules}"
+    )
+
+    missing_packages = sorted(
+        entry
+        for pkg in expected_core_packages
+        for entry in (pkg, f"{pkg}.*")
+        if entry not in strict_modules
+    )
+    assert not missing_packages, (
+        f"Core packages missing from mypy disallow_untyped_defs overrides: {missing_packages}"
+    )
+
+    missing_scripts = sorted(expected_strict_scripts - strict_modules)
+    assert not missing_scripts, (
+        f"Enrolled strict scripts missing from mypy disallow_untyped_defs overrides: {missing_scripts}"
+    )
+
+    assert "tests" not in strict_modules
+    assert "tests.*" not in strict_modules
+    assert "test_ingest_cert" not in strict_modules
 
 
 @pytest.mark.parametrize(
@@ -134,7 +198,6 @@ def test_pre_commit_hooks_parity_with_pyproject_and_ci():
         "verify-metadata",
         "validate-docs",
         "validate-tuning-guide",
-        "export-site-data",
         "rust-clippy",
     ):
         assert hook_id in hooks, (

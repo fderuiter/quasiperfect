@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { compareRational, formatRationalDecimal, makeRational, type Rational } from '../../lib/bigintMath';
+import { buildDfsTreeNodes, type DfsTreeNode, type VerificationBadge } from '../../lib/dfsTree';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
 export interface BipartitionTreeProps {
@@ -16,27 +17,6 @@ export interface BipartitionTreeProps {
   bipartitionTheorem: string;
   bipartitionChecksum: string;
   bipartitionUrl: string;
-}
-
-type VerificationBadge = 'proven' | 'unverified' | 'conjectural' | 'active' | 'handoff';
-
-interface DfsTreeNode {
-  id: string;
-  parent?: string;
-  x: number;
-  y: number;
-  title: string;
-  subtitle: string;
-  badge: VerificationBadge;
-  badgeLabel: string;
-  nL: string;
-  sigmaNum: bigint;
-  sigmaDen: bigint;
-  omegaRule: string;
-  rule: string;
-  theoremOrStatus: string;
-  explanation: string;
-  expandable?: boolean;
 }
 
 export default function BipartitionTreeIsland({
@@ -67,141 +47,28 @@ export default function BipartitionTreeIsland({
   const overflowDecimal = formatRationalDecimal(overflowThreshold, 6);
 
   const allNodes: DfsTreeNode[] = useMemo(
-    () => [
-      {
-        id: 'root',
-        x: 410,
-        y: 44,
-        title: 'Root: N_L = 1',
-        subtitle: 'omega(N) >= ' + hagis1982Bound + ' (all QPN)',
-        badge: 'active',
-        badgeLabel: '● ACTIVE',
-        nL: '1',
-        sigmaNum: 1n,
-        sigmaDen: 1n,
-        omegaRule: `Unconditional: omega(N) >= ${hagis1982Bound} (Hagis & Cohen, 1982)`,
-        rule: 'Odd-square prefix root; expands coprime admissible prime powers p^(2e)',
-        theoremOrStatus: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
-        explanation: `Phase 2 DFS begins at N_L = 1 with the unconditional Hagis-Cohen lower bound omega(N) >= ${hagis1982Bound} (manifest key hagis1982). Branching splits on whether 3 or 5 divides N.`,
-        expandable: true,
-      },
-      {
-        id: 'branch_3_4',
-        parent: 'root',
-        x: 205,
-        y: 142,
-        title: '3^4 = 81 (3 | N)',
-        subtitle: 'sigma(81)/81 = 121/81',
-        badge: 'active',
-        badgeLabel: '● ACTIVE',
-        nL: '81 (3^4)',
-        sigmaNum: 121n,
-        sigmaDen: 81n,
-        omegaRule: `3 | N branch: omega(N) >= ${hagis1982Bound} (baseline_component_bound_qpn)`,
-        rule: 'Admissible: 121 = 11^2 (11 ≡ 3 mod 8); expands children',
-        theoremOrStatus: 'UALBF.Engine.baseline_component_bound_qpn',
-        explanation:
-          '3^2 = 9 is already pruned in Phase 1 (sigma(9) = 13 ≡ 5 mod 8), so the smallest 3-divisible prefix is 3^4 = 81 with exact rational abundancy 121/81.',
-        expandable: true,
-      },
-      {
-        id: 'branch_coprime_15',
-        parent: 'root',
-        x: 615,
-        y: 142,
-        title: 'gcd(N, 15) = 1: 7^2',
-        subtitle: 'omega(N) >= ' + prasadSunithaBound + ' · 57/49',
-        badge: 'active',
-        badgeLabel: '● ACTIVE',
-        nL: '49 (7^2)',
-        sigmaNum: 57n,
-        sigmaDen: 49n,
-        omegaRule: `gcd(N, 15) = 1: omega(N) >= ${prasadSunithaBound} (Prasad & Sunitha, 2017); div_5_coprime_3 >= ${div5Coprime3Bound}`,
-        rule: `Prasad-Sunitha omega(N) >= ${prasadSunithaBound} & Euler ceiling ${eulerCeilingNum}/${eulerCeilingDen}`,
-        theoremOrStatus: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
-        explanation: `When gcd(N, 15) = 1, Lean proves omega(N) >= ${prasadSunithaBound} and head-tail totient bound N/phi(N) < ${eulerCeilingNum}/${eulerCeilingDen} (${eulerDecimal}). Note: sigma(7^2) = 57 = 3 * 19 (19 ≡ 3 mod 8).`,
-        expandable: true,
-      },
-      {
-        id: 'overflow_kill',
-        parent: 'branch_3_4',
-        x: 92,
-        y: 256,
-        title: 'Overflow Kill',
-        subtitle: '> ' + overflowNum + '/' + overflowDen,
-        badge: 'proven',
-        badgeLabel: '✓ PROVEN PRUNE',
-        nL: '3^4 * 5^4 * 7^2 * 11^2',
-        sigmaNum: 725209561n,
-        sigmaDen: 300125025n,
-        omegaRule: `Exceeds exact overflow_threshold ${overflowNum}/${overflowDen}`,
-        rule: `Exact BigInt abundancy > ${overflowDecimal} (monotonicity kill)`,
-        theoremOrStatus: 'UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound',
-        explanation: `Adding coprime factors strictly increases sigma(N)/N. Exact rational comparison proves 725209561/300125025 > ${overflowNum}/${overflowDen}, so no suffix can satisfy sigma(N) = 2N + 1.`,
-      },
-      {
-        id: 'unverified_cdg',
-        parent: 'branch_3_4',
-        x: 278,
-        y: 256,
-        title: 'CDG / Rule B Prune',
-        subtitle: 'Rejected by checkCert',
-        badge: 'unverified',
-        badgeLabel: '⚠ UNVERIFIED',
-        nL: 'Prototype-only branch',
-        sigmaNum: 121n,
-        sigmaDen: 81n,
-        omegaRule: 'No Lean proof for engine forced-cascade / Rule B elimination',
-        rule: 'Unverified prototype heuristic (rejected unconditionally by checkCert)',
-        theoremOrStatus: 'UNVERIFIED (TCB.md:L10, Schema.lean LeafReason.unsound)',
-        explanation:
-          'CDG forced-cascade treats primes dividing sigma(N) as forced into N, and Rule B pruning lacks proof-tree soundness. Both are explicitly marked unverified and unconditionally rejected by checkCert.',
-      },
-      {
-        id: 'starvation_prune',
-        parent: 'branch_coprime_15',
-        x: 472,
-        y: 256,
-        title: 'Starvation + Euler',
-        subtitle: 'Ceiling ' + eulerCeilingNum + '/' + eulerCeilingDen,
-        badge: 'proven',
-        badgeLabel: '✓ PROVEN PRUNE',
-        nL: 'Sparse coprime-15 prefix',
-        sigmaNum: 19n,
-        sigmaDen: 10n,
-        omegaRule: `Cannot reach abundancy 2 under Fixed64 tail & Euler ceiling ${eulerCeilingNum}/${eulerCeilingDen}`,
-        rule: 'Abundancy starvation + Prasad-Sunitha component lower bound',
-        theoremOrStatus: 'UALBF.QPN.AbundancyBound.abundancy_starvation',
-        explanation: `Exact rational comparison against the conservative Fixed64 static suffix upper bound proves prefix * tail < 2, eliminating the subtree soundly. (ABC conjectural ceiling 10^${conjecturalCeilingLog10} is active=${String(conjecturalActive)} and excluded.)`,
-      },
-      {
-        id: 'phase4_handoff',
-        parent: 'branch_coprime_15',
-        x: 688,
-        y: 256,
-        title: 'Phase 4 Handoff',
-        subtitle: 'N_L >= ' + prefixStopThreshold.toExponential(0),
-        badge: 'handoff',
-        badgeLabel: '→ PHASE 4',
-        nL: `>= ${prefixStopThreshold.toLocaleString()}`,
-        sigmaNum: 199n,
-        sigmaDen: 100n,
-        omegaRule: `Survives omega(N) >= ${prasadSunithaBound} & abundancy window`,
-        rule: 'Hands surviving coprime prefix N_L to Phase 4 exact ray-casting',
-        theoremOrStatus: bipartitionTheorem,
-        explanation: `Once N_L crosses prefix_stop_threshold (${prefixStopThreshold.toLocaleString()}), Phase 2 stops expanding and emits N_L to Phase 4 ray-casting. Note: prototype coverage is incomplete and does not establish a lower bound on N.`,
-      },
-    ],
+    () =>
+      buildDfsTreeNodes({
+        prefixStopThreshold,
+        eulerCeilingNum,
+        eulerCeilingDen,
+        overflowNum,
+        overflowDen,
+        prasadSunithaBound,
+        div5Coprime3Bound,
+        hagis1982Bound,
+        conjecturalCeilingLog10,
+        conjecturalActive,
+        bipartitionTheorem,
+      }),
     [
       hagis1982Bound,
       prasadSunithaBound,
       div5Coprime3Bound,
       eulerCeilingNum,
       eulerCeilingDen,
-      eulerDecimal,
       overflowNum,
       overflowDen,
-      overflowDecimal,
       conjecturalCeilingLog10,
       conjecturalActive,
       prefixStopThreshold,
@@ -309,9 +176,8 @@ export default function BipartitionTreeIsland({
     return 'pill pill-neutral';
   };
 
-  const selectedRational = makeRational(selected.sigmaNum, selected.sigmaDen);
-  const cmpOverflow = compareRational(selectedRational, overflowThreshold);
-  const cmpEuler = compareRational(selectedRational, eulerCeiling);
+  const cmpOverflow = selected.kind === 'concrete' ? compareRational(selected.abundancy, overflowThreshold) : null;
+  const cmpEuler = selected.kind === 'concrete' ? compareRational(selected.abundancy, eulerCeiling) : null;
 
   return (
     <section
@@ -518,17 +384,25 @@ export default function BipartitionTreeIsland({
           </div>
           <div>
             <strong>Exact Rational Abundancy:</strong>{' '}
-            <code>
-              {selectedRational.num.toString()}/{selectedRational.den.toString()} (≈{' '}
-              {formatRationalDecimal(selectedRational, 6)})
-            </code>
+            {selected.kind === 'concrete' ? (
+              <code>
+                {selected.abundancy.num.toString()}/{selected.abundancy.den.toString()} (≈{' '}
+                {formatRationalDecimal(selected.abundancy, 6)})
+              </code>
+            ) : (
+              <span class="pill pill-neutral">{selected.illustrativeLabel}</span>
+            )}
           </div>
           <div>
             <strong>Exact Comparisons:</strong>{' '}
-            <code>
-              {cmpOverflow > 0 ? '>' : cmpOverflow < 0 ? '<' : '='} overflow ({overflowDecimal}),{' '}
-              {cmpEuler > 0 ? '>' : cmpEuler < 0 ? '<' : '='} Euler ({eulerDecimal})
-            </code>
+            {selected.kind === 'concrete' && cmpOverflow !== null && cmpEuler !== null ? (
+              <code>
+                {cmpOverflow > 0 ? '>' : cmpOverflow < 0 ? '<' : '='} overflow ({overflowDecimal}),{' '}
+                {cmpEuler > 0 ? '>' : cmpEuler < 0 ? '<' : '='} Euler ({eulerDecimal})
+              </code>
+            ) : (
+              <span>{selected.kind === 'schematic' ? selected.illustrativeComparison : ''}</span>
+            )}
           </div>
           <div>
             <strong>omega(N) Bound:</strong> <span>{selected.omegaRule}</span>
@@ -560,7 +434,6 @@ export default function BipartitionTreeIsland({
           </thead>
           <tbody>
             {visibleNodes.map((node, idx) => {
-              const r = makeRational(node.sigmaNum, node.sigmaDen);
               const isCurrent = idx === safeIndex;
               return (
                 <tr key={node.id} class={isCurrent ? 'row-highlight-active' : undefined}>
@@ -578,9 +451,14 @@ export default function BipartitionTreeIsland({
                     </button>
                   </td>
                   <td>
-                    <code>
-                      {r.num.toString()}/{r.den.toString()} ({formatRationalDecimal(r, 4)})
-                    </code>
+                    {node.kind === 'concrete' ? (
+                      <code>
+                        {node.abundancy.num.toString()}/{node.abundancy.den.toString()} (
+                        {formatRationalDecimal(node.abundancy, 6)})
+                      </code>
+                    ) : (
+                      <span class="pill pill-neutral">{node.illustrativeLabel}</span>
+                    )}
                   </td>
                   <td>
                     <span class={pillClassFor(node.badge)}>{node.badgeLabel}</span>

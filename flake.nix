@@ -53,6 +53,11 @@
           '';
         };
 
+        rustPlatform = pkgs.makeRustPlatform {
+          cargo = rustToolchain;
+          rustc = rustToolchain;
+        };
+
         lakeManifest = builtins.fromJSON (builtins.readFile ./ualbf-project/lean4-proofs/lake-manifest.json);
         
         linkPackages = pkgs.lib.concatStringsSep "\n" (map (pkg: ''
@@ -136,10 +141,26 @@
           preBuild = ''
             chmod +w ..
             mkdir -p ../verification-lib/include ../target/include ../verification-lib/target/release ../target/release ../target/debug
-            ln -s ${verificationLib}/lib/libverification_lib.* ../verification-lib/target/release/ || true
-            ln -s ${verificationLib}/lib/libverification_lib.* ../target/release/ || true
-            cp -f ${verificationLib}/include/verification_ffi.h ../verification-lib/include/ || true
-            cp -f ${verificationLib}/include/verification_ffi.h ../target/include/ || true
+
+            shopt -s nullglob
+            libs=(${verificationLib}/lib/libverification_lib.*)
+            shopt -u nullglob
+            if [ "''${#libs[@]}" -eq 0 ]; then
+              echo "Error: no libverification_lib.* artifacts found in ${verificationLib}/lib" >&2
+              exit 1
+            fi
+            for lib in "''${libs[@]}"; do
+              ln -sf "$lib" ../verification-lib/target/release/
+              ln -sf "$lib" ../target/release/
+            done
+
+            header="${verificationLib}/include/verification_ffi.h"
+            if [ ! -f "$header" ]; then
+              echo "Error: required header not found: $header" >&2
+              exit 1
+            fi
+            cp -f "$header" ../verification-lib/include/
+            cp -f "$header" ../target/include/
             export CPATH="../verification-lib/include:../target/include:$CPATH"
           '';
 
@@ -161,7 +182,7 @@
         };
 
 
-        verificationLib = pkgs.rustPlatform.buildRustPackage {
+        verificationLib = rustPlatform.buildRustPackage {
           pname = "verification-lib";
           version = "0.1.0";
           src = pkgs.lib.cleanSourceWith {
@@ -202,7 +223,7 @@
             pkgs.libuv
           ];
 
-          buildFeatures = [ "python" ];
+          buildFeatures = [ "python" "signing" ];
           
           preBuild = ''
             chmod +w ..
@@ -215,14 +236,38 @@
 
           installPhase = ''
             mkdir -p $out/lib $out/include
-            find target -name "libverification_lib.*" -exec cp {} $out/lib/ \; || true
-            find ../target -name "libverification_lib.*" -exec cp {} $out/lib/ \; || true
-            find . -name "verification_ffi.h" -exec cp {} $out/include/ \; || true
-            find ../target -name "verification_ffi.h" -exec cp {} $out/include/ \; || true
+
+            lib_found=0
+            for search_dir in target ../target; do
+              if [ -d "$search_dir" ]; then
+                while IFS= read -r -d "" f; do
+                  cp -f "$f" "$out/lib/"
+                  lib_found=1
+                done < <(find "$search_dir" -not -type d -name "libverification_lib.*" -print0)
+              fi
+            done
+            if [ "$lib_found" -eq 0 ]; then
+              echo "Error: no libverification_lib.* artifacts found in target or ../target" >&2
+              exit 1
+            fi
+
+            header_found=0
+            for search_dir in . ../target; do
+              if [ -d "$search_dir" ]; then
+                while IFS= read -r -d "" f; do
+                  cp -f "$f" "$out/include/"
+                  header_found=1
+                done < <(find "$search_dir" -not -type d -name "verification_ffi.h" -print0)
+              fi
+            done
+            if [ "$header_found" -eq 0 ] || [ ! -f "$out/include/verification_ffi.h" ]; then
+              echo "Error: verification_ffi.h not found in . or ../target" >&2
+              exit 1
+            fi
           '';
         };
 
-        ualbfEngine = pkgs.rustPlatform.buildRustPackage {
+        ualbfEngine = rustPlatform.buildRustPackage {
           pname = "ualbf-engine";
           version = "0.1.0";
           src = pkgs.lib.cleanSourceWith {
@@ -289,7 +334,25 @@
               !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
         };
 
-        siteNpmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+        siteAuditSrc = pkgs.lib.cleanSourceWith {
+          src = ./site-audit;
+          filter = path: type:
+            let
+              base = baseNameOf path;
+            in
+              !(builtins.elem base [ "node_modules" "reports" ]);
+        };
+
+        leanProofSources = pkgs.lib.cleanSourceWith {
+          src = ./ualbf-project/lean4-proofs;
+          filter = path: type:
+            let
+              base = baseNameOf path;
+            in
+              base != ".lake" && (type == "directory" || pkgs.lib.hasSuffix ".lean" (toString path));
+        };
+
+        siteNpmDepsHash = "sha256-XKrPh47pqxhViHe5jYvpK7kEkIsTWOjPbCOVSICUIt4=";
 
         sitePkg = pkgs.buildNpmPackage {
           pname = "ualbf-quasiperfect-site";
@@ -301,6 +364,7 @@
           ASTRO_TELEMETRY_DISABLED = "1";
           UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
           UALBF_BOUNDS_MANIFEST_PATH = ./ualbf-project/bounds_manifest.json;
+          UALBF_LEAN_PROOFS_DIR = leanProofSources;
 
           doCheck = true;
           checkPhase = ''
@@ -325,6 +389,8 @@
           npmDepsHash = siteNpmDepsHash;
           dontNpmBuild = true;
 
+          ASTRO_TELEMETRY_DISABLED = "1";
+
           nativeBuildInputs = [
             pkgs.biome
             pkgs.typescript
@@ -332,10 +398,16 @@
 
           buildPhase = ''
             runHook preBuild
-            echo "Running Biome formatting and linting checks..."
+            echo "Running Biome formatting and linting checks on site/..."
             biome check .
-            echo "Running TypeScript strict typecheck..."
-            tsc --noEmit
+            echo "Running Biome formatting and linting checks on site-audit/..."
+            mkdir -p "$TMPDIR/biome-workspace/site" "$TMPDIR/biome-workspace/site-audit"
+            cp biome.json "$TMPDIR/biome-workspace/site/biome.json"
+            cp -r ${siteAuditSrc}/. "$TMPDIR/biome-workspace/site-audit/"
+            chmod -R u+w "$TMPDIR/biome-workspace/site-audit"
+            (cd "$TMPDIR/biome-workspace/site-audit" && biome check .)
+            echo "Running Astro template and TypeScript strict typecheck..."
+            npm run typecheck
             echo "Running reduced-motion CSS and static asset budget checks..."
             SITE_DIST_DIR="${sitePkg}" node scripts/check-frontend-static.mjs
             runHook postBuild
@@ -530,6 +602,14 @@ with open("pubkey.txt", "w") as f:
               fi
             fi
           '';
+        };
+
+        devShells.frontend = pkgs.mkShell {
+          packages = [
+            pkgs.nodejs
+            pkgs.biome
+            pkgs.typescript
+          ];
         };
       }
     );

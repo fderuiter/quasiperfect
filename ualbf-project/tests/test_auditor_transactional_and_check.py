@@ -7,8 +7,9 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-import auditor
 import pytest
+
+import auditor
 
 
 def _minimal_bounds_manifest() -> dict:
@@ -37,7 +38,6 @@ def _minimal_bounds_manifest() -> dict:
                 "is_axiomatic": False,
             },
             "raycast": {
-                "gpu_threshold": 100,
                 "chunk_size": 10,
                 "is_axiomatic": False,
             },
@@ -720,11 +720,19 @@ class TestAuditorJsonModeAndTypedExitCodes:
         (tmp_path / "rust-engine" / "build.rs").write_text(
             "fn main() {}\n", encoding="utf-8"
         )
+        (tmp_path / "rust-engine" / "build").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "rust-engine" / "build" / "bounds.rs").write_text(
+            "// build bounds\n", encoding="utf-8"
+        )
         (tmp_path / "rust-engine" / "ualbf-macros" / "src").mkdir(
             parents=True, exist_ok=True
         )
         (tmp_path / "rust-engine" / "ualbf-macros" / "src" / "lib.rs").write_text(
             "// macro\n", encoding="utf-8"
+        )
+        (tmp_path / "verification-lib" / "src").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "verification-lib" / "src" / "manifest.rs").write_text(
+            "// manifest gate\n", encoding="utf-8"
         )
 
         real_cli = (
@@ -783,3 +791,154 @@ class TestAuditorJsonModeAndTypedExitCodes:
         captured = capsys.readouterr()
         payload = json.loads(captured.out)
         assert "manifest_drift" in payload["failure_categories"]
+
+    def test_json_mode_mock_lean_emits_config_error_and_exits_2(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("MOCK_LEAN", "1")
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json"])
+
+        assert exc_info.value.code == 2
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["mode"] == "generate"
+        assert payload["exit_code"] == 2
+        assert payload["error_code"] == "config_error"
+        assert "MOCK_LEAN is forbidden" in payload["message"]
+        assert isinstance(payload["summary"], dict)
+        assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
+
+    def test_json_mode_missing_repo_root_emits_config_error_and_exits_2(
+        self, tmp_path: Path, capsys
+    ) -> None:
+        missing_root = str(tmp_path / "does_not_exist")
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json", "--repo-root", missing_root])
+
+        assert exc_info.value.code == 2
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["mode"] == "generate"
+        assert payload["exit_code"] == 2
+        assert payload["error_code"] == "config_error"
+        assert missing_root in payload["message"]
+        assert isinstance(payload["summary"], dict)
+        assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
+
+    def test_text_mode_missing_repo_root_exits_1(self, tmp_path: Path, capsys) -> None:
+        missing_root = str(tmp_path / "does_not_exist")
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--repo-root", missing_root])
+
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert missing_root in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_json_mode_trial_division_limit_mismatch_exits_3(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+        bounds = _minimal_bounds_manifest()
+        bounds["search_bounds"]["trial_division_limit"] = {
+            "value": 5000000,
+            "is_axiomatic": False,
+        }
+        (tmp_path / "bounds_manifest.json").write_text(
+            json.dumps(bounds), encoding="utf-8"
+        )
+        constants_dir = tmp_path / "lean4-proofs" / "UALBF"
+        constants_dir.mkdir(parents=True, exist_ok=True)
+        (constants_dir / "ManifestConstants.lean").write_text(
+            "def TRIAL_DIVISION_LIMIT : Nat := 10000000\n", encoding="utf-8"
+        )
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--json"])
+
+        assert exc_info.value.code == 3
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["mode"] == "generate"
+        assert payload["exit_code"] == 3
+        assert payload["error_code"] == "manifest_error"
+        assert "trial_division_limit mismatch" in payload["message"]
+        assert isinstance(payload["summary"], dict)
+        assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
+
+    def test_json_mode_common_envelope_fields_present_on_success_and_drift(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+
+        def fake_subprocess_run(cmd, *args, **kwargs):
+            if isinstance(cmd, list) and cmd[0] in ("lean", "lake"):
+                return mock.Mock(
+                    returncode=0, stdout=_standard_axioms_stdout(), stderr=""
+                )
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        monkeypatch.setattr(auditor, "check_lean_environment", lambda: True)
+        monkeypatch.setattr(auditor, "ensure_verification_lib", lambda: None)
+        monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
+        monkeypatch.setattr(auditor.subprocess, "run", fake_subprocess_run)
+
+        auditor.main(["--json"])
+        ok_payload = json.loads(capsys.readouterr().out)
+        for key in ("status", "tool", "mode", "exit_code", "summary", "diagnostics"):
+            assert key in ok_payload
+        assert ok_payload["status"] == "ok"
+        assert ok_payload["mode"] == "generate"
+        assert ok_payload["diagnostics"] == []
+
+        # Introduce drift and run --check --json
+        (tmp_path / "proof_manifest.json").write_text('{"theorems": []}\n')
+        with pytest.raises(SystemExit) as exc_info:
+            auditor.main(["--check", "--json"])
+        assert exc_info.value.code == 3
+        err_payload = json.loads(capsys.readouterr().out)
+        for key in (
+            "status",
+            "tool",
+            "mode",
+            "exit_code",
+            "summary",
+            "diagnostics",
+            "error_code",
+            "message",
+        ):
+            assert key in err_payload
+        assert err_payload["status"] == "error"
+        assert err_payload["mode"] == "check"
+        assert err_payload["error_code"] == "manifest_drift"
+        assert "out of sync" in err_payload["message"]

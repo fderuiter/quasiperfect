@@ -1,5 +1,6 @@
 use crate::types::{Uint, UintExt};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub(super) fn cert_is_prime(n: u64) -> bool {
@@ -106,40 +107,24 @@ pub(super) fn cert_sigma_nat_u128(n: u128) -> Option<Uint> {
     Some(sum)
 }
 
-pub(super) fn cert_find_bad_mod8_prime_factor(mut s: Uint) -> Option<u64> {
-    // For huge U512 values, cap trial division so this heuristic leaf check stays fast;
-    // any missed large factor simply falls through to another rule or further splitting.
-    const TRIAL_DIV_CAP: u64 = 100_000;
-    let limit = if s <= Uint::from_u64(TRIAL_DIV_CAP) * Uint::from_u64(TRIAL_DIV_CAP) {
-        cert_uint_isqrt(s).try_as_u64().unwrap_or(TRIAL_DIV_CAP)
-    } else {
-        TRIAL_DIV_CAP
+pub(super) fn cert_find_bad_mod8_prime_factor(s: Uint) -> Option<u64> {
+    if s <= Uint::one() {
+        return None;
+    }
+    let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
+    let res = crate::math::factorization::quick_factor_u256(s);
+    let factors = match &res {
+        crate::math::factorization::FactorizationResult::Complete(f) => f.as_slice(),
+        crate::math::factorization::FactorizationResult::Partial { known_factors, .. } => {
+            known_factors.as_slice()
+        }
+        crate::math::factorization::FactorizationResult::Failure(_) => return None,
     };
-
-    let mut d = 2u64;
-    while d <= limit {
-        let d_u = Uint::from_u64(d);
-        if d_u * d_u > s {
-            break;
-        }
-        if s % d_u == Uint::zero() {
-            if d != 2 && (d % 8 == 5 || d % 8 == 7) {
-                return Some(d);
-            }
-            while s % d_u == Uint::zero() {
-                s /= d_u;
-            }
-        }
-        d += if d == 2 { 1 } else { 2 };
-    }
-    if s > Uint::one() {
-        if let Some(q) = s.try_as_u64() {
-            if q != 2 && (q % 8 == 5 || q % 8 == 7) && cert_is_prime(q) {
-                return Some(q);
-            }
-        }
-    }
-    None
+    factors
+        .iter()
+        .filter_map(|f| f.try_as_u64())
+        .filter(|&q| q != 2 && (q % 8 == 5 || q % 8 == 7))
+        .min()
 }
 
 #[inline]
@@ -173,10 +158,10 @@ pub(super) fn cert_uint_iroot4(n: Uint) -> Uint {
 
 #[derive(Clone, Debug)]
 pub(super) struct CertBranchState {
-    pub(super) exact_vals: Vec<(u64, u32)>,
+    exact_vals: Vec<(u64, u32)>,
     pub(super) prefix_prod: Uint,
-    pub(super) sigma_prefix: Uint,
-    pub(super) excluded: Vec<u64>,
+    sigma_prefix: Uint,
+    excluded: Vec<u64>,
     pub(super) higher_divs: Vec<(u64, u32)>,
     pub(super) min_prime: u64,
 }
@@ -193,8 +178,8 @@ impl CertBranchState {
         }
     }
 
-    pub(super) fn to_cert_branch_ctx(&self) -> crate::trace::CertBranchCtx {
-        crate::trace::CertBranchCtx {
+    pub(super) fn to_cert_branch_ctx(&self) -> crate::proof_tree_io::CertBranchCtx {
+        crate::proof_tree_io::CertBranchCtx {
             exact_vals: self.exact_vals.clone(),
             prefix_prod: self.prefix_prod.to_string(),
             sigma_prefix: self.sigma_prefix.to_string(),
@@ -214,7 +199,7 @@ impl CertBranchState {
         Some(acc)
     }
 
-    pub(super) fn has_exact_prime(&self, p: u64) -> bool {
+    fn has_exact_prime(&self, p: u64) -> bool {
         self.exact_vals.iter().any(|&(q, _)| q == p)
     }
 
@@ -222,7 +207,7 @@ impl CertBranchState {
         self.higher_divs.iter().any(|&(q, _)| q == p)
     }
 
-    pub(super) fn has_excluded(&self, p: u64) -> bool {
+    fn has_excluded(&self, p: u64) -> bool {
         self.excluded.contains(&p)
     }
 
@@ -315,7 +300,7 @@ impl CertBranchState {
         Ok(next)
     }
 
-    pub(super) fn with_min_prime_choice(&self, p: u64) -> Self {
+    fn with_min_prime_choice(&self, p: u64) -> Self {
         let mut next = self.clone();
         next.higher_divs.retain(|&(q, _)| q != p);
         // Prepend to match Lean 4 `setHigherDiv`.
@@ -576,14 +561,25 @@ pub(super) fn cert_dynamic_next_prime_upper_bound(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CachedSieveEntry {
+    div_by_5: bool,
+    div_by_3: bool,
+    bad_mod8: Option<u64>,
+}
+
 pub(super) struct ProofTreeBuildCtx<'a> {
     shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
     nodes_visited: u64,
     leaves_pruned: u64,
+    eliminated_branches: u64,
     start_time: std::time::Instant,
     last_progress_log: std::time::Instant,
     progress_interval: std::time::Duration,
     emit_progress: bool,
+    sieve_cache: HashMap<(u64, u32), CachedSieveEntry>,
+    #[cfg(test)]
+    sieve_cache_hits: u64,
 }
 
 impl<'a> ProofTreeBuildCtx<'a> {
@@ -596,15 +592,34 @@ impl<'a> ProofTreeBuildCtx<'a> {
             shutdown_flag,
             nodes_visited: 0,
             leaves_pruned: 0,
+            eliminated_branches: 0,
             start_time: now,
             last_progress_log: now,
             progress_interval: std::time::Duration::from_secs(2),
             emit_progress,
+            sieve_cache: HashMap::new(),
+            #[cfg(test)]
+            sieve_cache_hits: 0,
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn sieve_cache_len(&self) -> usize {
+        self.sieve_cache.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn sieve_cache_hits(&self) -> u64 {
+        self.sieve_cache_hits
+    }
+
+    #[cfg(test)]
+    pub(super) fn eliminated_branches(&self) -> u64 {
+        self.eliminated_branches
+    }
+
     #[inline]
-    pub(super) fn check_cancelled(&self) -> Result<(), ProofTreeError> {
+    fn check_cancelled(&self) -> Result<(), ProofTreeError> {
         if let Some(flag) = self.shutdown_flag {
             if flag.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(ProofTreeError::Interrupted {
@@ -617,7 +632,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    pub(super) fn tick(&mut self) -> Result<(), ProofTreeError> {
+    fn tick(&mut self) -> Result<(), ProofTreeError> {
         self.check_cancelled()?;
         if self.emit_progress {
             self.maybe_emit_progress();
@@ -626,7 +641,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    pub(super) fn record_visit(&mut self) -> Result<(), ProofTreeError> {
+    fn record_visit(&mut self) -> Result<(), ProofTreeError> {
         self.check_cancelled()?;
         self.nodes_visited = self.nodes_visited.saturating_add(1);
         if self.emit_progress && (self.nodes_visited & 0x3FF) == 0 {
@@ -636,8 +651,13 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    pub(super) fn record_leaf(&mut self) {
+    fn record_leaf(&mut self) {
         self.leaves_pruned = self.leaves_pruned.saturating_add(1);
+    }
+
+    #[inline]
+    pub(super) fn record_eliminated_branches(&mut self, count: u64) {
+        self.eliminated_branches = self.eliminated_branches.saturating_add(count);
     }
 
     fn maybe_emit_progress(&mut self) {
@@ -658,8 +678,8 @@ pub(super) fn cert_bipartition_leaf_reason(
     z: u64,
     prefix_prod: Uint,
     sigma_prefix: Uint,
-) -> Result<crate::trace::CertLeafReason, ProofTreeError> {
-    use crate::trace::CertLeafReason;
+) -> Result<crate::proof_tree_io::CertLeafReason, ProofTreeError> {
+    use crate::proof_tree_io::CertLeafReason;
 
     if sigma_prefix == Uint::zero() {
         return Err(ProofTreeError::ArithmeticOverflow {
@@ -709,14 +729,85 @@ pub(super) fn cert_bipartition_leaf_reason(
     }
 }
 
+/// Counts the number of odd integer candidates in `[min_odd, z_max]`, saturating at `u64::MAX`.
+fn count_odd_candidates_in_range(min_odd: u64, z_max: Uint) -> u64 {
+    let min_u = Uint::from_u64(min_odd);
+    if z_max < min_u {
+        return 0;
+    }
+    let half: Uint = (z_max - min_u) >> 1u32;
+    half.try_as_u64().unwrap_or(u64::MAX).saturating_add(1)
+}
+
+/// Computes the number of candidate branches eliminated by a closed leaf rule,
+/// using saturating `u64` arithmetic to avoid overflow on large bounds.
+pub(super) fn count_leaf_eliminated_branches(
+    state: &CertBranchState,
+    bound: Uint,
+    reason: &crate::proof_tree_io::CertLeafReason,
+) -> u64 {
+    use crate::proof_tree_io::CertLeafReason;
+
+    match reason {
+        CertLeafReason::SinglePrimeQuadratic => {
+            let m = cert_next_odd(state.min_prime);
+            let z_max = cert_uint_isqrt(bound / state.prefix_prod);
+            1u64.saturating_add(count_odd_candidates_in_range(m, z_max))
+        }
+        CertLeafReason::TwoPrimeTerminal { p_max } => {
+            let m = cert_next_odd(state.min_prime);
+            let z_max = cert_uint_isqrt(bound / state.prefix_prod);
+            let mut total = 1u64.saturating_add(count_odd_candidates_in_range(m, z_max));
+            let mut p = m;
+            while p <= *p_max {
+                if cert_is_prime(p) && !state.has_exact_prime(p) && !state.has_excluded(p) {
+                    // Refutes p^4 as well as all p^2 * q^2 for odd q >= p + 2.
+                    total = total.saturating_add(1);
+                    if let Some(prefix_p2) = Uint::from_u64(p)
+                        .checked_mul(Uint::from_u64(p))
+                        .and_then(|p2| state.prefix_prod.checked_mul(p2))
+                    {
+                        if prefix_p2 <= bound {
+                            let q_max = cert_uint_isqrt(bound / prefix_p2);
+                            let q_min = p.saturating_add(2);
+                            total =
+                                total.saturating_add(count_odd_candidates_in_range(q_min, q_max));
+                        }
+                    }
+                }
+                match p.checked_add(2) {
+                    Some(np) => p = np,
+                    None => break,
+                }
+            }
+            total
+        }
+        _ => 1,
+    }
+}
+
 /// Evaluates all sound leaf refutation rules for `state` at `bound`.
-/// Returns `Ok(Some(reason))` if the branch closes immediately as a leaf.
-pub(super) fn try_close_as_leaf(
+/// Returns `Ok(Some(reason))` if the branch closes immediately as a leaf,
+/// recording the eliminated-branch count in `ctx`.
+fn try_close_as_leaf(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<Option<crate::trace::CertLeafReason>, ProofTreeError> {
-    use crate::trace::CertLeafReason;
+) -> Result<Option<crate::proof_tree_io::CertLeafReason>, ProofTreeError> {
+    let Some(reason) = evaluate_leaf_reason(state, bound, ctx)? else {
+        return Ok(None);
+    };
+    let eliminated = count_leaf_eliminated_branches(state, bound, &reason);
+    ctx.record_eliminated_branches(eliminated);
+    Ok(Some(reason))
+}
+
+fn evaluate_leaf_reason(
+    state: &CertBranchState,
+    bound: Uint,
+    ctx: &mut ProofTreeBuildCtx<'_>,
+) -> Result<Option<crate::proof_tree_io::CertLeafReason>, ProofTreeError> {
+    use crate::proof_tree_io::CertLeafReason;
 
     // 1. Target-bound overflow (`UALBF.Engine.ruleA_safe`).
     // `None` means `forced_div()` exceeded `Uint::MAX`, which strictly exceeds any `bound: Uint`.
@@ -734,8 +825,9 @@ pub(super) fn try_close_as_leaf(
         return Ok(Some(CertLeafReason::AbundancyOverflow));
     }
 
-    // 3. Direct mod-8 exponent bounds (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`) and
-    //    modular sieve obstructions on assigned exact prime-power valuations.
+    // 3. Direct mod-8 exponent bounds (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`,
+    //    `qpn_exp_mod8_1`) and modular sieve obstructions on assigned exact
+    //    prime-power valuations.
     let div_by_3 = state.prime_divides(3);
     for &(p, e) in &state.exact_vals {
         let two_e = e.checked_mul(2).ok_or(ProofTreeError::ArithmeticOverflow {
@@ -743,19 +835,43 @@ pub(super) fn try_close_as_leaf(
         })?;
         if (p % 8 == 3 && !two_e.is_multiple_of(4))
             || (p % 8 == 5 && two_e % 8 != 0 && two_e % 8 != 6)
+            || (p % 8 == 1 && two_e % 8 != 0 && two_e % 8 != 2)
         {
             return Ok(Some(CertLeafReason::Mod8ExpBound { p, e }));
         }
-        let s_pe = cert_sigma_prime_pow(p, two_e).ok_or(ProofTreeError::ArithmeticOverflow {
-            context: "sieve sigma(p^(2e))",
-        })?;
-        if s_pe % Uint::from_u64(5) == Uint::zero() {
+        let entry = if let Some(&cached) = ctx.sieve_cache.get(&(p, e)) {
+            #[cfg(test)]
+            {
+                ctx.sieve_cache_hits = ctx.sieve_cache_hits.saturating_add(1);
+            }
+            cached
+        } else {
+            let s_pe =
+                cert_sigma_prime_pow(p, two_e).ok_or(ProofTreeError::ArithmeticOverflow {
+                    context: "sieve sigma(p^(2e))",
+                })?;
+            let div_by_5 = s_pe % Uint::from_u64(5) == Uint::zero();
+            let div_by_3_pe = s_pe % Uint::from_u64(3) == Uint::zero();
+            let bad_mod8 = if div_by_5 {
+                None
+            } else {
+                cert_find_bad_mod8_prime_factor(s_pe)
+            };
+            let computed = CachedSieveEntry {
+                div_by_5,
+                div_by_3: div_by_3_pe,
+                bad_mod8,
+            };
+            ctx.sieve_cache.insert((p, e), computed);
+            computed
+        };
+        if entry.div_by_5 {
             return Ok(Some(CertLeafReason::SieveMod5 { p, e }));
         }
-        if div_by_3 && s_pe % Uint::from_u64(3) == Uint::zero() {
+        if div_by_3 && entry.div_by_3 {
             return Ok(Some(CertLeafReason::SieveMod3 { p, e }));
         }
-        if let Some(q) = cert_find_bad_mod8_prime_factor(s_pe) {
+        if let Some(q) = entry.bad_mod8 {
             return Ok(Some(CertLeafReason::SieveMod8 { p, e, q }));
         }
     }
@@ -897,8 +1013,10 @@ pub(super) fn build_proof_tree_node(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<crate::trace::CertTreeNode, ProofTreeError> {
-    use crate::trace::{CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode};
+) -> Result<crate::proof_tree_io::CertTreeNode, ProofTreeError> {
+    use crate::proof_tree_io::{
+        CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode,
+    };
 
     ctx.record_visit()?;
 
@@ -913,6 +1031,9 @@ pub(super) fn build_proof_tree_node(
         let e = k / 2;
         let exact_state = state.with_exact(p, e)?;
         let higher_state = state.with_higher(p, e)?;
+        ctx.record_visit()?;
+        ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let exact = build_proof_tree_node(&exact_state, bound, ctx)?;
         let higher = build_proof_tree_node(&higher_state, bound, ctx)?;
         return Ok(CertTreeNode::SplitPrimePower {
@@ -932,7 +1053,9 @@ pub(super) fn build_proof_tree_node(
         let m = cert_next_odd(state.min_prime);
         let no_more_reason =
             cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        ctx.record_visit()?;
         ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
         };
@@ -1013,7 +1136,9 @@ pub(super) fn build_proof_tree_node(
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
             let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            ctx.record_visit()?;
             ctx.record_leaf();
+            ctx.record_eliminated_branches(1);
             children.push(CertBipartitionChild {
                 z,
                 tree: CertTreeNode::Leaf { reason },
@@ -1028,13 +1153,13 @@ pub(super) fn build_proof_tree_node(
     Ok(CertTreeNode::SplitBipartition { z_max, children })
 }
 
-struct PendingShard {
-    shard_id: String,
-    rel_file: String,
-    state: CertBranchState,
+pub(super) struct PendingShard {
+    pub(super) shard_id: String,
+    pub(super) rel_file: String,
+    pub(super) state: CertBranchState,
 }
 
-fn build_skeleton_node(
+pub(super) fn build_skeleton_node(
     state: &CertBranchState,
     bound: Uint,
     depth: usize,
@@ -1042,8 +1167,10 @@ fn build_skeleton_node(
     next_shard_idx: &mut usize,
     pending_shards: &mut Vec<PendingShard>,
     ctx: &mut ProofTreeBuildCtx<'_>,
-) -> Result<crate::trace::CertTreeNode, ProofTreeError> {
-    use crate::trace::{CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode};
+) -> Result<crate::proof_tree_io::CertTreeNode, ProofTreeError> {
+    use crate::proof_tree_io::{
+        CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode,
+    };
 
     ctx.record_visit()?;
 
@@ -1069,6 +1196,9 @@ fn build_skeleton_node(
         let e = k / 2;
         let exact_state = state.with_exact(p, e)?;
         let higher_state = state.with_higher(p, e)?;
+        ctx.record_visit()?;
+        ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let exact = build_skeleton_node(
             &exact_state,
             bound,
@@ -1103,7 +1233,9 @@ fn build_skeleton_node(
         let m = cert_next_odd(state.min_prime);
         let no_more_reason =
             cert_bipartition_leaf_reason(1, state.prefix_prod, state.sigma_prefix)?;
+        ctx.record_visit()?;
         ctx.record_leaf();
+        ctx.record_eliminated_branches(1);
         let no_more = CertTreeNode::Leaf {
             reason: no_more_reason,
         };
@@ -1222,7 +1354,9 @@ fn build_skeleton_node(
             && state.excluded.iter().all(|&p| !z.is_multiple_of(p));
         if admissible {
             let reason = cert_bipartition_leaf_reason(z, state.prefix_prod, state.sigma_prefix)?;
+            ctx.record_visit()?;
             ctx.record_leaf();
+            ctx.record_eliminated_branches(1);
             children.push(CertBipartitionChild {
                 z,
                 tree: CertTreeNode::Leaf { reason },
@@ -1242,9 +1376,23 @@ fn build_skeleton_node(
 pub struct ShardedBundleSummary {
     pub bound: String,
     pub shard_count: usize,
+    pub total_nodes: u64,
+    pub total_leaves: u64,
+    pub eliminated_branches: u64,
     pub manifest_path: PathBuf,
     pub root_sha256: String,
     pub manifest_sha256: String,
+}
+
+impl ShardedBundleSummary {
+    /// Returns the ratio of eliminated candidate branches to total emitted proof-tree nodes.
+    pub fn compression_ratio(&self) -> f64 {
+        if self.total_nodes == 0 {
+            0.0
+        } else {
+            self.eliminated_branches as f64 / self.total_nodes as f64
+        }
+    }
 }
 
 /// Deterministically emits a SHA-256-indexed sharded proof-tree certificate bundle
@@ -1257,7 +1405,7 @@ pub fn emit_sharded_proof_tree_bundle(
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
     emit_progress: bool,
 ) -> Result<ShardedBundleSummary, ProofTreeError> {
-    let dir = crate::trace::preflight_proof_tree_bundle_dir(out_dir).map_err(|e| {
+    let dir = crate::proof_tree_io::preflight_proof_tree_bundle_dir(out_dir).map_err(|e| {
         ProofTreeError::IoError {
             message: format!(
                 "failed to prepare bundle directory '{}': {}",
@@ -1281,17 +1429,15 @@ pub fn emit_sharded_proof_tree_bundle(
     )?;
 
     let bound_str = bound.to_string();
-    let root_cert = crate::trace::ProofTreeCertificate {
+    let root_cert = crate::proof_tree_io::ProofTreeCertificate {
         bound: bound_str.clone(),
         tree: skeleton_tree,
     };
     let root_path = dir.join("root.json");
-    let root_sha256 =
-        crate::trace::write_json_atomic_with_sha256(&root_path, &root_cert).map_err(|e| {
-            ProofTreeError::IoError {
-                message: format!("failed to write '{}': {}", root_path.display(), e),
-            }
-        })?;
+    let root_sha256 = crate::proof_tree_io::write_json_atomic_with_sha256(&root_path, &root_cert)
+        .map_err(|e| ProofTreeError::IoError {
+        message: format!("failed to write '{}': {}", root_path.display(), e),
+    })?;
 
     if emit_progress {
         eprintln!(
@@ -1302,48 +1448,72 @@ pub fn emit_sharded_proof_tree_bundle(
     }
 
     // Build and write each shard in parallel; Rayon preserves the deterministic
-    // order of `pending_shards` in the collected `Vec<ProofTreeShardSpec>`.
-    let shard_specs: Vec<crate::trace::ProofTreeShardSpec> = pending_shards
-        .par_iter()
-        .map(|pending| {
-            let mut local_ctx = ProofTreeBuildCtx::new(shutdown_flag, false);
-            let subtree = build_proof_tree_node(&pending.state, bound, &mut local_ctx)?;
-            let expected_ctx = pending.state.to_cert_branch_ctx();
-            let shard_file = crate::trace::ProofTreeShardFile {
-                shard_id: pending.shard_id.clone(),
-                bound: bound_str.clone(),
-                ctx: expected_ctx.clone(),
-                tree: subtree,
-            };
-            let shard_path = dir.join(&pending.rel_file);
-            let sha256 = crate::trace::write_json_atomic_with_sha256(&shard_path, &shard_file)
-                .map_err(|e| ProofTreeError::IoError {
-                    message: format!("failed to write '{}': {}", shard_path.display(), e),
-                })?;
-            Ok(crate::trace::ProofTreeShardSpec {
-                shard_id: pending.shard_id.clone(),
-                file: pending.rel_file.clone(),
-                sha256,
-                expected_ctx,
+    // order of `pending_shards` in the collected results.
+    let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
+    let shard_outputs: Vec<(crate::proof_tree_io::ProofTreeShardSpec, u64, u64, u64)> =
+        pending_shards
+            .par_iter()
+            .map(|pending| {
+                let mut local_ctx = ProofTreeBuildCtx::new(shutdown_flag, false);
+                let subtree = build_proof_tree_node(&pending.state, bound, &mut local_ctx)?;
+                let expected_ctx = pending.state.to_cert_branch_ctx();
+                let shard_file = crate::proof_tree_io::ProofTreeShardFile {
+                    shard_id: pending.shard_id.clone(),
+                    bound: bound_str.clone(),
+                    ctx: expected_ctx.clone(),
+                    tree: subtree,
+                };
+                let shard_path = dir.join(&pending.rel_file);
+                let sha256 =
+                    crate::proof_tree_io::write_json_atomic_with_sha256(&shard_path, &shard_file)
+                        .map_err(|e| ProofTreeError::IoError {
+                        message: format!("failed to write '{}': {}", shard_path.display(), e),
+                    })?;
+                Ok((
+                    crate::proof_tree_io::ProofTreeShardSpec {
+                        shard_id: pending.shard_id.clone(),
+                        file: pending.rel_file.clone(),
+                        sha256,
+                        expected_ctx,
+                    },
+                    local_ctx.nodes_visited,
+                    local_ctx.leaves_pruned,
+                    local_ctx.eliminated_branches,
+                ))
             })
-        })
-        .collect::<Result<Vec<_>, ProofTreeError>>()?;
+            .collect::<Result<Vec<_>, ProofTreeError>>()?;
 
-    let manifest = crate::trace::ProofTreeBundleManifest {
+    let mut total_nodes = skeleton_ctx.nodes_visited;
+    let mut total_leaves = skeleton_ctx.leaves_pruned;
+    let mut eliminated_branches = skeleton_ctx.eliminated_branches;
+    let mut shard_specs = Vec::with_capacity(shard_outputs.len());
+    for (spec, nodes, leaves, eliminated) in shard_outputs {
+        total_nodes = total_nodes.saturating_add(nodes);
+        total_leaves = total_leaves.saturating_add(leaves);
+        eliminated_branches = eliminated_branches.saturating_add(eliminated);
+        shard_specs.push(spec);
+    }
+
+    let manifest = crate::proof_tree_io::ProofTreeBundleManifest {
         bound: bound_str.clone(),
         root_file: "root.json".to_string(),
         root_sha256: root_sha256.clone(),
         shards: shard_specs,
     };
     let manifest_path = dir.join("bundle_manifest.json");
-    let manifest_sha256 = crate::trace::write_json_atomic_with_sha256(&manifest_path, &manifest)
-        .map_err(|e| ProofTreeError::IoError {
-            message: format!("failed to write '{}': {}", manifest_path.display(), e),
-        })?;
+    let manifest_sha256 =
+        crate::proof_tree_io::write_json_atomic_with_sha256(&manifest_path, &manifest).map_err(
+            |e| ProofTreeError::IoError {
+                message: format!("failed to write '{}': {}", manifest_path.display(), e),
+            },
+        )?;
 
     Ok(ShardedBundleSummary {
         bound: bound_str,
         shard_count: manifest.shards.len(),
+        total_nodes,
+        total_leaves,
+        eliminated_branches,
         manifest_path,
         root_sha256,
         manifest_sha256,
@@ -1358,10 +1528,10 @@ pub fn emit_bounded_proof_tree_checked(
     bound: u128,
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
     emit_progress: bool,
-) -> Result<crate::trace::ProofTreeCertificate, ProofTreeError> {
+) -> Result<crate::proof_tree_io::ProofTreeCertificate, ProofTreeError> {
     let mut ctx = ProofTreeBuildCtx::new(shutdown_flag, emit_progress);
     let tree = build_proof_tree_node(&CertBranchState::root(), Uint::from_u128(bound), &mut ctx)?;
-    Ok(crate::trace::ProofTreeCertificate {
+    Ok(crate::proof_tree_io::ProofTreeCertificate {
         bound: bound.to_string(),
         tree,
     })
@@ -1371,7 +1541,7 @@ pub fn emit_bounded_proof_tree_checked(
 /// no quasiperfect number exists for `N <= bound`, using strictly sound split
 /// and leaf rules accepted by Lean 4's `UALBF.Certificate.checkCert`.
 #[cfg_attr(not(test), allow(dead_code))]
-pub fn emit_bounded_proof_tree(bound: u128) -> crate::trace::ProofTreeCertificate {
+pub fn emit_bounded_proof_tree(bound: u128) -> crate::proof_tree_io::ProofTreeCertificate {
     emit_bounded_proof_tree_checked(bound, None, false)
         .expect("bounded proof-tree emission failed unexpectedly")
 }

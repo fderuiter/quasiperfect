@@ -23,10 +23,14 @@ target/
 # Lean 4 / Lake
 .lake/
 build/
+!ualbf-project/rust-engine/build/
 lake-packages/
 
 # IDEs
-.vscode/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
 .idea/
 *.swp
 *.swo
@@ -68,6 +72,7 @@ env/
 .env/
 .pytest_cache/
 .mypy_cache/
+.ruff_cache/
 .coverage
 coverage.xml
 htmlcov/

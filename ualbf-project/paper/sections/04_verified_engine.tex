@@ -72,7 +72,7 @@ than truncated word pairs:
 \end{itemize}
 Because out-of-range $\sigma$ evaluations and non-invertible inputs
 yield \texttt{none}, no modulo-truncated garbage enters the search
-arithmetic, including if the search bounds are raised. (See \cref{app:verification} for an exhaustive technical appendix detailing the low-level execution invariants, specifically the Pocklington primality testing and RNS512 arithmetic models used within the computational engine.)
+arithmetic, including if the search bounds are raised. (See \cref{app:verification} for an exhaustive technical appendix detailing the low-level execution invariants, specifically the Pocklington primality testing and CPU-only 512-bit \texttt{bnum::types::U512} arithmetic verification models used within the computational engine.)
 
 This architecture integrates the FFI bridge as an executable boundary atop our
 stratified four-layer Lean formalisation (\cref{sec:math_foundations}): the executable
@@ -105,14 +105,26 @@ constraints to prune unviable subsets early.
 Before any DFS traversal begins, the engine precomputes the universe of
 valid prime power components via the \emph{Global Annihilation Sieve}
 (\texttt{phase1\_\allowbreak{}global\_\allowbreak{}annihilation\_\allowbreak{}sieve}).
-For each odd prime~$p$ up to 250{,}000 and exponent
-$2e \in \{2, 4, 6, 8\}$, the engine computes $\sigma(p^{2e})$ using the
-formally verified Lean FFI (\texttt{compute\_\allowbreak{}sigma}) and
-factors it using cyclotomic polynomial decomposition.
-Prime powers outside this range (primes $p \ge 250{,}000$, or
-exponents $2e > 8$) are never generated, so the search does not
-consider any $N$ with such a component; this is a limitation of
-coverage, not something the Lean library justifies.
+The sieve bounds are governed by \texttt{bounds\_\allowbreak{}manifest.json},
+which configures \ManifestSieveLimitMode\ mode (\texttt{sieve\_\allowbreak{}limit = 0},
+\texttt{max\_\allowbreak{}exponent = 0}, and
+\texttt{prefix\_\allowbreak{}stop\_\allowbreak{}threshold} =
+\ManifestPrefixStopThreshold).  In \texttt{rust-engine/src/sieve.rs},
+\texttt{compute\_\allowbreak{}effective\_\allowbreak{}sieve\_\allowbreak{}limit}
+derives the effective prefix-table prime limit as
+$\lfloor \sqrt{\min(\text{prefix\_stop\_threshold},\, 10^{\TelemetryMaxLog})} \rfloor = \ManifestEffectiveSieveLimit$,
+and \texttt{max\_\allowbreak{}exponent\_\allowbreak{}for\_\allowbreak{}prime}
+computes the largest per-prime half-exponent~$e$ such that
+$p^{2e} \le 10^{\TelemetryMaxLog}$.  For each odd prime~$p$ up to
+\ManifestEffectiveSieveLimit\ and each admissible even exponent~$2e$,
+the engine computes $\sigma(p^{2e})$ using the formally verified Lean
+FFI (\texttt{compute\_\allowbreak{}sigma}) and factors it using
+cyclotomic polynomial decomposition.
+Prime powers outside this dynamic prefix table (primes
+$p > \ManifestEffectiveSieveLimit$) are not generated in Phase~1, so
+the prefix search does not enumerate prefixes containing such primes;
+this is a limitation of coverage, not something the Lean library
+justifies.
 
 \paragraph{Cyclotomic decomposition for efficient factorisation.}
 Rather than factoring the full value $\sigma(p^{2e})$ directly---which
@@ -227,15 +239,18 @@ search limits $z_{\min}$ and $z_{\max}$.
 \paragraph{Sigma cache.}
 To avoid recomputing $\sigma(p^{2e})$ inside the raycast inner loop,
 the engine precomputes a hash-map cache (\texttt{SigmaCache}) keyed by
-$(p, 2e)$ for all primes up to 250{,}000 and exponents up to~8.  Cache
-misses fall back to the verified Lean backend.
+$(p, 2e)$ for all primes up to the manifest-derived effective limit
+\ManifestEffectiveSieveLimit\ and their dynamically bounded per-prime
+exponents.  Cache misses fall back to the verified Lean backend.
 
 \paragraph{Exact valuation sieving.}
 Before any expensive factorisation is attempted on candidates~$z$, the
 engine subjects them to rigorous exact sieving using precomputed
 illegal valuations
 (\texttt{generate\_\allowbreak{}illegal\_\allowbreak{}z\_\allowbreak{}valuations}).
-This sieve leverages the global limit (e.g., 250{,}000) to precompute prime power pairs $(p^e, p^{e+1})$ for which
+This sieve leverages the manifest-derived effective limit
+(\ManifestEffectiveSieveLimit\ in \ManifestSieveLimitMode\ mode) to
+precompute prime power pairs $(p^e, p^{e+1})$ for which
 $\sigma(p^{2e})$ violates the mod-8 obstruction
 (\cref{thm:sieve-sound}).
 
@@ -247,7 +262,7 @@ $N_R = z^2$) and hence $p^{2e} \parallel N$.  By
 \cref{lem:exact-val}, $\sigma(p^{2e})$ must divide $\sigma(N)$, but
 computing $\sigma(p^{2e}) \pmod{8}$ yields an immediate parity
 contradiction with \cref{thm:mod8}.  The candidate is proven
-structurally impossible and discarded. The low-level execution invariants and verification models for the underlying RNS512 Montgomery multiplication and GCD operations powering these checks are extensively documented in \cref{app:verification}.
+structurally impossible and discarded. The low-level execution invariants and verification models for the underlying CPU-only 512-bit \texttt{bnum::types::U512} modular multiplication (\texttt{mul\_\allowbreak{}mod\_\allowbreak{}u512}) and GCD (\texttt{gcd\_\allowbreak{}u256}) operations powering these checks are documented in \cref{app:verification}.
 
 
 %% -------------------------------------------------------------------

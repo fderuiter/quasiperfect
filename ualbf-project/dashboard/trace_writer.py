@@ -2,10 +2,10 @@
 
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, TextIO
 
 import time_utils
-
 from dashboard.config import (
     HAGIS_COHEN_LOWER_BOUND_EXP,
     MANIFEST_TARGET_MIN_EXP,
@@ -13,6 +13,12 @@ from dashboard.config import (
     RE_DFS_TRACE,
     RE_PREFIXES,
     RE_RETAINED_PRUNED,
+)
+from dashboard.scope_format import (
+    format_scope_caps,
+    format_trace_exponent_config,
+    format_trace_phase1_loop,
+    format_trace_sieve_config,
 )
 
 if TYPE_CHECKING:
@@ -37,7 +43,7 @@ class TraceWriterMixin:
             event: Any,
         ) -> tuple[str | None, dict[str, Any] | None]: ...
 
-    def _trace_write_file_header(self, f):
+    def _trace_write_file_header(self, f: TextIO) -> None:
         """Write the one-time file header explaining the engine architecture."""
         lit_line = (
             f"LITERATURE BASELINE: Hagis & Cohen (1982) proved any QPN satisfies "
@@ -92,8 +98,11 @@ class TraceWriterMixin:
             "\n\n"
         )
 
-    def _trace_write_run_header(self, f, cmd):
+    def _trace_write_run_header(self, f: TextIO, cmd: Sequence[str]) -> None:
         """Write the run start header with full configuration."""
+        effective_sieve = getattr(self, "scope_effective_sieve_limit", None)
+        sieve_desc = format_trace_sieve_config(self.sieve_limit, effective_sieve)
+        exp_desc = format_trace_exponent_config(self.max_exponent)
         f.write(
             f"\n{'═' * 82}\n"
             f" RUN #{self.current_run} — {time.ctime()}\n"
@@ -105,11 +114,8 @@ class TraceWriterMixin:
             "│                                                                                 │\n"
             f"│   Target range:           10^{self.bound_min} < N < 10^{self.bound_max}"
             f"{' ' * max(1, 40 - len(str(self.bound_min)) - len(str(self.bound_max)))}│\n"
-            f"│   Prime sieve limit:      {self.sieve_limit:,} (primes up to {self.sieve_limit:,} evaluated)"
-            f"{' ' * max(1, 17 - len(f'{self.sieve_limit:,}'))}│\n"
-            f"│   Max even exponent:      {self.max_exponent} (test p², p⁴{', p⁶' if self.max_exponent >= 3 else ''}"
-            f"{', p⁸' if self.max_exponent >= 4 else ''} for each prime p)"
-            f"{' ' * max(1, 8 - self.max_exponent)}│\n"
+            f"│   Prime sieve limit:      {sieve_desc:<54s}│\n"
+            f"│   Max even exponent:      {exp_desc:<54s}│\n"
             f"│   Prefix stop threshold:  {self.prefix_stop:,} (N_L must exceed before ray-casting)"
             f"{' ' * max(1, 7 - len(f'{self.prefix_stop:,}') // 5)}│\n"
             f"│   Build profile:          {'--release (optimized)' if '--release' in ' '.join(cmd) else '--debug'}"
@@ -134,7 +140,7 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_init_block(self, f, ts):
+    def _trace_write_init_block(self, f: TextIO, ts: str) -> None:
         """Write the Phase 0 initialization documentation."""
         f.write(
             "\n"
@@ -157,8 +163,15 @@ class TraceWriterMixin:
             f"{ts} === UALBF Engine Initializing ===\n"
         )
 
-    def _trace_write_phase1_start(self, f, ts):
+    def _trace_write_phase1_start(
+        self, f: TextIO, ts: str, effective_sieve_limit: int | None = None
+    ) -> None:
         """Write the Phase 1 sieve documentation block."""
+        if effective_sieve_limit is None:
+            effective_sieve_limit = getattr(self, "scope_effective_sieve_limit", None)
+        phase1_loop = format_trace_phase1_loop(
+            self.sieve_limit, self.max_exponent, effective_sieve_limit
+        )
         f.write(
             "\n"
             "┌─────────────────────────────────────────────────────────────────────────────────┐\n"
@@ -174,7 +187,7 @@ class TraceWriterMixin:
             "│   Any factor q ≡ 5 or 7 (mod 8) invalidates the component.                    │\n"
             "│                                                                                 │\n"
             "│ ALGORITHM (Two-Pass Cyclotomic Screening):                                      │\n"
-            f"│   For each odd prime p ≤ {self.sieve_limit:,} and even exponent 2e ∈ {{2..{2 * self.max_exponent}}}:    │\n"
+            f"│   {phase1_loop:<78s}│\n"
             "│                                                                                 │\n"
             f"│   1. Compute σ(p^{{2e}}) = (p^{{2e+1}} - 1) / (p - 1) via pure-Rust u128       │\n"
             f"│   2. Cyclotomic decomposition: σ(p^{{2e}}) = ∏_{{d|(2e+1)}} Φ_d(p)             │\n"
@@ -193,7 +206,14 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_sieve_results(self, f, ts, retained_line, elapsed_sec, sieve_diag):
+    def _trace_write_sieve_results(
+        self,
+        f: TextIO,
+        ts: str,
+        retained_line: str,
+        elapsed_sec: float,
+        sieve_diag: Mapping[str, str],
+    ) -> None:
         """Write the Phase 1 sieve results summary box."""
         m = RE_RETAINED_PRUNED.match(retained_line)
         retained = m.group(1) if m else "?"
@@ -229,7 +249,7 @@ class TraceWriterMixin:
             "\n"
         )
 
-    def _trace_write_phase2_start(self, f, ts):
+    def _trace_write_phase2_start(self, f: TextIO, ts: str) -> None:
         """Write the Phase 2 DFS + ray-casting documentation block."""
         f.write(
             "\n"
@@ -262,13 +282,13 @@ class TraceWriterMixin:
 
     def _trace_write_dfs_results(
         self,
-        f,
-        ts,
-        dfs_line,
-        elapsed_sec,
-        raycast_pruned=None,
-        boundary_pruned=None,
-    ):
+        f: TextIO,
+        ts: str,
+        dfs_line: str,
+        elapsed_sec: float,
+        raycast_pruned: int | None = None,
+        boundary_pruned: int | None = None,
+    ) -> None:
         """Write the Phase 2 DFS completion results box."""
         m = RE_DFS_TRACE.match(dfs_line)
         branches = m.group(1) if m else "?"
@@ -296,16 +316,17 @@ class TraceWriterMixin:
 
     def _trace_write_verification_result(
         self,
-        f,
-        ts,
-        done_line,
-        total_elapsed,
-        phase1_dur,
-        phase2_dur,
-        exhaustive=None,
-        sieve_limit=None,
-        max_exponent=None,
-    ):
+        f: TextIO,
+        ts: str,
+        done_line: str,
+        total_elapsed: float,
+        phase1_dur: float,
+        phase2_dur: float,
+        exhaustive: bool | None = None,
+        sieve_limit: int | None = None,
+        max_exponent: int | None = None,
+        effective_sieve_limit: int | None = None,
+    ) -> None:
         """Write the final search summary and timing breakdown."""
         parsed_done = {}
         if isinstance(done_line, str) and done_line.lstrip().startswith("{"):
@@ -337,6 +358,14 @@ class TraceWriterMixin:
             )
             max_exponent = int(
                 raw_max_exponent if raw_max_exponent is not None else self.max_exponent
+            )
+        if effective_sieve_limit is None:
+            raw_effective = parsed_done.get(
+                "effective_sieve_limit",
+                getattr(self, "scope_effective_sieve_limit", None),
+            )
+            effective_sieve_limit = (
+                int(raw_effective) if raw_effective is not None else None
             )
 
         min_exp = parsed_done.get("target_min_log10", self.bound_min)
@@ -374,11 +403,17 @@ class TraceWriterMixin:
             f"{(phase2_dur / total_elapsed * 100):.2f}%" if total_elapsed > 0 else "—"
         )
 
+        caps_text = format_scope_caps(
+            sieve_limit,
+            max_exponent,
+            effective_sieve_limit,
+            comma_sep=True,
+        )
         if exhaustive:
             box_title = "VERIFICATION RESULT (EXHAUSTIVE)"
             summary_lines = [
                 f"Exhaustive search completed for 10^{min_exp} < N < 10^{max_exp}.",
-                f"Active caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                f"Active caps: {caps_text}.",
                 f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
                 f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
             ]
@@ -386,7 +421,7 @@ class TraceWriterMixin:
             box_title = "SEARCH SUMMARY (NON-EXHAUSTIVE PROTOTYPE)"
             summary_lines = [
                 "No quasiperfect number was found within the bounded search scope:",
-                f"  Interval: 10^{min_exp} < N < 10^{max_exp} | Caps: p < {sieve_limit:,}, e <= {max_exponent}.",
+                f"  Interval: 10^{min_exp} < N < 10^{max_exp} | Caps: {caps_text}.",
                 "This bounded run is non-exhaustive and establishes no new lower bound on N.",
                 f"Prior literature baseline: Hagis & Cohen (1982) proved N > 10^{HAGIS_COHEN_LOWER_BOUND_EXP}.",
                 f"Manifest search start: target_min_log10 = 10^{MANIFEST_TARGET_MIN_EXP}.",
@@ -424,7 +459,7 @@ class TraceWriterMixin:
         )
 
     @staticmethod
-    def _summarize_buffer(buf):
+    def _summarize_buffer(buf: Sequence[str]) -> str:
         n = len(buf)
         updates: list[tuple[str, dict[str, Any] | None]] = []
         others: list[str] = []

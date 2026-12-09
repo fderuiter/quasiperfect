@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from dashboard.lifecycle import RunState
 
 MAX_BOUND_HISTORY = 100
+TOAST_DURATION_SEC = 5.0
 
 
 class PersistenceMixin:
@@ -38,6 +39,7 @@ class PersistenceMixin:
     bound_max: int
     target_bound: str
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     search_exhaustive: bool
     search_scope_status: str
@@ -48,6 +50,8 @@ class PersistenceMixin:
     retained_comps: str
     pruned_comps: str
     lean_initialized: bool
+    toast_text: str
+    toast_expires_at: float
 
     if TYPE_CHECKING:
 
@@ -172,7 +176,9 @@ class PersistenceMixin:
         """Atomically export current dashboard diagnostics to logs/dashboard_snapshot_<timestamp>.json."""
         logs_dir = os.path.join(self.script_dir, "logs")
         ts_slug = time.strftime("%Y%m%d_%H%M%S", time.localtime())
-        snapshot_path = os.path.join(logs_dir, f"dashboard_snapshot_{ts_slug}.json")
+        snapshot_name = f"dashboard_snapshot_{ts_slug}.json"
+        snapshot_path = os.path.join(logs_dir, snapshot_name)
+        display_path = f"logs/{snapshot_name}"
 
         lean_status = getattr(self, "lean_status", None)
         payload = {
@@ -197,6 +203,16 @@ class PersistenceMixin:
                 "bound_max": self.bound_max,
                 "target_bound": self.target_bound,
                 "sieve_limit": self.scope_sieve_limit,
+                **(
+                    {"effective_sieve_limit": effective_sieve}
+                    if (
+                        effective_sieve := getattr(
+                            self, "scope_effective_sieve_limit", None
+                        )
+                    )
+                    is not None
+                    else {}
+                ),
                 "max_exponent": self.scope_max_exponent,
                 "exhaustive": self.search_exhaustive,
                 "search_scope_status": self.search_scope_status,
@@ -251,11 +267,15 @@ class PersistenceMixin:
                 tmp_file.flush()
                 os.fsync(tmp_file.fileno())
             os.replace(tmp_path, snapshot_path)
-            self._log(f"💾 Exported diagnostic snapshot to {snapshot_path}", "success")
+            self.toast_text = f" ✓ Saved {display_path} "
+            self.toast_expires_at = time.monotonic() + TOAST_DURATION_SEC
+            self._log(f"💾 Saved {display_path}", "success")
             return snapshot_path
         except Exception as exc:
             if tmp_path and os.path.exists(tmp_path):
                 with contextlib.suppress(OSError):
                     os.unlink(tmp_path)
+            self.toast_text = f" ✗ Snapshot export failed: {exc} "
+            self.toast_expires_at = time.monotonic() + TOAST_DURATION_SEC
             self._log(f"✗ Snapshot export failed: {exc}", "error")
             return None

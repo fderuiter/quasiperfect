@@ -1,4 +1,3 @@
-#![allow(clippy::unnecessary_cast)]
 #[cfg(unverified_build)]
 use crate::types::{Int, IntExt};
 use crate::types::{Uint, UintExt};
@@ -125,7 +124,7 @@ impl LeanObjectWrapper {
         Self(obj)
     }
 
-    #[allow(dead_code)] // Used by #[lean_ffi_export] macro expansion (currently test-only).
+    #[cfg(test)]
     pub fn as_ptr(&self) -> *mut lean_object {
         self.0
     }
@@ -271,6 +270,10 @@ pub fn get_logic_hash() -> String {
         .clone()
 }
 
+pub fn is_unverified_stub_runtime() -> bool {
+    cfg!(feature = "allow-unverified-stub-fallback") && get_logic_hash() == "dummy_hash"
+}
+
 #[cfg(test)]
 pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -283,14 +286,14 @@ pub fn run_runtime_parity_check() {
 
     let ffi_baseline_combined = unsafe {
         let val = ualbf_baseline_min_prime_factors;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_baseline_min_prime_factors") {
+        if let Err(e) = check_verified_bit(val, 63, "get_baseline_min_prime_factors") {
             handle_verified_bit_err(e);
         }
         (val & !(1 << 63)) as u32
     };
     let ffi_div_5_bound = unsafe {
         let val = ualbf_div_5_coprime_3_bound;
-        if let Err(e) = check_verified_bit(val as u64, 63, "get_div_5_coprime_3_bound") {
+        if let Err(e) = check_verified_bit(val, 63, "get_div_5_coprime_3_bound") {
             handle_verified_bit_err(e);
         }
         (val & !(1 << 63)) as u32
@@ -366,13 +369,22 @@ pub fn run_runtime_parity_check() {
         let expected_hash = crate::manifest_constants::MANIFEST_HASH;
         let actual_hash = get_logic_hash();
         if actual_hash != expected_hash {
-            panic!(
-                "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
-                    The running Lean logic binary was compiled with a different bounds manifest.\n\
-                    Expected (Engine): {}\n\
-                    Actual (Lean)  : {}",
-                expected_hash, actual_hash
-            );
+            if cfg!(feature = "allow-unverified-stub-fallback") && actual_hash == "dummy_hash" {
+                eprintln!(
+                    "WARNING: UNVERIFIED STUB FALLBACK ACTIVE (logic_hash = \"dummy_hash\").\n\
+                     Bypassing MANIFEST_HASH parity check against '{}'.\n\
+                     Exhaustion certificate signing is disabled for this build.",
+                    expected_hash
+                );
+            } else {
+                panic!(
+                    "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+                        The running Lean logic binary was compiled with a different bounds manifest.\n\
+                        Expected (Engine): {}\n\
+                        Actual (Lean)  : {}",
+                    expected_hash, actual_hash
+                );
+            }
         }
     }
 
@@ -925,7 +937,11 @@ pub fn run_cyclotomic_differential_fuzzing() {
         }
     }
 
-    {
+    if is_unverified_stub_runtime() {
+        eprintln!(
+            "WARNING: Skipping Lean FFI cyclotomic differential fuzzing under unverified stub fallback."
+        );
+    } else {
         for p_val in 2..=50 {
             let p = Uint::from_u64(p_val as u64);
             for d in 1..=15 {
@@ -1032,7 +1048,7 @@ pub fn run_obstruction_differential_fuzzing() {
     );
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn cyclotomic_eval(n: u32, p: Uint) -> Option<Uint> {
     #[cfg(not(unverified_build))]
     {
@@ -1060,7 +1076,7 @@ pub fn cyclotomic_eval(n: u32, p: Uint) -> Option<Uint> {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn check_starvation_kill_lean(s_l: u128, n_l: u128, best_num: u128, best_den: u128) -> bool {
     initialize_lean_runtime();
     unsafe {
@@ -1077,7 +1093,7 @@ pub fn check_starvation_kill_lean(s_l: u128, n_l: u128, best_num: u128, best_den
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn check_cdg_forced_kill_lean(
     s_l: u128,
     n_l: u128,

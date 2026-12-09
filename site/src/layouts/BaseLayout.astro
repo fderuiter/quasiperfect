@@ -1,7 +1,7 @@
 ---
 import 'katex/dist/katex.min.css';
 import '../styles/global.css';
-import { REPO_BASE_URL, loadProofManifest } from '../lib/manifests';
+import { loadProofManifest, REPO_BASE_URL } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 interface Props {
@@ -21,6 +21,7 @@ const navItems = [
 ];
 
 const pdfHref = withBase('/main.pdf');
+const searchHref = withBase('/proofs/#theorem-search');
 ---
 
 <!doctype html>
@@ -56,6 +57,11 @@ const pdfHref = withBase('/main.pdf');
                 </li>
               ))
             }
+            <li>
+              <a class="nav-link" href={searchHref} aria-label="Search theorems and FFI bindings">
+                Search
+              </a>
+            </li>
             <li>
               <a class="nav-link nav-pdf" href={pdfHref}>Paper (PDF)</a>
             </li>

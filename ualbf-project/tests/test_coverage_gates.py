@@ -1,18 +1,15 @@
 import json
 import re
-import sys
 import tomllib
 from pathlib import Path
 
 import pytest
 
+import check_coverage_gates
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = PROJECT_ROOT.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
-
-import check_coverage_gates  # noqa: E402
 
 
 def _make_rust_summary(entries: list[tuple[str, int, int]]) -> dict:
@@ -82,13 +79,13 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/check_coverage_gates.py", 95, 100),
         ("scripts/check_literals.py", 67, 77),
         ("scripts/check_python_quality.py", 102, 114),
-        ("scripts/export_lean_specs.py", 66, 581),
-        ("scripts/export_site_data.py", 268, 311),
+        ("scripts/export_lean_specs.py", 18, 22),
         ("scripts/parse_latex_log.py", 68, 150),
-        ("scripts/validate_docs.py", 499, 603),
+        ("scripts/refresh_tcb_hashes.py", 27, 29),
+        ("scripts/validate_docs.py", 22, 26),
         ("scripts/validate_paper.py", 180, 189),
         ("scripts/validate_tuning_guide.py", 73, 87),
-        ("scripts/verify_paper_sync.py", 116, 192),
+        ("scripts/verify_paper_sync.py", 130, 192),
     ]
 
 

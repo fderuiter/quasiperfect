@@ -727,6 +727,15 @@ def test_parse_line_for_ui_filters_data_lines():
     assert unstructured == {"type": "unstructured", "line": "plain status message"}
 
 
+def test_parse_line_for_ui_ignores_prefix_json_events():
+    """_parse_line_for_ui returns None for prefix JSON lines instead of unstructured log items."""
+    prefix_json = '{"event":"prefix","len":4,"factors_str":"3,5,7,11"}'
+    legacy_prefix_json = '{"Prefix":{"len":4,"factors_str":"3,5,7,11"}}'
+
+    assert run_gui.CursesGUI._parse_line_for_ui(None, prefix_json) is None
+    assert run_gui.CursesGUI._parse_line_for_ui(None, legacy_prefix_json) is None
+
+
 def test_run_engine_batches_flushes_and_preserves_output_on_data_burst(
     monkeypatch, tmp_path
 ):
@@ -1040,3 +1049,305 @@ def test_deque_log_lines_eviction_rendering_and_list_compat(monkeypatch):
     assert len(gui.log_lines) == run_gui.MAX_LOG_LINES
     assert gui.log_scroll_offset == 8
     assert gui.log_lines[-1][1] == "list-overflow-2"
+
+
+# ==============================================================================
+# 8. In-Memory Log Search, Live Filter, Level Presets, Home/End & -F CLI Tests
+# ==============================================================================
+
+
+def test_incremental_search_highlight_cycling_enter_and_esc(monkeypatch):
+    """'/' and F3 enter search mode, highlight matches, cycle with F3/Shift-F3, Enter keeps highlight, Esc clears."""
+    import curses
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    for i in range(30):
+        if i in (2, 12, 25):
+            gui._log(f"prime hit TARGET_{i:02d} found", "phase")
+        else:
+            gui._log(f"routine sieve line {i:02d}", "info")
+
+    # Press '/' to open search mode and type 'target'
+    gui.handle_key(ord("/"))
+    assert gui.input_mode == "search"
+    for ch in "target":
+        gui.handle_key(ord(ch))
+    assert gui.search_query == "target"
+    assert gui.search_match_index == 25
+    assert gui.auto_follow is False
+
+    # Render shows modal footer prompt, match badge in title, and reverse+bold highlight on match span
+    gui._render()
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any("Search: target_" in t for t in footer_writes)
+    assert any("[match 3/3]" in t for (_, _, t, _) in win.writes)
+    highlighted = [
+        (text, attr)
+        for (_, _, text, attr) in win.writes
+        if text == "TARGET" and (attr & curses.A_REVERSE)
+    ]
+    assert highlighted
+    assert any(attr & curses.A_BOLD for _, attr in highlighted)
+
+    # F3 wraps from match 25 -> match 2; Shift-F3 (KEY_F15) goes back to 25 -> 12
+    gui.handle_key(curses.KEY_F3)
+    assert gui.search_match_index == 2
+    assert gui.log_scroll_offset <= 2
+    gui.handle_key(curses.KEY_F15)
+    assert gui.search_match_index == 25
+    gui.handle_key(curses.KEY_F15)
+    assert gui.search_match_index == 12
+
+    # Backspace edits query live
+    gui.handle_key(curses.KEY_BACKSPACE)
+    assert gui.search_query == "targe"
+    gui.handle_key(ord("t"))
+    assert gui.search_query == "target"
+
+    # Enter exits search mode but keeps search_query & highlight active
+    gui.handle_key(10)
+    assert gui.input_mode == "none"
+    assert gui.search_query == "target"
+    gui._render()
+    assert any(
+        text == "TARGET" and (attr & curses.A_REVERSE)
+        for (_, _, text, attr) in win.writes
+    )
+
+    # F3 outside input mode advances to next match without re-entering modal search mode
+    prev_match = gui.search_match_index
+    gui.handle_key(curses.KEY_F3)
+    assert gui.input_mode == "none"
+    assert gui.search_match_index != prev_match
+
+    # Re-enter search mode via '/', then Esc exits search mode and clears query + highlight
+    gui.handle_key(ord("/"))
+    assert gui.input_mode == "search"
+    gui.handle_key(27)
+    assert gui.input_mode == "none"
+    assert gui.search_query == ""
+    assert gui.search_match_index is None
+    gui._render()
+    assert not any(attr & curses.A_REVERSE for (_, _, _, attr) in win.writes)
+
+    # F3 with an empty search_query opens search input mode
+    gui.handle_key(curses.KEY_F3)
+    assert gui.input_mode == "search"
+
+
+def test_live_filter_pipe_delimited_and_esc_clears(monkeypatch):
+    """'\\' and F4 open live filter mode, filter Event Stream on every keypress, and Esc restores full stream."""
+    import curses
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui._log("Sieve: p=3", "info")
+    gui._log("Started Phase 2: DFS", "phase")
+    gui._log("unstructured noise line", "info")
+    gui._log("Engine error encountered", "error")
+
+    # Open filter mode with '\' and type 'error|DFS'
+    gui.handle_key(ord("\\"))
+    assert gui.input_mode == "filter"
+    for ch in "error|DFS":
+        gui.handle_key(ord(ch))
+    assert gui.filter_query == "error|DFS"
+
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("[filter:error|DFS (2/4)]" in t for t in texts)
+    assert any("Started Phase 2: DFS" in t for t in texts)
+    assert any("Engine error encountered" in t for t in texts)
+    assert not any("Sieve: p=3" in t for t in texts)
+    assert not any("unstructured noise line" in t for t in texts)
+    footer_writes = [t for (y, _, t, _) in win.writes if y == 39]
+    assert any("Filter" in t and "error|DFS_" in t for t in footer_writes)
+
+    # Enter keeps filter active and returns to normal mode
+    gui.handle_key(13)
+    assert gui.input_mode == "none"
+    assert gui.filter_query == "error|DFS"
+
+    # F4 re-enters filter mode, Esc clears filter and restores all 4 lines
+    gui.handle_key(curses.KEY_F4)
+    assert gui.input_mode == "filter"
+    gui.handle_key(27)
+    assert gui.input_mode == "none"
+    assert gui.filter_query == ""
+
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("Sieve: p=3" in t for t in texts)
+    assert any("unstructured noise line" in t for t in texts)
+    assert not any("[filter:" in t for t in texts)
+
+
+def test_modal_input_captures_global_hotkeys(monkeypatch):
+    """Typing q, p, l, e, r, s, n, v in search or filter mode appends to query and never triggers dashboard actions."""
+    gui, _ = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.run_state = run_gui.RunState.FAILED_ENGINE
+    gui.bound_min = 35
+    gui.bound_max = 37
+
+    called: list[str] = []
+    monkeypatch.setattr(gui, "request_shutdown", lambda *a, **kw: called.append("quit"))
+    monkeypatch.setattr(gui, "toggle_pause", lambda *a, **kw: called.append("pause"))
+    monkeypatch.setattr(
+        gui, "export_diagnostic_snapshot", lambda *a, **kw: called.append("export")
+    )
+
+    for trigger, attr_name in ((ord("/"), "search_query"), (ord("\\"), "filter_query")):
+        gui.handle_key(trigger)
+        for ch in "qplersnv":
+            gui.handle_key(ord(ch))
+        assert getattr(gui, attr_name) == "qplersnv"
+        assert called == []
+        assert gui.show_lean_overlay is False
+        assert gui.level_filter == "all"
+        assert gui.action_queue.empty()
+        gui.handle_key(27)
+
+
+def test_home_end_and_level_filter_cycle(monkeypatch):
+    """Home jumps to top with auto_follow=False, End resumes tail, and 'v' cycles all/important/error."""
+    import curses
+
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    for i in range(20):
+        gui._log(f"info-row-{i:02d}", "info")
+    gui._log("phase-milestone", "phase")
+    gui._log("success-milestone", "success")
+    gui._log("error-failure", "error")
+    gui._log("qp-candidate", "qp")
+
+    # Home jumps to index 0 and disables auto_follow
+    gui._render()
+    assert gui.auto_follow is True
+    assert gui.log_scroll_offset > 0
+    gui.handle_key(curses.KEY_HOME)
+    assert gui.auto_follow is False
+    assert gui.log_scroll_offset == 0
+
+    # End re-enables auto_follow and jumps to tail
+    gui.handle_key(curses.KEY_END)
+    assert gui.auto_follow is True
+    assert gui.log_scroll_offset == 10
+
+    # 'v' cycles all -> important -> error -> all and updates title & scroll bounds immediately
+    gui.handle_key(ord("v"))
+    assert gui.level_filter == "important"
+    assert gui.log_scroll_offset == 0
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("[lvl:important]" in t for t in texts)
+    assert any("phase-milestone" in t for t in texts)
+    assert any("qp-candidate" in t for t in texts)
+    assert not any("info-row-00" in t for t in texts)
+
+    gui.handle_key(ord("v"))
+    assert gui.level_filter == "error"
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("[lvl:error]" in t for t in texts)
+    assert any("error-failure" in t for t in texts)
+    assert not any("phase-milestone" in t for t in texts)
+
+    gui.handle_key(ord("v"))
+    assert gui.level_filter == "all"
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert not any("[lvl:" in t for t in texts)
+
+
+def test_cli_filter_flag_initializes_live_filter_and_filters_headless_stdout(
+    monkeypatch, capsys
+):
+    """-F / --filter initializes CursesGUI.filter_query and filters headless stdout consistently."""
+    monkeypatch.setattr(run_gui.CursesGUI, "_run_pipeline", lambda self: None)
+    monkeypatch.setattr(run_gui.CursesGUI, "_draw_loop", lambda self: None)
+
+    args_short = run_gui.parse_args(["--headless", "-F", "error|DFS"])
+    assert args_short.filter == "error|DFS"
+    args_long = run_gui.parse_args(["--headless", "--filter", "phase"])
+    assert args_long.filter == "phase"
+
+    gui = run_gui.CursesGUI(stdscr=None, args=args_short)
+    assert gui.filter_query == "error|DFS"
+
+    gui._log("Sieve: p=17", "info")
+    gui._log("DFS branch 42 evaluated", "info")
+    gui._log("Started Phase 1: Sieve", "phase")
+    gui._log("Engine error: overflow", "error")
+
+    out = capsys.readouterr().out
+    assert "DFS branch 42 evaluated" in out
+    assert "Engine error: overflow" in out
+    assert "Sieve: p=17" not in out
+    assert "Started Phase 1: Sieve" not in out
+
+    # Underlying log_lines buffer still preserves all 4 raw tuples for persistence/snapshot
+    assert len(gui.log_lines) == 4
+    assert all(len(entry) == 3 for entry in gui.log_lines)
+
+
+def test_esc_closes_lean_overlay_without_clearing_search_or_filter(monkeypatch):
+    """Pressing Esc while show_lean_overlay is True closes it without affecting search_query or filter_query."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.search_query = "target"
+    gui.filter_query = "error|DFS"
+    gui.show_lean_overlay = True
+
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("l/Esc to close" in t for t in texts)
+    assert any("l/Esc=Close Lean" in t for t in texts)
+
+    gui.handle_key(27)
+    assert gui.show_lean_overlay is False
+    assert gui.search_query == "target"
+    assert gui.filter_query == "error|DFS"
+
+
+def test_lean_log_error_level_visible_under_error_filter(monkeypatch):
+    """lean_log lines containing 'error' are logged at level 'error' and pass lvl:error filter."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "UALBF/Core.lean:14:2: error: type mismatch",
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "UALBF/Core.lean:20:0: warning: unused variable",
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "Building UALBF.Core",
+        }
+    )
+    gui._process_queue()
+
+    entries = list(gui.log_lines)
+    assert any(
+        "type mismatch" in text and level == "error" for _, text, level in entries
+    )
+    assert any(
+        "unused variable" in text and level == "phase" for _, text, level in entries
+    )
+    assert any(
+        "Building UALBF.Core" in text and level == "phase" for _, text, level in entries
+    )
+
+    gui.level_filter = "error"
+    gui._render()
+    layout = gui._compute_layout()
+    assert layout.log_panel is not None
+    log_y_start = layout.log_panel.y + 1
+    log_y_end = layout.log_panel.y + layout.log_panel.h - 1
+    log_texts = [t for (y, _, t, _) in win.writes if log_y_start <= y < log_y_end]
+    assert any("type mismatch" in t for t in log_texts)
+    assert not any("unused variable" in t for t in log_texts)
+    assert not any("Building UALBF.Core" in t for t in log_texts)

@@ -8,10 +8,10 @@ from unittest import mock
 
 import pytest
 
-project_dir = Path(__file__).resolve().parent.parent
-
 import auditor
 from verify_cert import verify_certificate
+
+project_dir = Path(__file__).resolve().parent.parent
 
 
 def test_auditor_rejects_legacy_axiom():
@@ -76,7 +76,6 @@ def test_auditor_rejects_legacy_axiom():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -171,7 +170,6 @@ def test_auditor_allows_standard_lean_axioms():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -263,7 +261,6 @@ def test_auditor_parses_quoted_lean4_theorem_names():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -463,7 +460,6 @@ def test_auditor_rejects_compilation_failure():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -868,7 +864,6 @@ def test_find_axioms_file_closed_before_lake_env_lean_call():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -1034,7 +1029,6 @@ def test_dynlib_args_excludes_sysroot_and_core_libs():
                                     "is_axiomatic": False,
                                 },
                                 "raycast": {
-                                    "gpu_threshold": 100,
                                     "chunk_size": 10,
                                     "is_axiomatic": False,
                                 },
@@ -1135,7 +1129,6 @@ def test_auditor_scans_and_detects_qpn_div_5_coprime_3_omega_bound():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },

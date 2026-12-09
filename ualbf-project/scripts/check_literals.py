@@ -38,7 +38,6 @@ FILES_TO_CHECK = get_rs_files(
 
 FORBIDDEN_PATTERNS = [
     r"TARGET_ABUNDANCE\s*:\s*f64",
-    r"gpu_threshold\s*=\s*\d+",
     r"chunk_size\s*=\s*std::cmp::min\([^,]+,\s*\d+\)",
     r"<<\s*65",
     r"2\.058",
@@ -60,10 +59,11 @@ def main():
     lean_files = []
     for root, _, files in os.walk(lean_dir):
         for file in files:
-            if file.endswith(".lean") and file not in [
-                "ManifestConstants.lean",
-                "FFI.lean",
-            ]:
+            if (
+                file.endswith(".lean")
+                and file not in ["ManifestConstants.lean", "FFI.lean"]
+                and not re.fullmatch(r"Bound\d+Cert(?:Shard\d+)?\.lean", file)
+            ):
                 lean_files.append(os.path.join(root, file))
 
     manifest_path = os.path.join(repo_root, "bounds_manifest.json")

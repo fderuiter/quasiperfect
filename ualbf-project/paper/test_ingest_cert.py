@@ -32,6 +32,11 @@ import hash_util
 import ingest_cert
 
 paper_dir = os.path.dirname(os.path.abspath(__file__))
+_scripts_dir = os.path.join(os.path.dirname(paper_dir), "scripts")
+if _scripts_dir not in sys.path:
+    sys.path.insert(0, _scripts_dir)
+
+import validate_paper  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -140,7 +145,6 @@ class TestIngestCertMissingFile(unittest.TestCase):
             mock_verif.hash_tcb = lambda: "tcb_hash"
             mock_verif.hash_extension_tcb = lambda: "ext_hash"
             mock_verif.check_path_continuity = lambda x: "{}"
-            mock_verif.compute_verus_hashes = lambda x: {}
             orig_verif = sys.modules.get("verification_lib")
             sys.modules["verification_lib"] = mock_verif
             try:
@@ -220,7 +224,6 @@ class TestCollisionDetection(unittest.TestCase):
             mock_verif.hash_tcb = lambda: "tcb_hash"
             mock_verif.hash_extension_tcb = lambda: "ext_hash"
             mock_verif.check_path_continuity = lambda x: "{}"
-            mock_verif.compute_verus_hashes = lambda x: {}
             orig_verif = sys.modules.get("verification_lib")
             orig_cert = sys.modules.get("cert_util")
             sys.modules["verification_lib"] = mock_verif
@@ -293,7 +296,6 @@ class TestManifestStatusGate(unittest.TestCase):
         mock_verif.hash_tcb = lambda: "tcb_hash"
         mock_verif.hash_extension_tcb = lambda: "ext_hash"
         mock_verif.check_path_continuity = lambda x: "{}"
-        mock_verif.compute_verus_hashes = lambda x: {}
         orig_verif = sys.modules.get("verification_lib")
         sys.modules["verification_lib"] = mock_verif
 
@@ -1162,6 +1164,243 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
                 self.assertEqual(f.read(), self.SENTINEL_TELEMETRY)
             leftover_tmps = [p for p in os.listdir(tmp_dir) if p.endswith(".tmp")]
             self.assertEqual(leftover_tmps, [])
+
+
+class TestManifestMacrosAndGuardrails(unittest.TestCase):
+    """Tests for manifest-derived sieve/Lean macros, module summary table, and compliance guardrails."""
+
+    def _create_manifest_env(self, root_dir, sieve_limit=0, max_exponent=0):
+        out_dir = os.path.join(root_dir, "paper")
+        os.makedirs(out_dir, exist_ok=True)
+
+        bounds_data = {
+            "omega_bounds": {
+                "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
+                "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
+            },
+            "euler_ceiling": 100,
+            "search_bounds": {
+                "target_min_log10": {"value": 37},
+                "target_max_log10": {"value": 43},
+                "sieve_limit": {"value": sieve_limit},
+                "max_exponent": {"value": max_exponent},
+                "prefix_stop_threshold": {"value": 100000000000},
+            },
+        }
+        bounds_bytes = json.dumps(bounds_data).encode("utf-8")
+        bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
+        bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+        with open(bounds_path, "wb") as f:
+            f.write(bounds_bytes)
+
+        manifest_data = {
+            "status": "verified",
+            "bounds_manifest_hash": bounds_hash,
+            "theorems": [
+                {
+                    "name": "UALBF.QPN.Valuation.exact_val",
+                    "file": "UALBF/QPN/Valuation.lean",
+                    "status": "proven",
+                    "checksum": "aaa1",
+                },
+                {
+                    "name": "UALBF.QPN.TouchardQPN.touchard_mod24",
+                    "file": "UALBF/QPN/TouchardQPN.lean",
+                    "status": "proven",
+                    "checksum": "bbb2",
+                },
+                {
+                    "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
+                    "file": "UALBF/Pure/ABCConjecture.lean",
+                    "status": "conjectural",
+                    "hypothesis_dependency": "ABCConjectureStatement",
+                    "checksum": "ccc3",
+                },
+            ],
+        }
+        manifest_bytes = json.dumps(manifest_data).encode("utf-8")
+        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        manifest_path = os.path.join(root_dir, "proof_manifest.json")
+        with open(manifest_path, "wb") as f:
+            f.write(manifest_bytes)
+
+        cert = _minimal_cert(manifest_hash=manifest_hash)
+        cert_path = os.path.join(out_dir, "cert.json")
+        with open(cert_path, "w", encoding="utf-8") as f:
+            json.dump(cert, f)
+
+        return out_dir, bounds_path, manifest_path, cert_path
+
+    def test_emits_manifest_sieve_and_lean_macros_and_module_table(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, cert_path = self._create_manifest_env(
+                root_dir, sieve_limit=0, max_exponent=0
+            )
+            ingest_cert.write_telemetry_tex(
+                cert_path=cert_path,
+                manifest_path=manifest_path,
+                bounds_path=bounds_path,
+                output_dir=out_dir,
+            )
+
+            with open(os.path.join(out_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tel_tex = f.read()
+            self.assertIn(
+                "\\newcommand{\\ManifestPrefixStopThreshold}{100,000,000,000}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestEffectiveSieveLimit}{316,227}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestSieveLimitMode}{dynamic}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestProvenTheoremCount}{2}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestConjecturalTheoremCount}{1}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\ManifestModuleCount}{3}",
+                tel_tex,
+            )
+
+            with open(
+                os.path.join(out_dir, "verification_manifest.tex"), encoding="utf-8"
+            ) as f:
+                verif_tex = f.read()
+            self.assertIn("\\label{tab:module_manifest}", verif_tex)
+            self.assertIn("\\texttt{UALBF/QPN/Valuation.lean} & 1 & 0", verif_tex)
+            self.assertIn("\\texttt{UALBF/QPN/TouchardQPN.lean} & 1 & 0", verif_tex)
+            self.assertIn("\\texttt{UALBF/Pure/ABCConjecture.lean} & 0 & 1", verif_tex)
+            self.assertIn(
+                "\\textbf{Total (3 modules)} & \\textbf{2} & \\textbf{1}", verif_tex
+            )
+
+    def test_removed_architecture_terms_rejected(self):
+        for bad_line in [
+            "The engine uses \\texttt{Rns512} arithmetic.\n",
+            "Legacy RNS512 channels were used.\n",
+            "GPU batching via Apple Metal shaders.\n",
+            "Uses Montgomery multiplication on 512-bit words.\n",
+        ]:
+            with (
+                self.subTest(bad_line=bad_line.strip()),
+                tempfile.TemporaryDirectory() as tmp_dir,
+            ):
+                tel_path = os.path.join(tmp_dir, "telemetry.tex")
+                with open(tel_path, "w", encoding="utf-8") as f:
+                    f.write("\\newcommand{\\TelemetryMaxLog}{43}\n")
+                sec_path = os.path.join(tmp_dir, "section.tex")
+                with open(sec_path, "w", encoding="utf-8") as f:
+                    f.write(bad_line)
+
+                captured_err = io.StringIO()
+                with mock.patch.object(sys, "stderr", captured_err):
+                    ok = ingest_cert.check_manuscript_compliance(
+                        base_dir=tmp_dir,
+                        telemetry_tex_path=tel_path,
+                        raise_on_error=False,
+                    )
+                self.assertFalse(ok)
+                self.assertIn("Removed architecture term", captured_err.getvalue())
+
+    def test_historical_citation_opt_out_allows_legitimate_citations(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tel_path = os.path.join(tmp_dir, "telemetry.tex")
+            with open(tel_path, "w", encoding="utf-8") as f:
+                f.write("\\newcommand{\\TelemetryMaxLog}{43}\n")
+            sec_path = os.path.join(tmp_dir, "section.tex")
+            with open(sec_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "See Montgomery (1973) on pair correlation. % allow-historical-citation\n"
+                    "\\begin{historicalnote}\n"
+                    "Earlier prototypes considered Apple Metal and Rns512.\n"
+                    "\\end{historicalnote}\n"
+                )
+            ok = ingest_cert.check_manuscript_compliance(
+                base_dir=tmp_dir,
+                telemetry_tex_path=tel_path,
+                raise_on_error=False,
+            )
+            self.assertTrue(ok)
+
+    def test_legacy_sieve_bounds_rejected_in_dynamic_mode(self):
+        for bad_line in [
+            "Primes below 250{,}000 are sieved.\n",
+            "Primes below 250,000 are sieved.\n",
+            "Exponents satisfy $2e \\le 8$.\n",
+            "Exponents $2e \\in \\{2, 4, 6, 8\\}$ are tested.\n",
+        ]:
+            with (
+                self.subTest(bad_line=bad_line.strip()),
+                tempfile.TemporaryDirectory() as tmp_dir,
+            ):
+                bounds_path = os.path.join(tmp_dir, "bounds_manifest.json")
+                with open(bounds_path, "w", encoding="utf-8") as f:
+                    json.dump(
+                        {
+                            "search_bounds": {
+                                "sieve_limit": {"value": 0},
+                                "max_exponent": {"value": 0},
+                                "prefix_stop_threshold": {"value": 100000000000},
+                            }
+                        },
+                        f,
+                    )
+                tel_path = os.path.join(tmp_dir, "telemetry.tex")
+                with open(tel_path, "w", encoding="utf-8") as f:
+                    f.write("\\newcommand{\\TelemetryMaxLog}{43}\n")
+                sec_path = os.path.join(tmp_dir, "section.tex")
+                with open(sec_path, "w", encoding="utf-8") as f:
+                    f.write(bad_line)
+
+                captured_err = io.StringIO()
+                with mock.patch.object(sys, "stderr", captured_err):
+                    ok = ingest_cert.check_manuscript_compliance(
+                        base_dir=tmp_dir,
+                        telemetry_tex_path=tel_path,
+                        bounds_path=bounds_path,
+                        raise_on_error=False,
+                    )
+                self.assertFalse(ok)
+                self.assertIn("Hardcoded legacy sieve bound", captured_err.getvalue())
+
+    def test_unknown_lean_theorem_name_rejected_by_validate_paper(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            p_dir = os.path.join(tmp_dir, "paper")
+            os.makedirs(p_dir, exist_ok=True)
+            manifest_path = os.path.join(tmp_dir, "proof_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "theorems": [
+                            {
+                                "name": "UALBF.QPN.AbundancyBound.abundancy_starvation",
+                                "status": "proven",
+                                "checksum": "abc",
+                            }
+                        ]
+                    },
+                    f,
+                )
+            with open(os.path.join(p_dir, "main.tex"), "w", encoding="utf-8") as f:
+                f.write(
+                    "Valid: \\texttt{UALBF.QPN.AbundancyBound.abundancy\\_starvation}.\n"
+                    "Invalid: \\texttt{UALBF.QPN.Fake.nonexistent\\_theorem}.\n"
+                )
+
+            captured_err = io.StringIO()
+            with mock.patch.object(sys, "stderr", captured_err):
+                ok = validate_paper.validate_paper_sources(p_dir, tmp_dir)
+            self.assertFalse(ok)
+            self.assertIn("Unknown Lean 4 theorem reference", captured_err.getvalue())
+            self.assertIn("UALBF.QPN.Fake.nonexistent_theorem", captured_err.getvalue())
 
 
 if __name__ == "__main__":

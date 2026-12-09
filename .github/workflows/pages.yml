@@ -4,35 +4,77 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   NIX_ARCH: "x86_64-linux"
   PYTHONUNBUFFERED: "1"
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - Unified Publication & Verification Build
     branches:
       - main
-  pull_request:
-    paths:
-      - "site/**"
-      - ".github/workflows/pages.yml"
-      - "flake.nix"
-      - "flake.lock"
-      - "ualbf-project/proof_manifest.json"
-      - "ualbf-project/bounds_manifest.json"
+    types:
+      - completed
   workflow_dispatch:
 
 jobs:
   build:
     name: Build Static Site & Paper Bundle
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main')
+    permissions:
+      actions: read
+      contents: read
+      attestations: write
+      id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download Static Site Artifact
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: static-site
+          path: artifacts/static-site
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Compiled Paper Artifact
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: compiled-paper
+          path: artifacts/compiled-paper
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify Downloaded Artifacts and Assemble _site
+        if: github.event_name == 'workflow_run'
+        run: |
+          set -euo pipefail
+          (
+            cd artifacts/compiled-paper
+            sha256sum -c main.pdf.sha256
+          )
+          (
+            cd artifacts/static-site/dist
+            sha256sum -c --quiet ../site.sha256
+          )
+          rm -rf _site
+          mkdir -p _site
+          cp -a artifacts/static-site/dist/. _site/
+          cp artifacts/compiled-paper/main.pdf _site/main.pdf
+          chmod -R u+w _site
+          touch _site/.nojekyll
+
+      - name: Checkout Repository
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Nix & Cache
+        if: github.event_name == 'workflow_dispatch'
         uses: ./.github/actions/setup-nix
         with:
           cache-role: pages-site
@@ -40,6 +82,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and Check Static Site (Nix)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           SITE_OUT=$(nix build ".#checks.${NIX_ARCH}.site" --no-link --print-out-paths)
           echo "Built static site at: $SITE_OUT"
@@ -50,17 +93,36 @@ jobs:
           touch _site/.nojekyll
 
       - name: Build Compiled LaTeX Paper and Bundle main.pdf
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'workflow_dispatch'
         run: |
           PAPER_OUT=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --no-link --print-out-paths)
           cp "$PAPER_OUT/main.pdf" _site/main.pdf
 
-      - name: Configure GitHub Pages
+      - name: Generate SHA-256 Checksums
+        run: |
+          set -euo pipefail
+          (
+            cd _site
+            find . -type f ! -path './SHA256SUMS' -print0 \
+              | LC_ALL=C sort -z \
+              | xargs -0 -r sha256sum \
+              | sed 's|  \./|  |' > SHA256SUMS
+            sha256sum -c --quiet SHA256SUMS
+          )
+
+      - name: Attest Build Provenance for Site & Paper Artifacts
         if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            _site/main.pdf
+            _site/data/verified-manifests.json
+            _site/SHA256SUMS
+
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
 
       - name: Upload GitHub Pages Artifact
-        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: _site
@@ -69,7 +131,7 @@ jobs:
     name: Deploy to GitHub Pages
     runs-on: ubuntu-latest
     needs: build
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request' && github.event.workflow_run.head_branch == 'main')
     permissions:
       pages: write
       id-token: write

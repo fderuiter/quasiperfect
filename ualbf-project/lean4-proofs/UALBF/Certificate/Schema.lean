@@ -36,7 +36,7 @@ inductive LeafReason where
   | abundancyStarvation (kMax : Nat)
   | abundancyTailBound (kMax : Nat)
   | prefixSigmaCoprime (d : Nat)
-  | lastPrimeDiscriminant (s : Nat)
+  | lastPrimeDiscriminant
   | singlePrimeQuadratic
   | twoPrimeTerminal (pMax : Nat)
   | unsound (reason : String)

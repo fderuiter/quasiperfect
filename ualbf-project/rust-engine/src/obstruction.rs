@@ -1,4 +1,4 @@
-use crate::lean_ffi::{check_mod_3, check_mod_5, check_mod_8, check_mod_9, check_touchard};
+use crate::lean_ffi::{check_mod_3, check_mod_5, check_mod_9, check_touchard};
 use crate::types::Uint;
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +39,7 @@ pub enum StaticRejectionReason {
     Mod3,
     Mod5,
     Mod8,
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     Mod9,
     Touchard,
 }
@@ -71,13 +71,13 @@ pub fn get_component_static_rejection(
     two_e: u32,
     partition: Mod3Partition,
 ) -> Option<StaticRejectionReason> {
-    if partition == Mod3Partition::DivisibleBy3 && check_mod_3(p, two_e) {
+    if partition == Mod3Partition::DivisibleBy3 && check_mod_3_native(p, two_e) {
         Some(StaticRejectionReason::Mod3)
-    } else if check_mod_5(p, two_e) {
+    } else if check_mod_5_native(p, two_e) {
         Some(StaticRejectionReason::Mod5)
     } else if check_mod_8_native(p, two_e) {
         Some(StaticRejectionReason::Mod8)
-    } else if check_touchard(p, two_e) {
+    } else if check_touchard_native(p, two_e) {
         Some(StaticRejectionReason::Touchard)
     } else {
         None
@@ -175,7 +175,7 @@ pub struct Mod8Obstruction;
 impl Obstruction for Mod8Obstruction {
     fn check_prime_factor(&self, q: &Uint) -> bool {
         let low_word = u64::from_le_bytes(q.to_le_bytes()[..8].try_into().unwrap());
-        !check_mod_8(low_word)
+        check_mod_8_factor_native(low_word)
     }
 
     fn check_component(&self, p: u64, two_e: u32) -> bool {
@@ -379,5 +379,53 @@ mod tests {
             StaticRejectionReason::Touchard.lean_theorem_tag(),
             "lean: UALBF.Engine.TouchardBridge.touchard_bridge"
         );
+    }
+
+    #[test]
+    fn test_static_rejection_and_mod8_factor_parity_with_lean_ffi() {
+        crate::lean_ffi::initialize_lean_runtime();
+        crate::lean_ffi::initialize_lean_worker_thread();
+
+        let boundary_primes: &[u64] = &[2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 97, 101];
+        let boundary_exponents: &[u32] = &[1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20];
+
+        for &p in boundary_primes {
+            for &two_e in boundary_exponents {
+                for partition in Mod3Partition::ALL {
+                    let expected_ffi = if partition == Mod3Partition::DivisibleBy3
+                        && crate::lean_ffi::check_mod_3(p, two_e)
+                    {
+                        Some(StaticRejectionReason::Mod3)
+                    } else if crate::lean_ffi::check_mod_5(p, two_e) {
+                        Some(StaticRejectionReason::Mod5)
+                    } else if check_mod_8_native(p, two_e) {
+                        Some(StaticRejectionReason::Mod8)
+                    } else if crate::lean_ffi::check_touchard(p, two_e) {
+                        Some(StaticRejectionReason::Touchard)
+                    } else {
+                        None
+                    };
+                    assert_eq!(
+                        get_component_static_rejection(p, two_e, partition),
+                        expected_ffi,
+                        "Parity mismatch for get_component_static_rejection(p={}, two_e={}, partition={:?})",
+                        p,
+                        two_e,
+                        partition
+                    );
+                }
+            }
+        }
+
+        let mod8 = Mod8Obstruction;
+        for q in 1..=256u64 {
+            let native_forbidden = mod8.check_prime_factor(&Uint::from_u64(q));
+            let ffi_forbidden = !crate::lean_ffi::check_mod_8(q);
+            assert_eq!(
+                native_forbidden, ffi_forbidden,
+                "Mod8Obstruction::check_prime_factor parity mismatch at q={}",
+                q
+            );
+        }
     }
 }

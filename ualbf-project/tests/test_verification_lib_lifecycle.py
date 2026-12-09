@@ -6,13 +6,13 @@ from unittest import mock
 
 import pytest
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-PAPER_DIR = PROJECT_DIR / "paper"
-
 import auditor
 import cert_util
 import ingest_cert
 import verify_cert
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+PAPER_DIR = PROJECT_DIR / "paper"
 
 
 class TestMakefileExtensionLifecycle:
@@ -86,7 +86,6 @@ class TestCentralizedLoaderDiagnostics:
         orig_hash_tcb = cert_util.hash_tcb
         orig_hash_ext = cert_util.hash_extension_tcb
         orig_check_path = cert_util.check_path_continuity
-        orig_verus = cert_util.compute_verus_hashes
         orig_sys_path = list(sys.path)
 
         try:
@@ -114,7 +113,6 @@ class TestCentralizedLoaderDiagnostics:
             cert_util.hash_tcb = orig_hash_tcb
             cert_util.hash_extension_tcb = orig_hash_ext
             cert_util.check_path_continuity = orig_check_path
-            cert_util.compute_verus_hashes = orig_verus
 
     def test_consistent_recovery_instructions_across_entrypoints(
         self, tmp_path, monkeypatch, capsys
@@ -133,10 +131,6 @@ class TestCentralizedLoaderDiagnostics:
         expected_msg = str(load_exc.value)
         assert "PyInit_verification_lib" in expected_msg
         assert "make -C ualbf-project verification-lib" in expected_msg
-
-        with pytest.raises(ImportError) as verus_exc:
-            cert_util.get_verus_proof_hashes(tmp_path)
-        assert str(verus_exc.value) == expected_msg
 
         with pytest.raises(SystemExit) as verify_exit:
             verify_cert.verify_telemetry_paths(
@@ -206,9 +200,6 @@ class TestAuditorEnsureVerificationLib:
     ):
         (tmp_path / "lean4-proofs").mkdir()
         (tmp_path / "rust-engine" / "src").mkdir(parents=True)
-        (tmp_path / "rust-engine" / "src" / "verus_proofs.rs").write_text(
-            "verus! {}", encoding="utf-8"
-        )
         (tmp_path / "bounds_manifest.json").write_text(
             json.dumps(
                 {
@@ -236,7 +227,6 @@ class TestAuditorEnsureVerificationLib:
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },
@@ -258,9 +248,6 @@ class TestAuditorEnsureVerificationLib:
         monkeypatch.setattr(auditor, "ensure_verification_lib", fake_ensure)
         monkeypatch.setattr(auditor, "check_documentation", lambda *a, **kw: True)
         monkeypatch.setattr(auditor, "check_imports", lambda *a, **kw: True)
-        monkeypatch.setattr(
-            cert_util, "get_verus_proof_hashes", lambda *a, **kw: {"fn_a": "0" * 64}
-        )
         monkeypatch.setattr(
             auditor.subprocess,
             "run",

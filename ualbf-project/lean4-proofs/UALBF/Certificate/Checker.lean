@@ -3,9 +3,10 @@ import UALBF.Certificate.Core
 /-!
 # UALBF Proof-Tree Certificate Diagnostic Checker
 
-Diagnostic path-reporting wrappers (`checkCertDetailed`, `checkSkeletonDetailed`,
-`checkShardTreeDetailed`) built on top of the zero-Mathlib executable core in
-`UALBF.Certificate.Core`.
+Re-exports the zero-Mathlib executable core (`UALBF.Certificate.Core`) and
+provides human-readable diagnostic path-reporting checkers (`checkCertDetailed`,
+`checkSkeletonDetailed`, `checkShardTreeDetailed`) for the standalone native
+`validator` CLI.
 -/
 
 namespace UALBF.Certificate
@@ -49,15 +50,15 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
     | .directCheck =>
       Except.error s!"{path}: direct_check failed (prefix product N_L={ctx.prefixProd}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .abundancyOverflow =>
-      Except.error s!"{path}: abundancy_overflow failed (σ(N_L)={ctx.sigmaPrefix} does not exceed 2*N_L+1={2 * ctx.prefixProd + 1})"
+      Except.error s!"{path}: abundancy_overflow failed (σ(N_L)={ctx.sigmaPrefix} does not exceed overflow threshold for N_L={ctx.prefixProd})"
     | .abundancyStarvation kMax =>
       Except.error s!"{path}: abundancy_starvation(k_max={kMax}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
     | .abundancyTailBound kMax =>
       Except.error s!"{path}: abundancy_tail_bound(k_max={kMax}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
     | .prefixSigmaCoprime d =>
       Except.error s!"{path}: prefix_sigma_coprime(d={d}) failed (N_L={ctx.prefixProd}, σ(N_L)={ctx.sigmaPrefix})"
-    | .lastPrimeDiscriminant s =>
-      Except.error s!"{path}: last_prime_discriminant(s={s}) failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
+    | .lastPrimeDiscriminant =>
+      Except.error s!"{path}: last_prime_discriminant failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
     | .singlePrimeQuadratic =>
       Except.error s!"{path}: single_prime_quadratic failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
     | .twoPrimeTerminal pMax =>
@@ -68,7 +69,7 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
 /-- Find the first admissible `z ≤ zMax` missing from `zs`, if any. -/
 def firstMissingAdmissible (zs : List Nat) (ctx : BranchCtx) (zMax : Nat) : Option Nat :=
   (List.range (zMax + 1)).find? fun z =>
-    isAdmissibleSuffixRoot ctx z && !memNat z zs
+    isAdmissibleSuffixRoot ctx z && !(zs.any (fun z' => z' == z))
 
 /-- Diagnostic proof-tree checker returning the exact failing node path on rejection. -/
 def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : String) :
@@ -79,7 +80,7 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
     Except.error s!"{path}: shard_ref '{shardId}' is not permitted in monolithic proof-tree verification"
   | .splitPrimePower p e notDiv exact higher =>
     let here := s!"{path} -> splitPrimePower(p={p},e={e})"
-    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !memNat p ctx.excluded) then
+    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
       Except.error s!"{here}: invalid prime-power split parameters"
     else if ctx.hasHigherDiv p (2 * e) then do
       checkNodeDetailed exact (ctx.withExact p e) bound (here ++ ".exact")
@@ -132,7 +133,7 @@ where
       List (Nat × CertTree) → BranchCtx → Nat → Nat → Nat → String → Except String Unit
     | [], _, _, _, _, _ => Except.ok ()
     | (p, child) :: rest, ctx, bound, m, pMax, here =>
-      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !memNat p ctx.excluded) then
+      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
         Except.error s!"{here}[p={p}]: invalid min-prime child parameter"
       else do
         checkNodeDetailed child (ctx.withMinPrimeChoice p) bound s!"{here}[p={p}]"
@@ -163,7 +164,7 @@ def checkSkeletonNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
         Except.error s!"{path}: shard_ref '{shardId}' expected_ctx mismatch"
   | .splitPrimePower p e notDiv exact higher =>
     let here := s!"{path} -> splitPrimePower(p={p},e={e})"
-    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !memNat p ctx.excluded) then
+    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
       Except.error s!"{here}: invalid prime-power split parameters"
     else if ctx.hasHigherDiv p (2 * e) then do
       checkSkeletonNodeDetailed exact (ctx.withExact p e) bound specs (here ++ ".exact")
@@ -217,7 +218,7 @@ where
         Except String Unit
     | [], _, _, _, _, _, _ => Except.ok ()
     | (p, child) :: rest, ctx, bound, specs, m, pMax, here =>
-      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !memNat p ctx.excluded) then
+      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
         Except.error s!"{here}[p={p}]: invalid min-prime child parameter"
       else do
         checkSkeletonNodeDetailed child (ctx.withMinPrimeChoice p) bound specs s!"{here}[p={p}]"

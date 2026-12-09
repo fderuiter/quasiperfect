@@ -1,0 +1,33 @@
+{
+  "folders": [
+    {
+      "name": "UALBF (Repo Root)",
+      "path": "."
+    },
+    {
+      "name": "Lean 4 Proofs",
+      "path": "ualbf-project/lean4-proofs"
+    }
+  ],
+  "settings": {
+    "rust-analyzer.linkedProjects": [
+      "ualbf-project/Cargo.toml"
+    ],
+    "files.watcherExclude": {
+      "**/.lake/**": true,
+      "**/target/**": true
+    },
+    "[lean4]": {
+      "editor.insertSpaces": true,
+      "editor.tabSize": 2,
+      "files.trimTrailingWhitespace": true,
+      "files.insertFinalNewline": true
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "leanprover.lean4",
+      "rust-lang.rust-analyzer"
+    ]
+  }
+}

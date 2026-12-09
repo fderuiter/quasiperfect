@@ -4,10 +4,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use smallvec::SmallVec;
 use std::cell::RefCell;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use std::thread::JoinHandle;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -174,9 +173,12 @@ impl TraceEmitter for Sender<TraceEvent> {
     }
 }
 
+pub type TraceLineCallback = Box<dyn FnMut(String) -> std::io::Result<()>>;
+
 pub enum TraceSink {
     Channel(Sender<TraceEvent>),
     Direct(RefCell<BufWriter<File>>),
+    LineCallback(RefCell<TraceLineCallback>),
 }
 
 impl TraceSink {
@@ -192,6 +194,13 @@ impl TraceSink {
         ))))
     }
 
+    pub fn from_line_callback<F>(callback: F) -> Self
+    where
+        F: FnMut(String) -> std::io::Result<()> + 'static,
+    {
+        Self::LineCallback(RefCell::new(Box::new(callback)))
+    }
+
     pub fn emit(&self, event: TraceEvent) -> std::io::Result<()> {
         match self {
             Self::Channel(tx) => send_trace_event(tx, event)
@@ -204,6 +213,11 @@ impl TraceSink {
                 w.write_all(b"\n")?;
                 Ok(())
             }
+            Self::LineCallback(callback) => {
+                let line = serialize_trace_event_to_json_line(&event)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                (callback.borrow_mut())(line)
+            }
         }
     }
 
@@ -215,6 +229,7 @@ impl TraceSink {
                 w.flush()?;
                 Ok(())
             }
+            Self::LineCallback(_) => Ok(()),
         }
     }
 }
@@ -463,55 +478,351 @@ impl TraceWriter {
     }
 }
 
-pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
-    let path = std::path::Path::new(file_path);
-    if !path.exists() {
-        return Ok(());
-    }
-    let content = std::fs::read_to_string(path)?;
-    if content.trim().is_empty() {
-        return Ok(());
-    }
+#[cfg(all(test, feature = "signing"))]
+thread_local! {
+    static CANONICALIZE_PASS_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-    struct Record {
+#[cfg(all(test, feature = "signing"))]
+pub(crate) fn reset_canonicalize_pass_count() {
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(all(test, feature = "signing"))]
+pub(crate) fn canonicalize_pass_count() -> usize {
+    CANONICALIZE_PASS_COUNT.with(|c| c.get())
+}
+
+struct TraceSortKey {
+    partition_rank: u8,
+    work_unit_id: usize,
+    step_index: u64,
+}
+
+enum TraceSortField {
+    Partition,
+    WorkUnitId,
+    StepIndex,
+    Ignore,
+}
+
+impl<'de> Deserialize<'de> for TraceSortField {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct FieldVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for FieldVisitor {
+            type Value = TraceSortField;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON object key")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+            where
+                E: serde::de::Error,
+            {
+                Ok(match v {
+                    "partition" => TraceSortField::Partition,
+                    "work_unit_id" => TraceSortField::WorkUnitId,
+                    "step_index" => TraceSortField::StepIndex,
+                    _ => TraceSortField::Ignore,
+                })
+            }
+        }
+
+        deserializer.deserialize_identifier(FieldVisitor)
+    }
+}
+
+struct PartitionRankValue(u8);
+
+impl<'de> Deserialize<'de> for PartitionRankValue {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct PartitionVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for PartitionVisitor {
+            type Value = PartitionRankValue;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(match v {
+                    "divisible_by_3" => 0,
+                    "coprime_to_3" => 1,
+                    _ => 2,
+                }))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(PartitionRankValue(2))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(PartitionRankValue(2))
+            }
+        }
+
+        deserializer.deserialize_any(PartitionVisitor)
+    }
+}
+
+struct OptionalU64Value(u64);
+
+impl<'de> Deserialize<'de> for OptionalU64Value {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct U64Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for U64Visitor {
+            type Value = OptionalU64Value;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(v))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(OptionalU64Value(0))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(OptionalU64Value(0))
+            }
+        }
+
+        deserializer.deserialize_any(U64Visitor)
+    }
+}
+
+impl<'de> Deserialize<'de> for TraceSortKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct TraceSortKeyVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for TraceSortKeyVisitor {
+            type Value = TraceSortKey;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a JSON trace record")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::MapAccess<'de>,
+            {
+                let mut partition_rank: u8 = 2;
+                let mut work_unit_id: usize = 0;
+                let mut step_index: u64 = 0;
+
+                while let Some(field) = map.next_key::<TraceSortField>()? {
+                    match field {
+                        TraceSortField::Partition => {
+                            partition_rank = map.next_value::<PartitionRankValue>()?.0;
+                        }
+                        TraceSortField::WorkUnitId => {
+                            work_unit_id = map.next_value::<OptionalU64Value>()?.0 as usize;
+                        }
+                        TraceSortField::StepIndex => {
+                            step_index = map.next_value::<OptionalU64Value>()?.0;
+                        }
+                        TraceSortField::Ignore => {
+                            let _ = map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(TraceSortKey {
+                    partition_rank,
+                    work_unit_id,
+                    step_index,
+                })
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: serde::de::SeqAccess<'de>,
+            {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(TraceSortKey {
+                    partition_rank: 2,
+                    work_unit_id: 0,
+                    step_index: 0,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(TraceSortKeyVisitor)
+    }
+}
+
+pub fn canonicalize_trace_content_to_file(
+    content: &str,
+    file_path: &str,
+) -> std::io::Result<String> {
+    #[cfg(all(test, feature = "signing"))]
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(c.get() + 1));
+
+    let path = Path::new(file_path);
+
+    struct Record<'a> {
         partition_rank: u8,
         work_unit_id: usize,
         step_index: u64,
-        line: String,
+        line: &'a str,
     }
 
-    let mut records: Vec<Record> = Vec::new();
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+    let mut records: Vec<Record<'_>> = Vec::new();
+    if !content.trim().is_empty() {
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Ok(key) = serde_json::from_str::<TraceSortKey>(trimmed) {
+                records.push(Record {
+                    partition_rank: key.partition_rank,
+                    work_unit_id: key.work_unit_id,
+                    step_index: key.step_index,
+                    line: trimmed,
+                });
+            }
         }
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
-            let partition_rank = match v.get("partition").and_then(|p| p.as_str()) {
-                Some("divisible_by_3") => 0,
-                Some("coprime_to_3") => 1,
-                _ => 2,
-            };
-            let work_unit_id = v.get("work_unit_id").and_then(|w| w.as_u64()).unwrap_or(0) as usize;
-            let step_index = v.get("step_index").and_then(|s| s.as_u64()).unwrap_or(0);
-            records.push(Record {
-                partition_rank,
-                work_unit_id,
-                step_index,
-                line: trimmed.to_string(),
-            });
-        }
+
+        records.sort_by(|a, b| {
+            a.partition_rank
+                .cmp(&b.partition_rank)
+                .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
+                .then_with(|| a.step_index.cmp(&b.step_index))
+                .then_with(|| a.line.cmp(b.line))
+        });
     }
 
-    records.sort_by(|a, b| {
-        a.partition_rank
-            .cmp(&b.partition_rank)
-            .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
-            .then_with(|| a.step_index.cmp(&b.step_index))
-            .then_with(|| a.line.cmp(&b.line))
-    });
-
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let filename = path
         .file_name()
         .and_then(|f| f.to_str())
@@ -519,7 +830,7 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
     let temp_path = parent.join(format!(".{}.tmp.{}", filename, std::process::id()));
 
     struct TempFileGuard<'a> {
-        path: &'a std::path::Path,
+        path: &'a Path,
         committed: bool,
     }
     impl<'a> Drop for TempFileGuard<'a> {
@@ -535,762 +846,41 @@ pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
         committed: false,
     };
 
+    let mut hasher = Sha256::new();
     {
-        let mut file = File::create(&temp_path)?;
-        for r in records {
-            file.write_all(r.line.as_bytes())?;
-            file.write_all(b"\n")?;
+        let file = File::create(&temp_path)?;
+        let mut writer = BufWriter::with_capacity(256 * 1024, file);
+        for r in &records {
+            let bytes = r.line.as_bytes();
+            writer.write_all(bytes)?;
+            writer.write_all(b"\n")?;
+            hasher.update(bytes);
+            hasher.update(b"\n");
         }
-        file.sync_all()?;
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
     }
 
     std::fs::rename(&temp_path, path)?;
     guard.committed = true;
-    Ok(())
+    Ok(hex::encode(hasher.finalize()))
 }
 
-/// Sound leaf refutation reason matching `UALBF.Certificate.LeafReason` in Lean 4.
-/// Unsound or unproven prune rules (such as `cdg_forced_cascade` or `ruleB_pruning`)
-/// are intentionally excluded from this type.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum CertLeafReason {
-    TargetBound,
-    SieveMod8 {
-        p: u64,
-        e: u32,
-        q: u64,
-    },
-    SieveMod3 {
-        p: u64,
-        e: u32,
-    },
-    SieveMod5 {
-        p: u64,
-        e: u32,
-    },
-    TouchardMod24,
-    PrasadSunitha {
-        prime_limit: u64,
-        components: Vec<u64>,
-    },
-    EulerCeiling,
-    #[serde(rename = "coprime3_omega8")]
-    Coprime3Omega8 {
-        prime_limit: u64,
-        components: Vec<u64>,
-    },
-    #[serde(rename = "div3_omega7")]
-    Div3Omega7 {
-        prime_limit: u64,
-        components: Vec<u64>,
-    },
-    Mod8ExpBound {
-        p: u64,
-        e: u32,
-    },
-    SuffixCongruence,
-    DirectCheck,
-    AbundancyOverflow,
-    AbundancyStarvation {
-        k_max: u32,
-    },
-    AbundancyTailBound {
-        k_max: u32,
-    },
-    PrefixSigmaCoprime {
-        d: String,
-    },
-    LastPrimeDiscriminant {
-        s: String,
-    },
-    SinglePrimeQuadratic,
-    TwoPrimeTerminal {
-        p_max: u64,
-    },
-}
-
-/// Child entry for a `split_bipartition` node associating odd suffix root `z`
-/// (`N_R = z^2`) with its refutation subtree.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct CertBipartitionChild {
-    pub z: u64,
-    pub tree: CertTreeNode,
-}
-
-/// Child entry for a `split_min_prime` node associating the smallest unassigned
-/// odd prime factor `p` (`p^2 | N`) with its refutation subtree.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct CertMinPrimeChild {
-    pub p: u64,
-    pub tree: CertTreeNode,
-}
-
-/// Inductive proof-tree node matching `UALBF.Certificate.CertTree` in Lean 4.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "node", rename_all = "snake_case")]
-pub enum CertTreeNode {
-    Leaf {
-        reason: CertLeafReason,
-    },
-    SplitPrimePower {
-        p: u64,
-        e: u32,
-        not_div: Box<CertTreeNode>,
-        exact: Box<CertTreeNode>,
-        higher: Box<CertTreeNode>,
-    },
-    SplitMinPrime {
-        p_max: u64,
-        no_more: Box<CertTreeNode>,
-        children: Vec<CertMinPrimeChild>,
-        tail: Box<CertTreeNode>,
-    },
-    BranchNextPrime {
-        p_max: u64,
-        no_more: Box<CertTreeNode>,
-        children: Vec<CertMinPrimeChild>,
-        tail: Box<CertTreeNode>,
-    },
-    SplitBipartition {
-        z_max: u64,
-        children: Vec<CertBipartitionChild>,
-    },
-    ShardRef {
-        shard_id: String,
-    },
-}
-
-/// Serialized branch context matching `UALBF.Certificate.BranchCtx` in Lean 4.
-/// Lists (`exact_vals`, `excluded`, `higher_divs`) preserve Lean 4 prepend order
-/// so structural equality `spec.expectedCtx == ctx` succeeds directly.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct CertBranchCtx {
-    pub exact_vals: Vec<(u64, u32)>,
-    pub prefix_prod: String,
-    pub sigma_prefix: String,
-    pub excluded: Vec<u64>,
-    pub higher_divs: Vec<(u64, u32)>,
-    pub min_prime: u64,
-    pub fixed_suffix: Option<u64>,
-}
-
-/// Shard descriptor in `bundle_manifest.json` matching `UALBF.Certificate.ShardSpec`.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ProofTreeShardSpec {
-    pub shard_id: String,
-    pub file: String,
-    pub sha256: String,
-    pub expected_ctx: CertBranchCtx,
-}
-
-/// Sharded bundle manifest matching `UALBF.Certificate.BundleManifest` in Lean 4.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ProofTreeBundleManifest {
-    pub bound: String,
-    pub root_file: String,
-    pub root_sha256: String,
-    pub shards: Vec<ProofTreeShardSpec>,
-}
-
-/// Individual shard file matching `UALBF.Certificate.ShardFile` in Lean 4.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ProofTreeShardFile {
-    pub shard_id: String,
-    pub bound: String,
-    pub ctx: CertBranchCtx,
-    pub tree: CertTreeNode,
-}
-
-/// Standalone proof-tree certificate file matching `UALBF.Certificate.CertFile` in Lean 4.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct ProofTreeCertificate {
-    pub bound: String,
-    pub tree: CertTreeNode,
-}
-
-static TEMP_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
-
-struct ProofTreeTempFileGuard {
-    path: PathBuf,
-    committed: bool,
-}
-
-impl Drop for ProofTreeTempFileGuard {
-    fn drop(&mut self) {
-        if !self.committed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
-fn resolve_proof_tree_output_target(file_path: &str) -> std::io::Result<(&Path, &Path, String)> {
-    if file_path.is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "output path must not be empty",
-        ));
-    }
-    if file_path.ends_with('/') || file_path.ends_with(std::path::MAIN_SEPARATOR) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("output path '{}' refers to a directory", file_path),
-        ));
-    }
+pub fn canonicalize_trace_file_with_hash(file_path: &str) -> std::io::Result<String> {
     let path = Path::new(file_path);
-    let filename = path
-        .file_name()
-        .and_then(|f| f.to_str())
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("output path '{}' does not specify a file name", file_path),
-            )
-        })?
-        .to_string();
-    if path.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("output path '{}' is a directory", file_path),
-        ));
+    if !path.exists() {
+        return Ok(hex::encode(Sha256::digest(b"")));
     }
-    let parent = match path.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p,
-        _ => Path::new("."),
-    };
-    if !parent.exists() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("parent directory '{}' does not exist", parent.display()),
-        ));
-    }
-    if !parent.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("parent path '{}' is not a directory", parent.display()),
-        ));
-    }
-    Ok((path, parent, filename))
-}
-
-fn next_sibling_temp_path(parent: &Path, filename: &str, tag: &str) -> PathBuf {
-    let seq = TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
-    parent.join(format!(
-        ".{}.{}.{}.{}",
-        filename,
-        tag,
-        std::process::id(),
-        seq
-    ))
-}
-
-/// Validates that `file_path` is a writable target file location before expensive
-/// proof-tree generation begins: checks that `file_path` is not a directory, its
-/// parent directory exists, and creating/removing a sibling temporary file succeeds.
-pub fn preflight_proof_tree_output_path(file_path: &str) -> std::io::Result<()> {
-    let (_path, parent, filename) = resolve_proof_tree_output_target(file_path)?;
-    let probe_path = next_sibling_temp_path(parent, &filename, "probe");
-    let _guard = ProofTreeTempFileGuard {
-        path: probe_path.clone(),
-        committed: false,
-    };
-    let probe_file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&probe_path)?;
-    drop(probe_file);
-    Ok(())
-}
-
-/// Deterministically writes a `ProofTreeCertificate` as canonical JSON to `file_path`
-/// using atomic sibling temp-file staging, `sync_all`, and `std::fs::rename`.
-pub fn write_proof_tree_certificate(
-    file_path: &str,
-    cert: &ProofTreeCertificate,
-) -> std::io::Result<()> {
-    let (path, parent, filename) = resolve_proof_tree_output_target(file_path)?;
-    let json = serde_json::to_string_pretty(cert)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-
-    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
-    let mut guard = ProofTreeTempFileGuard {
-        path: temp_path.clone(),
-        committed: false,
-    };
-
-    {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(json.as_bytes())?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-    }
-
-    std::fs::rename(&temp_path, path)?;
-    guard.committed = true;
-    Ok(())
-}
-
-/// Validates and initializes a sharded proof-tree bundle output directory (`out_dir` and
-/// `out_dir/shards`), probing writability via temporary files before search begins.
-pub fn preflight_proof_tree_bundle_dir(out_dir: &Path) -> std::io::Result<PathBuf> {
-    if out_dir.as_os_str().is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "bundle output directory must not be empty",
-        ));
-    }
-    if out_dir.exists() && !out_dir.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "bundle output path '{}' already exists and is not a directory",
-                out_dir.display()
-            ),
-        ));
-    }
-    let shards_dir = out_dir.join("shards");
-    if shards_dir.exists() && !shards_dir.is_dir() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "bundle shards path '{}' already exists and is not a directory",
-                shards_dir.display()
-            ),
-        ));
-    }
-    std::fs::create_dir_all(&shards_dir)?;
-
-    for (dir, label) in [
-        (out_dir, "bundle_manifest.json"),
-        (&shards_dir, "shard.json"),
-    ] {
-        let probe_path = next_sibling_temp_path(dir, label, "probe");
-        let _guard = ProofTreeTempFileGuard {
-            path: probe_path.clone(),
-            committed: false,
-        };
-        let probe_file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe_path)?;
-        drop(probe_file);
-    }
-
-    Ok(out_dir.to_path_buf())
-}
-
-/// Atomically writes `value` as pretty-printed JSON with a trailing newline to `file_path`
-/// and returns the lowercase hex SHA-256 digest of the exact bytes written to disk.
-pub fn write_json_atomic_with_sha256<T: Serialize>(
-    file_path: &Path,
-    value: &T,
-) -> std::io::Result<String> {
-    let path_str = file_path.to_str().ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!("non-UTF-8 output path '{}'", file_path.display()),
-        )
-    })?;
-    let (path, parent, filename) = resolve_proof_tree_output_target(path_str)?;
-    let mut bytes = serde_json::to_string_pretty(value)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
-        .into_bytes();
-    bytes.push(b'\n');
-
-    let digest_hex = hex::encode(Sha256::digest(&bytes));
-
-    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
-    let mut guard = ProofTreeTempFileGuard {
-        path: temp_path.clone(),
-        committed: false,
-    };
-
-    {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-    }
-
-    std::fs::rename(&temp_path, path)?;
-    guard.committed = true;
-    Ok(digest_hex)
+    let content = std::fs::read_to_string(path)?;
+    canonicalize_trace_content_to_file(&content, file_path)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::UintExt;
-
-    #[test]
-    fn test_trace_canonicalization_determinism() {
-        let temp_dir = std::env::temp_dir();
-        let trace_path = temp_dir.join("test_trace.jsonl");
-        let path_str = trace_path.to_str().unwrap();
-
-        let uncanonical_content = r#"{"work_unit_id": 2, "step_index": 0, "n_l": "100", "reason": "raycast"}
-{"work_unit_id": 0, "step_index": 1, "n_l": "200", "reason": "target_bound"}
-{"work_unit_id": 0, "step_index": 0, "n_l": "150", "reason": "touchard"}
-{"work_unit_id": 1, "step_index": 0, "n_l": "300", "reason": "min_factors"}
-"#;
-        std::fs::write(path_str, uncanonical_content).unwrap();
-
-        canonicalize_trace_file(path_str).unwrap();
-
-        let canonical_content = std::fs::read_to_string(path_str).unwrap();
-        let expected = r#"{"work_unit_id": 0, "step_index": 0, "n_l": "150", "reason": "touchard"}
-{"work_unit_id": 0, "step_index": 1, "n_l": "200", "reason": "target_bound"}
-{"work_unit_id": 1, "step_index": 0, "n_l": "300", "reason": "min_factors"}
-{"work_unit_id": 2, "step_index": 0, "n_l": "100", "reason": "raycast"}
-"#;
-        assert_eq!(canonical_content, expected);
-
-        canonicalize_trace_file(path_str).unwrap();
-        let re_canonical_content = std::fs::read_to_string(path_str).unwrap();
-        assert_eq!(re_canonical_content, expected);
-
-        let _ = std::fs::remove_file(path_str);
-    }
-
-    #[test]
-    fn test_trace_writer_default_and_custom_capacity() {
-        let temp_dir = std::env::temp_dir();
-        let path_default = temp_dir.join("test_trace_default.jsonl");
-        let path_custom = temp_dir.join("test_trace_custom.jsonl");
-
-        let tw_default = TraceWriter::new(path_default.to_str().unwrap());
-        assert_eq!(tw_default.sender.capacity(), Some(10_000));
-        let _ = tw_default.finish();
-        let _ = std::fs::remove_file(path_default);
-
-        let tw_custom = TraceWriter::with_capacity(path_custom.to_str().unwrap(), 500);
-        assert_eq!(tw_custom.sender.capacity(), Some(500));
-        let _ = tw_custom.finish();
-        let _ = std::fs::remove_file(path_custom);
-    }
-
-    #[test]
-    fn test_bounded_channel_backpressure_and_critical_events() {
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_trace_backpressure.jsonl");
-        let path_str = path.to_str().unwrap();
-
-        // Small capacity channel to test backpressure
-        let writer = TraceWriter::with_capacity(path_str, 5);
-        let sender = writer.sender.clone();
-
-        let num_events = 50;
-        let sender_handle = std::thread::spawn(move || {
-            for i in 0..num_events {
-                let reason = if i == 25 {
-                    PruneReason::OverflowKill {
-                        s_l_mul: Uint::from_u64(10),
-                        n_l_mul: Uint::from_u64(20),
-                    }
-                } else {
-                    PruneReason::TargetBound
-                };
-
-                let event = TraceEvent {
-                    work_unit_id: 0,
-                    step_index: i as u64,
-                    partition: None,
-                    factors: SmallVec::new(),
-                    n_l: Uint::from_u64(100),
-                    s_l: Uint::from_u64(200),
-                    reason,
-                    verification_status: if i == 25 {
-                        "unverified_critical"
-                    } else {
-                        "lean: UALBF.Engine.ruleA_safe"
-                    },
-                };
-
-                if i == 25 {
-                    assert!(event.is_critical());
-                }
-
-                send_trace_event(&sender, event).unwrap();
-            }
-        });
-
-        sender_handle.join().unwrap();
-        let _ = writer.finish();
-
-        // Verify output written correctly
-        let content = std::fs::read_to_string(path_str).unwrap();
-        let lines: Vec<&str> = content.lines().filter(|l| !l.is_empty()).collect();
-        assert_eq!(lines.len(), num_events);
-
-        // Verify critical event (step 25) was written
-        assert!(content.contains("overflow_kill"));
-
-        let _ = std::fs::remove_file(path_str);
-    }
-
-    #[test]
-    fn test_write_proof_tree_certificate_roundtrip() {
-        let temp_dir = std::env::temp_dir();
-        let path = temp_dir.join("test_proof_tree_cert.json");
-        let path_str = path.to_str().unwrap();
-
-        let cert = ProofTreeCertificate {
-            bound: "100".to_string(),
-            tree: CertTreeNode::Leaf {
-                reason: CertLeafReason::TargetBound,
-            },
-        };
-        write_proof_tree_certificate(path_str, &cert).unwrap();
-        let raw = std::fs::read_to_string(path_str).unwrap();
-        let decoded: ProofTreeCertificate = serde_json::from_str(&raw).unwrap();
-        assert_eq!(cert, decoded);
-        let _ = std::fs::remove_file(path_str);
-    }
-
-    #[test]
-    fn test_preflight_proof_tree_output_path_checks_parent_dir_and_staging() {
-        let unique = format!(
-            "ualbf_preflight_test_{}_{}",
-            std::process::id(),
-            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
-        let dir = std::env::temp_dir().join(&unique);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        // Valid target in existing writable directory succeeds and leaves no probe files.
-        let ok_target = dir.join("tree.json");
-        preflight_proof_tree_output_path(ok_target.to_str().unwrap()).unwrap();
-        let remaining: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
-        assert!(
-            remaining.is_empty(),
-            "Preflight probe must not leave temp files"
-        );
-
-        // Directory target is rejected.
-        assert!(preflight_proof_tree_output_path(dir.to_str().unwrap()).is_err());
-
-        // Non-existent parent directory is rejected.
-        let missing_parent = dir.join("nonexistent_subdir").join("tree.json");
-        assert!(preflight_proof_tree_output_path(missing_parent.to_str().unwrap()).is_err());
-
-        // Empty path is rejected.
-        assert!(preflight_proof_tree_output_path("").is_err());
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_write_proof_tree_certificate_atomic_replace_and_preserves_existing_on_staging_failure()
-    {
-        let unique = format!(
-            "ualbf_atomic_cert_test_{}_{}",
-            std::process::id(),
-            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
-        let dir = std::env::temp_dir().join(&unique);
-        std::fs::create_dir_all(&dir).unwrap();
-
-        let target = dir.join("proof_tree.json");
-        let target_str = target.to_str().unwrap();
-
-        let initial_cert = ProofTreeCertificate {
-            bound: "100".to_string(),
-            tree: CertTreeNode::Leaf {
-                reason: CertLeafReason::TargetBound,
-            },
-        };
-        write_proof_tree_certificate(target_str, &initial_cert).unwrap();
-
-        // Atomic replacement updates the target cleanly and leaves no sibling temp files.
-        let updated_cert = ProofTreeCertificate {
-            bound: "250".to_string(),
-            tree: CertTreeNode::Leaf {
-                reason: CertLeafReason::TouchardMod24,
-            },
-        };
-        write_proof_tree_certificate(target_str, &updated_cert).unwrap();
-        let entries: Vec<String> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(entries, vec!["proof_tree.json".to_string()]);
-        let decoded: ProofTreeCertificate =
-            serde_json::from_str(&std::fs::read_to_string(&target).unwrap()).unwrap();
-        assert_eq!(decoded, updated_cert);
-
-        // When staging fails in an unwritable directory, the existing target file is preserved.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let original_bytes = std::fs::read(&target).unwrap();
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-
-            let failed_cert = ProofTreeCertificate {
-                bound: "999".to_string(),
-                tree: CertTreeNode::Leaf {
-                    reason: CertLeafReason::DirectCheck,
-                },
-            };
-            let write_res = write_proof_tree_certificate(target_str, &failed_cert);
-            let preflight_res = preflight_proof_tree_output_path(target_str);
-
-            // Restore permissions before asserting so cleanup always succeeds.
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-
-            assert!(
-                write_res.is_err(),
-                "Expected staging failure in read-only directory"
-            );
-            assert!(
-                preflight_res.is_err(),
-                "Expected preflight failure in read-only directory"
-            );
-            assert_eq!(
-                std::fs::read(&target).unwrap(),
-                original_bytes,
-                "Existing certificate file must be preserved when staging fails"
-            );
-        }
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_event_kind_distinguishes_diagnostic_from_prune() {
-        let euler_event = TraceEvent {
-            work_unit_id: 0,
-            step_index: 1,
-            partition: Some(crate::obstruction::Mod3Partition::DivisibleBy3),
-            factors: SmallVec::new(),
-            n_l: Uint::from_u64(9),
-            s_l: Uint::from_u64(13),
-            reason: PruneReason::EulerCeiling {
-                num: Uint::from_u64(3),
-                den: Uint::from_u64(2),
-                euler_num: Uint::from_u64(2),
-                euler_den: Uint::from_u64(1),
-            },
-            verification_status: "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
-        };
-        assert!(!euler_event.is_critical());
-        let euler_json: serde_json::Value =
-            serde_json::from_str(&serialize_trace_event_to_json_line(&euler_event).unwrap())
-                .unwrap();
-        assert_eq!(euler_json["event_kind"], "prune");
-
-        let raycast_event = TraceEvent {
-            work_unit_id: 0,
-            step_index: 2,
-            partition: None,
-            factors: SmallVec::new(),
-            n_l: Uint::from_u64(9),
-            s_l: Uint::from_u64(13),
-            reason: PruneReason::Raycast,
-            verification_status: "diagnostic: handed off to ray casting (non-pruning)",
-        };
-        assert!(!raycast_event.is_critical());
-        let raycast_json: serde_json::Value =
-            serde_json::from_str(&serialize_trace_event_to_json_line(&raycast_event).unwrap())
-                .unwrap();
-        assert_eq!(raycast_json["event_kind"], "diagnostic");
-
-        let overflow_event = TraceEvent {
-            work_unit_id: 0,
-            step_index: 3,
-            partition: None,
-            factors: SmallVec::new(),
-            n_l: Uint::from_u64(9),
-            s_l: Uint::from_u64(13),
-            reason: PruneReason::OverflowKill {
-                s_l_mul: Uint::from_u64(26),
-                n_l_mul: Uint::from_u64(18),
-            },
-            verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-        };
-        let overflow_json: serde_json::Value =
-            serde_json::from_str(&serialize_trace_event_to_json_line(&overflow_event).unwrap())
-                .unwrap();
-        assert_eq!(overflow_json["event_kind"], "prune");
-        assert!(overflow_json["verification_status"]
-            .as_str()
-            .unwrap()
-            .starts_with("lean: "));
-    }
-
-    #[test]
-    fn test_direct_trace_sink_matches_trace_writer_byte_for_byte() {
-        let unique = format!(
-            "ualbf_direct_sink_{}_{}",
-            std::process::id(),
-            TEMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
-        );
-        let dir = std::env::temp_dir().join(&unique);
-        std::fs::create_dir_all(&dir).unwrap();
-        let writer_path = dir.join("writer.jsonl");
-        let direct_path = dir.join("direct.jsonl");
-
-        let make_events = || {
-            vec![
-                TraceEvent {
-                    work_unit_id: 3,
-                    step_index: 0,
-                    partition: Some(crate::obstruction::Mod3Partition::DivisibleBy3),
-                    factors: SmallVec::from_slice(&[3, 5]),
-                    n_l: Uint::from_u64(225),
-                    s_l: Uint::from_u64(403),
-                    reason: PruneReason::TargetBound,
-                    verification_status: "lean: UALBF.Engine.ruleA_safe",
-                },
-                TraceEvent {
-                    work_unit_id: 3,
-                    step_index: 1,
-                    partition: Some(crate::obstruction::Mod3Partition::CoprimeTo3),
-                    factors: SmallVec::from_slice(&[5, 7]),
-                    n_l: Uint::from_u64(1225),
-                    s_l: Uint::from_u64(1767),
-                    reason: PruneReason::OverflowKill {
-                        s_l_mul: Uint::from_u64(100),
-                        n_l_mul: Uint::from_u64(50),
-                    },
-                    verification_status:
-                        "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-                },
-                TraceEvent {
-                    work_unit_id: 3,
-                    step_index: 2,
-                    partition: None,
-                    factors: SmallVec::new(),
-                    n_l: Uint::from_u64(9),
-                    s_l: Uint::from_u64(13),
-                    reason: PruneReason::Raycast,
-                    verification_status: "diagnostic: handed off to ray casting (non-pruning)",
-                },
-            ]
-        };
-
-        let tw = TraceWriter::new(writer_path.to_str().unwrap());
-        for ev in make_events() {
-            send_trace_event(&tw.sender, ev).unwrap();
-        }
-        tw.finish().unwrap();
-
-        let sink = TraceSink::open_direct(&direct_path).unwrap();
-        for ev in make_events() {
-            sink.emit(ev).unwrap();
-        }
-        sink.finish().unwrap();
-
-        assert_eq!(
-            std::fs::read(&writer_path).unwrap(),
-            std::fs::read(&direct_path).unwrap(),
-            "Direct TraceSink output must match TraceWriter byte-for-byte"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
+pub fn canonicalize_trace_file(file_path: &str) -> std::io::Result<()> {
+    canonicalize_trace_file_with_hash(file_path)?;
+    Ok(())
 }
+
+#[cfg(test)]
+#[path = "trace_tests.rs"]
+mod tests;

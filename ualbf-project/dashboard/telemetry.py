@@ -9,7 +9,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import cert_util
-
 from dashboard.config import (
     MAX_THROUGHPUT_HIST,
     PHASE_ICONS,
@@ -21,6 +20,7 @@ from dashboard.config import (
     RE_TARGET_BOUND,
 )
 from dashboard.lifecycle import RunState
+from dashboard.scope_format import format_done_scope_status, format_done_status
 
 
 class TelemetryMixin:
@@ -44,10 +44,13 @@ class TelemetryMixin:
             sieve_limit: int,
             max_exponent: int,
             exhaustive: bool,
+            effective_sieve_limit: int | None = None,
         ) -> str: ...
         def _format_scope_summary(self) -> str: ...
 
-    def _parse_line_for_ui(self: "TelemetryMixin | None", line):
+    def _parse_line_for_ui(
+        self: "TelemetryMixin | None", line: str
+    ) -> dict[str, Any] | None:
         if line.startswith("DATA|"):
             return None
 
@@ -79,6 +82,8 @@ class TelemetryMixin:
                 payload = None
             if isinstance(payload, dict):
                 event_tag = payload.get("event")
+                if event_tag == "prefix" or "Prefix" in payload:
+                    return None
                 if event_tag in {
                     "search_scope",
                     "phase",
@@ -205,11 +210,10 @@ class TelemetryMixin:
             elif t == "lean_log":
                 text_log = msg.get("text", "")
                 self.status_text = text_log[:120]
-                if (
-                    "error" in text_log.lower()
-                    or "warning" in text_log.lower()
-                    or "Building" in text_log
-                ):
+                lower_log = text_log.lower()
+                if "error" in lower_log:
+                    self._log(f"  {text_log[:100]}", "error")
+                elif "warning" in lower_log or "Building" in text_log:
                     self._log(f"  {text_log[:100]}", "phase")
             elif t == "lean_scan":
                 scan_ok = msg.get("scan_ok", True)
@@ -267,7 +271,9 @@ class TelemetryMixin:
         return processed
 
     @staticmethod
-    def _normalize_json_event(event):
+    def _normalize_json_event(
+        event: Any,
+    ) -> tuple[str | None, dict[str, Any] | None]:
         """Normalize snake_case tagged SearchEvent JSON and legacy externally-tagged dicts."""
         if not isinstance(event, dict):
             return None, None
@@ -299,13 +305,13 @@ class TelemetryMixin:
                 return key, event[key]
         return None, None
 
-    def _record_throughput(self, rate: float):
+    def _record_throughput(self, rate: float) -> None:
         if rate >= 0:
             self.throughput_hist.append(rate)
             if len(self.throughput_hist) > MAX_THROUGHPUT_HIST:
                 del self.throughput_hist[:-MAX_THROUGHPUT_HIST]
 
-    def _handle_json_progress(self, event):
+    def _handle_json_progress(self, event: Any) -> None:
         event_type, data = self._normalize_json_event(event)
         if not event_type or not isinstance(data, dict):
             return
@@ -317,9 +323,15 @@ class TelemetryMixin:
                 f"10^{self.target_bound_min} < N < 10^{self.target_bound_max}"
             )
             raw_sieve_limit = data.get("sieve_limit", self.sieve_limit)
+            raw_effective_sieve_limit = data.get("effective_sieve_limit")
             raw_max_exponent = data.get("max_exponent", self.max_exponent)
             self.scope_sieve_limit = int(
                 raw_sieve_limit if raw_sieve_limit is not None else self.sieve_limit
+            )
+            self.scope_effective_sieve_limit = (
+                int(raw_effective_sieve_limit)
+                if raw_effective_sieve_limit is not None
+                else None
             )
             self.scope_max_exponent = int(
                 raw_max_exponent if raw_max_exponent is not None else self.max_exponent
@@ -329,6 +341,7 @@ class TelemetryMixin:
                 self.scope_sieve_limit,
                 self.scope_max_exponent,
                 self.search_exhaustive,
+                self.scope_effective_sieve_limit,
             )
             self.search_scope_status = self._format_scope_summary()
             self._log(self.scope_notice, "phase")
@@ -440,38 +453,61 @@ class TelemetryMixin:
             self.search_exhaustive = exhaustive
             if "sieve_limit" in data:
                 self.scope_sieve_limit = int(data["sieve_limit"])
+            if (
+                "effective_sieve_limit" in data
+                and data["effective_sieve_limit"] is not None
+            ):
+                self.scope_effective_sieve_limit = int(data["effective_sieve_limit"])
             if "max_exponent" in data:
                 self.scope_max_exponent = int(data["max_exponent"])
+            effective_sieve_limit = getattr(self, "scope_effective_sieve_limit", None)
             self.scope_notice = self._format_scope_notice(
                 self.scope_sieve_limit,
                 self.scope_max_exponent,
                 self.search_exhaustive,
+                effective_sieve_limit,
             )
             self.progress_pct = 100.0
             self.phase_num = "4"
             if exhaustive:
                 self.phase_text = "✓ Phase 4: Verification Complete"
-                self.status_text = f"10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} Confirmed in {data['elapsed_ms']}ms"
-                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (exhaustive)"
             else:
                 self.phase_text = "✓ Phase 4: Search Complete (Non-Exhaustive)"
-                self.status_text = (
-                    f"No QPN found in bounded scope 10^{data['target_min_log10']} < N < 10^{data['target_max_log10']} "
-                    f"(p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent}) in {data['elapsed_ms']}ms"
-                )
-                self.search_scope_status = f"10^{data['target_min_log10']}..10^{data['target_max_log10']} (non-exhaustive)"
+            self.status_text = format_done_status(
+                data["target_min_log10"],
+                data["target_max_log10"],
+                data["elapsed_ms"],
+                self.scope_sieve_limit,
+                self.scope_max_exponent,
+                exhaustive,
+                effective_sieve_limit,
+            )
+            self.search_scope_status = format_done_scope_status(
+                data["target_min_log10"],
+                data["target_max_log10"],
+                exhaustive,
+            )
             self.eta_text = "Done"
             self.is_indeterminate = False
             self.engine_done = True
         elif event_type == "Overflow":
             self.overflow_count += 1
 
-    def _export_telemetry(self):
+    def _export_telemetry(self) -> None:
         sieve_limit = getattr(self, "scope_sieve_limit", self.sieve_limit)
+        effective_sieve_limit = getattr(self, "scope_effective_sieve_limit", None)
         max_exponent = getattr(self, "scope_max_exponent", self.max_exponent)
         exhaustive = getattr(self, "search_exhaustive", False)
 
-        telemetry = {
+        search_scope: dict[str, Any] = {
+            "sieve_limit": sieve_limit,
+            "max_exponent": max_exponent,
+            "exhaustive": exhaustive,
+        }
+        if effective_sieve_limit is not None:
+            search_scope["effective_sieve_limit"] = effective_sieve_limit
+
+        telemetry: dict[str, Any] = {
             "candidate_rate": getattr(self, "rate_text", "—"),
             "progress_percentage": getattr(self, "progress_pct", 0.0),
             "eta": getattr(self, "eta_text", "—"),
@@ -479,11 +515,7 @@ class TelemetryMixin:
             "exhaustive": exhaustive,
             "sieve_limit": sieve_limit,
             "max_exponent": max_exponent,
-            "search_scope": {
-                "sieve_limit": sieve_limit,
-                "max_exponent": max_exponent,
-                "exhaustive": exhaustive,
-            },
+            "search_scope": search_scope,
             "pruning": {
                 "abundance_pruned": getattr(self, "abundance_pruned", 0),
                 "raycast_pruned": getattr(self, "raycast_pruned", 0),
@@ -512,6 +544,8 @@ class TelemetryMixin:
                 ),
             },
         }
+        if effective_sieve_limit is not None:
+            telemetry["effective_sieve_limit"] = effective_sieve_limit
         output_dir = getattr(self, "script_dir", "")
         telemetry_path = (
             os.path.join(output_dir, "telemetry.json")

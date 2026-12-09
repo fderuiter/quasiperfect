@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import pytest
+
 import verify_metadata
 
 
@@ -96,58 +97,6 @@ def test_specification_parity():
         "Active constant mismatch for CRT modulus product"
     )
 
-    # 3. Parse lean_export.rs (generated specifications)
-    specs_path = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "..",
-        "rust-engine",
-        "src",
-        "lean_export.rs",
-    )
-
-    spec_constants = {}
-    if os.path.exists(specs_path):
-        with open(specs_path, encoding="utf-8") as f:
-            for line in f:
-                match = re.match(
-                    r".*pub open spec fn (lean_[a-z0-9_]+)\(\) -> nat \{\s*([0-9]+)\s*\}",
-                    line.strip(),
-                )
-                if match:
-                    spec_constants[match.group(1)] = int(match.group(2))
-
-    assert spec_constants.get("lean_prasad_sunitha_bound") == ps_proof, (
-        "Spec mismatch for PS proof bound"
-    )
-    assert spec_constants.get("lean_prasad_sunitha_offset") == ps_gap, (
-        "Spec mismatch for PS gap/offset"
-    )
-    assert spec_constants.get("lean_prasad_sunitha_combined") == ps_combined, (
-        "Spec mismatch for PS combined bound"
-    )
-    assert spec_constants.get("lean_div_5_coprime_3_bound") == div_5_proof, (
-        "Spec mismatch for div 5 coprime 3 proof bound"
-    )
-    assert spec_constants.get("lean_div_5_coprime_3_offset") == div_5_gap, (
-        "Spec mismatch for div 5 coprime 3 gap/offset"
-    )
-    assert spec_constants.get("lean_div_5_coprime_3_combined") == div_5_combined, (
-        "Spec mismatch for div 5 coprime 3 combined bound"
-    )
-
-    assert spec_constants.get("lean_hagis1982_min_prime_factors") == hagis_proof, (
-        "Spec mismatch for Hagis proof bound"
-    )
-    assert spec_constants.get("lean_hagis1982_offset") == hagis_gap, (
-        "Spec mismatch for Hagis gap/offset"
-    )
-    assert spec_constants.get("lean_hagis1982_combined") == hagis_combined, (
-        "Spec mismatch for Hagis combined bound"
-    )
-    assert spec_constants.get("lean_crt_modulus_product") == crt_modulus_product, (
-        "Spec mismatch for CRT modulus product"
-    )
-
 
 @pytest.mark.skipif(
     os.environ.get("GITHUB_ACTIONS") == "true",
@@ -218,8 +167,8 @@ def test_conjectural_bounds_conflict_fails_build(isolated_workspace):
 )
 def test_prime_split_threshold_valid_61_success(isolated_workspace):
     """
-    Test that configuring the exact baseline prime split threshold (61) builds successfully,
-    verifies exact proof baseline equality in lean_export.rs, and generates matching constants.
+    Test that configuring the exact baseline prime split threshold (61) builds successfully
+    and generates matching constants in Lean and Rust.
     """
     if not is_lean_available():
         pytest.skip(
@@ -228,7 +177,6 @@ def test_prime_split_threshold_valid_61_success(isolated_workspace):
 
     project_dir = isolated_workspace.project_dir
     bounds_path = project_dir / "bounds_manifest.json"
-    lean_export_path = project_dir / "rust-engine/src/lean_export.rs"
     manifest_constants_rs = project_dir / "rust-engine/src/manifest_constants.rs"
     manifest_constants_lean = project_dir / "lean4-proofs/UALBF/ManifestConstants.lean"
 
@@ -269,21 +217,11 @@ def test_prime_split_threshold_valid_61_success(isolated_workspace):
     )
     assert res.returncode == 0, f"Cargo check failed with:\n{res.stderr}"
 
-    # 4. Check that lean_export.rs has lean_prime_split_threshold returning 61 and exact equivalence
-    export_content = lean_export_path.read_text(encoding="utf-8")
-    assert (
-        "pub open spec fn lean_prime_split_threshold() -> nat { 61 }" in export_content
-    )
-    assert (
-        "ensures (crate::manifest_constants::PRIME_SPLIT_THRESHOLD as nat) == lean_prime_split_threshold()"
-        in export_content
-    )
-
-    # 5. Check that ManifestConstants.lean has PRIME_SPLIT_THRESHOLD returning 61
+    # 4. Check that ManifestConstants.lean has PRIME_SPLIT_THRESHOLD returning 61
     lean_content = manifest_constants_lean.read_text(encoding="utf-8")
     assert "def PRIME_SPLIT_THRESHOLD : Nat := 61" in lean_content
 
-    # 6. Check that manifest_constants.rs has PRIME_SPLIT_THRESHOLD returning 61
+    # 5. Check that manifest_constants.rs has PRIME_SPLIT_THRESHOLD returning 61
     rs_content = manifest_constants_rs.read_text(encoding="utf-8")
     assert "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;" in rs_content
 

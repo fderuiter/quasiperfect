@@ -5,18 +5,17 @@ This document defines the Trusted Computing Base (TCB) for the Unified Algebraic
 ## 0. Standalone Formally Verified Lean 4 Proof-Tree Certificate Checker
 For certified lower bounds backed by a proof-tree certificate (`UALBF/Certificate/`), the **Rust search engine and the Lean-to-Rust FFI boundary are removed from the Trusted Computing Base (TCB)**.
 
-- **Architecture:** The Rust search engine acts solely as an untrusted proof-tree generator, supporting two verification tiers:
-  1. **Pure-Kernel Sharded Lean 4 Certificates (`ualbf_engine --emit-lean-cert <bound> <out_dir>`):** Emits self-contained, Mathlib-free Lean 4 shard modules (`Shard00.lean`, `Shard01.lean`, ...) importing only `UALBF/Certificate/Core.lean` plus a top-level assembly module (`UALBF/Certificate/Bound10_10.lean`). Each shard proves `checkShardTree shardTree shardCtx B = true := by decide` directly inside the Lean 4 kernel, and the assembly module composes the opaque shard theorems with `UALBF.Certificate.Soundness.checkShardedCert_sound` to derive `∀ N < B, ¬ IsQuasiperfect N` (`no_qpn_lt_10_10`).
-  2. **External JSON Proof-Tree Certificates (`--emit-proof-tree` and `--emit-proof-tree-bundle`):** Emits a deterministic JSON proof tree (monolithic or SHA-256-indexed sharded bundle) composed exclusively of exhaustive branch splits and sound leaf refutations backed by proven Lean theorems (`ruleA_safe`, `rust_sieve_soundness`, `rust_sieve_soundness_mod_3`, `rust_sieve_soundness_mod_5`, `reachability_soundness`, `prasad_sunitha_component_bound_qpn`, `prefix_sigma_coprime`, and `no_solution_no_qpn`), checked by the compiled Lean 4 validator binary or `verify_cert.py`.
-- **Soundness Guarantee:** The pure-Init boolean checker `checkCert` / `checkShardedCert` (in `UALBF/Certificate/Core.lean`, re-exported via `UALBF/Certificate/Checker.lean`) is formally proved sound by `UALBF.Certificate.Soundness.checkCert_sound` and `UALBF.Certificate.Soundness.checkShardedCert_sound`:
-  `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N` (and analogously for sharded bundles), depending only on standard Lean axioms (propext, Classical.choice, Quot.sound) with zero `sorry`, zero `native_decide`, and zero custom axioms. Monolithic `checkCert` unconditionally rejects shard references, and unsound or unproven prune rules (such as CDG forced-cascade or Rule B pruning) are unconditionally rejected.
-- **Residual TCB Comparison:**
-  - **Pure-Kernel Sharded Lean Certificates (`UALBF/Certificate/Bound10_10.lean`, etc.):**
-    1. The **Lean 4 kernel alone** (`decide` reduction of pure Init `Nat`/`Bool` functions in `UALBF/Certificate/Core.lean`, composed with `checkShardedCert_sound`). Neither the Lean 4 compiler, nor the C runtime, nor any JSON decoder, nor SHA-256, nor the Rust search engine, nor FFI is in the TCB.
-  - **External JSON Proof-Tree Certificates (Monolithic & Sharded Bundles):**
-    1. The **Lean 4 kernel** (for soundness of `checkCert` / `checkShardedCert`), plus the **Lean 4 compiler and C runtime** when executed as the compiled validator binary (invoked directly or via `verify_cert.py`).
-    2. The JSON decoders and pure-Lean FIPS 180-4 SHA-256 implementation in `Validator.lean` mapping the serialized manifest, root skeleton, and shard files into `BundleManifest`, `CertTree`, and `ShardFile` while enforcing exact digest equality.
-    3. When using the parallel resumable CLI orchestrator in `verify_cert.py`, the Python worker dispatcher and checkpoint integrity check (which always re-invokes Lean 4 on the root skeleton and re-hashes on-disk shard files against the manifest SHA-256 before skipping checkpointed shards). Independent auditors can bypass Python entirely by invoking the compiled Lean 4 validator binary directly.
+- **Architecture:** The Rust search engine acts solely as an untrusted proof-tree generator (`ualbf_engine --emit-proof-tree <bound> <output.json>`). It emits a deterministic JSON proof tree composed exclusively of exhaustive branch splits (prime-power exact valuation splits and coprime prefix-suffix bipartition splits) and sound leaf refutations backed by proven Lean theorems (`ruleA_safe`, `rust_sieve_soundness`, `rust_sieve_soundness_mod_3`, `rust_sieve_soundness_mod_5`, `reachability_soundness`, `prasad_sunitha_component_bound_qpn`, and `no_solution_no_qpn`).
+- **Soundness Guarantee:** The pure-Init total boolean checker `checkCert` (in `UALBF/Certificate/Core.lean`, re-exported by `UALBF/Certificate/Checker.lean`) is formally proved sound by `UALBF.Certificate.Soundness.checkCert_sound`:
+  `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N`, with zero custom axioms, zero `Lean.ofReduceBool`, and zero `sorry`s. Compositional soundness for sharded proof-tree bundles is formally proved by `UALBF.Certificate.Soundness.checkShardedCert_sound`: if `checkSkeletonNode` accepts the root skeleton and `checkShardTree` accepts every referenced shard at its exact `BranchCtx`, then no quasiperfect number exists for any `N ≤ B`. Monolithic `checkCert` unconditionally rejects shard references, and unsound or unproven prune rules (such as CDG forced-cascade or Rule B pruning) are unconditionally rejected.
+- **Residual TCB — Pure-Kernel Sharded Lean Certificates (`--emit-lean-cert`, e.g. `UALBF/Certificate/Bound10Cert.lean`):**
+  - **Only the Lean 4 kernel** (plus Lean's three standard logical axioms: propext, Classical.choice, Quot.sound).
+  - Zero-Mathlib shard modules (`UALBF/Certificate/Bound10CertShard0.lean`..`UALBF/Certificate/Bound10CertShard2.lean`, importing only `UALBF/Certificate/Core.lean`) and the skeleton in `UALBF/Certificate/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, no Python orchestrator, no Rust search engine, and no FFI bridge).
+  - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is the first pure-kernel machine-checked lower bound in the repository, and CI enforces `#print axioms` on both `checkCert_sound` and `no_qpn_lt_10_10`.
+- **Residual TCB — External JSON Proof-Tree Certificates (`--emit-proof-tree` & `--emit-proof-tree-bundle`):**
+  1. The **Lean 4 kernel** (for the soundness theorem `checkCert_sound` / `checkShardedCert_sound`), plus the **Lean 4 compiler and C runtime** when executed as the compiled validator binary (invoked directly or via `verify_cert.py`).
+  2. The JSON decoders and pure-Lean FIPS 180-4 SHA-256 implementation in `Validator.lean` mapping the serialized manifest, root skeleton, and shard files into `BundleManifest`, `CertTree`, and `ShardFile` while enforcing exact digest equality.
+  3. When using the parallel resumable CLI orchestrator in `verify_cert.py`, the Python worker dispatcher and checkpoint integrity check (which always re-invokes Lean 4 on the root skeleton and re-hashes on-disk shard files against the manifest SHA-256 before skipping checkpointed shards). Independent auditors can bypass Python entirely by invoking the compiled Lean 4 validator binary directly.
   - Neither the Rust search engine (including its 512-bit sharded producer), nor the Lean-to-Rust FFI callbacks, nor Ed25519 signing/telemetry plumbing are required to trust a bound accepted by `checkCert` or `checkShardedCert`.
   - Certified lower-bound milestones are tracked in `bounds_manifest.json` under **verified_bounds.highest_verified_log10** and **verified_bounds.milestones**; pending milestones remain unverified until an independently checked sharded proof-tree bundle is recorded.
 
@@ -37,16 +36,56 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
   - **Explicit Test-Only Exclusion List (`CORE_TCB_EXCLUDED_FILES`):**
     Only explicitly documented `#[cfg(test)]` modules that are never compiled into release engine binaries are excluded:
     - `rust-engine/src/biguint_verify_tests.rs`
-    - `rust-engine/src/dfs_tree/tests.rs`
-    - `rust-engine/src/distributed/tests.rs`
+    - `rust-engine/src/dfs_tree/tests/active_mask_dfs.rs`
+    - `rust-engine/src/dfs_tree/tests/bounds_ffi.rs`
+    - `rust-engine/src/dfs_tree/tests/candidate_and_raycast.rs`
+    - `rust-engine/src/dfs_tree/tests/context_stack.rs`
+    - `rust-engine/src/dfs_tree/tests/evaluation_e2e.rs`
+    - `rust-engine/src/dfs_tree/tests/mod.rs`
+    - `rust-engine/src/dfs_tree/tests/proof_tree.rs`
+    - `rust-engine/src/dfs_tree/tests/pruning_and_reachability.rs`
+    - `rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs`
+    - `rust-engine/src/dfs_tree/tests/touchard_and_bounds.rs`
+    - `rust-engine/src/dfs_tree/tests/trace_gating.rs`
+    - `rust-engine/src/distributed/tests/artifact_promotion.rs`
+    - `rust-engine/src/distributed/tests/checkpoint.rs`
+    - `rust-engine/src/distributed/tests/checkpoint_coalescing.rs`
+    - `rust-engine/src/distributed/tests/controller_dispatch.rs`
+    - `rust-engine/src/distributed/tests/drain_shutdown.rs`
+    - `rust-engine/src/distributed/tests/framing.rs`
+    - `rust-engine/src/distributed/tests/handshake_and_trace.rs`
+    - `rust-engine/src/distributed/tests/mod.rs`
+    - `rust-engine/src/distributed/tests/sidecar.rs`
+    - `rust-engine/src/distributed/tests/status_http.rs`
+    - `rust-engine/src/distributed/tests/work_units.rs`
+    - `rust-engine/src/distributed/tests/worker_reconnect.rs`
+    - `rust-engine/src/distributed/tests/worker_shutdown.rs`
+    - `rust-engine/src/distributed/tests/worker_streaming.rs`
     - `rust-engine/src/lean_ffi_tests.rs`
     - `rust-engine/src/main_tests.rs`
-    - `rust-engine/src/math/tests.rs`
-    - `rust-engine/src/policy/tests.rs`
+    - `rust-engine/src/math/tests/crt_and_tonelli.rs`
+    - `rust-engine/src/math/tests/mod.rs`
+    - `rust-engine/src/math/tests/modular_arithmetic.rs`
+    - `rust-engine/src/math/tests/primality_and_factorization.rs`
+    - `rust-engine/src/math/tests/proptests.rs`
+    - `rust-engine/src/policy/tests/bounds_and_modes.rs`
+    - `rust-engine/src/policy/tests/cli_and_env.rs`
+    - `rust-engine/src/policy/tests/json_config.rs`
+    - `rust-engine/src/policy/tests/mod.rs`
+    - `rust-engine/src/policy/tests/validation_rules.rs`
     - `rust-engine/src/pruning_dispatch_tests.rs`
-    - `rust-engine/src/raycast/tests.rs`
+    - `rust-engine/src/raycast/tests/candidate_verification.rs`
+    - `rust-engine/src/raycast/tests/math_and_witness.rs`
+    - `rust-engine/src/raycast/tests/mod.rs`
+    - `rust-engine/src/raycast/tests/prime_stride_sieve.rs`
+    - `rust-engine/src/raycast/tests/sieve_and_raycast.rs`
     - `rust-engine/src/sidecar_resolver_tests.rs`
     - `rust-engine/src/sieve_tests.rs`
+    - `rust-engine/src/standalone_tests/checkpoint_resume.rs`
+    - `rust-engine/src/standalone_tests/durability_and_errors.rs`
+    - `rust-engine/src/standalone_tests/mod.rs`
+    - `rust-engine/src/standalone_tests/sidecar_and_retries.rs`
+    - `rust-engine/src/trace_tests.rs`
   - **Canonical Ordering & Length-Prefixed Framing:**
     All collected paths are normalized to POSIX `/` separators relative to the project root and sorted lexicographically by UTF-8 bytes so Linux and macOS produce identical digests. Each entry is hashed into SHA-256 using unambiguous 8-byte big-endian length-prefixed framing:
     `u64_be(len(path)) || path_utf8 || u64_be(len(content)) || content_bytes`.
@@ -59,7 +98,7 @@ The Bloom filter's wrapping double-hashing logic is formally verified in Lean 4 
 - **Verification Status:** The hash primitives themselves form part of the TCB and remain unverified.
 
 ## 3. Miller-Rabin Verification Boundaries
-The verification pipeline does not treat the 20-base Miller-Rabin sufficiency test as an active, trusted mathematical axiom. To preserve performance guarantees while maintaining complete mathematical certitude and transparency, the system configuration manifest and verification layer reject the assumption that any 20-base probabilistic check is axiomatically sufficient for primality. This is formally represented by the spec function `lean_miller_rabin_20_base_sufficiency` and the system bounds manifest `bounds_manifest.json`, where the `is_axiomatic` status is set to `false`.
+The verification pipeline does not treat the 20-base Miller-Rabin sufficiency test as an active, trusted mathematical axiom. To preserve performance guarantees while maintaining complete mathematical certitude and transparency, the system configuration manifest and verification layer reject the assumption that any 20-base probabilistic check is axiomatically sufficient for primality. This is formally represented in the system bounds manifest `bounds_manifest.json`, where the `is_axiomatic` status is set to `false`.
 
 Instead of probabilistic sufficiency assumptions, the framework employs a hybrid tiered primality pipeline in the `verified_is_prime` function:
 

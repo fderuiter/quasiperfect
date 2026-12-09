@@ -1,0 +1,35 @@
+{
+  "name": "UALBF (Nix + Lean 4 + Rust)",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/nix:1": {
+      "multiUser": true,
+      "extraNixConfig": "experimental-features = nix-command flakes"
+    }
+  },
+  "userEnvProbe": "loginInteractiveShell",
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "leanprover.lean4",
+        "rust-lang.rust-analyzer"
+      ],
+      "settings": {
+        "rust-analyzer.linkedProjects": [
+          "ualbf-project/Cargo.toml"
+        ],
+        "files.watcherExclude": {
+          "**/.lake/**": true,
+          "**/target/**": true
+        },
+        "[lean4]": {
+          "editor.insertSpaces": true,
+          "editor.tabSize": 2,
+          "files.trimTrailingWhitespace": true,
+          "files.insertFinalNewline": true
+        }
+      }
+    }
+  }
+}

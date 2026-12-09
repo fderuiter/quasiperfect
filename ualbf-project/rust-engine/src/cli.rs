@@ -48,6 +48,24 @@ pub struct EngineCli {
     #[arg(long = "config")]
     pub config: Option<String>,
 
+    /// Generate a starter JSON configuration offline (stdout for '-', or write a new file at PATH) and exit
+    #[arg(
+        long = "init-config",
+        num_args = 0..=1,
+        default_missing_value = "-",
+        value_name = "PATH",
+        conflicts_with_all = [
+            "config",
+            "dry_run",
+            "verify_sidecar",
+            "inspect_checkpoint",
+            "emit_proof_tree",
+            "emit_proof_tree_bundle",
+            "emit_lean_cert",
+        ]
+    )]
+    pub init_config: Option<String>,
+
     /// Validate configuration, signing keys, proof manifest, and Lean FFI parity, print redacted config JSON, and exit without sieving
     #[arg(long = "dry-run")]
     pub dry_run: bool,
@@ -167,6 +185,14 @@ pub struct EngineCli {
     #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
     pub enable_trace: Option<bool>,
 
+    /// Enable buffered DATA|COMP| stdout export of retained Phase 1 components (env: UALBF_EXPORT_COMPONENTS)
+    #[arg(
+        long = "export-components",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    pub export_components: Option<bool>,
+
     /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
     #[arg(long = "threads")]
     pub threads: Option<usize>,
@@ -180,8 +206,8 @@ pub struct EngineCli {
     pub checkpoint_interval_sec: Option<u64>,
 
     /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
-    #[arg(long = "no-resume")]
-    pub no_resume: bool,
+    #[arg(long = "no-resume", num_args = 0..=1, default_missing_value = "true")]
+    pub no_resume: Option<bool>,
 
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
     #[arg(long = "allow-unverified-gpu")]
@@ -203,28 +229,24 @@ pub struct EngineCli {
         long = "emit-proof-tree-bundle",
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
-        group = "sharded_cert_mode",
+        group = "sharded_emit",
         conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_proof_tree_bundle: Option<Vec<String>>,
 
-    /// Emit sharded pure-kernel Lean 4 certificate modules for N <= BOUND into OUT_DIR (with assembly OUT_DIR.lean) and exit.
+    /// Emit sharded pure-kernel Lean 4 certificate modules for N <= BOUND into OUT_DIR and exit.
     /// BOUND must be a non-negative base-10 integer in 0..=10^45.
     #[arg(
         long = "emit-lean-cert",
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
-        group = "sharded_cert_mode",
+        group = "sharded_emit",
         conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_lean_cert: Option<Vec<String>>,
 
-    /// Lean module namespace prefix for --emit-lean-cert (default: inferred from OUT_DIR, e.g. UALBF.Certificate.Bound10_10)
-    #[arg(long = "module-prefix", requires = "emit_lean_cert")]
-    pub module_prefix: Option<String>,
-
     /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle or --emit-lean-cert; default: 2)
-    #[arg(long = "shard-depth", requires = "sharded_cert_mode")]
+    #[arg(long = "shard-depth", requires = "sharded_emit")]
     pub shard_depth: Option<usize>,
 }
 
@@ -323,6 +345,9 @@ impl EngineCli {
         if let Some(v) = self.enable_trace {
             map.insert("--enable-trace".to_string(), v.to_string());
         }
+        if let Some(v) = self.export_components {
+            map.insert("--export-components".to_string(), v.to_string());
+        }
         if let Some(v) = self.threads {
             map.insert("--threads".to_string(), v.to_string());
         }
@@ -332,8 +357,8 @@ impl EngineCli {
         if let Some(v) = self.checkpoint_interval_sec {
             map.insert("--checkpoint-interval-sec".to_string(), v.to_string());
         }
-        if self.no_resume {
-            map.insert("--no-resume".to_string(), "true".to_string());
+        if let Some(v) = self.no_resume {
+            map.insert("--no-resume".to_string(), v.to_string());
         }
         map
     }
@@ -398,6 +423,8 @@ mod tests {
             "key.pem",
             "--enable-trace",
             "false",
+            "--export-components",
+            "true",
             "--threads",
             "4",
             "--checkpoint-path",
@@ -476,6 +503,10 @@ mod tests {
             Some("key.pem")
         );
         assert_eq!(map.get("--enable-trace").map(String::as_str), Some("false"));
+        assert_eq!(
+            map.get("--export-components").map(String::as_str),
+            Some("true")
+        );
         assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
         assert_eq!(
             map.get("--checkpoint-path").map(String::as_str),
@@ -697,6 +728,55 @@ mod tests {
     }
 
     #[test]
+    fn test_no_resume_optional_bool_parsing() {
+        let omitted =
+            EngineCli::try_parse_from(["ualbf_engine"]).expect("omitted --no-resume should parse");
+        assert_eq!(omitted.no_resume, None);
+        assert!(!omitted.into_cli_map().contains_key("--no-resume"));
+
+        let bare = EngineCli::try_parse_from(["ualbf_engine", "--no-resume"])
+            .expect("bare --no-resume should parse as true");
+        assert_eq!(bare.no_resume, Some(true));
+        assert_eq!(
+            bare.into_cli_map().get("--no-resume").map(String::as_str),
+            Some("true")
+        );
+
+        let eq_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=false"])
+            .expect("--no-resume=false should parse");
+        assert_eq!(eq_false.no_resume, Some(false));
+        assert_eq!(
+            eq_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let sep_false = EngineCli::try_parse_from(["ualbf_engine", "--no-resume", "false"])
+            .expect("--no-resume false should parse");
+        assert_eq!(sep_false.no_resume, Some(false));
+        assert_eq!(
+            sep_false
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("false")
+        );
+
+        let eq_true = EngineCli::try_parse_from(["ualbf_engine", "--no-resume=true"])
+            .expect("--no-resume=true should parse");
+        assert_eq!(eq_true.no_resume, Some(true));
+        assert_eq!(
+            eq_true
+                .into_cli_map()
+                .get("--no-resume")
+                .map(String::as_str),
+            Some("true")
+        );
+    }
+
+    #[test]
     fn test_emit_proof_tree_bundle_flags_and_conflicts() {
         let cli = EngineCli::try_parse_from([
             "ualbf_engine",
@@ -731,49 +811,110 @@ mod tests {
             "out.json",
         ]);
         assert!(conflict.is_err());
-    }
 
-    #[test]
-    fn test_emit_lean_cert_flags_and_conflicts() {
-        let cli = EngineCli::try_parse_from([
+        // --emit-lean-cert parses with --shard-depth and conflicts with --emit-proof-tree-bundle
+        let lean_cli = EngineCli::try_parse_from([
             "ualbf_engine",
             "--emit-lean-cert",
             "10000000000",
-            "UALBF/Certificate/Bound10_10",
+            "lean4-proofs/UALBF/Certificate",
             "--shard-depth",
-            "2",
-            "--module-prefix",
-            "UALBF.Certificate.Bound10_10",
+            "4",
         ])
-        .expect("--emit-lean-cert with --shard-depth and --module-prefix should parse");
+        .expect("--emit-lean-cert with --shard-depth should parse");
         assert_eq!(
-            cli.emit_lean_cert,
+            lean_cli.emit_lean_cert,
             Some(vec![
                 "10000000000".to_string(),
-                "UALBF/Certificate/Bound10_10".to_string()
+                "lean4-proofs/UALBF/Certificate".to_string()
             ])
         );
-        assert_eq!(cli.shard_depth, Some(2));
-        assert_eq!(
-            cli.module_prefix,
-            Some("UALBF.Certificate.Bound10_10".to_string())
-        );
+        assert_eq!(lean_cli.shard_depth, Some(4));
 
-        // --module-prefix requires --emit-lean-cert
-        let orphan_prefix =
-            EngineCli::try_parse_from(["ualbf_engine", "--module-prefix", "UALBF.Foo"]);
-        assert!(orphan_prefix.is_err());
-
-        // --emit-lean-cert conflicts with --emit-proof-tree-bundle
-        let conflict = EngineCli::try_parse_from([
+        let lean_conflict = EngineCli::try_parse_from([
             "ualbf_engine",
             "--emit-lean-cert",
             "10000",
             "lean_dir",
             "--emit-proof-tree-bundle",
             "10000",
-            "json_dir",
+            "bundle_dir",
         ]);
-        assert!(conflict.is_err());
+        assert!(lean_conflict.is_err());
+    }
+
+    #[test]
+    fn test_init_config_flag_parsing_and_conflicts() {
+        let stdout_default = EngineCli::try_parse_from(["ualbf_engine", "--init-config"])
+            .expect("--init-config without value should default to stdout '-'");
+        assert_eq!(stdout_default.init_config.as_deref(), Some("-"));
+        assert_eq!(stdout_default.mode, None);
+
+        let explicit_stdout = EngineCli::try_parse_from(["ualbf_engine", "--init-config", "-"])
+            .expect("--init-config - should parse");
+        assert_eq!(explicit_stdout.init_config.as_deref(), Some("-"));
+
+        let stdout_with_mode =
+            EngineCli::try_parse_from(["ualbf_engine", "--init-config", "--mode", "controller"])
+                .expect("--init-config with --mode should parse");
+        assert_eq!(stdout_with_mode.init_config.as_deref(), Some("-"));
+        assert_eq!(stdout_with_mode.mode, Some(EngineModeArg::Controller));
+
+        let file_with_mode = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--init-config",
+            "worker.json",
+            "--mode",
+            "worker",
+        ])
+        .expect("--init-config <PATH> with --mode should parse");
+        assert_eq!(file_with_mode.init_config.as_deref(), Some("worker.json"));
+        assert_eq!(file_with_mode.mode, Some(EngineModeArg::Worker));
+
+        for conflicting_args in [
+            vec!["ualbf_engine", "--init-config", "--config", "run.json"],
+            vec!["ualbf_engine", "--init-config", "--dry-run"],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--verify-sidecar",
+                "sidecar.log",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--inspect-checkpoint",
+                "checkpoint.json",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-proof-tree",
+                "1000",
+                "out.json",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-proof-tree-bundle",
+                "1000",
+                "out_dir",
+            ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-lean-cert",
+                "1000",
+                "lean_dir",
+            ],
+        ] {
+            let err = EngineCli::try_parse_from(conflicting_args.clone()).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "Expected ArgumentConflict for {:?}",
+                conflicting_args
+            );
+        }
     }
 }

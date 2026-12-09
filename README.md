@@ -319,6 +319,24 @@ To ensure maximum reproducibility and zero manual setup (resolving all system de
    ```
    Entering `nix develop` inside a Git repository or worktree automatically installs the local pre-commit hook from `.pre-commit-config.yaml` (if not already installed).
 
+### VS Code Workspace and Dev Container
+
+Interactive Lean 4 and Rust editing is preconfigured via `ualbf.code-workspace`, `.vscode/extensions.json`, `.vscode/settings.json`, `.vscode/tasks.json`, and `.devcontainer/devcontainer.json` (following the [Lean 4 setup guide](https://leanprover.github.io/lean4/doc/setup.html) and [Mathlib4 project guide](https://leanprover-community.github.io/install/project.html)):
+
+- **Option A — VS Code Dev Containers or GitHub Codespaces (zero local Nix setup):**
+  1. Open this repository in VS Code and run **Dev Containers: Reopen in Container** (or open it in GitHub Codespaces).
+  2. The container runs `.devcontainer/post-create.sh`, which activates `flake.nix` (**devShells.default**), exports the pinned Lean 4, Rust, and Z3 environment to ~/.config/ualbf/nix-devshell-env.sh (sourced from ~/.profile and ~/.bashrc), prebuilds the native verification library (**make verification-lib**), and fetches the Mathlib4 cache (**make lean-cache**, non-fatal if offline).
+  3. Once `.devcontainer/post-create.sh` finishes, reload the VS Code window (**Developer: Reload Window**) or open `ualbf.code-workspace` via **File: Open Workspace from File...** so the Lean 4 and Rust extensions inherit the exported Nix environment variables from ~/.config/ualbf/nix-devshell-env.sh. Then open any proof file such as `ualbf-project/lean4-proofs/UALBF/Basic.lean` to inspect live Lean 4 InfoView goals.
+
+- **Option B — Local Nix with Desktop VS Code:**
+  1. Enter `nix develop` in a terminal at the repository root and launch VS Code from that shell so the editor inherits the pinned toolchains from `flake.nix`:
+     ```bash
+     nix develop
+     code ualbf.code-workspace
+     ```
+  2. Install the recommended **leanprover.lean4** and **rust-lang.rust-analyzer** extensions from `.vscode/extensions.json` when prompted.
+  3. Run the **Prepare Lean 4 editor environment** task (or run **Build verification-lib** and **Fetch Mathlib4 cache** individually from `.vscode/tasks.json`) before starting interactive editing so the FFI library and Mathlib4 cache are ready.
+
 ---
 
 ## Local Building
@@ -357,6 +375,25 @@ cd ualbf-project/rust-engine && cargo build --release
 ```bash
 cd ualbf-project
 make clean
+```
+
+**List all available Makefile targets:**
+
+```bash
+cd ualbf-project
+make help
+```
+
+**Local Astro research site (`site/`):**
+
+For frontend-only work, enter the lightweight frontend Nix shell (which provides only Node.js, Biome, and TypeScript without realizing Rust, Lean 4, or Z3), then use the Makefile site targets:
+
+```bash
+nix develop .#frontend
+cd ualbf-project
+make site-dev    # Start the local Astro dev server
+make site-build  # Build the static Astro site
+make site-check  # Build and run Biome, Astro/TS typecheck, link, manifest, and static budget checks
 ```
 
 ---
@@ -403,6 +440,21 @@ make proof-tree-bundle
 # Or invoke the producer and parallel resumable verifier directly:
 ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 target/bundle_10e10 --shard-depth 2
 python3 verify_cert.py --proof-tree-bundle target/bundle_10e10 --workers 4 --checkpoint target/bundle_10e10.ckpt.json
+```
+
+**Zero-compilation pure-Python reference search (`reference_search.py`):**
+
+To experiment with exact proof-tree certificate emission or run the reference search without compiling the Rust engine, use `ualbf-project/reference_search.py` (exact Python integer and rational arithmetic, fail-closed, outside the TCB). You can emit and Lean-verify a reference proof tree with **make reference-proof-tree** (override **REF_PROOF_TREE_BOUND**, default 1000000, and **REF_PROOF_TREE_OUT**) or run `reference_search.py` directly with zero compilation:
+
+```bash
+cd ualbf-project
+# Emit a proof-tree certificate via pure Python and verify it with Lean:
+make reference-proof-tree
+make reference-proof-tree REF_PROOF_TREE_BOUND=10000 REF_PROOF_TREE_OUT=target/ref_proof_tree_10000.json
+
+# Or invoke reference_search.py directly with zero Rust/Lean compilation:
+python3 reference_search.py --bound 1000000 --output target/ref_proof_tree_1000000.json
+python3 reference_search.py --bound 1000000 --mode search
 ```
 
 ---
@@ -463,6 +515,7 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | **--threads** | Maximum number of Rayon worker threads (default: all available cores) |
 | **--signing-key-path** | Path to Ed25519 signing key file (forwarded to the Rust engine) |
 | **--allow-ephemeral-signing-key** | Allow generating an ephemeral Ed25519 signing key for local testing |
+| **--filter** | Initial case-insensitive pipe-separated live filter for Event Stream logs (short flag: -F) |
 
 **Dashboard keybindings:**
 
@@ -543,6 +596,15 @@ cd ualbf-project
 make verify-sync
 ```
 
+To run targeted read-only theorem audits without staging copies, TCB hashing, rebuilding `verification-lib`, or modifying `proof_manifest.json`, pass **THEOREM=...** and/or **FILE=...** to **make audit** (or invoke `auditor.py` directly with repeatable **--theorem** / **--file** flags):
+```bash
+cd ualbf-project
+make audit THEOREM=UALBF.Engine.ruleA_safe
+make audit FILE=UALBF/QPN/Obstruction.lean
+# Or directly (both flags are repeatable):
+python3 auditor.py --theorem UALBF.Engine.ruleA_safe --file UALBF/QPN/Obstruction.lean
+```
+
 To run check-core, `make check-python`, and check-paper together:
 ```bash
 cd ualbf-project
@@ -601,7 +663,18 @@ Note: The `bounds_manifest.json` file is the sole source of truth for the engine
 
 The Rust engine and verification scripts read runtime environment variables defined in `env_manifest.json`. See [ualbf-project/ENV_REFERENCE.md](ualbf-project/ENV_REFERENCE.md) for the complete generated reference table of active and deprecated variables.
 
-Example:
+**Generate a starter JSON configuration offline:**
+
+Use **ualbf_engine --init-config** to print a starter JSON configuration to stdout (default / `-`) or write a new config file at a given path without running a search, then pass it via **--config** (or `UALBF_CONFIG`):
+
+```bash
+cd ualbf-project
+./target/release/ualbf_engine --init-config
+./target/release/ualbf_engine --init-config ualbf.config.json
+./target/release/ualbf_engine --config ualbf.config.json --dry-run
+```
+
+Example using environment variables:
 
 ```bash
 UALBF_TARGET_MAX_LOG10=40 UALBF_SIEVE_LIMIT=100000 cargo run --release --features signing -- --allow-ephemeral-signing-key

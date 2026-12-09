@@ -17,6 +17,76 @@ pub(super) struct StrideSieveEntry {
     delta_a: u128,
 }
 
+/// Precomputed per-prefix stride parameters for a simple prime divisibility check (`z % p == 0`)
+/// along the progression `z(offset) = z_start + offset * step_z`.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PrimeStrideEntry {
+    pub(super) p: u64,
+    pub(super) g: u64,
+    pub(super) stride: u64,
+    pub(super) inv: u64,
+}
+
+#[inline]
+pub(super) fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+#[inline]
+pub(super) fn mod_inverse_u64(a: u64, m: u64) -> Option<u64> {
+    if m == 0 {
+        return None;
+    }
+    if m == 1 {
+        return Some(0);
+    }
+    let m128 = m as u128;
+    let mut r = m;
+    let mut new_r = a % m;
+    let mut t = 0u64;
+    let mut new_t = 1u64;
+
+    while new_r != 0 {
+        let q = r / new_r;
+        let rem = r - q * new_r;
+        r = new_r;
+        new_r = rem;
+
+        let qt = ((q as u128 * new_t as u128) % m128) as u64;
+        let next_t = if t >= qt { t - qt } else { m - (qt - t) };
+        t = new_t;
+        new_t = next_t;
+    }
+
+    if r == 1 {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+#[inline]
+pub(super) fn int_mod_u64(val: Int, modulus: u64) -> u64 {
+    if let Some(v) = val.try_as_u64() {
+        return v % modulus;
+    }
+    if let Some(v) = val.try_as_u128() {
+        return (v % (modulus as u128)) as u64;
+    }
+    let m_int = Int::from_u64(modulus);
+    let rem = val % m_int;
+    if rem < Int::zero() {
+        (rem + m_int).as_u64()
+    } else {
+        rem.as_u64()
+    }
+}
+
 #[inline]
 pub(super) fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
@@ -106,7 +176,7 @@ pub(super) fn int_mod_u128(val: Int, modulus: u128) -> u128 {
 }
 
 pub(super) fn prepare_stride_sieve(
-    s_l_int: Int,
+    step_z: Int,
     illegal_z_valuations: &[(Int, Int)],
     entries: &mut Vec<StrideSieveEntry>,
     fallback: &mut Vec<(Int, Int)>,
@@ -124,7 +194,7 @@ pub(super) fn prepare_stride_sieve(
                         // so (rem % pe == 0 && rem != 0) is impossible.
                         continue;
                     }
-                    let s_mod_pe1 = int_mod_u128(s_l_int, pe1);
+                    let s_mod_pe1 = int_mod_u128(step_z, pe1);
                     let s_mod_pe = s_mod_pe1 % pe;
                     let g = gcd_u128(s_mod_pe, pe);
                     let stride = pe / g;
@@ -154,6 +224,56 @@ pub(super) fn prepare_stride_sieve(
     }
 }
 
+pub(super) fn prepare_prime_stride_sieve(
+    step_z: Int,
+    primes: &[u64],
+    entries: &mut Vec<PrimeStrideEntry>,
+) {
+    entries.clear();
+    for &p in primes {
+        if p == 0 {
+            continue;
+        }
+        let step_mod_p = int_mod_u64(step_z, p);
+        let g = gcd_u64(step_mod_p, p);
+        let stride = p / g;
+        let inv = if stride == 1 {
+            0
+        } else {
+            mod_inverse_u64(step_mod_p / g, stride)
+                .expect("step_mod_p / g and p / g are coprime by definition")
+        };
+        entries.push(PrimeStrideEntry { p, g, stride, inv });
+    }
+}
+
+pub(super) fn prepare_prime_stride_sieve_le(
+    step_z: Int,
+    primes: &[u64],
+    max_p: u64,
+    entries: &mut Vec<PrimeStrideEntry>,
+) {
+    entries.clear();
+    for &p in primes {
+        if p > max_p {
+            break;
+        }
+        if p == 0 {
+            continue;
+        }
+        let step_mod_p = int_mod_u64(step_z, p);
+        let g = gcd_u64(step_mod_p, p);
+        let stride = p / g;
+        let inv = if stride == 1 {
+            0
+        } else {
+            mod_inverse_u64(step_mod_p / g, stride)
+                .expect("step_mod_p / g and p / g are coprime by definition")
+        };
+        entries.push(PrimeStrideEntry { p, g, stride, inv });
+    }
+}
+
 pub(super) fn sieve_chunk_with_strides(
     z_start: Int,
     chunk_size: usize,
@@ -168,13 +288,25 @@ pub(super) fn sieve_chunk_with_strides(
         return;
     }
 
-    let z_start_u128 = z_start.try_as_u128();
+    let z_start_u64 = z_start.try_as_u64();
+    let z_start_u128 = if z_start_u64.is_none() {
+        z_start.try_as_u128()
+    } else {
+        None
+    };
     let chunk_size_u128 = chunk_size as u128;
 
     for entry in entries {
-        let z_mod_pe1 = match z_start_u128 {
-            Some(v) => v % entry.pe1,
-            None => int_mod_u128(z_start, entry.pe1),
+        let z_mod_pe1 = if let Some(v64) = z_start_u64 {
+            if entry.pe1 <= u64::MAX as u128 {
+                (v64 % (entry.pe1 as u64)) as u128
+            } else {
+                (v64 as u128) % entry.pe1
+            }
+        } else if let Some(v128) = z_start_u128 {
+            v128 % entry.pe1
+        } else {
+            int_mod_u128(z_start, entry.pe1)
         };
         let z_mod_pe = z_mod_pe1 % entry.pe;
 
@@ -250,6 +382,74 @@ pub(super) fn sieve_chunk_with_strides(
     }
 }
 
+pub(super) fn sieve_chunk_with_primes(
+    z_start: Int,
+    chunk_size: usize,
+    entries: &[PrimeStrideEntry],
+    rejected_bits: &mut Vec<u64>,
+) {
+    let num_words = chunk_size.div_ceil(64);
+    rejected_bits.clear();
+    rejected_bits.resize(num_words, 0u64);
+
+    if chunk_size == 0 || entries.is_empty() {
+        return;
+    }
+
+    let z_start_u64 = z_start.try_as_u64();
+    let z_start_u128 = if z_start_u64.is_none() {
+        z_start.try_as_u128()
+    } else {
+        None
+    };
+    let chunk_size_u64 = chunk_size as u64;
+
+    for entry in entries {
+        let z_mod_p = if let Some(v64) = z_start_u64 {
+            v64 % entry.p
+        } else if let Some(v128) = z_start_u128 {
+            (v128 % (entry.p as u128)) as u64
+        } else {
+            int_mod_u64(z_start, entry.p)
+        };
+
+        if entry.g > 1 && z_mod_p % entry.g != 0 {
+            continue;
+        }
+
+        if entry.stride == 1 {
+            rejected_bits.fill(!0u64);
+            break;
+        }
+
+        let rhs = if z_mod_p == 0 {
+            0u64
+        } else {
+            (entry.p - z_mod_p) / entry.g
+        };
+        let first_offset = ((rhs as u128 * entry.inv as u128) % (entry.stride as u128)) as u64;
+
+        if first_offset >= chunk_size_u64 {
+            continue;
+        }
+
+        let mut offset = first_offset as usize;
+        if entry.stride >= chunk_size_u64 {
+            rejected_bits[offset >> 6] |= 1u64 << (offset & 63);
+            continue;
+        }
+
+        let stride = entry.stride as usize;
+        while offset < chunk_size {
+            rejected_bits[offset >> 6] |= 1u64 << (offset & 63);
+            offset = match offset.checked_add(stride) {
+                Some(next) => next,
+                None => break,
+            };
+        }
+    }
+}
+
 #[inline]
 pub(super) fn is_rejected_direct(z: Int, valuations: &[(Int, Int)]) -> bool {
     for &(pe, pe1) in valuations {
@@ -264,10 +464,18 @@ pub(super) fn is_rejected_direct(z: Int, valuations: &[(Int, Int)]) -> bool {
 thread_local! {
     /// Thread-local buffer for candidates passing initial sieving to be factored, reused across search chunks.
     pub(super) static CANDIDATES_TO_FACTOR_POOL: RefCell<Vec<(Uint, Uint)>> = const { RefCell::new(Vec::new()) };
-    /// Thread-local bitset marking offsets rejected by the strided chunk sieve.
+    /// Thread-local bitset marking offsets rejected by the strided valuation chunk sieve.
     pub(super) static REJECTED_BITSET_POOL: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local bitset marking offsets skipped due to non-coprimality with `prefix.factors`.
+    pub(super) static COPRIME_SKIP_BITSET_POOL: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local bitset marking offsets rejected by `min_suffix_prime` small odd prime sieving.
+    pub(super) static SUFFIX_REJECTED_BITSET_POOL: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for per-prefix precomputed u128 stride sieve entries.
     pub(super) static STRIDE_ENTRIES_POOL: RefCell<Vec<StrideSieveEntry>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local buffer for per-prefix precomputed prime stride entries for `prefix.factors`.
+    pub(super) static COPRIME_PRIME_ENTRIES_POOL: RefCell<Vec<PrimeStrideEntry>> = const { RefCell::new(Vec::new()) };
+    /// Thread-local buffer for per-prefix precomputed prime stride entries for `min_suffix_prime`.
+    pub(super) static SUFFIX_PRIME_ENTRIES_POOL: RefCell<Vec<PrimeStrideEntry>> = const { RefCell::new(Vec::new()) };
     /// Thread-local buffer for valuation pairs falling back to exact 512-bit checks.
     pub(super) static FALLBACK_VALUATIONS_POOL: RefCell<Vec<(Int, Int)>> = const { RefCell::new(Vec::new()) };
 }

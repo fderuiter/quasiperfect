@@ -5,7 +5,6 @@ from __future__ import annotations
 import collections
 import contextlib
 import curses
-import itertools
 import queue
 import sys
 import threading
@@ -14,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import cert_util
 import time_utils
-
 from dashboard.cli import get_dashboard_telemetry_interval
 from dashboard.config import _MAX_EXP, MANIFEST_TARGET_MIN_EXP
 from dashboard.input_handler import InputMixin
@@ -27,6 +25,17 @@ from dashboard.layout import (
     compute_lean_overlay_bounds,
 )
 from dashboard.lifecycle import PipelineAction, RunState
+from dashboard.log_filter import (
+    find_match_spans,
+    find_search_matches,
+    format_log_entry,
+    matches_log_entry,
+)
+from dashboard.scope_format import (
+    format_done_scope_status,
+    format_panel_scope_line,
+    format_scope_summary,
+)
 
 REFRESH_HZ = (
     1000 / get_dashboard_telemetry_interval()
@@ -41,23 +50,93 @@ for _thm in cert_util.CORE_THEOREMS:
     _module = "/".join(_parts[1:-1]) + ".lean"
     LEAN_THEOREMS.append((_name, _module))
 
-_HEADER_SCOPE_TEXT = (
-    f"Target: 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP} "
-    "(Prototype — Non-Exhaustive)"
-)
-HEADER_ART = [
-    "╔═══════════════════════════════════════════════════════════════╗",
-    "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
-    "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust Prototype Engine      ║",
-    f"║   {_HEADER_SCOPE_TEXT:<60s}║",
-    "╚═══════════════════════════════════════════════════════════════╝",
-]
-COMPACT_HEADER_TEXT = (
-    f"UALBF — Quasiperfect Search | 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP}"
-)
+_HEADER_INNER_WIDTH = 60
 
 
-def safe_addstr(win, y, x, text, attr=0):
+def _format_compact_count(value: int) -> str:
+    """Format an integer compactly with K/M/B/T suffixes when exact counts overflow."""
+    abs_val = abs(value)
+    sign = "-" if value < 0 else ""
+    for suffix, threshold in (
+        ("T", 1_000_000_000_000),
+        ("B", 1_000_000_000),
+        ("M", 1_000_000),
+        ("K", 1_000),
+    ):
+        if abs_val >= threshold:
+            scaled = abs_val / threshold
+            formatted = f"{scaled:.1f}" if scaled < 100 else f"{scaled:.0f}"
+            if formatted.endswith(".0"):
+                formatted = formatted[:-2]
+            return f"{sign}{formatted}{suffix}"
+    return f"{value:,}"
+
+
+def format_pruning_strip(
+    abundance_pruned: int,
+    raycast_pruned: int,
+    boundary_pruned: int,
+    max_width: int,
+) -> str:
+    """Format the 3-counter pruning strip to fit max_width without mid-number slicing."""
+    if max_width <= 0:
+        return ""
+    full = (
+        f"AbundancePrune: {abundance_pruned:,}  │  "
+        f"RaycastPrune: {raycast_pruned:,}  │  "
+        f"BoundaryPrune: {boundary_pruned:,}"
+    )
+    if len(full) <= max_width:
+        return full
+    compact_exact = (
+        f"Abund: {abundance_pruned:,} │ "
+        f"Ray: {raycast_pruned:,} │ "
+        f"Bound: {boundary_pruned:,}"
+    )
+    if len(compact_exact) <= max_width:
+        return compact_exact
+    ab_short = _format_compact_count(abundance_pruned)
+    ray_short = _format_compact_count(raycast_pruned)
+    bound_short = _format_compact_count(boundary_pruned)
+    compact_abbrev = f"Abund: {ab_short} │ Ray: {ray_short} │ Bound: {bound_short}"
+    if len(compact_abbrev) <= max_width:
+        return compact_abbrev
+    tight = f"Abund:{ab_short}│Ray:{ray_short}│Bound:{bound_short}"
+    return tight[:max_width]
+
+
+def build_header_art(target_bound: str, exhaustive: bool) -> list[str]:
+    """Build the 65-character-wide header banner for the live target interval and scope."""
+    status_label = "(Exhaustive)" if exhaustive else "(Prototype — Non-Exhaustive)"
+    engine_subtitle = (
+        "Lean4 + Rust Verification Engine"
+        if exhaustive
+        else "Lean4 + Rust Prototype Engine"
+    )
+    scope_text = f"Target: {target_bound} {status_label}"
+    if len(scope_text) > _HEADER_INNER_WIDTH:
+        scope_text = scope_text[: _HEADER_INNER_WIDTH - 1] + "…"
+    return [
+        "╔═══════════════════════════════════════════════════════════════╗",
+        "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
+        f"║   █▄█  █▀█  █▄  █▀▄  █▀    {engine_subtitle:<35s}║",
+        f"║   {scope_text:<60s}║",
+        "╚═══════════════════════════════════════════════════════════════╝",
+    ]
+
+
+def build_compact_header(target_bound: str, exhaustive: bool) -> str:
+    """Build the single-line compact header for short terminals."""
+    status_label = "Exhaustive" if exhaustive else "Non-Exhaustive"
+    return f"UALBF — Quasiperfect Search | {target_bound} ({status_label})"
+
+
+_DEFAULT_TARGET_BOUND = f"10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP}"
+HEADER_ART = build_header_art(_DEFAULT_TARGET_BOUND, exhaustive=False)
+COMPACT_HEADER_TEXT = build_compact_header(_DEFAULT_TARGET_BOUND, exhaustive=False)
+
+
+def safe_addstr(win: Any, y: int, x: int, text: str, attr: int = 0) -> None:
     """Write text to the curses window, silently clipping at the edge."""
     h, w = win.getmaxyx()
     if y < 0 or y >= h or x >= w:
@@ -82,6 +161,8 @@ class RenderMixin(InputMixin):
     log_lines: collections.deque[tuple[str, str, str]] | list[tuple[str, str, str]]
     log_scroll_offset: int
     auto_follow: bool
+    toast_text: str
+    toast_expires_at: float
     throughput_hist: list[float]
     bound_history: list[tuple[int, int, str, float]]
     lean_status: Any
@@ -105,6 +186,7 @@ class RenderMixin(InputMixin):
     active_primes_str: str
     lean_initialized: bool
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     is_indeterminate: bool
     progress_pct: float
@@ -138,28 +220,33 @@ class RenderMixin(InputMixin):
 
     def _log(self, text: str, level: str = "info") -> None:
         ts = time_utils.get_current_timestamp("%H:%M:%S")
-        if getattr(self, "is_headless", False) and level in (
-            "phase",
-            "success",
-            "error",
-            "qp",
-        ):
-            # In headless mode, only print milestones and errors, filter out high-frequency info
-            print(f"[{ts}] {text}")
-            sys.stdout.flush()
+        entry = (ts, text, level)
+        if getattr(self, "is_headless", False):
+            filter_query = getattr(self, "filter_query", "")
+            level_preset = getattr(self, "level_filter", "all")
+            if filter_query:
+                if matches_log_entry(
+                    entry, filter_query=filter_query, level_preset=level_preset
+                ):
+                    print(f"[{ts}] {text}")
+                    sys.stdout.flush()
+            elif level in ("phase", "success", "error", "qp"):
+                # In headless mode, only print milestones and errors, filter out high-frequency info
+                print(f"[{ts}] {text}")
+                sys.stdout.flush()
         if isinstance(self.log_lines, collections.deque):
             if self.log_lines.maxlen is not None:
                 evicted = len(self.log_lines) >= self.log_lines.maxlen
-                self.log_lines.append((ts, text, level))
+                self.log_lines.append(entry)
             else:
-                self.log_lines.append((ts, text, level))
+                self.log_lines.append(entry)
                 evicted = len(self.log_lines) > MAX_LOG_LINES
                 if evicted:
                     self.log_lines.popleft()
             if evicted and not self.auto_follow:
                 self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
         else:
-            self.log_lines.append((ts, text, level))
+            self.log_lines.append(entry)
             if len(self.log_lines) > MAX_LOG_LINES:
                 self.log_lines.pop(0)
                 if not self.auto_follow:
@@ -206,6 +293,18 @@ class RenderMixin(InputMixin):
             return 0
         return self._compute_layout().log_visible_rows
 
+    def _active_toast_text(self) -> str:
+        """Return active footer toast text if unexpired, clearing expired state."""
+        toast = getattr(self, "toast_text", "")
+        if not toast:
+            return ""
+        expires_at = getattr(self, "toast_expires_at", 0.0)
+        if time.monotonic() >= expires_at:
+            self.toast_text = ""
+            self.toast_expires_at = 0.0
+            return ""
+        return toast
+
     def get_footer_text(
         self,
         width: int | None = None,
@@ -222,6 +321,12 @@ class RenderMixin(InputMixin):
                 log_visible_rows = self._log_panel_visible_rows()
             else:
                 log_visible_rows = 1
+        input_mode = getattr(self, "input_mode", "none")
+        input_query = (
+            getattr(self, "search_query", "")
+            if input_mode == "search"
+            else (getattr(self, "filter_query", "") if input_mode == "filter" else "")
+        )
         return compute_footer_text(
             self.run_state,
             width=width,
@@ -230,9 +335,12 @@ class RenderMixin(InputMixin):
             can_raise_bounds=self.can_raise_bounds,
             log_visible_rows=log_visible_rows,
             max_exp=_MAX_EXP,
+            input_mode=input_mode,
+            input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
 
-    def _draw_loop(self):
+    def _draw_loop(self) -> None:
         self._install_signal_handlers()
         try:
             if getattr(self, "is_headless", False):
@@ -279,7 +387,7 @@ class RenderMixin(InputMixin):
             self.shutdown()
             self._restore_signal_handlers()
 
-    def _render(self):
+    def _render(self) -> None:
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
         layout = self._compute_layout(h, w)
@@ -297,13 +405,16 @@ class RenderMixin(InputMixin):
 
         # ── Header ─────────────────────────────────────────────────────
         if layout.compact_header:
-            banner = COMPACT_HEADER_TEXT[: max(0, w - 2)]
+            banner = build_compact_header(self.target_bound, self.search_exhaustive)[
+                : max(0, w - 2)
+            ]
             x = max(0, (w - len(banner)) // 2)
             safe_addstr(
                 self.stdscr, layout.header_y, x, banner, self.C_CYAN | curses.A_BOLD
             )
         else:
-            for i, art_line in enumerate(HEADER_ART):
+            header_lines = build_header_art(self.target_bound, self.search_exhaustive)
+            for i, art_line in enumerate(header_lines):
                 x = max(0, (w - len(art_line)) // 2)
                 safe_addstr(
                     self.stdscr,
@@ -439,11 +550,35 @@ class RenderMixin(InputMixin):
         )
 
         scope_color = self.C_GREEN if self.search_exhaustive else self.C_YELLOW
+        scope_label = "Search Scope"
+        scope_val_avail = max(
+            0, main.right_col_max_x - (main.right_col_x + len(f"{scope_label}: "))
+        )
+        scope_display = self.search_scope_status
+        if len(scope_display) > scope_val_avail:
+            if (
+                getattr(self, "engine_done", False)
+                or self.run_state == RunState.COMPLETED
+            ):
+                scope_display = format_done_scope_status(
+                    getattr(self, "target_bound_min", getattr(self, "bound_min", "")),
+                    getattr(self, "target_bound_max", getattr(self, "bound_max", "")),
+                    self.search_exhaustive,
+                    max_width=scope_val_avail,
+                )
+            else:
+                scope_display = format_scope_summary(
+                    self.scope_sieve_limit,
+                    self.scope_max_exponent,
+                    self.search_exhaustive,
+                    getattr(self, "scope_effective_sieve_limit", None),
+                    max_width=scope_val_avail,
+                )
         self._label_value(
             main.scope_y,
             main.right_col_x,
-            "Search Scope",
-            self.search_scope_status,
+            scope_label,
+            scope_display,
             scope_color,
             main.right_col_max_x,
         )
@@ -489,17 +624,17 @@ class RenderMixin(InputMixin):
             self.C_CYAN,
         )
 
-        prune_strs = [
-            f"AbundancePrune: {self.abundance_pruned:,}",
-            f"RaycastPrune: {getattr(self, 'raycast_pruned', 0):,}",
-            f"BoundaryPrune: {getattr(self, 'boundary_pruned', 0):,}",
-        ]
-        prune_line = "  │  ".join(prune_strs)
+        prune_line = format_pruning_strip(
+            self.abundance_pruned,
+            getattr(self, "raycast_pruned", 0),
+            getattr(self, "boundary_pruned", 0),
+            main.w - 4,
+        )
         safe_addstr(
             self.stdscr,
             main.abundance_y,
             main.left_col_x,
-            prune_line[: main.w - 4],
+            prune_line,
             self.C_MAGENTA,
         )
 
@@ -524,9 +659,12 @@ class RenderMixin(InputMixin):
             lean_col,
         )
 
-        scope_line = (
-            f"Scope: p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} "
-            f"({'exhaustive' if self.search_exhaustive else 'non-exhaustive — no lower bound established'})"
+        scope_line = format_panel_scope_line(
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            getattr(self, "scope_effective_sieve_limit", None),
+            max_width=main.w - 4,
         )
         safe_addstr(
             self.stdscr,
@@ -617,31 +755,53 @@ class RenderMixin(InputMixin):
         if layout.log_panel is not None:
             log = layout.log_panel
             max_visible = log.visible_rows
-            self._clamp_log_scroll(max_visible)
+            filtered_logs = self._get_filtered_log_lines()
+            total_logs = len(filtered_logs)
+            self._clamp_log_scroll(max_visible, filtered_count=total_logs)
             visible = (
-                list(
-                    itertools.islice(
-                        self.log_lines,
-                        self.log_scroll_offset,
-                        self.log_scroll_offset + max_visible,
-                    )
-                )
+                filtered_logs[
+                    self.log_scroll_offset : self.log_scroll_offset + max_visible
+                ]
                 if max_visible > 0
                 else []
             )
-            if self.auto_follow:
-                log_title = "Event Stream"
-            else:
-                total_logs = len(self.log_lines)
+            filter_query = getattr(self, "filter_query", "")
+            level_filter = getattr(self, "level_filter", "all")
+            search_query = getattr(self, "search_query", "")
+            search_match_index = getattr(self, "search_match_index", None)
+            match_indices = (
+                find_search_matches(filtered_logs, search_query) if search_query else []
+            )
+
+            title_parts = ["Event Stream"]
+            if not self.auto_follow:
                 if total_logs > 0 and visible:
                     start_idx = self.log_scroll_offset + 1
                     end_idx = self.log_scroll_offset + len(visible)
-                    log_title = f"Event Stream [{start_idx}-{end_idx}/{total_logs}]"
+                    title_parts.append(f"[{start_idx}-{end_idx}/{total_logs}]")
                 else:
-                    log_title = f"Event Stream [0/{total_logs}]"
+                    title_parts.append(f"[0/{total_logs}]")
+            if level_filter != "all":
+                title_parts.append(f"[lvl:{level_filter}]")
+            if filter_query:
+                title_parts.append(
+                    f"[filter:{filter_query} ({total_logs}/{len(self.log_lines)})]"
+                )
+            if search_query:
+                if match_indices:
+                    if search_match_index in match_indices:
+                        match_pos = match_indices.index(search_match_index) + 1
+                        title_parts.append(f"[match {match_pos}/{len(match_indices)}]")
+                    else:
+                        title_parts.append(f"[{len(match_indices)} matches]")
+                else:
+                    title_parts.append("[0 matches]")
+            log_title = " ".join(title_parts)
             self._draw_box(log.y, log.x, log.w, log.h, log_title, self.C_MAGENTA)
 
-            for i, (ts, text, level) in enumerate(visible):
+            max_line_w = max(0, log.w - 3)
+            for i, entry_tuple in enumerate(visible):
+                _, _, level = entry_tuple
                 color = self.C_WHITE
                 if level == "error":
                     color = self.C_RED | curses.A_BOLD
@@ -651,10 +811,47 @@ class RenderMixin(InputMixin):
                     color = self.C_CYAN | curses.A_BOLD
                 elif level == "qp":
                     color = self.C_GREEN | curses.A_BOLD
-                entry = f"[{ts}] {text}"
-                safe_addstr(
-                    self.stdscr, log.y + 1 + i, log.x + 1, entry[: log.w - 3], color
+                display_entry = format_log_entry(entry_tuple)[:max_line_w]
+                row_y = log.y + 1 + i
+                row_x = log.x + 1
+                view_idx = self.log_scroll_offset + i
+                spans = (
+                    find_match_spans(display_entry, search_query)
+                    if search_query
+                    else []
                 )
+                if not spans:
+                    safe_addstr(self.stdscr, row_y, row_x, display_entry, color)
+                else:
+                    highlight_attr = color | curses.A_REVERSE
+                    if view_idx == search_match_index:
+                        highlight_attr |= curses.A_BOLD
+                    cursor = 0
+                    for start, end in spans:
+                        if start > cursor:
+                            safe_addstr(
+                                self.stdscr,
+                                row_y,
+                                row_x + cursor,
+                                display_entry[cursor:start],
+                                color,
+                            )
+                        safe_addstr(
+                            self.stdscr,
+                            row_y,
+                            row_x + start,
+                            display_entry[start:end],
+                            highlight_attr,
+                        )
+                        cursor = end
+                    if cursor < len(display_entry):
+                        safe_addstr(
+                            self.stdscr,
+                            row_y,
+                            row_x + cursor,
+                            display_entry[cursor:],
+                            color,
+                        )
 
         # ── Footer ─────────────────────────────────────────────────────
         self._render_footer(h, w, layout=layout)
@@ -667,6 +864,12 @@ class RenderMixin(InputMixin):
         if layout is None:
             layout = self._compute_layout(h, w)
         ts_str = time_utils.get_current_timestamp(" %H:%M:%S ")
+        input_mode = getattr(self, "input_mode", "none")
+        input_query = (
+            getattr(self, "search_query", "")
+            if input_mode == "search"
+            else (getattr(self, "filter_query", "") if input_mode == "filter" else "")
+        )
         footer_layout = compute_footer_layout(
             h,
             w,
@@ -677,6 +880,9 @@ class RenderMixin(InputMixin):
             can_raise_bounds=self.can_raise_bounds,
             log_visible_rows=layout.log_visible_rows,
             max_exp=_MAX_EXP,
+            input_mode=input_mode,
+            input_query=input_query,
+            toast_text=self._active_toast_text(),
         )
         safe_addstr(
             self.stdscr,
@@ -731,7 +937,7 @@ class RenderMixin(InputMixin):
             panel_x,
             panel_w,
             panel_h,
-            f"Lean 4 Proof Status [{range_str}] (press 'l' to close)",
+            f"Lean 4 Proof Status [{range_str}] (l/Esc to close)",
             self.C_MAGENTA,
         )
 
@@ -831,7 +1037,7 @@ class RenderMixin(InputMixin):
     #  Drawing helpers
     # ═══════════════════════════════════════════════════════════════════
 
-    def _draw_box(self, y, x, w, h, title, color):
+    def _draw_box(self, y: int, x: int, w: int, h: int, title: str, color: int) -> None:
         safe_addstr(self.stdscr, y, x, "╭" + "─" * (w - 2) + "╮", color)
         for i in range(1, h - 1):
             safe_addstr(self.stdscr, y + i, x, "│", color)
@@ -847,7 +1053,9 @@ class RenderMixin(InputMixin):
                 color | curses.A_BOLD,
             )
 
-    def _label_value(self, y, x, label, value, value_color, max_x):
+    def _label_value(
+        self, y: int, x: int, label: str, value: object, value_color: int, max_x: int
+    ) -> None:
         """Render a 'label: value' pair strictly clipped before column max_x."""
         if max_x <= x:
             return

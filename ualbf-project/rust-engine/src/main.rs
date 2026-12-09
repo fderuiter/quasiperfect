@@ -1,6 +1,5 @@
 pub mod backbone;
 pub mod biguint_verify;
-pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 pub mod obstruction;
@@ -23,6 +22,7 @@ mod math_utils;
 mod orchestration;
 mod policy;
 mod profile;
+pub mod proof_tree_io;
 pub mod pruning_dispatch;
 mod raycast;
 pub mod residue;
@@ -101,9 +101,6 @@ const PROOF_TREE_USAGE_HINT: &str =
 const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree-bundle <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-proof-tree-bundle 10000 target/bundle_10000 --shard-depth 2)";
 
-const LEAN_CERT_USAGE_HINT: &str =
-    "Usage: ualbf_engine --emit-lean-cert <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] [--module-prefix <PREFIX>] (example: ualbf_engine --emit-lean-cert 10000000000 ../lean4-proofs/UALBF/Certificate/Bound10_10 --shard-depth 2)";
-
 fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
@@ -151,35 +148,6 @@ pub(crate) fn parse_proof_tree_bundle_bound(raw: &str) -> Result<types::Uint, St
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
             PROOF_TREE_BUNDLE_USAGE_HINT
-        ));
-    }
-    Ok(bound)
-}
-
-pub(crate) fn parse_lean_cert_bound(raw: &str) -> Result<types::Uint, String> {
-    let max_bound = dfs_tree::proof_tree_bundle_max_bound();
-    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!(
-            "Invalid --emit-lean-cert bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
-            raw,
-            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            LEAN_CERT_USAGE_HINT
-        ));
-    }
-    let bound = types::Uint::from_str_radix(raw, 10).map_err(|_| {
-        format!(
-            "Invalid --emit-lean-cert bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
-            raw,
-            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            LEAN_CERT_USAGE_HINT
-        )
-    })?;
-    if bound > max_bound {
-        return Err(format!(
-            "Invalid --emit-lean-cert bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
-            raw,
-            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            LEAN_CERT_USAGE_HINT
         ));
     }
     Ok(bound)

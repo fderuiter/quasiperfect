@@ -1,9 +1,9 @@
 """Domain-focused tests split from test_verify_cert.py."""
 
 import concurrent.futures  # noqa: F401
-import hashlib  # noqa: F401
-import json  # noqa: F401
-import os  # noqa: F401
+import hashlib
+import json
+import os
 import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
@@ -13,24 +13,14 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-import cert_util  # noqa: E402, F401
-from cert_util import (  # noqa: E402, F401
-    CertificateValidationError,
-    load_and_validate_cert,
-)
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: F401
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+from cryptography.hazmat.primitives.serialization import (  # noqa: F401
     Encoding,
     PublicFormat,
 )
-from verify_cert import (  # noqa: E402, F401
-    check_continuity,
-    verify_telemetry_paths,
-    verify_trace_file,
-)
-from verify_cert_helpers import (  # noqa: E402, F401
+from verify_cert_helpers import (  # noqa: F401
     _CURRENT_EXPECTED_LOGIC_HASH,
     build_cert,
     make_manifest,
@@ -38,6 +28,17 @@ from verify_cert_helpers import (  # noqa: E402, F401
     sign_payload,
     write_files,
     write_mock_manifest_files,
+)
+
+import cert_util  # noqa: F401
+from cert_util import (  # noqa: F401
+    CertificateValidationError,
+    load_and_validate_cert,
+)
+from verify_cert import (  # noqa: F401
+    check_continuity,
+    verify_telemetry_paths,
+    verify_trace_file,
 )
 
 
@@ -159,35 +160,22 @@ def test_compositeness_witness_certification(tmp_path):
     assert excinfo.value.code == 1
 
 
-def test_verify_gpu_witnesses_cases(tmp_path):
+def test_reject_legacy_gpu_witnesses_fail_closed(tmp_path, capsys):
     """
-    Validates that:
-    1. Valid GPU witnesses successfully pass offline verification.
-    2. Invalid GPU residue/congruence is rejected.
-    3. Invalid Bloom filter index is rejected.
+    Validates fail-closed behavior for legacy or crafted 'gpu_witnesses' payloads:
+    1. A certificate omitting 'gpu_witnesses' passes offline verification.
+    2. A certificate with 'gpu_witnesses': null passes offline verification.
+    3. A certificate with any non-null 'gpu_witnesses' value (including [] or a
+       non-empty list) fails closed with exit status 1 and a clear error message.
     """
     import hashlib
     import json
     import os
-    import struct
 
     import pytest
+
     from verify_cert import verify_certificate
 
-    # Helper to calculate hashes & indices
-    def get_component_hashes(p: int, two_e: int) -> tuple[int, int]:
-        data = struct.pack(">Q I", p, two_e)
-        h = hashlib.sha256(data).digest()
-        hash1 = struct.unpack(">Q", h[0:8])[0]
-        hash2 = struct.unpack(">Q", h[8:16])[0]
-        return hash1, hash2
-
-    def ualbf_bloom_get_index(hash1: int, hash2: int, num_bits: int, i: int) -> int:
-        cur = hash1 + i * hash2 + (i * (i - 1)) // 2
-        max_bits = 1 if num_bits == 0 else num_bits
-        return cur % max_bits
-
-    # 1. Create a mock bounds manifest
     bounds_manifest = {
         "search_bounds": {"target_min_log10": {"value": 37, "is_axiomatic": False}},
         "lattice_precision_tolerance": 1e-9,
@@ -198,7 +186,6 @@ def test_verify_gpu_witnesses_cases(tmp_path):
     with open(bounds_path, "wb") as bf:
         bf.write(bounds_content)
 
-    # 2. Create a mock manifest
     manifest = make_manifest()
     manifest["bounds_manifest_hash"] = bounds_hash
     manifest_content = json.dumps(manifest)
@@ -206,12 +193,12 @@ def test_verify_gpu_witnesses_cases(tmp_path):
     with open(manifest_path, "w") as f:
         f.write(manifest_content)
 
-    # Re-sign helper to build valid certified payload
-    def build_signed_cert_with_gpu_witnesses(witnesses):
+    def build_signed_cert(include_gpu_witnesses=False, gpu_witnesses_value=None):
         manifest_hash = hashlib.sha256(manifest_content.encode("utf-8")).hexdigest()
         cert = build_cert(manifest_hash)
         cert["manifest_hash"] = manifest_hash
-        cert["gpu_witnesses"] = witnesses
+        if include_gpu_witnesses:
+            cert["gpu_witnesses"] = gpu_witnesses_value
 
         tel = cert["telemetry"]
         map_obj = {
@@ -225,6 +212,10 @@ def test_verify_gpu_witnesses_cases(tmp_path):
         }
         if "path_ranges" in tel:
             map_obj["path_ranges"] = tel["path_ranges"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
+        if "bounds_exceeded" in tel:
+            map_obj["bounds_exceeded"] = tel["bounds_exceeded"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -232,73 +223,45 @@ def test_verify_gpu_witnesses_cases(tmp_path):
         os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
         return cert
 
-    # Component p=3, two_e=2 -> residues:
-    # mod 3: 1+3+9 = 13 = 1
-    # mod 5: 1+3+9 = 13 = 3
-    # mod 7: 1+3+9 = 13 = 6
-    # mod 11: 1+3+9 = 13 = 2
-    # Not obstructed, so obstructing_modulus = 0, is_obstructed = False
-    h1, h2 = get_component_hashes(3, 2)
-    b_idx = [ualbf_bloom_get_index(h1, h2, 1048576, i) for i in range(4)]
-
-    valid_gpu_witnesses = [
-        {
-            "p": 3,
-            "two_e": 2,
-            "is_obstructed": False,
-            "obstructing_modulus": 0,
-            "residues": [1, 3, 6, 2],
-            "bloom_indices": b_idx,
-        }
-    ]
-
-    # Case 1: Valid passes
-    cert_valid = build_signed_cert_with_gpu_witnesses(valid_gpu_witnesses)
-    cert_valid_path = os.path.join(str(tmp_path), "cert_gpu_valid.json")
-    with open(cert_valid_path, "w") as f:
-        json.dump(cert_valid, f)
-
     os.environ["UALBF_PROOF_MANIFEST"] = manifest_path
-    verify_certificate(cert_valid_path, manifest_path)
 
-    # Case 2: Invalid residue rejected
-    invalid_res_witnesses = [
-        {
-            "p": 3,
-            "two_e": 2,
-            "is_obstructed": False,
-            "obstructing_modulus": 0,
-            "residues": [9, 3, 6, 2],  # 9 is wrong mod 3
-            "bloom_indices": b_idx,
-        }
-    ]
-    cert_invalid_res = build_signed_cert_with_gpu_witnesses(invalid_res_witnesses)
-    cert_invalid_res_path = os.path.join(str(tmp_path), "cert_gpu_invalid_res.json")
-    with open(cert_invalid_res_path, "w") as f:
-        json.dump(cert_invalid_res, f)
+    # Case 1: Omitting gpu_witnesses passes
+    cert_omitted = build_signed_cert(include_gpu_witnesses=False)
+    cert_omitted_path = os.path.join(str(tmp_path), "cert_no_gpu.json")
+    with open(cert_omitted_path, "w") as f:
+        json.dump(cert_omitted, f)
+    verify_certificate(cert_omitted_path, manifest_path)
 
+    # Case 2: Explicit null gpu_witnesses passes
+    cert_null = build_signed_cert(include_gpu_witnesses=True, gpu_witnesses_value=None)
+    cert_null_path = os.path.join(str(tmp_path), "cert_null_gpu.json")
+    with open(cert_null_path, "w") as f:
+        json.dump(cert_null, f)
+    verify_certificate(cert_null_path, manifest_path)
+
+    # Case 3: Non-null empty list gpu_witnesses fails closed with status 1
+    cert_empty_list = build_signed_cert(
+        include_gpu_witnesses=True, gpu_witnesses_value=[]
+    )
+    cert_empty_list_path = os.path.join(str(tmp_path), "cert_empty_gpu.json")
+    with open(cert_empty_list_path, "w") as f:
+        json.dump(cert_empty_list, f)
+    capsys.readouterr()
     with pytest.raises(SystemExit) as excinfo:
-        verify_certificate(cert_invalid_res_path, manifest_path)
+        verify_certificate(cert_empty_list_path, manifest_path)
     assert excinfo.value.code == 1
+    assert "gpu_witnesses" in capsys.readouterr().err
 
-    # Case 3: Invalid bloom index rejected
-    wrong_b_idx = list(b_idx)
-    wrong_b_idx[0] += 1
-    invalid_idx_witnesses = [
-        {
-            "p": 3,
-            "two_e": 2,
-            "is_obstructed": False,
-            "obstructing_modulus": 0,
-            "residues": [1, 3, 6, 2],
-            "bloom_indices": wrong_b_idx,
-        }
-    ]
-    cert_invalid_idx = build_signed_cert_with_gpu_witnesses(invalid_idx_witnesses)
-    cert_invalid_idx_path = os.path.join(str(tmp_path), "cert_gpu_invalid_idx.json")
-    with open(cert_invalid_idx_path, "w") as f:
-        json.dump(cert_invalid_idx, f)
-
+    # Case 4: Legacy non-empty gpu_witnesses payload fails closed with status 1
+    cert_legacy = build_signed_cert(
+        include_gpu_witnesses=True,
+        gpu_witnesses_value=[{"p": 3, "two_e": 2, "residues": [1, 3, 6, 2]}],
+    )
+    cert_legacy_path = os.path.join(str(tmp_path), "cert_legacy_gpu.json")
+    with open(cert_legacy_path, "w") as f:
+        json.dump(cert_legacy, f)
+    capsys.readouterr()
     with pytest.raises(SystemExit) as excinfo:
-        verify_certificate(cert_invalid_idx_path, manifest_path)
+        verify_certificate(cert_legacy_path, manifest_path)
     assert excinfo.value.code == 1
+    assert "gpu_witnesses" in capsys.readouterr().err

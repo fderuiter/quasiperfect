@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { REPO_BASE_URL, theoremSlug, theoremSourceUrl } from './theoremUtils';
+
+export { REPO_BASE_URL, theoremSlug, theoremSourceUrl };
 
 export interface TheoremEntry {
   name: string;
@@ -67,7 +70,7 @@ export interface BoundsManifest {
     prime_split_threshold: { value: number; is_axiomatic: boolean };
     trial_division_limit: { value: number; is_axiomatic: boolean };
     pollard_rho: { iteration_limit: number; batch_size: number; is_axiomatic: boolean };
-    raycast: { gpu_threshold: number; chunk_size: number; is_axiomatic: boolean };
+    raycast: { chunk_size: number; is_axiomatic: boolean };
   };
   euler_ceiling: { num: number; den: number; is_axiomatic: boolean };
   overflow_threshold: { num: number; den: number; is_axiomatic: boolean };
@@ -107,8 +110,6 @@ export const PROTOTYPE_CAVEATS = {
     'Bipartition lemma no_solution_no_qpn justifies discarding individual suffixes, but does not prove that the engine enumerates every admissible suffix.',
   ],
 } as const;
-
-export const REPO_BASE_URL = 'https://github.com/fderuiter/quasiperfect';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -162,14 +163,6 @@ export function loadBoundsManifest(): BoundsManifest {
   }
   cachedBoundsManifest = data;
   return data;
-}
-
-export function theoremSourceUrl(file: string): string {
-  return `${REPO_BASE_URL}/blob/main/ualbf-project/lean4-proofs/${file}`;
-}
-
-export function theoremSlug(name: string): string {
-  return `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 }
 
 export function getTheoremByName(name: string): TheoremEntry | undefined {

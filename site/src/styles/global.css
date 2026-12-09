@@ -536,6 +536,106 @@ code {
   color: var(--text);
 }
 
+.control-input {
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.375rem;
+  background: var(--surface);
+  color: var(--text);
+  min-width: 16rem;
+  width: 100%;
+}
+
+.control-input::placeholder {
+  color: var(--text-muted);
+}
+
+.control-group-grow {
+  flex: 1 1 18rem;
+}
+
+.kbd-hint {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.25rem;
+  background: var(--surface-alt);
+  color: var(--text);
+}
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.sort-btn:hover {
+  color: var(--accent-hover);
+}
+
+.sort-indicator {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.sort-btn[data-active="true"] .sort-indicator {
+  color: var(--accent);
+}
+
+.explorer-empty {
+  text-align: center;
+  color: var(--text-muted);
+  padding: 1.5rem 1rem;
+}
+
+.chip-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#theorem-search,
+tr[id^="thm-"] {
+  scroll-margin-top: 6.5rem;
+}
+
+.theorem-permalink {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+
+.theorem-permalink:hover {
+  color: var(--accent-hover);
+  background: var(--surface-alt);
+  text-decoration: underline;
+}
+
+.theorem-permalink:focus-visible {
+  color: var(--accent-hover);
+  background: var(--surface-alt);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .button-group {
   display: flex;
   flex-wrap: wrap;
@@ -586,7 +686,7 @@ code {
 }
 
 .svg-aspect-proof {
-  aspect-ratio: 920 / 444;
+  aspect-ratio: 920 / 498;
 }
 
 .svg-stage svg {
