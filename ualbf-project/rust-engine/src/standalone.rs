@@ -167,10 +167,13 @@ pub fn run_standalone_with_checkpoint(
     shutdown_flag: &AtomicBool,
 ) -> Result<StandaloneRunOutput, String> {
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::Phase {
-            phase: 2,
-            name: "Fused DFS Construction & Ray-Casting (Checkpointed Standalone)".to_string(),
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::Phase {
+                phase: 2,
+                name: "Fused DFS Construction & Ray-Casting (Checkpointed Standalone)".to_string(),
+            },
+        );
     }
 
     let depth_limit = 1;

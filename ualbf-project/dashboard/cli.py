@@ -87,13 +87,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--sieve-limit",
         type=int,
         default=_SIEVE_LIMIT,
-        help=f"Prime sieve upper limit (default: {_SIEVE_LIMIT})",
+        help=f"Prime sieve upper limit (0 = dynamic; default: {_SIEVE_LIMIT})",
     )
     p.add_argument(
         "--max-exponent",
         type=int,
         default=_MAX_EXPONENT,
-        help=f"Maximum even exponent for prime powers (default: {_MAX_EXPONENT})",
+        help=f"Maximum even exponent for prime powers (0 = dynamic/unbounded; default: {_MAX_EXPONENT})",
     )
     p.add_argument(
         "--prefix-stop",

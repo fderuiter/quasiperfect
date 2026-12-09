@@ -695,3 +695,219 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
         "CoprimeTo3 work unit with start_bound.is_some() must NOT double-evaluate root prefix"
     );
 }
+
+#[test]
+fn test_leaf_telemetry_skips_clock_on_non_1024_and_handles_now_lt_last() {
+    use crate::dfs_tree::bounds::TELEMETRY_UNINITIALIZED;
+    use crate::dfs_tree::eval::should_emit_leaf_telemetry_with;
+
+    let last = AtomicU64::new(TELEMETRY_UNINITIALIZED);
+    let clock_reads = AtomicUsize::new(0);
+
+    for non_boundary in [1usize, 2, 512, 1023, 1025, 2047] {
+        let emitted = should_emit_leaf_telemetry_with(non_boundary, &last, 1000, || {
+            clock_reads.fetch_add(1, Ordering::Relaxed);
+            5000
+        });
+        assert!(
+            !emitted,
+            "Non-1024 leaf count {} must not emit telemetry",
+            non_boundary
+        );
+    }
+    assert_eq!(
+        clock_reads.load(Ordering::Relaxed),
+        0,
+        "Clock must never be read on non-1024 leaf counts"
+    );
+
+    // First 1024-leaf boundary when uninitialized should read clock once and emit.
+    assert!(should_emit_leaf_telemetry_with(1024, &last, 1000, || {
+        clock_reads.fetch_add(1, Ordering::Relaxed);
+        0
+    }));
+    assert_eq!(clock_reads.load(Ordering::Relaxed), 1);
+    assert_eq!(last.load(Ordering::Relaxed), 0);
+
+    // Underflow safety: now_ms < last must not panic and must not emit or overwrite last.
+    last.store(1000, Ordering::Relaxed);
+    assert!(!should_emit_leaf_telemetry_with(2048, &last, 100, || {
+        clock_reads.fetch_add(1, Ordering::Relaxed);
+        500
+    }));
+    assert_eq!(clock_reads.load(Ordering::Relaxed), 2);
+    assert_eq!(last.load(Ordering::Relaxed), 1000);
+
+    // Within interval: must not emit.
+    assert!(!should_emit_leaf_telemetry_with(3072, &last, 100, || {
+        clock_reads.fetch_add(1, Ordering::Relaxed);
+        1099
+    }));
+    assert_eq!(last.load(Ordering::Relaxed), 1000);
+
+    // At or past interval: must emit and advance last.
+    assert!(should_emit_leaf_telemetry_with(4096, &last, 100, || {
+        clock_reads.fetch_add(1, Ordering::Relaxed);
+        1100
+    }));
+    assert_eq!(last.load(Ordering::Relaxed), 1100);
+}
+
+#[test]
+fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
+    use crate::dfs_tree::bounds::{LAST_TELEMETRY, TELEMETRY_UNINITIALIZED};
+    use crate::events::SearchEvent;
+
+    let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
+    std::env::remove_var("UALBF_PROOF_MODE");
+    crate::lean_ffi::initialize_lean_runtime();
+
+    // Reset leaf telemetry gate so the first 1024th leaf deterministically emits StatusUpdate.
+    LAST_TELEMETRY.store(TELEMETRY_UNINITIALIZED, Ordering::Relaxed);
+
+    // Build a small valid component set that explores DFS prefixes cleanly.
+    let target_min = Uint::from_u64(1);
+    let target_bound = Uint::from_u32(10).pow(20);
+    let stop_threshold = Uint::from_u64(10_000);
+    let comps = build_small_standalone_components();
+    let suffix_abundance: Vec<u128> = (0..=20)
+        .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
+        .collect();
+    let illegal_valuations: Vec<(Int, Int)> = vec![];
+    let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+
+    let (tx, rx) = crossbeam_channel::bounded::<SearchEvent>(256);
+    let tel = phase2_and_4_fused_with_trace(
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &sigma_cache,
+        Some(&tx),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        false,
+        "",
+    );
+
+    // Also verify a depth >= 4 exact QPN node emits Candidate and zero Prefix events.
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let mut qpn_depth4 = Prefix {
+        n_l: Uint::from_u64(225),
+        s_l: Uint::from_u64(451), // 2 * 225 + 1
+        last_idx: 0,
+        factors: vec![3, 5, 7, 11],
+        sigma_factors: vec![Uint::from_u64(451)],
+        sigma_factors_u64: vec![451],
+        active_mask: vec![].into(),
+        sigma_mod24: 451 % 24,
+    };
+    let active_primes = make_active_primes();
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let _ = check_and_evaluate_node(
+        &mut qpn_depth4,
+        &comps,
+        &stop_threshold,
+        &target_min,
+        &target_bound,
+        &illegal_valuations,
+        &suffix_abundance,
+        &count,
+        &pruned_count,
+        &abundance_pruned,
+        &completed_weight_scaled,
+        &math_interruptions,
+        1000,
+        &active_primes,
+        &sigma_cache,
+        Some(&tx),
+        0,
+        0,
+        &backbone,
+        None,
+        0,
+        &AtomicU64::new(0),
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+
+    // Also verify leaf count >= 1024 triggers StatusUpdate even if the small DFS had fewer leaves.
+    if tel.total_branches < 1024 {
+        LAST_TELEMETRY.store(TELEMETRY_UNINITIALIZED, Ordering::Relaxed);
+        let leaf_count = AtomicUsize::new(1023);
+        let mut leaf_node = Prefix {
+            n_l: stop_threshold,
+            s_l: Uint::from_u64(19_993),
+            last_idx: comps.len(),
+            factors: vec![3, 101, 103, 107, 109, 113, 127],
+            sigma_factors: vec![Uint::from_u64(19_993)],
+            sigma_factors_u64: vec![19_993],
+            active_mask: vec![].into(),
+            sigma_mod24: 19_993 % 24,
+        };
+        let _ = check_and_evaluate_node(
+            &mut leaf_node,
+            &comps,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &illegal_valuations,
+            &suffix_abundance,
+            &leaf_count,
+            &pruned_count,
+            &abundance_pruned,
+            &completed_weight_scaled,
+            &math_interruptions,
+            1000,
+            &active_primes,
+            &sigma_cache,
+            Some(&tx),
+            0,
+            0,
+            &backbone,
+            None,
+            0,
+            &AtomicU64::new(0),
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
+    }
+
+    drop(tx);
+    let events: Vec<SearchEvent> = rx.iter().collect();
+
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Prefix { .. })),
+        "Standalone DFS must emit zero SearchEvent::Prefix events"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Phase { phase: 2, .. })),
+        "Standalone DFS must emit SearchEvent::Phase"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SearchEvent::StatusUpdate { .. })),
+        "Standalone DFS must emit SearchEvent::StatusUpdate"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Candidate { .. })),
+        "Standalone DFS must emit SearchEvent::Candidate"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SearchEvent::DFSComplete { .. })),
+        "Standalone DFS must emit SearchEvent::DFSComplete"
+    );
+}
