@@ -25,23 +25,24 @@ The engine was configured to search up to $10^{\TelemetryMaxLog}$, but
 this target is not a result.  The coverage of the search is incomplete
 for the following reasons.
 \begin{enumerate}
-  \item \textbf{Bounded component list.}  Phase~1 only generates prime
-    powers $p^{2e}$ with $p < 250{,}000$ and $2e \le 8$
-    (\cref{subsec:global_sieve}).  Any QPN with a prime factor of at
-    least $250{,}000$, or with a prime appearing to an exponent above~8,
-    lies outside the search.
+  \item \textbf{Bounded component list.}  Phase~1 is configured in
+    \ManifestSieveLimitMode\ mode from
+    \texttt{bounds\_\allowbreak{}manifest.json} (prefix stop threshold
+    \ManifestPrefixStopThreshold), generating prime powers $p^{2e}$ for
+    odd primes $p \le \ManifestEffectiveSieveLimit$ with per-prime
+    exponents dynamically bounded by $p^{2e} \le 10^{\TelemetryMaxLog}$
+    (\cref{subsec:global_sieve}).  Any prefix factor with a prime above
+    \ManifestEffectiveSieveLimit\ lies outside the Phase~1 prefix table.
   \item \textbf{Misapplied forced-inclusion rule.}  The cyclotomic
     dependency graph (CDG) ``forced cascade'' treats certain primes as
     components that must appear in~$N$, and prunes a branch when those
     components cannot be added or would push the abundancy past the
-    target.  The Lean theorems
-    it cites (\texttt{forced\_\allowbreak{}inclusion} and
-    \texttt{transitive\_\allowbreak{}forced\_\allowbreak{}inclusion} in
-    \texttt{CyclotomicGraph.lean}) show that certain primes divide
-    $\sigma(N)$, not that they divide~$N$.  Since
-    $\gcd(N, \sigma(N)) = 1$ for a QPN, such primes in fact cannot
-    divide~$N$, so this rule has no formal justification and can
-    discard valid branches.
+    target.  The Lean~4 formalization in
+    \texttt{CyclotomicGraph.lean} (\texttt{cyclotomic\_\allowbreak{}mod8\_\allowbreak{}obstruction} and
+    \texttt{prefix\_\allowbreak{}exclusion\_\allowbreak{}sound}) instead establishes that such primes divide
+    $\sigma(N)$ and therefore \emph{cannot} divide~$N$ because
+    $\gcd(N, \sigma(N)) = 1$ for a QPN; thus the Rust forced-inclusion
+    cascade has no formal justification and can discard valid branches.
   \item \textbf{Pruning bounds relative to the list.}  Several pruning
     bounds, including the suffix-starvation bound, compute the maximum
     achievable abundancy only from components in the engine's finite

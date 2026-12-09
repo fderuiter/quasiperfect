@@ -14,8 +14,10 @@ and Zsigmondy lemmas, and the multiplicativity of~$\sigma$ over a
 prefix--suffix bipartition.  Each of these is a standalone lemma that
 can justify a particular pruning step.
 
-The search engine is not a proof.  It only considers primes below
-$250{,}000$ with exponents $2e \le 8$, its CDG forced-cascade rule
+The search engine is not a proof.  Its Phase~1 prefix table is
+configured in \ManifestSieveLimitMode\ mode with an effective prime
+limit of \ManifestEffectiveSieveLimit\ (derived from prefix stop
+threshold \ManifestPrefixStopThreshold), its CDG forced-cascade rule
 misreads a Lean theorem about primes dividing $\sigma(N)$ as forcing
 primes into~$N$, several of its pruning bounds only account for
 components in its finite list, and its exact ray-casting stage did not

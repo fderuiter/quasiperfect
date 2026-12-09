@@ -293,6 +293,63 @@ class TestValidatePaperUnit(unittest.TestCase):
                 validate_paper.main()
             self.assertEqual(cm.exception.code, 1)
 
+    def test_validate_paper_theorem_names_valid_and_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            p_dir = os.path.join(tmp_dir, "paper")
+            lean_dir = os.path.join(
+                tmp_dir, "ualbf-project", "lean4-proofs", "UALBF", "Pure"
+            )
+            os.makedirs(p_dir, exist_ok=True)
+            os.makedirs(lean_dir, exist_ok=True)
+
+            with open(
+                os.path.join(lean_dir, "Sample.lean"), "w", encoding="utf-8"
+            ) as f:
+                f.write("theorem lemma_real_helper : True := trivial\n")
+
+            manifest_path = os.path.join(
+                tmp_dir, "ualbf-project", "proof_manifest.json"
+            )
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                f.write(
+                    '{"theorems": [{"name": "UALBF.QPN.Sample.qpn_real_bound", "status": "proven", "checksum": "x"}]}'
+                )
+
+            tex_path = os.path.join(p_dir, "main.tex")
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "See \\texttt{lemma\\_real\\_helper} and `qpn_real_bound` "
+                    "and \\texttt{UALBF.QPN.Sample.qpn\\_real\\_bound}.\n"
+                )
+            self.assertTrue(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
+            with open(tex_path, "a", encoding="utf-8") as f:
+                f.write("Bogus `lemma_does_not_exist` reference.\n")
+            self.assertFalse(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
+    def test_generated_verification_manifest_labels_when_absent_vs_present(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            p_dir = os.path.join(tmp_dir, "paper")
+            os.makedirs(p_dir, exist_ok=True)
+            tex_path = os.path.join(p_dir, "main.tex")
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "\\input{verification_manifest}\n"
+                    "See \\cref{tab:module_manifest} and \\cref{tab:verification_manifest}.\n"
+                )
+
+            # On a clean checkout without verification_lib, verification_manifest.tex is absent.
+            self.assertTrue(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
+            # If verification_manifest.tex IS present, it must actually define the label.
+            with open(
+                os.path.join(p_dir, "verification_manifest.tex"),
+                "w",
+                encoding="utf-8",
+            ) as f:
+                f.write("% intentionally missing labels\n")
+            self.assertFalse(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
 
 if __name__ == "__main__":
     unittest.main()
