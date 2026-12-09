@@ -39,8 +39,8 @@ pub fn lean_cert_module_prefix(bound: Uint) -> String {
 }
 
 /// Infers the Lean namespace prefix from `out_dir` (e.g. `.../UALBF/Certificate` ->
-/// `UALBF.Certificate`), defaulting to `UALBF.Certificate`.
-pub fn infer_lean_namespace(out_dir: &Path) -> String {
+/// `UALBF.Certificate`), defaulting to `default_ns`.
+pub fn infer_lean_namespace_with_default(out_dir: &Path, default_ns: &str) -> String {
     let components: Vec<String> = out_dir
         .components()
         .filter_map(|c| c.as_os_str().to_str().map(|s| s.to_string()))
@@ -53,7 +53,13 @@ pub fn infer_lean_namespace(out_dir: &Path) -> String {
             return slice.join(".");
         }
     }
-    "UALBF.Certificate".to_string()
+    default_ns.to_string()
+}
+
+/// Infers the Lean namespace prefix from `out_dir` (e.g. `.../UALBF/Certificate` ->
+/// `UALBF.Certificate`), defaulting to `UALBF.Certificate`.
+pub fn infer_lean_namespace(out_dir: &Path) -> String {
+    infer_lean_namespace_with_default(out_dir, "UALBF.Certificate")
 }
 
 fn write_nat_list(out: &mut String, xs: &[u64]) {

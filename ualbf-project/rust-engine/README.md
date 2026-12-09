@@ -152,7 +152,15 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/lean_callbacks.rs`
 - `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/mod.rs`
-- `src/dfs_tree/omega_cert.rs`
+- `src/dfs_tree/omega_cert/bundle_io.rs`
+- `src/dfs_tree/omega_cert/config.rs`
+- `src/dfs_tree/omega_cert/lean_render.rs`
+- `src/dfs_tree/omega_cert/mod.rs`
+- `src/dfs_tree/omega_cert/model.rs`
+- `src/dfs_tree/omega_cert/prime_table.rs`
+- `src/dfs_tree/omega_cert/search.rs`
+- `src/dfs_tree/omega_cert/sharding.rs`
+- `src/dfs_tree/omega_cert/verifier.rs`
 - `src/dfs_tree/proof_tree/builder.rs`
 - `src/dfs_tree/proof_tree/bundle.rs`
 - `src/dfs_tree/proof_tree/leaves.rs`
@@ -166,6 +174,9 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/tests/evaluation_e2e.rs`
 - `src/dfs_tree/tests/mod.rs`
 - `src/dfs_tree/tests/offset_suffix_bounds.rs`
+- `src/dfs_tree/tests/omega_render_io.rs`
+- `src/dfs_tree/tests/omega_search_sharding.rs`
+- `src/dfs_tree/tests/omega_verifier.rs`
 - `src/dfs_tree/tests/proof_tree.rs`
 - `src/dfs_tree/tests/pruning_and_reachability.rs`
 - `src/dfs_tree/tests/pruning_rules_euler.rs`
