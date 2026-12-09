@@ -277,6 +277,30 @@
       "checksum": "9cc566426952947f41130b267e82abef3dd8d539ca1a1e477c0c6a0239230a25"
     },
     {
+      "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_prime_factor_mod_8",
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "status": "proven",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+    },
+    {
+      "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "status": "proven",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+    },
+    {
+      "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "status": "proven",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+    },
+    {
+      "name": "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "status": "proven",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+    },
+    {
       "name": "UALBF.Engine.TouchardBridge.touchard_bridge",
       "file": "UALBF/Engine/TouchardBridge.lean",
       "status": "proven",
@@ -1441,6 +1465,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "bffb8b0ab883f45d96afefddbd6a8ee7d70a8a8b8c64fd1b19c878e18da191ea",
+  "verified_logic_hash": "1f0bac74103822570c6cf709ee0d0814cedcc09c1f1c10d4072047b36764a283",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
