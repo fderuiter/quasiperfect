@@ -111,10 +111,18 @@ if (!fs.existsSync(generatedDataPath)) {
   }
 }
 
+const theoremSlug = (name) => `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 const proofsHtml = pageContents.get('proofs/index.html') || '';
 for (const thm of proofManifest.theorems) {
+  const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
     fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`id="${slug}"`)) {
+    fail(`Theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`href="#${slug}"`)) {
+    fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
   }
 }
 
