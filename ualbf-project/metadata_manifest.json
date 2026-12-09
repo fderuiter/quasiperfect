@@ -68,6 +68,7 @@
     "crt_obstruction.moduli": "TUNING.md",
     "crt_obstruction.modulus_product": "TUNING.md",
     "lattice_precision_tolerance": "TUNING.md",
-    "lattice_target_penalty_base": "TUNING.md"
+    "lattice_target_penalty_base": "TUNING.md",
+    "verified_bounds.milestones": "TUNING.md"
   }
 }

@@ -1,6 +1,7 @@
 use crate::types::Uint;
 use crossbeam_channel::Sender;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use smallvec::SmallVec;
 use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
@@ -640,6 +641,50 @@ pub enum CertTreeNode {
         z_max: u64,
         children: Vec<CertBipartitionChild>,
     },
+    ShardRef {
+        shard_id: String,
+    },
+}
+
+/// Serialized branch context matching `UALBF.Certificate.BranchCtx` in Lean 4.
+/// Lists (`exact_vals`, `excluded`, `higher_divs`) preserve Lean 4 prepend order
+/// so structural equality `spec.expectedCtx == ctx` succeeds directly.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertBranchCtx {
+    pub exact_vals: Vec<(u64, u32)>,
+    pub prefix_prod: String,
+    pub sigma_prefix: String,
+    pub excluded: Vec<u64>,
+    pub higher_divs: Vec<(u64, u32)>,
+    pub min_prime: u64,
+    pub fixed_suffix: Option<u64>,
+}
+
+/// Shard descriptor in `bundle_manifest.json` matching `UALBF.Certificate.ShardSpec`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProofTreeShardSpec {
+    pub shard_id: String,
+    pub file: String,
+    pub sha256: String,
+    pub expected_ctx: CertBranchCtx,
+}
+
+/// Sharded bundle manifest matching `UALBF.Certificate.BundleManifest` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProofTreeBundleManifest {
+    pub bound: String,
+    pub root_file: String,
+    pub root_sha256: String,
+    pub shards: Vec<ProofTreeShardSpec>,
+}
+
+/// Individual shard file matching `UALBF.Certificate.ShardFile` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProofTreeShardFile {
+    pub shard_id: String,
+    pub bound: String,
+    pub ctx: CertBranchCtx,
+    pub tree: CertTreeNode,
 }
 
 /// Standalone proof-tree certificate file matching `UALBF.Certificate.CertFile` in Lean 4.
@@ -771,6 +816,95 @@ pub fn write_proof_tree_certificate(
     std::fs::rename(&temp_path, path)?;
     guard.committed = true;
     Ok(())
+}
+
+/// Validates and initializes a sharded proof-tree bundle output directory (`out_dir` and
+/// `out_dir/shards`), probing writability via temporary files before search begins.
+pub fn preflight_proof_tree_bundle_dir(out_dir: &Path) -> std::io::Result<PathBuf> {
+    if out_dir.as_os_str().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "bundle output directory must not be empty",
+        ));
+    }
+    if out_dir.exists() && !out_dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "bundle output path '{}' already exists and is not a directory",
+                out_dir.display()
+            ),
+        ));
+    }
+    let shards_dir = out_dir.join("shards");
+    if shards_dir.exists() && !shards_dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "bundle shards path '{}' already exists and is not a directory",
+                shards_dir.display()
+            ),
+        ));
+    }
+    std::fs::create_dir_all(&shards_dir)?;
+
+    for (dir, label) in [
+        (out_dir, "bundle_manifest.json"),
+        (&shards_dir, "shard.json"),
+    ] {
+        let probe_path = next_sibling_temp_path(dir, label, "probe");
+        let _guard = ProofTreeTempFileGuard {
+            path: probe_path.clone(),
+            committed: false,
+        };
+        let probe_file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe_path)?;
+        drop(probe_file);
+    }
+
+    Ok(out_dir.to_path_buf())
+}
+
+/// Atomically writes `value` as pretty-printed JSON with a trailing newline to `file_path`
+/// and returns the lowercase hex SHA-256 digest of the exact bytes written to disk.
+pub fn write_json_atomic_with_sha256<T: Serialize>(
+    file_path: &Path,
+    value: &T,
+) -> std::io::Result<String> {
+    let path_str = file_path.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("non-UTF-8 output path '{}'", file_path.display()),
+        )
+    })?;
+    let (path, parent, filename) = resolve_proof_tree_output_target(path_str)?;
+    let mut bytes = serde_json::to_string_pretty(value)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
+        .into_bytes();
+    bytes.push(b'\n');
+
+    let digest_hex = hex::encode(Sha256::digest(&bytes));
+
+    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
+    let mut guard = ProofTreeTempFileGuard {
+        path: temp_path.clone(),
+        committed: false,
+    };
+
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+    }
+
+    std::fs::rename(&temp_path, path)?;
+    guard.committed = true;
+    Ok(digest_hex)
 }
 
 #[cfg(test)]

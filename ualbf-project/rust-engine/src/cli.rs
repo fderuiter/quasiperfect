@@ -196,6 +196,20 @@ pub struct EngineCli {
         exclusive = true
     )]
     pub emit_proof_tree: Option<Vec<String>>,
+
+    /// Emit a sharded SHA-256-indexed proof-tree certificate bundle for N <= BOUND into OUT_DIR and exit.
+    /// BOUND must be a non-negative base-10 integer in 0..=10^45.
+    #[arg(
+        long = "emit-proof-tree-bundle",
+        num_args = 2,
+        value_names = ["BOUND", "OUT_DIR"],
+        conflicts_with_all = ["emit_proof_tree", "inspect_checkpoint", "verify_sidecar"]
+    )]
+    pub emit_proof_tree_bundle: Option<Vec<String>>,
+
+    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle; default: 2)
+    #[arg(long = "shard-depth", requires = "emit_proof_tree_bundle")]
+    pub shard_depth: Option<usize>,
 }
 
 impl EngineCli {
@@ -664,5 +678,42 @@ mod tests {
             "Expected --no-resume help text to document standalone and controller checkpoints, got:\n{}",
             help
         );
+    }
+
+    #[test]
+    fn test_emit_proof_tree_bundle_flags_and_conflicts() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-proof-tree-bundle",
+            "10000",
+            "out_dir",
+            "--shard-depth",
+            "3",
+            "--threads",
+            "4",
+        ])
+        .expect("--emit-proof-tree-bundle with --shard-depth and --threads should parse");
+        assert_eq!(
+            cli.emit_proof_tree_bundle,
+            Some(vec!["10000".to_string(), "out_dir".to_string()])
+        );
+        assert_eq!(cli.shard_depth, Some(3));
+        assert_eq!(cli.threads, Some(4));
+
+        // --shard-depth requires --emit-proof-tree-bundle
+        let orphan_depth = EngineCli::try_parse_from(["ualbf_engine", "--shard-depth", "2"]);
+        assert!(orphan_depth.is_err());
+
+        // --emit-proof-tree-bundle conflicts with --emit-proof-tree
+        let conflict = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-proof-tree-bundle",
+            "10000",
+            "out_dir",
+            "--emit-proof-tree",
+            "1000",
+            "out.json",
+        ]);
+        assert!(conflict.is_err());
     }
 }

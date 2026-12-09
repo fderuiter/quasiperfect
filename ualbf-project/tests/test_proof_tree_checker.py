@@ -6,6 +6,7 @@ the formally verified Lean 4 proof-tree checker (`validator --proof-tree`)
 end-to-end through `verify_cert.py --proof-tree`.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,7 @@ import verify_cert
 from verify_cert import (
     _build_validator_env,
     find_lean_validator,
+    verify_proof_tree_bundle,
     verify_proof_tree_file,
 )
 
@@ -498,3 +500,210 @@ class TestProofTreeWrapperCertificateModes:
         with pytest.raises(cli_util.CLIInputError, match="invalid proof tree"):
             verify_cert.main()
         assert called == [str(tree_file)]
+
+
+def _write_valid_sharded_bundle(bundle_dir: Path) -> Path:
+    """Create a minimal valid 2-shard proof-tree bundle for N <= 100."""
+    shards_dir = bundle_dir / "shards"
+    shards_dir.mkdir(parents=True, exist_ok=True)
+
+    root_payload = {
+        "bound": "100",
+        "tree": {
+            "node": "split_prime_power",
+            "p": 3,
+            "e": 1,
+            "not_div": {"node": "shard_ref", "shard_id": "shard_000000"},
+            "exact": {"node": "shard_ref", "shard_id": "shard_000001"},
+            "higher": {
+                "node": "leaf",
+                "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+            },
+        },
+    }
+    root_bytes = (json.dumps(root_payload, indent=2) + "\n").encode("utf-8")
+    (bundle_dir / "root.json").write_bytes(root_bytes)
+    root_sha = hashlib.sha256(root_bytes).hexdigest()
+
+    ctx0 = {
+        "exact_vals": [],
+        "prefix_prod": "1",
+        "sigma_prefix": "1",
+        "excluded": [3],
+        "higher_divs": [],
+        "min_prime": 5,
+        "fixed_suffix": None,
+    }
+    shard0_payload = {
+        "shard_id": "shard_000000",
+        "bound": "100",
+        "ctx": ctx0,
+        "tree": {
+            "node": "leaf",
+            "reason": {"kind": "abundancy_tail_bound", "k_max": 1},
+        },
+    }
+    shard0_bytes = (json.dumps(shard0_payload, indent=2) + "\n").encode("utf-8")
+    (shards_dir / "shard_000000.json").write_bytes(shard0_bytes)
+    shard0_sha = hashlib.sha256(shard0_bytes).hexdigest()
+
+    ctx1 = {
+        "exact_vals": [[3, 1]],
+        "prefix_prod": "9",
+        "sigma_prefix": "13",
+        "excluded": [],
+        "higher_divs": [],
+        "min_prime": 5,
+        "fixed_suffix": None,
+    }
+    shard1_payload = {
+        "shard_id": "shard_000001",
+        "bound": "100",
+        "ctx": ctx1,
+        "tree": {
+            "node": "leaf",
+            "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+        },
+    }
+    shard1_bytes = (json.dumps(shard1_payload, indent=2) + "\n").encode("utf-8")
+    (shards_dir / "shard_000001.json").write_bytes(shard1_bytes)
+    shard1_sha = hashlib.sha256(shard1_bytes).hexdigest()
+
+    manifest_payload = {
+        "bound": "100",
+        "root_file": "root.json",
+        "root_sha256": root_sha,
+        "shards": [
+            {
+                "shard_id": "shard_000000",
+                "file": "shards/shard_000000.json",
+                "sha256": shard0_sha,
+                "expected_ctx": ctx0,
+            },
+            {
+                "shard_id": "shard_000001",
+                "file": "shards/shard_000001.json",
+                "sha256": shard1_sha,
+                "expected_ctx": ctx1,
+            },
+        ],
+    }
+    manifest_path = bundle_dir / "bundle_manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest_payload, indent=2) + "\n", encoding="utf-8"
+    )
+    return manifest_path
+
+
+class TestShardedProofTreeBundleVerification:
+    def test_sharded_bundle_fresh_resume_and_json_cli(self, tmp_path):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_100"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+        ckpt_path = tmp_path / "verify_ckpt.json"
+
+        # 1. Fresh parallel verification with checkpointing
+        summary1 = verify_proof_tree_bundle(
+            str(bundle_dir),
+            workers=2,
+            checkpoint_path=str(ckpt_path),
+        )
+        assert summary1["bound"] == "100"
+        assert summary1["total_shards"] == 2
+        assert summary1["newly_verified_shards"] == 2
+        assert summary1["resumed_shards"] == 0
+        assert ckpt_path.is_file()
+
+        # 2. Resumed verification skips already-verified shards with matching on-disk SHA-256
+        summary2 = verify_proof_tree_bundle(
+            str(manifest_path),
+            workers=2,
+            checkpoint_path=str(ckpt_path),
+        )
+        assert summary2["total_shards"] == 2
+        assert summary2["resumed_shards"] == 2
+        assert summary2["newly_verified_shards"] == 0
+
+        # 3. CLI --proof-tree-bundle --json returns structured envelope
+        proc = subprocess.run(
+            [
+                sys.executable,
+                _verify_cert_script(),
+                "--proof-tree-bundle",
+                str(bundle_dir),
+                "--workers",
+                "2",
+                "--checkpoint",
+                str(ckpt_path),
+                "--json",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}"
+        envelope = json.loads(proc.stdout)
+        assert envelope["status"] == "ok"
+        assert envelope["mode"] == "proof_tree_bundle"
+        assert envelope["summary"]["bundle"]["total_shards"] == 2
+        assert envelope["summary"]["bundle"]["resumed_shards"] == 2
+
+    def test_sharded_bundle_tampered_shard_rejected_even_with_checkpoint(
+        self, tmp_path
+    ):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_tamper"
+        _write_valid_sharded_bundle(bundle_dir)
+        ckpt_path = tmp_path / "tamper_ckpt.json"
+
+        verify_proof_tree_bundle(
+            str(bundle_dir),
+            workers=2,
+            checkpoint_path=str(ckpt_path),
+        )
+
+        # Tamper with shard_000001 on disk after checkpoint was written
+        shard1_path = bundle_dir / "shards" / "shard_000001.json"
+        shard1_path.write_text(
+            shard1_path.read_text(encoding="utf-8") + " ",
+            encoding="utf-8",
+        )
+
+        # Resume MUST detect the on-disk SHA-256 mismatch and fail closed via Lean 4 validator
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            verify_proof_tree_bundle(
+                str(bundle_dir),
+                workers=2,
+                checkpoint_path=str(ckpt_path),
+            )
+        assert exc_info.value.error_code == "proof_tree_shard_rejected"
+
+    def test_sharded_bundle_tampered_root_rejected(self, tmp_path):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_root_tamper"
+        _write_valid_sharded_bundle(bundle_dir)
+        root_path = bundle_dir / "root.json"
+        root_path.write_text(
+            root_path.read_text(encoding="utf-8") + " ",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            verify_proof_tree_bundle(str(bundle_dir), workers=2)
+        assert exc_info.value.error_code == "proof_tree_skeleton_rejected"
+
+    def test_monolithic_validator_rejects_shard_ref(self, tmp_path):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_mono"
+        _write_valid_sharded_bundle(bundle_dir)
+        # Passing root.json (which contains shard_ref) to monolithic --proof-tree must fail
+        proc = _run_validator(["--proof-tree", str(bundle_dir / "root.json")])
+        assert proc.returncode != 0
+        assert "shard_ref" in (proc.stdout + proc.stderr)

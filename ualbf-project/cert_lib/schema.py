@@ -283,6 +283,7 @@ CORE_THEOREMS = [
     "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
     "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
     "UALBF.Certificate.Soundness.checkCert_sound",
+    "UALBF.Certificate.Soundness.checkShardedCert_sound",
 ]
 
 CONJECTURAL_THEOREMS = [

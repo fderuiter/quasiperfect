@@ -29,7 +29,10 @@ from verifier_lib.meta import (
     discover_candidate_certificates,
     verify_meta_certificate,
 )
-from verifier_lib.proof_tree import verify_proof_tree_file
+from verifier_lib.proof_tree import (
+    verify_proof_tree_bundle,
+    verify_proof_tree_file,
+)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -99,6 +102,28 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--proof-tree",
         default=None,
         help="Path to a proof-tree certificate JSON to verify via the Lean 4 checker",
+    )
+    parser.add_argument(
+        "--proof-tree-bundle",
+        default=None,
+        help="Path to a sharded proof-tree bundle directory or bundle_manifest.json to verify in parallel via the Lean 4 checker",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="Number of parallel Lean 4 shard verification workers for --proof-tree-bundle (default: host CPU count)",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        default=None,
+        help="Optional JSON checkpoint file for resumable --proof-tree-bundle verification",
+    )
+    parser.add_argument(
+        "--proof-tree-timeout",
+        type=float,
+        default=None,
+        help="Optional per-invocation timeout in seconds for Lean 4 proof-tree verification (default: 300s for --proof-tree, unlimited for --proof-tree-bundle)",
     )
     parser.add_argument(
         "--validator-bin",
@@ -257,10 +282,38 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
     verify_proof_tree_fn = resolve_verify_cert_attr(
         "verify_proof_tree_file", verify_proof_tree_file
     )
+    verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
+        "verify_proof_tree_bundle", verify_proof_tree_bundle
+    )
+    if args.proof_tree and args.proof_tree_bundle:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree and --proof-tree-bundle are mutually exclusive.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if args.proof_tree_bundle and args.cert is None:
+        run_state["mode"] = "proof_tree_bundle"
+        summary["proof_tree_bundle_path"] = args.proof_tree_bundle
+        bundle_summary = verify_proof_tree_bundle_fn(
+            args.proof_tree_bundle,
+            validator_bin=args.validator_bin,
+            workers=args.workers,
+            checkpoint_path=args.checkpoint,
+            timeout=args.proof_tree_timeout,
+        )
+        if isinstance(bundle_summary, dict):
+            summary["bundle"] = bundle_summary
+        sys.exit(0)
     if args.proof_tree and args.cert is None:
         run_state["mode"] = "proof_tree"
         summary["proof_tree_path"] = args.proof_tree
-        verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
+        if args.proof_tree_timeout is not None:
+            verify_proof_tree_fn(
+                args.proof_tree,
+                validator_bin=args.validator_bin,
+                timeout=args.proof_tree_timeout,
+            )
+        else:
+            verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
     allow_logic_mismatch = args.allow_logic_mismatch or (
@@ -386,9 +439,13 @@ def main(argv: list[str] | None = None) -> None:
     )
     run_state: dict = {
         "mode": (
-            "proof_tree"
-            if (args.proof_tree and args.cert is None)
-            else "single_certificate"
+            "proof_tree_bundle"
+            if (args.proof_tree_bundle and args.cert is None)
+            else (
+                "proof_tree"
+                if (args.proof_tree and args.cert is None)
+                else "single_certificate"
+            )
         ),
         "summary": {
             "manifest_path": args.manifest,
@@ -400,6 +457,7 @@ def main(argv: list[str] | None = None) -> None:
             ),
             "sidecar_paths": list(sidecar_list),
             "proof_tree_path": args.proof_tree,
+            "proof_tree_bundle_path": args.proof_tree_bundle,
         },
     }
 

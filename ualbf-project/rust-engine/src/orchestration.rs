@@ -14,8 +14,9 @@ use crate::startup::{
 use crate::types::{Uint, UintExt};
 use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipts};
 use crate::{
-    checkpoint, dfs_tree, distributed, lean_ffi, parse_proof_tree_bound, policy, raycast,
-    sidecar_resolver, sieve, standalone, trace, validate_suffix_bounds_sequence,
+    checkpoint, dfs_tree, distributed, lean_ffi, parse_proof_tree_bound,
+    parse_proof_tree_bundle_bound, policy, raycast, sidecar_resolver, sieve, standalone, trace,
+    validate_suffix_bounds_sequence,
 };
 #[cfg(feature = "signing")]
 use ed25519_dalek::Signer;
@@ -48,7 +49,111 @@ fn proof_tree_bound_log10(bound: u128) -> u32 {
     }
 }
 
+fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
+    if bound == Uint::zero() {
+        0
+    } else {
+        bound.to_string().len().saturating_sub(1) as u32
+    }
+}
+
 pub(crate) fn run_engine(cli: EngineCli) {
+    if let Some(bundle_args) = cli.emit_proof_tree_bundle {
+        let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
+            eprintln!("ERROR: {}", msg);
+            std::process::exit(EXIT_CONFIG_ERROR);
+        });
+        let out_dir = std::path::Path::new(&bundle_args[1]);
+        let shard_depth = cli.shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
+
+        if let Some(num_threads) = cli.threads {
+            if let Err(e) = rayon::ThreadPoolBuilder::new()
+                .num_threads(num_threads)
+                .build_global()
+            {
+                eprintln!(
+                    "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
+                    num_threads, e
+                );
+                std::process::exit(EXIT_CONFIG_ERROR);
+            }
+        }
+
+        let bound_log10 = proof_tree_uint_bound_log10(bound);
+        let bundle_start = std::time::Instant::now();
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::SearchScope {
+                target_min_log10: 0,
+                target_max_log10: bound_log10,
+                sieve_limit: 0,
+                max_exponent: 0,
+                exhaustive: true,
+                omitted_tail_coverage: None,
+            })
+            .unwrap()
+        );
+
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let summary = match dfs_tree::emit_sharded_proof_tree_bundle(
+            bound,
+            out_dir,
+            shard_depth,
+            Some(&shutdown_flag),
+            true,
+        ) {
+            Ok(summary) => summary,
+            Err(dfs_tree::ProofTreeError::Interrupted {
+                nodes_visited,
+                leaves_pruned,
+            }) => {
+                eprintln!(
+                    "Sharded proof-tree bundle emission interrupted by signal (nodes_visited={}, leaves_pruned={}).",
+                    nodes_visited, leaves_pruned
+                );
+                std::process::exit(130);
+            }
+            Err(err) => {
+                eprintln!("ERROR: Sharded proof-tree bundle emission failed: {}", err);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::Done {
+                target_min_log10: 0,
+                target_max_log10: bound_log10,
+                elapsed_ms: bundle_start.elapsed().as_millis() as u64,
+                exhaustive: true,
+                sieve_limit: 0,
+                max_exponent: 0,
+            })
+            .unwrap()
+        );
+        println!(
+            "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, root_sha256={}, manifest_sha256={})",
+            summary.bound,
+            summary.manifest_path.display(),
+            summary.shard_count,
+            summary.root_sha256,
+            summary.manifest_sha256
+        );
+        std::process::exit(EXIT_SUCCESS);
+    }
+
     if let Some(proof_tree_args) = cli.emit_proof_tree {
         let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
             eprintln!("ERROR: {}", msg);

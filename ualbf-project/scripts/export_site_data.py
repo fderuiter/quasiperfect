@@ -325,6 +325,41 @@ def extract_bounds(
     return omega_bounds, search_bounds, conjectural_bounds
 
 
+def extract_verified_bounds(bounds_manifest: dict[str, Any]) -> dict[str, Any]:
+    """Extract sharded proof-tree verified_bounds milestone metadata from bounds_manifest.json."""
+    raw_vb = bounds_manifest.get("verified_bounds")
+    if not isinstance(raw_vb, dict):
+        return {
+            "highest_verified_log10": None,
+            "milestones": [],
+        }
+
+    milestones_out: list[dict[str, Any]] = []
+    for item in raw_vb.get("milestones", []):
+        if not isinstance(item, dict):
+            raise ValueError(
+                "Every milestone entry in bounds_manifest.json verified_bounds must be an object."
+            )
+        milestones_out.append(
+            {
+                "id": item["id"],
+                "label": item["label"],
+                "target_log10": item["target_log10"],
+                "reference": item["reference"],
+                "status": item["status"],
+                "artifact_url": item.get("artifact_url"),
+                "bundle_sha256": item.get("bundle_sha256"),
+                "root_sha256": item.get("root_sha256"),
+                "shard_count": item.get("shard_count"),
+            }
+        )
+
+    return {
+        "highest_verified_log10": raw_vb.get("highest_verified_log10"),
+        "milestones": milestones_out,
+    }
+
+
 def extract_environment(env_manifest: dict[str, Any]) -> dict[str, Any]:
     """Extract environment variable metadata and status counts from env_manifest.json."""
     if not isinstance(env_manifest, dict):
@@ -544,6 +579,7 @@ def build_site_data_bundle(
         "omega_bounds": omega_bounds,
         "search_bounds": search_bounds,
         "conjectural_bounds": conjectural_bounds,
+        "verified_bounds": extract_verified_bounds(bounds_manifest),
         "arithmetic": parse_rust_arithmetic_types(types_rs_path),
         "nix_checks": parse_flake_checks(flake_nix_path),
         "environment": extract_environment(env_manifest),

@@ -39,9 +39,35 @@ inductive LeafReason where
   | unsound (reason : String)
   deriving Repr, BEq, Inhabited
 
-/-- Inductive proof-tree encoding exhaustive case splits and leaf refutations. -/
+/-- Branch context maintained during top-down verification of a `CertTree`. -/
+structure BranchCtx where
+  /-- Exact prime-power valuations `(p, e)` meaning `p^(2*e) || N`, with
+      pairwise distinct odd primes `p` and `e ≥ 1`. -/
+  exactVals : List (Nat × Nat) := []
+  /-- Product `N_L = ∏ p^(2*e)` over `exactVals`. -/
+  prefixProd : Nat := 1
+  /-- Product `σ(N_L) = ∏ σ(p^(2*e))` over `exactVals`. -/
+  sigmaPrefix : Nat := 1
+  /-- Odd primes known not to divide `N`. -/
+  excluded : List Nat := []
+  /-- Lower-bound prime-power divisibilities `(p, k)` meaning `p^k ∣ N`,
+      with pairwise distinct odd primes `p` disjoint from `exactVals` and `excluded`. -/
+  higherDivs : List (Nat × Nat) := []
+  /-- Lower bound on every unassigned odd prime factor of `N`
+      (i.e. primes not in `exactVals` and not in `higherDivs`). -/
+  minPrime : Nat := 3
+  /-- Optional fixed odd suffix root `z` meaning `N_R = z^2` and `N = N_L * z^2`. -/
+  fixedSuffix : Option Nat := none
+  deriving Repr, BEq, Inhabited
+
+/-- Initial root context for verifying all `N ≤ bound`. -/
+def BranchCtx.root : BranchCtx := {}
+
+/-- Inductive proof-tree encoding exhaustive case splits, leaf refutations,
+    and external shard references (permitted only in sharded skeletons). -/
 inductive CertTree where
   | leaf (reason : LeafReason)
+  | shardRef (shardId : String)
   | splitPrimePower (p e : Nat) (notDiv : CertTree) (exact : CertTree) (higher : CertTree)
   | splitMinPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
   | splitBipartition (zMax : Nat) (children : List (Nat × CertTree))
@@ -50,6 +76,32 @@ inductive CertTree where
 /-- Top-level certificate artifact certifying `∀ N ≤ bound, ¬ IsQuasiperfect N`. -/
 structure CertFile where
   bound : Nat
+  tree : CertTree
+  deriving Repr, BEq, Inhabited
+
+/-- Metadata entry in a sharded certificate bundle manifest binding a `shardId`
+    to its relative file path, SHA-256 hex digest, and expected `BranchCtx`. -/
+structure ShardSpec where
+  shardId : String
+  file : String
+  sha256 : String
+  expectedCtx : BranchCtx
+  deriving Repr, BEq, Inhabited
+
+/-- Bundle manifest indexing a root skeleton and independently verifiable shards
+    by SHA-256 digest. -/
+structure BundleManifest where
+  bound : Nat
+  rootFile : String
+  rootSha256 : String
+  shards : List ShardSpec
+  deriving Repr, BEq, Inhabited
+
+/-- Standalone shard file discharging a single `BranchCtx` subtree. -/
+structure ShardFile where
+  shardId : String
+  bound : Nat
+  ctx : BranchCtx
   tree : CertTree
   deriving Repr, BEq, Inhabited
 

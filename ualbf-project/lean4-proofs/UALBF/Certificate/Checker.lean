@@ -50,30 +50,6 @@ def sigmaNatAux (n d acc : Nat) : Nat :=
 def sigmaNat (n : Nat) : Nat :=
   sigmaNatAux n n 0
 
-/-- Branch context maintained during top-down verification of a `CertTree`. -/
-structure BranchCtx where
-  /-- Exact prime-power valuations `(p, e)` meaning `p^(2*e) || N`, with
-      pairwise distinct odd primes `p` and `e ≥ 1`. -/
-  exactVals : List (Nat × Nat) := []
-  /-- Product `N_L = ∏ p^(2*e)` over `exactVals`. -/
-  prefixProd : Nat := 1
-  /-- Product `σ(N_L) = ∏ σ(p^(2*e))` over `exactVals`. -/
-  sigmaPrefix : Nat := 1
-  /-- Odd primes known not to divide `N`. -/
-  excluded : List Nat := []
-  /-- Lower-bound prime-power divisibilities `(p, k)` meaning `p^k ∣ N`,
-      with pairwise distinct odd primes `p` disjoint from `exactVals` and `excluded`. -/
-  higherDivs : List (Nat × Nat) := []
-  /-- Lower bound on every unassigned odd prime factor of `N`
-      (i.e. primes not in `exactVals` and not in `higherDivs`). -/
-  minPrime : Nat := 3
-  /-- Optional fixed odd suffix root `z` meaning `N_R = z^2` and `N = N_L * z^2`. -/
-  fixedSuffix : Option Nat := none
-  deriving Repr, BEq, Inhabited
-
-/-- Initial root context for verifying all `N ≤ bound`. -/
-def BranchCtx.root : BranchCtx := {}
-
 /-- Smallest odd integer `≥ n`. -/
 def nextOdd (n : Nat) : Nat :=
   if n % 2 == 1 then n else n + 1
@@ -403,10 +379,12 @@ def allAdmissiblePresent (zs : List Nat) (ctx : BranchCtx) (zMax : Nat) : Bool :
     else
       true
 
-/-- Total recursive proof-tree checker. -/
+/-- Total recursive proof-tree checker. Monolithic verification unconditionally
+    rejects `.shardRef` leaves. -/
 def checkNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match tree with
   | .leaf reason => checkLeaf reason ctx bound
+  | .shardRef _ => false
   | .splitPrimePower p e notDiv exact higher =>
     if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
       false
@@ -519,6 +497,8 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
     Except String Unit :=
   match tree with
   | .leaf reason => checkLeafDetailed reason ctx bound path
+  | .shardRef shardId =>
+    Except.error s!"{path}: shard_ref '{shardId}' is not permitted in monolithic proof-tree verification"
   | .splitPrimePower p e notDiv exact higher =>
     let here := s!"{path} -> splitPrimePower(p={p},e={e})"
     if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
@@ -577,5 +557,165 @@ where
 /-- Top-level diagnostic checker. -/
 def checkCertDetailed (tree : CertTree) (bound : Nat) : Except String Unit :=
   checkNodeDetailed tree BranchCtx.root bound "root"
+
+/-! ## Sharded Proof-Tree Composition Checkers -/
+
+/-- Look up a shard specification by `shardId`. -/
+def findShardSpec (specs : List ShardSpec) (shardId : String) : Option ShardSpec :=
+  specs.find? (fun s => s.shardId == shardId)
+
+/-- Total recursive skeleton checker accepting `.shardRef shardId` leaves whose
+    expected `BranchCtx` in `specs` matches the current branch context. -/
+def checkSkeletonNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : List ShardSpec) : Bool :=
+  match tree with
+  | .leaf reason => checkLeaf reason ctx bound
+  | .shardRef shardId =>
+    match findShardSpec specs shardId with
+    | some spec => spec.expectedCtx == ctx
+    | none => false
+  | .splitPrimePower p e notDiv exact higher =>
+    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
+      false
+    else if ctx.hasHigherDiv p (2 * e) then
+      checkSkeletonNode exact (ctx.withExact p e) bound specs &&
+      checkSkeletonNode higher (ctx.withHigher p e) bound specs
+    else if e == 1 then
+      if ctx.hasAnyHigherPrime p then
+        false
+      else
+        checkSkeletonNode notDiv (ctx.withExcluded p) bound specs &&
+        checkSkeletonNode exact (ctx.withExact p 1) bound specs &&
+        checkSkeletonNode higher (ctx.withHigher p 1) bound specs
+    else
+      false
+  | .splitMinPrime pMax noMore children tail =>
+    let m := nextOdd ctx.minPrime
+    if !(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && ctx.prefixProd > 0 && m >= 3) then
+      false
+    else
+      checkSkeletonNode noMore (ctx.withFixedSuffix 1) bound specs &&
+      allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
+      checkMinPrimeChildren children ctx bound specs m pMax &&
+      checkSkeletonNode tail (ctx.withMinPrime (pMax + 1)) bound specs
+  | .splitBipartition zMax children =>
+    if ctx.prefixProd == 0 then
+      false
+    else
+      (zMax + 1) * (zMax + 1) > bound / ctx.prefixProd &&
+      allAdmissiblePresent (children.map Prod.fst) ctx zMax &&
+      checkChildren children ctx bound specs
+where
+  checkMinPrimeChildren :
+      List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → Nat → Nat → Bool
+    | [], _, _, _, _, _ => true
+    | (p, child) :: rest, ctx, bound, specs, m, pMax =>
+      isPrimeBool p &&
+      p % 2 == 1 &&
+      m <= p &&
+      p <= pMax &&
+      !ctx.hasExactPrime p &&
+      !(ctx.excluded.any (fun q => q == p)) &&
+      checkSkeletonNode child (ctx.withMinPrimeChoice p) bound specs &&
+      checkMinPrimeChildren rest ctx bound specs m pMax
+  checkChildren : List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → Bool
+    | [], _, _, _ => true
+    | (z, child) :: rest, ctx, bound, specs =>
+      checkSkeletonNode child (ctx.withFixedSuffix z) bound specs &&
+      checkChildren rest ctx bound specs
+
+/-- Verify a single shard tree under its expected `BranchCtx` (rejects nested `.shardRef`). -/
+def checkShardTree (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
+  checkNode tree ctx bound
+
+/-- Top-level total boolean checker for a sharded proof-tree certificate bundle. -/
+def checkShardedCert (root : CertTree) (bound : Nat)
+    (specs : List ShardSpec) (shards : String → Option CertTree) : Bool :=
+  checkSkeletonNode root BranchCtx.root bound specs &&
+  specs.all fun spec =>
+    match shards spec.shardId with
+    | some shardTree => checkShardTree shardTree spec.expectedCtx bound
+    | none => false
+
+/-- Diagnostic skeleton checker returning the exact failing node path on rejection. -/
+def checkSkeletonNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : List ShardSpec) (path : String) : Except String Unit :=
+  match tree with
+  | .leaf reason => checkLeafDetailed reason ctx bound path
+  | .shardRef shardId =>
+    match findShardSpec specs shardId with
+    | none =>
+      Except.error s!"{path}: shard_ref '{shardId}' not found in bundle manifest"
+    | some spec =>
+      if spec.expectedCtx == ctx then
+        Except.ok ()
+      else
+        Except.error s!"{path}: shard_ref '{shardId}' expected_ctx mismatch"
+  | .splitPrimePower p e notDiv exact higher =>
+    let here := s!"{path} -> splitPrimePower(p={p},e={e})"
+    if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
+      Except.error s!"{here}: invalid prime-power split parameters"
+    else if ctx.hasHigherDiv p (2 * e) then do
+      checkSkeletonNodeDetailed exact (ctx.withExact p e) bound specs (here ++ ".exact")
+      checkSkeletonNodeDetailed higher (ctx.withHigher p e) bound specs (here ++ ".higher")
+    else if e == 1 then
+      if ctx.hasAnyHigherPrime p then
+        Except.error s!"{here}: prime {p} already has a higher divisibility constraint"
+      else do
+        checkSkeletonNodeDetailed notDiv (ctx.withExcluded p) bound specs (here ++ ".not_div")
+        checkSkeletonNodeDetailed exact (ctx.withExact p 1) bound specs (here ++ ".exact")
+        checkSkeletonNodeDetailed higher (ctx.withHigher p 1) bound specs (here ++ ".higher")
+    else
+      Except.error s!"{here}: missing prior divisibility constraint {p}^{2 * e} | N"
+  | .splitMinPrime pMax noMore children tail =>
+    let here := s!"{path} -> splitMinPrime(p_max={pMax},min={ctx.minPrime})"
+    let m := nextOdd ctx.minPrime
+    if !(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && ctx.prefixProd > 0 && m >= 3) then
+      Except.error s!"{here}: invalid splitMinPrime branch context"
+    else if !(allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax) then
+      Except.error s!"{here}: missing required unassigned odd prime child in [{m}, {pMax}]"
+    else do
+      checkSkeletonNodeDetailed noMore (ctx.withFixedSuffix 1) bound specs (here ++ ".no_more")
+      checkMinPrimeChildrenDetailed children ctx bound specs m pMax here
+      checkSkeletonNodeDetailed tail (ctx.withMinPrime (pMax + 1)) bound specs (here ++ ".tail")
+  | .splitBipartition zMax children =>
+    let here := s!"{path} -> splitBipartition(N_L={ctx.prefixProd})"
+    if ctx.prefixProd == 0 then
+      Except.error s!"{here}: prefix product N_L is zero"
+    else if !((zMax + 1) * (zMax + 1) > bound / ctx.prefixProd) then
+      Except.error s!"{here}: z_max={zMax} too small for bound={bound} and N_L={ctx.prefixProd}"
+    else
+      match firstMissingAdmissible (children.map Prod.fst) ctx zMax with
+      | some missingZ =>
+        Except.error s!"{here}: missing required suffix child branch for z={missingZ}"
+      | none =>
+        checkChildrenDetailed children ctx bound specs here
+where
+  checkMinPrimeChildrenDetailed :
+      List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → Nat → Nat → String →
+        Except String Unit
+    | [], _, _, _, _, _, _ => Except.ok ()
+    | (p, child) :: rest, ctx, bound, specs, m, pMax, here =>
+      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
+        Except.error s!"{here}[p={p}]: invalid min-prime child parameter"
+      else do
+        checkSkeletonNodeDetailed child (ctx.withMinPrimeChoice p) bound specs s!"{here}[p={p}]"
+        checkMinPrimeChildrenDetailed rest ctx bound specs m pMax here
+  checkChildrenDetailed :
+      List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → String → Except String Unit
+    | [], _, _, _, _ => Except.ok ()
+    | (z, child) :: rest, ctx, bound, specs, here => do
+      checkSkeletonNodeDetailed child (ctx.withFixedSuffix z) bound specs s!"{here}[z={z}]"
+      checkChildrenDetailed rest ctx bound specs here
+
+/-- Top-level diagnostic skeleton checker. -/
+def checkSkeletonDetailed (root : CertTree) (bound : Nat)
+    (specs : List ShardSpec) : Except String Unit :=
+  checkSkeletonNodeDetailed root BranchCtx.root bound specs "root"
+
+/-- Diagnostic single-shard checker. -/
+def checkShardTreeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (shardId : String) : Except String Unit :=
+  checkNodeDetailed tree ctx bound s!"shard({shardId})"
 
 end UALBF.Certificate

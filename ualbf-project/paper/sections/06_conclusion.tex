@@ -31,11 +31,14 @@ Future work will focus on the following:
 
 \begin{enumerate}
   \item \textbf{Soundness of the Search:}
-    Removing or correctly justifying the CDG forced-cascade rule,
-    making every pruning bound valid for components outside the
-    engine's list, handling primes above the sieve limit and larger
-    exponents, and stating in Lean what a completed search would
-    prove.
+    Generating and independently verifying sharded proof-tree
+    certificate bundles under
+    \texttt{checkShardedCert\_\allowbreak{}sound} for the staged
+    milestones ($10^{\VerifiedMilestoneOneLog}$:
+    \VerifiedMilestoneOneStatus; $10^{\VerifiedMilestoneTwoLog}$:
+    \VerifiedMilestoneTwoStatus), while continuing to remove unsound
+    heuristic pruning rules (such as the CDG forced-cascade rule) from
+    the prototype search engine.
 
   \item \textbf{Deep Formalisation of Divisibility Chains:}
     Formalising generalised modulo-3 and modulo-9 constraints in

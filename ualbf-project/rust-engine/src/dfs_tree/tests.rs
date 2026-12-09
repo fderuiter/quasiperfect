@@ -2154,14 +2154,14 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
 fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
     use crate::trace::{CertLeafReason, CertTreeNode};
 
-    // 3^82 > u128::MAX, so checked_pow overflows and forced_div returns None.
+    // 3^324 > Uint::MAX (512-bit), so checked_pow overflows and forced_div returns None.
     let mut overflow_pow_state = CertBranchState::root();
-    overflow_pow_state.higher_divs.push((3, 82));
+    overflow_pow_state.higher_divs.push((3, 324));
     assert_eq!(overflow_pow_state.forced_div(), None);
 
-    // Even when bound == u128::MAX, build_proof_tree_node terminates immediately with TargetBound.
+    // Even when bound == Uint::MAX, build_proof_tree_node terminates immediately with TargetBound.
     let mut ctx = ProofTreeBuildCtx::new(None, false);
-    let node = build_proof_tree_node(&overflow_pow_state, u128::MAX, &mut ctx).unwrap();
+    let node = build_proof_tree_node(&overflow_pow_state, Uint::MAX, &mut ctx).unwrap();
     assert_eq!(
         node,
         CertTreeNode::Leaf {
@@ -2171,10 +2171,10 @@ fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
 
     // Multiplication overflow in forced_div also returns None and terminates with TargetBound.
     let mut overflow_mul_state = CertBranchState::root();
-    overflow_mul_state.prefix_prod = u128::MAX / 2;
+    overflow_mul_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
     overflow_mul_state.higher_divs.push((3, 2));
     assert_eq!(overflow_mul_state.forced_div(), None);
-    let node_mul = build_proof_tree_node(&overflow_mul_state, u128::MAX, &mut ctx).unwrap();
+    let node_mul = build_proof_tree_node(&overflow_mul_state, Uint::MAX, &mut ctx).unwrap();
     assert_eq!(
         node_mul,
         CertTreeNode::Leaf {
@@ -2185,30 +2185,25 @@ fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
 
 #[test]
 fn test_with_exact_and_bipartition_checked_arithmetic_no_panic_or_wrap() {
-    // with_exact returns structured ArithmeticOverflow when prefix_prod * p^(2e) overflows.
+    // with_exact returns structured ArithmeticOverflow when prefix_prod * p^(2e) overflows U512.
     let mut large_state = CertBranchState::root();
-    large_state.prefix_prod = u128::MAX / 2;
+    large_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
     let err = large_state.with_exact(3, 1).unwrap_err();
     assert!(matches!(err, ProofTreeError::ArithmeticOverflow { .. }));
     assert!(err.to_string().contains("overflow"));
 
     // Bipartition: 2 * z^2 * prefix_prod + 1 overflow returns ArithmeticOverflow.
-    let err_two_n = cert_bipartition_leaf_reason(3, u128::MAX / 4, 13).unwrap_err();
+    let err_two_n =
+        cert_bipartition_leaf_reason(3, Uint::MAX / Uint::from_u64(4), Uint::from_u64(13))
+            .unwrap_err();
     assert!(matches!(
         err_two_n,
         ProofTreeError::ArithmeticOverflow { .. }
     ));
 
     // Bipartition: sigma_prefix * sigma(z^2) overflow returns ArithmeticOverflow.
-    // Choose prefix_prod = 1, z = 3 (z_sq = 9, 2*9*1 + 1 = 19), sigma_prefix = u128::MAX / 2
-    // Wait: to enter the `else` branch, 2*z^2*prefix_prod + 1 must be a multiple of sigma_prefix.
-    // Use z = 3 (z_sq = 9, sigma(9) = 13), prefix_prod = 1, and a sigma_prefix that divides 2*z^2*prefix_prod + 1
-    // while sigma_prefix * 13 overflows u128:
-    // Pick prefix_prod = (u128::MAX / 18) - 1, then two_n_plus_one = 18 * prefix_prod + 1 <= u128::MAX.
-    // Set sigma_prefix = two_n_plus_one, so two_n_plus_one.is_multiple_of(sigma_prefix) is true,
-    // and sigma_prefix * sigma(9) = two_n_plus_one * 13 > u128::MAX!
-    let prefix_prod = (u128::MAX / 18) - 1;
-    let sigma_prefix = 18u128 * prefix_prod + 1;
+    let prefix_prod = (Uint::MAX / Uint::from_u64(18)) - Uint::one();
+    let sigma_prefix = Uint::from_u64(18) * prefix_prod + Uint::one();
     let err_sigma = cert_bipartition_leaf_reason(3, prefix_prod, sigma_prefix).unwrap_err();
     assert!(matches!(
         err_sigma,
@@ -3790,6 +3785,7 @@ fn collect_tree_stats(
                 );
             }
         }
+        CertTreeNode::ShardRef { .. } => {}
     }
 }
 
@@ -3844,19 +3840,19 @@ fn test_single_prime_quadratic_and_two_prime_terminal_helpers() {
     // 9 * 5^4 = 5625 > 100, so SinglePrimeQuadratic must refute the entire tail.
     let state_3 = CertBranchState::root().with_exact(3, 1).unwrap();
     assert!(
-        cert_check_single_prime_quadratic(&state_3, 100),
+        cert_check_single_prime_quadratic(&state_3, Uint::from_u64(100)),
         "SinglePrimeQuadratic should refute prefix=9, min_prime=5 for bound=100"
     );
     // For bound = 10^14 and min_prime = 320_001 (> 316,227), 9 * 320001^4 > 10^14,
     // so SinglePrimeQuadratic refutes all primes q >= 320,001 without any sieve cap.
     let state_high_min = state_3.with_min_prime(320_001);
     assert!(
-        cert_check_single_prime_quadratic(&state_high_min, 100_000_000_000_000),
+        cert_check_single_prime_quadratic(&state_high_min, Uint::from_u128(100_000_000_000_000)),
         "SinglePrimeQuadratic must handle primes above 316,227 without truncation"
     );
     // At prefix 3^2 = 9, min_prime = 5, bound = 100_000:
     // 9 * 5^6 = 140,625 > 100,000, so TwoPrimeTerminal should refute the branch.
-    let p_max = cert_check_two_prime_terminal(&state_3, 100_000, 2000);
+    let p_max = cert_check_two_prime_terminal(&state_3, Uint::from_u64(100_000), 2000);
     assert!(
         p_max.is_some(),
         "TwoPrimeTerminal should refute prefix=9, min_prime=5 for bound=100_000"
@@ -4674,6 +4670,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                     collect_reasons(&ch.tree, out);
                 }
             }
+            crate::trace::CertTreeNode::ShardRef { .. } => {}
         }
     }
 
@@ -4699,7 +4696,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         .unwrap()
         .with_exact(5, 3)
         .unwrap();
-    let div3_bound = div3_state.prefix_prod * 13 * 13;
+    let div3_bound = div3_state.prefix_prod * Uint::from_u64(13 * 13);
     let mut ctx = ProofTreeBuildCtx::new(None, false);
     let div3_node = build_proof_tree_node(&div3_state, div3_bound, &mut ctx)
         .expect("build_proof_tree_node should succeed for Div3Omega7");
@@ -4711,7 +4708,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
     }
 
     // Direct Coprime3Omega8 leaf emission on 3 ∤ N with 5^6 * 7^2 * 11^16 * 13^6 * 17^2 * 31^2
-    // (prefix_prod ~4.7e34, bound = prefix_prod * 19^2 ~1.7e37 < u128::MAX;
+    // (prefix_prod ~4.7e34, bound = prefix_prod * 19^2 ~1.7e37;
     // abundancy ~1.902, min_prime=19, k_max=1 -> 1.902*19/18 ~2.008 > 2, euler ~1.909 < 2.0442,
     // while z_max=19 leaves only 7 odd primes coprime to 3 < 8).
     let cop3_state = CertBranchState::root()
@@ -4728,7 +4725,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         .unwrap()
         .with_exact(31, 1)
         .unwrap();
-    let cop3_bound = cop3_state.prefix_prod * 19 * 19;
+    let cop3_bound = cop3_state.prefix_prod * Uint::from_u64(19 * 19);
     let mut ctx = ProofTreeBuildCtx::new(None, false);
     let cop3_node = build_proof_tree_node(&cop3_state, cop3_bound, &mut ctx)
         .expect("build_proof_tree_node should succeed for Coprime3Omega8");
@@ -4750,7 +4747,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         .with_higher(11, 1)
         .unwrap();
     let mut ctx = ProofTreeBuildCtx::new(None, false);
-    let node = build_proof_tree_node(&state, 10u128.pow(14), &mut ctx)
+    let node = build_proof_tree_node(&state, Uint::from_u128(10u128.pow(14)), &mut ctx)
         .expect("build_proof_tree_node should succeed");
     match node {
         crate::trace::CertTreeNode::Leaf {
@@ -4758,4 +4755,60 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         } => {}
         other => panic!("expected Leaf(EulerCeiling), got: {:?}", other),
     }
+}
+
+#[test]
+fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
+    use sha2::{Digest, Sha256};
+
+    let bound_45 = proof_tree_bundle_max_bound();
+    assert_eq!(bound_45.to_string().len(), 46); // 10^45 has 46 digits
+
+    // Verify U512 arithmetic handles prime powers > u128::MAX without overflow.
+    let big_state = CertBranchState::root().with_exact(3, 45).unwrap();
+    assert!(big_state.prefix_prod > Uint::from_u128(u128::MAX));
+    assert_eq!(big_state.to_cert_branch_ctx().exact_vals, vec![(3, 45)]);
+
+    // Emit a sharded bundle for N <= 10^12 at shard_depth = 2 twice and verify determinism.
+    let pid = std::process::id();
+    let dir1 = std::env::temp_dir().join(format!("ualbf_sharded_test1_{}", pid));
+    let dir2 = std::env::temp_dir().join(format!("ualbf_sharded_test2_{}", pid));
+    let _ = std::fs::remove_dir_all(&dir1);
+    let _ = std::fs::remove_dir_all(&dir2);
+
+    let bound_12 = Uint::from_u128(1_000_000_000_000);
+    let sum1 = emit_sharded_proof_tree_bundle(bound_12, &dir1, 2, None, false)
+        .expect("first sharded bundle emission should succeed");
+    let sum2 = emit_sharded_proof_tree_bundle(bound_12, &dir2, 2, None, false)
+        .expect("second sharded bundle emission should succeed");
+
+    assert!(sum1.shard_count > 0, "expected at least one shard");
+    assert_eq!(sum1.shard_count, sum2.shard_count);
+    assert_eq!(sum1.root_sha256, sum2.root_sha256);
+    assert_eq!(sum1.manifest_sha256, sum2.manifest_sha256);
+
+    let manifest_bytes = std::fs::read(&sum1.manifest_path).unwrap();
+    let manifest: crate::trace::ProofTreeBundleManifest =
+        serde_json::from_slice(&manifest_bytes).unwrap();
+    assert_eq!(manifest.bound, "1000000000000");
+    assert_eq!(manifest.root_file, "root.json");
+    assert_eq!(manifest.shards.len(), sum1.shard_count);
+
+    let root_bytes = std::fs::read(dir1.join(&manifest.root_file)).unwrap();
+    assert_eq!(
+        hex::encode(Sha256::digest(&root_bytes)),
+        manifest.root_sha256
+    );
+
+    for spec in &manifest.shards {
+        let shard_bytes = std::fs::read(dir1.join(&spec.file)).unwrap();
+        assert_eq!(hex::encode(Sha256::digest(&shard_bytes)), spec.sha256);
+        let shard: crate::trace::ProofTreeShardFile = serde_json::from_slice(&shard_bytes).unwrap();
+        assert_eq!(shard.shard_id, spec.shard_id);
+        assert_eq!(shard.bound, manifest.bound);
+        assert_eq!(shard.ctx, spec.expected_ctx);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir1);
+    let _ = std::fs::remove_dir_all(&dir2);
 }

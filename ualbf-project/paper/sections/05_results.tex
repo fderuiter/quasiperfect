@@ -118,3 +118,17 @@ This shows that the prototype executed without crashing; it does not
 show that the search covered every candidate below
 $10^{\TelemetryMaxLog}$, for the reasons listed in
 \cref{subsec:bounds_achieved}.
+
+\paragraph{Sharded proof-tree certificate status.}
+To close the completeness gap without placing the Rust search engine in
+the Trusted Computing Base, the repository provides a compositional
+sharded proof-tree certificate verifier proven sound in Lean~4
+(\texttt{checkShardedCert\_\allowbreak{}sound}) and driven by a
+parallel, resumable SHA-256-indexed bundle runner.  The highest
+manifest-recorded certified bound is currently
+$10^{\VerifiedBoundHighestLog}$ (no milestone bundle has been
+independently verified yet): Milestone~1
+($10^{\VerifiedMilestoneOneLog}$) is currently
+\VerifiedMilestoneOneStatus, and Milestone~2
+($10^{\VerifiedMilestoneTwoLog}$) is currently
+\VerifiedMilestoneTwoStatus.

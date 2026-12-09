@@ -115,6 +115,15 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     assert bundle["conjectural_bounds"]["active"] is False
     assert bundle["conjectural_bounds"]["conjecture_name"] == "ABC Conjecture"
 
+    # Verified bounds (staged sharded proof-tree milestones)
+    verified_bounds = bundle["verified_bounds"]
+    assert verified_bounds["highest_verified_log10"] is None
+    milestones_by_id = {m["id"]: m for m in verified_bounds["milestones"]}
+    assert milestones_by_id["hagis_cohen_1982_10e35"]["target_log10"] == 35
+    assert milestones_by_id["hagis_cohen_1982_10e35"]["status"] == "pending"
+    assert milestones_by_id["alekseyev_2026_10e45"]["target_log10"] == 45
+    assert milestones_by_id["alekseyev_2026_10e45"]["status"] == "pending"
+
     # Arithmetic width from types.rs
     assert bundle["arithmetic"]["uint_type"] == "U512"
     assert bundle["arithmetic"]["int_type"] == "I512"
