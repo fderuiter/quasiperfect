@@ -10,7 +10,6 @@ import tempfile
 from collections.abc import Sequence
 
 import env_util
-
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import (
     _emit_stage,

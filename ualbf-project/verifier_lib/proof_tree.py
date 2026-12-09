@@ -11,7 +11,6 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import cli_util
-
 from verifier_lib import resolve_verify_cert_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

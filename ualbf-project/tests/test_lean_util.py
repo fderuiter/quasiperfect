@@ -1,8 +1,9 @@
 import os
 from pathlib import Path
 
-import lean_util
 import pytest
+
+import lean_util
 
 
 def test_iter_lean_proof_files_filters_excluded_and_lake(tmp_path: Path):

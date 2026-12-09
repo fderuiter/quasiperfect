@@ -6,7 +6,6 @@ import os
 import subprocess
 
 import hash_util
-
 from cert_lib import resolve_cert_util_attr
 from cert_lib.json_loader import BoundedJSONLoader
 

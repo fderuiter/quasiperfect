@@ -15,7 +15,6 @@ import cli_util
 import env_util
 import hash_util
 import lean_util
-
 from auditor_lib import resolve_auditor_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -16,6 +16,7 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
+
 import reference_search as rs
 from verify_cert import find_lean_validator, verify_proof_tree_file
 

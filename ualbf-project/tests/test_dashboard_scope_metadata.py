@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import run_gui
+
 from dashboard import scope_format
 
 rust_engine_dir = Path(__file__).parent.parent / "rust-engine"

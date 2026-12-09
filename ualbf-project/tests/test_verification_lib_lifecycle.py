@@ -6,13 +6,13 @@ from unittest import mock
 
 import pytest
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-PAPER_DIR = PROJECT_DIR / "paper"
-
 import auditor
 import cert_util
 import ingest_cert
 import verify_cert
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+PAPER_DIR = PROJECT_DIR / "paper"
 
 
 class TestMakefileExtensionLifecycle:

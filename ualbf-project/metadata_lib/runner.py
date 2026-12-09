@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 import cli_util
-
 from metadata_lib.allowlist import build_dynamic_allowlist, get_all_repo_paths
 from metadata_lib.backticks import (
     SUPERSCRIPTS,

@@ -5,7 +5,6 @@ import re
 import sys
 
 import hash_util
-
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import get_repo_root
 

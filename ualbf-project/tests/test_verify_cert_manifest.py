@@ -1,37 +1,26 @@
 """Domain-focused tests split from test_verify_cert.py."""
 
 import concurrent.futures  # noqa: F401
-import hashlib  # noqa: F401
-import json  # noqa: F401
-import os  # noqa: F401
+import hashlib
+import json
+import os
 import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
-from unittest import mock  # noqa: F401
+from unittest import mock
 
 import pytest
 
 pytest.importorskip("cryptography")
 
-import cert_util  # noqa: E402, F401
-from cert_util import (  # noqa: E402, F401
-    CertificateValidationError,
-    load_and_validate_cert,
-)
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402, F401
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: F401
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (  # noqa: E402, F401
+from cryptography.hazmat.primitives.serialization import (  # noqa: F401
     Encoding,
     PublicFormat,
 )
-from verify_cert import (  # noqa: E402, F401
-    check_continuity,
-    verify_certificate,
-    verify_telemetry_paths,
-    verify_trace_file,
-)
-from verify_cert_helpers import (  # noqa: E402, F401
+from verify_cert_helpers import (  # noqa: F401
     _CURRENT_EXPECTED_LOGIC_HASH,
     build_cert,
     make_manifest,
@@ -39,6 +28,18 @@ from verify_cert_helpers import (  # noqa: E402, F401
     sign_payload,
     write_files,
     write_mock_manifest_files,
+)
+
+import cert_util  # noqa: F401
+from cert_util import (
+    CertificateValidationError,
+    load_and_validate_cert,
+)
+from verify_cert import (  # noqa: F401
+    check_continuity,
+    verify_certificate,
+    verify_telemetry_paths,
+    verify_trace_file,
 )
 
 

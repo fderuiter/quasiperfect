@@ -4,8 +4,9 @@ import os
 import subprocess
 import sys
 
-import auditor
 import pytest
+
+import auditor
 import verify_metadata
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -7,7 +7,6 @@ import os
 import sys
 
 import manifest_util
-
 from docs_validation_lib import resolve_validate_docs_attr
 from docs_validation_lib.alignment import (
     validate_active_file_indices,

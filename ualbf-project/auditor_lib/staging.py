@@ -8,7 +8,6 @@ from collections.abc import Sequence
 
 import cli_util
 import env_util
-
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.env import (
     _PROJECT_ROOT,

@@ -6,8 +6,6 @@ import os
 import re
 import sys
 
-from verify_metadata import extract_fqns_from_lean_content, strip_comments
-
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.bindings import parse_semantic_verification_report
 from auditor_lib.docs_constants import (
@@ -16,6 +14,7 @@ from auditor_lib.docs_constants import (
     _RUST_SYMBOL_REGEX,
 )
 from auditor_lib.env import CONJECTURAL_THEOREMS, CORE_THEOREMS, get_repo_root
+from verify_metadata import extract_fqns_from_lean_content, strip_comments
 
 
 def _resolve_docs_manifest_dir(repo_root):
