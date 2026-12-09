@@ -20,9 +20,11 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
   return compactNodes.split('\n').map((line) => {
     const [id, label, file, layer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
       line.split('\t');
+    const modPrefix = `${file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
     const theorems: TheoremSummary[] = theoremsStr
       ? theoremsStr.split('|').map((entry) => {
-          const [name, statusCode, hyp] = entry.split(';');
+          const [rawName, statusCode, hyp] = entry.split(';');
+          const name = rawName.startsWith('~') ? `${modPrefix}${rawName.slice(1)}` : rawName;
           return {
             name,
             status: statusCode === 'c' ? 'conjectural' : 'proven',
@@ -47,7 +49,9 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
 }
 
 const COL_X = [86, 260, 444, 628, 822];
-const ROW_Y = [78, 144, 210, 276, 342];
+const ROW_START_Y = 78;
+const ROW_STEP_Y = 66;
+const getRowY = (row: number): number => ROW_START_Y + row * ROW_STEP_Y;
 const NODE_HALF_W = 76;
 const LAYER_HEADERS = ['Layer 0: Basic', 'Layer 1: Pure/', 'Layer 2: QPN/', 'Layer 3: Engine/', 'Cert & FFI Boundary'];
 
@@ -96,6 +100,15 @@ export default function ProofGraphIsland({
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const selected = nodes[selectedIndex] ?? nodes[0];
+  const maxRow = useMemo(() => nodes.reduce((max, n) => Math.max(max, n.row), 4), [nodes]);
+  const extraRowsHeight = Math.max(0, maxRow - 4) * ROW_STEP_Y;
+  const svgHeight = 432 + extraRowsHeight;
+  const proofTcbHeight = 344 + extraRowsHeight;
+  const proofBannerY = 386 + extraRowsHeight;
+  const proofBannerTextY = 409 + extraRowsHeight;
+  const legacyTcbHeight = 390 + extraRowsHeight;
+  const legacyBannerY = 384 + extraRowsHeight;
+  const legacyBannerTextY = 404 + extraRowsHeight;
 
   useEffect(() => {
     if (!isPlaying) return;
@@ -239,7 +252,7 @@ export default function ProofGraphIsland({
       />
 
       <div class="svg-stage svg-aspect-proof" tabIndex={0}>
-        <svg viewBox="0 0 920 432" role="group" aria-labelledby="proof-svg-title proof-svg-desc">
+        <svg viewBox={`0 0 920 ${svgHeight}`} role="group" aria-labelledby="proof-svg-title proof-svg-desc">
           <title id="proof-svg-title">
             Lean 4 Four-Layer Proof Architecture and TCB Boundary (
             {mode === 'proof-tree' ? 'Proof-Tree Certificate Mode' : 'Legacy FFI Mode'})
@@ -260,7 +273,7 @@ export default function ProofGraphIsland({
                 x="6"
                 y="34"
                 width="908"
-                height="344"
+                height={proofTcbHeight}
                 rx="12"
                 fill="#f0fdf4"
                 fill-opacity="0.35"
@@ -272,7 +285,7 @@ export default function ProofGraphIsland({
               </text>
               <rect
                 x="6"
-                y="386"
+                y={proofBannerY}
                 width="908"
                 height="38"
                 rx="8"
@@ -281,7 +294,7 @@ export default function ProofGraphIsland({
                 stroke-width="1.5"
                 stroke-dasharray="6 3"
               />
-              <text x="460" y="409" text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">
+              <text x="460" y={proofBannerTextY} text-anchor="middle" font-size="11.5" font-weight="700" fill="#334155">
                 OUTSIDE TCB (Untrusted Producer): Rust Search Engine (--emit-proof-tree) · C-FFI · Ed25519 Telemetry
               </text>
             </g>
@@ -291,7 +304,7 @@ export default function ProofGraphIsland({
                 x="6"
                 y="34"
                 width="908"
-                height="390"
+                height={legacyTcbHeight}
                 rx="12"
                 fill="#fffbeb"
                 fill-opacity="0.45"
@@ -302,8 +315,24 @@ export default function ProofGraphIsland({
               <text x="18" y="24" font-size="11.5" font-weight="700" fill="#78350f">
                 ⚠ LEGACY FFI MODE: Expanded TCB includes Lean 4 + C-FFI Boundary + Rust Search Engine + Hash Primitives
               </text>
-              <rect x="18" y="384" width="884" height="32" rx="7" fill="#fef3c7" stroke="#b45309" stroke-width="1.5" />
-              <text x="460" y="404" text-anchor="middle" font-size="11.5" font-weight="700" fill="#78350f">
+              <rect
+                x="18"
+                y={legacyBannerY}
+                width="884"
+                height="32"
+                rx="7"
+                fill="#fef3c7"
+                stroke="#b45309"
+                stroke-width="1.5"
+              />
+              <text
+                x="460"
+                y={legacyBannerTextY}
+                text-anchor="middle"
+                font-size="11.5"
+                font-weight="700"
+                fill="#78350f"
+              >
                 ⚠ INSIDE TCB: Rust Search Engine · Lean-to-Rust C-FFI (@[export]) · SHA-256 / FNV-1a Hash Primitives
               </text>
             </g>
@@ -321,10 +350,10 @@ export default function ProofGraphIsland({
             node.imports.map((impId) => {
               const src = nodeMap.get(impId);
               if (!src) return null;
-              const x1 = COL_X[src.col] + NODE_HALF_W;
-              const y1 = ROW_Y[src.row];
-              const x2 = COL_X[node.col] - NODE_HALF_W;
-              const y2 = ROW_Y[node.row];
+              const x1 = src.col > node.col ? COL_X[src.col] - NODE_HALF_W : COL_X[src.col] + NODE_HALF_W;
+              const y1 = getRowY(src.row);
+              const x2 = src.col > node.col ? COL_X[node.col] + NODE_HALF_W : COL_X[node.col] - NODE_HALF_W;
+              const y2 = getRowY(node.row);
               const isUp = node.id === selected.id;
               const isDown = src.id === selected.id;
               const stroke = isUp ? '#1d4ed8' : isDown ? '#15803d' : '#cbd5e1';
@@ -345,7 +374,7 @@ export default function ProofGraphIsland({
           {/* Module Nodes */}
           {nodes.map((node, idx) => {
             const x = COL_X[node.col];
-            const y = ROW_Y[node.row];
+            const y = getRowY(node.row);
             const isSelected = idx === selectedIndex;
             const isUp = upstream.has(node.id);
             const isDown = downstream.has(node.id);

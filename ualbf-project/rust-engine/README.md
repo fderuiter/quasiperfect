@@ -170,6 +170,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/tests/candidate_and_raycast.rs`
 - `src/dfs_tree/tests/context_stack.rs`
 - `src/dfs_tree/tests/evaluation_e2e.rs`
+- `src/dfs_tree/tests/offset_suffix_bounds.rs`
 - `src/dfs_tree/tests/proof_tree.rs`
 - `src/dfs_tree/tests/pruning_and_reachability.rs`
 - `src/dfs_tree/tests/pruning_rules_euler.rs`
