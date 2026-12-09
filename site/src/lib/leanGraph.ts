@@ -2,6 +2,12 @@ import { loadProofManifest, type TheoremEntry, theoremSourceUrl } from './manife
 
 export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'FFI & Cert';
 
+export interface TheoremSummary {
+  name: string;
+  status: 'proven' | 'conjectural' | string;
+  hypothesis_dependency?: string;
+}
+
 export interface LeanModuleNode {
   id: string;
   label: string;
@@ -11,9 +17,16 @@ export interface LeanModuleNode {
   row: number;
   summary: string;
   imports: string[];
-  theorems: TheoremEntry[];
+  theorems: TheoremSummary[];
   fileChecksum: string;
   sourceUrl: string;
+}
+
+export interface ModuleFilterOption {
+  id: string;
+  label: string;
+  layer: ProofLayer;
+  count: number;
 }
 
 interface ModuleSpec {
@@ -210,17 +223,98 @@ const EXTRA_FFI_FILES = new Set([
   'UALBF/Engine/Obstruction.lean',
 ]);
 
+const MODULE_SPEC_BY_FILE = new Map(MODULE_SPECS.map((spec) => [spec.file, spec]));
+
+export const PROOF_LAYERS: ProofLayer[] = [
+  'Layer 0: Basic',
+  'Layer 1: Pure',
+  'Layer 2: QPN',
+  'Layer 3: Engine',
+  'FFI & Cert',
+];
+
+function inferLayerFromFile(file: string): ProofLayer {
+  if (file.startsWith('UALBF/Pure/')) return 'Layer 1: Pure';
+  if (file.startsWith('UALBF/QPN/')) return 'Layer 2: QPN';
+  if (file.startsWith('UALBF/Engine/')) return 'Layer 3: Engine';
+  if (file.startsWith('UALBF/Certificate/') || file.startsWith('UALBF/FFI')) return 'FFI & Cert';
+  return 'Layer 0: Basic';
+}
+
+export function resolveTheoremModule(file: string): { id: string; label: string; layer: ProofLayer } {
+  if (EXTRA_FFI_FILES.has(file)) {
+    return { id: 'FFI', label: 'FFI & Bridges', layer: 'FFI & Cert' };
+  }
+  const spec = MODULE_SPEC_BY_FILE.get(file);
+  if (spec) {
+    return { id: spec.id, label: spec.label, layer: spec.layer };
+  }
+  const normalized = file.replace(/^UALBF\//, '').replace(/\.lean$/, '');
+  const parts = normalized.split('/');
+  const id = parts[parts.length - 1] || normalized;
+  const label = parts.join('.');
+  return { id, label, layer: inferLayerFromFile(file) };
+}
+
+export function buildModuleFilterOptions(theorems: TheoremEntry[]): ModuleFilterOption[] {
+  const counts = new Map<string, number>();
+  const metaById = new Map<string, { label: string; layer: ProofLayer }>();
+
+  for (const spec of MODULE_SPECS) {
+    metaById.set(spec.id, { label: spec.label, layer: spec.layer });
+  }
+
+  for (const thm of theorems) {
+    const mod = resolveTheoremModule(thm.file);
+    counts.set(mod.id, (counts.get(mod.id) ?? 0) + 1);
+    if (!metaById.has(mod.id)) {
+      metaById.set(mod.id, { label: mod.label, layer: mod.layer });
+    }
+  }
+
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+  for (const spec of MODULE_SPECS) {
+    if ((counts.get(spec.id) ?? 0) > 0) {
+      orderedIds.push(spec.id);
+      seen.add(spec.id);
+    }
+  }
+  for (const id of counts.keys()) {
+    if (!seen.has(id)) {
+      orderedIds.push(id);
+      seen.add(id);
+    }
+  }
+
+  return orderedIds.map((id) => {
+    const meta = metaById.get(id) ?? { label: id, layer: 'Layer 0: Basic' as ProofLayer };
+    return {
+      id,
+      label: meta.label,
+      layer: meta.layer,
+      count: counts.get(id) ?? 0,
+    };
+  });
+}
+
 export function buildLeanProofGraph(): LeanModuleNode[] {
   const manifest = loadProofManifest();
   const checksumByFile = new Map(manifest.proof_files.map((pf) => [pf.file, pf.checksum]));
 
   return MODULE_SPECS.map((spec) => {
-    const theorems = manifest.theorems.filter((t) => {
-      if (spec.id === 'FFI') {
-        return EXTRA_FFI_FILES.has(t.file);
-      }
-      return t.file === spec.file;
-    });
+    const theorems: TheoremSummary[] = manifest.theorems
+      .filter((t) => {
+        if (spec.id === 'FFI') {
+          return EXTRA_FFI_FILES.has(t.file);
+        }
+        return t.file === spec.file;
+      })
+      .map((t) =>
+        t.hypothesis_dependency
+          ? { name: t.name, status: t.status, hypothesis_dependency: t.hypothesis_dependency }
+          : { name: t.name, status: t.status },
+      );
 
     return {
       ...spec,

@@ -344,7 +344,7 @@ fn test_validate_proof_manifest_ghost_binding_hash_mismatch() {
 }
 
 // =========================================================================
-// Source Cleaning, Brace Counting & Verus Hash Computation Unit Tests
+// Source Cleaning & Brace Counting Unit Tests
 // =========================================================================
 
 #[test]
@@ -372,7 +372,7 @@ fn test_count_non_literal_braces() {
     assert_eq!(open, 1);
     assert_eq!(close, 1);
 
-    let line2 = r#"pub open spec fn test_fn(x: u32) -> bool {"#;
+    let line2 = r#"pub fn test_fn(x: u32) -> bool {"#;
     let (open2, close2) = count_non_literal_braces(line2);
     assert_eq!(open2, 1);
     assert_eq!(close2, 0);
@@ -431,21 +431,40 @@ fn populate_sample_lean_project(root: &std::path::Path) {
 }
 
 #[test]
-fn test_validate_bounds_and_schema_hash_sync() {
+fn test_validate_bounds_hash_sync_success() {
     use sha2::{Digest, Sha256};
-
-    let bounds_manifest = r#"{"version": 1}"#;
-    let bounds_hash = hex::encode(Sha256::digest(bounds_manifest.as_bytes()));
-    let valid_export = format!(
-        "pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = \"{}\";\n",
-        bounds_hash
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let hash = hex::encode(Sha256::digest(manifest.as_bytes()));
+    let constants = format!(
+        "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\npub const MANIFEST_HASH: &str = \"{}\";\n",
+        hash
     );
-    assert!(validate_bounds_hash_sync(bounds_manifest, &valid_export).is_ok());
+    assert!(validate_bounds_hash_sync(manifest, &constants).is_ok());
+}
 
-    let stale_export = "pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = \"deadbeef\";\n";
-    let err = validate_bounds_hash_sync(bounds_manifest, stale_export)
-        .expect_err("Should fail on stale bounds manifest hash");
+#[test]
+fn test_validate_bounds_hash_sync_mismatch() {
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let constants =
+        "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\npub const MANIFEST_HASH: &str = \"deadbeef\";\n";
+    let err = validate_bounds_hash_sync(manifest, constants)
+        .expect_err("Should fail when MANIFEST_HASH does not match bounds_manifest.json");
     assert!(err.contains("Mathematical Bound Synchronization Guardrail Triggered"));
+    assert!(err.contains("deadbeef"));
+}
+
+#[test]
+fn test_validate_bounds_hash_sync_missing_constant() {
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let constants = "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\n";
+    let err = validate_bounds_hash_sync(manifest, constants)
+        .expect_err("Should fail when MANIFEST_HASH is missing");
+    assert!(err.contains("MANIFEST_HASH"));
+}
+
+#[test]
+fn test_validate_schema_hash_sync() {
+    use sha2::{Digest, Sha256};
 
     let schema_manifest = r#"{"schema": 1}"#;
     let schema_hash = hex::encode(Sha256::digest(schema_manifest.as_bytes()));
@@ -807,5 +826,5 @@ fn test_compile_time_and_runtime_tcb_hash_match_byte_for_byte() {
     assert!(directives.contains(&"cargo:rerun-if-changed=../proof_manifest.json".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../bounds_manifest.json".to_string()));
     assert!(!directives
-        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/tests.rs".to_string()));
+        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/tests/mod.rs".to_string()));
 }

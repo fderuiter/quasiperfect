@@ -346,13 +346,25 @@ def compute_footer_text(
     can_raise_bounds: bool = False,
     log_visible_rows: int = 1,
     max_exp: int = 43,
+    input_mode: str = "none",
+    input_query: str = "",
 ) -> str:
-    """Return state-specific footer keybinding hints adapted to terminal width."""
+    """Return state-specific footer keybinding hints or modal search/filter prompt."""
     narrow = width < NARROW_FOOTER_WIDTH_THRESHOLD
     if run_state == RunState.SHUTTING_DOWN:
         if narrow:
             return " Shutting down... terminating processes... "
         return " Shutting down... terminating active processes... "
+    if input_mode == "search":
+        if narrow:
+            return f" Search: {input_query}_ [F3/Enter/Esc] "
+        return (
+            f" Search: {input_query}_  (F3/Shift-F3=Next/Prev  Enter=Keep  Esc=Cancel) "
+        )
+    if input_mode == "filter":
+        if narrow:
+            return f" Filter: {input_query}_ [Enter/Esc] "
+        return f" Filter (|): {input_query}_  (Enter=Apply  Esc=Clear) "
     if show_lean_overlay:
         if narrow:
             return " q=Quit  l=Close Lean  ↑/↓/j/k=Scroll "
@@ -384,13 +396,36 @@ def compute_footer_text(
     if run_state == RunState.RUNNING_LEAN:
         return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
 
-    scroll_hint = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+    log_hints = "  /=Search  \\=Filter  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
     if paused:
         if narrow:
             compact_scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
             return f" [PAUSED] p=Resume e=Export q=Quit l=Lean{compact_scroll} "
-        return f" [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean{scroll_hint} "
-    return f" p=Pause  e=Export  q=Quit  l=Lean{scroll_hint} "
+        return f" [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean{log_hints} "
+    if narrow:
+        compact_log = " /=Search \\=Filter" if log_visible_rows > 0 else ""
+        return f" p=Pause e=Export q=Quit l=Lean{compact_log} "
+    return f" p=Pause  e=Export  q=Quit  l=Lean{log_hints} "
+
+
+def _fit_modal_footer_text(
+    input_mode: str,
+    input_query: str,
+    raw_text: str,
+    max_text_w: int,
+) -> str:
+    """Keep the active modal prompt prefix and typed query tail visible within max_text_w."""
+    if len(raw_text) <= max_text_w or max_text_w <= 0:
+        return raw_text[:max_text_w]
+    prefix = " Search: " if input_mode == "search" else " Filter: "
+    if len(prefix) + 2 >= max_text_w:
+        return raw_text[:max_text_w]
+    budget = max_text_w - len(prefix) - 1  # reserve trailing cursor '_'
+    if len(input_query) <= budget:
+        return f"{prefix}{input_query}_"
+    tail_len = max(0, budget - 1)  # reserve leading ellipsis '…'
+    tail = input_query[-tail_len:] if tail_len > 0 else ""
+    return f"{prefix}…{tail}_"[:max_text_w]
 
 
 def compute_footer_layout(
@@ -404,6 +439,8 @@ def compute_footer_layout(
     can_raise_bounds: bool = False,
     log_visible_rows: int = 1,
     max_exp: int = 43,
+    input_mode: str = "none",
+    input_query: str = "",
 ) -> FooterLayout:
     """Compute non-overlapping footer text and timestamp coordinates."""
     footer_y = max(0, height - 1)
@@ -418,10 +455,18 @@ def compute_footer_layout(
         can_raise_bounds=can_raise_bounds,
         log_visible_rows=log_visible_rows,
         max_exp=max_exp,
+        input_mode=input_mode,
+        input_query=input_query,
     )
+    if input_mode in ("search", "filter") and run_state != RunState.SHUTTING_DOWN:
+        fitted_text = _fit_modal_footer_text(
+            input_mode, input_query, raw_text, max_text_w
+        )
+    else:
+        fitted_text = raw_text[:max_text_w]
     return FooterLayout(
         y=footer_y,
-        text=raw_text[:max_text_w],
+        text=fitted_text,
         text_x=0,
         max_text_w=max_text_w,
         timestamp=timestamp,

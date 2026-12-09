@@ -338,7 +338,6 @@ pub struct EngineConfig {
     pub status_addr: Option<String>,
     pub status_interval_sec: u64,
     pub cluster_token: String,
-    #[allow(dead_code)] // Parsed from env/config and verified in policy tests.
     pub perf_profile: PerformanceProfile,
     #[cfg_attr(not(feature = "signing"), allow(dead_code))]
     pub sampling_rate: Option<f64>,
@@ -453,10 +452,9 @@ static CONFIG: OnceLock<EngineConfig> = OnceLock::new();
 pub mod parse;
 pub mod validate;
 
-#[allow(unused_imports)]
-pub use parse::*;
-#[allow(unused_imports)]
-pub use validate::*;
+#[cfg(test)]
+pub use parse::parse_config_from;
+pub use parse::{get_proof_mode, get_safe_config, init_config_from_cli_map};
 
 #[cfg(test)]
 mod tests;
