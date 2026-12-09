@@ -1,5 +1,8 @@
 ---
 import 'katex/dist/katex.min.css';
+import katexMainRegularUrl from 'katex/dist/fonts/KaTeX_Main-Regular.woff2?url';
+import katexMathItalicUrl from 'katex/dist/fonts/KaTeX_Math-Italic.woff2?url';
+import katexSize1RegularUrl from 'katex/dist/fonts/KaTeX_Size1-Regular.woff2?url';
 import '../styles/global.css';
 import { loadProofManifest, REPO_BASE_URL } from '../lib/manifests';
 import { withBase } from '../lib/url';
@@ -32,6 +35,10 @@ const searchHref = withBase('/proofs/#theorem-search');
     <title>{title} — UALBF Quasiperfect Research</title>
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light" />
+    <link rel="icon" type="image/svg+xml" href={withBase('/favicon.svg')} />
+    <link rel="preload" href={katexMainRegularUrl} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={katexMathItalicUrl} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={katexSize1RegularUrl} as="font" type="font/woff2" crossorigin />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
