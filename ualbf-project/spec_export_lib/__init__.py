@@ -5,7 +5,6 @@ SPEC_FILES: list[str] = [
     "lean4-proofs/schema_generated.h",
     "lean4-proofs/include/verification_lib.h",
     "lean4-proofs/UALBF/Engine/SearchState.lean",
-    "rust-engine/src/lean_export.rs",
     "lean4-proofs/UALBF/FFI_generated.lean",
     "rust-engine/src/ffi_generated.rs",
     "rust-engine/src/manifest_constants.rs",

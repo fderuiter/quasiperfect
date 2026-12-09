@@ -76,7 +76,7 @@ pub fn get_proof_mode() -> String {
     get_proof_mode_from(args_vec, env::vars()).unwrap_or_else(|e| panic!("{}", e))
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn init_safe_config() -> Result<&'static EngineConfig, ConfigError> {
     if let Some(cfg) = CONFIG.get() {
         return Ok(cfg);

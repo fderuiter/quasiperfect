@@ -7,7 +7,6 @@ use crate::tcb::{
     compute_core_tcb_file_digests, compute_verified_core_hash_runtime,
     compute_verified_extension_hash_runtime,
 };
-use crate::verus::compute_verus_hashes;
 
 fn serde_to_py<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
     use pyo3::IntoPyObject;
@@ -126,16 +125,6 @@ pub fn check_path_continuity(path_ranges_json: &str) -> PyResult<String> {
     compute_path_continuity(path_ranges_json).map_err(PyValueError::new_err)
 }
 
-/// Strips comments and docstrings, preserving string and character literals.
-
-#[pyfunction]
-#[pyo3(name = "compute_verus_hashes")]
-pub fn compute_verus_hashes_py(
-    content: &str,
-) -> PyResult<std::collections::HashMap<String, String>> {
-    Ok(compute_verus_hashes(content))
-}
-
 #[pymodule]
 fn verification_lib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_certificate, m)?)?;
@@ -143,6 +132,5 @@ fn verification_lib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_tcb_files, m)?)?;
     m.add_function(wrap_pyfunction!(hash_extension_tcb, m)?)?;
     m.add_function(wrap_pyfunction!(check_path_continuity, m)?)?;
-    m.add_function(wrap_pyfunction!(compute_verus_hashes_py, m)?)?;
     Ok(())
 }

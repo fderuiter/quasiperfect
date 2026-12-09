@@ -598,9 +598,6 @@ class TestFallbackParsingRoutines:
         monkeypatch.setattr(
             cert_util, "check_path_continuity", cert_util._missing_verification_lib
         )
-        monkeypatch.setattr(
-            cert_util, "compute_verus_hashes", cert_util._missing_verification_lib
-        )
 
         with pytest.raises(ImportError, match="Native verification_lib not found"):
             cert_util.hash_tcb("/dummy")
@@ -608,10 +605,6 @@ class TestFallbackParsingRoutines:
             cert_util.hash_extension_tcb("/dummy")
         with pytest.raises(ImportError, match="Native verification_lib not found"):
             cert_util.check_path_continuity("[]")
-        with pytest.raises(ImportError, match="Native verification_lib not found"):
-            cert_util.compute_verus_hashes("pub fn foo() {}")
-        with pytest.raises(ImportError, match="Native verification_lib not found"):
-            cert_util.get_verus_proof_hashes(tmp_path)
 
         manifest_file = tmp_path / "manifest.json"
         manifest_file.write_text("{}", encoding="utf-8")
@@ -619,7 +612,7 @@ class TestFallbackParsingRoutines:
             cert_util.create_signed_test_cert(str(manifest_file))
 
 
-class TestVerifyManifestChainAndVerusHelpers:
+class TestVerifyManifestChainHelpers:
     def test_verify_manifest_chain_success(self, tmp_path):
         bounds_content = json.dumps({"bounds": "ok"})
         bounds_file = tmp_path / "bounds_manifest.json"
@@ -675,24 +668,6 @@ class TestVerifyManifestChainAndVerusHelpers:
             CertificateValidationError, match="Bounds manifest hash mismatch"
         ):
             cert_util.verify_manifest_chain(cert, str(proof_file), str(bounds_file))
-
-    def test_get_verus_proof_hashes(self, tmp_path):
-        rust_dir = tmp_path / "rust-src"
-        rust_dir.mkdir()
-
-        verus_proofs = rust_dir / "verus_proofs.rs"
-        verus_proofs.write_text(
-            "pub fn test_proof() {\n    let a = 1;\n}\n", encoding="utf-8"
-        )
-
-        lean_export = rust_dir / "lean_export.rs"
-        lean_export.write_text(
-            "pub spec fn test_export() -> bool {\n    true\n}\n", encoding="utf-8"
-        )
-
-        hashes = cert_util.get_verus_proof_hashes(str(rust_dir))
-        assert "test_proof" in hashes
-        assert "test_export" in hashes
 
     def test_verify_theorem_checksum_missing_file_default(self):
         thm = {
