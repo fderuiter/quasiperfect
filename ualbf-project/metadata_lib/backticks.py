@@ -127,7 +127,12 @@ def verify_module_readme_references(
     exclude_dirs = {".lake", "build", "target", ".git"}
     existing_basenames: set[str] = set()
     for _root, dirs, files in os.walk(module_dir):
-        dirs[:] = [d for d in dirs if d not in exclude_dirs]
+        is_rust_engine = os.path.basename(_root) == "rust-engine"
+        dirs[:] = [
+            d
+            for d in dirs
+            if d not in exclude_dirs or (is_rust_engine and d == "build")
+        ]
         for filename in files:
             if filename.endswith(extensions):
                 existing_basenames.add(filename)

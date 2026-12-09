@@ -7,7 +7,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from typing import Any, Protocol
 
 import env_util
 from auditor_lib import resolve_auditor_attr
@@ -20,7 +21,19 @@ from auditor_lib.env import (
 )
 
 
-def _load_existing_manifest(manifest_path):
+class FailureRecorder(Protocol):
+    def __call__(self, category: str, detail: str | None = None) -> None: ...
+
+
+def _load_existing_manifest(
+    manifest_path: str,
+) -> tuple[
+    dict[str, Any],
+    dict[str, str],
+    dict[str, dict[str, Any]],
+    str | None,
+    set[str],
+]:
     old_manifest = {}
     existing_statuses = {}
     existing_entries = {}
@@ -58,7 +71,7 @@ def _load_existing_manifest(manifest_path):
     )
 
 
-def _touch_lean_sources(cwd, past):
+def _touch_lean_sources(cwd: str, past: float) -> None:
     if not os.path.exists(cwd):
         return
     for root, dirs, files in os.walk(cwd):
@@ -78,7 +91,12 @@ def _touch_lean_sources(cwd, past):
                 pass
 
 
-def _build_lean_if_needed(cwd, env, record_failure, repo_root=None):
+def _build_lean_if_needed(
+    cwd: str,
+    env: dict[str, str],
+    record_failure: FailureRecorder,
+    repo_root: str | None = None,
+) -> None:
     fetch_fn = resolve_auditor_attr(
         "fetch_proofwidgets_assets", fetch_proofwidgets_assets
     )
@@ -107,7 +125,12 @@ def _build_lean_if_needed(cwd, env, record_failure, repo_root=None):
             record_failure("lean_build", "lake build UALBF returned non-zero")
 
 
-def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot, repo_root=None):
+def _build_lean_env_and_dynlibs(
+    cwd: str,
+    env: dict[str, str],
+    lean_sysroot: str | None,
+    repo_root: str | None = None,
+) -> list[str]:
     lean_path_dirs = [
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib", "lean")),
         os.path.abspath(os.path.join(cwd, ".lake", "build", "lib")),
@@ -236,8 +259,15 @@ def _derive_lean_module_imports(rel_files: Sequence[str]) -> list[str]:
 
 
 def _run_lean_axiom_extraction(
-    cwd, env, lean_file, lean_path, dynlib_args, record_failure, *, read_only=False
-):
+    cwd: str,
+    env: dict[str, str],
+    lean_file: str,
+    lean_path: str,
+    dynlib_args: list[str],
+    record_failure: FailureRecorder,
+    *,
+    read_only: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], str, bool]:
     result = None
     output = ""
     lean_timed_out = False
@@ -306,8 +336,13 @@ def _run_lean_axiom_extraction(
 
 
 def _parse_lean_axiom_output(
-    output, result, lean_timed_out, core_theorems, allowed_axioms, record_failure
-):
+    output: str,
+    result: subprocess.CompletedProcess[str],
+    lean_timed_out: bool,
+    core_theorems: Sequence[str],
+    allowed_axioms: Collection[str],
+    record_failure: FailureRecorder,
+) -> dict[str, str]:
     theorem_statuses = {}
     has_any_thm_matched = any(
         f"'{thm}' depends on axioms:" in output
@@ -397,16 +432,16 @@ def _parse_lean_axiom_output(
 
 
 def _run_lean_verification_stage(
-    cwd,
-    past,
-    core_theorems,
-    allowed_axioms,
-    record_failure,
-    repo_root=None,
+    cwd: str,
+    past: float,
+    core_theorems: Sequence[str],
+    allowed_axioms: Collection[str],
+    record_failure: FailureRecorder,
+    repo_root: str | None = None,
     *,
-    module_imports=None,
-    targeted=False,
-):
+    module_imports: Sequence[str] | None = None,
+    targeted: bool = False,
+) -> dict[str, str]:
     env = os.environ.copy()
     lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
     if lean_sysroot:

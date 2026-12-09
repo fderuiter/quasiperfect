@@ -63,16 +63,50 @@ def format_scope_notice(
     )
 
 
+def _format_compact_sieve_part(sieve_limit: int) -> str:
+    """Format a compact prime sieve cap without zero inequalities."""
+    if sieve_limit <= 0:
+        return "p:dyn"
+    if sieve_limit >= 1_000_000 and sieve_limit % 1_000_000 == 0:
+        return f"p<{sieve_limit // 1_000_000}M"
+    if sieve_limit >= 1_000 and sieve_limit % 1_000 == 0:
+        return f"p<{sieve_limit // 1_000}K"
+    return f"p<{sieve_limit}"
+
+
+def _format_compact_scope_caps(sieve_limit: int, max_exponent: int) -> str:
+    """Format compact prime sieve and exponent caps for narrow terminals."""
+    sieve_part = _format_compact_sieve_part(sieve_limit)
+    exp_part = "e:dyn" if max_exponent <= 0 else f"e<={max_exponent}"
+    return f"{sieve_part},{exp_part}"
+
+
 def format_scope_summary(
     sieve_limit: int,
     max_exponent: int,
     exhaustive: bool,
     effective_sieve_limit: int | None = None,
+    *,
+    max_width: int | None = None,
 ) -> str:
     """Format the compact right-column Search Scope summary."""
     caps = format_scope_caps(sieve_limit, max_exponent, effective_sieve_limit)
     scope_kind = "exhaustive" if exhaustive else "non-exhaustive"
-    return f"{caps} ({scope_kind})"
+    full = f"{caps} ({scope_kind})"
+    if max_width is None or len(full) <= max_width:
+        return full
+    if max_width <= 0:
+        return ""
+    compact_caps = _format_compact_scope_caps(sieve_limit, max_exponent)
+    sieve_part = _format_compact_sieve_part(sieve_limit)
+    for candidate in (
+        f"{scope_kind} ({compact_caps})",
+        f"{scope_kind}; {sieve_part}",
+        scope_kind,
+    ):
+        if len(candidate) <= max_width:
+            return candidate
+    return scope_kind[:max_width]
 
 
 def format_done_status(
@@ -101,10 +135,24 @@ def format_done_scope_status(
     target_min_log10: int | str,
     target_max_log10: int | str,
     exhaustive: bool,
+    *,
+    max_width: int | None = None,
 ) -> str:
     """Format the post-completion right-column Search Scope interval label."""
     scope_kind = "exhaustive" if exhaustive else "non-exhaustive"
-    return f"10^{target_min_log10}..10^{target_max_log10} ({scope_kind})"
+    full = f"10^{target_min_log10}..10^{target_max_log10} ({scope_kind})"
+    if max_width is None or len(full) <= max_width:
+        return full
+    if max_width <= 0:
+        return ""
+    for candidate in (
+        f"{scope_kind} 10^{target_min_log10}..{target_max_log10}",
+        f"{scope_kind} ({target_min_log10}..{target_max_log10})",
+        scope_kind,
+    ):
+        if len(candidate) <= max_width:
+            return candidate
+    return scope_kind[:max_width]
 
 
 def format_panel_scope_line(
@@ -112,13 +160,32 @@ def format_panel_scope_line(
     max_exponent: int,
     exhaustive: bool,
     effective_sieve_limit: int | None = None,
+    *,
+    max_width: int | None = None,
 ) -> str:
     """Format the bottom Scope line inside the main curses dashboard panel."""
     caps = format_scope_caps(sieve_limit, max_exponent, effective_sieve_limit)
+    scope_kind = "exhaustive" if exhaustive else "non-exhaustive"
     suffix = (
         "exhaustive" if exhaustive else "non-exhaustive — no lower bound established"
     )
-    return f"Scope: {caps} ({suffix})"
+    full = f"Scope: {caps} ({suffix})"
+    if max_width is None or len(full) <= max_width:
+        return full
+    if max_width <= 0:
+        return ""
+    compact_caps = _format_compact_scope_caps(sieve_limit, max_exponent)
+    candidates = [
+        f"Scope: {suffix} ({compact_caps})",
+        f"Scope: {suffix}",
+    ]
+    if not exhaustive:
+        candidates.append("Scope: non-exhaustive (no lower bound)")
+    candidates.append(f"Scope: {scope_kind}")
+    for candidate in candidates:
+        if len(candidate) <= max_width:
+            return candidate
+    return f"Scope: {scope_kind}"[:max_width]
 
 
 def format_trace_sieve_config(
