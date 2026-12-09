@@ -1,4 +1,6 @@
-use crate::math::modular::{add_mod_u256, gcd_u256, modpow_u256, mul_mod_u256};
+use crate::math::modular::{
+    add_mod_u256, gcd_u128, gcd_u256, modpow_u256, mul_mod_u128, mul_mod_u256, pow_mod_u128,
+};
 use crate::types::Uint;
 use crate::types::UintExt;
 use prime_factorization::Factorization;
@@ -533,9 +535,87 @@ fn rho_factor_composite_u256_inner(n: Uint) -> FactorizationResult {
     }
 }
 
+#[inline]
+fn add_mod_u128(a: u128, b: u128, m: u128) -> u128 {
+    let a = if a >= m { a % m } else { a };
+    let b = if b >= m { b % m } else { b };
+    if a >= m - b {
+        a - (m - b)
+    } else {
+        a + b
+    }
+}
+
+fn pollard_rho_brent_u128(n: u128) -> Option<u128> {
+    if n <= 1 {
+        return None;
+    }
+    if n & 1 == 0 {
+        return Some(2);
+    }
+    let max_batch = crate::profile::get_profile().pollard_rho_batch_size;
+    let iter_limit = crate::lean_ffi::get_pollard_rho_iteration_limit();
+
+    for c in 1..5u128 {
+        let mut x = 2u128;
+        let mut y = 2u128;
+        let mut d = 1u128;
+
+        let f = |v: u128| -> u128 { add_mod_u128(mul_mod_u128(v, v, n), c, n) };
+
+        let mut q = 1u128;
+        let mut ys = 0u128;
+        let mut r = 1u32;
+
+        while d == 1 {
+            x = y;
+            for _ in 0..r {
+                y = f(y);
+            }
+            let mut k = 0u32;
+            while k < r && d == 1 {
+                ys = y;
+                let batch = (r - k).min(max_batch);
+                for _ in 0..batch {
+                    y = f(y);
+                    let diff = x.abs_diff(y);
+                    q = mul_mod_u128(q, diff, n);
+                }
+                d = gcd_u128(q, n);
+                k += batch;
+            }
+            r *= 2;
+            if r > iter_limit {
+                break;
+            }
+        }
+
+        if d != 1 && d != n {
+            return Some(d);
+        }
+        if d == n {
+            loop {
+                ys = f(ys);
+                let diff = x.abs_diff(ys);
+                d = gcd_u128(diff, n);
+                if d != 1 {
+                    break;
+                }
+            }
+            if d != n {
+                return Some(d);
+            }
+        }
+    }
+    None
+}
+
 pub fn pollard_rho_brent_u256(n: Uint) -> Option<Uint> {
     if n & Uint::one() == Uint::zero() {
         return Some(Uint::from_u128((2u32) as u128));
+    }
+    if let Some(n_u128) = n.try_as_u128() {
+        return pollard_rho_brent_u128(n_u128).map(Uint::from_u128);
     }
     for c in 1..5u32 {
         let mut x = Uint::from_u128((2u32) as u128);
@@ -598,11 +678,10 @@ pub fn pollard_rho_brent_u256(n: Uint) -> Option<Uint> {
 }
 
 pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
-    let threshold = Uint::from_u128(1_u128 << 64);
-    if n <= Uint::one() || n >= threshold {
+    let n_u64 = n.try_as_u64()?;
+    if n_u64 <= 1 {
         return None;
     }
-    let n_u64 = n.as_u128() as u64;
 
     let bases_12: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
     for &b in &bases_12 {
@@ -618,29 +697,28 @@ pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
         }
     }
 
-    let mut d = n_u64 - 1;
-    let mut s = 0;
-    while d.is_multiple_of(2) {
-        d /= 2;
-        s += 1;
-    }
+    let n_u128 = n_u64 as u128;
+    let n_minus_1 = n_u128 - 1;
+    let d_raw = n_u64 - 1;
+    let s = d_raw.trailing_zeros();
+    let d = (d_raw >> s) as u128;
 
     for &base in &bases_12 {
-        let mut x = modpow_u256(Uint::from_u64(base), Uint::from_u64(d), n);
-        if x == Uint::one() || x == n - Uint::one() {
+        let mut x = pow_mod_u128(base as u128, d, n_u128);
+        if x == 1 || x == n_minus_1 {
             continue;
         }
         let mut composite = true;
         for _ in 0..(s - 1) {
-            x = mul_mod_u256(x, x, n);
-            if x == Uint::one() {
+            x = mul_mod_u128(x, x, n_u128);
+            if x == 1 {
                 return Some(CompositenessWitness {
                     candidate: n_u64,
                     witness_type: "miller_rabin".to_string(),
                     witness: base,
                 });
             }
-            if x == n - Uint::one() {
+            if x == n_minus_1 {
                 composite = false;
                 break;
             }
@@ -658,14 +736,12 @@ pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
 }
 
 pub fn verified_is_prime_low(n: Uint) -> bool {
-    if n <= Uint::one() {
+    let Some(n_u64) = n.try_as_u64() else {
+        return false;
+    };
+    if n_u64 <= 1 {
         return false;
     }
-    let threshold = Uint::from_u128(1_u128 << 64);
-    if n >= threshold {
-        return false;
-    }
-    let n_u64 = n.as_u128() as u64;
     let bases_12: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
     for &b in &bases_12 {
         if n_u64 == b {
@@ -676,25 +752,24 @@ pub fn verified_is_prime_low(n: Uint) -> bool {
         }
     }
 
-    let mut d = n_u64 - 1;
-    let mut s = 0;
-    while d.is_multiple_of(2) {
-        d /= 2;
-        s += 1;
-    }
+    let n_u128 = n_u64 as u128;
+    let n_minus_1 = n_u128 - 1;
+    let d_raw = n_u64 - 1;
+    let s = d_raw.trailing_zeros();
+    let d = (d_raw >> s) as u128;
 
     for &base in &bases_12 {
-        let mut x = modpow_u256(Uint::from_u64(base), Uint::from_u64(d), n);
-        if x == Uint::one() || x == n - Uint::one() {
+        let mut x = pow_mod_u128(base as u128, d, n_u128);
+        if x == 1 || x == n_minus_1 {
             continue;
         }
         let mut composite = true;
         for _ in 0..(s - 1) {
-            x = mul_mod_u256(x, x, n);
-            if x == Uint::one() {
+            x = mul_mod_u128(x, x, n_u128);
+            if x == 1 {
                 return false;
             }
-            if x == n - Uint::one() {
+            if x == n_minus_1 {
                 composite = false;
                 break;
             }
@@ -924,83 +999,101 @@ pub fn verified_is_prime(n: Uint) -> bool {
     generate_and_verify_pocklington(n)
 }
 
+fn cached_primes_under_10000() -> &'static [u64] {
+    static PRIMES: std::sync::OnceLock<Vec<u64>> = std::sync::OnceLock::new();
+    PRIMES.get_or_init(|| {
+        let sieve = primal::Sieve::new(10_000);
+        sieve
+            .primes_from(2)
+            .take_while(|&p| p < 10_000)
+            .map(|p| p as u64)
+            .collect()
+    })
+}
+
+fn trial_divide_u64(
+    mut n_u64: u64,
+    primes: &[u64],
+    start_idx: usize,
+    factors: &mut smallvec::SmallVec<[Uint; 8]>,
+) -> u64 {
+    for &p in &primes[start_idx..] {
+        if p * p > n_u64 {
+            break;
+        }
+        while n_u64.is_multiple_of(p) {
+            factors.push(Uint::from_u64(p));
+            n_u64 /= p;
+        }
+    }
+    n_u64
+}
+
+fn trial_divide_u128(
+    mut n_u128: u128,
+    primes: &[u64],
+    start_idx: usize,
+    factors: &mut smallvec::SmallVec<[Uint; 8]>,
+) -> Uint {
+    for (offset, &p) in primes[start_idx..].iter().enumerate() {
+        let p_128 = p as u128;
+        if p_128 * p_128 > n_u128 {
+            break;
+        }
+        while n_u128.is_multiple_of(p_128) {
+            factors.push(Uint::from_u64(p));
+            n_u128 /= p_128;
+            if let Ok(n_u64) = u64::try_from(n_u128) {
+                return Uint::from_u64(trial_divide_u64(
+                    n_u64,
+                    primes,
+                    start_idx + offset,
+                    factors,
+                ));
+            }
+        }
+    }
+    Uint::from_u128(n_u128)
+}
+
+fn trial_divide_u512(
+    mut remaining: Uint,
+    primes: &[u64],
+    factors: &mut smallvec::SmallVec<[Uint; 8]>,
+) -> Uint {
+    if let Some(n64) = remaining.try_as_u64() {
+        return Uint::from_u64(trial_divide_u64(n64, primes, 0, factors));
+    }
+    if let Some(n128) = remaining.try_as_u128() {
+        return trial_divide_u128(n128, primes, 0, factors);
+    }
+    for (idx, &p) in primes.iter().enumerate() {
+        let p_u = Uint::from_u64(p);
+        while remaining % p_u == Uint::zero() {
+            factors.push(p_u);
+            remaining /= p_u;
+            if let Some(rem64) = remaining.try_as_u64() {
+                return Uint::from_u64(trial_divide_u64(rem64, primes, idx, factors));
+            }
+            if let Some(rem128) = remaining.try_as_u128() {
+                return trial_divide_u128(rem128, primes, idx, factors);
+            }
+        }
+    }
+    remaining
+}
+
 pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
     if n <= Uint::one() {
         return FactorizationResult::Complete(smallvec::SmallVec::new());
     }
 
-    let threshold = Uint::from_u128(1_u128 << 64);
-    if n < threshold {
-        let mut n_u64 = n.as_u128() as u64;
-        let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
-        while n_u64.is_multiple_of(2) {
-            factors.push(Uint::from_u128(2));
-            n_u64 /= 2;
-        }
-        let mut d = 3u64;
-        while (d * d) <= n_u64 && d < 10_000 {
-            while n_u64.is_multiple_of(d) {
-                factors.push(Uint::from_u128(d as u128));
-                n_u64 /= d;
-            }
-            d += 2;
-        }
-        if n_u64 > 1 {
-            let n_uint = Uint::from_u64(n_u64);
-            if n_u64 < 100_000_000 || verified_is_prime(n_uint) {
-                factors.push(n_uint);
-            } else {
-                match rho_factor_composite_u256(n_uint) {
-                    FactorizationResult::Complete(v) => factors.extend(v),
-                    FactorizationResult::Partial {
-                        known_factors,
-                        remaining,
-                    } => {
-                        factors.extend(known_factors);
-                        factors.sort_unstable();
-                        return FactorizationResult::Partial {
-                            known_factors: factors,
-                            remaining,
-                        };
-                    }
-                    FactorizationResult::Failure(u) => {
-                        factors.sort_unstable();
-                        return FactorizationResult::Partial {
-                            known_factors: factors,
-                            remaining: u,
-                        };
-                    }
-                }
-            }
-        }
-        factors.sort_unstable();
-        return FactorizationResult::Complete(factors);
-    }
-
-    let mut remaining = n;
+    let primes = cached_primes_under_10000();
     let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
-    for &p_u32 in &[2u32, 3, 5, 7, 11, 13] {
-        let p = Uint::from_u128((p_u32) as u128);
-        while remaining % p == Uint::zero() {
-            factors.push(p);
-            remaining /= p;
-        }
-    }
-    let mut d = Uint::from_u128((17u32) as u128);
-    while d * d <= remaining && d < Uint::from_u128((10_000u32) as u128) {
-        while remaining % d == Uint::zero() {
-            factors.push(d);
-            remaining /= d;
-        }
-        d += Uint::from_u128((2u32) as u128);
-        while remaining % d == Uint::zero() {
-            factors.push(d);
-            remaining /= d;
-        }
-        d += Uint::from_u128((4u32) as u128);
-    }
+    let remaining = trial_divide_u512(n, primes, &mut factors);
+
     if remaining > Uint::one() {
-        if remaining < Uint::from_u128((100_000_000u32) as u128) || verified_is_prime(remaining) {
+        if remaining < Uint::from_u64(100_000_000) || verified_is_prime(remaining) {
             factors.push(remaining);
         } else {
             match rho_factor_composite_u256(remaining) {

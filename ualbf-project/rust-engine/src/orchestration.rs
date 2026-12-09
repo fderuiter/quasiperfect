@@ -722,6 +722,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 drain_timeout: std::time::Duration::from_secs(config.drain_timeout_sec),
                 status_addr: config.status_addr.as_deref(),
                 status_interval_sec: config.status_interval_sec,
+                checkpoint_interval_sec: config.checkpoint_interval_sec,
             },
         ) {
             Ok(ctrl_out) => {

@@ -1,5 +1,6 @@
 use crate::types::{Uint, UintExt};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub(super) fn cert_is_prime(n: u64) -> bool {
@@ -106,40 +107,24 @@ pub(super) fn cert_sigma_nat_u128(n: u128) -> Option<Uint> {
     Some(sum)
 }
 
-pub(super) fn cert_find_bad_mod8_prime_factor(mut s: Uint) -> Option<u64> {
-    // For huge U512 values, cap trial division so this heuristic leaf check stays fast;
-    // any missed large factor simply falls through to another rule or further splitting.
-    const TRIAL_DIV_CAP: u64 = 100_000;
-    let limit = if s <= Uint::from_u64(TRIAL_DIV_CAP) * Uint::from_u64(TRIAL_DIV_CAP) {
-        cert_uint_isqrt(s).try_as_u64().unwrap_or(TRIAL_DIV_CAP)
-    } else {
-        TRIAL_DIV_CAP
+pub(super) fn cert_find_bad_mod8_prime_factor(s: Uint) -> Option<u64> {
+    if s <= Uint::one() {
+        return None;
+    }
+    let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
+    let res = crate::math::factorization::quick_factor_u256(s);
+    let factors = match &res {
+        crate::math::factorization::FactorizationResult::Complete(f) => f.as_slice(),
+        crate::math::factorization::FactorizationResult::Partial { known_factors, .. } => {
+            known_factors.as_slice()
+        }
+        crate::math::factorization::FactorizationResult::Failure(_) => return None,
     };
-
-    let mut d = 2u64;
-    while d <= limit {
-        let d_u = Uint::from_u64(d);
-        if d_u * d_u > s {
-            break;
-        }
-        if s % d_u == Uint::zero() {
-            if d != 2 && (d % 8 == 5 || d % 8 == 7) {
-                return Some(d);
-            }
-            while s % d_u == Uint::zero() {
-                s /= d_u;
-            }
-        }
-        d += if d == 2 { 1 } else { 2 };
-    }
-    if s > Uint::one() {
-        if let Some(q) = s.try_as_u64() {
-            if q != 2 && (q % 8 == 5 || q % 8 == 7) && cert_is_prime(q) {
-                return Some(q);
-            }
-        }
-    }
-    None
+    factors
+        .iter()
+        .filter_map(|f| f.try_as_u64())
+        .filter(|&q| q != 2 && (q % 8 == 5 || q % 8 == 7))
+        .min()
 }
 
 #[inline]
@@ -576,6 +561,13 @@ pub(super) fn cert_dynamic_next_prime_upper_bound(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CachedSieveEntry {
+    div_by_5: bool,
+    div_by_3: bool,
+    bad_mod8: Option<u64>,
+}
+
 pub(super) struct ProofTreeBuildCtx<'a> {
     shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
     nodes_visited: u64,
@@ -584,6 +576,9 @@ pub(super) struct ProofTreeBuildCtx<'a> {
     last_progress_log: std::time::Instant,
     progress_interval: std::time::Duration,
     emit_progress: bool,
+    sieve_cache: HashMap<(u64, u32), CachedSieveEntry>,
+    #[cfg(test)]
+    sieve_cache_hits: u64,
 }
 
 impl<'a> ProofTreeBuildCtx<'a> {
@@ -600,7 +595,20 @@ impl<'a> ProofTreeBuildCtx<'a> {
             last_progress_log: now,
             progress_interval: std::time::Duration::from_secs(2),
             emit_progress,
+            sieve_cache: HashMap::new(),
+            #[cfg(test)]
+            sieve_cache_hits: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn sieve_cache_len(&self) -> usize {
+        self.sieve_cache.len()
+    }
+
+    #[cfg(test)]
+    pub(super) fn sieve_cache_hits(&self) -> u64 {
+        self.sieve_cache_hits
     }
 
     #[inline]
@@ -746,16 +754,39 @@ fn try_close_as_leaf(
         {
             return Ok(Some(CertLeafReason::Mod8ExpBound { p, e }));
         }
-        let s_pe = cert_sigma_prime_pow(p, two_e).ok_or(ProofTreeError::ArithmeticOverflow {
-            context: "sieve sigma(p^(2e))",
-        })?;
-        if s_pe % Uint::from_u64(5) == Uint::zero() {
+        let entry = if let Some(&cached) = ctx.sieve_cache.get(&(p, e)) {
+            #[cfg(test)]
+            {
+                ctx.sieve_cache_hits = ctx.sieve_cache_hits.saturating_add(1);
+            }
+            cached
+        } else {
+            let s_pe =
+                cert_sigma_prime_pow(p, two_e).ok_or(ProofTreeError::ArithmeticOverflow {
+                    context: "sieve sigma(p^(2e))",
+                })?;
+            let div_by_5 = s_pe % Uint::from_u64(5) == Uint::zero();
+            let div_by_3_pe = s_pe % Uint::from_u64(3) == Uint::zero();
+            let bad_mod8 = if div_by_5 {
+                None
+            } else {
+                cert_find_bad_mod8_prime_factor(s_pe)
+            };
+            let computed = CachedSieveEntry {
+                div_by_5,
+                div_by_3: div_by_3_pe,
+                bad_mod8,
+            };
+            ctx.sieve_cache.insert((p, e), computed);
+            computed
+        };
+        if entry.div_by_5 {
             return Ok(Some(CertLeafReason::SieveMod5 { p, e }));
         }
-        if div_by_3 && s_pe % Uint::from_u64(3) == Uint::zero() {
+        if div_by_3 && entry.div_by_3 {
             return Ok(Some(CertLeafReason::SieveMod3 { p, e }));
         }
-        if let Some(q) = cert_find_bad_mod8_prime_factor(s_pe) {
+        if let Some(q) = entry.bad_mod8 {
             return Ok(Some(CertLeafReason::SieveMod8 { p, e, q }));
         }
     }
@@ -1303,6 +1334,7 @@ pub fn emit_sharded_proof_tree_bundle(
 
     // Build and write each shard in parallel; Rayon preserves the deterministic
     // order of `pending_shards` in the collected `Vec<ProofTreeShardSpec>`.
+    let _witness_guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
     let shard_specs: Vec<crate::trace::ProofTreeShardSpec> = pending_shards
         .par_iter()
         .map(|pending| {
