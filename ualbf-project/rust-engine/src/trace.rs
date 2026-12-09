@@ -72,6 +72,20 @@ pub enum PruneReason {
     Mod3Reachability {
         s_l_mod3: u8,
     },
+    OmittedTailStarvation {
+        tail_best_achievable_fp: u128,
+        lhs: Uint,
+        rhs: Uint,
+        k_tail: usize,
+    },
+    OmittedTailMinFactors {
+        dynamic_min_factors: usize,
+        curr_factors: usize,
+        remaining_components: usize,
+    },
+    OmittedTailRaycast {
+        min_suffix_prime: u64,
+    },
 }
 
 pub struct TraceEvent {
@@ -216,7 +230,9 @@ impl PruneReason {
 
     pub fn event_kind(&self) -> &'static str {
         match self {
-            PruneReason::EulerCeiling { .. } | PruneReason::Raycast => "diagnostic",
+            PruneReason::EulerCeiling { .. }
+            | PruneReason::Raycast
+            | PruneReason::OmittedTailRaycast { .. } => "diagnostic",
             _ => "prune",
         }
     }
@@ -376,6 +392,33 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         PruneReason::Mod3Reachability { s_l_mod3 } => {
             ser_event.reason = "mod3_reachability";
             ser_event.lhs = Some(s_l_mod3.to_string());
+        }
+        PruneReason::OmittedTailStarvation {
+            tail_best_achievable_fp,
+            lhs,
+            rhs,
+            k_tail,
+        } => {
+            ser_event.reason = "omitted_tail_starvation";
+            ser_event.max_allowed = Some(*k_tail);
+            ser_event.dynamic_best_achievable_fp = Some(tail_best_achievable_fp.to_string());
+            ser_event.lhs = Some(lhs.to_string());
+            ser_event.rhs = Some(rhs.to_string());
+            ser_event.tail_padded = Some(true);
+        }
+        PruneReason::OmittedTailMinFactors {
+            dynamic_min_factors,
+            curr_factors,
+            remaining_components,
+        } => {
+            ser_event.reason = "omitted_tail_min_factors";
+            ser_event.dynamic_min_factors = Some(*dynamic_min_factors);
+            ser_event.curr_factors = Some(*curr_factors);
+            ser_event.remaining_components = Some(*remaining_components);
+        }
+        PruneReason::OmittedTailRaycast { min_suffix_prime } => {
+            ser_event.reason = "omitted_tail_raycast";
+            ser_event.lhs = Some(min_suffix_prime.to_string());
         }
     }
 

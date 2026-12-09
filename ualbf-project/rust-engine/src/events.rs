@@ -9,6 +9,8 @@ pub enum SearchEvent {
         sieve_limit: usize,
         max_exponent: u32,
         exhaustive: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        omitted_tail_coverage: Option<bool>,
     },
     Phase {
         phase: u32,
@@ -254,12 +256,14 @@ mod tests {
             sieve_limit: 250_000,
             max_exponent: 4,
             exhaustive: false,
+            omitted_tail_coverage: Some(true),
         };
         let json = serde_json::to_string(&event).expect("Failed to serialize SearchScope");
         assert!(json.contains("\"event\":\"search_scope\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
+        assert!(json.contains("\"omitted_tail_coverage\":true"));
         assert_roundtrip(event);
     }
 

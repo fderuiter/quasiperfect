@@ -806,6 +806,7 @@ pub fn check_and_evaluate_node(
             max_idx_3,
             max_idx_5,
             components.len(),
+            None,
         );
         return match outcome {
             RaycastOutcome::Handled => false,
@@ -1015,6 +1016,22 @@ pub(super) fn explore_prefix_sequential(
     crate::lean_ffi::initialize_lean_runtime();
     unsafe {
         crate::lean_ffi::ualbf_dfs_loop(ctx_ptr, std::ptr::null_mut());
+    }
+
+    // Evaluate omitted-prime tail suffixes for the initial prefix after in-table DFS completes:
+    // - For the empty root prefix (n_l = 1, s_l = 1), evaluate exactly once per search in
+    //   Mod3Partition::CoprimeTo3 when start_bound.is_none() (preserving work-unit isolation).
+    // - For non-empty initial prefixes (e.g., direct caller or phase2_dfs), evaluate post-order.
+    if ctx.curr.factors.is_empty() {
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3
+            && start_bound.is_none()
+            && ctx.curr.n_l == Uint::one()
+            && ctx.curr.s_l == Uint::one()
+        {
+            super::lean_callbacks::evaluate_omitted_tail(&mut ctx);
+        }
+    } else {
+        super::lean_callbacks::evaluate_omitted_tail(&mut ctx);
     }
 }
 
