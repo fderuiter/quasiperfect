@@ -180,6 +180,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/raycast/tests/mod.rs`
 - `src/raycast/tests/candidate_verification.rs`
 - `src/raycast/tests/math_and_witness.rs`
+- `src/raycast/tests/prime_stride_sieve.rs`
 - `src/raycast/tests/sieve_and_raycast.rs`
 - `src/math_utils.rs`
 - `src/lean_ffi.rs`

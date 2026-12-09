@@ -28,7 +28,7 @@ pub fn uint_to_biguint(val: Uint) -> BigUint {
 /// Convert a non-negative 512-bit `Int` into a `BigInt`.
 #[inline]
 pub fn int_to_bigint(val: Int) -> BigInt {
-    if val < Int::zero() {
+    if val < <Int as IntExt>::zero() {
         // Handle two's complement safely even for Int::MIN by negating magnitude via bytes
         let neg_bytes = val.to_le_bytes();
         // Two's complement magnitude of negative 512-bit integer: (!bytes) + 1
@@ -111,7 +111,7 @@ pub fn solve_crt_biguint(residues: &[Int], moduli: &[Int]) -> Option<(BigUint, B
     let mut total_mod = BigUint::one();
     let mut moduli_big = Vec::with_capacity(moduli.len());
     for &m in moduli {
-        if m <= Int::zero() {
+        if m <= <Int as IntExt>::zero() {
             return None;
         }
         let m_big = uint_to_biguint(m.as_uint());

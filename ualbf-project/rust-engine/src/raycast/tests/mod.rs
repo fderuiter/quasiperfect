@@ -96,4 +96,5 @@ pub(super) fn isqrt(n: Int) -> Option<Int> {
 
 mod candidate_verification;
 mod math_and_witness;
+mod prime_stride_sieve;
 mod sieve_and_raycast;

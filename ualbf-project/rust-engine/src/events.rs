@@ -472,6 +472,7 @@ mod tests {
             target_min_log10: 37,
             target_max_log10: 43,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
             exhaustive: true,
             omitted_tail_coverage: None,
@@ -507,6 +508,7 @@ mod tests {
             elapsed_ms: 1,
             exhaustive: true,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
         };
         let overflow = SearchEvent::Overflow {

@@ -76,10 +76,10 @@ pub trait IntExt {
     fn zero() -> Self;
     fn one() -> Self;
     fn as_u128(&self) -> u128;
+    fn as_u64(&self) -> u64;
     #[cfg(test)]
     fn as_usize(&self) -> usize;
     fn try_as_u128(&self) -> Option<u128>;
-    #[cfg(test)]
     fn try_as_u64(&self) -> Option<u64>;
     #[cfg(test)]
     fn try_as_u32(&self) -> Option<u32>;
@@ -108,6 +108,9 @@ impl IntExt for Int {
     fn as_u128(&self) -> u128 {
         (*self).try_into().unwrap()
     }
+    fn as_u64(&self) -> u64 {
+        (*self).try_into().unwrap()
+    }
     #[cfg(test)]
     fn as_usize(&self) -> usize {
         (*self).try_into().unwrap()
@@ -115,7 +118,6 @@ impl IntExt for Int {
     fn try_as_u128(&self) -> Option<u128> {
         (*self).try_into().ok()
     }
-    #[cfg(test)]
     fn try_as_u64(&self) -> Option<u64> {
         (*self).try_into().ok()
     }
