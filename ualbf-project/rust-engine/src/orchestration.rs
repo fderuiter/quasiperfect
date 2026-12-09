@@ -231,6 +231,21 @@ fn run_lean_cert_emission_mode(
     )
 }
 
+fn format_sharded_bundle_summary(summary: &dfs_tree::ShardedBundleSummary) -> String {
+    format!(
+        "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, total_nodes={}, total_leaves={}, eliminated_branches={}, compression_ratio={:.2}, root_sha256={}, manifest_sha256={})",
+        summary.bound,
+        summary.manifest_path.display(),
+        summary.shard_count,
+        summary.total_nodes,
+        summary.total_leaves,
+        summary.eliminated_branches,
+        summary.compression_ratio(),
+        summary.root_sha256,
+        summary.manifest_sha256
+    )
+}
+
 fn run_proof_tree_bundle_mode(
     bundle_args: Vec<String>,
     shard_depth: Option<usize>,
@@ -258,16 +273,7 @@ fn run_proof_tree_bundle_mode(
                 true,
             )
         },
-        |summary, _shutdown_flag| {
-            format!(
-                "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, root_sha256={}, manifest_sha256={})",
-                summary.bound,
-                summary.manifest_path.display(),
-                summary.shard_count,
-                summary.root_sha256,
-                summary.manifest_sha256
-            )
-        },
+        |summary, _shutdown_flag| format_sharded_bundle_summary(&summary),
     )
 }
 
@@ -1873,5 +1879,27 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_format_sharded_bundle_summary_emits_telemetry() {
+        let summary = dfs_tree::ShardedBundleSummary {
+            bound: "10000".to_string(),
+            shard_count: 2,
+            total_nodes: 10,
+            total_leaves: 6,
+            eliminated_branches: 25,
+            manifest_path: std::path::PathBuf::from("/tmp/bundle/bundle_manifest.json"),
+            root_sha256: "abc123".to_string(),
+            manifest_sha256: "def456".to_string(),
+        };
+        let rendered = format_sharded_bundle_summary(&summary);
+        assert!(rendered.contains("shards=2"));
+        assert!(rendered.contains("total_nodes=10"));
+        assert!(rendered.contains("total_leaves=6"));
+        assert!(rendered.contains("eliminated_branches=25"));
+        assert!(rendered.contains("compression_ratio=2.50"));
+        assert!(rendered.contains("root_sha256=abc123"));
+        assert!(rendered.contains("manifest_sha256=def456"));
     }
 }
