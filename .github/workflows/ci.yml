@@ -21,6 +21,47 @@ on:
   workflow_dispatch:
 
 jobs:
+  detect-changes:
+    name: Detect Changed Paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      frontend: ${{ steps.changes.outputs.frontend }}
+    steps:
+      - name: Classify Changed Files
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" != "pull_request" ]; then
+            echo "Non-PR event (${EVENT_NAME}); enabling frontend verification."
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_FILES="$(gh api --paginate \
+            "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')"
+
+          frontend=false
+          while IFS= read -r file; do
+            case "$file" in
+              site/*|site-audit/*|flake.nix|flake.lock|ualbf-project/proof_manifest.json|ualbf-project/bounds_manifest.json|.github/workflows/ci.yml)
+                frontend=true
+                break
+                ;;
+            esac
+          done <<< "$PR_FILES"
+
+          echo "Detected frontend-relevant changes: ${frontend}"
+          echo "frontend=${frontend}" >> "$GITHUB_OUTPUT"
+
   # Stage 1: Environment Gating & Evaluation
   core-gating:
     name: Core Nix Verification Gating
@@ -156,12 +197,9 @@ jobs:
           path: ualbf-project
 
       - name: Populate Pre-built Lean Objects
-        run: |
-          chmod -R +w ualbf-project/lean4-proofs || true
-          rm -rf ualbf-project/lean4-proofs/.lake || true
-          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
-          chmod -R +w ualbf-project/lean4-proofs/.lake || true
-          python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
+        uses: ./.github/actions/populate-lean-objects
+        with:
+          archive-path: ${{ runner.temp }}/lean-artifact/lean-lake.tar.gz
 
       - name: Run Unified Quality Checks
         run: |
@@ -239,12 +277,9 @@ jobs:
           path: ualbf-project
 
       - name: Populate Pre-built Lean Objects
-        run: |
-          chmod -R +w ualbf-project/lean4-proofs || true
-          rm -rf ualbf-project/lean4-proofs/.lake || true
-          tar -xzf "${{ runner.temp }}/lean-artifact/lean-lake.tar.gz" -C ualbf-project/lean4-proofs
-          chmod -R +w ualbf-project/lean4-proofs/.lake || true
-          python3 -c "import os; proofs = 'ualbf-project/lean4-proofs'; [os.utime(os.path.join(r, f), (1767225600, 1767225600) if (('build' in r.split(os.sep) or f.endswith(('.olean', '.ilean', '.trace', '.hash', '.o', '.ot', '.a', '.so', '.dylib', '.dll', '.rsp', '.c'))) and not f.endswith('.lean')) else (1577836800, 1577836800)) for r, _, fs in os.walk(proofs) for f in fs]" || true
+        uses: ./.github/actions/populate-lean-objects
+        with:
+          archive-path: ${{ runner.temp }}/lean-artifact/lean-lake.tar.gz
 
       - name: Run Cargo Test Workspace
         run: |
@@ -292,12 +327,6 @@ jobs:
             yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
           '
 
-      - name: Setup Rust Cache
-        uses: ./.github/actions/setup-rust-cache
-        with:
-          workspaces: ualbf-project
-          shared-key: verification-lib
-
       - name: Download Pre-built verification-lib
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -344,6 +373,8 @@ jobs:
   verify-frontend:
     name: Verify Frontend (Static, Playwright Axe, Lighthouse)
     runs-on: ubuntu-latest
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.frontend == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

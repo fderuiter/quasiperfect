@@ -431,7 +431,7 @@
     "hash_algorithm": "sha256",
     "sources": {
       "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
-      "flake.nix": "30a90b152e09148f7672b894292e6936718654d8e531f7c7aca0bf36ef210d9b",
+      "flake.nix": "53bc41804fd081df708433cbcae616a7585e547ee91833720892ec78f2ab3560",
       "ualbf-project/bounds_manifest.json": "9e22a66a41a865ebbcdf242dcbada29c25a14af3a1821596986cf2e889f8d098",
       "ualbf-project/proof_manifest.json": "3704d78b250bf863ed2d3e039bf1917ab56d84d064cf2480b1ec09719cfe344c",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
