@@ -156,6 +156,7 @@ pub enum ControllerError {
         source: std::io::Error,
     },
     CheckpointValidationError(String),
+    ArtifactAggregationError(String),
     #[allow(dead_code)] // Reserved controller state error variant.
     InvalidState(ControllerExecutionState),
     #[allow(dead_code)] // Reserved controller execution error variant.
@@ -173,6 +174,9 @@ impl std::fmt::Display for ControllerError {
                 )
             }
             ControllerError::CheckpointValidationError(msg) => {
+                write!(f, "{}", msg)
+            }
+            ControllerError::ArtifactAggregationError(msg) => {
                 write!(f, "{}", msg)
             }
             ControllerError::InvalidState(state) => {

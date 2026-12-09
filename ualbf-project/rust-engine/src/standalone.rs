@@ -564,6 +564,7 @@ fn commit_standalone_unit_artifacts(
     persist_abort: &Arc<AtomicBool>,
     staging_dir: &Path,
     work_unit_id: usize,
+    attempt_id: u64,
     unit: RangeWorkUnit,
     staged_trace: Option<&Path>,
     outcome: UnitExecutionOutcome,
@@ -597,7 +598,9 @@ fn commit_standalone_unit_artifacts(
 
     let committed_sidecar = if !outcome.unresolved_candidates.is_empty() {
         let dst = committed_sidecar_path(staging_dir, work_unit_id);
-        if let Err(e) = write_sidecar_records_atomic(&dst, &outcome.unresolved_candidates) {
+        if let Err(e) =
+            write_sidecar_records_atomic(&dst, attempt_id, &outcome.unresolved_candidates)
+        {
             let mut err_slot = persist_error.lock().unwrap_or_else(|e| e.into_inner());
             if err_slot.is_none() {
                 *err_slot = Some(format!(
@@ -891,6 +894,7 @@ where
                     &persist_abort,
                     &staging_dir,
                     work_unit_id,
+                    attempt_id,
                     unit,
                     staged_trace.as_deref(),
                     outcome,

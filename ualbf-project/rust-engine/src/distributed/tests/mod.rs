@@ -213,6 +213,7 @@ pub(super) fn send_http_request(addr: &str, request: &str) -> (u16, String) {
     (status_code, body)
 }
 
+mod artifact_promotion;
 mod checkpoint;
 mod checkpoint_coalescing;
 mod controller_dispatch;

@@ -180,6 +180,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/raycast/tests/mod.rs`
 - `src/raycast/tests/candidate_verification.rs`
 - `src/raycast/tests/math_and_witness.rs`
+- `src/raycast/tests/prime_stride_sieve.rs`
 - `src/raycast/tests/sieve_and_raycast.rs`
 - `src/math_utils.rs`
 - `src/lean_ffi.rs`
@@ -211,6 +212,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/protocol.rs`
 - `src/distributed/worker.rs`
 - `src/distributed/tests/mod.rs`
+- `src/distributed/tests/artifact_promotion.rs`
 - `src/distributed/tests/checkpoint.rs`
 - `src/distributed/tests/checkpoint_coalescing.rs`
 - `src/distributed/tests/controller_dispatch.rs`

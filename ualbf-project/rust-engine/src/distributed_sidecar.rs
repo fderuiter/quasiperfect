@@ -7,36 +7,48 @@ pub fn committed_sidecar_path(staging_dir: &Path, work_unit_id: usize) -> PathBu
 }
 
 /// Atomically write a unit's unresolved candidate records as deterministic JSONL
-/// (`SearchEvent::UnresolvedCandidate` per line) using write-fsync-rename.
+/// (`SearchEvent::UnresolvedCandidate` per line) using write-fsync-rename with an
+/// attempt-scoped temporary filename.
 pub fn write_sidecar_records_atomic(
     dest: &Path,
+    attempt_id: u64,
     records: &[crate::sidecar_resolver::UnresolvedCandidateRecord],
 ) -> std::io::Result<()> {
     let mut sorted = records.to_vec();
     sorted.sort();
     sorted.dedup();
 
-    let tmp_path = PathBuf::from(format!("{}.tmp", dest.to_string_lossy()));
-    {
-        let file = std::fs::File::create(&tmp_path)?;
-        let mut writer = BufWriter::new(file);
-        for rec in sorted {
-            let event = crate::events::SearchEvent::UnresolvedCandidate {
-                n_l: rec.n_l,
-                z: rec.z,
-                required_s_r: rec.required_s_r,
-                reason: rec.reason,
-            };
-            let line = serde_json::to_string(&event)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            writer.write_all(line.as_bytes())?;
-            writer.write_all(b"\n")?;
+    let tmp_path = PathBuf::from(format!(
+        "{}.attempt_{}.tmp",
+        dest.to_string_lossy(),
+        attempt_id
+    ));
+    let write_res = (|| -> std::io::Result<()> {
+        {
+            let file = std::fs::File::create(&tmp_path)?;
+            let mut writer = BufWriter::new(file);
+            for rec in sorted {
+                let event = crate::events::SearchEvent::UnresolvedCandidate {
+                    n_l: rec.n_l,
+                    z: rec.z,
+                    required_s_r: rec.required_s_r,
+                    reason: rec.reason,
+                };
+                let line = serde_json::to_string(&event)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                writer.write_all(line.as_bytes())?;
+                writer.write_all(b"\n")?;
+            }
+            writer.flush()?;
+            writer.get_ref().sync_all()?;
         }
-        writer.flush()?;
-        writer.get_ref().sync_all()?;
+        std::fs::rename(&tmp_path, dest)?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
     }
-    std::fs::rename(&tmp_path, dest)?;
-    Ok(())
+    write_res
 }
 
 /// Deterministically merge Phase 1 `SearchEvent::Overflow` entries already present in
@@ -156,8 +168,9 @@ mod tests {
             required_s_r: "1".to_string(),
             reason: "r_a".to_string(),
         };
-        write_sidecar_records_atomic(&unit2_path, &[rec_b.clone(), rec_a.clone(), rec_b]).unwrap();
-        write_sidecar_records_atomic(&unit0_path, &[rec_a]).unwrap();
+        write_sidecar_records_atomic(&unit2_path, 1, &[rec_b.clone(), rec_a.clone(), rec_b])
+            .unwrap();
+        write_sidecar_records_atomic(&unit0_path, 2, &[rec_a]).unwrap();
 
         // Seed Phase 1 overflow line (with duplicate) and a stale non-overflow line
         let output_path = tmp.0.join("merged_sidecar.jsonl");

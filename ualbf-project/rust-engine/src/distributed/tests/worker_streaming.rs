@@ -135,7 +135,7 @@ fn test_inline_trace_buffer_chunks_reuses_capacity_and_latches_transport_error()
     buf.push_line(big_line.clone());
     buf.push_line(big_line.clone());
     buf.push_line("tail_unit_1".to_string());
-    buf.finish_unit(true);
+    buf.finish_unit(true).unwrap();
 
     let cap_after_unit1 = buf.capacity();
     assert!(
@@ -148,7 +148,7 @@ fn test_inline_trace_buffer_chunks_reuses_capacity_and_latches_transport_error()
     buf.begin_unit(11, 2, Arc::clone(&stream_mutex));
     buf.push_line("unit_2_line_a".to_string());
     buf.push_line("unit_2_line_b".to_string());
-    buf.finish_unit(true);
+    buf.finish_unit(true).unwrap();
     assert!(
         buf.capacity() >= cap_after_unit1,
         "InlineTraceBuffer must reuse capacity across work units"
@@ -179,7 +179,7 @@ fn test_inline_trace_buffer_chunks_reuses_capacity_and_latches_transport_error()
     assert_eq!(chunks[2].3, vec!["unit_2_line_a", "unit_2_line_b"]);
 
     // Transport error latching: shut down write half and verify stream_ok flips to false
-    // without panicking or blocking further writes.
+    // without panicking or blocking further writes, and finish_unit propagates the error.
     let _ = stream_mutex
         .lock()
         .unwrap()
@@ -192,7 +192,44 @@ fn test_inline_trace_buffer_chunks_reuses_capacity_and_latches_transport_error()
         "InlineTraceBuffer must latch stream_ok=false on transport error"
     );
     buf.push_line("ignored_after_error".to_string());
-    buf.finish_unit(true);
+    assert!(
+        buf.finish_unit(true).is_err(),
+        "InlineTraceBuffer::finish_unit must return Err when trace transport failed"
+    );
+}
+
+#[test]
+fn test_inline_trace_buffer_final_flush_failure_returns_err() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server_handle = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        drop(stream);
+    });
+
+    let client = TcpStream::connect(addr).unwrap();
+    server_handle.join().unwrap();
+    let stream_mutex = Arc::new(Mutex::new(client));
+    let _ = stream_mutex
+        .lock()
+        .unwrap()
+        .shutdown(std::net::Shutdown::Both);
+
+    let mut buf = InlineTraceBuffer::new();
+    buf.begin_unit(7, 1, Arc::clone(&stream_mutex));
+    // Push a small line that stays buffered until finish_unit(true)
+    buf.push_line("{\"event\":\"node\",\"id\":1}".to_string());
+    assert!(
+        buf.is_stream_ok(),
+        "Buffered line should not have triggered a chunk send yet"
+    );
+
+    let flush_res = buf.finish_unit(true);
+    assert!(
+        flush_res.is_err(),
+        "Final flush on broken TCP stream must return Err so worker aborts DFSComplete"
+    );
+    assert!(!buf.is_stream_ok());
 }
 
 #[test]

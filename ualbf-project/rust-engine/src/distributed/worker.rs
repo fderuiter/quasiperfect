@@ -255,6 +255,7 @@ pub(super) struct InlineTraceBuffer {
     batch_bytes: usize,
     seq: u64,
     stream_ok: bool,
+    last_error: Option<std::io::Error>,
     work_unit_id: usize,
     attempt_id: u64,
     stream_mutex: Option<Arc<Mutex<TcpStream>>>,
@@ -267,6 +268,7 @@ impl InlineTraceBuffer {
             batch_bytes: 0,
             seq: 0,
             stream_ok: true,
+            last_error: None,
             work_unit_id: 0,
             attempt_id: 0,
             stream_mutex: None,
@@ -283,6 +285,7 @@ impl InlineTraceBuffer {
         self.batch_bytes = 0;
         self.seq = 0;
         self.stream_ok = true;
+        self.last_error = None;
         self.work_unit_id = work_unit_id;
         self.attempt_id = attempt_id;
         self.stream_mutex = Some(stream_mutex);
@@ -298,6 +301,12 @@ impl InlineTraceBuffer {
             self.lines.clear();
             self.batch_bytes = 0;
             self.stream_ok = false;
+            if self.last_error.is_none() {
+                self.last_error = Some(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Trace stream not initialized for work unit",
+                ));
+            }
             return false;
         };
         let msg = Message::TraceChunk {
@@ -313,8 +322,11 @@ impl InlineTraceBuffer {
         }
         self.seq += 1;
         self.batch_bytes = 0;
-        if send_res.is_err() {
+        if let Err(e) = send_res {
             self.stream_ok = false;
+            if self.last_error.is_none() {
+                self.last_error = Some(e);
+            }
             return false;
         }
         true
@@ -335,13 +347,24 @@ impl InlineTraceBuffer {
         self.lines.push(line);
     }
 
-    pub(super) fn finish_unit(&mut self, flush_to_controller: bool) {
-        if flush_to_controller {
+    pub(super) fn finish_unit(&mut self, flush_to_controller: bool) -> std::io::Result<()> {
+        if flush_to_controller && self.stream_ok {
             let _ = self.send_current_batch();
         }
         self.lines.clear();
         self.batch_bytes = 0;
         self.stream_mutex = None;
+        if flush_to_controller && !self.stream_ok {
+            let err = self.last_error.take().unwrap_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "Trace stream transport failed during work unit",
+                )
+            });
+            return Err(err);
+        }
+        self.last_error = None;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -674,6 +697,7 @@ struct ExecutedUnitResult {
     boundary_pruned: usize,
     math_interruptions: usize,
     interrupted_by_signal: bool,
+    trace_flush_result: std::io::Result<()>,
     lattice_witnesses: Vec<serde_json::Value>,
     compositeness_witnesses: Vec<crate::math::factorization::CompositenessWitness>,
     sidecar_candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
@@ -769,11 +793,13 @@ fn execute_worker_assignment(
     );
     let sidecar_candidates = sidecar_guard.take();
     let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
-    if trace_sink.is_some() {
+    let trace_flush_result = if trace_sink.is_some() {
         trace_buffer
             .borrow_mut()
-            .finish_unit(!interrupted_by_signal);
-    }
+            .finish_unit(!interrupted_by_signal)
+    } else {
+        Ok(())
+    };
     if let Some(s) = session {
         s.flush_unit();
     }
@@ -787,6 +813,7 @@ fn execute_worker_assignment(
             boundary_pruned: boundary_pruned.into_inner(),
             math_interruptions: 0,
             interrupted_by_signal: true,
+            trace_flush_result: Ok(()),
             lattice_witnesses: Vec::new(),
             compositeness_witnesses: Vec::new(),
             sidecar_candidates: Vec::new(),
@@ -810,6 +837,7 @@ fn execute_worker_assignment(
         boundary_pruned: boundary_pruned.into_inner(),
         math_interruptions: math_interruptions.into_inner(),
         interrupted_by_signal: false,
+        trace_flush_result,
         lattice_witnesses,
         compositeness_witnesses,
         sidecar_candidates,
@@ -1117,6 +1145,30 @@ pub fn run_worker_with_policy(
                     drop(reader);
                     drop(stream_mutex);
                     return totals.into_ok(true);
+                }
+
+                if let Err(e) = unit_res.trace_flush_result {
+                    match reconnect_worker_session(
+                        &mut reader,
+                        &mut stream_mutex,
+                        &mut session,
+                        heartbeat_interval,
+                        addr,
+                        cluster_token,
+                        handshake_config,
+                        &policy,
+                        &mut consecutive_failures,
+                        "Failed to stream trace chunks to controller",
+                        e,
+                        shutdown_flag,
+                        totals,
+                    ) {
+                        Ok(t) => {
+                            totals = t;
+                            continue;
+                        }
+                        Err(res) => return res,
+                    }
                 }
 
                 let unit_math_interruptions = unit_res.math_interruptions;
