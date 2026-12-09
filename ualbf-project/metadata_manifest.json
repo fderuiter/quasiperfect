@@ -58,6 +58,7 @@
     "overflow_threshold.den": "TUNING.md",
     "prime_factor_list": "TUNING.md",
     "static_suffix_bounds": "TUNING.md",
+    "static_suffix_bounds_offset": "TUNING.md",
     "search_bounds.prime_split_threshold.value": "TUNING.md",
     "search_bounds.trial_division_limit.value": "TUNING.md",
     "conjectural_bounds.active": "TUNING.md",

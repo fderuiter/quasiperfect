@@ -57,6 +57,7 @@ fn prefix_products_until_overflow(sorted_vals: &BTreeSet<(Uint, u64)>) -> Vec<Ui
 pub struct SearchBackbone {
     pub compatibility_matrix: Vec<Vec<u64>>,
     pub min_n_product: Vec<Vec<Uint>>,
+    pub min_prime_in_suffix: Vec<u64>,
     pub tail_min_n_product: Vec<Uint>,
     pub max_prime_in_sieve: u64,
     pub num_components: usize,
@@ -161,14 +162,18 @@ impl SearchBackbone {
         let tail_min_n_product = prefix_products_until_overflow(&tail_sorted_mins);
 
         let mut min_n_product: Vec<Vec<Uint>> = vec![Vec::new(); n];
+        let mut min_prime_in_suffix: Vec<u64> = vec![0u64; n];
         if n > 0 {
             let mut min_val_by_prime: HashMap<u64, Uint> = HashMap::new();
             let mut all_sorted_mins: BTreeSet<(Uint, u64)> = tail_sorted_mins;
+            let mut running_min_prime: u64 = u64::MAX;
             #[cfg(debug_assertions)]
             let mut comp_sorted_mins: BTreeSet<(Uint, u64)> = BTreeSet::new();
 
             for i in (0..n).rev() {
                 let comp = &components[i];
+                running_min_prime = running_min_prime.min(comp.p);
+                min_prime_in_suffix[i] = running_min_prime;
                 let mut changed = false;
 
                 match min_val_by_prime.get_mut(&comp.p) {
@@ -226,6 +231,12 @@ impl SearchBackbone {
                         }
                     }
                     if i + 1 < n {
+                        assert!(
+                            min_prime_in_suffix[i] <= min_prime_in_suffix[i + 1],
+                            "Backbone min_prime_in_suffix monotonicity violated between indices {} and {}",
+                            i,
+                            i + 1
+                        );
                         let shared_len = min_n_product[i].len().min(min_n_product[i + 1].len());
                         for k in 0..shared_len {
                             assert!(
@@ -272,6 +283,7 @@ impl SearchBackbone {
         Self {
             compatibility_matrix,
             min_n_product,
+            min_prime_in_suffix,
             tail_min_n_product,
             max_prime_in_sieve: max_p_in_sieve,
             num_components: n,
@@ -280,6 +292,21 @@ impl SearchBackbone {
             tail_multiplier_fp,
             sigma_mod24,
             sigma_div_by_3_mask,
+        }
+    }
+
+    /// Returns a conservative lower bound on every odd prime factor that can appear
+    /// in any suffix starting at `start_idx` (including omitted primes `q > max_prime_in_sieve`).
+    #[inline]
+    pub fn min_suffix_prime(&self, start_idx: usize) -> u64 {
+        if start_idx < self.min_prime_in_suffix.len() {
+            self.min_prime_in_suffix[start_idx]
+        } else if self.max_prime_in_sieve < 3 {
+            3
+        } else if self.max_prime_in_sieve.is_multiple_of(2) {
+            self.max_prime_in_sieve.saturating_add(1)
+        } else {
+            self.max_prime_in_sieve.saturating_add(2)
         }
     }
 
@@ -1003,5 +1030,39 @@ mod tests {
             prod_src.contains("#[cfg(debug_assertions)]\n            let mut comp_sorted_mins"),
             "comp_sorted_mins declaration must be gated behind #[cfg(debug_assertions)]"
         );
+    }
+
+    #[test]
+    fn test_min_prime_in_suffix_and_min_suffix_prime() {
+        // Unsorted primes: [13, 5, 19, 7, 11] -> suffix mins [5, 5, 7, 7, 11], max_prime = 19.
+        let comps: Vec<PrimePower> = [13u64, 5, 19, 7, 11]
+            .into_iter()
+            .map(|p| {
+                let val = Uint::from_u64(p * p);
+                let sigma = Uint::from_u64(1 + p + p * p);
+                PrimePower {
+                    p,
+                    two_e: 2,
+                    val,
+                    sigma,
+                    abundance_fp: ((1 + p + p * p) as u128 * (1u128 << 64)) / (p * p) as u128,
+                    sigma_factors: vec![],
+                    needs_rho: vec![],
+                }
+            })
+            .collect();
+        let lazy_cache: LazyFactorCache = Arc::new(
+            std::iter::repeat_with(std::sync::OnceLock::new)
+                .take(comps.len())
+                .collect(),
+        );
+        let backbone = SearchBackbone::new(&comps, &lazy_cache);
+        assert_eq!(backbone.min_prime_in_suffix, vec![5, 5, 7, 7, 11]);
+        assert_eq!(backbone.min_suffix_prime(0), 5);
+        assert_eq!(backbone.min_suffix_prime(2), 7);
+        assert_eq!(backbone.min_suffix_prime(4), 11);
+        // Past the end of components: max_prime_in_sieve = 19 -> next odd integer is 21.
+        assert_eq!(backbone.min_suffix_prime(5), 21);
+        assert_eq!(backbone.min_suffix_prime(99), 21);
     }
 }

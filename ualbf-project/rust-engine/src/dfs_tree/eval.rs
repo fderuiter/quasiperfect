@@ -561,15 +561,71 @@ fn stage_static_starvation_and_overflow(
     max_allowed_universe: usize,
     abundance_pruned: &AtomicUsize,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&dyn crate::trace::TraceEmitter>,
     work_unit_id: usize,
     step_counter: &AtomicU64,
     partition: crate::obstruction::Mod3Partition,
 ) -> Option<u128> {
-    // Only execute static unconditional starvation when suffix_abundance covers max_allowed_universe.
-    // Never clamp max_allowed_universe downward, as doing so would underestimate static_best_remaining.
-    let static_best_remaining = if max_allowed_universe < suffix_abundance.len() {
-        let bound = suffix_abundance[max_allowed_universe];
+    // Derive a sound lower bound on every odd prime factor remaining in the suffix
+    // from the precomputed suffix minimum prime and the CoprimeTo3 partition rule.
+    let mut min_suffix_p = backbone.min_suffix_prime(curr.last_idx).max(3);
+    if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
+        min_suffix_p = min_suffix_p.max(5);
+    }
+
+    // Only execute static unconditional starvation when the chosen bound table covers
+    // max_allowed_universe (never clamp max_allowed_universe downward).
+    // Preserve synthetic test overrides where suffix_abundance[0] != 2^64.
+    let use_certified_offset_bounds = suffix_abundance.first() == Some(&(1u128 << 64));
+    let (candidate_bound, starvation_status) = if !use_certified_offset_bounds {
+        if max_allowed_universe < suffix_abundance.len() {
+            (
+                Some(suffix_abundance[max_allowed_universe]),
+                "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+            )
+        } else {
+            (None, "")
+        }
+    } else if let Some(offset) = super::bounds::offset_index_for_min_prime(min_suffix_p) {
+        if offset == 0 {
+            if max_allowed_universe < suffix_abundance.len() {
+                (
+                    Some(suffix_abundance[max_allowed_universe]),
+                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                )
+            } else {
+                (None, "")
+            }
+        } else {
+            let offset_table = super::bounds::get_static_suffix_bounds_offset_table();
+            let row = &offset_table[offset];
+            if max_allowed_universe < row.len() {
+                (
+                    Some(row[max_allowed_universe]),
+                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
+                )
+            } else {
+                (None, "")
+            }
+        }
+    } else {
+        // min_suffix_p >= PRIME_SPLIT_THRESHOLD (61): every remaining suffix prime q
+        // satisfies q >= min_suffix_p > min_suffix_p - 1, justified by
+        // abundancy_starvation_omitted_tail_unconditional and omittedTailBoundFPSat.
+        let tail_mult_fp =
+            super::bounds::compute_omitted_tail_multiplier_fp(min_suffix_p.saturating_sub(1));
+        let bound = super::lean_callbacks::compute_pure_tail_best_achievable_fp(
+            max_allowed_universe,
+            tail_mult_fp,
+        );
+        (
+            Some(bound),
+            "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
+        )
+    };
+
+    let static_best_remaining = if let Some(bound) = candidate_bound {
         let target_num = get_target_abundance_num();
         let target_den = get_target_abundance_den();
 
@@ -597,7 +653,7 @@ fn stage_static_starvation_and_overflow(
                         lhs,
                         rhs,
                     },
-                    "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+                    starvation_status,
                 );
             }
             return None;
@@ -1049,6 +1105,7 @@ pub fn check_and_evaluate_node(
         max_allowed_universe,
         abundance_pruned,
         reporter,
+        backbone,
         trace_tx,
         work_unit_id,
         step_counter,

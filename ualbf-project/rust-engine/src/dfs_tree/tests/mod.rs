@@ -488,6 +488,7 @@ mod bounds_ffi;
 mod candidate_and_raycast;
 mod context_stack;
 mod evaluation_e2e;
+mod offset_suffix_bounds;
 mod proof_tree;
 mod pruning_and_reachability;
 mod pruning_rules_euler;

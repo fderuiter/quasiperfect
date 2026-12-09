@@ -5,9 +5,10 @@ use crate::types::Uint;
 use crate::types::UintExt;
 use prime_factorization::Factorization;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CompositenessWitness {
@@ -163,27 +164,60 @@ impl FactorizationResult {
     }
 }
 
+const TRIAL_SIEVE_MAX_SPF_LIMIT: u64 = 10_000_000;
+
+static TRIAL_SIEVE_CACHE: OnceLock<RwLock<HashMap<u64, Arc<TrialSieve>>>> = OnceLock::new();
+
 pub struct TrialSieve {
     pub small_primes: Vec<u64>,
     pub spf: Vec<u32>,
 }
 
 impl TrialSieve {
+    /// Returns a process-wide cached `Arc<TrialSieve>` keyed by the effective trial limit
+    /// (`limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT)`), constructing it on first miss.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn cached(limit: u64) -> Arc<Self> {
+        Self::cached_with_status(limit).0
+    }
+
+    /// Returns `(sieve, built)` from the process-wide `TrialSieve` cache, where `built` is
+    /// `true` iff this call experienced a cache miss and constructed a new `TrialSieve`.
+    pub fn cached_with_status(limit: u64) -> (Arc<Self>, bool) {
+        let effective_limit = limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT);
+        let cache = TRIAL_SIEVE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+
+        {
+            let guard = cache.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = guard.get(&effective_limit) {
+                return (Arc::clone(existing), false);
+            }
+        }
+
+        let mut guard = cache.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = guard.get(&effective_limit) {
+            return (Arc::clone(existing), false);
+        }
+
+        let sieve = Arc::new(Self::new(effective_limit));
+        guard.insert(effective_limit, Arc::clone(&sieve));
+        (sieve, true)
+    }
+
     pub fn new(limit: u64) -> Self {
         let prime_limit = limit.min(SIEVE_PRIME_GUARD_CUTOFF) as usize;
-        let small_primes: Vec<u64> = if prime_limit >= 2 {
-            let sieve = primal::Sieve::new(prime_limit);
-            sieve
-                .primes_from(2)
-                .take_while(|&p| p <= prime_limit)
-                .map(|p| p as u64)
-                .collect()
+        let small_primes: Vec<u64> = if prime_limit >= SIEVE_PRIME_GUARD_CUTOFF as usize {
+            cached_primes_under_10000().to_vec()
+        } else if prime_limit >= 2 {
+            let cached = cached_primes_under_10000();
+            let end = cached.partition_point(|&p| p <= prime_limit as u64);
+            cached[..end].to_vec()
         } else {
             Vec::new()
         };
 
         // SPF lookup table up to min(limit, 10_000_000)
-        let spf_limit = (limit as usize).min(10_000_000);
+        let spf_limit = limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT) as usize;
         let mut spf = vec![0u32; spf_limit + 1];
         if spf_limit >= 2 {
             for (i, slot) in spf.iter_mut().enumerate().skip(2) {
@@ -1364,30 +1398,16 @@ where
         }
     };
 
-    let divisors = small_divisors_pub(n);
-
-    let mut evals = Vec::new();
-    let mut fallback = false;
-
-    for &d in &divisors {
-        if d > 1 {
-            match crate::lean_ffi::native_cyclotomic_eval(d, &Uint::from_u64(p)) {
-                Some(v) => evals.push(v),
-                None => {
-                    fallback = true;
-                    break;
-                }
-            }
+    let evals = match crate::lean_ffi::native_cyclotomic_eval_all_divisors(n, &Uint::from_u64(p)) {
+        Some(v) => v,
+        None => {
+            let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
+                Some(s) => s,
+                None => return FactorizationResult::Failure(Uint::zero()),
+            };
+            return factor_fn(full_sigma);
         }
-    }
-
-    if fallback {
-        let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
-            Some(s) => s,
-            None => return FactorizationResult::Failure(Uint::zero()),
-        };
-        return factor_fn(full_sigma);
-    }
+    };
 
     let mut all_known_factors = smallvec::SmallVec::<[Uint; 8]>::new();
     let mut remaining_product = Uint::one();

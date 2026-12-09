@@ -418,7 +418,7 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
         static_lines[0]
             .get("verification_status")
             .and_then(|v| v.as_str()),
-        Some("lean: UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional")
+        Some("lean: UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional")
     );
 
     // 2. Default `pure` mode with huge static suffix bound: DynamicStarvation must be skipped.
