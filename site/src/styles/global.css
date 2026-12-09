@@ -611,6 +611,31 @@ tr[id^="thm-"] {
   scroll-margin-top: 6.5rem;
 }
 
+.theorem-permalink {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+
+.theorem-permalink:hover {
+  color: var(--accent-hover);
+  background: var(--surface-alt);
+  text-decoration: underline;
+}
+
+.theorem-permalink:focus-visible {
+  color: var(--accent-hover);
+  background: var(--surface-alt);
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .button-group {
   display: flex;
   flex-wrap: wrap;
