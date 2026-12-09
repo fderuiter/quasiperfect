@@ -4,6 +4,7 @@ import math
 import os
 import sys
 from fractions import Fraction
+from typing import Any
 
 import cert_util
 from matrix_utils import (
@@ -14,7 +15,7 @@ from matrix_utils import (
 )
 
 
-def verify_compositeness_witnesses(cert, manifest_path):
+def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> None:
     print("\n--- Verifying Compositeness Witness Certificates ---")
     compositeness_witnesses = cert.get("compositeness_witnesses")
     if compositeness_witnesses is None and cert.get("node_certificates"):
@@ -111,7 +112,7 @@ def verify_compositeness_witnesses(cert, manifest_path):
     )
 
 
-def verify_lattice_witnesses(cert, manifest_path):
+def verify_lattice_witnesses(cert: dict[str, Any], manifest_path: str) -> None:
     print("\n--- Verifying Lattice Pruning Witnesses ---")
     lattice_witnesses = cert.get("lattice_witnesses")
     if not lattice_witnesses:

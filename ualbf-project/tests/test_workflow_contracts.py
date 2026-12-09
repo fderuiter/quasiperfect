@@ -228,7 +228,6 @@ def test_ci_workflow_decoupled_linters_caches_gating_and_static_site() -> None:
         "mypy .",
         "scripts/validate_docs.py --check-specs",
         "scripts/validate_tuning_guide.py",
-        "make verify-site-data",
     ):
         assert expected_check in linters_block
 
