@@ -151,7 +151,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     row: 4,
     summary:
       'Integrated abundancy bounds N/phi(N) < 2.0442 (coprime-to-15) and < 2.0522 (div_3), offset Fixed64 starvation pruning, and overflow kill soundness.',
-    imports: ['BasicProperties', 'PrasadSunitha'],
+    imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
   },
   {
     id: 'Valuation',
@@ -174,12 +174,23 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
   },
   {
+    id: 'AnalyticalLowerBound',
+    label: 'QPN.AnalyticalLowerBound',
+    file: 'UALBF/QPN/AnalyticalLowerBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 7,
+    summary:
+      'Pure odd-square analytical lower bounds: N >= 2.35e13 unconditionally and N >= 1.52e43 for gcd(N, 15) = 1.',
+    imports: ['Basic', 'BasicProperties', 'PrasadSunitha'],
+  },
+  {
     id: 'SmallestPrimeBound',
     label: 'QPN.SmallestPrimeBound',
     file: 'UALBF/QPN/SmallestPrimeBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 7,
+    row: 8,
     summary:
       'Unconditional smallest-prime bounds: p1 = 3 and p2 <= 13 when omega = 7, p1 <= 5 when omega <= 14, and 385 | N when 3 ∤ N and omega = 8.',
     imports: ['PrasadSunitha'],
@@ -190,7 +201,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/Div3Omega8Core.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 8,
+    row: 9,
     summary:
       'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
     imports: [],
@@ -201,7 +212,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/Div3Omega8Verifier.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 9,
+    row: 10,
     summary:
       'Pure-kernel soundness proofs checkSkeletonNode_sound and checkDiv3Omega8_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
     imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
