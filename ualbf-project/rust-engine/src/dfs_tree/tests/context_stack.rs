@@ -558,6 +558,78 @@ fn test_push_pop_roundtrip_multiple_times() {
     );
 }
 
+#[cfg(feature = "allow-unverified-stub-fallback")]
+#[test]
+fn test_pure_rust_dfs_loop_drives_callbacks_and_restores_stack() {
+    crate::lean_ffi::initialize_lean_runtime();
+    crate::lean_ffi::initialize_lean_worker_thread();
+
+    let mut curr = make_prefix(1, 1, 0);
+    let p3 = make_prime_power(3, 9, 13);
+    let p5 = make_prime_power(5, 25, 31);
+    let p7 = make_prime_power(7, 49, 57);
+    let comps = vec![p3, p5, p7];
+    let tb = Uint::from_u64(1_000_000);
+    with_dfs_ctx!(
+        curr = curr,
+        components = &comps,
+        target_bound = tb,
+        max_idx_3 = 0,
+        max_idx_5 = 1,
+        saved_states = vec![],
+        |ptr| {
+            let small_stop = Uint::from_u64(10);
+            let low_suffix = [1u128 << 64; 129];
+            unsafe {
+                let ctx_mut = &mut *(ptr as *mut DfsContext);
+                ctx_mut.stop_threshold = &small_stop;
+                ctx_mut.suffix_abundance = &low_suffix;
+            }
+            crate::dfs_tree::lean_callbacks::run_rust_dfs_loop(ptr);
+
+            assert_eq!(ctx_n_l(ptr), Uint::from_u64(1), "n_l must be restored");
+            assert_eq!(ctx_s_l(ptr), Uint::from_u64(1), "s_l must be restored");
+            assert_eq!(ctx_last_idx(ptr), 0, "last_idx must be restored");
+            assert!(ctx_factors(ptr).is_empty(), "factors must be restored");
+            assert_eq!(
+                ctx_saved_states_len(ptr),
+                0,
+                "saved_states stack must be empty after DFS loop finishes"
+            );
+
+            let ctx_ref = DfsContextRef::from_handle(ptr).expect("valid handle");
+            let total_activity = ctx_ref.get_ref().count.load(Ordering::Relaxed)
+                + ctx_ref.get_ref().pruned_count.load(Ordering::Relaxed)
+                + ctx_ref.get_ref().abundance_pruned.load(Ordering::Relaxed)
+                + ctx_ref.get_ref().boundary_pruned.load(Ordering::Relaxed);
+            assert!(
+                total_activity > 0,
+                "pure-Rust DFS loop must traverse and evaluate/prune nodes via callbacks"
+            );
+
+            #[cfg(unverified_build)]
+            {
+                let before_activity = total_activity;
+                let io_res =
+                    crate::dfs_tree::lean_callbacks::ualbf_dfs_loop(ptr, std::ptr::null_mut());
+                assert!(
+                    !io_res.is_null(),
+                    "ualbf_dfs_loop FFI symbol must return a valid IO result"
+                );
+                let after_activity = ctx_ref.get_ref().count.load(Ordering::Relaxed)
+                    + ctx_ref.get_ref().pruned_count.load(Ordering::Relaxed)
+                    + ctx_ref.get_ref().abundance_pruned.load(Ordering::Relaxed)
+                    + ctx_ref.get_ref().boundary_pruned.load(Ordering::Relaxed);
+                assert!(
+                    after_activity > before_activity,
+                    "ualbf_dfs_loop FFI symbol must execute the pure-Rust DFS loop (not a no-op)"
+                );
+                assert_eq!(ctx_saved_states_len(ptr), 0);
+            }
+        }
+    );
+}
+
 #[test]
 #[ignore = "Manual release-mode benchmark comparing unmasked scan vs active-mask Rust DFS"]
 fn bench_active_mask_rust_dfs_vs_unmasked_scan() {

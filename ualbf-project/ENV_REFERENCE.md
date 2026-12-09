@@ -19,6 +19,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
 | `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |
 | `UALBF_ENABLE_TRACE` | boolean | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
+| `UALBF_EXPORT_COMPONENTS` | boolean | `false` | Active | Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off) |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | integer | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | integer | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
 | `UALBF_IN_STAGING_WORKSPACE` | boolean | `null` | Active | Flag indicating execution within a staging workspace for audit checks |

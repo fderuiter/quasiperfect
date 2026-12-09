@@ -185,6 +185,14 @@ pub struct EngineCli {
     #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
     pub enable_trace: Option<bool>,
 
+    /// Enable buffered DATA|COMP| stdout export of retained Phase 1 components (env: UALBF_EXPORT_COMPONENTS)
+    #[arg(
+        long = "export-components",
+        num_args = 0..=1,
+        default_missing_value = "true"
+    )]
+    pub export_components: Option<bool>,
+
     /// Maximum number of Rayon worker threads (env: UALBF_THREADS)
     #[arg(long = "threads")]
     pub threads: Option<usize>,
@@ -337,6 +345,9 @@ impl EngineCli {
         if let Some(v) = self.enable_trace {
             map.insert("--enable-trace".to_string(), v.to_string());
         }
+        if let Some(v) = self.export_components {
+            map.insert("--export-components".to_string(), v.to_string());
+        }
         if let Some(v) = self.threads {
             map.insert("--threads".to_string(), v.to_string());
         }
@@ -412,6 +423,8 @@ mod tests {
             "key.pem",
             "--enable-trace",
             "false",
+            "--export-components",
+            "true",
             "--threads",
             "4",
             "--checkpoint-path",
@@ -490,6 +503,10 @@ mod tests {
             Some("key.pem")
         );
         assert_eq!(map.get("--enable-trace").map(String::as_str), Some("false"));
+        assert_eq!(
+            map.get("--export-components").map(String::as_str),
+            Some("true")
+        );
         assert_eq!(map.get("--threads").map(String::as_str), Some("4"));
         assert_eq!(
             map.get("--checkpoint-path").map(String::as_str),
