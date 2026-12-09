@@ -657,5 +657,5 @@ fn test_compile_time_and_runtime_tcb_hash_match_byte_for_byte() {
     assert!(directives.contains(&"cargo:rerun-if-changed=../proof_manifest.json".to_string()));
     assert!(directives.contains(&"cargo:rerun-if-changed=../bounds_manifest.json".to_string()));
     assert!(!directives
-        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/tests.rs".to_string()));
+        .contains(&"cargo:rerun-if-changed=../rust-engine/src/math/tests/mod.rs".to_string()));
 }

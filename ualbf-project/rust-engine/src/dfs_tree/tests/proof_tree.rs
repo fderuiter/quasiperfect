@@ -1,0 +1,556 @@
+use super::*;
+
+#[test]
+fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
+    let cert1 = emit_bounded_proof_tree(10_000);
+    let cert2 = emit_bounded_proof_tree(10_000);
+    assert_eq!(cert1, cert2, "Proof-tree emission must be deterministic");
+    assert_eq!(cert1.bound, "10000");
+
+    let json = serde_json::to_string(&cert1).unwrap();
+    assert!(
+        !json.contains("cdg_forced_cascade"),
+        "Emitted proof tree must never contain unsound cdg_forced_cascade"
+    );
+    assert!(
+        !json.contains("ruleB_pruning"),
+        "Emitted proof tree must never contain unverified ruleB_pruning"
+    );
+    assert!(
+        json.contains("abundancy_tail_bound"),
+        "Bound 10,000 should be refuted directly by abundancy_tail_bound"
+    );
+
+    let cert_100k = emit_bounded_proof_tree(100_000);
+    let json_100k = serde_json::to_string(&cert_100k).unwrap();
+    assert!(
+        json_100k.contains("split_prime_power")
+            && (json_100k.contains("split_min_prime")
+                || json_100k.contains("abundancy_tail_bound")),
+        "Emitted proof tree at 100,000 should exercise both prime-power splits and complete recursive tail/min-prime rules"
+    );
+    assert!(
+        json_100k.contains("mod8_exp_bound"),
+        "Emitted proof tree at 100,000 should exercise mod8_exp_bound before bipartition fallback"
+    );
+}
+
+#[test]
+fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
+    use crate::trace::{CertLeafReason, CertTreeNode};
+
+    // 3^324 > Uint::MAX (512-bit), so checked_pow overflows and forced_div returns None.
+    let mut overflow_pow_state = CertBranchState::root();
+    overflow_pow_state.higher_divs.push((3, 324));
+    assert_eq!(overflow_pow_state.forced_div(), None);
+
+    // Even when bound == Uint::MAX, build_proof_tree_node terminates immediately with TargetBound.
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&overflow_pow_state, Uint::MAX, &mut ctx).unwrap();
+    assert_eq!(
+        node,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::TargetBound,
+        }
+    );
+
+    // Multiplication overflow in forced_div also returns None and terminates with TargetBound.
+    let mut overflow_mul_state = CertBranchState::root();
+    overflow_mul_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
+    overflow_mul_state.higher_divs.push((3, 2));
+    assert_eq!(overflow_mul_state.forced_div(), None);
+    let node_mul = build_proof_tree_node(&overflow_mul_state, Uint::MAX, &mut ctx).unwrap();
+    assert_eq!(
+        node_mul,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::TargetBound,
+        }
+    );
+}
+
+#[test]
+fn test_with_exact_and_bipartition_checked_arithmetic_no_panic_or_wrap() {
+    // with_exact returns structured ArithmeticOverflow when prefix_prod * p^(2e) overflows U512.
+    let mut large_state = CertBranchState::root();
+    large_state.prefix_prod = Uint::MAX / Uint::from_u64(2);
+    let err = large_state.with_exact(3, 1).unwrap_err();
+    assert!(matches!(err, ProofTreeError::ArithmeticOverflow { .. }));
+    assert!(err.to_string().contains("overflow"));
+
+    // Bipartition: 2 * z^2 * prefix_prod + 1 overflow returns ArithmeticOverflow.
+    let err_two_n =
+        cert_bipartition_leaf_reason(3, Uint::MAX / Uint::from_u64(4), Uint::from_u64(13))
+            .unwrap_err();
+    assert!(matches!(
+        err_two_n,
+        ProofTreeError::ArithmeticOverflow { .. }
+    ));
+
+    // Bipartition: sigma_prefix * sigma(z^2) overflow returns ArithmeticOverflow.
+    let prefix_prod = (Uint::MAX / Uint::from_u64(18)) - Uint::one();
+    let sigma_prefix = Uint::from_u64(18) * prefix_prod + Uint::one();
+    let err_sigma = cert_bipartition_leaf_reason(3, prefix_prod, sigma_prefix).unwrap_err();
+    assert!(matches!(
+        err_sigma,
+        ProofTreeError::ArithmeticOverflow {
+            context: "bipartition sigma_prefix * sigma(z^2)"
+        }
+    ));
+}
+
+#[test]
+fn test_emit_bounded_proof_tree_checked_respects_cancellation_flag() {
+    let shutdown = std::sync::atomic::AtomicBool::new(true);
+    let err = emit_bounded_proof_tree_checked(10_000, Some(&shutdown), false).unwrap_err();
+    assert!(matches!(err, ProofTreeError::Interrupted { .. }));
+    assert!(err.to_string().contains("interrupted"));
+}
+
+#[test]
+fn test_complete_recursive_proof_tree_scales_past_10e12_deterministically() {
+    let bound_13: u128 = 10_000_000_000_000;
+    let cert_a = emit_bounded_proof_tree(bound_13);
+    let cert_b = emit_bounded_proof_tree(bound_13);
+    assert_eq!(cert_a, cert_b, "Proof-tree emission must be deterministic");
+    assert_eq!(cert_a.bound, bound_13.to_string());
+
+    let bound_14: u128 = 100_000_000_000_000;
+    let cert_14 = emit_bounded_proof_tree(bound_14);
+    let mut max_exp = std::collections::HashMap::new();
+    let mut saw_tail = false;
+    let mut saw_split_min = false;
+    collect_tree_stats(
+        &cert_14.tree,
+        &mut max_exp,
+        &mut saw_tail,
+        &mut saw_split_min,
+    );
+
+    assert!(
+        saw_tail,
+        "Expected AbundancyTailBound leaves in complete recursive proof tree"
+    );
+    assert!(
+        saw_split_min,
+        "Expected SplitMinPrime dynamic next-prime bound nodes in complete recursive proof tree"
+    );
+    // Unbounded even exponents: 3^(2e) must exceed 2e = 8 (i.e. e >= 5, 2e >= 10) at bound 10^14.
+    let max_e_3 = max_exp.get(&3).copied().unwrap_or(0);
+    assert!(
+        max_e_3 >= 10,
+        "Expected unbounded even exponents for p=3 (e >= 10, 2e >= 20), got max e={}",
+        max_e_3
+    );
+    // Prime p=5 has mod-8 obstructions at 5^2 (sigma=31) and 5^4 (sigma=781=11*71),
+    // yet its higher exponents 5^6, 5^8, 5^10... must still be explored rather than dropped.
+    let max_e_5 = max_exp.get(&5).copied().unwrap_or(0);
+    assert!(
+        max_e_5 >= 5,
+        "Expected p=5 higher exponents (e >= 5, 2e >= 10) to be explored despite low-power mod-8 obstructions, got max e={}",
+        max_e_5
+    );
+}
+
+#[test]
+fn test_single_prime_quadratic_and_two_prime_terminal_helpers() {
+    // At prefix 3^2 = 9 (sigma = 13), min_prime = 5, bound = 100:
+    // 9 * 5^4 = 5625 > 100, so SinglePrimeQuadratic must refute the entire tail.
+    let state_3 = CertBranchState::root().with_exact(3, 1).unwrap();
+    assert!(
+        cert_check_single_prime_quadratic(&state_3, Uint::from_u64(100)),
+        "SinglePrimeQuadratic should refute prefix=9, min_prime=5 for bound=100"
+    );
+    // For bound = 10^14 and min_prime = 320_001 (> 316,227), 9 * 320001^4 > 10^14,
+    // so SinglePrimeQuadratic refutes all primes q >= 320,001 without any sieve cap.
+    let state_high_min = state_3.with_min_prime(320_001);
+    assert!(
+        cert_check_single_prime_quadratic(&state_high_min, Uint::from_u128(100_000_000_000_000)),
+        "SinglePrimeQuadratic must handle primes above 316,227 without truncation"
+    );
+    // At prefix 3^2 = 9, min_prime = 5, bound = 100_000:
+    // 9 * 5^6 = 140,625 > 100,000, so TwoPrimeTerminal should refute the branch.
+    let p_max = cert_check_two_prime_terminal(&state_3, Uint::from_u64(100_000), 2000);
+    assert!(
+        p_max.is_some(),
+        "TwoPrimeTerminal should refute prefix=9, min_prime=5 for bound=100_000"
+    );
+}
+
+#[test]
+fn test_generate_recursive_work_units_covers_both_partitions_without_components() {
+    let target_bound = Uint::from_u128(100_000_000_000_000);
+    let mut ranges = crate::distributed::generate_recursive_work_units(
+        &target_bound,
+        1,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    ranges.extend(crate::distributed::generate_recursive_work_units(
+        &target_bound,
+        1,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ));
+    assert!(
+        ranges.len() >= 4,
+        "Expected multiple recursive subtree work units, got {}",
+        ranges.len()
+    );
+    crate::distributed::verify_both_partitions_complete(&ranges).expect(
+        "Recursive work units must form a complete continuous cover for both mod-3 partitions",
+    );
+}
+
+#[test]
+fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
+    fn collect_reasons(node: &crate::trace::CertTreeNode, out: &mut Vec<String>) {
+        match node {
+            crate::trace::CertTreeNode::Leaf { reason } => {
+                let v = serde_json::to_value(reason).expect("serialize leaf reason");
+                if let Some(kind) = v.get("kind").and_then(|k| k.as_str()) {
+                    out.push(kind.to_string());
+                }
+            }
+            crate::trace::CertTreeNode::SplitPrimePower {
+                not_div,
+                exact,
+                higher,
+                ..
+            } => {
+                collect_reasons(not_div, out);
+                collect_reasons(exact, out);
+                collect_reasons(higher, out);
+            }
+            crate::trace::CertTreeNode::SplitMinPrime {
+                no_more,
+                children,
+                tail,
+                ..
+            } => {
+                collect_reasons(no_more, out);
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+                collect_reasons(tail, out);
+            }
+            crate::trace::CertTreeNode::SplitBipartition { children, .. } => {
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+            }
+            crate::trace::CertTreeNode::ShardRef { .. } => {}
+        }
+    }
+
+    // Bound 1_000_000 exercises Mod8ExpBound and AbundancyTailBound in a single emitted proof tree.
+    let cert = emit_bounded_proof_tree(1_000_000);
+    let mut kinds = Vec::new();
+    collect_reasons(&cert.tree, &mut kinds);
+    assert!(
+        kinds.iter().any(|k| k == "mod8_exp_bound"),
+        "expected mod8_exp_bound leaf in tree, got: {:?}",
+        kinds
+    );
+    assert!(
+        kinds.iter().any(|k| k == "abundancy_tail_bound"),
+        "expected abundancy_tail_bound leaf in tree, got: {:?}",
+        kinds
+    );
+
+    // Direct Div3Omega7 leaf emission on 3^4 * 5^6 (abundancy ~1.867, k_max=1 -> 1.867*7/6 > 2,
+    // so AbundancyTailBound does not fire, while z_max=13 leaves only 5 odd primes <= 13 < 7).
+    let div3_state = CertBranchState::root()
+        .with_exact(3, 2)
+        .unwrap()
+        .with_exact(5, 3)
+        .unwrap();
+    let div3_bound = div3_state.prefix_prod * Uint::from_u64(13 * 13);
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let div3_node = build_proof_tree_node(&div3_state, div3_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for Div3Omega7");
+    match div3_node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::Div3Omega7 { .. },
+        } => {}
+        other => panic!("expected Leaf(Div3Omega7), got: {:?}", other),
+    }
+
+    // Direct Coprime3Omega8 leaf emission on 3 ∤ N with 5^6 * 7^2 * 11^16 * 13^6 * 17^2 * 31^2
+    // (prefix_prod ~4.7e34, bound = prefix_prod * 19^2 ~1.7e37;
+    // abundancy ~1.902, min_prime=19, k_max=1 -> 1.902*19/18 ~2.008 > 2, euler ~1.909 < 2.0442,
+    // while z_max=19 leaves only 7 odd primes coprime to 3 < 8).
+    let cop3_state = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(5, 3)
+        .unwrap()
+        .with_exact(7, 1)
+        .unwrap()
+        .with_exact(11, 8)
+        .unwrap()
+        .with_exact(13, 3)
+        .unwrap()
+        .with_exact(17, 1)
+        .unwrap()
+        .with_exact(31, 1)
+        .unwrap();
+    let cop3_bound = cop3_state.prefix_prod * Uint::from_u64(19 * 19);
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let cop3_node = build_proof_tree_node(&cop3_state, cop3_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for Coprime3Omega8");
+    match cop3_node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::Coprime3Omega8 { .. },
+        } => {}
+        other => panic!("expected Leaf(Coprime3Omega8), got: {:?}", other),
+    }
+
+    // Direct EulerCeiling leaf emission on a branch with [3, 5, 7, 11] (Euler prod = 2.40625 >= 2.0522).
+    let state = CertBranchState::root()
+        .with_higher(3, 1)
+        .unwrap()
+        .with_higher(5, 1)
+        .unwrap()
+        .with_higher(7, 1)
+        .unwrap()
+        .with_higher(11, 1)
+        .unwrap();
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&state, Uint::from_u128(10u128.pow(14)), &mut ctx)
+        .expect("build_proof_tree_node should succeed");
+    match node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::EulerCeiling,
+        } => {}
+        other => panic!("expected Leaf(EulerCeiling), got: {:?}", other),
+    }
+}
+
+#[test]
+fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
+    use sha2::{Digest, Sha256};
+
+    let bound_45 = proof_tree_bundle_max_bound();
+    assert_eq!(bound_45.to_string().len(), 46); // 10^45 has 46 digits
+
+    // Verify U512 arithmetic handles prime powers > u128::MAX without overflow.
+    let big_state = CertBranchState::root().with_exact(3, 45).unwrap();
+    assert!(big_state.prefix_prod > Uint::from_u128(u128::MAX));
+    assert_eq!(big_state.to_cert_branch_ctx().exact_vals, vec![(3, 45)]);
+
+    // Emit a sharded bundle for N <= 10^12 at shard_depth = 2 twice and verify determinism.
+    let pid = std::process::id();
+    let dir1 = std::env::temp_dir().join(format!("ualbf_sharded_test1_{}", pid));
+    let dir2 = std::env::temp_dir().join(format!("ualbf_sharded_test2_{}", pid));
+    let _ = std::fs::remove_dir_all(&dir1);
+    let _ = std::fs::remove_dir_all(&dir2);
+
+    let bound_12 = Uint::from_u128(1_000_000_000_000);
+    let sum1 = emit_sharded_proof_tree_bundle(bound_12, &dir1, 2, None, false)
+        .expect("first sharded bundle emission should succeed");
+    let sum2 = emit_sharded_proof_tree_bundle(bound_12, &dir2, 2, None, false)
+        .expect("second sharded bundle emission should succeed");
+
+    assert!(sum1.shard_count > 0, "expected at least one shard");
+    assert_eq!(sum1.shard_count, sum2.shard_count);
+    assert_eq!(sum1.root_sha256, sum2.root_sha256);
+    assert_eq!(sum1.manifest_sha256, sum2.manifest_sha256);
+
+    let manifest_bytes = std::fs::read(&sum1.manifest_path).unwrap();
+    let manifest: crate::trace::ProofTreeBundleManifest =
+        serde_json::from_slice(&manifest_bytes).unwrap();
+    assert_eq!(manifest.bound, "1000000000000");
+    assert_eq!(manifest.root_file, "root.json");
+    assert_eq!(manifest.shards.len(), sum1.shard_count);
+
+    let root_bytes = std::fs::read(dir1.join(&manifest.root_file)).unwrap();
+    assert_eq!(
+        hex::encode(Sha256::digest(&root_bytes)),
+        manifest.root_sha256
+    );
+
+    for spec in &manifest.shards {
+        let shard_bytes = std::fs::read(dir1.join(&spec.file)).unwrap();
+        assert_eq!(hex::encode(Sha256::digest(&shard_bytes)), spec.sha256);
+        let shard: crate::trace::ProofTreeShardFile = serde_json::from_slice(&shard_bytes).unwrap();
+        assert_eq!(shard.shard_id, spec.shard_id);
+        assert_eq!(shard.bound, manifest.bound);
+        assert_eq!(shard.ctx, spec.expected_ctx);
+    }
+
+    let _ = std::fs::remove_dir_all(&dir1);
+    let _ = std::fs::remove_dir_all(&dir2);
+}
+
+#[test]
+fn test_cert_find_bad_mod8_prime_factor_large_prime_powers() {
+    use crate::math::factorization::{
+        clear_compositeness_witnesses, get_compositeness_witnesses,
+        is_compositeness_witness_recording_enabled, quick_factor_u256,
+    };
+
+    let was_enabled = is_compositeness_witness_recording_enabled();
+    clear_compositeness_witnesses();
+
+    for (p, two_e) in [(11u64, 16u32), (23u64, 12u32), (3u64, 36u32)] {
+        let s = cert_sigma_prime_pow(p, two_e)
+            .unwrap_or_else(|| panic!("sigma({}^{}) should fit in Uint", p, two_e));
+        let got = cert_find_bad_mod8_prime_factor(s);
+
+        let expected = {
+            let _guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
+            quick_factor_u256(s)
+                .factors()
+                .iter()
+                .filter_map(|f| f.try_as_u64())
+                .filter(|&q| q != 2 && (q % 8 == 5 || q % 8 == 7))
+                .min()
+        };
+        assert_eq!(
+            got, expected,
+            "unexpected bad mod-8 prime factor for sigma({}^{}) = {}",
+            p, two_e, s
+        );
+
+        if let Some(q) = got {
+            assert!(cert_is_prime(q), "returned factor {} must be prime", q);
+            assert!(
+                q != 2 && (q % 8 == 5 || q % 8 == 7),
+                "returned factor {} must satisfy q != 2 and q % 8 in {{5, 7}}",
+                q
+            );
+            assert_eq!(
+                s % Uint::from_u64(q),
+                Uint::zero(),
+                "returned factor {} must divide sigma({}^{}) = {}",
+                q,
+                p,
+                two_e,
+                s
+            );
+        }
+    }
+
+    assert_eq!(
+        is_compositeness_witness_recording_enabled(),
+        was_enabled,
+        "witness recording flag must be restored after cert_find_bad_mod8_prime_factor"
+    );
+    assert!(
+        get_compositeness_witnesses().is_empty(),
+        "cert_find_bad_mod8_prime_factor must not leak compositeness witnesses globally"
+    );
+}
+
+#[test]
+fn test_proof_tree_sieve_cache_reuse_across_descendants() {
+    // Full proof tree emission should populate and reuse the (p, e) sieve cache across descendants.
+    let mut tree_ctx = ProofTreeBuildCtx::new(None, false);
+    let _tree = build_proof_tree_node(
+        &CertBranchState::root(),
+        Uint::from_u128(1_000_000_000_000),
+        &mut tree_ctx,
+    )
+    .expect("build_proof_tree_node should succeed");
+    assert!(
+        tree_ctx.sieve_cache_len() > 0,
+        "expected sieve_cache to be populated during proof-tree emission"
+    );
+    assert!(
+        tree_ctx.sieve_cache_hits() > 0,
+        "expected descendant nodes to reuse cached (p, e) sieve entries"
+    );
+
+    // Explicitly verify that an ancestor (11, 8) (sigma(11^16)) is cached once and reused by a descendant.
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let parent = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(11, 8)
+        .expect("11^16 should fit in Uint");
+    let big_bound = parent.prefix_prod * Uint::from_u64(17 * 17);
+    let _parent_node = build_proof_tree_node(&parent, big_bound, &mut ctx)
+        .expect("parent node evaluation should succeed");
+    let len_after_parent = ctx.sieve_cache_len();
+    let hits_after_parent = ctx.sieve_cache_hits();
+    assert!(
+        len_after_parent >= 1,
+        "expected (11, 8) to be inserted into sieve_cache"
+    );
+
+    let child = parent.with_excluded(5);
+    let _child_node = build_proof_tree_node(&child, big_bound, &mut ctx)
+        .expect("child node evaluation should succeed");
+    assert!(
+        ctx.sieve_cache_hits() > hits_after_parent,
+        "expected descendant visiting (11, 8) to hit sieve_cache (before={}, after={})",
+        hits_after_parent,
+        ctx.sieve_cache_hits()
+    );
+}
+
+#[test]
+fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
+    // sigma(7^2) = 57 = 3 * 19: not divisible by 5, divisible by 3, and no prime factor 5 or 7 mod 8.
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let bound = Uint::from_u128(1_000_000_000_000);
+
+    // 1. In a branch where 3 does NOT divide N, (7, 1) must be cached without triggering SieveMod3.
+    let coprime3_state = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let coprime3_node = build_proof_tree_node(&coprime3_state, Uint::from_u64(49 * 25), &mut ctx)
+        .expect("coprime-to-3 branch should succeed");
+    assert!(
+        !matches!(
+            coprime3_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { .. }
+            }
+        ),
+        "SieveMod3 must not fire when 3 does not divide the branch; got {:?}",
+        coprime3_node
+    );
+    let hits_before = ctx.sieve_cache_hits();
+
+    // 2. In a branch where 3 | N (via higher_divs), reusing the same ctx hits the cached (7, 1)
+    //    entry and immediately prunes with SieveMod3 { p: 7, e: 1 }.
+    let div3_higher_state = CertBranchState::root()
+        .with_higher(3, 1)
+        .expect("3^4 higher_div should succeed")
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let div3_higher_node = build_proof_tree_node(&div3_higher_state, bound, &mut ctx)
+        .expect("div-by-3 (higher) branch should succeed");
+    assert!(
+        matches!(
+            div3_higher_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            }
+        ),
+        "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
+        div3_higher_node
+    );
+    assert!(
+        ctx.sieve_cache_hits() > hits_before,
+        "expected SieveMod3 check to reuse cached (7, 1) entry"
+    );
+
+    // 3. In a branch where 3 | N via exact_vals (3^4, sigma(3^4) = 121 = 11^2 has no mod5/mod3/mod8 kill),
+    //    (7, 1) also triggers SieveMod3 { p: 7, e: 1 }.
+    let div3_exact_state = CertBranchState::root()
+        .with_exact(3, 2)
+        .expect("3^4 should fit in Uint")
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let div3_exact_node = build_proof_tree_node(&div3_exact_state, bound, &mut ctx)
+        .expect("div-by-3 (exact) branch should succeed");
+    assert!(
+        matches!(
+            div3_exact_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            }
+        ),
+        "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
+        div3_exact_node
+    );
+}

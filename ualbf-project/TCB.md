@@ -32,16 +32,52 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
   - **Explicit Test-Only Exclusion List (`CORE_TCB_EXCLUDED_FILES`):**
     Only explicitly documented `#[cfg(test)]` modules that are never compiled into release engine binaries are excluded:
     - `rust-engine/src/biguint_verify_tests.rs`
-    - `rust-engine/src/dfs_tree/tests.rs`
-    - `rust-engine/src/distributed/tests.rs`
+    - `rust-engine/src/dfs_tree/tests/bounds_ffi.rs`
+    - `rust-engine/src/dfs_tree/tests/candidate_and_raycast.rs`
+    - `rust-engine/src/dfs_tree/tests/context_stack.rs`
+    - `rust-engine/src/dfs_tree/tests/evaluation_e2e.rs`
+    - `rust-engine/src/dfs_tree/tests/mod.rs`
+    - `rust-engine/src/dfs_tree/tests/proof_tree.rs`
+    - `rust-engine/src/dfs_tree/tests/pruning_and_reachability.rs`
+    - `rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs`
+    - `rust-engine/src/dfs_tree/tests/touchard_and_bounds.rs`
+    - `rust-engine/src/dfs_tree/tests/trace_gating.rs`
+    - `rust-engine/src/distributed/tests/checkpoint.rs`
+    - `rust-engine/src/distributed/tests/checkpoint_coalescing.rs`
+    - `rust-engine/src/distributed/tests/controller_dispatch.rs`
+    - `rust-engine/src/distributed/tests/drain_shutdown.rs`
+    - `rust-engine/src/distributed/tests/framing.rs`
+    - `rust-engine/src/distributed/tests/handshake_and_trace.rs`
+    - `rust-engine/src/distributed/tests/mod.rs`
+    - `rust-engine/src/distributed/tests/sidecar.rs`
+    - `rust-engine/src/distributed/tests/status_http.rs`
+    - `rust-engine/src/distributed/tests/work_units.rs`
+    - `rust-engine/src/distributed/tests/worker_reconnect.rs`
+    - `rust-engine/src/distributed/tests/worker_shutdown.rs`
     - `rust-engine/src/lean_ffi_tests.rs`
     - `rust-engine/src/main_tests.rs`
-    - `rust-engine/src/math/tests.rs`
-    - `rust-engine/src/policy/tests.rs`
+    - `rust-engine/src/math/tests/crt_and_tonelli.rs`
+    - `rust-engine/src/math/tests/mod.rs`
+    - `rust-engine/src/math/tests/modular_arithmetic.rs`
+    - `rust-engine/src/math/tests/primality_and_factorization.rs`
+    - `rust-engine/src/math/tests/proptests.rs`
+    - `rust-engine/src/policy/tests/bounds_and_modes.rs`
+    - `rust-engine/src/policy/tests/cli_and_env.rs`
+    - `rust-engine/src/policy/tests/json_config.rs`
+    - `rust-engine/src/policy/tests/mod.rs`
+    - `rust-engine/src/policy/tests/validation_rules.rs`
     - `rust-engine/src/pruning_dispatch_tests.rs`
-    - `rust-engine/src/raycast/tests.rs`
+    - `rust-engine/src/raycast/tests/candidate_verification.rs`
+    - `rust-engine/src/raycast/tests/math_and_witness.rs`
+    - `rust-engine/src/raycast/tests/mod.rs`
+    - `rust-engine/src/raycast/tests/sieve_and_raycast.rs`
     - `rust-engine/src/sidecar_resolver_tests.rs`
     - `rust-engine/src/sieve_tests.rs`
+    - `rust-engine/src/standalone_tests/checkpoint_resume.rs`
+    - `rust-engine/src/standalone_tests/durability_and_errors.rs`
+    - `rust-engine/src/standalone_tests/mod.rs`
+    - `rust-engine/src/standalone_tests/sidecar_and_retries.rs`
+    - `rust-engine/src/trace_tests.rs`
   - **Canonical Ordering & Length-Prefixed Framing:**
     All collected paths are normalized to POSIX `/` separators relative to the project root and sorted lexicographically by UTF-8 bytes so Linux and macOS produce identical digests. Each entry is hashed into SHA-256 using unambiguous 8-byte big-endian length-prefixed framing:
     `u64_be(len(path)) || path_utf8 || u64_be(len(content)) || content_bytes`.

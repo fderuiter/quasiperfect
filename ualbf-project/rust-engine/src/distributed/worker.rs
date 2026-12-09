@@ -13,6 +13,7 @@ use super::protocol::{
     ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
     STREAM_CHUNK_TARGET_BYTES,
 };
+use super::RangeWorkUnit;
 
 pub(super) fn stream_witnesses_in_batches(
     stream_mutex: &Arc<Mutex<TcpStream>>,
@@ -335,6 +336,375 @@ pub fn run_worker(
     )
 }
 
+struct WorkerTotals {
+    total_branches: usize,
+    total_abundance_pruned: usize,
+    total_raycast_pruned: usize,
+    total_math_interruptions: usize,
+    total_boundary_pruned: usize,
+    explored_ranges: Vec<RangeWorkUnit>,
+}
+
+impl WorkerTotals {
+    fn new() -> Self {
+        Self {
+            total_branches: 0,
+            total_abundance_pruned: 0,
+            total_raycast_pruned: 0,
+            total_math_interruptions: 0,
+            total_boundary_pruned: 0,
+            explored_ranges: Vec::new(),
+        }
+    }
+
+    fn into_ok(self, interrupted_by_signal: bool) -> WorkerRunResult {
+        Ok(WorkerRunOutput {
+            telemetry: crate::dfs_tree::DfsTelemetry {
+                total_branches: self.total_branches,
+                abundance_pruned: self.total_abundance_pruned,
+                raycast_pruned: self.total_raycast_pruned,
+                search_space_density: 0.0,
+                math_interruptions: self.total_math_interruptions,
+                boundary_pruned: self.total_boundary_pruned,
+            },
+            explored_ranges: self.explored_ranges,
+            interrupted_by_signal,
+        })
+    }
+
+    fn into_err(self, error: WorkerError) -> WorkerRunResult {
+        Err(WorkerFailure {
+            error,
+            telemetry: crate::dfs_tree::DfsTelemetry {
+                total_branches: self.total_branches,
+                abundance_pruned: self.total_abundance_pruned,
+                raycast_pruned: self.total_raycast_pruned,
+                search_space_density: 0.0,
+                math_interruptions: self.total_math_interruptions,
+                boundary_pruned: self.total_boundary_pruned,
+            },
+            explored_ranges: self.explored_ranges,
+        })
+    }
+}
+
+enum ReconnectStep {
+    Reconnected(TcpStream, Arc<Mutex<TcpStream>>),
+    Exit(WorkerRunResult),
+}
+
+fn resolve_connect_outcome(outcome: ConnectOutcome, totals: WorkerTotals) -> ReconnectStep {
+    match outcome {
+        ConnectOutcome::Connected(reader, stream_mutex) => {
+            ReconnectStep::Reconnected(reader, stream_mutex)
+        }
+        ConnectOutcome::ControllerDraining => ReconnectStep::Exit(totals.into_ok(false)),
+        ConnectOutcome::Interrupted => ReconnectStep::Exit(totals.into_ok(true)),
+        ConnectOutcome::Failed(error) => ReconnectStep::Exit(totals.into_err(error)),
+    }
+}
+
+fn spawn_worker_trace_streamer(
+    enable_trace_flag: bool,
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    work_unit_id: usize,
+    attempt_id: u64,
+) -> (
+    Option<crossbeam_channel::Sender<crate::trace::TraceEvent>>,
+    Option<std::thread::JoinHandle<()>>,
+) {
+    if !should_worker_enable_trace(enable_trace_flag) {
+        return (None, None);
+    }
+
+    let (trace_tx, trace_rx) = crossbeam_channel::bounded::<crate::trace::TraceEvent>(
+        crate::trace::DEFAULT_TRACE_CAPACITY,
+    );
+    let stream_mutex_trace = Arc::clone(stream_mutex);
+    let trace_thread = std::thread::spawn(move || {
+        let mut batch: Vec<String> = Vec::new();
+        let mut batch_bytes: usize = 0;
+        let mut seq: u64 = 0;
+        let mut stream_ok = true;
+
+        for event in trace_rx {
+            if !stream_ok {
+                continue;
+            }
+            if let Ok(line) = crate::trace::serialize_trace_event_to_json_line(&event) {
+                let line_len = line.len() + 4;
+                if !batch.is_empty() && batch_bytes + line_len > STREAM_CHUNK_TARGET_BYTES {
+                    let msg = Message::TraceChunk {
+                        work_unit_id,
+                        attempt_id,
+                        seq,
+                        lines: std::mem::take(&mut batch),
+                    };
+                    seq += 1;
+                    batch_bytes = 0;
+                    if send_message(&stream_mutex_trace, &msg).is_err() {
+                        stream_ok = false;
+                        continue;
+                    }
+                }
+                batch_bytes += line_len;
+                batch.push(line);
+            }
+        }
+        if stream_ok && !batch.is_empty() {
+            let msg = Message::TraceChunk {
+                work_unit_id,
+                attempt_id,
+                seq,
+                lines: batch,
+            };
+            let _ = send_message(&stream_mutex_trace, &msg);
+        }
+    });
+    (Some(trace_tx), Some(trace_thread))
+}
+
+fn spawn_worker_heartbeat_thread(
+    configured_interval_sec: u64,
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+) -> (crossbeam_channel::Sender<()>, std::thread::JoinHandle<()>) {
+    let heartbeat_interval = effective_worker_heartbeat_interval_secs(configured_interval_sec);
+    let (hb_tx, hb_rx) = crossbeam_channel::unbounded::<()>();
+    let stream_mutex_hb = Arc::clone(stream_mutex);
+    let hb_thread = std::thread::spawn(move || {
+        let interval = std::time::Duration::from_secs(heartbeat_interval);
+        loop {
+            match hb_rx.recv_timeout(interval) {
+                Ok(_) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
+                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                    let rep = Message::Heartbeat;
+                    if send_message(&stream_mutex_hb, &rep).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    (hb_tx, hb_thread)
+}
+
+struct ExecutedUnitResult {
+    branches: usize,
+    abundance_pruned: usize,
+    raycast_pruned: usize,
+    boundary_pruned: usize,
+    math_interruptions: usize,
+    interrupted_by_signal: bool,
+    lattice_witnesses: Vec<serde_json::Value>,
+    compositeness_witnesses: Vec<crate::math::factorization::CompositenessWitness>,
+    sidecar_candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_worker_assignment(
+    work_unit_id: usize,
+    attempt_id: u64,
+    range_bound: &RangeWorkUnit,
+    part_ctx: &PartitionWorkerContext<'_>,
+    lazy_cache: &crate::backbone::LazyFactorCache,
+    backbone: &Arc<crate::backbone::SearchBackbone>,
+    active_primes: &Arc<[std::sync::atomic::AtomicU64]>,
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    shutdown_flag: &AtomicBool,
+) -> ExecutedUnitResult {
+    clear_local_witness_stores();
+
+    let mask_len = if !part_ctx.components.is_empty() {
+        backbone.compatibility_matrix[0].len()
+    } else {
+        1
+    };
+    let mut prefix = Prefix {
+        n_l: Uint::from_u32(1),
+        s_l: Uint::from_u32(1),
+        last_idx: 0,
+        factors: vec![],
+        sigma_factors: vec![],
+        sigma_factors_u64: vec![],
+        active_mask: vec![u64::MAX; mask_len].into(),
+        sigma_mod24: 1,
+    };
+
+    let count = AtomicUsize::new(0);
+    let pruned_count = AtomicUsize::new(0);
+    let abundance_pruned = AtomicUsize::new(0);
+    let boundary_pruned = AtomicUsize::new(0);
+    let completed_weight_scaled = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let stream_mutex_reporter = Arc::clone(stream_mutex);
+    let reporter_thread = std::thread::spawn(move || {
+        while let Ok(msg) = rx.recv() {
+            let rep = Message::Event(msg);
+            if send_message(&stream_mutex_reporter, &rep).is_err() {
+                break;
+            }
+        }
+    });
+
+    let config = crate::policy::get_safe_config();
+    let (trace_tx, trace_thread) =
+        spawn_worker_trace_streamer(config.enable_trace, stream_mutex, work_unit_id, attempt_id);
+    let (hb_tx, hb_thread) =
+        spawn_worker_heartbeat_thread(config.heartbeat_interval_sec, stream_mutex);
+
+    let start_bound =
+        (!range_bound.start_bound.is_empty()).then_some(range_bound.start_bound.as_slice());
+    let end_bound = (!range_bound.end_bound.is_empty()).then_some(range_bound.end_bound.as_slice());
+
+    let sidecar_guard = crate::sidecar_resolver::ScopedUnresolvedCandidateGuard::begin();
+    let trace_sink = trace_tx
+        .as_ref()
+        .cloned()
+        .map(crate::trace::TraceSink::from_sender);
+
+    crate::dfs_tree::explore_prefix_with_shutdown(
+        start_bound,
+        end_bound,
+        &mut prefix,
+        part_ctx.components,
+        stop_threshold,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        part_ctx.suffix_abundance,
+        &count,
+        &pruned_count,
+        &abundance_pruned,
+        &boundary_pruned,
+        &completed_weight_scaled,
+        &math_interruptions,
+        part_ctx.total_weight_scaled,
+        active_primes,
+        0,
+        part_ctx.sigma_cache,
+        Some(&tx),
+        part_ctx.max_idx_3,
+        part_ctx.max_idx_5,
+        lazy_cache,
+        backbone,
+        trace_sink.as_ref(),
+        work_unit_id,
+        range_bound.partition,
+        Some(shutdown_flag),
+    );
+    let sidecar_candidates = sidecar_guard.take();
+    drop(trace_sink);
+    drop(trace_tx);
+    if let Some(trace_thread) = trace_thread {
+        let _ = trace_thread.join();
+    }
+    drop(tx);
+    let _ = reporter_thread.join();
+    drop(hb_tx);
+    let _ = hb_thread.join();
+
+    let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
+    if interrupted_by_signal {
+        clear_local_witness_stores();
+        return ExecutedUnitResult {
+            branches: count.into_inner(),
+            abundance_pruned: abundance_pruned.into_inner(),
+            raycast_pruned: pruned_count.into_inner(),
+            boundary_pruned: boundary_pruned.into_inner(),
+            math_interruptions: 0,
+            interrupted_by_signal: true,
+            lattice_witnesses: Vec::new(),
+            compositeness_witnesses: Vec::new(),
+            sidecar_candidates: Vec::new(),
+        };
+    }
+
+    #[cfg(feature = "lattice")]
+    let lattice_witnesses: Vec<serde_json::Value> = crate::lattice::get_lattice_witnesses()
+        .into_iter()
+        .filter_map(|w| serde_json::to_value(w).ok())
+        .collect();
+    #[cfg(not(feature = "lattice"))]
+    let lattice_witnesses: Vec<serde_json::Value> = Vec::new();
+    let compositeness_witnesses = crate::math_utils::get_compositeness_witnesses();
+    clear_local_witness_stores();
+
+    ExecutedUnitResult {
+        branches: count.into_inner(),
+        abundance_pruned: abundance_pruned.into_inner(),
+        raycast_pruned: pruned_count.into_inner(),
+        boundary_pruned: boundary_pruned.into_inner(),
+        math_interruptions: math_interruptions.into_inner(),
+        interrupted_by_signal: false,
+        lattice_witnesses,
+        compositeness_witnesses,
+        sidecar_candidates,
+    }
+}
+
+fn send_worker_unit_completion(
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    work_unit_id: usize,
+    attempt_id: u64,
+    range_bound: &RangeWorkUnit,
+    unit_res: ExecutedUnitResult,
+) -> Result<(), (&'static str, std::io::Error)> {
+    if unit_res.math_interruptions == 0 {
+        stream_witnesses_in_batches(
+            stream_mutex,
+            work_unit_id,
+            attempt_id,
+            unit_res.lattice_witnesses,
+            unit_res.compositeness_witnesses,
+        )
+        .map_err(|e| ("Failed to send witness batch to controller", e))?;
+
+        stream_sidecar_candidates_in_batches(
+            stream_mutex,
+            work_unit_id,
+            attempt_id,
+            unit_res.sidecar_candidates,
+        )
+        .map_err(|e| ("Failed to send sidecar batch to controller", e))?;
+    }
+
+    let rep = if unit_res.math_interruptions == 0 {
+        Message::Event(crate::events::SearchEvent::DFSComplete {
+            total_branches: unit_res.branches,
+            ap: unit_res.abundance_pruned,
+            rp: unit_res.raycast_pruned,
+            bp: unit_res.boundary_pruned,
+            math_interruptions: 0,
+            range: range_bound.clone(),
+        })
+    } else {
+        eprintln!(
+            "Work unit interrupted due to {} mathematical evaluation error(s); range completion aborted.",
+            unit_res.math_interruptions
+        );
+        Message::Event(crate::events::SearchEvent::DFSInterrupted {
+            total_branches: unit_res.branches,
+            ap: unit_res.abundance_pruned,
+            rp: unit_res.raycast_pruned,
+            bp: unit_res.boundary_pruned,
+            math_interruptions: unit_res.math_interruptions,
+            error_metadata: format!(
+                "Work unit interrupted due to {} mathematical evaluation error(s)",
+                unit_res.math_interruptions
+            ),
+            range: range_bound.clone(),
+        })
+    };
+
+    send_message(stream_mutex, &rep).map_err(|e| ("Failed to send event to controller", e))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run_worker_with_policy(
     addr: &str,
@@ -373,94 +743,34 @@ pub fn run_worker_with_policy(
         &coprime3_lazy_cache,
     ));
 
-    let mut total_branches = 0;
-    let mut total_abundance_pruned = 0;
-    let mut total_raycast_pruned = 0;
-    let mut total_math_interruptions = 0;
-    let mut total_boundary_pruned = 0;
-    let mut explored_ranges = Vec::new();
+    let mut totals = WorkerTotals::new();
     let mut consecutive_failures: u32 = 0;
 
-    let make_telemetry = |tb, ap, rp, mi, bp| crate::dfs_tree::DfsTelemetry {
-        total_branches: tb,
-        abundance_pruned: ap,
-        raycast_pruned: rp,
-        search_space_density: 0.0,
-        math_interruptions: mi,
-        boundary_pruned: bp,
-    };
-
-    let (mut reader, mut stream_mutex) = match connect_and_handshake_with_backoff(
+    let initial_connect = connect_and_handshake_with_backoff(
         addr,
         cluster_token,
         handshake_config,
         &policy,
         &mut consecutive_failures,
         shutdown_flag,
-    ) {
-        ConnectOutcome::Connected(r, m) => (r, m),
-        ConnectOutcome::ControllerDraining => {
-            return Ok(WorkerRunOutput {
-                telemetry: make_telemetry(
-                    total_branches,
-                    total_abundance_pruned,
-                    total_raycast_pruned,
-                    total_math_interruptions,
-                    total_boundary_pruned,
-                ),
-                explored_ranges,
-                interrupted_by_signal: false,
-            });
+    );
+    let (mut reader, mut stream_mutex) = match resolve_connect_outcome(initial_connect, totals) {
+        ReconnectStep::Reconnected(r, m) => {
+            totals = WorkerTotals::new();
+            (r, m)
         }
-        ConnectOutcome::Interrupted => {
-            return Ok(WorkerRunOutput {
-                telemetry: make_telemetry(
-                    total_branches,
-                    total_abundance_pruned,
-                    total_raycast_pruned,
-                    total_math_interruptions,
-                    total_boundary_pruned,
-                ),
-                explored_ranges,
-                interrupted_by_signal: true,
-            });
-        }
-        ConnectOutcome::Failed(error) => {
-            return Err(WorkerFailure {
-                error,
-                telemetry: make_telemetry(
-                    total_branches,
-                    total_abundance_pruned,
-                    total_raycast_pruned,
-                    total_math_interruptions,
-                    total_boundary_pruned,
-                ),
-                explored_ranges,
-            });
-        }
+        ReconnectStep::Exit(res) => return res,
     };
 
     loop {
         if shutdown_flag.load(Ordering::Acquire) {
             let _ = reader.shutdown(std::net::Shutdown::Both);
-            return Ok(WorkerRunOutput {
-                telemetry: make_telemetry(
-                    total_branches,
-                    total_abundance_pruned,
-                    total_raycast_pruned,
-                    total_math_interruptions,
-                    total_boundary_pruned,
-                ),
-                explored_ranges,
-                interrupted_by_signal: true,
-            });
+            return totals.into_ok(true);
         }
 
-        // Request work
-        let req = Message::RequestWork;
-        if let Err(e) = send_message(&stream_mutex, &req) {
+        if let Err(e) = send_message(&stream_mutex, &Message::RequestWork) {
             let _ = reader.shutdown(std::net::Shutdown::Both);
-            match reconnect_after_transport_error(
+            let outcome = reconnect_after_transport_error(
                 addr,
                 cluster_token,
                 handshake_config,
@@ -469,50 +779,18 @@ pub fn run_worker_with_policy(
                 "Failed to send RequestWork to controller",
                 e,
                 shutdown_flag,
-            ) {
+            );
+            match outcome {
                 ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                     reader = new_reader;
                     stream_mutex = new_stream_mutex;
                     continue;
                 }
-                ConnectOutcome::ControllerDraining => {
-                    return Ok(WorkerRunOutput {
-                        telemetry: make_telemetry(
-                            total_branches,
-                            total_abundance_pruned,
-                            total_raycast_pruned,
-                            total_math_interruptions,
-                            total_boundary_pruned,
-                        ),
-                        explored_ranges,
-                        interrupted_by_signal: false,
-                    });
-                }
-                ConnectOutcome::Interrupted => {
-                    return Ok(WorkerRunOutput {
-                        telemetry: make_telemetry(
-                            total_branches,
-                            total_abundance_pruned,
-                            total_raycast_pruned,
-                            total_math_interruptions,
-                            total_boundary_pruned,
-                        ),
-                        explored_ranges,
-                        interrupted_by_signal: true,
-                    });
-                }
-                ConnectOutcome::Failed(error) => {
-                    return Err(WorkerFailure {
-                        error,
-                        telemetry: make_telemetry(
-                            total_branches,
-                            total_abundance_pruned,
-                            total_raycast_pruned,
-                            total_math_interruptions,
-                            total_boundary_pruned,
-                        ),
-                        explored_ranges,
-                    });
+                other => {
+                    return match resolve_connect_outcome(other, totals) {
+                        ReconnectStep::Exit(res) => res,
+                        ReconnectStep::Reconnected(_, _) => unreachable!(),
+                    }
                 }
             }
         }
@@ -521,7 +799,7 @@ pub fn run_worker_with_policy(
             Ok(m) => m,
             Err(e) => {
                 let _ = reader.shutdown(std::net::Shutdown::Both);
-                match reconnect_after_transport_error(
+                let outcome = reconnect_after_transport_error(
                     addr,
                     cluster_token,
                     handshake_config,
@@ -530,50 +808,18 @@ pub fn run_worker_with_policy(
                     "Worker stream error or disconnect",
                     e,
                     shutdown_flag,
-                ) {
+                );
+                match outcome {
                     ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                         reader = new_reader;
                         stream_mutex = new_stream_mutex;
                         continue;
                     }
-                    ConnectOutcome::ControllerDraining => {
-                        return Ok(WorkerRunOutput {
-                            telemetry: make_telemetry(
-                                total_branches,
-                                total_abundance_pruned,
-                                total_raycast_pruned,
-                                total_math_interruptions,
-                                total_boundary_pruned,
-                            ),
-                            explored_ranges,
-                            interrupted_by_signal: false,
-                        });
-                    }
-                    ConnectOutcome::Interrupted => {
-                        return Ok(WorkerRunOutput {
-                            telemetry: make_telemetry(
-                                total_branches,
-                                total_abundance_pruned,
-                                total_raycast_pruned,
-                                total_math_interruptions,
-                                total_boundary_pruned,
-                            ),
-                            explored_ranges,
-                            interrupted_by_signal: true,
-                        });
-                    }
-                    ConnectOutcome::Failed(error) => {
-                        return Err(WorkerFailure {
-                            error,
-                            telemetry: make_telemetry(
-                                total_branches,
-                                total_abundance_pruned,
-                                total_raycast_pruned,
-                                total_math_interruptions,
-                                total_boundary_pruned,
-                            ),
-                            explored_ranges,
-                        });
+                    other => {
+                        return match resolve_connect_outcome(other, totals) {
+                            ReconnectStep::Exit(res) => res,
+                            ReconnectStep::Reconnected(_, _) => unreachable!(),
+                        }
                     }
                 }
             }
@@ -592,20 +838,10 @@ pub fn run_worker_with_policy(
                             attempt_id,
                         },
                     );
-                    return Ok(WorkerRunOutput {
-                        telemetry: make_telemetry(
-                            total_branches,
-                            total_abundance_pruned,
-                            total_raycast_pruned,
-                            total_math_interruptions,
-                            total_boundary_pruned,
-                        ),
-                        explored_ranges,
-                        interrupted_by_signal: true,
-                    });
+                    return totals.into_ok(true);
                 }
-                let partition = range_bound.partition;
-                let (part_ctx, lazy_cache, backbone) = match partition {
+
+                let (part_ctx, lazy_cache, backbone) = match range_bound.partition {
                     crate::obstruction::Mod3Partition::DivisibleBy3 => {
                         (div3_ctx, &div3_lazy_cache, &div3_backbone)
                     }
@@ -614,185 +850,28 @@ pub fn run_worker_with_policy(
                     }
                 };
 
-                // Clear process-local witness stores at the start of each work unit
-                clear_local_witness_stores();
-
-                let mask_len = if !part_ctx.components.is_empty() {
-                    backbone.compatibility_matrix[0].len()
-                } else {
-                    1
-                };
-                let mut prefix = Prefix {
-                    n_l: Uint::from_u32(1),
-                    s_l: Uint::from_u32(1),
-                    last_idx: 0,
-                    factors: vec![],
-                    sigma_factors: vec![],
-                    sigma_factors_u64: vec![],
-                    active_mask: vec![u64::MAX; mask_len].into(),
-                    sigma_mod24: 1,
-                };
-
-                let count = AtomicUsize::new(0);
-                let pruned_count = AtomicUsize::new(0);
-                let abundance_pruned = AtomicUsize::new(0);
-                let boundary_pruned = AtomicUsize::new(0);
-                let completed_weight_scaled = AtomicUsize::new(0);
-                let math_interruptions = AtomicUsize::new(0);
-
-                let (tx, rx) = crossbeam_channel::unbounded();
-                let stream_mutex_reporter = Arc::clone(&stream_mutex);
-                let reporter_thread = std::thread::spawn(move || {
-                    while let Ok(msg) = rx.recv() {
-                        let rep = Message::Event(msg);
-                        if send_message(&stream_mutex_reporter, &rep).is_err() {
-                            break;
-                        }
-                    }
-                });
-
-                let config = crate::policy::get_safe_config();
-                let (trace_tx, trace_thread) = if should_worker_enable_trace(config.enable_trace) {
-                    let (trace_tx, trace_rx) = crossbeam_channel::bounded::<crate::trace::TraceEvent>(
-                        crate::trace::DEFAULT_TRACE_CAPACITY,
-                    );
-                    let stream_mutex_trace = Arc::clone(&stream_mutex);
-                    let trace_thread = std::thread::spawn(move || {
-                        let mut batch: Vec<String> = Vec::new();
-                        let mut batch_bytes: usize = 0;
-                        let mut seq: u64 = 0;
-                        let mut stream_ok = true;
-
-                        for event in trace_rx {
-                            if !stream_ok {
-                                continue;
-                            }
-                            if let Ok(line) =
-                                crate::trace::serialize_trace_event_to_json_line(&event)
-                            {
-                                let line_len = line.len() + 4;
-                                if !batch.is_empty()
-                                    && batch_bytes + line_len > STREAM_CHUNK_TARGET_BYTES
-                                {
-                                    let msg = Message::TraceChunk {
-                                        work_unit_id,
-                                        attempt_id,
-                                        seq,
-                                        lines: std::mem::take(&mut batch),
-                                    };
-                                    seq += 1;
-                                    batch_bytes = 0;
-                                    if send_message(&stream_mutex_trace, &msg).is_err() {
-                                        stream_ok = false;
-                                        continue;
-                                    }
-                                }
-                                batch_bytes += line_len;
-                                batch.push(line);
-                            }
-                        }
-                        if stream_ok && !batch.is_empty() {
-                            let msg = Message::TraceChunk {
-                                work_unit_id,
-                                attempt_id,
-                                seq,
-                                lines: batch,
-                            };
-                            let _ = send_message(&stream_mutex_trace, &msg);
-                        }
-                    });
-                    (Some(trace_tx), Some(trace_thread))
-                } else {
-                    (None, None)
-                };
-
-                let heartbeat_interval =
-                    effective_worker_heartbeat_interval_secs(config.heartbeat_interval_sec);
-
-                let (hb_tx, hb_rx) = crossbeam_channel::unbounded::<()>();
-                let stream_mutex_hb = Arc::clone(&stream_mutex);
-                let hb_thread = std::thread::spawn(move || {
-                    let interval = std::time::Duration::from_secs(heartbeat_interval);
-                    loop {
-                        match hb_rx.recv_timeout(interval) {
-                            Ok(_) | Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-                            Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
-                                let rep = Message::Heartbeat;
-                                if send_message(&stream_mutex_hb, &rep).is_err() {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                });
-
-                let start_bound = if range_bound.start_bound.is_empty() {
-                    None
-                } else {
-                    Some(range_bound.start_bound.as_slice())
-                };
-                let end_bound = if range_bound.end_bound.is_empty() {
-                    None
-                } else {
-                    Some(range_bound.end_bound.as_slice())
-                };
-
-                let sidecar_guard =
-                    crate::sidecar_resolver::ScopedUnresolvedCandidateGuard::begin();
-                let trace_sink = trace_tx
-                    .as_ref()
-                    .cloned()
-                    .map(crate::trace::TraceSink::from_sender);
-
-                crate::dfs_tree::explore_prefix_with_shutdown(
-                    start_bound,
-                    end_bound,
-                    &mut prefix,
-                    part_ctx.components,
+                let unit_res = execute_worker_assignment(
+                    work_unit_id,
+                    attempt_id,
+                    &range_bound,
+                    part_ctx,
+                    lazy_cache,
+                    backbone,
+                    &active_primes,
                     stop_threshold,
                     target_min,
                     target_bound,
                     illegal_valuations,
-                    part_ctx.suffix_abundance,
-                    &count,
-                    &pruned_count,
-                    &abundance_pruned,
-                    &boundary_pruned,
-                    &completed_weight_scaled,
-                    &math_interruptions,
-                    part_ctx.total_weight_scaled,
-                    &active_primes,
-                    0,
-                    part_ctx.sigma_cache,
-                    Some(&tx),
-                    part_ctx.max_idx_3,
-                    part_ctx.max_idx_5,
-                    lazy_cache,
-                    backbone,
-                    trace_sink.as_ref(),
-                    work_unit_id,
-                    partition,
-                    Some(shutdown_flag),
+                    &stream_mutex,
+                    shutdown_flag,
                 );
-                let unit_sidecar_candidates = sidecar_guard.take();
-                drop(trace_sink);
-                drop(trace_tx);
-                if let Some(trace_thread) = trace_thread {
-                    let _ = trace_thread.join();
-                }
 
-                drop(tx);
-                let _ = reporter_thread.join();
+                totals.total_branches += unit_res.branches;
+                totals.total_abundance_pruned += unit_res.abundance_pruned;
+                totals.total_raycast_pruned += unit_res.raycast_pruned;
+                totals.total_boundary_pruned += unit_res.boundary_pruned;
 
-                drop(hb_tx);
-                let _ = hb_thread.join();
-
-                if shutdown_flag.load(Ordering::Acquire) {
-                    clear_local_witness_stores();
-                    total_branches += count.load(Ordering::Relaxed);
-                    total_abundance_pruned += abundance_pruned.load(Ordering::Relaxed);
-                    total_raycast_pruned += pruned_count.load(Ordering::Relaxed);
-                    total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
+                if unit_res.interrupted_by_signal {
                     let _ = send_message(
                         &stream_mutex,
                         &Message::ReleaseWork {
@@ -803,275 +882,53 @@ pub fn run_worker_with_policy(
                     let _ = reader.shutdown(std::net::Shutdown::Both);
                     drop(reader);
                     drop(stream_mutex);
-                    return Ok(WorkerRunOutput {
-                        telemetry: make_telemetry(
-                            total_branches,
-                            total_abundance_pruned,
-                            total_raycast_pruned,
-                            total_math_interruptions,
-                            total_boundary_pruned,
-                        ),
-                        explored_ranges,
-                        interrupted_by_signal: true,
-                    });
+                    return totals.into_ok(true);
                 }
 
-                // Collect witnesses generated during this work unit
-                #[cfg(feature = "lattice")]
-                let unit_lattice_witnesses: Vec<serde_json::Value> =
-                    crate::lattice::get_lattice_witnesses()
-                        .into_iter()
-                        .filter_map(|w| serde_json::to_value(w).ok())
-                        .collect();
-                #[cfg(not(feature = "lattice"))]
-                let unit_lattice_witnesses: Vec<serde_json::Value> = Vec::new();
+                let unit_math_interruptions = unit_res.math_interruptions;
+                totals.total_math_interruptions += unit_math_interruptions;
 
-                let unit_compositeness_witnesses = crate::math_utils::get_compositeness_witnesses();
-
-                clear_local_witness_stores();
-
-                // Report back
-                total_branches += count.load(Ordering::Relaxed);
-                total_abundance_pruned += abundance_pruned.load(Ordering::Relaxed);
-                total_raycast_pruned += pruned_count.load(Ordering::Relaxed);
-                let unit_math_interruptions = math_interruptions.load(Ordering::Relaxed);
-                total_math_interruptions += unit_math_interruptions;
-                total_boundary_pruned += boundary_pruned.load(Ordering::Relaxed);
-
-                if unit_math_interruptions == 0 {
-                    if let Err(e) = stream_witnesses_in_batches(
-                        &stream_mutex,
-                        work_unit_id,
-                        attempt_id,
-                        unit_lattice_witnesses,
-                        unit_compositeness_witnesses,
-                    ) {
-                        let _ = reader.shutdown(std::net::Shutdown::Both);
-                        match reconnect_after_transport_error(
-                            addr,
-                            cluster_token,
-                            handshake_config,
-                            &policy,
-                            &mut consecutive_failures,
-                            "Failed to send witness batch to controller",
-                            e,
-                            shutdown_flag,
-                        ) {
-                            ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
-                                reader = new_reader;
-                                stream_mutex = new_stream_mutex;
-                                continue;
-                            }
-                            ConnectOutcome::ControllerDraining => {
-                                return Ok(WorkerRunOutput {
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                    interrupted_by_signal: false,
-                                });
-                            }
-                            ConnectOutcome::Interrupted => {
-                                return Ok(WorkerRunOutput {
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                    interrupted_by_signal: true,
-                                });
-                            }
-                            ConnectOutcome::Failed(error) => {
-                                return Err(WorkerFailure {
-                                    error,
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                });
-                            }
-                        }
-                    }
-                    if let Err(e) = stream_sidecar_candidates_in_batches(
-                        &stream_mutex,
-                        work_unit_id,
-                        attempt_id,
-                        unit_sidecar_candidates,
-                    ) {
-                        let _ = reader.shutdown(std::net::Shutdown::Both);
-                        match reconnect_after_transport_error(
-                            addr,
-                            cluster_token,
-                            handshake_config,
-                            &policy,
-                            &mut consecutive_failures,
-                            "Failed to send sidecar batch to controller",
-                            e,
-                            shutdown_flag,
-                        ) {
-                            ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
-                                reader = new_reader;
-                                stream_mutex = new_stream_mutex;
-                                continue;
-                            }
-                            ConnectOutcome::ControllerDraining => {
-                                return Ok(WorkerRunOutput {
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                    interrupted_by_signal: false,
-                                });
-                            }
-                            ConnectOutcome::Interrupted => {
-                                return Ok(WorkerRunOutput {
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                    interrupted_by_signal: true,
-                                });
-                            }
-                            ConnectOutcome::Failed(error) => {
-                                return Err(WorkerFailure {
-                                    error,
-                                    telemetry: make_telemetry(
-                                        total_branches,
-                                        total_abundance_pruned,
-                                        total_raycast_pruned,
-                                        total_math_interruptions,
-                                        total_boundary_pruned,
-                                    ),
-                                    explored_ranges,
-                                });
-                            }
-                        }
-                    }
-                }
-
-                let rep = if unit_math_interruptions == 0 {
-                    Message::Event(crate::events::SearchEvent::DFSComplete {
-                        total_branches: count.into_inner(),
-                        ap: abundance_pruned.into_inner(),
-                        rp: pruned_count.into_inner(),
-                        bp: boundary_pruned.into_inner(),
-                        math_interruptions: 0,
-                        range: range_bound.clone(),
-                    })
-                } else {
-                    eprintln!(
-                        "Work unit interrupted due to {} mathematical evaluation error(s); range completion aborted.",
-                        unit_math_interruptions
-                    );
-                    Message::Event(crate::events::SearchEvent::DFSInterrupted {
-                        total_branches: count.into_inner(),
-                        ap: abundance_pruned.into_inner(),
-                        rp: pruned_count.into_inner(),
-                        bp: boundary_pruned.into_inner(),
-                        math_interruptions: unit_math_interruptions,
-                        error_metadata: format!(
-                            "Work unit interrupted due to {} mathematical evaluation error(s)",
-                            unit_math_interruptions
-                        ),
-                        range: range_bound.clone(),
-                    })
-                };
-                if let Err(e) = send_message(&stream_mutex, &rep) {
+                if let Err((context, err)) = send_worker_unit_completion(
+                    &stream_mutex,
+                    work_unit_id,
+                    attempt_id,
+                    &range_bound,
+                    unit_res,
+                ) {
                     let _ = reader.shutdown(std::net::Shutdown::Both);
-                    match reconnect_after_transport_error(
+                    let outcome = reconnect_after_transport_error(
                         addr,
                         cluster_token,
                         handshake_config,
                         &policy,
                         &mut consecutive_failures,
-                        "Failed to send event to controller",
-                        e,
+                        context,
+                        err,
                         shutdown_flag,
-                    ) {
+                    );
+                    match outcome {
                         ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
                             reader = new_reader;
                             stream_mutex = new_stream_mutex;
                             continue;
                         }
-                        ConnectOutcome::ControllerDraining => {
-                            return Ok(WorkerRunOutput {
-                                telemetry: make_telemetry(
-                                    total_branches,
-                                    total_abundance_pruned,
-                                    total_raycast_pruned,
-                                    total_math_interruptions,
-                                    total_boundary_pruned,
-                                ),
-                                explored_ranges,
-                                interrupted_by_signal: false,
-                            });
-                        }
-                        ConnectOutcome::Interrupted => {
-                            return Ok(WorkerRunOutput {
-                                telemetry: make_telemetry(
-                                    total_branches,
-                                    total_abundance_pruned,
-                                    total_raycast_pruned,
-                                    total_math_interruptions,
-                                    total_boundary_pruned,
-                                ),
-                                explored_ranges,
-                                interrupted_by_signal: true,
-                            });
-                        }
-                        ConnectOutcome::Failed(error) => {
-                            return Err(WorkerFailure {
-                                error,
-                                telemetry: make_telemetry(
-                                    total_branches,
-                                    total_abundance_pruned,
-                                    total_raycast_pruned,
-                                    total_math_interruptions,
-                                    total_boundary_pruned,
-                                ),
-                                explored_ranges,
-                            });
+                        other => {
+                            return match resolve_connect_outcome(other, totals) {
+                                ReconnectStep::Exit(res) => res,
+                                ReconnectStep::Reconnected(_, _) => unreachable!(),
+                            }
                         }
                     }
                 }
 
                 if unit_math_interruptions == 0 {
-                    explored_ranges.push(range_bound);
+                    totals.explored_ranges.push(range_bound);
                 }
                 consecutive_failures = 0;
             }
             Message::WorkUnit(None) => {
                 println!("No more work. Worker exiting.");
-                return Ok(WorkerRunOutput {
-                    telemetry: make_telemetry(
-                        total_branches,
-                        total_abundance_pruned,
-                        total_raycast_pruned,
-                        total_math_interruptions,
-                        total_boundary_pruned,
-                    ),
-                    explored_ranges,
-                    interrupted_by_signal: false,
-                });
+                return totals.into_ok(false);
             }
             _ => {}
         }
