@@ -108,6 +108,9 @@ lean4-proofs/
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
 
+- **`UALBF/QPN/AnalyticalLowerBound.lean`**
+  Pure-kernel odd-square analytical lower bounds on $N$ without valuation-floor sorting: proves `qpn_lower_bound_unconditional_sq` ($N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$) from $\omega(N) \ge 7$ and `qpn_lower_bound_coprime_15_sq` ($N \ge 15\,285\,071\,557\,677\,427\,358\,507\,559\,514\,565\,648\,611\,799\,881 \approx 1.52 \times 10^{43}$) for $\gcd(N, 15) = 1$ from $\omega(N) \ge 15$. Omits valuation floors from `UALBF/QPN/Valuation.lean`, leaving 7.37 orders of magnitude unconditionally and 8.84 orders of magnitude on $\gcd(N, 15) = 1$ unformalized.
+
 - **`UALBF/QPN/SmoothnessBound.lean`**
   Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
 
@@ -184,6 +187,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/AbundancyBound.lean`
+- `UALBF/QPN/AnalyticalLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/Div3Omega8Core.lean`

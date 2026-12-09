@@ -14,9 +14,11 @@ use primal::Sieve;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fmt::Write as FmtWrite;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::RwLock;
 
 /// Upper bound of `isPrimeCheck` in `UALBF/QPN/HagisCohenCore.lean` (`1026 * 1026`).
 pub const CATTANEO_PRIME_CHECK_BOUND: u64 = 1026 * 1026;
@@ -31,6 +33,18 @@ pub const DEFAULT_OMEGA_MAX_SHARD_NODES: usize = 64;
 
 /// Default skeleton split depth before transitioning to independent parallel shards.
 pub const DEFAULT_OMEGA_SHARD_DEPTH: usize = 2;
+
+/// Default maximum recursion depth inside `build_omega_cert_inner`.
+pub const DEFAULT_OMEGA_MAX_RECURSION_DEPTH: usize = 96;
+
+/// Default maximum recursion depth at which nested Rayon work-stealing spawns parallel tasks.
+pub const DEFAULT_OMEGA_PARALLEL_MAX_DEPTH: usize = 12;
+
+/// Default minimum child-list width for spawning parallel iterators inside `build_omega_cert_inner`.
+pub const DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH: usize = 2;
+
+/// Subdirectory under `out_dir` storing incremental frontier checkpoints for resume.
+pub const OMEGA_CHECKPOINT_DIR_NAME: &str = ".omega_checkpoints";
 
 /// Maximum supported `omega_max` for CLI validation.
 pub const MAX_SUPPORTED_OMEGA: usize = 15;
@@ -274,6 +288,12 @@ pub struct OmegaSearchConfig {
     pub max_branch_primes: usize,
     /// Maximum even exponent considered when lifting a prime power.
     pub max_exp: u32,
+    /// Maximum recursion depth allowed inside `build_omega_cert_inner`.
+    pub max_recursion_depth: usize,
+    /// Maximum recursion depth at which nested Rayon work-stealing spawns parallel tasks.
+    pub parallel_max_depth: usize,
+    /// Minimum child-list width for spawning parallel iterators inside `build_omega_cert_inner`.
+    pub parallel_min_branch_width: usize,
     /// Optional Lean module prefix override (defaults to `Div3Omega8Cert` for `div3=true, omega_max=7`).
     pub module_prefix: Option<String>,
     /// Whether to emit SHA-256-indexed JSON bundle files alongside Lean 4 shard modules.
@@ -291,6 +311,9 @@ impl Default for OmegaSearchConfig {
             max_p5_sweep_span: 131_072,
             max_branch_primes: 80,
             max_exp: 60,
+            max_recursion_depth: DEFAULT_OMEGA_MAX_RECURSION_DEPTH,
+            parallel_max_depth: DEFAULT_OMEGA_PARALLEL_MAX_DEPTH,
+            parallel_min_branch_width: DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH,
             module_prefix: None,
             emit_json_bundle: true,
         }
@@ -298,6 +321,16 @@ impl Default for OmegaSearchConfig {
 }
 
 impl OmegaSearchConfig {
+    /// Deterministic SHA-256 fingerprint of search parameters that affect frontier structure
+    /// and certificate generation (`omega_max`, `div3`, `shard_depth`, `max_exp`, `max_branch_primes`).
+    pub fn checkpoint_fingerprint(&self) -> String {
+        let canonical = format!(
+            "omega_max={};div3={};shard_depth={};max_exp={};max_branch_primes={}",
+            self.omega_max, self.div3, self.shard_depth, self.max_exp, self.max_branch_primes
+        );
+        sha256_hex(canonical.as_bytes())
+    }
+
     pub fn resolved_module_prefix(&self) -> String {
         if let Some(ref custom) = self.module_prefix {
             return custom.clone();
@@ -491,16 +524,19 @@ pub fn sigma_pp_mod(p: u64, e: u32, m: u64) -> u64 {
     sum as u64
 }
 
+#[allow(dead_code)]
 pub fn l_num_of(es: &[OmegaEntry]) -> BigUint {
     es.iter()
         .fold(BigUint::one(), |acc, x| acc * sigma_pp(x.p, x.e))
 }
 
+#[allow(dead_code)]
 pub fn l_den_of(es: &[OmegaEntry]) -> BigUint {
     es.iter()
         .fold(BigUint::one(), |acc, x| acc * BigUint::from(x.p).pow(x.e))
 }
 
+#[allow(dead_code)]
 pub fn u_num_of(es: &[OmegaEntry]) -> BigUint {
     es.iter().fold(BigUint::one(), |acc, x| {
         if x.fixed {
@@ -511,6 +547,7 @@ pub fn u_num_of(es: &[OmegaEntry]) -> BigUint {
     })
 }
 
+#[allow(dead_code)]
 pub fn u_den_of(es: &[OmegaEntry]) -> BigUint {
     es.iter().fold(BigUint::one(), |acc, x| {
         if x.fixed {
@@ -519,6 +556,120 @@ pub fn u_den_of(es: &[OmegaEntry]) -> BigUint {
             acc * BigUint::from(x.p - 1)
         }
     })
+}
+
+/// Cached per-entry exact `BigUint` abundancy factors for an `OmegaEntry`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryFactors {
+    pub l_num: BigUint,
+    pub l_den: BigUint,
+    pub u_num: BigUint,
+    pub u_den: BigUint,
+}
+
+impl EntryFactors {
+    pub fn from_entry(x: &OmegaEntry) -> Self {
+        let l_num = sigma_pp(x.p, x.e);
+        let l_den = BigUint::from(x.p).pow(x.e);
+        let (u_num, u_den) = if x.fixed {
+            (l_num.clone(), l_den.clone())
+        } else {
+            (BigUint::from(x.p), BigUint::from(x.p - 1))
+        };
+        Self {
+            l_num,
+            l_den,
+            u_num,
+            u_den,
+        }
+    }
+}
+
+/// Exact incremental `BigUint` abundancy bounds (`l_num / l_den` and `u_num / u_den`)
+/// maintained alongside per-entry factors to avoid repeated full-slice folds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AbundancyState {
+    pub l_num: BigUint,
+    pub l_den: BigUint,
+    pub u_num: BigUint,
+    pub u_den: BigUint,
+    pub factors: Vec<EntryFactors>,
+}
+
+impl AbundancyState {
+    pub fn from_entries(es: &[OmegaEntry]) -> Self {
+        let mut l_num = BigUint::one();
+        let mut l_den = BigUint::one();
+        let mut u_num = BigUint::one();
+        let mut u_den = BigUint::one();
+        let mut factors = Vec::with_capacity(es.len());
+        for x in es {
+            let ef = EntryFactors::from_entry(x);
+            l_num *= &ef.l_num;
+            l_den *= &ef.l_den;
+            u_num *= &ef.u_num;
+            u_den *= &ef.u_den;
+            factors.push(ef);
+        }
+        Self {
+            l_num,
+            l_den,
+            u_num,
+            u_den,
+            factors,
+        }
+    }
+
+    /// Returns a new `AbundancyState` with `entry` prepended at index 0 (matching `BranchNext` / `P5Sweep`).
+    pub fn with_prepended(&self, entry: &OmegaEntry) -> Self {
+        let ef = EntryFactors::from_entry(entry);
+        let l_num = &self.l_num * &ef.l_num;
+        let l_den = &self.l_den * &ef.l_den;
+        let u_num = &self.u_num * &ef.u_num;
+        let u_den = &self.u_den * &ef.u_den;
+        let mut factors = Vec::with_capacity(self.factors.len() + 1);
+        factors.push(ef);
+        factors.extend(self.factors.iter().cloned());
+        Self {
+            l_num,
+            l_den,
+            u_num,
+            u_den,
+            factors,
+        }
+    }
+
+    /// Updates the cached factor at `idx` in place for `new_entry`, modifying only changed products.
+    pub fn update_in_place(&mut self, idx: usize, new_entry: &OmegaEntry) {
+        let Some(old) = self.factors.get(idx) else {
+            return;
+        };
+        let new_ef = EntryFactors::from_entry(new_entry);
+        if old.l_num != new_ef.l_num {
+            debug_assert!(!old.l_num.is_zero());
+            self.l_num = (&self.l_num / &old.l_num) * &new_ef.l_num;
+        }
+        if old.l_den != new_ef.l_den {
+            debug_assert!(!old.l_den.is_zero());
+            self.l_den = (&self.l_den / &old.l_den) * &new_ef.l_den;
+        }
+        if old.u_num != new_ef.u_num {
+            debug_assert!(!old.u_num.is_zero());
+            self.u_num = (&self.u_num / &old.u_num) * &new_ef.u_num;
+        }
+        if old.u_den != new_ef.u_den {
+            debug_assert!(!old.u_den.is_zero());
+            self.u_den = (&self.u_den / &old.u_den) * &new_ef.u_den;
+        }
+        self.factors[idx] = new_ef;
+    }
+
+    /// Returns a new `AbundancyState` with the entry at `idx` updated to `new_entry`.
+    pub fn with_updated(&self, idx: usize, new_entry: &OmegaEntry) -> Self {
+        let mut next = self.clone();
+        next.update_in_place(idx, new_entry);
+        next
+    }
 }
 
 pub fn has_prime(p: u64, es: &[OmegaEntry]) -> bool {
@@ -647,13 +798,13 @@ fn check_p6_wit(
             let Ok(sb) = s.parse::<BigUint>() else {
                 return false;
             };
-            let m = l_den_of(es);
-            let sv = l_num_of(es);
-            let two_m = &m << 1usize;
-            if !all_fixed(es) || sv >= two_m || sv < BigUint::one() {
+            let m = l_den;
+            let sv = l_num;
+            let two_m = m << 1usize;
+            if !all_fixed(es) || sv >= &two_m || sv < &BigUint::one() {
                 return false;
             }
-            let d = &sv * &sv + BigUint::from(4u32) * (&two_m - &sv) * (&sv - BigUint::one());
+            let d = sv * sv + BigUint::from(4u32) * (&two_m - sv) * (sv - BigUint::one());
             let s1 = &sb + BigUint::one();
             let xb = BigUint::from(x);
             let x2 = &xb * &xb;
@@ -791,11 +942,13 @@ fn p5_pmin_cap(l_den: &BigUint) -> BigUint {
     }
 }
 
-fn apply_multilinear_lifts(
+fn apply_multilinear_lifts_with_state(
     lifts: &[MultilinearLift],
     es: &[OmegaEntry],
-) -> Option<Vec<OmegaEntry>> {
+    state: &AbundancyState,
+) -> Option<(Vec<OmegaEntry>, AbundancyState)> {
     let mut cur = es.to_vec();
+    let mut cur_state = state.clone();
     for (idx, e_next, wits) in lifts {
         let x = cur.get(*idx)?;
         if x.fixed
@@ -806,9 +959,15 @@ fn apply_multilinear_lifts(
         {
             return None;
         }
-        cur = update_entry(&cur, *idx, *e_next, false);
+        let updated = OmegaEntry {
+            p: x.p,
+            e: *e_next,
+            fixed: false,
+        };
+        cur[*idx] = updated.clone();
+        cur_state.update_in_place(*idx, &updated);
     }
-    Some(cur)
+    Some((cur, cur_state))
 }
 
 /// Faithful Rust mirror of `UALBF.QPN.HagisCohen.verifyCert`.
@@ -819,16 +978,24 @@ pub fn verify_cert(
     last_p: u64,
     rem: usize,
 ) -> bool {
+    let state = AbundancyState::from_entries(es);
+    verify_cert_with_state(fuel, cert, es, &state, last_p, rem)
+}
+
+fn verify_cert_with_state(
+    fuel: usize,
+    cert: &OmegaCert,
+    es: &[OmegaEntry],
+    state: &AbundancyState,
+    last_p: u64,
+    rem: usize,
+) -> bool {
     if fuel == 0 {
         return false;
     }
     let next_fuel = fuel - 1;
     match cert {
-        OmegaCert::Abundant => {
-            let ln = l_num_of(es);
-            let ld = l_den_of(es);
-            is_abundant_nat(&ln, &ld, &ld)
-        }
+        OmegaCert::Abundant => is_abundant_nat(&state.l_num, &state.l_den, &state.l_den),
         OmegaCert::Deficient { qs, t } => {
             if qs.len() != rem || last_p >= *t {
                 return false;
@@ -845,7 +1012,7 @@ pub fn verify_cert(
             let prod_qm1 = qs
                 .iter()
                 .fold(BigUint::one(), |acc, &q| acc * BigUint::from(q - 1));
-            u_num_of(es) * prod_q <= (u_den_of(es) << 1usize) * prod_qm1
+            &state.u_num * prod_q <= (&state.u_den << 1usize) * prod_qm1
         }
         OmegaCert::SplitExp {
             idx,
@@ -866,11 +1033,13 @@ pub fn verify_cert(
             }
             let es_eq = update_entry(es, *idx, x.e, true);
             let es_ge = update_entry(es, *idx, *e_next, false);
-            verify_cert(next_fuel, c_eq, &es_eq, last_p, rem)
-                && verify_cert(next_fuel, c_ge, &es_ge, last_p, rem)
+            let state_eq = state.with_updated(*idx, &es_eq[*idx]);
+            let state_ge = state.with_updated(*idx, &es_ge[*idx]);
+            verify_cert_with_state(next_fuel, c_eq, &es_eq, &state_eq, last_p, rem)
+                && verify_cert_with_state(next_fuel, c_ge, &es_ge, &state_ge, last_p, rem)
         }
         OmegaCert::BranchNext { ps, t, c_tail } => {
-            if rem < 1 || u_num_of(es) > (u_den_of(es) << 1usize) || last_p >= *t {
+            if rem < 1 || state.u_num > (&state.u_den << 1usize) || last_p >= *t {
                 return false;
             }
             let allowed: Vec<u64> = ps.iter().map(|c| c.p).collect();
@@ -886,28 +1055,37 @@ pub fn verify_cert(
                 {
                     return false;
                 }
-                let mut child_es = Vec::with_capacity(es.len() + 1);
-                child_es.push(OmegaEntry {
+                let new_entry = OmegaEntry {
                     p: child.p,
                     e: child.e_init,
                     fixed: false,
-                });
+                };
+                let mut child_es = Vec::with_capacity(es.len() + 1);
+                child_es.push(new_entry.clone());
                 child_es.extend_from_slice(es);
-                if !verify_cert(next_fuel, &child.child, &child_es, child.p, rem - 1) {
+                let child_state = state.with_prepended(&new_entry);
+                if !verify_cert_with_state(
+                    next_fuel,
+                    &child.child,
+                    &child_es,
+                    &child_state,
+                    child.p,
+                    rem - 1,
+                ) {
                     return false;
                 }
             }
-            verify_cert(next_fuel, c_tail, es, t - 1, rem)
+            verify_cert_with_state(next_fuel, c_tail, es, state, t - 1, rem)
         }
         OmegaCert::LastPrimeRange { lo, hi, wits } => {
-            let l_num = l_num_of(es);
-            let l_den = l_den_of(es);
-            let u_num = u_num_of(es);
-            let u_den = u_den_of(es);
+            let l_num = &state.l_num;
+            let l_den = &state.l_den;
+            let u_num = &state.u_num;
+            let u_den = &state.u_den;
             if rem > 1
-                || u_num > (&u_den << 1usize)
+                || *u_num > (u_den << 1usize)
                 || last_p >= *lo
-                || &u_num * BigUint::from(hi + 1) > (&u_den << 1usize) * BigUint::from(*hi)
+                || u_num * BigUint::from(hi + 1) > (u_den << 1usize) * BigUint::from(*hi)
             {
                 return false;
             }
@@ -918,7 +1096,7 @@ pub fn verify_cert(
                 let hb = BigUint::from(*hi);
                 let h2 = &hb * &hb;
                 let s2 = &h2 + &hb + BigUint::one();
-                is_abundant_nat(&(&l_num * &s2), &(&l_den * &h2), &l_den)
+                is_abundant_nat(&(l_num * &s2), &(l_den * &h2), l_den)
             } else {
                 let lm = lo - 1;
                 let lo_ok = if lm <= last_p {
@@ -927,7 +1105,7 @@ pub fn verify_cert(
                     let lmb = BigUint::from(lm);
                     let lm2 = &lmb * &lmb;
                     let s2 = &lm2 + &lmb + BigUint::one();
-                    is_abundant_nat(&(&l_num * &s2), &(&l_den * &lm2), &l_den)
+                    is_abundant_nat(&(l_num * &s2), &(l_den * &lm2), l_den)
                 };
                 if !lo_ok {
                     return false;
@@ -939,7 +1117,7 @@ pub fn verify_cert(
                     let Some((_, w)) = wits.iter().find(|(xw, _)| *xw == x) else {
                         return false;
                     };
-                    if !check_p6_wit(es, &l_num, &l_den, &u_num, &u_den, &l_den, x, w) {
+                    if !check_p6_wit(es, l_num, l_den, u_num, u_den, l_den, x, w) {
                         return false;
                     }
                 }
@@ -964,10 +1142,10 @@ pub fn verify_cert(
             ) else {
                 return false;
             };
-            let l_num = l_num_of(es);
-            let l_den = l_den_of(es);
-            let u_num = u_num_of(es);
-            let u_den = u_den_of(es);
+            let l_num = &state.l_num;
+            let l_den = &state.l_den;
+            let u_num = &state.u_num;
+            let u_den = &state.u_den;
             let lm = lo - 1;
             let base0 = 30 * (lo / 30);
             let div3 = has_prime(3, es);
@@ -975,9 +1153,9 @@ pub fn verify_cert(
                 || *lo < 7
                 || ld_b.is_zero()
                 || ud_b.is_zero()
-                || &ln_b * &l_den > &l_num * &ld_b
-                || &u_num * &ud_b > &un_b * &u_den
-                || u_num > (&u_den << 1usize)
+                || &ln_b * l_den > l_num * &ld_b
+                || u_num * &ud_b > &un_b * u_den
+                || *u_num > (u_den << 1usize)
                 || last_p >= *lo
                 || lo > hi
             {
@@ -989,7 +1167,7 @@ pub fn verify_cert(
                 let lmb = BigUint::from(lm);
                 let lm2 = &lmb * &lmb;
                 let s2 = &lm2 + &lmb + BigUint::one();
-                is_abundant_nat(&(&ln_b * &s2), &(&ld_b * &lm2), &l_den)
+                is_abundant_nat(&(&ln_b * &s2), &(&ld_b * &lm2), l_den)
             };
             let hi_ok = &un_b * BigUint::from(hi + 1) * BigUint::from(hi + 1)
                 <= (&ud_b << 1usize) * BigUint::from(*hi) * BigUint::from(*hi);
@@ -997,7 +1175,7 @@ pub fn verify_cert(
             if !lo_ok || !hi_ok || !span_ok {
                 return false;
             }
-            let p_min = p5_pmin_cap(&l_den);
+            let p_min = p5_pmin_cap(l_den);
             let wheel_offsets = [1u64, 7, 11, 13, 17, 19, 23, 29];
             let blocks = 1u64 << (*depth);
             for b in 0..blocks {
@@ -1022,14 +1200,23 @@ pub fn verify_cert(
                     {
                         return false;
                     }
-                    let mut child_es = Vec::with_capacity(es.len() + 1);
-                    child_es.push(OmegaEntry {
+                    let new_entry = OmegaEntry {
                         p: x,
                         e: *e_init,
                         fixed: false,
-                    });
+                    };
+                    let mut child_es = Vec::with_capacity(es.len() + 1);
+                    child_es.push(new_entry.clone());
                     child_es.extend_from_slice(es);
-                    if !verify_cert(next_fuel, child, &child_es, x, rem - 1) {
+                    let child_state = state.with_prepended(&new_entry);
+                    if !verify_cert_with_state(
+                        next_fuel,
+                        child,
+                        &child_es,
+                        &child_state,
+                        x,
+                        rem - 1,
+                    ) {
                         return false;
                     }
                 }
@@ -1037,12 +1224,11 @@ pub fn verify_cert(
             true
         }
         OmegaCert::MultilinearResolve { lifts } => {
-            let Some(es_next) = apply_multilinear_lifts(lifts, es) else {
+            let Some((_es_next, next_state)) = apply_multilinear_lifts_with_state(lifts, es, state)
+            else {
                 return false;
             };
-            let ln = l_num_of(&es_next);
-            let ld = l_den_of(&es_next);
-            is_abundant_nat(&ln, &ld, &ld)
+            is_abundant_nat(&next_state.l_num, &next_state.l_den, &next_state.l_den)
         }
     }
 }
@@ -1051,13 +1237,22 @@ pub fn verify_cert(
 // Precomputed Prime / Witness Engine
 // ---------------------------------------------------------------------------
 
+const CATTANEO_CACHE_SHARDS: usize = 64;
+type CattaneoCacheShard = RwLock<HashMap<(u64, u32), Option<u64>>>;
+
 pub struct OmegaPrimeTable {
     sieve: Sieve,
     cattaneo_small: Vec<u64>,
+    cattaneo_cache: Vec<CattaneoCacheShard>,
+    cache_enabled: bool,
 }
 
 impl OmegaPrimeTable {
     pub fn new() -> Self {
+        Self::with_caching(true)
+    }
+
+    pub fn with_caching(cache_enabled: bool) -> Self {
         let sieve = Sieve::new((CATTANEO_PRIME_CHECK_BOUND - 1) as usize);
         let cattaneo_small: Vec<u64> = sieve
             .primes_from(5)
@@ -1065,10 +1260,70 @@ impl OmegaPrimeTable {
             .filter(|&p| p % 8 == 5 || p % 8 == 7)
             .map(|p| p as u64)
             .collect();
+        let cattaneo_cache = (0..CATTANEO_CACHE_SHARDS)
+            .map(|_| RwLock::new(HashMap::new()))
+            .collect();
         Self {
             sieve,
             cattaneo_small,
+            cattaneo_cache,
+            cache_enabled,
         }
+    }
+
+    #[inline]
+    fn cattaneo_bucket(p: u64, k: u32) -> usize {
+        let h = p
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(u64::from(k).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        ((h ^ (h >> 32)) as usize) & (CATTANEO_CACHE_SHARDS - 1)
+    }
+
+    fn compute_cattaneo_witness_uncached(&self, p: u64, k: u32) -> Option<u64> {
+        // Fast trial-div against small primes q ≡ 5, 7 (mod 8)
+        for &q in &self.cattaneo_small {
+            if sigma_pp_mod(p, k, q) == 0 {
+                return Some(q);
+            }
+        }
+        // Factor sigma(p^k) when it fits in <= 10^16 to catch larger Cattaneo witnesses < 1026^2
+        if k <= 16 {
+            let s = sigma_pp(p, k);
+            if let Some(s128) = s.to_u128() {
+                if s128 > 1 && s128 <= 10_000_000_000_000_000u128 {
+                    let fac = prime_factorization::Factorization::run(s128);
+                    for f in fac.factors {
+                        if let Ok(q) = u64::try_from(f) {
+                            if q < CATTANEO_PRIME_CHECK_BOUND
+                                && q != 2
+                                && (q % 8 == 5 || q % 8 == 7)
+                                && self.is_prime(q)
+                            {
+                                return Some(q);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn find_cattaneo_witness(&self, p: u64, k: u32) -> Option<u64> {
+        if !self.cache_enabled {
+            return self.compute_cattaneo_witness_uncached(p, k);
+        }
+        let bucket = Self::cattaneo_bucket(p, k);
+        if let Ok(guard) = self.cattaneo_cache[bucket].read() {
+            if let Some(&cached) = guard.get(&(p, k)) {
+                return cached;
+            }
+        }
+        let computed = self.compute_cattaneo_witness_uncached(p, k);
+        if let Ok(mut guard) = self.cattaneo_cache[bucket].write() {
+            guard.insert((p, k), computed);
+        }
+        computed
     }
 
     pub fn is_prime(&self, n: u64) -> bool {
@@ -1130,33 +1385,8 @@ impl OmegaPrimeTable {
                 return Some(ExpWitness::Coprime { q: entry.p });
             }
         }
-        // Fast trial-div against small primes q ≡ 5, 7 (mod 8)
-        for &q in &self.cattaneo_small {
-            if sigma_pp_mod(p, k, q) == 0 {
-                return Some(ExpWitness::Cattaneo { q });
-            }
-        }
-        // Factor sigma(p^k) when it fits in <= 10^16 to catch larger Cattaneo witnesses < 1026^2
-        if k <= 16 {
-            let s = sigma_pp(p, k);
-            if let Some(s128) = s.to_u128() {
-                if s128 > 1 && s128 <= 10_000_000_000_000_000u128 {
-                    let fac = prime_factorization::Factorization::run(s128);
-                    for f in fac.factors {
-                        if let Ok(q) = u64::try_from(f) {
-                            if q < CATTANEO_PRIME_CHECK_BOUND
-                                && q != 2
-                                && (q % 8 == 5 || q % 8 == 7)
-                                && self.is_prime(q)
-                            {
-                                return Some(ExpWitness::Cattaneo { q });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        None
+        self.find_cattaneo_witness(p, k)
+            .map(|q| ExpWitness::Cattaneo { q })
     }
 
     /// Finds the smallest even exponent `e >= start_e` not refuted by any `ExpWitness`,
@@ -1362,11 +1592,14 @@ pub fn build_omega_cert(
     table: &OmegaPrimeTable,
     shutdown_flag: Option<&AtomicBool>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    build_omega_cert_inner(es, last_p, rem, 0, cfg, table, shutdown_flag)
+    let state = AbundancyState::from_entries(es);
+    build_omega_cert_inner(es, &state, last_p, rem, 0, cfg, table, shutdown_flag)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_omega_cert_inner(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     depth: usize,
@@ -1374,9 +1607,10 @@ fn build_omega_cert_inner(
     table: &OmegaPrimeTable,
     shutdown_flag: Option<&AtomicBool>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    if depth > 48 {
+    if depth > cfg.max_recursion_depth {
         return Err(OmegaCertError::SearchExhausted(format!(
-            "max recursion depth exceeded at depth={}, last_p={}, rem={}, es={:?}",
+            "max recursion depth ({}) exceeded at depth={}, last_p={}, rem={}, es={:?}",
+            cfg.max_recursion_depth,
             depth,
             last_p,
             rem,
@@ -1387,9 +1621,9 @@ fn build_omega_cert_inner(
         return Err(OmegaCertError::Interrupted);
     }
 
-    let l_num = l_num_of(es);
-    let l_den = l_den_of(es);
-    if is_abundant_nat(&l_num, &l_den, &l_den) {
+    let l_num = &state.l_num;
+    let l_den = &state.l_den;
+    if is_abundant_nat(l_num, l_den, l_den) {
         return Ok(OmegaCert::Abundant);
     }
 
@@ -1397,6 +1631,7 @@ fn build_omega_cert_inner(
     {
         let mut lifts = Vec::new();
         let mut cur_es = es.to_vec();
+        let mut cur_state = state.clone();
         for idx in 0..cur_es.len() {
             if cur_es[idx].fixed {
                 continue;
@@ -1406,25 +1641,29 @@ fn build_omega_cert_inner(
             let (e_next, wits) = table.find_min_valid_exp(&cur_es, p, start_e, cfg.max_exp);
             if e_next > start_e {
                 lifts.push((idx, e_next, wits));
-                cur_es = update_entry(&cur_es, idx, e_next, false);
+                let updated = OmegaEntry {
+                    p,
+                    e: e_next,
+                    fixed: false,
+                };
+                cur_es[idx] = updated.clone();
+                cur_state.update_in_place(idx, &updated);
             }
         }
-        if !lifts.is_empty() {
-            let ln_next = l_num_of(&cur_es);
-            let ld_next = l_den_of(&cur_es);
-            if is_abundant_nat(&ln_next, &ld_next, &ld_next) {
-                return Ok(OmegaCert::MultilinearResolve { lifts });
-            }
+        if !lifts.is_empty()
+            && is_abundant_nat(&cur_state.l_num, &cur_state.l_den, &cur_state.l_den)
+        {
+            return Ok(OmegaCert::MultilinearResolve { lifts });
         }
     }
 
-    let u_num = u_num_of(es);
-    let u_den = u_den_of(es);
-    let two_ud = &u_den << 1usize;
+    let u_num = &state.u_num;
+    let u_den = &state.u_den;
+    let two_ud = u_den << 1usize;
 
     // Deficient leaf check
     if rem == 0 {
-        if u_num <= two_ud {
+        if *u_num <= two_ud {
             return Ok(OmegaCert::Deficient {
                 qs: Vec::new(),
                 t: last_p + 1,
@@ -1438,23 +1677,23 @@ fn build_omega_cert_inner(
         let prod_qm1 = qs
             .iter()
             .fold(BigUint::one(), |acc, &q| acc * BigUint::from(q - 1));
-        if &u_num * prod_q <= &two_ud * prod_qm1 {
+        if u_num * prod_q <= &two_ud * prod_qm1 {
             let t = qs[rem - 1] + 1;
             return Ok(OmegaCert::Deficient { qs, t });
         }
     }
 
     // If upper abundancy >= 2, we must split an unfixed exponent first
-    if u_num >= two_ud {
-        return split_best_entry(es, last_p, rem, depth, cfg, table, shutdown_flag);
+    if *u_num >= two_ud {
+        return split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag);
     }
 
     // Terminal rem == 1: LastPrimeRange
     if rem == 1 {
-        let gap = &two_ud - &u_num;
+        let gap = &two_ud - u_num;
         let hi_big = u_num.div_ceil(&gap);
         if let Some(hi) = hi_big.to_u64() {
-            let lo = compute_abundant_lo(&l_num, &l_den, &l_den, last_p, hi);
+            let lo = compute_abundant_lo(l_num, l_den, l_den, last_p, hi);
             if hi < lo {
                 let empty_ok = if hi <= last_p {
                     true
@@ -1462,7 +1701,7 @@ fn build_omega_cert_inner(
                     let hb = BigUint::from(hi);
                     let h2 = &hb * &hb;
                     let s2 = &h2 + &hb + BigUint::one();
-                    is_abundant_nat(&(&l_num * &s2), &(&l_den * &h2), &l_den)
+                    is_abundant_nat(&(l_num * &s2), &(l_den * &h2), l_den)
                 };
                 if empty_ok {
                     return Ok(OmegaCert::LastPrimeRange {
@@ -1478,7 +1717,7 @@ fn build_omega_cert_inner(
                     if is_small_comp(x) || is_composite(x) {
                         continue;
                     }
-                    if let Some(w) = table.find_p6_witness(es, &l_num, &l_den, &u_num, &u_den, x) {
+                    if let Some(w) = table.find_p6_witness(es, l_num, l_den, u_num, u_den, x) {
                         wits.push((x, w));
                     } else {
                         all_ok = false;
@@ -1492,31 +1731,53 @@ fn build_omega_cert_inner(
         }
         // Couldn't close directly via LastPrimeRange: split an unfixed entry if available
         if choose_split_idx(es).is_some() {
-            return split_best_entry(es, last_p, rem, depth, cfg, table, shutdown_flag);
+            return split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag);
         }
         // All entries fixed: branch on remaining candidate primes with rem = 0
         if let Some(hi) = hi_big.to_u64() {
             let t = hi + 1;
             let primes = table.primes_in_open(last_p, t);
-            let mut ps = Vec::with_capacity(primes.len());
-            for p in primes {
+            let build_child = |p: u64| -> Result<BranchChild, OmegaCertError> {
                 let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
-                let mut child_es = Vec::with_capacity(es.len() + 1);
-                child_es.push(OmegaEntry {
+                let new_entry = OmegaEntry {
                     p,
                     e: e_init,
                     fixed: false,
-                });
+                };
+                let mut child_es = Vec::with_capacity(es.len() + 1);
+                child_es.push(new_entry.clone());
                 child_es.extend_from_slice(es);
-                let child =
-                    build_omega_cert_inner(&child_es, p, 0, depth + 1, cfg, table, shutdown_flag)?;
-                ps.push(BranchChild {
+                let child_state = state.with_prepended(&new_entry);
+                let child = build_omega_cert_inner(
+                    &child_es,
+                    &child_state,
+                    p,
+                    0,
+                    depth + 1,
+                    cfg,
+                    table,
+                    shutdown_flag,
+                )?;
+                Ok(BranchChild {
                     p,
                     e_init,
                     wits,
                     child,
-                });
-            }
+                })
+            };
+            let ps = if depth < cfg.parallel_max_depth
+                && primes.len() >= cfg.parallel_min_branch_width
+            {
+                primes
+                    .into_par_iter()
+                    .map(build_child)
+                    .collect::<Result<Vec<_>, OmegaCertError>>()?
+            } else {
+                primes
+                    .into_iter()
+                    .map(build_child)
+                    .collect::<Result<Vec<_>, OmegaCertError>>()?
+            };
             let q_tail = table.next_prime_gt(t - 1);
             let c_tail = OmegaCert::Deficient {
                 qs: vec![q_tail],
@@ -1537,27 +1798,27 @@ fn build_omega_cert_inner(
     // Two-prime sweep when rem == 2 and last_p >= 6
     if rem == 2 && last_p >= 6 {
         let scale = BigUint::from(1_000_000_000_000u64);
-        let ln_approx = (&l_num * &scale) / &l_den;
+        let ln_approx = (l_num * &scale) / l_den;
         let ld_approx = scale.clone();
-        let (un_approx, ud_approx) = if u_den <= scale {
+        let (un_approx, ud_approx) = if *u_den <= scale {
             (u_num.clone(), u_den.clone())
         } else {
-            ((&u_num * &scale).div_ceil(&u_den), scale.clone())
+            ((u_num * &scale).div_ceil(u_den), scale.clone())
         };
         if let Some(hi) = compute_p5_hi(&un_approx, &ud_approx) {
             if hi <= EXACT_IS_COMPOSITE_MAX {
-                let lo = compute_abundant_lo(&ln_approx, &ld_approx, &l_den, last_p, hi).max(7);
+                let lo = compute_abundant_lo(&ln_approx, &ld_approx, l_den, last_p, hi).max(7);
                 if lo <= hi && hi - lo <= cfg.max_p5_sweep_span {
                     let base0 = 30 * (lo / 30);
                     let mut wheel_depth = 0u32;
                     while base0 + 30 * (1u64 << wheel_depth) <= hi {
                         wheel_depth += 1;
                     }
-                    let p_min = p5_pmin_cap(&l_den);
+                    let p_min = p5_pmin_cap(l_den);
                     let div3 = has_prime(3, es);
                     let wheel_offsets = [1u64, 7, 11, 13, 17, 19, 23, 29];
                     let blocks = 1u64 << wheel_depth;
-                    let mut exc_items = Vec::new();
+                    let mut exc_xs = Vec::new();
                     for b in 0..blocks {
                         let base = base0 + 30 * b;
                         if base > hi {
@@ -1573,26 +1834,45 @@ fn build_omega_cert_inner(
                             ) {
                                 continue;
                             }
-                            let (e_init, wits) = table.find_min_valid_exp(es, x, 2, cfg.max_exp);
-                            let mut child_es = Vec::with_capacity(es.len() + 1);
-                            child_es.push(OmegaEntry {
-                                p: x,
-                                e: e_init,
-                                fixed: false,
-                            });
-                            child_es.extend_from_slice(es);
-                            let child = build_omega_cert_inner(
-                                &child_es,
-                                x,
-                                1,
-                                depth + 1,
-                                cfg,
-                                table,
-                                shutdown_flag,
-                            )?;
-                            exc_items.push((x, (e_init, wits, child)));
+                            exc_xs.push(x);
                         }
                     }
+                    let solve_exc = |x: u64| -> Result<(u64, P5ExceptionVal), OmegaCertError> {
+                        let (e_init, wits) = table.find_min_valid_exp(es, x, 2, cfg.max_exp);
+                        let new_entry = OmegaEntry {
+                            p: x,
+                            e: e_init,
+                            fixed: false,
+                        };
+                        let mut child_es = Vec::with_capacity(es.len() + 1);
+                        child_es.push(new_entry.clone());
+                        child_es.extend_from_slice(es);
+                        let child_state = state.with_prepended(&new_entry);
+                        let child = build_omega_cert_inner(
+                            &child_es,
+                            &child_state,
+                            x,
+                            1,
+                            depth + 1,
+                            cfg,
+                            table,
+                            shutdown_flag,
+                        )?;
+                        Ok((x, (e_init, wits, child)))
+                    };
+                    let exc_items = if depth < cfg.parallel_max_depth
+                        && exc_xs.len() >= cfg.parallel_min_branch_width
+                    {
+                        exc_xs
+                            .into_par_iter()
+                            .map(solve_exc)
+                            .collect::<Result<Vec<_>, OmegaCertError>>()?
+                    } else {
+                        exc_xs
+                            .into_iter()
+                            .map(solve_exc)
+                            .collect::<Result<Vec<_>, OmegaCertError>>()?
+                    };
                     return Ok(OmegaCert::P5Sweep {
                         ln: ln_approx.to_string(),
                         ld: ld_approx.to_string(),
@@ -1609,24 +1889,32 @@ fn build_omega_cert_inner(
     }
 
     // General rem >= 2: branch on next prime if tail threshold is within max_branch_primes,
-    // otherwise split the best unfixed exponent.
+    // otherwise split the best unfixed exponent. When all entries are already fixed, allow a
+    // wider tail threshold search since exponent splitting is no longer possible.
+    let branch_limit = if choose_split_idx(es).is_none() {
+        cfg.max_branch_primes.max(2048)
+    } else {
+        cfg.max_branch_primes
+    };
     if let Some((t, tail_qs)) =
-        find_deficient_tail_threshold(table, &u_num, &u_den, last_p, rem, cfg.max_branch_primes)
+        find_deficient_tail_threshold(table, u_num, u_den, last_p, rem, branch_limit)
     {
         let primes = table.primes_in_open(last_p, t);
         if !primes.is_empty() {
-            let mut ps = Vec::with_capacity(primes.len());
-            for p in primes {
+            let build_child = |p: u64| -> Result<BranchChild, OmegaCertError> {
                 let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
-                let mut child_es = Vec::with_capacity(es.len() + 1);
-                child_es.push(OmegaEntry {
+                let new_entry = OmegaEntry {
                     p,
                     e: e_init,
                     fixed: false,
-                });
+                };
+                let mut child_es = Vec::with_capacity(es.len() + 1);
+                child_es.push(new_entry.clone());
                 child_es.extend_from_slice(es);
+                let child_state = state.with_prepended(&new_entry);
                 let child = build_omega_cert_inner(
                     &child_es,
+                    &child_state,
                     p,
                     rem - 1,
                     depth + 1,
@@ -1634,13 +1922,26 @@ fn build_omega_cert_inner(
                     table,
                     shutdown_flag,
                 )?;
-                ps.push(BranchChild {
+                Ok(BranchChild {
                     p,
                     e_init,
                     wits,
                     child,
-                });
-            }
+                })
+            };
+            let ps = if depth < cfg.parallel_max_depth
+                && primes.len() >= cfg.parallel_min_branch_width
+            {
+                primes
+                    .into_par_iter()
+                    .map(build_child)
+                    .collect::<Result<Vec<_>, OmegaCertError>>()?
+            } else {
+                primes
+                    .into_iter()
+                    .map(build_child)
+                    .collect::<Result<Vec<_>, OmegaCertError>>()?
+            };
             let tail_t = tail_qs[rem - 1] + 1;
             let c_tail = OmegaCert::Deficient {
                 qs: tail_qs,
@@ -1655,11 +1956,13 @@ fn build_omega_cert_inner(
     }
 
     // Threshold too large: split an unfixed entry
-    split_best_entry(es, last_p, rem, depth, cfg, table, shutdown_flag)
+    split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn split_best_entry(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     depth: usize,
@@ -1677,8 +1980,59 @@ fn split_best_entry(
     let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
     let es_eq = update_entry(es, idx, x.e, true);
     let es_ge = update_entry(es, idx, e_next, false);
-    let c_eq = build_omega_cert_inner(&es_eq, last_p, rem, depth + 1, cfg, table, shutdown_flag)?;
-    let c_ge = build_omega_cert_inner(&es_ge, last_p, rem, depth + 1, cfg, table, shutdown_flag)?;
+    let state_eq = state.with_updated(idx, &es_eq[idx]);
+    let state_ge = state.with_updated(idx, &es_ge[idx]);
+    let (c_eq, c_ge) = if depth < cfg.parallel_max_depth && rem >= 1 {
+        let (res_eq, res_ge) = rayon::join(
+            || {
+                build_omega_cert_inner(
+                    &es_eq,
+                    &state_eq,
+                    last_p,
+                    rem,
+                    depth + 1,
+                    cfg,
+                    table,
+                    shutdown_flag,
+                )
+            },
+            || {
+                build_omega_cert_inner(
+                    &es_ge,
+                    &state_ge,
+                    last_p,
+                    rem,
+                    depth + 1,
+                    cfg,
+                    table,
+                    shutdown_flag,
+                )
+            },
+        );
+        (res_eq?, res_ge?)
+    } else {
+        let c_eq = build_omega_cert_inner(
+            &es_eq,
+            &state_eq,
+            last_p,
+            rem,
+            depth + 1,
+            cfg,
+            table,
+            shutdown_flag,
+        )?;
+        let c_ge = build_omega_cert_inner(
+            &es_ge,
+            &state_ge,
+            last_p,
+            rem,
+            depth + 1,
+            cfg,
+            table,
+            shutdown_flag,
+        )?;
+        (c_eq, c_ge)
+    };
     Ok(OmegaCert::SplitExp {
         idx,
         e_next,
@@ -1725,8 +2079,10 @@ enum SkeletonTree {
     },
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_skeleton(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     depth: usize,
@@ -1745,9 +2101,7 @@ fn build_skeleton(
         return SkeletonTree::Leaf(id);
     }
 
-    let l_num = l_num_of(es);
-    let l_den = l_den_of(es);
-    if is_abundant_nat(&l_num, &l_den, &l_den) {
+    if is_abundant_nat(&state.l_num, &state.l_den, &state.l_den) {
         let id = pending.len();
         pending.push(PendingSubCert {
             id,
@@ -1758,9 +2112,9 @@ fn build_skeleton(
         return SkeletonTree::Leaf(id);
     }
 
-    let u_num = u_num_of(es);
-    let u_den = u_den_of(es);
-    let two_ud = &u_den << 1usize;
+    let u_num = &state.u_num;
+    let u_den = &state.u_den;
+    let two_ud = u_den << 1usize;
 
     // Check immediate deficient
     let qs = table.first_k_primes_gt(last_p, rem);
@@ -1770,7 +2124,7 @@ fn build_skeleton(
     let prod_qm1 = qs
         .iter()
         .fold(BigUint::one(), |acc, &q| acc * BigUint::from(q - 1));
-    if &u_num * prod_q <= &two_ud * prod_qm1 {
+    if u_num * prod_q <= &two_ud * prod_qm1 {
         let id = pending.len();
         pending.push(PendingSubCert {
             id,
@@ -1781,14 +2135,34 @@ fn build_skeleton(
         return SkeletonTree::Leaf(id);
     }
 
-    if u_num >= two_ud {
+    if *u_num >= two_ud {
         if let Some(idx) = choose_split_idx(es) {
             let x = &es[idx];
             let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
             let es_eq = update_entry(es, idx, x.e, true);
             let es_ge = update_entry(es, idx, e_next, false);
-            let c_eq = build_skeleton(&es_eq, last_p, rem, depth + 1, cfg, table, pending);
-            let c_ge = build_skeleton(&es_ge, last_p, rem, depth + 1, cfg, table, pending);
+            let state_eq = state.with_updated(idx, &es_eq[idx]);
+            let state_ge = state.with_updated(idx, &es_ge[idx]);
+            let c_eq = build_skeleton(
+                &es_eq,
+                &state_eq,
+                last_p,
+                rem,
+                depth + 1,
+                cfg,
+                table,
+                pending,
+            );
+            let c_ge = build_skeleton(
+                &es_ge,
+                &state_ge,
+                last_p,
+                rem,
+                depth + 1,
+                cfg,
+                table,
+                pending,
+            );
             return SkeletonTree::SplitExp {
                 idx,
                 e_next,
@@ -1803,24 +2177,36 @@ fn build_skeleton(
     }
 
     if let Some((t, _)) =
-        find_deficient_tail_threshold(table, &u_num, &u_den, last_p, rem, cfg.max_branch_primes)
+        find_deficient_tail_threshold(table, u_num, u_den, last_p, rem, cfg.max_branch_primes)
     {
         let primes = table.primes_in_open(last_p, t);
         if !primes.is_empty() {
             let mut ps = Vec::with_capacity(primes.len());
             for p in primes {
                 let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
-                let mut child_es = Vec::with_capacity(es.len() + 1);
-                child_es.push(OmegaEntry {
+                let new_entry = OmegaEntry {
                     p,
                     e: e_init,
                     fixed: false,
-                });
+                };
+                let mut child_es = Vec::with_capacity(es.len() + 1);
+                child_es.push(new_entry.clone());
                 child_es.extend_from_slice(es);
-                let child = build_skeleton(&child_es, p, rem - 1, depth + 1, cfg, table, pending);
+                let child_state = state.with_prepended(&new_entry);
+                let child = build_skeleton(
+                    &child_es,
+                    &child_state,
+                    p,
+                    rem - 1,
+                    depth + 1,
+                    cfg,
+                    table,
+                    pending,
+                );
                 ps.push((p, e_init, wits, child));
             }
-            let c_tail = build_skeleton(es, t - 1, rem, cfg.shard_depth, cfg, table, pending);
+            let c_tail =
+                build_skeleton(es, state, t - 1, rem, cfg.shard_depth, cfg, table, pending);
             return SkeletonTree::BranchNext {
                 ps,
                 t,
@@ -1837,8 +2223,28 @@ fn build_skeleton(
         let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
         let es_eq = update_entry(es, idx, x.e, true);
         let es_ge = update_entry(es, idx, e_next, false);
-        let c_eq = build_skeleton(&es_eq, last_p, rem, depth + 1, cfg, table, pending);
-        let c_ge = build_skeleton(&es_ge, last_p, rem, depth + 1, cfg, table, pending);
+        let state_eq = state.with_updated(idx, &es_eq[idx]);
+        let state_ge = state.with_updated(idx, &es_ge[idx]);
+        let c_eq = build_skeleton(
+            &es_eq,
+            &state_eq,
+            last_p,
+            rem,
+            depth + 1,
+            cfg,
+            table,
+            pending,
+        );
+        let c_ge = build_skeleton(
+            &es_ge,
+            &state_ge,
+            last_p,
+            rem,
+            depth + 1,
+            cfg,
+            table,
+            pending,
+        );
         return SkeletonTree::SplitExp {
             idx,
             e_next,
@@ -2751,13 +3157,16 @@ fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
+static ATOMIC_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 fn write_text_atomic(path: &Path, content: &str) -> Result<(), OmegaCertError> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("omega_cert.tmp");
-    let tmp_path = parent.join(format!(".{}.tmp.{}", file_name, std::process::id()));
+    let seq = ATOMIC_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = parent.join(format!(".{}.tmp.{}.{}", file_name, std::process::id(), seq));
     std::fs::write(&tmp_path, content).map_err(|e| {
         OmegaCertError::IoError(format!("failed to write '{}': {}", tmp_path.display(), e))
     })?;
@@ -2770,6 +3179,207 @@ fn write_text_atomic(path: &Path, content: &str) -> Result<(), OmegaCertError> {
             e
         ))
     })
+}
+
+// ---------------------------------------------------------------------------
+// Incremental Frontier Checkpointing
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct OmegaCheckpointMeta {
+    schema_version: u32,
+    config_digest: String,
+    omega_max: usize,
+    div3: bool,
+    shard_depth: usize,
+    max_exp: u32,
+    max_branch_primes: usize,
+    frontier_count: usize,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct FrontierCheckpointFile {
+    schema_version: u32,
+    config_digest: String,
+    frontier_id: usize,
+    subcert_sha256: String,
+    subcert_json: String,
+}
+
+fn frontier_checkpoint_path(ckpt_dir: &Path, frontier_id: usize) -> PathBuf {
+    ckpt_dir.join(format!("frontier_{:06}.json", frontier_id))
+}
+
+fn ensure_checkpoint_meta(
+    ckpt_dir: &Path,
+    cfg: &OmegaSearchConfig,
+    config_digest: &str,
+    frontier_count: usize,
+) -> Result<(), OmegaCertError> {
+    std::fs::create_dir_all(ckpt_dir).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to create checkpoint directory '{}': {}",
+            ckpt_dir.display(),
+            e
+        ))
+    })?;
+    let meta_path = ckpt_dir.join("meta.json");
+    let expected = OmegaCheckpointMeta {
+        schema_version: 1,
+        config_digest: config_digest.to_string(),
+        omega_max: cfg.omega_max,
+        div3: cfg.div3,
+        shard_depth: cfg.shard_depth,
+        max_exp: cfg.max_exp,
+        max_branch_primes: cfg.max_branch_primes,
+        frontier_count,
+    };
+    if meta_path.exists() {
+        let raw = std::fs::read_to_string(&meta_path).map_err(|e| {
+            OmegaCertError::IoError(format!(
+                "failed to read checkpoint metadata '{}': {}",
+                meta_path.display(),
+                e
+            ))
+        })?;
+        let existing: OmegaCheckpointMeta = serde_json::from_str(&raw).map_err(|e| {
+            OmegaCertError::InvalidConfig(format!(
+                "corrupt checkpoint metadata '{}': {}",
+                meta_path.display(),
+                e
+            ))
+        })?;
+        if existing.config_digest != expected.config_digest
+            || existing.frontier_count != expected.frontier_count
+        {
+            return Err(OmegaCertError::InvalidConfig(format!(
+                "checkpoint config mismatch in '{}': existing checkpoint has omega_max={}, div3={}, shard_depth={}, max_exp={}, max_branch_primes={}, frontier_count={} (digest={}), but current run has omega_max={}, div3={}, shard_depth={}, max_exp={}, max_branch_primes={}, frontier_count={} (digest={}); remove '{}' to start fresh",
+                ckpt_dir.display(),
+                existing.omega_max,
+                existing.div3,
+                existing.shard_depth,
+                existing.max_exp,
+                existing.max_branch_primes,
+                existing.frontier_count,
+                existing.config_digest,
+                expected.omega_max,
+                expected.div3,
+                expected.shard_depth,
+                expected.max_exp,
+                expected.max_branch_primes,
+                expected.frontier_count,
+                expected.config_digest,
+                ckpt_dir.display(),
+            )));
+        }
+        Ok(())
+    } else {
+        let json = serde_json::to_string(&expected).map_err(|e| {
+            OmegaCertError::IoError(format!("failed to serialize checkpoint metadata: {}", e))
+        })?;
+        write_text_atomic(&meta_path, &json)
+    }
+}
+
+fn write_frontier_checkpoint(
+    ckpt_dir: &Path,
+    config_digest: &str,
+    subcert: &SolvedSubCert,
+) -> Result<(), OmegaCertError> {
+    let subcert_json = serde_json::to_string(subcert).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to serialize frontier {} checkpoint: {}",
+            subcert.id, e
+        ))
+    })?;
+    let subcert_sha256 = sha256_hex(subcert_json.as_bytes());
+    let wrapper = FrontierCheckpointFile {
+        schema_version: 1,
+        config_digest: config_digest.to_string(),
+        frontier_id: subcert.id,
+        subcert_sha256,
+        subcert_json,
+    };
+    let content = serde_json::to_string(&wrapper).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to serialize frontier {} checkpoint envelope: {}",
+            subcert.id, e
+        ))
+    })?;
+    let path = frontier_checkpoint_path(ckpt_dir, subcert.id);
+    write_text_atomic(&path, &content)
+}
+
+fn verify_frontier_checkpoint_file(
+    path: &Path,
+    expected_digest: &str,
+    expected_id: usize,
+) -> Result<FrontierCheckpointFile, OmegaCertError> {
+    let raw = std::fs::read_to_string(path).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to read frontier checkpoint '{}': {}",
+            path.display(),
+            e
+        ))
+    })?;
+    let ckpt: FrontierCheckpointFile = serde_json::from_str(&raw).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to parse frontier checkpoint '{}': {}",
+            path.display(),
+            e
+        ))
+    })?;
+    if ckpt.config_digest != expected_digest {
+        return Err(OmegaCertError::InvalidConfig(format!(
+            "frontier checkpoint '{}' config digest mismatch (found {}, expected {})",
+            path.display(),
+            ckpt.config_digest,
+            expected_digest
+        )));
+    }
+    if ckpt.frontier_id != expected_id {
+        return Err(OmegaCertError::InvalidConfig(format!(
+            "frontier checkpoint '{}' frontier_id mismatch (found {}, expected {})",
+            path.display(),
+            ckpt.frontier_id,
+            expected_id
+        )));
+    }
+    let actual_sha = sha256_hex(ckpt.subcert_json.as_bytes());
+    if actual_sha != ckpt.subcert_sha256 {
+        return Err(OmegaCertError::IoError(format!(
+            "frontier checkpoint '{}' SHA-256 mismatch (found {}, expected {})",
+            path.display(),
+            actual_sha,
+            ckpt.subcert_sha256
+        )));
+    }
+    Ok(ckpt)
+}
+
+fn load_frontier_checkpoint(
+    ckpt_dir: &Path,
+    expected_digest: &str,
+    frontier_id: usize,
+) -> Result<SolvedSubCert, OmegaCertError> {
+    let path = frontier_checkpoint_path(ckpt_dir, frontier_id);
+    let ckpt = verify_frontier_checkpoint_file(&path, expected_digest, frontier_id)?;
+    serde_json::from_str(&ckpt.subcert_json).map_err(|e| {
+        OmegaCertError::IoError(format!(
+            "failed to deserialize frontier {} subcert from '{}': {}",
+            frontier_id,
+            path.display(),
+            e
+        ))
+    })
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct EmitOmegaStats {
+    frontier_total: usize,
+    resumed_frontiers: usize,
+    solved_frontiers: usize,
+    verify_calls: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -2786,6 +3396,16 @@ pub fn emit_omega_sharded_cert(
     shutdown_flag: Option<&AtomicBool>,
     emit_progress: bool,
 ) -> Result<OmegaCertSummary, OmegaCertError> {
+    emit_omega_sharded_cert_with_stats(cfg, out_dir, shutdown_flag, emit_progress)
+        .map(|(summary, _)| summary)
+}
+
+fn emit_omega_sharded_cert_with_stats(
+    cfg: &OmegaSearchConfig,
+    out_dir: &Path,
+    shutdown_flag: Option<&AtomicBool>,
+    emit_progress: bool,
+) -> Result<(OmegaCertSummary, EmitOmegaStats), OmegaCertError> {
     if cfg.omega_max == 0 || cfg.omega_max > MAX_SUPPORTED_OMEGA {
         return Err(OmegaCertError::InvalidConfig(format!(
             "omega_max must be in 1..={}, got {}",
@@ -2808,12 +3428,14 @@ pub fn emit_omega_sharded_cert(
 
     let table = OmegaPrimeTable::new();
     let (init_es, init_last_p, init_rem) = cfg.initial_state();
+    let init_state = AbundancyState::from_entries(&init_es);
     let namespace = infer_omega_lean_namespace(out_dir);
     let module_prefix = cfg.resolved_module_prefix();
 
     let mut pending = Vec::new();
     let raw_skel = build_skeleton(
         &init_es,
+        &init_state,
         init_last_p,
         init_rem,
         0,
@@ -2822,9 +3444,27 @@ pub fn emit_omega_sharded_cert(
         &mut pending,
     );
 
+    let config_digest = cfg.checkpoint_fingerprint();
+    let ckpt_dir = out_dir.join(OMEGA_CHECKPOINT_DIR_NAME);
+    ensure_checkpoint_meta(&ckpt_dir, cfg, &config_digest, pending.len())?;
+
+    // Inspect existing checkpoint files and solve only missing frontier IDs.
+    // Completed frontier ASTs are written atomically to disk and dropped from RAM until final packing.
+    let mut missing: Vec<&PendingSubCert> = Vec::with_capacity(pending.len());
+    let mut resumed_frontiers = 0usize;
+    for p in &pending {
+        let ckpt_path = frontier_checkpoint_path(&ckpt_dir, p.id);
+        if ckpt_path.exists() {
+            let _ = verify_frontier_checkpoint_file(&ckpt_path, &config_digest, p.id)?;
+            resumed_frontiers += 1;
+        } else {
+            missing.push(p);
+        }
+    }
+
     if emit_progress {
         eprintln!(
-            "[omega-cert] skeleton built for {}omega <= {} (frontier={}, prefix={}, namespace={})",
+            "[omega-cert] skeleton built for {}omega <= {} (frontier={}, resumed={}, remaining={}, prefix={}, namespace={})",
             if cfg.div3 {
                 "3 | N, "
             } else {
@@ -2832,44 +3472,51 @@ pub fn emit_omega_sharded_cert(
             },
             cfg.omega_max,
             pending.len(),
+            resumed_frontiers,
+            missing.len(),
             module_prefix,
             namespace
         );
     }
 
-    // Solve all frontier subtrees in parallel via Rayon
-    let solved_vec: Vec<SolvedSubCert> = pending
-        .par_iter()
-        .map(|p| {
-            if emit_progress {
-                eprintln!(
-                    "[omega-cert] solving frontier {}/{}: last_p={}, rem={}, es={:?}",
-                    p.id + 1,
-                    pending.len(),
-                    p.last_p,
-                    p.rem,
-                    p.es.iter().map(|x| (x.p, x.e, x.fixed)).collect::<Vec<_>>()
-                );
-            }
-            let cert = build_omega_cert(&p.es, p.last_p, p.rem, cfg, &table, shutdown_flag)?;
-            let fuel = cert.required_fuel();
-            let node_count = cert.node_count();
-            if !verify_cert(fuel, &cert, &p.es, p.last_p, p.rem) {
-                return Err(OmegaCertError::SelfVerificationFailed(format!(
-                    "frontier subcert {} failed verify_cert (last_p={}, rem={}, fuel={})",
-                    p.id, p.last_p, p.rem, fuel
-                )));
-            }
-            Ok(SolvedSubCert {
-                id: p.id,
-                es: p.es.clone(),
-                last_p: p.last_p,
-                rem: p.rem,
-                fuel,
-                node_count,
-                cert,
-            })
-        })
+    let solved_frontiers = AtomicUsize::new(0);
+    missing.par_iter().try_for_each(|p| {
+        if shutdown_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            return Err(OmegaCertError::Interrupted);
+        }
+        if emit_progress {
+            eprintln!(
+                "[omega-cert] solving frontier {}/{}: last_p={}, rem={}, es={:?}",
+                p.id + 1,
+                pending.len(),
+                p.last_p,
+                p.rem,
+                p.es.iter().map(|x| (x.p, x.e, x.fixed)).collect::<Vec<_>>()
+            );
+        }
+        let cert = build_omega_cert(&p.es, p.last_p, p.rem, cfg, &table, shutdown_flag)?;
+        let fuel = cert.required_fuel();
+        let node_count = cert.node_count();
+        let sc = SolvedSubCert {
+            id: p.id,
+            es: p.es.clone(),
+            last_p: p.last_p,
+            rem: p.rem,
+            fuel,
+            node_count,
+            cert,
+        };
+        write_frontier_checkpoint(&ckpt_dir, &config_digest, &sc)?;
+        // Drop `sc` immediately so its AST does not stay resident in RAM while other frontiers run.
+        drop(sc);
+        solved_frontiers.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    })?;
+
+    // Reload all verified frontier checkpoints in deterministic frontier ID order for final packing.
+    let solved_vec: Vec<SolvedSubCert> = (0..pending.len())
+        .into_par_iter()
+        .map(|id| load_frontier_checkpoint(&ckpt_dir, &config_digest, id))
         .collect::<Result<Vec<_>, OmegaCertError>>()?;
 
     let mut solved_slots: Vec<Option<SolvedSubCert>> = solved_vec.into_iter().map(Some).collect();
@@ -2888,15 +3535,22 @@ pub fn emit_omega_sharded_cert(
     for (id, slot) in solved_slots.into_iter().enumerate() {
         if let Some(mut sc) = slot {
             sc.fuel = leaf_fuels[id].max(sc.fuel);
-            if !verify_cert(sc.fuel, &sc.cert, &sc.es, sc.last_p, sc.rem) {
-                return Err(OmegaCertError::SelfVerificationFailed(format!(
-                    "subCert_{} failed verify_cert after sharding (fuel={})",
-                    sc.id, sc.fuel
-                )));
-            }
             active_subcerts.push(sc);
         }
     }
+
+    // Single parallel self-verification pass over all active sub-certificates with final fuels.
+    let verify_calls = AtomicUsize::new(0);
+    active_subcerts.par_iter().try_for_each(|sc| {
+        verify_calls.fetch_add(1, Ordering::Relaxed);
+        if !verify_cert(sc.fuel, &sc.cert, &sc.es, sc.last_p, sc.rem) {
+            return Err(OmegaCertError::SelfVerificationFailed(format!(
+                "subCert_{} failed verify_cert after sharding (fuel={})",
+                sc.id, sc.fuel
+            )));
+        }
+        Ok(())
+    })?;
 
     let total_subcerts = active_subcerts.len();
     let total_nodes: usize = active_subcerts.iter().map(|s| s.node_count).sum();
@@ -2913,45 +3567,55 @@ pub fn emit_omega_sharded_cert(
         })?;
     }
 
-    let mut shard_modules = Vec::with_capacity(shards.len());
-    let mut shard_paths = Vec::with_capacity(shards.len());
-    let mut manifest_entries = Vec::with_capacity(shards.len());
+    // Parallelize shard Lean rendering, compact JSON serialization, SHA-256 hashing, and atomic writes,
+    // collecting manifest entries in deterministic shard index order.
+    let emitted: Vec<(String, PathBuf, OmegaShardManifestEntry)> = shards
+        .par_iter()
+        .enumerate()
+        .map(|(idx, shard_subcerts)| {
+            let shard_id = format!("shard_{:06}", idx);
+            let shard_mod = format!("{}Shard{}", module_prefix, idx);
+            let lean_file = format!("{}.lean", shard_mod);
+            let lean_path = out_dir.join(&lean_file);
+            let lean_content = render_omega_shard_module(&module_prefix, idx, cfg, shard_subcerts);
+            let lean_sha256 = sha256_hex(lean_content.as_bytes());
+            write_text_atomic(&lean_path, &lean_content)?;
 
-    for (idx, shard_subcerts) in shards.iter().enumerate() {
-        let shard_id = format!("shard_{:06}", idx);
-        let shard_mod = format!("{}Shard{}", module_prefix, idx);
-        let lean_file = format!("{}.lean", shard_mod);
-        let lean_path = out_dir.join(&lean_file);
-        let lean_content = render_omega_shard_module(&module_prefix, idx, cfg, shard_subcerts);
-        let lean_sha256 = sha256_hex(lean_content.as_bytes());
-        write_text_atomic(&lean_path, &lean_content)?;
+            let (json_file, json_sha256) = if cfg.emit_json_bundle {
+                let jf = format!("shards/{}.json", shard_id);
+                let jp = out_dir.join(&jf);
+                let jcontent = serde_json::to_string(shard_subcerts).map_err(|e| {
+                    OmegaCertError::IoError(format!("failed to serialize shard JSON: {}", e))
+                })?;
+                let jhash = sha256_hex(jcontent.as_bytes());
+                write_text_atomic(&jp, &jcontent)?;
+                (Some(jf), Some(jhash))
+            } else {
+                (None, None)
+            };
 
-        let (json_file, json_sha256) = if cfg.emit_json_bundle {
-            let jf = format!("shards/{}.json", shard_id);
-            let jp = out_dir.join(&jf);
-            let jcontent = serde_json::to_string_pretty(shard_subcerts).map_err(|e| {
-                OmegaCertError::IoError(format!("failed to serialize shard JSON: {}", e))
-            })?;
-            let jhash = sha256_hex(jcontent.as_bytes());
-            write_text_atomic(&jp, &jcontent)?;
-            (Some(jf), Some(jhash))
-        } else {
-            (None, None)
-        };
+            let shard_nodes: usize = shard_subcerts.iter().map(|s| s.node_count).sum();
+            let entry = OmegaShardManifestEntry {
+                shard_id,
+                module_name: shard_mod.clone(),
+                lean_file,
+                lean_sha256,
+                json_file,
+                json_sha256,
+                subcert_count: shard_subcerts.len(),
+                node_count: shard_nodes,
+            };
+            Ok((shard_mod, lean_path, entry))
+        })
+        .collect::<Result<Vec<_>, OmegaCertError>>()?;
 
-        let shard_nodes: usize = shard_subcerts.iter().map(|s| s.node_count).sum();
-        shard_modules.push(shard_mod.clone());
+    let mut shard_modules = Vec::with_capacity(emitted.len());
+    let mut shard_paths = Vec::with_capacity(emitted.len());
+    let mut manifest_entries = Vec::with_capacity(emitted.len());
+    for (shard_mod, lean_path, entry) in emitted {
+        shard_modules.push(shard_mod);
         shard_paths.push(lean_path);
-        manifest_entries.push(OmegaShardManifestEntry {
-            shard_id,
-            module_name: shard_mod,
-            lean_file,
-            lean_sha256,
-            json_file,
-            json_sha256,
-            subcert_count: shard_subcerts.len(),
-            node_count: shard_nodes,
-        });
+        manifest_entries.push(entry);
     }
 
     let assembly_file = format!("{}.lean", module_prefix);
@@ -2993,19 +3657,32 @@ pub fn emit_omega_sharded_cert(
         None
     };
 
-    Ok(OmegaCertSummary {
-        omega_max: cfg.omega_max,
-        div3: cfg.div3,
-        namespace,
-        module_prefix,
-        shard_count: shard_paths.len(),
-        subcert_count: total_subcerts,
-        total_nodes,
-        root_fuel,
-        assembly_path,
-        manifest_path,
-        shard_paths,
-    })
+    // Clean up frontier checkpoints only after all final artifacts have been written atomically.
+    let _ = std::fs::remove_dir_all(&ckpt_dir);
+
+    let stats = EmitOmegaStats {
+        frontier_total: pending.len(),
+        resumed_frontiers,
+        solved_frontiers: solved_frontiers.load(Ordering::Relaxed),
+        verify_calls: verify_calls.load(Ordering::Relaxed),
+    };
+
+    Ok((
+        OmegaCertSummary {
+            omega_max: cfg.omega_max,
+            div3: cfg.div3,
+            namespace,
+            module_prefix,
+            shard_count: shard_paths.len(),
+            subcert_count: total_subcerts,
+            total_nodes,
+            root_fuel,
+            assembly_path,
+            manifest_path,
+            shard_paths,
+        },
+        stats,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -3190,6 +3867,7 @@ mod tests {
         let cfg7 = OmegaSearchConfig::default();
         assert_eq!(cfg7.omega_max, 7);
         assert!(cfg7.div3);
+        assert_eq!(cfg7.max_recursion_depth, DEFAULT_OMEGA_MAX_RECURSION_DEPTH);
         assert_eq!(cfg7.resolved_module_prefix(), "Div3Omega8Cert");
         assert_eq!(
             infer_omega_lean_namespace(Path::new("lean4-proofs/UALBF/QPN")),
@@ -3199,5 +3877,304 @@ mod tests {
             infer_omega_lean_namespace(Path::new("/tmp/out")),
             "UALBF.QPN"
         );
+    }
+
+    #[test]
+    fn test_abundancy_state_incremental_matches_full_folds_on_all_transitions() {
+        let assert_matches = |label: &str, es: &[OmegaEntry], st: &AbundancyState| {
+            assert_eq!(st.l_num, l_num_of(es), "{label}: l_num mismatch");
+            assert_eq!(st.l_den, l_den_of(es), "{label}: l_den mismatch");
+            assert_eq!(st.u_num, u_num_of(es), "{label}: u_num mismatch");
+            assert_eq!(st.u_den, u_den_of(es), "{label}: u_den mismatch");
+            assert_eq!(st.factors.len(), es.len(), "{label}: factors len mismatch");
+        };
+
+        // Initial state
+        let mut es = vec![OmegaEntry {
+            p: 3,
+            e: 4,
+            fixed: false,
+        }];
+        let mut st = AbundancyState::from_entries(&es);
+        assert_matches("initial", &es, &st);
+
+        // BranchNext / P5Sweep prepend transitions
+        for (p, e) in [(5u64, 6u32), (17, 2), (37, 22), (73, 4)] {
+            let entry = OmegaEntry { p, e, fixed: false };
+            es.insert(0, entry.clone());
+            st = st.with_prepended(&entry);
+            assert_matches(&format!("prepend p={p}^{e}"), &es, &st);
+        }
+
+        // SplitExp c_eq (fix entry at idx = 2)
+        let idx_fix = 2;
+        let es_eq = update_entry(&es, idx_fix, es[idx_fix].e, true);
+        let st_eq = st.with_updated(idx_fix, &es_eq[idx_fix]);
+        assert_matches("split_exp c_eq", &es_eq, &st_eq);
+
+        // SplitExp c_ge (lift unfixed exponent at idx = 2)
+        let es_ge = update_entry(&es, idx_fix, es[idx_fix].e + 4, false);
+        let st_ge = st.with_updated(idx_fix, &es_ge[idx_fix]);
+        assert_matches("split_exp c_ge", &es_ge, &st_ge);
+
+        // MultilinearResolve sequential in-place lifts on multiple unfixed entries
+        let mut ml_es = es.clone();
+        let mut ml_st = st.clone();
+        for (idx, delta) in [(0usize, 2u32), (1, 4), (3, 2)] {
+            let updated = OmegaEntry {
+                p: ml_es[idx].p,
+                e: ml_es[idx].e + delta,
+                fixed: false,
+            };
+            ml_es[idx] = updated.clone();
+            ml_st.update_in_place(idx, &updated);
+            assert_matches(&format!("multilinear idx={idx}"), &ml_es, &ml_st);
+        }
+
+        // Empty state (coprime to 3 initial state)
+        let empty_es: Vec<OmegaEntry> = Vec::new();
+        let empty_st = AbundancyState::from_entries(&empty_es);
+        assert_matches("empty", &empty_es, &empty_st);
+    }
+
+    #[test]
+    fn test_cattaneo_witness_cache_parity_and_es_independence() {
+        let cached = OmegaPrimeTable::with_caching(true);
+        let uncached = OmegaPrimeTable::with_caching(false);
+
+        let es_div3 = vec![
+            OmegaEntry {
+                p: 5,
+                e: 6,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 3,
+                e: 4,
+                fixed: true,
+            },
+        ];
+        let es_no5 = vec![OmegaEntry {
+            p: 3,
+            e: 4,
+            fixed: true,
+        }];
+        let es_empty: Vec<OmegaEntry> = Vec::new();
+
+        let primes = [7u64, 11, 13, 17, 19, 23, 29, 31, 37, 41, 53, 61, 73, 101];
+        let exps = [2u32, 4, 6, 8, 10, 12, 14, 16, 18, 22];
+
+        // Query twice across varying `es` slices to exercise both cache misses and cache hits
+        // while confirming `es`-dependent `Coprime` and `Mod3` checks are never cached across `es`.
+        for _pass in 0..2 {
+            for &p in &primes {
+                for &k in &exps {
+                    for es in [&es_div3[..], &es_no5[..], &es_empty[..]] {
+                        let w_cached = cached.find_exp_witness(es, p, k);
+                        let w_uncached = uncached.find_exp_witness(es, p, k);
+                        assert_eq!(
+                            w_cached, w_uncached,
+                            "witness mismatch for p={p}, k={k}, es={es:?}"
+                        );
+                        if let Some(ref w) = w_cached {
+                            assert!(
+                                check_exp_wit(es, p, k, w),
+                                "returned witness {w:?} failed check_exp_wit for p={p}, k={k}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Specifically verify Coprime witness for (p=11, k=4) depends on whether 5 is in `es`
+        assert_eq!(
+            cached.find_exp_witness(&es_div3, 11, 4),
+            Some(ExpWitness::Coprime { q: 5 })
+        );
+        assert_eq!(
+            cached.find_exp_witness(&es_no5, 11, 4),
+            uncached.find_exp_witness(&es_no5, 11, 4)
+        );
+        assert_ne!(
+            cached.find_exp_witness(&es_no5, 11, 4),
+            Some(ExpWitness::Coprime { q: 5 })
+        );
+
+        // Concurrent Rayon lookup parity
+        let pairs: Vec<(u64, u32)> = primes
+            .iter()
+            .flat_map(|&p| exps.iter().map(move |&k| (p, k)))
+            .collect();
+        let par_results: Vec<Option<ExpWitness>> = pairs
+            .par_iter()
+            .map(|&(p, k)| cached.find_exp_witness(&es_empty, p, k))
+            .collect();
+        for (&(p, k), w_par) in pairs.iter().zip(par_results.iter()) {
+            assert_eq!(*w_par, uncached.find_exp_witness(&es_empty, p, k));
+            if let Some(w) = w_par {
+                assert!(check_exp_wit(&es_empty, p, k, w));
+            }
+        }
+    }
+
+    #[test]
+    fn test_configurable_max_recursion_depth_and_nested_work_stealing_determinism() {
+        let table = OmegaPrimeTable::new();
+        let es = vec![OmegaEntry {
+            p: 3,
+            e: 4,
+            fixed: false,
+        }];
+
+        // Very low recursion depth must fail with SearchExhausted
+        let cfg_shallow = OmegaSearchConfig {
+            omega_max: 5,
+            div3: true,
+            max_recursion_depth: 1,
+            ..OmegaSearchConfig::default()
+        };
+        let err = build_omega_cert(&es, 3, 4, &cfg_shallow, &table, None)
+            .expect_err("max_recursion_depth=1 should exhaust");
+        assert!(
+            matches!(err, OmegaCertError::SearchExhausted(ref msg) if msg.contains("max recursion depth (1)")),
+            "unexpected error: {err:?}"
+        );
+
+        // Sequential (parallel_max_depth = 0) vs nested work-stealing (parallel_max_depth = 12)
+        // must produce byte-for-byte identical OmegaCert ASTs.
+        let cfg_seq = OmegaSearchConfig {
+            omega_max: 5,
+            div3: true,
+            parallel_max_depth: 0,
+            ..OmegaSearchConfig::default()
+        };
+        let cfg_par = OmegaSearchConfig {
+            omega_max: 5,
+            div3: true,
+            parallel_max_depth: 12,
+            ..OmegaSearchConfig::default()
+        };
+        let cert_seq = build_omega_cert(&es, 3, 4, &cfg_seq, &table, None)
+            .expect("sequential build should succeed");
+        let cert_par = build_omega_cert(&es, 3, 4, &cfg_par, &table, None)
+            .expect("parallel build should succeed");
+        assert_eq!(cert_seq, cert_par);
+        assert!(cert_par.node_count() > 10);
+        assert!(verify_cert(cert_par.required_fuel(), &cert_par, &es, 3, 4));
+    }
+
+    #[test]
+    fn test_frontier_checkpoint_interrupt_resume_single_verify_and_compact_json() {
+        let pid = std::process::id();
+        let dir_full = std::env::temp_dir().join(format!("ualbf_omega_ckpt_full_{pid}"));
+        let dir_resume = std::env::temp_dir().join(format!("ualbf_omega_ckpt_resume_{pid}"));
+        let _ = std::fs::remove_dir_all(&dir_full);
+        let _ = std::fs::remove_dir_all(&dir_resume);
+
+        let cfg = OmegaSearchConfig {
+            omega_max: 5,
+            div3: true,
+            shard_depth: 2,
+            max_shard_nodes: 16,
+            ..OmegaSearchConfig::default()
+        };
+
+        // 1. Uninterrupted baseline run
+        let (summary_full, stats_full) =
+            emit_omega_sharded_cert_with_stats(&cfg, &dir_full, None, false)
+                .expect("uninterrupted div3 omega<=5 should succeed");
+        assert!(stats_full.frontier_total >= 2);
+        assert_eq!(stats_full.resumed_frontiers, 0);
+        assert_eq!(stats_full.solved_frontiers, stats_full.frontier_total);
+        // Self-verification executes exactly once per active sub-certificate
+        assert_eq!(stats_full.verify_calls, summary_full.subcert_count);
+        // Checkpoints cleaned up on successful completion
+        assert!(!dir_full.join(OMEGA_CHECKPOINT_DIR_NAME).exists());
+
+        // Verify shard JSON files are compact (no pretty-print newlines)
+        let manifest_full_text =
+            std::fs::read_to_string(summary_full.manifest_path.as_ref().unwrap()).unwrap();
+        let manifest_full: OmegaBundleManifest = serde_json::from_str(&manifest_full_text).unwrap();
+        for entry in &manifest_full.shards {
+            let jtext =
+                std::fs::read_to_string(dir_full.join(entry.json_file.as_ref().unwrap())).unwrap();
+            assert!(
+                !jtext.contains('\n'),
+                "shard JSON {} should be compact single-line JSON",
+                entry.shard_id
+            );
+        }
+
+        // 2. Simulate a mid-frontier interruption:
+        // First trigger an immediate interrupt to verify meta.json is written and Interrupted is returned.
+        let shutdown = AtomicBool::new(true);
+        let interrupted =
+            emit_omega_sharded_cert_with_stats(&cfg, &dir_resume, Some(&shutdown), false);
+        assert_eq!(interrupted.unwrap_err(), OmegaCertError::Interrupted);
+        let ckpt_dir = dir_resume.join(OMEGA_CHECKPOINT_DIR_NAME);
+        assert!(ckpt_dir.join("meta.json").exists());
+
+        // Now populate half of the frontier checkpoints as if completed prior to SIGINT
+        let table = OmegaPrimeTable::new();
+        let (init_es, init_last_p, init_rem) = cfg.initial_state();
+        let init_state = AbundancyState::from_entries(&init_es);
+        let mut pending = Vec::new();
+        let _ = build_skeleton(
+            &init_es,
+            &init_state,
+            init_last_p,
+            init_rem,
+            0,
+            &cfg,
+            &table,
+            &mut pending,
+        );
+        let pre_solved = pending.len() / 2;
+        assert!(pre_solved >= 1);
+        let digest = cfg.checkpoint_fingerprint();
+        for p in &pending[..pre_solved] {
+            let cert = build_omega_cert(&p.es, p.last_p, p.rem, &cfg, &table, None).unwrap();
+            let sc = SolvedSubCert {
+                id: p.id,
+                es: p.es.clone(),
+                last_p: p.last_p,
+                rem: p.rem,
+                fuel: cert.required_fuel(),
+                node_count: cert.node_count(),
+                cert,
+            };
+            write_frontier_checkpoint(&ckpt_dir, &digest, &sc).unwrap();
+        }
+
+        // 3. Mismatched config must be cleanly rejected with InvalidConfig
+        let bad_cfg = OmegaSearchConfig {
+            max_exp: cfg.max_exp + 2,
+            ..cfg.clone()
+        };
+        let mismatch = emit_omega_sharded_cert_with_stats(&bad_cfg, &dir_resume, None, false);
+        assert!(
+            matches!(mismatch, Err(OmegaCertError::InvalidConfig(ref msg)) if msg.contains("checkpoint config mismatch")),
+            "expected checkpoint config mismatch error, got {mismatch:?}"
+        );
+
+        // 4. Resume with matching config: solves only remaining frontiers and produces exact same manifest SHA-256 hashes
+        let (summary_resume, stats_resume) =
+            emit_omega_sharded_cert_with_stats(&cfg, &dir_resume, None, false)
+                .expect("resumed div3 omega<=5 should succeed");
+        assert_eq!(stats_resume.resumed_frontiers, pre_solved);
+        assert_eq!(stats_resume.solved_frontiers, pending.len() - pre_solved);
+        assert_eq!(stats_resume.verify_calls, summary_resume.subcert_count);
+        assert!(!ckpt_dir.exists());
+
+        let manifest_resume_text =
+            std::fs::read_to_string(summary_resume.manifest_path.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            manifest_full_text, manifest_resume_text,
+            "resumed run must produce exact same manifest.json and SHA-256 hashes as uninterrupted run"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir_full);
+        let _ = std::fs::remove_dir_all(&dir_resume);
     }
 }
