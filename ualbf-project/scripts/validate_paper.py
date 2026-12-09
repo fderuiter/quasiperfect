@@ -223,6 +223,145 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
 
 GENERATED_PAPER_INPUTS = {"telemetry.tex", "verification_manifest.tex"}
 
+_LEAN_DECL_PATTERN = re.compile(
+    r"^\s*(?:(?:private|protected|noncomputable|unsafe|partial|local|scoped)\s+)*"
+    r"(?:theorem|lemma|def|abbrev|structure|inductive|axiom)\s+([A-Za-z_][A-Za-z0-9_']*)"
+)
+_LEAN_THEOREM_PREFIXES = ("UALBF.", "lemma_", "thm_", "qpn_")
+_LEAN_THEOREM_SUFFIXES = (
+    "_sound",
+    "_soundness",
+    "_bound",
+    "_spec",
+    "_bezout",
+    "_obstruction",
+    "_inclusion",
+    "_starvation",
+    "_certificate",
+    "_ceiling",
+    "_exclusion",
+    "_eq_sigma",
+)
+
+
+def _is_lean_theorem_token(token: str) -> bool:
+    """Return True if a backticked or \\texttt{...} token looks like a UALBF Lean theorem name."""
+    if not token or any(
+        ch in token for ch in (" ", "~", "/", "[", "]", "(", ")", "@", ":")
+    ):
+        return False
+    if token.startswith(("-", "Nat.", "Int.", "Finset.", "Real.", "Rat.")):
+        return False
+    if re.search(r"\.(?:lean|rs|py|h|c|cpp|toml|json|tex|bib)$", token):
+        return False
+    return token.startswith(_LEAN_THEOREM_PREFIXES) or token.endswith(
+        _LEAN_THEOREM_SUFFIXES
+    )
+
+
+def load_known_lean_symbols(repo_root: str) -> tuple[set[str], bool]:
+    """Load known Lean theorem/declaration names from proof_manifest.json and lean4-proofs/UALBF/.
+
+    Returns (known_symbols, has_lean_sources) where has_lean_sources is True if at least one
+    manifest or Lean source directory was found.
+    """
+    symbols: set[str] = set()
+    has_sources = False
+
+    manifest_candidates = [
+        os.path.join(repo_root, "proof_manifest.json"),
+        os.path.join(repo_root, "ualbf-project", "proof_manifest.json"),
+    ]
+    for mpath in manifest_candidates:
+        if os.path.exists(mpath):
+            has_sources = True
+            try:
+                with open(mpath, encoding="utf-8") as f:
+                    data = json.load(f)
+                for thm in data.get("theorems", []):
+                    if isinstance(thm, dict) and isinstance(thm.get("name"), str):
+                        full_name = thm["name"].strip()
+                        if full_name:
+                            symbols.add(full_name)
+                            if "." in full_name:
+                                symbols.add(full_name.rsplit(".", 1)[-1])
+            except (OSError, json.JSONDecodeError, ValueError):
+                pass
+            break
+
+    lean_dir_candidates = [
+        os.path.join(repo_root, "lean4-proofs", "UALBF"),
+        os.path.join(repo_root, "ualbf-project", "lean4-proofs", "UALBF"),
+    ]
+    for lean_dir in lean_dir_candidates:
+        if os.path.isdir(lean_dir):
+            has_sources = True
+            for root_dir, _, files in os.walk(lean_dir):
+                for fname in files:
+                    if not fname.endswith(".lean"):
+                        continue
+                    fpath = os.path.join(root_dir, fname)
+                    rel_mod = os.path.relpath(fpath, lean_dir)[:-5].replace(os.sep, ".")
+                    mod_prefix = f"UALBF.{rel_mod}"
+                    try:
+                        with open(fpath, encoding="utf-8") as f:
+                            for line in f:
+                                m = _LEAN_DECL_PATTERN.match(line)
+                                if m:
+                                    decl_name = m.group(1)
+                                    symbols.add(decl_name)
+                                    symbols.add(f"{mod_prefix}.{decl_name}")
+                    except OSError:
+                        continue
+            break
+
+    return symbols, has_sources
+
+
+def extract_paper_theorem_refs(paper_dir: str) -> list[tuple[str, int, str]]:
+    """Extract backticked and \\texttt{...} Lean theorem name references from paper .tex files."""
+    refs: list[tuple[str, int, str]] = []
+    if not os.path.exists(paper_dir):
+        return refs
+
+    tex_files = glob.glob(os.path.join(paper_dir, "**", "*.tex"), recursive=True)
+    for tf in sorted(tex_files):
+        if (
+            os.path.basename(tf) in GENERATED_PAPER_INPUTS
+            or os.path.basename(tf) == "lean-setup.tex"
+        ):
+            continue
+        rel_tf = os.path.relpath(tf, paper_dir)
+        try:
+            with open(tf, encoding="utf-8") as f:
+                lines = f.readlines()
+        except Exception:
+            continue
+
+        in_code_block = False
+        for line_no, line in enumerate(lines, start=1):
+            cleaned, in_code_block = strip_tex_line(line, in_code_block)
+            if not cleaned or in_code_block:
+                continue
+
+            cleaned_unescaped = (
+                cleaned.replace("\\allowbreak{}", "")
+                .replace("\\allowbreak", "")
+                .replace("\\_", "_")
+            )
+
+            for match in re.findall(r"\\texttt\{([^}]+)\}", cleaned_unescaped):
+                tok = match.strip()
+                if _is_lean_theorem_token(tok):
+                    refs.append((rel_tf, line_no, tok))
+
+            for match in re.findall(r"`([^`]+)`", cleaned_unescaped):
+                tok = match.strip()
+                if _is_lean_theorem_token(tok):
+                    refs.append((rel_tf, line_no, tok))
+
+    return refs
+
 
 def validate_paper_sources(
     paper_dir: str | None = None, repo_root: str | None = None
@@ -324,6 +463,17 @@ def validate_paper_sources(
                 file=sys.stderr,
             )
             valid = False
+
+    # 5. Validate cited Lean 4 theorem names against proof_manifest.json / lean4-proofs/UALBF/
+    known_lean_symbols, has_lean_sources = load_known_lean_symbols(repo_root_abs)
+    if has_lean_sources:
+        for rel_tf, line_no, thm_name in extract_paper_theorem_refs(paper_dir_abs):
+            if thm_name not in known_lean_symbols:
+                print(
+                    f"Error: Unknown Lean 4 theorem reference in '{rel_tf}:{line_no}': '{thm_name}' not found in proof_manifest.json or lean4-proofs/UALBF/.",
+                    file=sys.stderr,
+                )
+                valid = False
 
     if valid:
         print("Paper source validation passed successfully.")
