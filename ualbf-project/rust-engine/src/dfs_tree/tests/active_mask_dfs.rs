@@ -51,6 +51,12 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
             sigma_factors_u64: vec![13],
             active_mask: mask_after_3.clone(),
             sigma_mod24: 13,
+            sigma_mod72: 13,
+            sigma_mod5: 3,
+            special_factor_parity: 0,
+            euler_num: Uint::from_u64(3),
+            euler_den: Uint::from_u64(2),
+            euler_overflowed: false,
         };
         let stop_threshold = Uint::from_u64(1_000_000_000);
         let target_min = Uint::from_u64(1);
@@ -64,6 +70,7 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
         let math_interruptions = AtomicUsize::new(0);
         let active_primes = make_active_primes();
         let sigma_cache = HashMap::new();
+        let undo_stride = curr.active_mask.len();
         let mut ctx = DfsContext {
             curr: &mut curr,
             components: &comps,
@@ -87,6 +94,8 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
             lazy_cache: &trap_cache,
             backbone: &backbone,
             saved_states: Vec::new(),
+            undo_slab: vec![0u64; 64 * undo_stride],
+            undo_stride,
             dyn_min_factors: 0,
             should_explore_memo: false,
             trace_tx: None,
@@ -137,6 +146,12 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(initial_mask_blocks),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
         };
         let stop_threshold = Uint::from_u64(1_000_000);
         let target_min = Uint::from_u64(1);
@@ -241,6 +256,12 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
         };
         let count_seq = AtomicUsize::new(0);
         let pruned_seq = AtomicUsize::new(0);
@@ -370,6 +391,8 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                         new_sf64.push(v);
                     }
                 }
+                let (euler_num, euler_den, euler_overflowed) =
+                    Prefix::compute_euler_product(&new_factors);
                 let mut next_prefix = Prefix {
                     n_l: new_n,
                     s_l: new_s,
@@ -379,6 +402,12 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                     sigma_factors_u64: new_sf64,
                     active_mask: new_mask.into(),
                     sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+                    sigma_mod72: u8::try_from(new_s % Uint::from_u64(72)).unwrap_or(0),
+                    sigma_mod5: u8::try_from(new_s % Uint::from_u64(5)).unwrap_or(0),
+                    special_factor_parity: 0,
+                    euler_num,
+                    euler_den,
+                    euler_overflowed,
                 };
                 let should_explore = check_and_evaluate_node(
                     &mut next_prefix,
@@ -437,6 +466,7 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                     && curr.n_l == Uint::one()
                     && curr.s_l == Uint::one())
             {
+                let undo_stride = curr.active_mask.len();
                 let mut tail_ctx = DfsContext {
                     curr,
                     components: comps,
@@ -460,6 +490,8 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                     lazy_cache,
                     backbone,
                     saved_states: Vec::new(),
+                    undo_slab: vec![0u64; 64 * undo_stride],
+                    undo_stride,
                     dyn_min_factors: 0,
                     should_explore_memo: false,
                     trace_tx: None,
@@ -488,6 +520,12 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
         };
         run_ref_dfs(
             &mut curr_ref,
@@ -578,6 +616,12 @@ fn test_explore_prefix_sequential_shutdown_and_empty_mask_compatibility() {
             sigma_factors_u64: vec![],
             active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
         };
         let shutdown = std::sync::atomic::AtomicBool::new(true);
         let count = AtomicUsize::new(0);
