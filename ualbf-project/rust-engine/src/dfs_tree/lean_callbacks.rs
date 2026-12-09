@@ -180,6 +180,8 @@ pub struct DfsContext<'a> {
     pub lazy_cache: &'a crate::backbone::LazyFactorCache,
     pub backbone: &'a crate::backbone::SearchBackbone,
     pub saved_states: Vec<crate::state::PrefixStateSnapshot>,
+    pub undo_slab: Vec<u64>,
+    pub undo_stride: usize,
     #[allow(dead_code)] // Retained in DfsContext layout for FFI/memoization compatibility.
     pub dyn_min_factors: u32,
     #[allow(dead_code)] // Retained in DfsContext layout for FFI/memoization compatibility.
@@ -192,6 +194,25 @@ pub struct DfsContext<'a> {
     pub step_counter: std::sync::atomic::AtomicU64,
     pub shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
     pub partition: crate::obstruction::Mod3Partition,
+}
+
+impl<'a> DfsContext<'a> {
+    /// Pops the most recent state snapshot and restores `curr` in-place using the
+    /// preallocated depth-indexed undo slab.
+    #[inline(always)]
+    pub(crate) fn pop_state(&mut self) {
+        if let Some(parent) = self.saved_states.pop() {
+            let depth = self.saved_states.len();
+            let undo_buf = if self.undo_stride == 0 {
+                &[][..]
+            } else {
+                let start = depth * self.undo_stride;
+                let end = start + self.undo_stride;
+                &self.undo_slab[start..end]
+            };
+            self.curr.restore_state(&parent, undo_buf);
+        }
+    }
 }
 
 /// Typed reference wrapper around a validated `DfsContext`.
@@ -266,25 +287,23 @@ impl<'a> DfsContextRef<'a> {
         &mut self.ctx.curr.active_mask
     }
 
-    /// Mutates the active BitSet in-place with a mask, recording cleared bits in `diff_out`.
+    /// Mutates the active BitSet in-place with a mask on words starting at `start_word`,
+    /// recording cleared bits in `diff_out`.
     #[cfg(test)]
     #[inline(always)]
-    pub fn intersect_bit_set(
-        &mut self,
-        mask: &[u64],
-        diff_out: &mut smallvec::SmallVec<[u64; 16]>,
-    ) {
+    pub fn intersect_bit_set(&mut self, mask: &[u64], start_word: usize, diff_out: &mut [u64]) {
         self.ctx
             .curr
             .active_mask
-            .intersect_with_undo(mask, diff_out);
+            .intersect_with_undo(mask, start_word, diff_out);
     }
 
-    /// Reverts a bit set intersection in-place using the recorded cleared bits.
+    /// Reverts a bit set intersection in-place on words starting at `start_word`
+    /// using the recorded cleared bits.
     #[cfg(test)]
     #[inline(always)]
-    pub fn undo_intersect_bit_set(&mut self, diff: &[u64]) {
-        self.ctx.curr.active_mask.undo_intersect(diff);
+    pub fn undo_intersect_bit_set(&mut self, start_word: usize, diff: &[u64]) {
+        self.ctx.curr.active_mask.undo_intersect(start_word, diff);
     }
 
     /// Returns a direct shared reference to the underlying `DfsContext`.
@@ -444,27 +463,56 @@ pub(crate) fn try_push_child(dfs_ctx: &mut DfsContext<'_>, i: usize) -> bool {
     };
 
     let row = &dfs_ctx.backbone.compatibility_matrix[i];
-    dfs_ctx
-        .saved_states
-        .push(dfs_ctx.curr.capture_state_and_intersect(row));
+    let depth = dfs_ctx.saved_states.len();
+    let stride = dfs_ctx.undo_stride;
+    let snap = if stride == 0 {
+        dfs_ctx.curr.capture_state_and_intersect(row, &mut [])
+    } else {
+        let start = depth * stride;
+        let end = start + stride;
+        if end > dfs_ctx.undo_slab.len() {
+            dfs_ctx.undo_slab.resize(end, 0);
+        }
+        dfs_ctx
+            .curr
+            .capture_state_and_intersect(row, &mut dfs_ctx.undo_slab[start..end])
+    };
+    dfs_ctx.saved_states.push(snap);
     dfs_ctx.curr.n_l = next_n_l;
     dfs_ctx.curr.s_l = next_s_l;
-    let comp_sigma_mod24 = (comp.sigma % Uint::from_u64(24)).as_u32();
+    let comp_sigma_mod24 = dfs_ctx.backbone.sigma_mod24[i] as u32;
     dfs_ctx.curr.sigma_mod24 = (dfs_ctx.curr.sigma_mod24 * comp_sigma_mod24) % 24;
+    if !dfs_ctx.curr.euler_overflowed {
+        match (
+            dfs_ctx.curr.euler_num.checked_mul(Uint::from_u64(comp.p)),
+            dfs_ctx
+                .curr
+                .euler_den
+                .checked_mul(Uint::from_u64(comp.p - 1)),
+        ) {
+            (Some(next_num), Some(next_den)) => {
+                dfs_ctx.curr.euler_num = next_num;
+                dfs_ctx.curr.euler_den = next_den;
+            }
+            _ => {
+                dfs_ctx.curr.euler_overflowed = true;
+            }
+        }
+    }
     dfs_ctx.curr.last_idx = i + 1;
     dfs_ctx.curr.factors.push(comp.p);
     dfs_ctx
         .curr
         .sigma_factors
         .extend_from_slice(&comp.sigma_factors);
-    dfs_ctx.curr.sigma_factors.extend_from_slice(&extra_factors);
+    dfs_ctx.curr.sigma_factors.extend_from_slice(extra_factors);
     // Don't forget to push sigma_factors_u64 for the sequential engine
     for sf in &comp.sigma_factors {
         if *sf <= Uint::from_u128(u64::MAX as u128) {
             dfs_ctx.curr.sigma_factors_u64.push(sf.as_u64());
         }
     }
-    for sf in &extra_factors {
+    for sf in extra_factors {
         if *sf <= Uint::from_u128(u64::MAX as u128) {
             dfs_ctx.curr.sigma_factors_u64.push(sf.as_u64());
         }
@@ -495,9 +543,7 @@ pub fn __rust_dfs_pop(ctx: u64) {
             None => return,
         }
     };
-    if let Some(parent) = dfs_ctx.saved_states.pop() {
-        dfs_ctx.curr.restore_state(&parent);
-    }
+    dfs_ctx.pop_state();
 }
 
 /// Computes the conservative Q64 fixed-point upper bound `ceil(tail_multiplier_fp^k_tail)`

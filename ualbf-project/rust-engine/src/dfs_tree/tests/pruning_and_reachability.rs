@@ -72,6 +72,9 @@ fn test_prefix_5_squared_not_starved_under_10_43() {
         sigma_factors_u64: vec![31],
         active_mask: backbone.compatibility_matrix[idx_5_sq].clone().into(),
         sigma_mod24: 31 % 24,
+        euler_num: Uint::from_u64(5),
+        euler_den: Uint::from_u64(4),
+        euler_overflowed: false,
     };
 
     let illegal_valuations: Vec<(Int, Int)> = vec![];
@@ -155,8 +158,10 @@ fn test_coprime_to_3_reachability_prune_and_bounds() {
 
     let mut curr = make_prefix(25, 31, 1);
     curr.factors = vec![5];
+    curr.euler_num = Uint::from_u64(5);
+    curr.euler_den = Uint::from_u64(4);
     curr.active_mask = vec![0b10u64].into();
-    curr.sigma_mod24 = 3; // Touchard reachable so only Mod3Reachability fires
+    curr.sigma_mod24 = 31 % 24; // 7 (odd => Touchard reachable, 7 % 3 == 1 => Mod3Reachability fires)
 
     let (tx, rx) = crossbeam_channel::bounded(16);
     let should_explore = check_and_evaluate_node(
@@ -214,8 +219,10 @@ fn test_coprime_to_3_reachability_prune_and_bounds() {
     let backbone2 = crate::backbone::SearchBackbone::new(&comps_with_div3, &lazy_cache2);
     let mut curr2 = make_prefix(25, 49, 0);
     curr2.factors = vec![5];
+    curr2.euler_num = Uint::from_u64(5);
+    curr2.euler_den = Uint::from_u64(4);
     curr2.active_mask = vec![0b11u64].into();
-    curr2.sigma_mod24 = 3;
+    curr2.sigma_mod24 = 49 % 24;
 
     let (tx2, rx2) = crossbeam_channel::bounded(16);
     let should_explore2 = check_and_evaluate_node(
@@ -275,6 +282,9 @@ fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
         sigma_factors_u64: vec![451],
         active_mask: vec![].into(),
         sigma_mod24: 451 % 24,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
 
     let illegal_valuations: Vec<(Int, Int)> = vec![];
@@ -384,6 +394,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![19],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
 
     let illegal_valuations: Vec<(Int, Int)> = vec![];
@@ -460,6 +473,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![20],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
     let overflow_explore = check_and_evaluate_node(
         &mut overflow_curr,
@@ -518,6 +534,9 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_factors_u64: vec![19],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: 19,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
     let prev_abundance_pruned = abundance_pruned.load(Ordering::Relaxed);
     let _ = check_and_evaluate_node(

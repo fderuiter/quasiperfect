@@ -147,7 +147,7 @@ fn test_resolve_lazy_factors_gatekeeper() {
     let factors1 = res1.unwrap();
     assert_eq!(
         factors1,
-        vec![Uint::from_u64(3), Uint::from_u64(3), Uint::from_u64(17)]
+        &[Uint::from_u64(3), Uint::from_u64(3), Uint::from_u64(17)][..]
     );
 
     // 2. Contains invalid prime remainder congruent to 5 mod 8

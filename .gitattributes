@@ -14,6 +14,9 @@
 *.html diff=html
 *.astro diff=html
 
+# Unordered append-only Lean root import registry (lake build UALBF validates all imports)
+ualbf-project/lean4-proofs/UALBF.lean merge=union
+
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
 ualbf-project/proof_manifest.json linguist-generated=true
