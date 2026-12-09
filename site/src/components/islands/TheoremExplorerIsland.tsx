@@ -35,27 +35,46 @@ export interface TheoremExplorerProps {
   compactFfiBindings: string;
 }
 
+const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
+  'Layer 0: Basic',
+  'Layer 1: Pure',
+  'Layer 2: QPN',
+  'Layer 3: Engine',
+  'FFI & Cert',
+];
+
+function decodeLayer(raw: string): ProofLayer {
+  const idx = Number(raw);
+  if (Number.isInteger(idx) && idx >= 0 && idx < PROOF_LAYERS_LIST.length) {
+    return PROOF_LAYERS_LIST[idx];
+  }
+  return raw as ProofLayer;
+}
+
 function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
   if (!compactFiles) return [];
   return compactFiles.split('\n').map((line) => {
-    const [file, moduleId, moduleLabel, layer, checksum = ''] = line.split('\t');
-    return { file, moduleId, moduleLabel, layer: layer as ProofLayer, checksum };
+    const [rawFile, rawModuleId, moduleLabel, rawLayer, checksum = ''] = line.split('\t');
+    const file = rawFile || `UALBF/${moduleLabel.replace(/\./g, '/')}.lean`;
+    const moduleId = rawModuleId || moduleLabel.split('.').pop() || moduleLabel;
+    return { file, moduleId, moduleLabel, layer: decodeLayer(rawLayer), checksum };
   });
 }
 
 function parseCompactModuleOptions(compactModuleOptions: string): ModuleFilterOption[] {
   if (!compactModuleOptions) return [];
   return compactModuleOptions.split('\n').map((line) => {
-    const [id, label, layer, countStr] = line.split('\t');
-    return { id, label, layer: layer as ProofLayer, count: Number(countStr) };
+    const [rawId, label, rawLayer, countStr] = line.split('\t');
+    const id = rawId || label.split('.').pop() || label;
+    return { id, label, layer: decodeLayer(rawLayer), count: Number(countStr) };
   });
 }
 
 function parseCompactLayers(compactLayers: string): Array<{ layer: ProofLayer; count: number }> {
   if (!compactLayers) return [];
   return compactLayers.split('\n').map((line) => {
-    const [layer, countStr] = line.split('\t');
-    return { layer: layer as ProofLayer, count: Number(countStr) };
+    const [rawLayer, countStr] = line.split('\t');
+    return { layer: decodeLayer(rawLayer), count: Number(countStr) };
   });
 }
 
@@ -157,8 +176,11 @@ export default function TheoremExplorerIsland({
         moduleLabel: '',
         layer: 'Layer 0: Basic' as ProofLayer,
       };
-      const fileModPrefix = fileInfo.file ? `${fileInfo.file.replace(/\.lean$/, '').replace(/\//g, '.')}.` : '';
-      const name = rawName.startsWith('~') ? `${fileModPrefix}${rawName.slice(1)}` : rawName;
+      const name = rawName.startsWith('~')
+        ? `UALBF.${fileInfo.moduleLabel}.${rawName.slice(1)}`
+        : rawName.startsWith('^')
+          ? `UALBF.${rawName.slice(1)}`
+          : rawName;
       const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
       const searchText =
@@ -533,7 +555,7 @@ export default function TheoremExplorerIsland({
       <section aria-labelledby="theorem-table-heading">
         <h2 id="theorem-table-heading">Complete Theorem Manifest ({theorems.length} Entries)</h2>
         <div class="table-wrap" tabindex={0}>
-          <table>
+          <table class="thm-tbl">
             <thead>
               <tr>
                 <th scope="col" aria-sort={getAriaSort('name')}>
@@ -588,11 +610,7 @@ export default function TheoremExplorerIsland({
                   >
                     <td>
                       <code>{thm.name}</code>
-                      <a
-                        href={`#${thm.slug}`}
-                        class="theorem-permalink"
-                        aria-label={`Link ${thm.name.slice(thm.name.lastIndexOf('.') + 1)}`}
-                      >
+                      <a href={`#${thm.slug}`} aria-label={`Link ${thm.name.slice(thm.name.lastIndexOf('.') + 1)}`}>
                         #
                       </a>
                       {thm.hypothesisDependency && (
@@ -611,9 +629,7 @@ export default function TheoremExplorerIsland({
                         {thm.status}
                       </span>
                     </td>
-                    <td class="hash" title={hydrated ? thm.checksum : undefined}>
-                      {thm.checksum.slice(0, 16)}…
-                    </td>
+                    <td title={hydrated ? thm.checksum : undefined}>{thm.checksum.slice(0, 16)}…</td>
                   </tr>
                 ))
               ) : (

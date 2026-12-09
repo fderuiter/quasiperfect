@@ -114,6 +114,9 @@ lean4-proofs/
 - **`UALBF/QPN/SmoothnessBound.lean`**
   Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
 
+- **`UALBF/QPN/SmallestPrimeBound.lean`**
+  Establishes upper bounds on the smallest prime factors and forced prime prefixes of quasiperfect numbers (`qpn_minPrime_ge_3`, `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`, `qpn_omega_eq_7_bounds`, `qpn_omega_le_14_minPrime_le_5`, `qpn_coprime_3_omega_eq_8_dvd_385`, `qpn_coprime_3_omega_eq_8_primes`): $p_1(N) = 3 \land p_2(N) \le 13$ when $\omega(N) = 7$, $p_1(N) \le 5$ when $\omega(N) \le 14$, and $385 \mid N$ with $(p_1, p_2, p_3) = (5, 7, 11)$ when $\gcd(N, 3) = 1 \land \omega(N) = 8$.
+
 ---
 
 ### Layer 3: Engine Verification (`UALBF/Engine/`)
@@ -202,6 +205,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenVerifier.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`

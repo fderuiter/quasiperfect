@@ -541,7 +541,9 @@ code {
   word-break: break-word;
 }
 
-.hash {
+.hash,
+.thm-tbl td:nth-child(4),
+.tcb-tbl td:last-child {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   color: var(--text-muted);
@@ -749,7 +751,8 @@ tr[id^="thm-"] {
   scroll-margin-top: 6.5rem;
 }
 
-.theorem-permalink {
+.theorem-permalink,
+.thm-tbl td:first-child > a[href^="#"] {
   display: inline-block;
   margin-left: 0.4rem;
   padding: 0 0.25rem;
@@ -761,13 +764,15 @@ tr[id^="thm-"] {
   vertical-align: baseline;
 }
 
-.theorem-permalink:hover {
+.theorem-permalink:hover,
+.thm-tbl td:first-child > a[href^="#"]:hover {
   color: var(--accent-hover);
   background: var(--surface-alt);
   text-decoration: underline;
 }
 
-.theorem-permalink:focus-visible {
+.theorem-permalink:focus-visible,
+.thm-tbl td:first-child > a[href^="#"]:focus-visible {
   color: var(--accent-hover);
   background: var(--surface-alt);
   outline: 3px solid var(--accent);

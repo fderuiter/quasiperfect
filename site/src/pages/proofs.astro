@@ -7,23 +7,36 @@ import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } 
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
+const layerIndexMap = new Map<string, number>(PROOF_LAYERS.map((layer, idx) => [layer, idx]));
+const compactTheoremName = (name: string, label: string): string => {
+  const prefix = `UALBF.${label}.`;
+  if (name.startsWith(prefix)) return `~${name.slice(prefix.length)}`;
+  if (name.startsWith('UALBF.')) return `^${name.slice(6)}`;
+  return name;
+};
+const defaultFileForLabel = (label: string): string => `UALBF/${label.replace(/\./g, '/')}.lean`;
+const defaultIdForLabel = (label: string): string => label.split('.').pop() ?? label;
+
 const compactGraphNodes = graphNodes
   .map((node) => {
-    const modPrefix = `${node.file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
     const thms = node.theorems
       .map((t) => {
-        const shortName = t.name.startsWith(modPrefix) ? `~${t.name.slice(modPrefix.length)}` : t.name;
-        if (t.status === 'proven' && !t.hypothesis_dependency) {
+        const shortName = compactTheoremName(t.name, node.label);
+        const hyp = t.hypothesis_dependency ?? '';
+        if (t.status !== 'conjectural' && !hyp) {
           return shortName;
         }
-        return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`;
+        return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
       })
       .join('|');
+    const shortId = node.id === defaultIdForLabel(node.label) ? '' : node.id;
+    const shortFile = node.file === defaultFileForLabel(node.label) ? '' : node.file;
+    const layerIdx = layerIndexMap.get(node.layer) ?? 0;
     return [
-      node.id,
+      shortId,
       node.label,
-      node.file,
-      node.layer,
+      shortFile,
+      layerIdx,
       node.col,
       node.row,
       node.summary,
@@ -62,34 +75,46 @@ const compactTheorems = proofManifest.theorems
         checksum: thm.checksum,
       });
     }
-    const layer = explorerFiles[fileIdx].layer;
+    const fileEntry = explorerFiles[fileIdx];
+    const layer = fileEntry.layer;
     layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+    const shortName = compactTheoremName(thm.name, fileEntry.moduleLabel);
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
-    const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
+    const checksumOverride = thm.checksum === fileEntry.checksum ? '' : thm.checksum;
     const hyp = thm.hypothesis_dependency ?? '';
-    const fileModPrefix = `${thm.file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
-    const encodedName = thm.name.startsWith(fileModPrefix) ? `~${thm.name.slice(fileModPrefix.length)}` : thm.name;
     if (statusCode === 'p' && !checksumOverride && !hyp) {
-      return `${encodedName}\t${fileIdx}`;
+      return `${shortName}\t${fileIdx}`;
     }
     if (!checksumOverride && !hyp) {
-      return `${encodedName}\t${fileIdx}\t${statusCode}`;
+      return `${shortName}\t${fileIdx}\t${statusCode}`;
     }
-    return `${encodedName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
+    return `${shortName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
   })
   .join('\n');
 
 const compactExplorerFiles = explorerFiles
-  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer, f.checksum ?? ''].join('\t'))
+  .map((f) =>
+    [
+      f.file === defaultFileForLabel(f.moduleLabel) ? '' : f.file,
+      f.moduleId === defaultIdForLabel(f.moduleLabel) ? '' : f.moduleId,
+      f.moduleLabel,
+      layerIndexMap.get(f.layer) ?? 0,
+      f.checksum ?? '',
+    ].join('\t'),
+  )
   .join('\n');
-const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
+const compactModuleOptions = moduleOptions
+  .map((m) =>
+    [m.id === defaultIdForLabel(m.label) ? '' : m.id, m.label, layerIndexMap.get(m.layer) ?? 0, m.count].join('\t'),
+  )
+  .join('\n');
 
 const compactLayers = PROOF_LAYERS.map((layer) => ({
   layer,
   count: layerCounts.get(layer) ?? 0,
 }))
   .filter((opt) => opt.count > 0)
-  .map((opt) => `${opt.layer}\t${opt.count}`)
+  .map((opt) => `${layerIndexMap.get(opt.layer) ?? 0}\t${opt.count}`)
   .join('\n');
 
 const compactFfiBindings = proofManifest.cross_language_bindings
@@ -156,7 +181,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
       <code>data/verified-manifests.json</code>.
     </p>
     <div class="table-wrap" tabindex="0">
-      <table>
+      <table class="tcb-tbl">
         <thead>
           <tr>
             <th scope="col">TCB File (<code>ualbf-project/</code>)</th>
@@ -168,7 +193,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
             proofManifest.tcb_files.map((entry) => (
               <tr>
                 <td><code>{entry.file}</code></td>
-                <td class="hash">{entry.checksum}</td>
+                <td>{entry.checksum}</td>
               </tr>
             ))
           }
