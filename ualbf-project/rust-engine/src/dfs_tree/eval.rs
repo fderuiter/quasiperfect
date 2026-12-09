@@ -10,8 +10,39 @@ use super::bounds::{
     compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
     get_target_abundance_num, is_axiomatic_proof_mode, DfsTelemetry, LAST_TELEMETRY,
+    TELEMETRY_UNINITIALIZED,
 };
 use super::lean_callbacks::DfsContext;
+
+static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn telemetry_now_ms() -> u64 {
+    TELEMETRY_EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+pub(super) fn should_emit_leaf_telemetry_with<F>(
+    leaf_count: usize,
+    last_telemetry: &AtomicU64,
+    interval_ms: u64,
+    now_ms_fn: F,
+) -> bool
+where
+    F: FnOnce() -> u64,
+{
+    if !leaf_count.is_multiple_of(1024) {
+        return false;
+    }
+    let now_ms = now_ms_fn();
+    let last = last_telemetry.load(Ordering::Relaxed);
+    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
+    elapsed_ok
+        && last_telemetry
+            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+}
 
 #[allow(dead_code)]
 pub(super) fn should_enable_trace(enable_trace_flag: bool) -> bool {
@@ -62,13 +93,16 @@ pub(super) fn phase2_and_4_fused_with_trace(
     trace_path: &str,
 ) -> DfsTelemetry {
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::Phase {
-            phase: 2,
-            name: format!(
-                "Fused DFS Construction & Ray-Casting ({})",
-                partition.as_str()
-            ),
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::Phase {
+                phase: 2,
+                name: format!(
+                    "Fused DFS Construction & Ray-Casting ({})",
+                    partition.as_str()
+                ),
+            },
+        );
     }
 
     // Pre-compute the highest index where 3 and 5 appear in the sorted components
@@ -211,18 +245,21 @@ pub(super) fn phase2_and_4_fused_with_trace(
     }
     let density = (total_branches as f64) / (total_weight_scaled as f64 + 1.0); // simple proxy for density
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::DFSComplete {
-            total_branches,
-            ap,
-            rp,
-            bp,
-            math_interruptions: math_interruptions.load(Ordering::Relaxed),
-            range: crate::distributed::RangeWorkUnit {
-                partition,
-                start_bound: vec![],
-                end_bound: vec![],
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::DFSComplete {
+                total_branches,
+                ap,
+                rp,
+                bp,
+                math_interruptions: math_interruptions.load(Ordering::Relaxed),
+                range: crate::distributed::RangeWorkUnit {
+                    partition,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                },
             },
-        });
+        );
     }
     DfsTelemetry {
         total_branches,
@@ -361,11 +398,14 @@ pub fn check_and_evaluate_node(
         };
         if is_qpn {
             if let Some(r) = reporter {
-                let _ = r.send(crate::events::SearchEvent::Candidate {
-                    len: curr.factors.len(),
-                    factors_str: curr.n_l.to_string(),
-                    rem_str: String::new(),
-                });
+                crate::events::send_event(
+                    r,
+                    crate::events::SearchEvent::Candidate {
+                        len: curr.factors.len(),
+                        factors_str: curr.n_l.to_string(),
+                        rem_str: String::new(),
+                    },
+                );
             }
             return false;
         }
@@ -431,20 +471,6 @@ pub fn check_and_evaluate_node(
                 });
             }
             return false;
-        }
-    }
-    if curr.factors.len() >= 4 {
-        if let Some(r) = reporter {
-            let factors_str = curr
-                .factors
-                .iter()
-                .map(|f| f.to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-            let _ = r.send(crate::events::SearchEvent::Prefix {
-                len: curr.factors.len(),
-                factors_str,
-            });
         }
     }
 
@@ -517,7 +543,7 @@ pub fn check_and_evaluate_node(
                     factors_str: curr.n_l.to_string(),
                     rem_str: "".to_string(),
                 };
-                let _ = r.send(event);
+                crate::events::send_event(r, event);
             }
             return false;
         }
@@ -771,22 +797,12 @@ pub fn check_and_evaluate_node(
 
     if curr.n_l >= *stop_threshold || curr.last_idx >= components.len() {
         let c = count.fetch_add(1, Ordering::Relaxed) + 1;
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-        let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-        if c.is_multiple_of(1024)
-            && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms
-            && LAST_TELEMETRY
-                .compare_exchange(
-                    last,
-                    now_ms,
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                )
-                .is_ok()
-        {
+        if should_emit_leaf_telemetry_with(
+            c,
+            &LAST_TELEMETRY,
+            crate::profile::get_profile().engine_telemetry_interval_ms,
+            telemetry_now_ms,
+        ) {
             if crate::lean_ffi::is_conjectural_active() {
                 let ceiling = crate::lean_ffi::get_conjectural_max_log10_ceiling() as f64;
                 let bits = 512 - curr.n_l.leading_zeros();
@@ -822,15 +838,18 @@ pub fn check_and_evaluate_node(
                     display
                 };
 
-                let _ = r.send(crate::events::SearchEvent::StatusUpdate {
-                    c,
-                    total_weight_scaled,
-                    comp,
-                    pr,
-                    active_str,
-                    prefixes: c,
-                    ap,
-                });
+                crate::events::send_event(
+                    r,
+                    crate::events::SearchEvent::StatusUpdate {
+                        c,
+                        total_weight_scaled,
+                        comp,
+                        pr,
+                        active_str,
+                        prefixes: c,
+                        ap,
+                    },
+                );
             }
         }
 

@@ -79,6 +79,8 @@ class TelemetryMixin:
                 payload = None
             if isinstance(payload, dict):
                 event_tag = payload.get("event")
+                if event_tag == "prefix" or "Prefix" in payload:
+                    return None
                 if event_tag in {
                     "search_scope",
                     "phase",

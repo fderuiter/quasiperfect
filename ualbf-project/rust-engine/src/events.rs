@@ -101,6 +101,29 @@ pub enum SearchEvent {
     },
 }
 
+impl SearchEvent {
+    /// Returns `true` for high-frequency progress events that may be dropped
+    /// non-blockingly when a bounded reporter channel is full.
+    pub fn is_droppable(&self) -> bool {
+        matches!(
+            self,
+            SearchEvent::StatusUpdate { .. } | SearchEvent::SieveProgress { .. }
+        )
+    }
+}
+
+/// Sends a [`SearchEvent`] on `sender` according to its delivery priority:
+/// high-frequency progress events (`StatusUpdate`, `SieveProgress`) drop
+/// non-blockingly via `try_send` when a bounded channel is full, while
+/// critical events block via `send` so they are never lost under backpressure.
+pub fn send_event(sender: &crossbeam_channel::Sender<SearchEvent>, event: SearchEvent) {
+    if event.is_droppable() {
+        let _ = sender.try_send(event);
+    } else {
+        let _ = sender.send(event);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -318,5 +341,106 @@ mod tests {
             eta_sec: None,
         };
         assert_roundtrip(no_eta);
+    }
+
+    #[test]
+    fn test_search_event_droppable_classification_and_send_policy() {
+        let status = SearchEvent::StatusUpdate {
+            c: 1,
+            total_weight_scaled: 10,
+            comp: 1,
+            pr: 0,
+            active_str: "3".to_string(),
+            prefixes: 1,
+            ap: 0,
+        };
+        let sieve = SearchEvent::SieveProgress {
+            current_count: 1,
+            total_primes: 10,
+            prime: 3,
+            rate: 1.0,
+            trial_only: 1,
+            ecm_calls: 0,
+            factor_time_ms: 1,
+        };
+        let candidate = SearchEvent::Candidate {
+            len: 2,
+            factors_str: "3,5".to_string(),
+            rem_str: String::new(),
+        };
+        let phase = SearchEvent::Phase {
+            phase: 2,
+            name: "DFS".to_string(),
+        };
+        let scope = SearchEvent::SearchScope {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            sieve_limit: 0,
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: None,
+        };
+        let dfs_complete = SearchEvent::DFSComplete {
+            total_branches: 1,
+            ap: 0,
+            rp: 0,
+            bp: 0,
+            math_interruptions: 0,
+            range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        };
+        let dfs_interrupted = SearchEvent::DFSInterrupted {
+            total_branches: 1,
+            ap: 0,
+            rp: 0,
+            bp: 0,
+            math_interruptions: 1,
+            error_metadata: "err".to_string(),
+            range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        };
+        let done = SearchEvent::Done {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            elapsed_ms: 1,
+            exhaustive: true,
+            sieve_limit: 0,
+            max_exponent: 0,
+        };
+        let overflow = SearchEvent::Overflow {
+            p: "3".to_string(),
+            pow: 2,
+        };
+        let unresolved = SearchEvent::UnresolvedCandidate {
+            n_l: "9".to_string(),
+            z: "5".to_string(),
+            required_s_r: "19".to_string(),
+            reason: "limit".to_string(),
+        };
+
+        assert!(status.is_droppable());
+        assert!(sieve.is_droppable());
+        assert!(!candidate.is_droppable());
+        assert!(!phase.is_droppable());
+        assert!(!scope.is_droppable());
+        assert!(!dfs_complete.is_droppable());
+        assert!(!dfs_interrupted.is_droppable());
+        assert!(!done.is_droppable());
+        assert!(!overflow.is_droppable());
+        assert!(!unresolved.is_droppable());
+
+        // Droppable events must not block when bounded channel is full.
+        let (tx, rx) = crossbeam_channel::bounded(2);
+        for _ in 0..10 {
+            send_event(&tx, status.clone());
+            send_event(&tx, sieve.clone());
+        }
+        assert_eq!(rx.len(), 2);
     }
 }

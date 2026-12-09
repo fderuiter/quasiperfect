@@ -22,21 +22,49 @@ use crate::{
 use ed25519_dalek::Signer;
 use std::fs;
 
+const STDOUT_REPORTER_CAPACITY: usize = 1024;
+const STDOUT_REPORTER_MAX_BATCH: usize = 256;
+
+fn run_buffered_reporter_loop<W, F>(
+    rx: crossbeam_channel::Receiver<crate::events::SearchEvent>,
+    mut acquire_writer: F,
+    max_batch: usize,
+) where
+    W: std::io::Write,
+    F: FnMut() -> W,
+{
+    use std::io::{BufWriter, Write};
+    let batch_limit = max_batch.max(1);
+    while let Ok(first) = rx.recv() {
+        let mut buf = BufWriter::new(acquire_writer());
+        if let Ok(json) = serde_json::to_string(&first) {
+            let _ = writeln!(buf, "{}", json);
+        }
+        let mut batch_count = 1usize;
+        while batch_count < batch_limit {
+            match rx.try_recv() {
+                Ok(next) => {
+                    if let Ok(json) = serde_json::to_string(&next) {
+                        let _ = writeln!(buf, "{}", json);
+                    }
+                    batch_count += 1;
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = buf.flush();
+    }
+}
+
 fn spawn_stdout_reporter() -> (
     crossbeam_channel::Sender<crate::events::SearchEvent>,
     std::thread::JoinHandle<()>,
 ) {
-    let (tx, rx) = crossbeam_channel::unbounded::<crate::events::SearchEvent>();
+    let (tx, rx) =
+        crossbeam_channel::bounded::<crate::events::SearchEvent>(STDOUT_REPORTER_CAPACITY);
     let handle = std::thread::spawn(move || {
-        use std::io::Write;
         let stdout = std::io::stdout();
-        while let Ok(event) = rx.recv() {
-            if let Ok(json) = serde_json::to_string(&event) {
-                let mut lock = stdout.lock();
-                let _ = writeln!(lock, "{}", json);
-                let _ = lock.flush();
-            }
-        }
+        run_buffered_reporter_loop(rx, || stdout.lock(), STDOUT_REPORTER_MAX_BATCH);
     });
     (tx, handle)
 }
@@ -1422,5 +1450,184 @@ pub(crate) fn run_engine(cli: EngineCli) {
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
         println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::events::{send_event, SearchEvent};
+    use std::io::{self, Write};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Default)]
+    struct CountingWriterState {
+        bytes: Vec<u8>,
+        flush_count: usize,
+    }
+
+    struct SharedCountingWriter {
+        state: Arc<Mutex<CountingWriterState>>,
+    }
+
+    impl Write for SharedCountingWriter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.state.lock().unwrap().bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.state.lock().unwrap().flush_count += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_buffered_reporter_batches_flushes_and_delivers_all_critical_events() {
+        let state = Arc::new(Mutex::new(CountingWriterState::default()));
+        let capacity = 8;
+        let (tx, rx) = crossbeam_channel::bounded::<SearchEvent>(capacity);
+
+        // Pre-fill bounded channel with a burst of droppable progress events beyond capacity.
+        for i in 0..64 {
+            send_event(
+                &tx,
+                SearchEvent::StatusUpdate {
+                    c: i,
+                    total_weight_scaled: 100,
+                    comp: 1,
+                    pr: 0,
+                    active_str: "3".to_string(),
+                    prefixes: i,
+                    ap: 0,
+                },
+            );
+        }
+        assert_eq!(
+            rx.len(),
+            capacity,
+            "Bounded reporter channel must cap queued progress events at capacity"
+        );
+
+        let writer_state = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            run_buffered_reporter_loop(
+                rx,
+                || SharedCountingWriter {
+                    state: Arc::clone(&writer_state),
+                },
+                STDOUT_REPORTER_MAX_BATCH,
+            );
+        });
+
+        let critical_events = vec![
+            SearchEvent::SearchScope {
+                target_min_log10: 37,
+                target_max_log10: 43,
+                sieve_limit: 0,
+                max_exponent: 0,
+                exhaustive: true,
+                omitted_tail_coverage: Some(true),
+            },
+            SearchEvent::Phase {
+                phase: 2,
+                name: "DFS".to_string(),
+            },
+            SearchEvent::Candidate {
+                len: 2,
+                factors_str: "225".to_string(),
+                rem_str: String::new(),
+            },
+            SearchEvent::Overflow {
+                p: "7".to_string(),
+                pow: 2,
+            },
+            SearchEvent::UnresolvedCandidate {
+                n_l: "9".to_string(),
+                z: "5".to_string(),
+                required_s_r: "19".to_string(),
+                reason: "budget".to_string(),
+            },
+            SearchEvent::DFSInterrupted {
+                total_branches: 10,
+                ap: 1,
+                rp: 2,
+                bp: 0,
+                math_interruptions: 1,
+                error_metadata: "interrupted".to_string(),
+                range: crate::distributed::RangeWorkUnit {
+                    partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                },
+            },
+            SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 2,
+                bp: 0,
+                math_interruptions: 0,
+                range: crate::distributed::RangeWorkUnit {
+                    partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                },
+            },
+            SearchEvent::Done {
+                target_min_log10: 37,
+                target_max_log10: 43,
+                elapsed_ms: 42,
+                exhaustive: true,
+                sieve_limit: 0,
+                max_exponent: 0,
+            },
+        ];
+
+        for event in critical_events {
+            send_event(&tx, event);
+        }
+
+        drop(tx);
+        handle.join().expect("Reporter thread must join cleanly");
+
+        let guard = state.lock().unwrap();
+        let output = String::from_utf8(guard.bytes.clone()).unwrap();
+        let parsed: Vec<SearchEvent> = output
+            .lines()
+            .map(|line| serde_json::from_str::<SearchEvent>(line).unwrap())
+            .collect();
+
+        // At least the 8 pre-filled StatusUpdates + all 8 critical events were written.
+        assert!(parsed.len() >= 16);
+        // Batched flushing must perform strictly fewer flushes than individual events.
+        assert!(
+            guard.flush_count < parsed.len(),
+            "Expected batched flushing ({} flushes for {} events)",
+            guard.flush_count,
+            parsed.len()
+        );
+
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::SearchScope { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Phase { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Candidate { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::Overflow { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::UnresolvedCandidate { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::DFSInterrupted { .. })));
+        assert!(parsed
+            .iter()
+            .any(|e| matches!(e, SearchEvent::DFSComplete { .. })));
+        assert!(parsed.iter().any(|e| matches!(e, SearchEvent::Done { .. })));
     }
 }
