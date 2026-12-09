@@ -178,6 +178,7 @@ def _resolve_validator_binary(validator_bin: str | None = None) -> tuple[str, st
                 "Build it with: cd ualbf-project && make lean "
                 "(or ./scripts/setup_lean_validator.sh), or set UALBF_VALIDATOR_BIN"
             ),
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
     return base_dir, validator_path
 
@@ -222,6 +223,11 @@ def verify_proof_tree_file(
     `UALBF.Certificate.Soundness.checkCert_sound`).
     """
     print("\n--- Verifying Proof-Tree Certificate (Lean 4 Checker) ---")
+    if timeout is not None and (isinstance(timeout, bool) or not (timeout > 0)):
+        raise cli_util.CLIInputError(
+            f"ERROR: --proof-tree-timeout must be > 0, got {timeout}.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
     if not os.path.exists(proof_tree_path):
         raise cli_util.CLIInputError(
             f"ERROR: Proof-tree certificate file '{proof_tree_path}' not found."
