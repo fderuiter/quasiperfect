@@ -23,6 +23,7 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
+import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.Div3Omega8Core
 import UALBF.QPN.Div3Omega8Verifier
 
