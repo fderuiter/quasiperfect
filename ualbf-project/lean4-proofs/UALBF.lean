@@ -18,6 +18,7 @@ import UALBF.Pure.ABCConjecture
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
+import UALBF.QPN.ValuationObstruction
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AbundancyBound

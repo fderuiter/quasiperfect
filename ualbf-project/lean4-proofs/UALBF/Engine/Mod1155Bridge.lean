@@ -1,10 +1,13 @@
 import UALBF.Basic
 import Mathlib.Data.Nat.Basic
 import UALBF.FFI
+import UALBF.Engine.Obstruction
 
 namespace UALBF.Engine.Mod1155Bridge
 
+open UALBF
 open UALBF.FFI
+open UALBF.Engine.Obstruction
 
 theorem mod_eq_of_mod_eq_of_dvd {a b m d : ℕ} (h_eq : a % m = b % m) (hd : d ∣ m) : a % d = b % d := by
   rcases hd with ⟨k, rfl⟩
@@ -42,5 +45,20 @@ theorem ualbf_check_crt_1155_sound (z_val x_l_val : U512)
   have h7 := mod1155_to_mod7 (fromU512 z_val) (fromU512 x_l_val) h_eq
   have h11 := mod1155_to_mod11 (fromU512 z_val) (fromU512 x_l_val) h_eq
   simp [h3, h5, h7, h11] at h_prune
+
+/-- Bridges `σ(N) % 1155` to the explicit forbidden residue classes modulo 5, 7, and 11. -/
+theorem qpn_sigma_mod_1155_exclusions {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    (sigma N % 1155 % 5 ≠ 0 ∧ sigma N % 1155 % 5 ≠ 2) ∧
+    (sigma N % 1155 % 7 ≠ 0 ∧ sigma N % 1155 % 7 ≠ 4 ∧ sigma N % 1155 % 7 ≠ 6) ∧
+    (sigma N % 1155 % 11 ≠ 2 ∧ sigma N % 1155 % 11 ≠ 4 ∧ sigma N % 1155 % 11 ≠ 5 ∧
+      sigma N % 1155 % 11 ≠ 6 ∧ sigma N % 1155 % 11 ≠ 10) := by
+  have h5 : sigma N % 1155 % 5 = sigma N % 5 :=
+    mod_eq_of_mod_eq_of_dvd (Nat.mod_mod (sigma N) 1155) (by decide : 5 ∣ 1155)
+  have h7 : sigma N % 1155 % 7 = sigma N % 7 :=
+    mod_eq_of_mod_eq_of_dvd (Nat.mod_mod (sigma N) 1155) (by decide : 7 ∣ 1155)
+  have h11 : sigma N % 1155 % 11 = sigma N % 11 :=
+    mod_eq_of_mod_eq_of_dvd (Nat.mod_mod (sigma N) 1155) (by decide : 11 ∣ 1155)
+  rw [h5, h7, h11]
+  exact ⟨qpn_sigma_mod_5 h_qpn, qpn_sigma_mod_7 h_qpn, qpn_sigma_mod_11 h_qpn⟩
 
 end UALBF.Engine.Mod1155Bridge

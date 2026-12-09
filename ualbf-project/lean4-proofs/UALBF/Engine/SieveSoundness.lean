@@ -153,6 +153,44 @@ theorem rust_sieve_soundness_mod_5 {N p e : ℕ}
   ¬ ExactValuation p (2*e) N :=
   rust_sieve_soundness_generic 5 (S := ModularSieve5) h_qpn True.intro hp_prime h_bad_mod
 
+instance ModularSieve7 : ModularSieve 7 where
+  cond _ := True
+  ForbiddenComponent p e := sigma (p ^ (2 * e)) % 7 = 0
+  forbidden_implies_dvd _p _e h := Nat.dvd_of_mod_eq_zero h
+  obstruction N h_qpn _h_cond := by
+    intro h_dvd
+    have h_mod_zero : sigma N % 7 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
+    exact (qpn_sigma_mod_7 h_qpn).1 h_mod_zero
+
+/--
+  Soundness of the Rust Engine's Modulo-7 Sieve.
+-/
+theorem rust_sieve_soundness_mod_7 {N p e : ℕ}
+  (h_qpn : IsQuasiperfect N)
+  (hp_prime : p.Prime)
+  (h_bad_mod : sigma (p ^ (2 * e)) % 7 = 0) :
+  ¬ ExactValuation p (2 * e) N :=
+  rust_sieve_soundness_generic 7 (S := ModularSieve7) h_qpn True.intro hp_prime h_bad_mod
+
+instance ModularSieve13 : ModularSieve 13 where
+  cond _ := True
+  ForbiddenComponent p e := sigma (p ^ (2 * e)) % 13 = 0
+  forbidden_implies_dvd _p _e h := Nat.dvd_of_mod_eq_zero h
+  obstruction N h_qpn _h_cond := by
+    intro h_dvd
+    have h_mod_zero : sigma N % 13 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
+    exact (qpn_sigma_mod_13 h_qpn).1 h_mod_zero
+
+/--
+  Soundness of the Rust Engine's Modulo-13 Sieve.
+-/
+theorem rust_sieve_soundness_mod_13 {N p e : ℕ}
+  (h_qpn : IsQuasiperfect N)
+  (hp_prime : p.Prime)
+  (h_bad_mod : sigma (p ^ (2 * e)) % 13 = 0) :
+  ¬ ExactValuation p (2 * e) N :=
+  rust_sieve_soundness_generic 13 (S := ModularSieve13) h_qpn True.intro hp_prime h_bad_mod
+
 theorem passes_raycast_sieve_spec (z pe pe1 : ℕ) (_hpe : 0 < pe) (_hpe1 : 0 < pe1) :
     ¬ (z % pe = 0 ∧ z % pe1 ≠ 0) ↔ (z % pe ≠ 0 ∨ z % pe1 = 0) := by
   tauto
