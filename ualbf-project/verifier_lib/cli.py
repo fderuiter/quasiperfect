@@ -378,7 +378,6 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
             allow_logic_mismatch,
             run_state,
             min_rigor=min_rigor,
-            verify_proof_tree_fn=_verify_combined_proof_tree,
         )
 
     run_state["mode"] = "single_certificate"
