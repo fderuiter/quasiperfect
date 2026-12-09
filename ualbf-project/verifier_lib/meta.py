@@ -9,6 +9,7 @@ import cert_util
 import cli_util
 
 from verifier_lib import resolve_verify_cert_attr
+from verifier_lib.audit import audit_verified_certificates
 from verifier_lib.certificate import (
     check_continuity,
     verify_certificate,
@@ -73,6 +74,7 @@ def _verify_node_entry(
     allow_missing_sources,
     allow_logic_mismatch,
     manifest_ctx,
+    allow_truncated_bounds=False,
 ):
     """Verify a single entry in node_certificates and return a list of leaf certs."""
     verify_meta_fn = resolve_verify_cert_attr(
@@ -89,6 +91,7 @@ def _verify_node_entry(
             allow_missing_sources=allow_missing_sources,
             allow_logic_mismatch=allow_logic_mismatch,
             manifest_ctx=manifest_ctx,
+            allow_truncated_bounds=allow_truncated_bounds,
         )
         if isinstance(res, list):
             return res
@@ -117,6 +120,7 @@ def _verify_node_entry(
                 allow_missing_sources=allow_missing_sources,
                 allow_logic_mismatch=allow_logic_mismatch,
                 manifest_ctx=manifest_ctx,
+                allow_truncated_bounds=allow_truncated_bounds,
             )
             if isinstance(res, list):
                 return res
@@ -130,6 +134,7 @@ def _verify_node_entry(
             allow_logic_mismatch=allow_logic_mismatch,
             manifest_ctx=manifest_ctx,
             cert_data=nc_data,
+            allow_truncated_bounds=allow_truncated_bounds,
         )
         return [verified_leaf]
 
@@ -141,6 +146,7 @@ def _verify_node_entry(
             allow_logic_mismatch=allow_logic_mismatch,
             manifest_ctx=manifest_ctx,
             cert_data=nc,
+            allow_truncated_bounds=allow_truncated_bounds,
         )
         return [verified_leaf]
 
@@ -157,6 +163,7 @@ def verify_meta_certificate(
     allow_missing_sources=False,
     allow_logic_mismatch=None,
     manifest_ctx=None,
+    allow_truncated_bounds=False,
 ):
     """
     Recursively verifies a meta-certificate and its nested node certificates,
@@ -197,6 +204,7 @@ def verify_meta_certificate(
             allow_logic_mismatch=allow_logic_mismatch,
             manifest_ctx=manifest_ctx,
             cert_data=meta_cert_data,
+            allow_truncated_bounds=allow_truncated_bounds,
         )
 
     print(f"\n=== Verifying Meta-Certificate (Depth {current_depth}) ===")
@@ -220,6 +228,7 @@ def verify_meta_certificate(
                 allow_missing_sources,
                 allow_logic_mismatch,
                 manifest_ctx,
+                allow_truncated_bounds=allow_truncated_bounds,
             )
         )
 
@@ -281,9 +290,14 @@ def discover_candidate_certificates(search_dir="."):
 
 
 def _aggregate_node_certs(
-    cert_files, args, allow_missing_sources, allow_logic_mismatch, run_state
+    cert_files,
+    args,
+    allow_missing_sources,
+    allow_logic_mismatch,
+    run_state,
+    min_rigor=0.0,
 ):
-    """Verify multiple node certificates, check continuity, and emit meta_certificate.json."""
+    """Verify multiple node certificates, audit all leaves, and emit meta_certificate.json."""
     run_state["mode"] = "aggregate"
     summary = run_state["summary"]
     print(f"\n--- Aggregating and Verifying {len(cert_files)} Node Certificates ---")
@@ -295,9 +309,15 @@ def _aggregate_node_certs(
     verify_paths_fn = resolve_verify_cert_attr(
         "verify_telemetry_paths", verify_telemetry_paths
     )
+    audit_fn = resolve_verify_cert_attr(
+        "audit_verified_certificates", audit_verified_certificates
+    )
     verify_proof_tree_fn = resolve_verify_cert_attr(
         "verify_proof_tree_file", verify_proof_tree_file
     )
+
+    allow_truncated_bounds = bool(getattr(args, "allow_truncated_bounds", False))
+    require_sidecar = bool(getattr(args, "require_sidecar", False))
 
     manifest_ctx = build_ctx_fn(
         args.manifest,
@@ -311,6 +331,7 @@ def _aggregate_node_certs(
             allow_missing_sources=allow_missing_sources,
             allow_logic_mismatch=allow_logic_mismatch,
             manifest_ctx=manifest_ctx,
+            allow_truncated_bounds=allow_truncated_bounds,
         )
         for cf in cert_files
     ]
@@ -321,7 +342,57 @@ def _aggregate_node_certs(
     else:
         verify_paths_fn(loaded_certs)
 
+    for bound_field in ("sieve_limit", "max_exponent"):
+        first_val = loaded_certs[0]["telemetry"].get(bound_field)
+        for idx, c in enumerate(loaded_certs[1:], start=1):
+            curr_val = c["telemetry"].get(bound_field)
+            if curr_val != first_val or type(curr_val) is not type(first_val):
+                print(
+                    f"ERROR: Aggregated node certificates have heterogeneous '{bound_field}' values "
+                    f"(leaf 0: {first_val!r}, leaf {idx}: {curr_val!r}). Rejecting master certificate aggregation.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+
+    audit_fn(
+        loaded_certs,
+        min_rigor=min_rigor,
+        trace_paths=args.trace,
+        sidecar_paths=args.sidecar,
+        allow_conditional_traces=args.allow_conditional_traces,
+        allow_truncated_bounds=allow_truncated_bounds,
+        require_sidecar=require_sidecar,
+        manifest_path=args.manifest,
+        manifest_ctx=manifest_ctx,
+        summary=summary,
+        single_mode=False,
+    )
+
     agg_tel = loaded_certs[0]["telemetry"].copy()
+    for leaf_only_key in ("trace_hash", "sidecar_hash", "sidecar_log_digest"):
+        agg_tel.pop(leaf_only_key, None)
+
+    leaf_rates: list[float] = []
+    all_have_profiles = True
+    for c in loaded_certs:
+        prof = c["telemetry"].get("verification_profile")
+        if (
+            isinstance(prof, dict)
+            and "sampling_rate" in prof
+            and isinstance(prof["sampling_rate"], (int, float))
+            and not isinstance(prof["sampling_rate"], bool)
+        ):
+            leaf_rates.append(float(prof["sampling_rate"]))
+        else:
+            all_have_profiles = False
+            break
+    if all_have_profiles and leaf_rates:
+        agg_profile = dict(loaded_certs[0]["telemetry"]["verification_profile"])
+        agg_profile["sampling_rate"] = min(leaf_rates)
+        agg_tel["verification_profile"] = agg_profile
+    else:
+        agg_tel.pop("verification_profile", None)
+
     all_path_ranges: list = []
     for c in loaded_certs:
         path_ranges = (
@@ -393,6 +464,17 @@ def _aggregate_node_certs(
         "conjecture": conjecture_info,
         "compositeness_witnesses": (all_comp_witnesses if all_comp_witnesses else None),
     }
+
+    try:
+        cert_util.verify_meta_certificate_envelope(
+            master_cert,
+            args.manifest,
+            loaded_certs,
+            precomputed_manifest_hash=manifest_ctx.manifest_hash,
+        )
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
     with open("meta_certificate.json", "w", encoding="utf-8") as f:
         json.dump(master_cert, f, indent=4)

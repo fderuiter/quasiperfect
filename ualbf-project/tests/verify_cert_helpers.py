@@ -149,6 +149,8 @@ def build_cert(
     target_min_log10: int = 35,
     tamper_sig: bool = False,
     path_ranges: list | None = None,
+    sieve_limit: int = 0,
+    max_exponent: int = 0,
 ) -> dict:
     """Construct a minimal valid (or optionally tampered) certificate."""
     _CURRENT_EXPECTED_LOGIC_HASH[0] = verified_logic_hash
@@ -168,8 +170,8 @@ def build_cert(
         "telemetry": {
             "target_min_log10": target_min_log10,
             "target_max_log10": target_max_log10,
-            "sieve_limit": 250000,
-            "max_exponent": 4,
+            "sieve_limit": sieve_limit,
+            "max_exponent": max_exponent,
             "prefix_stop": 100000000000,
             "total_branches_searched": total_branches,
             "abundance_pruned": 5000,

@@ -8,8 +8,13 @@ import cli_util
 import hash_util  # noqa: F401  (re-exported for test monkeypatching)
 import lean_util  # noqa: F401  (re-exported for test monkeypatching)
 from cert_util import VerifiedManifestContext  # noqa: F401
+from verifier_lib.audit import (
+    _check_rigor_profile,
+    audit_verified_certificates,
+)
 from verifier_lib.certificate import (
     check_continuity,
+    check_exhaustive_bounds,
     verify_certificate,
     verify_telemetry_paths,
 )
@@ -37,6 +42,7 @@ from verifier_lib.trace import (
     _partition_sort_rank,
     _strip_lean_comments,
     canonicalize_trace,
+    verify_meta_certificate_sidecars,
     verify_meta_certificate_traces,
     verify_sidecar_file,
     verify_trace_file,
@@ -58,16 +64,19 @@ __all__ = [
     "VerifiedManifestContext",
     "_build_validator_env",
     "_canonicalize_and_parse_trace",
+    "_check_rigor_profile",
     "_classify_verify_cert_exit_code",
     "_extract_diagnostics",
     "_extract_proven_manifest_theorems",
     "_load_proven_manifest_theorems",
     "_partition_sort_rank",
     "_strip_lean_comments",
+    "audit_verified_certificates",
     "build_arg_parser",
     "build_verified_manifest_context",
     "canonicalize_trace",
     "check_continuity",
+    "check_exhaustive_bounds",
     "discover_candidate_certificates",
     "find_lean_validator",
     "main",
@@ -78,6 +87,7 @@ __all__ = [
     "verify_gpu_witnesses",
     "verify_lattice_witnesses",
     "verify_meta_certificate",
+    "verify_meta_certificate_sidecars",
     "verify_meta_certificate_traces",
     "verify_proof_tree_file",
     "verify_sidecar_file",

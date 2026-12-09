@@ -59,12 +59,52 @@ def _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch):
         print(f"Got:      {computed_ext_hash}")
 
 
-def _print_search_summary(tel):
-    """Print verification summary for the certificate telemetry."""
+def check_exhaustive_bounds(
+    tel: dict,
+    allow_truncated_bounds: bool = False,
+    leaf_index: int | None = None,
+) -> bool:
+    """Validate that sieve_limit and max_exponent are zero (exhaustive), unless opted in.
+
+    Returns True when bounds are exhaustive, False when truncated and explicitly allowed.
+    Exits with code 1 when truncated bounds are encountered without opt-in.
+    """
+    sieve_limit = tel.get("sieve_limit")
+    max_exponent = tel.get("max_exponent")
+    is_exhaustive = (
+        isinstance(sieve_limit, int)
+        and not isinstance(sieve_limit, bool)
+        and sieve_limit == 0
+        and isinstance(max_exponent, int)
+        and not isinstance(max_exponent, bool)
+        and max_exponent == 0
+    )
+    if is_exhaustive:
+        return True
+
+    prefix = (
+        f"Leaf certificate #{leaf_index} has"
+        if leaf_index is not None
+        else "Certificate has"
+    )
+    if not allow_truncated_bounds:
+        print(
+            f"ERROR: {prefix} non-exhaustive truncated search bounds "
+            f"(sieve_limit={sieve_limit!r}, max_exponent={max_exponent!r}). "
+            "Exhaustive verification requires sieve_limit=0 and max_exponent=0. "
+            "Pass --allow-truncated-bounds for exploratory runs.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return False
+
+
+def _print_search_summary(tel, allow_truncated_bounds=False):
+    """Print verification summary for the certificate telemetry and enforce exhaustive bounds."""
     print("\n✓ Manifest verified: 0 sorries, 0 axioms.")
     sieve_limit = tel.get("sieve_limit")
     max_exponent = tel.get("max_exponent")
-    if sieve_limit == 0 and max_exponent == 0:
+    if check_exhaustive_bounds(tel, allow_truncated_bounds=allow_truncated_bounds):
         print(
             f"✓ Complete interval bipartition search verified for "
             f"10^{tel['target_min_log10']} < N < 10^{tel['target_max_log10']} "
@@ -77,8 +117,8 @@ def _print_search_summary(tel):
             f"and e <= {max_exponent if max_exponent is not None else '?'}."
         )
         print(
-            "! This is NOT an exhaustive lower bound on quasiperfect numbers: fixed sieve/exponent "
-            "caps restricted the enumerated prime powers."
+            "! WARNING: This is NOT an exhaustive lower bound on quasiperfect numbers: fixed sieve/exponent "
+            "caps restricted the enumerated prime powers (accepted via --allow-truncated-bounds)."
         )
     print("✓ Telemetry matches execution reality.")
 
@@ -90,6 +130,7 @@ def verify_certificate(
     allow_logic_mismatch=None,
     manifest_ctx=None,
     cert_data=None,
+    allow_truncated_bounds=False,
 ):
     """
     Verify a formal exhaustion certificate against its manifest and local source artifacts.
@@ -192,7 +233,7 @@ def verify_certificate(
         sys.exit(1)
 
     _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch)
-    _print_search_summary(tel)
+    _print_search_summary(tel, allow_truncated_bounds=allow_truncated_bounds)
 
     lattice_fn = resolve_verify_cert_attr(
         "verify_lattice_witnesses", verify_lattice_witnesses

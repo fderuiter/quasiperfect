@@ -11,6 +11,10 @@ import cert_util
 import cli_util
 
 from verifier_lib import resolve_verify_cert_attr
+from verifier_lib.audit import (
+    _check_rigor_profile,  # noqa: F401
+    audit_verified_certificates,
+)
 from verifier_lib.certificate import (
     verify_certificate,
     verify_telemetry_paths,
@@ -26,11 +30,6 @@ from verifier_lib.meta import (
     verify_meta_certificate,
 )
 from verifier_lib.proof_tree import verify_proof_tree_file
-from verifier_lib.trace import (
-    verify_meta_certificate_traces,
-    verify_sidecar_file,
-    verify_trace_file,
-)
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -63,7 +62,22 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Exploratory opt-in: allow 'conditional:' trace records with a warning (NOT an unconditional proof)",
     )
     parser.add_argument(
-        "--sidecar", default="overflow_sidecar.log", help="Path to overflow_sidecar.log"
+        "--sidecar",
+        nargs="+",
+        default=["overflow_sidecar.log"],
+        help="Path(s) to overflow_sidecar.log file(s) or a directory of sidecar logs",
+    )
+    parser.add_argument(
+        "--require-sidecar",
+        action="store_true",
+        default=False,
+        help="Fail closed if any certificate or leaf lacks a sidecar log digest",
+    )
+    parser.add_argument(
+        "--allow-truncated-bounds",
+        action="store_true",
+        default=False,
+        help="Exploratory opt-in: allow non-zero sieve_limit or max_exponent (NOT an exhaustive lower bound)",
     )
     parser.add_argument(
         "--allow-missing-sources",
@@ -153,7 +167,12 @@ def _resolve_cert_inputs(cert_arg):
 
 
 def _try_handle_single_meta_cert(
-    cert_path, args, allow_missing_sources, allow_logic_mismatch, run_state
+    cert_path,
+    args,
+    allow_missing_sources,
+    allow_logic_mismatch,
+    run_state,
+    min_rigor=0.0,
 ):
     """If cert_path is a meta-certificate JSON, verify it and exit."""
     summary = run_state["summary"]
@@ -181,29 +200,46 @@ def _try_handle_single_meta_cert(
         return
 
     run_state["mode"] = "meta_certificate"
+    build_ctx_fn = resolve_verify_cert_attr(
+        "build_verified_manifest_context", build_verified_manifest_context
+    )
     verify_meta_fn = resolve_verify_cert_attr(
         "verify_meta_certificate", verify_meta_certificate
     )
-    verify_meta_traces_fn = resolve_verify_cert_attr(
-        "verify_meta_certificate_traces", verify_meta_certificate_traces
+    audit_fn = resolve_verify_cert_attr(
+        "audit_verified_certificates", audit_verified_certificates
     )
     verify_proof_tree_fn = resolve_verify_cert_attr(
         "verify_proof_tree_file", verify_proof_tree_file
     )
     try:
+        manifest_ctx = build_ctx_fn(
+            args.manifest,
+            allow_missing_sources=allow_missing_sources,
+            allow_logic_mismatch=allow_logic_mismatch,
+        )
         verified_leaves = verify_meta_fn(
             content_json,
             args.manifest,
             current_depth=0,
             allow_missing_sources=allow_missing_sources,
             allow_logic_mismatch=allow_logic_mismatch,
+            manifest_ctx=manifest_ctx,
+            allow_truncated_bounds=args.allow_truncated_bounds,
         )
         summary["verified_leaves"] = len(verified_leaves)
-        verify_meta_traces_fn(
+        audit_fn(
             verified_leaves,
-            args.trace,
+            min_rigor=min_rigor,
+            trace_paths=args.trace,
+            sidecar_paths=args.sidecar,
             allow_conditional_traces=args.allow_conditional_traces,
+            allow_truncated_bounds=args.allow_truncated_bounds,
+            require_sidecar=args.require_sidecar,
             manifest_path=args.manifest,
+            manifest_ctx=manifest_ctx,
+            summary=summary,
+            single_mode=False,
         )
         proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
         if proof_tree_path:
@@ -213,36 +249,6 @@ def _try_handle_single_meta_cert(
     except cert_util.CertificateError as e:
         print(f"ERROR: {e}", file=sys.stderr)
         sys.exit(1)
-
-
-def _check_rigor_profile(tel, min_rigor, summary=None):
-    """Print statistical verification profile and enforce min_rigor."""
-    profile = tel.get("verification_profile")
-    if profile:
-        sampling_rate = profile.get("sampling_rate", 1.0)
-        seed = profile.get("deterministic_seed", "N/A")
-        confidence = sampling_rate * 100.0
-        risk = (1.0 - sampling_rate) * 100.0
-        if summary is not None:
-            summary["sampling_rate"] = sampling_rate
-        print("\n--- Statistical Verification Profile ---")
-        print(f"Sampling Rate: {sampling_rate:.4f} ({confidence:.2f}% Coverage)")
-        print(f"Sampling Risk: {risk:.2f}%")
-        print(f"Deterministic Seed: {seed}")
-
-        if min_rigor > 0.0 and sampling_rate < min_rigor:
-            print(
-                f"ERROR: Certificate rigor ({sampling_rate}) is below the required minimum threshold ({min_rigor})."
-            )
-            sys.exit(1)
-    else:
-        print("\n--- Statistical Verification Profile ---")
-        print("Status: Unknown Rigor")
-        if min_rigor > 0.0:
-            print(
-                f"ERROR: Certificate lacks a verification profile, but a minimum rigor of {min_rigor} is required."
-            )
-            sys.exit(1)
 
 
 def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
@@ -271,6 +277,8 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
     summary["allow_logic_mismatch"] = bool(allow_logic_mismatch)
     summary["allow_missing_sources"] = bool(allow_missing_sources)
+    summary["allow_truncated_bounds"] = bool(args.allow_truncated_bounds)
+    summary["require_sidecar"] = bool(args.require_sidecar)
     summary["min_rigor"] = min_rigor
 
     certs = _resolve_cert_inputs(args.cert)
@@ -278,7 +286,12 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
     if len(certs) == 1 and not os.path.isdir(certs[0]):
         _try_handle_single_meta_cert(
-            certs[0], args, allow_missing_sources, allow_logic_mismatch, run_state
+            certs[0],
+            args,
+            allow_missing_sources,
+            allow_logic_mismatch,
+            run_state,
+            min_rigor=min_rigor,
         )
 
     cert_files = []
@@ -305,7 +318,12 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
     if len(cert_files) > 1:
         _aggregate_node_certs(
-            cert_files, args, allow_missing_sources, allow_logic_mismatch, run_state
+            cert_files,
+            args,
+            allow_missing_sources,
+            allow_logic_mismatch,
+            run_state,
+            min_rigor=min_rigor,
         )
 
     run_state["mode"] = "single_certificate"
@@ -316,9 +334,8 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
     verify_paths_fn = resolve_verify_cert_attr(
         "verify_telemetry_paths", verify_telemetry_paths
     )
-    verify_trace_fn = resolve_verify_cert_attr("verify_trace_file", verify_trace_file)
-    verify_sidecar_fn = resolve_verify_cert_attr(
-        "verify_sidecar_file", verify_sidecar_file
+    audit_fn = resolve_verify_cert_attr(
+        "audit_verified_certificates", audit_verified_certificates
     )
 
     manifest_ctx = build_ctx_fn(
@@ -332,6 +349,7 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         allow_missing_sources=allow_missing_sources,
         allow_logic_mismatch=allow_logic_mismatch,
         manifest_ctx=manifest_ctx,
+        allow_truncated_bounds=args.allow_truncated_bounds,
     )
     if getattr(args, "recovery_output", None) is not None:
         verify_paths_fn([cert], recovery_output_path=args.recovery_output)
@@ -341,24 +359,19 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
     summary["target_min_log10"] = tel.get("target_min_log10")
     summary["target_max_log10"] = tel.get("target_max_log10")
 
-    _check_rigor_profile(tel, min_rigor, summary=summary)
-
-    trace_paths = args.trace if isinstance(args.trace, list) else [args.trace]
-    summary["trace_paths"] = list(trace_paths)
-    if len(trace_paths) != 1:
-        print(
-            f"ERROR: Expected exactly one --trace file for a single certificate, got {len(trace_paths)}."
-        )
-        sys.exit(1)
-    verify_trace_fn(
-        cert,
-        trace_paths[0],
+    audit_fn(
+        [cert],
+        min_rigor=min_rigor,
+        trace_paths=args.trace,
+        sidecar_paths=args.sidecar,
         allow_conditional_traces=args.allow_conditional_traces,
+        allow_truncated_bounds=args.allow_truncated_bounds,
+        require_sidecar=args.require_sidecar,
         manifest_path=args.manifest,
         manifest_ctx=manifest_ctx,
+        summary=summary,
+        single_mode=True,
     )
-
-    verify_sidecar_fn(cert, args.sidecar)
 
     proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
     if proof_tree_path:
@@ -368,6 +381,9 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
+    sidecar_list = (
+        list(args.sidecar) if isinstance(args.sidecar, list) else [args.sidecar]
+    )
     run_state: dict = {
         "mode": (
             "proof_tree"
@@ -379,7 +395,10 @@ def main(argv: list[str] | None = None) -> None:
             "trace_paths": (
                 list(args.trace) if isinstance(args.trace, list) else [args.trace]
             ),
-            "sidecar_path": args.sidecar,
+            "sidecar_path": (
+                sidecar_list[0] if len(sidecar_list) == 1 else list(sidecar_list)
+            ),
+            "sidecar_paths": list(sidecar_list),
             "proof_tree_path": args.proof_tree,
         },
     }

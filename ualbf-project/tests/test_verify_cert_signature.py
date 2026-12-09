@@ -159,8 +159,8 @@ class TestPayloadFormat:
             "telemetry": {
                 "target_min_log10": target_min_log10,
                 "target_max_log10": target_max_log10,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
+                "sieve_limit": 0,
+                "max_exponent": 0,
                 "prefix_stop": 100000000000,
                 "total_branches_searched": total_branches,
                 "abundance_pruned": 0,
