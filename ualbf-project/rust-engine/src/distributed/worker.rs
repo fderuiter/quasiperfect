@@ -1,7 +1,7 @@
 use crate::math::factorization::CompositenessWitness;
 use crate::math_utils::SigmaCache;
 use crate::schema_generated::Prefix;
-use crate::types::{Int, PrimePower, Uint, UintExt};
+use crate::types::{Int, PrimePower, Uint};
 use std::cell::RefCell;
 use std::net::TcpStream;
 use std::rc::Rc;
@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::batching::{build_sidecar_batches, build_witness_batches};
 use super::protocol::{
     perform_worker_handshake, recv_message, send_message, HandshakeConfig, Message,
     ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
@@ -24,62 +25,15 @@ pub(super) fn stream_witnesses_in_batches(
     lattice_witnesses: Vec<serde_json::Value>,
     compositeness_witnesses: Vec<CompositenessWitness>,
 ) -> std::io::Result<()> {
-    if lattice_witnesses.is_empty() && compositeness_witnesses.is_empty() {
-        return Ok(());
+    for msg in build_witness_batches(
+        work_unit_id,
+        attempt_id,
+        lattice_witnesses,
+        compositeness_witnesses,
+        STREAM_CHUNK_TARGET_BYTES,
+    ) {
+        send_message(stream_mutex, &msg)?;
     }
-
-    let mut cur_lattice = Vec::new();
-    let mut cur_comp = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for lw in lattice_witnesses {
-        let sz = serde_json::to_vec(&lw).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_lattice.push(lw);
-        cur_bytes += sz;
-    }
-
-    for cw in compositeness_witnesses {
-        let sz = serde_json::to_vec(&cw).map(|v| v.len()).unwrap_or(64);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_comp.push(cw);
-        cur_bytes += sz;
-    }
-
-    if !cur_lattice.is_empty() || !cur_comp.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::WitnessBatch {
-                work_unit_id,
-                attempt_id,
-                lattice_witnesses: cur_lattice,
-                compositeness_witnesses: cur_comp,
-            },
-        )?;
-    }
-
     Ok(())
 }
 
@@ -89,41 +43,14 @@ pub(super) fn stream_sidecar_candidates_in_batches(
     attempt_id: u64,
     candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
 ) -> std::io::Result<()> {
-    if candidates.is_empty() {
-        return Ok(());
+    for msg in build_sidecar_batches(
+        work_unit_id,
+        attempt_id,
+        candidates,
+        STREAM_CHUNK_TARGET_BYTES,
+    ) {
+        send_message(stream_mutex, &msg)?;
     }
-
-    let mut cur_batch = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for rec in candidates {
-        let sz = serde_json::to_vec(&rec).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::SidecarBatch {
-                    work_unit_id,
-                    attempt_id,
-                    candidates: std::mem::take(&mut cur_batch),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_batch.push(rec);
-        cur_bytes += sz;
-    }
-
-    if !cur_batch.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::SidecarBatch {
-                work_unit_id,
-                attempt_id,
-                candidates: cur_batch,
-            },
-        )?;
-    }
-
     Ok(())
 }
 
@@ -729,16 +656,7 @@ fn execute_worker_assignment(
     } else {
         1
     };
-    let mut prefix = Prefix {
-        n_l: Uint::from_u32(1),
-        s_l: Uint::from_u32(1),
-        last_idx: 0,
-        factors: vec![],
-        sigma_factors: vec![],
-        sigma_factors_u64: vec![],
-        active_mask: vec![u64::MAX; mask_len].into(),
-        sigma_mod24: 1,
-    };
+    let mut prefix = Prefix::root(mask_len);
 
     let count = AtomicUsize::new(0);
     let pruned_count = AtomicUsize::new(0);
@@ -965,24 +883,10 @@ pub fn run_worker_with_policy(
     let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
         .take(crate::profile::get_profile().active_prime_slots)
         .collect();
-    let div3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(div3_ctx.components.len())
-            .collect(),
-    );
-    let div3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        div3_ctx.components,
-        &div3_lazy_cache,
-    ));
-    let coprime3_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(coprime3_ctx.components.len())
-            .collect(),
-    );
-    let coprime3_backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        coprime3_ctx.components,
-        &coprime3_lazy_cache,
-    ));
+    let mut div3_lazy_cache: Option<crate::backbone::LazyFactorCache> = None;
+    let mut div3_backbone: Option<Arc<crate::backbone::SearchBackbone>> = None;
+    let mut coprime3_lazy_cache: Option<crate::backbone::LazyFactorCache> = None;
+    let mut coprime3_backbone: Option<Arc<crate::backbone::SearchBackbone>> = None;
 
     let mut totals = WorkerTotals::new();
     let mut consecutive_failures: u32 = 0;
@@ -1101,10 +1005,36 @@ pub fn run_worker_with_policy(
 
                 let (part_ctx, lazy_cache, backbone) = match range_bound.partition {
                     crate::obstruction::Mod3Partition::DivisibleBy3 => {
-                        (div3_ctx, &div3_lazy_cache, &div3_backbone)
+                        let cache = div3_lazy_cache.get_or_insert_with(|| {
+                            Arc::new(
+                                std::iter::repeat_with(std::sync::OnceLock::new)
+                                    .take(div3_ctx.components.len())
+                                    .collect(),
+                            )
+                        });
+                        let bb = div3_backbone.get_or_insert_with(|| {
+                            Arc::new(crate::backbone::SearchBackbone::new(
+                                div3_ctx.components,
+                                cache,
+                            ))
+                        });
+                        (div3_ctx, &*cache, &*bb)
                     }
                     crate::obstruction::Mod3Partition::CoprimeTo3 => {
-                        (coprime3_ctx, &coprime3_lazy_cache, &coprime3_backbone)
+                        let cache = coprime3_lazy_cache.get_or_insert_with(|| {
+                            Arc::new(
+                                std::iter::repeat_with(std::sync::OnceLock::new)
+                                    .take(coprime3_ctx.components.len())
+                                    .collect(),
+                            )
+                        });
+                        let bb = coprime3_backbone.get_or_insert_with(|| {
+                            Arc::new(crate::backbone::SearchBackbone::new(
+                                coprime3_ctx.components,
+                                cache,
+                            ))
+                        });
+                        (coprime3_ctx, &*cache, &*bb)
                     }
                 };
 

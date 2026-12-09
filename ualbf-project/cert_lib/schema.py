@@ -339,6 +339,7 @@ CORE_THEOREMS = [
     "UALBF.QPN.AbundancyBound.prefix_euler_prod_le_totient_ratio",
     "UALBF.QPN.AbundancyBound.abundancy_starvation",
     "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+    "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
     "UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
     "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
     "UALBF.QPN.BasicProperties.qpn_is_odd_square",

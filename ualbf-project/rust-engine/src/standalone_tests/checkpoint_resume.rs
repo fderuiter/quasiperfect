@@ -386,3 +386,82 @@ fn test_run_standalone_with_checkpoint_direct_and_scoped_witnesses() {
         out.completed_ranges
     );
 }
+
+#[test]
+fn test_standalone_executes_div3_partition_before_coprime3_partition() {
+    use crate::obstruction::Mod3Partition;
+    use std::sync::Mutex;
+
+    let tmp = TempTestDir::new("partition_order");
+    let ckpt = tmp.path().join("partition_order_ckpt.json");
+
+    // Deliberately interleave DivisibleBy3 and CoprimeTo3 units in the input slice.
+    let units = vec![
+        RangeWorkUnit {
+            partition: Mod3Partition::CoprimeTo3,
+            start_bound: vec![],
+            end_bound: vec![7],
+        },
+        RangeWorkUnit {
+            partition: Mod3Partition::DivisibleBy3,
+            start_bound: vec![],
+            end_bound: vec![5],
+        },
+        RangeWorkUnit {
+            partition: Mod3Partition::CoprimeTo3,
+            start_bound: vec![7],
+            end_bound: vec![],
+        },
+        RangeWorkUnit {
+            partition: Mod3Partition::DivisibleBy3,
+            start_bound: vec![5],
+            end_bound: vec![],
+        },
+    ];
+
+    let handshake = sample_handshake();
+    let flag = AtomicBool::new(false);
+    let cfg = StandaloneCheckpointConfig {
+        checkpoint_path: ckpt.to_string_lossy().to_string(),
+        checkpoint_interval_sec: 0,
+        no_resume: true,
+        trace_enabled: false,
+    };
+
+    let execution_order = Mutex::new(Vec::<Mod3Partition>::new());
+    let out = run_standalone_with_executor(
+        units,
+        &cfg,
+        &handshake,
+        &flag,
+        |_id, _attempt, unit, _, _| {
+            execution_order.lock().unwrap().push(unit.partition);
+            UnitExecutionOutcome {
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 1,
+                    abundance_pruned: 0,
+                    raycast_pruned: 0,
+                    boundary_pruned: 0,
+                },
+                math_interruptions: 0,
+                lattice_witnesses: vec![],
+                compositeness_witnesses: vec![],
+                unresolved_candidates: vec![],
+            }
+        },
+    )
+    .unwrap();
+
+    assert!(out.is_complete);
+    let order = execution_order.into_inner().unwrap();
+    assert_eq!(
+        order,
+        vec![
+            Mod3Partition::DivisibleBy3,
+            Mod3Partition::DivisibleBy3,
+            Mod3Partition::CoprimeTo3,
+            Mod3Partition::CoprimeTo3,
+        ],
+        "All DivisibleBy3 work units must finish before any CoprimeTo3 work unit begins"
+    );
+}

@@ -111,6 +111,12 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
         sigma_factors_u64: vec![43],
         active_mask: backbone.compatibility_matrix[0].clone().into(),
         sigma_mod24: 19,
+        sigma_mod72: 19,
+        sigma_mod5: 4,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let none_ab = AtomicUsize::new(0);
@@ -242,6 +248,12 @@ fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
         sigma_factors: vec![],
         active_mask: vec![u64::MAX; 4].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let count = AtomicUsize::new(0);
     let pruned_count = AtomicUsize::new(0);
@@ -260,6 +272,7 @@ fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
     let illegal_valuations: Vec<(Int, Int)> = vec![];
     let shutdown_flag = std::sync::atomic::AtomicBool::new(false);
 
+    let undo_stride = curr.active_mask.len();
     let mut ctx = DfsContext {
         start_bound: None,
         end_bound: None,
@@ -285,6 +298,8 @@ fn test_dfs_shutdown_flag_stops_recursion_boundaries() {
         lazy_cache: &lazy_cache,
         backbone: &backbone,
         saved_states: vec![],
+        undo_slab: vec![0u64; 64 * undo_stride],
+        undo_stride,
         dyn_min_factors: 7,
         should_explore_memo: false,
         trace_tx: None,
@@ -359,6 +374,12 @@ fn bench_check_and_evaluate_node_throughput() {
         sigma_factors_u64: vec![13, 31],
         active_mask: full_mask.into(),
         sigma_mod24: 403 % 24,
+        sigma_mod72: 43,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
 
     let iterations: usize = if cfg!(debug_assertions) { 200 } else { 20_000 };

@@ -143,11 +143,7 @@ def verify_certificate(
     Verify a formal exhaustion certificate against its manifest and local source artifacts.
     """
     if allow_logic_mismatch is None:
-        allow_logic_mismatch = os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in (
-            "1",
-            "true",
-            "yes",
-        )
+        allow_logic_mismatch = cli_util.get_env_var("UALBF_ALLOW_LOGIC_MISMATCH", False)
 
     if manifest_ctx is None:
         build_ctx_fn = resolve_verify_cert_attr(

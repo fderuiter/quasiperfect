@@ -1069,4 +1069,100 @@ theorem lemma_miller_rabin_composite (n a s d : ℕ) (hn : 2 < n) (_hs : 1 ≤ s
     have := Nat.le_of_dvd hp1_pos h_dvd_p1
     omega
 
+/-- For any `z > 1`, `1`, `z`, and `z^2` are distinct divisors of `z^2`, so `σ(z^2) ≥ z^2 + z + 1`. -/
+theorem sigma_sq_ge_sq_add_self_add_one (z : ℕ) (hz : 1 < z) :
+    z ^ 2 + z + 1 ≤ sigma (z ^ 2) := by
+  have hz2_ne : z ^ 2 ≠ 0 := by nlinarith
+  have h1_lt_z : 1 < z := hz
+  have hz_lt_z2 : z < z ^ 2 := by nlinarith
+  have h_sub : ({1, z, z ^ 2} : Finset ℕ) ⊆ (z ^ 2).divisors := by
+    intro d hd
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hd
+    rw [Nat.mem_divisors]
+    rcases hd with rfl | rfl | rfl
+    · exact ⟨one_dvd _, hz2_ne⟩
+    · exact ⟨⟨d, by ring⟩, hz2_ne⟩
+    · exact ⟨dvd_rfl, hz2_ne⟩
+  have h_sum_le : ∑ d ∈ ({1, z, z ^ 2} : Finset ℕ), d ≤ sigma (z ^ 2) := by
+    unfold sigma
+    exact Finset.sum_le_sum_of_subset h_sub
+  have h1_ne : (1 : ℕ) ∉ ({z, z ^ 2} : Finset ℕ) := by
+    simp only [Finset.mem_insert, Finset.mem_singleton]
+    omega
+  have hz_ne : z ∉ ({z ^ 2} : Finset ℕ) := by
+    simp only [Finset.mem_singleton]
+    omega
+  rw [Finset.sum_insert h1_ne, Finset.sum_insert hz_ne, Finset.sum_singleton] at h_sum_le
+  omega
+
+/-- For any `z > 1`, `σ(z^2) = z^2 + z + 1` holds if and only if `z` is prime. -/
+theorem sigma_sq_eq_sq_add_self_add_one_iff_prime (z : ℕ) (hz : 1 < z) :
+    sigma (z ^ 2) = z ^ 2 + z + 1 ↔ Nat.Prime z := by
+  constructor
+  · intro h_eq
+    by_contra h_not_prime
+    obtain ⟨d, hd_dvd, hd_gt1, hd_lt_z⟩ := Nat.exists_dvd_of_not_prime2 hz h_not_prime
+    have hz2_ne : z ^ 2 ≠ 0 := by nlinarith
+    have hz_lt_z2 : z < z ^ 2 := by nlinarith
+    have hd_dvd_z2 : d ∣ z ^ 2 := dvd_trans hd_dvd ⟨z, by ring⟩
+    have h_sub : ({1, d, z, z ^ 2} : Finset ℕ) ⊆ (z ^ 2).divisors := by
+      intro x hx
+      simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+      rw [Nat.mem_divisors]
+      rcases hx with rfl | rfl | rfl | rfl
+      · exact ⟨one_dvd _, hz2_ne⟩
+      · exact ⟨hd_dvd_z2, hz2_ne⟩
+      · exact ⟨⟨x, by ring⟩, hz2_ne⟩
+      · exact ⟨dvd_rfl, hz2_ne⟩
+    have h_sum_le : ∑ x ∈ ({1, d, z, z ^ 2} : Finset ℕ), x ≤ sigma (z ^ 2) := by
+      unfold sigma
+      exact Finset.sum_le_sum_of_subset h_sub
+    have h1_ne : (1 : ℕ) ∉ ({d, z, z ^ 2} : Finset ℕ) := by
+      simp only [Finset.mem_insert, Finset.mem_singleton]
+      omega
+    have hd_ne : d ∉ ({z, z ^ 2} : Finset ℕ) := by
+      simp only [Finset.mem_insert, Finset.mem_singleton]
+      omega
+    have hz_ne : z ∉ ({z ^ 2} : Finset ℕ) := by
+      simp only [Finset.mem_singleton]
+      omega
+    rw [Finset.sum_insert h1_ne, Finset.sum_insert hd_ne, Finset.sum_insert hz_ne,
+      Finset.sum_singleton] at h_sum_le
+    omega
+  · intro h_prime
+    unfold sigma
+    rw [Nat.sum_divisors_prime_pow h_prime]
+    simp [Finset.sum_range_succ]
+    ring
+
+/-- Along a progression `z_k = z_0 + k * m * s_l`, the remainder of `2 * n_l * z_k^2 + 1`
+    modulo `s_l` is invariant in `k`. -/
+theorem raycast_numerator_mod_invariant (n_l s_l z_0 m k : ℕ) :
+    (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) % s_l = (2 * n_l * z_0 ^ 2 + 1) % s_l := by
+  have h_expand :
+      2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1 =
+        (2 * n_l * z_0 ^ 2 + 1) + s_l * (4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2) := by
+    ring
+  rw [h_expand, Nat.add_mul_mod_self_left]
+
+/-- Exact closed-form quadratic formula for the quotient `(2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l`. -/
+theorem raycast_quotient_closed_form (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
+    (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) / s_l =
+      (2 * n_l * z_0 ^ 2 + 1) / s_l + 4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2 := by
+  have h_expand :
+      2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1 =
+        (2 * n_l * z_0 ^ 2 + 1) + s_l * (4 * n_l * m * z_0 * k + 2 * n_l * m ^ 2 * s_l * k ^ 2) := by
+    ring
+  rw [h_expand, Nat.add_mul_div_left _ _ hs]
+  ring
+
+/-- Exact one-step finite-difference recurrence for the quotient `(2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l`. -/
+theorem raycast_quotient_step (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
+    (2 * n_l * (z_0 + (k + 1) * m * s_l) ^ 2 + 1) / s_l =
+      (2 * n_l * (z_0 + k * m * s_l) ^ 2 + 1) / s_l +
+        (4 * n_l * m * z_0 + 2 * n_l * m ^ 2 * s_l + 4 * n_l * m ^ 2 * s_l * k) := by
+  rw [raycast_quotient_closed_form n_l s_l z_0 m (k + 1) hs,
+    raycast_quotient_closed_form n_l s_l z_0 m k hs]
+  ring
+
 end UALBF.Pure.Arithmetic

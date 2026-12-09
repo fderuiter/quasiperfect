@@ -38,10 +38,14 @@ fn test_expand_work_units_skips_sigma_overflow_and_restores_state() {
     assert_eq!(paths, vec![vec![3, 7]]);
 
     // Parent WorkUnitExpansionState must be restored cleanly after expand_work_units returns.
-    assert_eq!(curr.n_l, Uint::from_u64(9));
-    assert_eq!(curr.s_l, initial_s_l);
-    assert_eq!(curr.last_idx, 0);
-    assert_eq!(curr.factors, vec![3]);
+    let expected_state = WorkUnitExpansionState {
+        n_l: Uint::from_u64(9),
+        s_l: initial_s_l,
+        last_idx: 0,
+        factors: vec![3],
+    };
+    assert_eq!(curr, expected_state.clone());
+    assert!(!format!("{:?}", curr).is_empty());
 }
 
 fn reference_expand_work_units_with_backbone(
@@ -65,7 +69,8 @@ fn reference_expand_work_units_with_backbone(
         let comp = &components[i];
         if !curr.factors.contains(&comp.p) {
             let row = &backbone.compatibility_matrix[i];
-            let saved_state = curr.capture_state_and_intersect(row);
+            let mut undo_buf = vec![0u64; curr.active_mask.len()];
+            let saved_state = curr.capture_state_and_intersect(row, &mut undo_buf);
             if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
                     if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
@@ -92,7 +97,7 @@ fn reference_expand_work_units_with_backbone(
                     }
                 }
             }
-            curr.restore_state(&saved_state);
+            curr.restore_state(&saved_state, &undo_buf);
         }
     }
 }
@@ -135,6 +140,12 @@ fn reference_generate_work_units_with_backbone(
             sigma_factors: comp.sigma_factors.clone(),
             active_mask: backbone.compatibility_matrix[i].clone().into(),
             sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
+            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
+            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
+            special_factor_parity: 0,
+            euler_num: Uint::from_u64(comp.p),
+            euler_den: Uint::from_u64(comp.p - 1),
+            euler_overflowed: false,
         };
         reference_expand_work_units_with_backbone(
             &mut curr,
@@ -333,8 +344,8 @@ fn test_work_unit_generation_avoids_backbone_and_standalone_builds_once_per_part
         .expect("standalone.rs must contain #[cfg(test)] mod tests");
     assert_eq!(
         standalone_prod.matches("SearchBackbone::new").count(),
-        2,
-        "standalone.rs must construct SearchBackbone::new once per mod-3 partition (2 total)"
+        1,
+        "standalone.rs must construct SearchBackbone::new via a single sequential per-partition slot"
     );
 }
 
@@ -421,4 +432,111 @@ fn test_phase2_init_benchmark_with_needs_rho_cofactors() {
     );
     // Keep components alive across timing scope
     components.clear();
+}
+
+#[test]
+fn test_build_range_work_units_sorts_dedups_and_handles_empty() {
+    let part = crate::obstruction::Mod3Partition::DivisibleBy3;
+
+    // Empty paths produce a single unbounded work unit.
+    let empty = build_range_work_units(part, vec![]);
+    assert_eq!(
+        empty,
+        vec![RangeWorkUnit {
+            partition: part,
+            start_bound: vec![],
+            end_bound: vec![],
+        }]
+    );
+
+    // Unsorted and duplicate paths produce a sorted, deduplicated contiguous chain.
+    let ranges =
+        build_range_work_units(part, vec![vec![3, 7], vec![3, 5], vec![3, 7], vec![3, 11]]);
+    assert_eq!(
+        ranges,
+        vec![
+            RangeWorkUnit {
+                partition: part,
+                start_bound: vec![],
+                end_bound: vec![3, 5],
+            },
+            RangeWorkUnit {
+                partition: part,
+                start_bound: vec![3, 5],
+                end_bound: vec![3, 7],
+            },
+            RangeWorkUnit {
+                partition: part,
+                start_bound: vec![3, 7],
+                end_bound: vec![3, 11],
+            },
+            RangeWorkUnit {
+                partition: part,
+                start_bound: vec![3, 11],
+                end_bound: vec![],
+            },
+        ]
+    );
+}
+
+#[test]
+fn test_is_small_odd_prime_and_recursive_work_units_complete_coverage() {
+    assert!(!is_small_odd_prime(0));
+    assert!(!is_small_odd_prime(1));
+    assert!(is_small_odd_prime(2));
+    assert!(is_small_odd_prime(3));
+    assert!(!is_small_odd_prime(4));
+    assert!(is_small_odd_prime(5));
+    assert!(!is_small_odd_prime(9));
+    assert!(!is_small_odd_prime(15));
+    assert!(is_small_odd_prime(17));
+    assert!(!is_small_odd_prime(25));
+    assert!(is_small_odd_prime(97));
+    assert!(!is_small_odd_prime(100));
+
+    // Tiny bound (< 9) produces a single unbounded unit for DivisibleBy3.
+    let tiny = generate_recursive_work_units(
+        &Uint::from_u64(8),
+        1,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    assert_eq!(tiny.len(), 1);
+    assert!(tiny[0].start_bound.is_empty() && tiny[0].end_bound.is_empty());
+
+    // Normal bound across both partitions produces a complete verified partition cover.
+    let bound = Uint::from_u128(10u128.pow(12));
+    let mut all_ranges =
+        generate_recursive_work_units(&bound, 1, crate::obstruction::Mod3Partition::DivisibleBy3);
+    all_ranges.extend(generate_recursive_work_units(
+        &bound,
+        1,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ));
+    assert!(all_ranges.len() > 2);
+    verify_both_partitions_complete(&all_ranges)
+        .expect("recursive work units must form a complete partition cover");
+
+    // Exercise even min_next_prime and max_branch_primes cap in expand_recursive_subtree_paths.
+    let mut prefix = Vec::new();
+    let mut paths = Vec::new();
+    expand_recursive_subtree_paths(&mut prefix, Uint::one(), 4, &bound, 0, 2, &mut paths);
+    assert_eq!(paths, vec![vec![5], vec![7]]);
+
+    // Exercise prefix_prod > target_bound early exit.
+    let mut over_paths = Vec::new();
+    expand_recursive_subtree_paths(
+        &mut prefix,
+        Uint::from_u64(100),
+        3,
+        &Uint::from_u64(50),
+        0,
+        2,
+        &mut over_paths,
+    );
+    assert!(over_paths.is_empty());
+
+    // Ensure work_units.rs itself never constructs SearchBackbone or LazyFactorCache.
+    let work_units_src = include_str!("../work_units.rs");
+    assert!(!work_units_src.contains("SearchBackbone::new"));
+    assert!(!work_units_src.contains("LazyFactorCache"));
 }

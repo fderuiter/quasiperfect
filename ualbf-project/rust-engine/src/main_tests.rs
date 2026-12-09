@@ -212,6 +212,42 @@ fn test_validate_suffix_bounds_empty() {
     assert!(validate_suffix_bounds_sequence(&invalid_seq).is_err());
 }
 
+#[test]
+fn test_validate_suffix_bounds_offset_table_valid_from_ffi() {
+    let offset_count = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT;
+    let offset_len = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN;
+    let rows: Vec<Vec<u128>> = (0..offset_count)
+        .map(|off| {
+            (0..offset_len)
+                .map(|k| crate::lean_ffi::get_static_suffix_bound_from(off as u32, k as u32))
+                .collect()
+        })
+        .collect();
+    assert!(validate_suffix_bounds_offset_table(&rows).is_ok());
+}
+
+#[test]
+fn test_validate_suffix_bounds_offset_table_rejects_violations() {
+    let k0 = 1u128 << 64;
+    let row0_k1 = (k0 * 3).div_ceil(2);
+    let row1_k1 = (k0 * 5).div_ceil(4);
+
+    assert!(validate_suffix_bounds_offset_table(&[]).is_err());
+    assert!(validate_suffix_bounds_offset_table(&[vec![]]).is_err());
+    // Wrong k0
+    assert!(validate_suffix_bounds_offset_table(&[vec![0, row0_k1]]).is_err());
+    // Wrong k1
+    assert!(validate_suffix_bounds_offset_table(&[vec![k0, row0_k1 + 1]]).is_err());
+    // Non-monotonic within row
+    assert!(validate_suffix_bounds_offset_table(&[vec![k0, row0_k1, row0_k1 - 1]]).is_err());
+    // Cross-row ordering violation (row 1 > row 0 at k=2)
+    assert!(validate_suffix_bounds_offset_table(&[
+        vec![k0, row0_k1, row0_k1 + 10],
+        vec![k0, row1_k1, row0_k1 + 11],
+    ])
+    .is_err());
+}
+
 #[cfg(feature = "signing")]
 #[test]
 fn test_preflight_signing_key_gating_and_preload() {
@@ -516,6 +552,61 @@ fn test_parse_proof_tree_bound_accepts_valid_and_rejects_invalid_or_unsafe() {
             err
         );
     }
+}
+
+#[test]
+fn test_parse_proof_tree_bundle_bound_uses_caller_flag_and_usage_hint() {
+    assert_eq!(
+        parse_proof_tree_bundle_bound("10000", "--emit-lean-cert", LEAN_CERT_USAGE_HINT)
+            .unwrap()
+            .to_string(),
+        "10000"
+    );
+
+    let lean_invalid =
+        parse_proof_tree_bundle_bound("not_a_number", "--emit-lean-cert", LEAN_CERT_USAGE_HINT)
+            .unwrap_err();
+    assert!(
+        lean_invalid.contains("--emit-lean-cert") && lean_invalid.contains(LEAN_CERT_USAGE_HINT),
+        "Expected --emit-lean-cert error and usage hint, got: {}",
+        lean_invalid
+    );
+    assert!(
+        !lean_invalid.contains("--emit-proof-tree-bundle"),
+        "--emit-lean-cert error must not mention --emit-proof-tree-bundle: {}",
+        lean_invalid
+    );
+
+    let too_large = format!(
+        "1{}",
+        "0".repeat((dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10 as usize) + 1)
+    );
+    let lean_overflow =
+        parse_proof_tree_bundle_bound(&too_large, "--emit-lean-cert", LEAN_CERT_USAGE_HINT)
+            .unwrap_err();
+    assert!(
+        lean_overflow.contains("--emit-lean-cert") && lean_overflow.contains(LEAN_CERT_USAGE_HINT),
+        "Expected --emit-lean-cert overflow error and usage hint, got: {}",
+        lean_overflow
+    );
+    assert!(
+        !lean_overflow.contains("--emit-proof-tree-bundle"),
+        "--emit-lean-cert overflow error must not mention --emit-proof-tree-bundle: {}",
+        lean_overflow
+    );
+
+    let bundle_invalid = parse_proof_tree_bundle_bound(
+        "abc",
+        "--emit-proof-tree-bundle",
+        PROOF_TREE_BUNDLE_USAGE_HINT,
+    )
+    .unwrap_err();
+    assert!(
+        bundle_invalid.contains("--emit-proof-tree-bundle")
+            && bundle_invalid.contains(PROOF_TREE_BUNDLE_USAGE_HINT),
+        "Expected --emit-proof-tree-bundle error and usage hint, got: {}",
+        bundle_invalid
+    );
 }
 
 #[test]

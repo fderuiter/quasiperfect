@@ -153,6 +153,7 @@ def create_signed_test_cert(
         "target_max_log10": tel["target_max_log10"],
         "trace_hash": tel.get("trace_hash", ""),
         "factorization_depth": tel.get("factorization_depth", 0),
+        "is_synthetic": True,
     }
     if "path_ranges" in tel:
         map_obj["path_ranges"] = tel["path_ranges"]
@@ -183,6 +184,7 @@ def create_signed_test_cert(
         "signature": sig_hex,
         "engine_version": "1.0.0",
         "commit_hash": commit_hash,
+        "is_synthetic": True,
         "telemetry": tel,
     }
 

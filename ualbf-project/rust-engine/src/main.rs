@@ -7,6 +7,7 @@ pub mod sidecar_resolver;
 
 use clap::Parser;
 
+mod cert_modes;
 mod certificate;
 mod checkpoint;
 mod cli;
@@ -95,11 +96,95 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
     Ok(())
 }
 
+pub fn validate_suffix_bounds_offset_table(offset_rows: &[Vec<u128>]) -> Result<(), String> {
+    let expected_k0 = 1u128 << 64;
+    if offset_rows.is_empty() {
+        return Err(
+            "FATAL: Loaded offset suffix bounds table is empty! Boundary value verification cannot proceed."
+                .to_string(),
+        );
+    }
+
+    for (offset, row) in offset_rows.iter().enumerate() {
+        if row.is_empty() {
+            return Err(format!(
+                "FATAL: Offset suffix bounds row {} is empty!",
+                offset
+            ));
+        }
+
+        if row[0] != expected_k0 {
+            return Err(format!(
+                "FATAL: Offset row {} initial boundary value does not match 2^64!\n\
+                 Expected: {}\n\
+                 Actual: {}",
+                offset, expected_k0, row[0]
+            ));
+        }
+
+        if row.len() > 1 {
+            if let Some(&p) = crate::dfs_tree::bounds::OFFSET_TABLE_PRIMES.get(offset) {
+                let p_u = p as u128;
+                let expected_k1 = (expected_k0 * p_u + p_u - 2) / (p_u - 1);
+                if row[1] != expected_k1 {
+                    return Err(format!(
+                        "FATAL: Offset row {} (p={}) boundary value row[1] does not match expected Q64.64 scaleBoundCeil!\n\
+                         Expected: {}\n\
+                         Actual: {}",
+                        offset, p, expected_k1, row[1]
+                    ));
+                }
+            }
+        }
+
+        for k in 1..row.len() {
+            if row[k] < row[k - 1] {
+                return Err(format!(
+                    "FATAL: Monotonicity violation detected in offset suffix bounds row {}!\n\
+                     row[{}] ({}) is less than row[{}] ({})",
+                    offset,
+                    k,
+                    row[k],
+                    k - 1,
+                    row[k - 1]
+                ));
+            }
+        }
+
+        if offset > 0 {
+            let prev_row = &offset_rows[offset - 1];
+            let shared_len = row.len().min(prev_row.len());
+            for k in 0..shared_len {
+                if row[k] > prev_row[k] {
+                    return Err(format!(
+                        "FATAL: Cross-row ordering violation in offset suffix bounds between rows {} and {} at k={}!\n\
+                         row[{}][{}] ({}) exceeds row[{}][{}] ({})",
+                        offset - 1,
+                        offset,
+                        k,
+                        offset,
+                        k,
+                        row[k],
+                        offset - 1,
+                        k,
+                        prev_row[k]
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
 const PROOF_TREE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree <BOUND> <OUT_PATH> (example: ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json)";
 
-const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
+pub(crate) const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree-bundle <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-proof-tree-bundle 10000 target/bundle_10000 --shard-depth 2)";
+
+pub(crate) const LEAN_CERT_USAGE_HINT: &str =
+    "Usage: ualbf_engine --emit-lean-cert <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-lean-cert 10000000000 lean4-proofs/UALBF/Certificate --shard-depth 2)";
 
 fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
@@ -124,30 +209,37 @@ fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     Ok(bound)
 }
 
-pub(crate) fn parse_proof_tree_bundle_bound(raw: &str) -> Result<types::Uint, String> {
+pub(crate) fn parse_proof_tree_bundle_bound(
+    raw: &str,
+    flag_name: &str,
+    usage_hint: &str,
+) -> Result<types::Uint, String> {
     let max_bound = dfs_tree::proof_tree_bundle_max_bound();
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            "Invalid {} bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         ));
     }
     let bound = types::Uint::from_str_radix(raw, 10).map_err(|_| {
         format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            "Invalid {} bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         )
     })?;
     if bound > max_bound {
         return Err(format!(
-            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            "Invalid {} bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            flag_name,
             raw,
             dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
-            PROOF_TREE_BUNDLE_USAGE_HINT
+            usage_hint
         ));
     }
     Ok(bound)
