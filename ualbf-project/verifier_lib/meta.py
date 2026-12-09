@@ -2,7 +2,6 @@
 
 import argparse
 import fnmatch
-import importlib
 import json
 import os
 import sys
@@ -19,6 +18,7 @@ from verifier_lib.certificate import (
     verify_telemetry_paths,
 )
 from verifier_lib.manifest import build_verified_manifest_context
+from verifier_lib.proof_tree import _verify_combined_proof_tree
 
 MAX_RECURSION_DEPTH = 5
 
@@ -480,6 +480,5 @@ def _aggregate_node_certs(
     summary["target_min_log10"] = agg_tel["target_min_log10"]
     summary["target_max_log10"] = agg_tel["target_max_log10"]
     summary["output_path"] = "meta_certificate.json"
-    verifier_cli = importlib.import_module("verifier_lib.cli")
-    verifier_cli._verify_combined_proof_tree(args, summary)
+    _verify_combined_proof_tree(args, summary)
     sys.exit(0)
