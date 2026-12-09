@@ -321,7 +321,7 @@ def verify_trace_file(
 
 
 def verify_meta_certificate_traces(
-    leaf_certs, trace_paths, allow_conditional_traces=False
+    leaf_certs, trace_paths, allow_conditional_traces=False, manifest_path=None
 ):
     """
     Validate that every leaf certificate in a meta-certificate has a non-empty
@@ -411,6 +411,7 @@ def verify_meta_certificate_traces(
             leaf,
             matched_trace,
             allow_conditional_traces=allow_conditional_traces,
+            manifest_path=manifest_path,
             preloaded_trace=(expected_hash, sorted_entries),
         )
         audited_digests.add(expected_hash)

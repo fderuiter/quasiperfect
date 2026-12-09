@@ -191,12 +191,12 @@ pub fn build_config_from_maps(
         } else {
             get_opt("--proof-mode", "UALBF_PROOF_MODE")
                 .or(config_file.proof_mode)
-                .unwrap_or_else(|| "axiomatic".to_string())
+                .unwrap_or_else(|| "pure".to_string())
         }
     } else {
         get_opt("--proof-mode", "UALBF_PROOF_MODE")
             .or(config_file.proof_mode)
-            .unwrap_or_else(|| "axiomatic".to_string())
+            .unwrap_or_else(|| "pure".to_string())
     };
     let proof_mode = match proof_mode_raw.to_lowercase().as_str() {
         "pure" => "pure".to_string(),

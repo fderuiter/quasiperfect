@@ -29,7 +29,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_NO_RESUME` | boolean | `false` | Active | Disables automatic resume from an existing standalone checkpoint file and starts a fresh search |
 | `UALBF_PREFIX_STOP_THRESHOLD` | integer | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
 | `UALBF_PROOF_MANIFEST` | path | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
-| `UALBF_PROOF_MODE` | string | `"axiomatic"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
+| `UALBF_PROOF_MODE` | string | `"pure"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
 | `UALBF_SAMPLING_RATE` | float | `null` | Active | Optional sampling rate for probabilistic trace event recording |
 | `UALBF_SIDECAR_PATH` | path | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
 | `UALBF_SIDECAR_RHO_BUDGET` | integer | `200000` | Active | Maximum Pollard's rho iterations per restart during bounded sidecar resolution |

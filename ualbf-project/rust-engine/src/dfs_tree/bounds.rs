@@ -416,6 +416,20 @@ pub fn get_min_prime_factors_proof_bound() -> usize {
     })
 }
 
+pub fn is_axiomatic_proof_mode() -> bool {
+    #[cfg(test)]
+    {
+        std::env::var("UALBF_PROOF_MODE")
+            .map(|v| v.eq_ignore_ascii_case("axiomatic"))
+            .unwrap_or(false)
+    }
+    #[cfg(not(test))]
+    {
+        static IS_AXIOMATIC_PROOF_MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *IS_AXIOMATIC_PROOF_MODE.get_or_init(|| crate::policy::get_proof_mode() == "axiomatic")
+    }
+}
+
 pub fn get_min_prime_factors() -> usize {
     crate::lean_ffi::initialize_lean_runtime();
     #[cfg(test)]
