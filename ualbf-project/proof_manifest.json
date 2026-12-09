@@ -328,7 +328,7 @@
       "name": "UALBF.FFI.fromU512_eq_fromU512Fast",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.modInverse_spec",
@@ -364,49 +364,49 @@
       "name": "UALBF.FFI.U512.w0_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w1_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w2_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w3_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w4_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w5_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w6_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.FFI.U512.w7_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "name": "UALBF.Engine.Mod1155Bridge.mod_eq_of_mod_eq_of_dvd",
@@ -714,7 +714,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "b61ad5827dfdcc581424f2065a09f08809d30e4cf201a8d925810a375a74f86b"
+      "checksum": "f0ee5221ff83632ee7ea64178bcd1e32594787d6b8b9f41c120a568c23cd3c62"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -802,7 +802,7 @@
     },
     {
       "file": "UALBF/FFI_generated.lean",
-      "checksum": "0d17fd36a53e645c80ef6c67c91a034110e2a2d6317a9fe44c6abe4b2fc07ba3"
+      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
     },
     {
       "file": "UALBF/ManifestConstants.lean",
@@ -907,6 +907,10 @@
     {
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "checksum": "45f7c5ece1f263bcdc9cfd07dda790c0337b0ab3927a921192c18f89a8d67b6d"
+    },
+    {
+      "file": "UALBF/QPN/SmoothnessBound.lean",
+      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -1485,6 +1489,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "1fa7a617be6501dd285f862c95dc09dd51ba51f1ae56eae4ccb493149e1632a8",
+  "verified_logic_hash": "27ab4aed2bb39df6397442ee84f44cfdca87af5d24335ee69ed03283c3c5c53a",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
