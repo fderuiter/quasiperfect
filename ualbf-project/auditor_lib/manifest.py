@@ -10,6 +10,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any
 
+import cert_util
 import cli_util
 import hash_util
 import lean_util
@@ -177,6 +178,27 @@ def _validate_bounds_manifest(manifest, repo_root):
 
 def _populate_bindings(manifest, repo_root, cwd, record_failure):
     ghost_map = resolve_auditor_attr("GHOST_PRUNING_BINDINGS", GHOST_PRUNING_BINDINGS)
+    if (
+        cert_util._has_verification_lib
+        and cert_util.required_ghost_functions
+        is not cert_util._missing_verification_lib
+    ):
+        canonical_keys = set(cert_util.required_ghost_functions())
+        actual_keys = set(ghost_map.keys())
+        if actual_keys != canonical_keys:
+            missing = sorted(canonical_keys - actual_keys)
+            extra = sorted(actual_keys - canonical_keys)
+            raise cli_util.CLIInputError(
+                "ERROR: GHOST_PRUNING_BINDINGS keys in auditor_lib/env.py do not match "
+                "verification_lib.required_ghost_functions() "
+                f"(missing={missing}, extra={extra}).",
+                hint=(
+                    "Synchronize GHOST_PRUNING_BINDINGS in ualbf-project/auditor_lib/env.py "
+                    "with REQUIRED_GHOST_FUNCTIONS in ualbf-project/verification-lib/src/manifest.rs."
+                ),
+                error_code="manifest_error",
+                exit_code=cli_util.EXIT_MANIFEST_ERROR,
+            )
     thm_checksum_map = {t["name"]: t["checksum"] for t in manifest.get("theorems", [])}
     ghost_bindings = {}
     for fn, lean_thm in ghost_map.items():
