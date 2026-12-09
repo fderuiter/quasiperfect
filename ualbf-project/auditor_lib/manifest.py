@@ -162,11 +162,15 @@ def _validate_bounds_manifest(manifest, repo_root):
         pass
 
     if trial_limit is None or lean_trial_limit != trial_limit:
-        print(
+        raise cli_util.CLIInputError(
             f"ERROR: trial_division_limit mismatch! bounds_manifest.json: {trial_limit}, ManifestConstants.lean: {lean_trial_limit}",
-            file=sys.stderr,
+            hint=(
+                "Synchronize search_bounds.trial_division_limit.value in bounds_manifest.json "
+                "with TRIAL_DIVISION_LIMIT in lean4-proofs/UALBF/ManifestConstants.lean."
+            ),
+            error_code="manifest_error",
+            exit_code=cli_util.EXIT_MANIFEST_ERROR,
         )
-        sys.exit(1)
 
 
 def _populate_bindings(manifest, repo_root, cwd, record_failure):
