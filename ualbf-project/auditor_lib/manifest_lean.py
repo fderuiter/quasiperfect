@@ -6,6 +6,8 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Sequence
 
 import env_util
 
@@ -215,13 +217,33 @@ def _build_lean_env_and_dynlibs(cwd, env, lean_sysroot, repo_root=None):
     return dynlib_args
 
 
+def _derive_lean_module_imports(rel_files: Sequence[str]) -> list[str]:
+    """Derive deduplicated dotted Lean 4 module names from relative .lean file paths."""
+    imports: list[str] = []
+    seen: set[str] = set()
+    for rel_file in rel_files:
+        normalized = rel_file.replace("\\", "/").strip()
+        while normalized.startswith("./"):
+            normalized = normalized[2:]
+        if normalized.startswith("lean4-proofs/"):
+            normalized = normalized[len("lean4-proofs/") :]
+        if normalized.endswith(".lean"):
+            normalized = normalized[: -len(".lean")]
+        module_name = normalized.replace("/", ".").strip(".")
+        if module_name and module_name not in seen:
+            seen.add(module_name)
+            imports.append(module_name)
+    return imports or ["UALBF"]
+
+
 def _run_lean_axiom_extraction(
-    cwd, env, lean_file, lean_path, dynlib_args, record_failure
+    cwd, env, lean_file, lean_path, dynlib_args, record_failure, *, read_only=False
 ):
     result = None
     output = ""
     lean_timed_out = False
-    with offline_lake_manifest(cwd):
+    lake_ctx = contextlib.nullcontext() if read_only else offline_lake_manifest(cwd)
+    with lake_ctx:
         if os.path.exists(lean_path):
             _emit_stage("Stage: Extracting Lean 4 theorem axioms via lean...")
             try:
@@ -376,7 +398,15 @@ def _parse_lean_axiom_output(
 
 
 def _run_lean_verification_stage(
-    cwd, past, core_theorems, allowed_axioms, record_failure, repo_root=None
+    cwd,
+    past,
+    core_theorems,
+    allowed_axioms,
+    record_failure,
+    repo_root=None,
+    *,
+    module_imports=None,
+    targeted=False,
 ):
     env = os.environ.copy()
     lean_sysroot = env_util.get_env_var("LEAN_SYSROOT")
@@ -384,26 +414,55 @@ def _run_lean_verification_stage(
         env["LEAN_SYSROOT"] = lean_sysroot
         env["PATH"] = f"{os.path.join(lean_sysroot, 'bin')}:{env.get('PATH', '')}"
 
-    _build_lean_if_needed(cwd, env, record_failure, repo_root=repo_root)
+    if not targeted:
+        _build_lean_if_needed(cwd, env, record_failure, repo_root=repo_root)
 
-    lean_file = "find_axioms.lean"
-    lean_path = os.path.join(cwd, lean_file)
-    os.makedirs(os.path.dirname(os.path.abspath(lean_path)), exist_ok=True)
-    with open(lean_path, "w", encoding="utf-8") as f:
-        f.write("import UALBF\n")
-        for thm in core_theorems:
-            f.write(f"#print axioms {thm}\n")
-    with contextlib.suppress(Exception):
-        os.utime(lean_path, (past, past))
+    imports = list(module_imports) if module_imports else ["UALBF"]
+
+    if targeted:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix="ualbf_targeted_axioms_",
+            suffix=".lean",
+            dir=tempfile.gettempdir(),
+            delete=False,
+        ) as f:
+            for mod_name in imports:
+                f.write(f"import {mod_name}\n")
+            for thm in core_theorems:
+                f.write(f"#print axioms {thm}\n")
+            lean_path = f.name
+        lean_file = lean_path
+    else:
+        lean_file = "find_axioms.lean"
+        lean_path = os.path.join(cwd, lean_file)
+        os.makedirs(os.path.dirname(os.path.abspath(lean_path)), exist_ok=True)
+        with open(lean_path, "w", encoding="utf-8") as f:
+            for mod_name in imports:
+                f.write(f"import {mod_name}\n")
+            for thm in core_theorems:
+                f.write(f"#print axioms {thm}\n")
+        with contextlib.suppress(Exception):
+            os.utime(lean_path, (past, past))
 
     dynlib_args = _build_lean_env_and_dynlibs(
         cwd, env, lean_sysroot, repo_root=repo_root
     )
-    result, output, lean_timed_out = _run_lean_axiom_extraction(
-        cwd, env, lean_file, lean_path, dynlib_args, record_failure
-    )
-    if os.path.exists(lean_path):
-        os.remove(lean_path)
+    try:
+        result, output, lean_timed_out = _run_lean_axiom_extraction(
+            cwd,
+            env,
+            lean_file,
+            lean_path,
+            dynlib_args,
+            record_failure,
+            read_only=targeted,
+        )
+    finally:
+        if os.path.exists(lean_path):
+            with contextlib.suppress(OSError):
+                os.remove(lean_path)
 
     return _parse_lean_axiom_output(
         output, result, lean_timed_out, core_theorems, allowed_axioms, record_failure

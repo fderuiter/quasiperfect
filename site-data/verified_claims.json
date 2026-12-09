@@ -433,7 +433,7 @@
       "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
       "flake.nix": "3d1b8d3d89a266be1628c7cf7f4c33289319396588381bebdb233100f7f77bb4",
       "ualbf-project/bounds_manifest.json": "807c63d60a70625875777c7904d6da3730c51b60ff8fe54bb56fd3d1d37ac4ea",
-      "ualbf-project/proof_manifest.json": "ef4fa3d7c2900b587d1dc829292b6a84e3bbe5526b2a975c13b10d8fddbb2e2d",
+      "ualbf-project/proof_manifest.json": "148d9b40b20cdc6cf37b9d40c7362a091e3895bb4bb15ae8d20949889ae2b5fe",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },

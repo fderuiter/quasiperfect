@@ -176,6 +176,43 @@ class TestVerifyCertJsonMode:
         assert payload["status"] == "error"
         assert payload["tool"] == "verify_cert"
         assert payload["exit_code"] == 2
+        assert payload["error_code"] == "input_error"
+        assert "No .json certificate files found" in payload["message"]
+        assert payload["hint"]
         assert any(
             "No .json certificate files found" in d for d in payload["diagnostics"]
         )
+
+    def test_json_mode_standalone_proof_tree_scopes_summary_and_emits_error_fields(
+        self, tmp_path
+    ):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        missing_tree = str(tmp_path / "nonexistent.json")
+        proc = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--json",
+                "--proof-tree",
+                missing_tree,
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode != 0
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "verify_cert"
+        assert payload["mode"] == "proof_tree"
+        assert payload["exit_code"] == proc.returncode
+        assert isinstance(payload["error_code"], str) and payload["error_code"]
+        assert isinstance(payload["message"], str) and payload["message"]
+        assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
+        assert payload["summary"] == {"proof_tree_path": missing_tree}
+        assert "manifest_path" not in payload["summary"]
+        assert "trace_paths" not in payload["summary"]
+        assert "sidecar_path" not in payload["summary"]
