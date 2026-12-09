@@ -18,6 +18,7 @@ pub const CORE_TCB_EXCLUDED_FILES: &[&str] = &[
     "rust-engine/src/dfs_tree/tests/context_stack.rs",
     "rust-engine/src/dfs_tree/tests/evaluation_e2e.rs",
     "rust-engine/src/dfs_tree/tests/mod.rs",
+    "rust-engine/src/dfs_tree/tests/offset_suffix_bounds.rs",
     "rust-engine/src/dfs_tree/tests/proof_tree.rs",
     "rust-engine/src/dfs_tree/tests/pruning_and_reachability.rs",
     "rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs",

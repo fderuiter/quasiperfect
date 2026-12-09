@@ -419,12 +419,14 @@ fn initialize_runtime_and_bounds(config: &policy::EngineConfig) -> RuntimeBootst
         crate::lean_ffi::get_target_max_log10(),
     );
     let truncated_bounds = config.sieve_limit > 0 || config.max_exponent > 0;
-    let will_skip_cert = config.skip_cert || custom_bounds || truncated_bounds;
+    let unverified_stub_fallback = cfg!(feature = "allow-unverified-stub-fallback");
+    let will_skip_cert =
+        config.skip_cert || custom_bounds || truncated_bounds || unverified_stub_fallback;
 
     if let Err(err) = check_signing_preflight(
         cfg!(feature = "signing"),
         config.skip_cert,
-        custom_bounds || truncated_bounds,
+        custom_bounds || truncated_bounds || unverified_stub_fallback,
         &config.mode,
     ) {
         eprintln!("{}", err);
@@ -530,21 +532,41 @@ fn print_startup_banners_and_init_pools(
     manifest_hash: &str,
     verified_logic_hash: &str,
 ) {
-    #[cfg(feature = "signing")]
-    let is_verified_build = true;
-    #[cfg(not(feature = "signing"))]
-    let is_verified_build = false;
+    let is_verified_build =
+        cfg!(feature = "signing") && !cfg!(feature = "allow-unverified-stub-fallback");
 
     println!("=== Formal Certification Framework ===");
     println!(
         "Verification Status: {}",
-        if is_verified_build {
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            "UNVERIFIED (Stub Fallback Active - Certificate Signing Disabled)"
+        } else if is_verified_build {
             "VERIFIED (Signing Enabled)"
         } else {
             "UNVERIFIED (Signing Disabled)"
         }
     );
     println!("Ingested proof manifest: {}", manifest_hash);
+
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        println!();
+        println!(
+            "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        );
+        println!(
+            "! WARNING: UNVERIFIED STUB FALLBACK BUILD ACTIVE                               !"
+        );
+        println!(
+            "! Built with `--features allow-unverified-stub-fallback` (benchmark/dev only). !"
+        );
+        println!(
+            "! Exhaustion certificate signing and emission are strictly disabled.           !"
+        );
+        println!(
+            "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        );
+        println!();
+    }
 
     if config.proof_mode == "pure" {
         println!();
@@ -668,6 +690,13 @@ fn log_search_scope_and_skip_cert(
     );
 
     let mut skip_cert = config.skip_cert;
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        println!(
+            "WARNING: Unverified stub fallback active (`allow-unverified-stub-fallback`). \
+             Exhaustion certificate signing and emission are disabled."
+        );
+        skip_cert = true;
+    }
     if config.skip_cert {
         println!(
             "Notice: Certificate generation explicitly disabled via --skip-cert / UALBF_SKIP_CERT."
@@ -1227,6 +1256,11 @@ fn emit_formal_certificate(
     phase2_elapsed: std::time::Duration,
     total_start: std::time::Instant,
 ) {
+    if let Err(e) = crate::certificate::ensure_certificate_signing_allowed() {
+        eprintln!("ERROR: {}", e);
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
+
     if let Err(e) =
         crate::distributed::verify_both_partitions_complete(&outcome.explored_ranges_out)
     {
@@ -1626,6 +1660,17 @@ pub(crate) fn run_engine(cli: EngineCli) {
     #[cfg(not(feature = "signing"))]
     let trace_hash = "unverified_trace_hash".to_string();
 
+    if mode != "worker" {
+        println!(
+            "=== Search Telemetry Summary: total_branches={}, abundance_pruned={}, raycast_pruned={}, boundary_pruned={}, math_interruptions={} ===",
+            outcome.telemetry_data.total_branches,
+            outcome.telemetry_data.abundance_pruned,
+            outcome.telemetry_data.raycast_pruned,
+            outcome.telemetry_data.boundary_pruned,
+            outcome.telemetry_data.math_interruptions
+        );
+    }
+
     println!(
         "{}",
         serde_json::to_string(&crate::events::SearchEvent::Done {
@@ -1666,7 +1711,9 @@ pub(crate) fn run_engine(cli: EngineCli) {
     }
 
     if bootstrap.skip_cert {
-        if config.skip_cert {
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            println!("=== Certificate Generation Skipped (unverified stub fallback active) ===");
+        } else if config.skip_cert {
             println!("=== Certificate Generation Skipped (--skip-cert / UALBF_SKIP_CERT) ===");
         } else {
             println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");

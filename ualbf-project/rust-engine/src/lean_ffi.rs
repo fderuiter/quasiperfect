@@ -270,6 +270,10 @@ pub fn get_logic_hash() -> String {
         .clone()
 }
 
+pub fn is_unverified_stub_runtime() -> bool {
+    cfg!(feature = "allow-unverified-stub-fallback") && get_logic_hash() == "dummy_hash"
+}
+
 #[cfg(test)]
 pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -365,13 +369,22 @@ pub fn run_runtime_parity_check() {
         let expected_hash = crate::manifest_constants::MANIFEST_HASH;
         let actual_hash = get_logic_hash();
         if actual_hash != expected_hash {
-            panic!(
-                "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
-                    The running Lean logic binary was compiled with a different bounds manifest.\n\
-                    Expected (Engine): {}\n\
-                    Actual (Lean)  : {}",
-                expected_hash, actual_hash
-            );
+            if cfg!(feature = "allow-unverified-stub-fallback") && actual_hash == "dummy_hash" {
+                eprintln!(
+                    "WARNING: UNVERIFIED STUB FALLBACK ACTIVE (logic_hash = \"dummy_hash\").\n\
+                     Bypassing MANIFEST_HASH parity check against '{}'.\n\
+                     Exhaustion certificate signing is disabled for this build.",
+                    expected_hash
+                );
+            } else {
+                panic!(
+                    "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+                        The running Lean logic binary was compiled with a different bounds manifest.\n\
+                        Expected (Engine): {}\n\
+                        Actual (Lean)  : {}",
+                    expected_hash, actual_hash
+                );
+            }
         }
     }
 
@@ -931,7 +944,11 @@ pub fn run_cyclotomic_differential_fuzzing() {
         }
     }
 
-    {
+    if is_unverified_stub_runtime() {
+        eprintln!(
+            "WARNING: Skipping Lean FFI cyclotomic differential fuzzing under unverified stub fallback."
+        );
+    } else {
         for p_val in 2..=50 {
             let p = Uint::from_u64(p_val as u64);
             for d in 1..=15 {

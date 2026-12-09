@@ -343,7 +343,8 @@ uint64_t ualbf_target_abundance_den = (1ULL << 63) | 1;
 
 uint32_t ualbf_pollard_rho_iteration_limit = (1U << 31) | POLLARD_RHO_ITERATION_LIMIT;
 
-void ualbf_dfs_loop(uint64_t ctx) { (void)ctx; }
+/* ualbf_dfs_loop is implemented by the pure-Rust DFS driver in src/dfs_tree/lean_callbacks.rs
+ * when compiled with --features allow-unverified-stub-fallback (cfg(unverified_build)). */
 uint32_t ualbf_evaluate_baseline_min_ffi(uint8_t contains_3, uint8_t contains_5, uint8_t skipped_3, uint8_t skipped_5) {
     if (!contains_3 && !contains_5 && skipped_3 && skipped_5) return PRASAD_SUNITHA_PROOF_BOUND;
     if (!contains_3 && skipped_3) return DIV_5_COPRIME_3_BOUND;

@@ -13,10 +13,10 @@
     "target_max_log10_ceiling": 30
   },
   "environment": {
-    "active_count": 39,
+    "active_count": 40,
     "deprecated_count": 6,
     "internal_count": 0,
-    "total_count": 45,
+    "total_count": 46,
     "variables": {
       "ALLOW_UNVERIFIED_BUILD": {
         "allowed_values": null,
@@ -163,6 +163,18 @@
         ],
         "default": false,
         "description": "Enables pruning trace recording to trace.jsonl in unsigned standalone builds.",
+        "status": "active",
+        "type": "boolean"
+      },
+      "UALBF_EXPORT_COMPONENTS": {
+        "allowed_values": [
+          "0",
+          "1",
+          "true",
+          "false"
+        ],
+        "default": false,
+        "description": "Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off).",
         "status": "active",
         "type": "boolean"
       },
@@ -437,10 +449,10 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "83abdccf065e45eae89c16930dc633c48ea0fd2c3fd434780983a57cd6f9e78e",
+      "env_manifest.json": "02c1868b4450e101d646e50d3d518520a327a73f691a9b319cfd18d4706e8cc8",
       "flake.nix": "3d1b8d3d89a266be1628c7cf7f4c33289319396588381bebdb233100f7f77bb4",
       "ualbf-project/bounds_manifest.json": "44776276df7ac710105d4063aedec7044563f82054e2785c1ea3652ce28f9530",
-      "ualbf-project/proof_manifest.json": "3aedc913acf7bdfc68c42b41f531ba11b7f055a68aab8e4456eaa2619b978916",
+      "ualbf-project/proof_manifest.json": "d40252cdbb2b3e51073e42c711dc95760274928fbc2b019e15f88b0a81163df6",
       "ualbf-project/rust-engine/src/types.rs": "2483437cac00dc33d598d99b7970810ee6105eab55f0be971c2b45d3acbd3a7a"
     }
   },
