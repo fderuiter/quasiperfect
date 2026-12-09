@@ -29,7 +29,7 @@ fn sample_valid_bounds_manifest_json() -> &'static str {
             "max_exponent": { "value": 4, "is_axiomatic": false, "citation": null },
             "prefix_stop_threshold": { "value": 10000, "is_axiomatic": false, "citation": null },
             "pollard_rho": { "iteration_limit": 1000, "batch_size": 100, "is_axiomatic": false, "citation": null },
-            "raycast": { "gpu_threshold": 1000, "chunk_size": 10000, "is_axiomatic": false },
+            "raycast": { "chunk_size": 10000, "is_axiomatic": false },
             "prime_split_threshold": { "value": 61, "is_axiomatic": false, "citation": null }
         },
         "euler_ceiling": { "num": 20442, "den": 10000, "is_axiomatic": false, "citation": null },
@@ -403,7 +403,6 @@ fn test_validate_constant_spec_equivalence_success() {
         pub const POLLARD_RHO_BATCH_SIZE: u32 = 100;
         pub const OVERFLOW_THRESHOLD_NUM: u64 = 2;
         pub const OVERFLOW_THRESHOLD_DEN: u64 = 1;
-        pub const RAYCAST_GPU_THRESHOLD: usize = 1000;
         pub const RAYCAST_CHUNK_SIZE: usize = 10000;
         pub const CONJECTURAL_ACTIVE: bool = false;
         pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = 37;
@@ -428,7 +427,6 @@ fn test_validate_constant_spec_equivalence_success() {
         pub open spec fn lean_pollard_rho_batch_size() -> u32 { 100 }
         pub open spec fn lean_overflow_threshold_num() -> u64 { 2 }
         pub open spec fn lean_overflow_threshold_den() -> u64 { 1 }
-        pub open spec fn lean_raycast_gpu_threshold() -> usize { 1000 }
         pub open spec fn lean_raycast_chunk_size() -> usize { 10000 }
         pub open spec fn lean_conjectural_active() -> bool { false }
         pub open spec fn lean_conjectural_max_log10_ceiling() -> u32 { 37 }

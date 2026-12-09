@@ -445,7 +445,6 @@ verus! {{
     pub open spec fn lean_pollard_rho_batch_size() -> nat {{ {cfg.pollard_rho_batch_size} }}
     pub open spec fn lean_overflow_threshold_num() -> nat {{ {cfg.overflow_num} }}
     pub open spec fn lean_overflow_threshold_den() -> nat {{ {cfg.overflow_den} }}
-    pub open spec fn lean_raycast_gpu_threshold() -> nat {{ {cfg.raycast_gpu_threshold} }}
     pub open spec fn lean_raycast_chunk_size() -> nat {{ {cfg.raycast_chunk_size} }}
     pub open spec fn lean_conjectural_active() -> bool {{ {str(cfg.conjectural_active).lower()} }}
     pub open spec fn lean_conjectural_max_log10_ceiling() -> nat {{ {cfg.conjectural_max_log10} }}
@@ -531,10 +530,6 @@ verus! {{
 
     pub proof fn prove_overflow_threshold_den_equivalence()
         ensures (crate::manifest_constants::OVERFLOW_THRESHOLD_DEN as nat) == lean_overflow_threshold_den()
-    {{}}
-
-    pub proof fn prove_raycast_gpu_threshold_equivalence()
-        ensures (crate::manifest_constants::RAYCAST_GPU_THRESHOLD as nat) == lean_raycast_gpu_threshold()
     {{}}
 
     pub proof fn prove_raycast_chunk_size_equivalence()
@@ -1128,7 +1123,6 @@ def _run_export(repo_root):
 #define POLLARD_RHO_BATCH_SIZE {cfg.pollard_rho_batch_size}
 #define OVERFLOW_THRESHOLD_NUM {cfg.overflow_num}
 #define OVERFLOW_THRESHOLD_DEN {cfg.overflow_den}
-#define RAYCAST_GPU_THRESHOLD {cfg.raycast_gpu_threshold}
 #define RAYCAST_CHUNK_SIZE {cfg.raycast_chunk_size}
 #define CONJECTURAL_ACTIVE {1 if cfg.conjectural_active else 0}
 #define CONJECTURE_NAME "{cfg.conjecture_name}"
@@ -1177,7 +1171,6 @@ def POLLARD_RHO_ITERATION_LIMIT : Nat := {cfg.pollard_rho_iteration_limit}
 def POLLARD_RHO_BATCH_SIZE : Nat := {cfg.pollard_rho_batch_size}
 def OVERFLOW_THRESHOLD_NUM : Nat := {cfg.overflow_num}
 def OVERFLOW_THRESHOLD_DEN : Nat := {cfg.overflow_den}
-def RAYCAST_GPU_THRESHOLD : Nat := {cfg.raycast_gpu_threshold}
 def RAYCAST_CHUNK_SIZE : Nat := {cfg.raycast_chunk_size}
 
 def CONJECTURAL_ACTIVE : Bool := {"true" if cfg.conjectural_active else "false"}

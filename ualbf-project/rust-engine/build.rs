@@ -127,7 +127,6 @@ pub struct PollardRhoBounds {
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct RaycastBounds {
-    pub gpu_threshold: usize,
     pub chunk_size: usize,
     pub is_axiomatic: bool,
 }
@@ -543,7 +542,6 @@ pub fn validate_constant_spec_equivalence(
         ("POLLARD_RHO_BATCH_SIZE", "lean_pollard_rho_batch_size"),
         ("OVERFLOW_THRESHOLD_NUM", "lean_overflow_threshold_num"),
         ("OVERFLOW_THRESHOLD_DEN", "lean_overflow_threshold_den"),
-        ("RAYCAST_GPU_THRESHOLD", "lean_raycast_gpu_threshold"),
         ("RAYCAST_CHUNK_SIZE", "lean_raycast_chunk_size"),
         ("CONJECTURAL_ACTIVE", "lean_conjectural_active"),
         (

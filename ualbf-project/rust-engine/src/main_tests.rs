@@ -170,7 +170,6 @@ fn test_certificate_verification_mode_serialization() {
         commit_hash: "dummy_commit".to_string(),
         verification_mode: "pure".to_string(),
         lattice_witnesses: None,
-        gpu_witnesses: None,
         compositeness_witnesses: None,
     };
     let json_val: serde_json::Value = serde_json::to_value(&cert).unwrap();
