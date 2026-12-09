@@ -85,7 +85,7 @@ fn test_worker_signal_sends_release_work_without_retry_penalty() {
                 a2 = Some(a);
                 break;
             }
-            Message::WorkUnit(None) => {
+            Message::WorkUnit(None) | Message::WaitForWork { .. } => {
                 thread::sleep(Duration::from_millis(10));
             }
             other => panic!("Unexpected reply: {:?}", other),
@@ -165,19 +165,21 @@ fn test_worker_signal_sends_release_work_without_retry_penalty() {
 
     let fixture = minimal_worker_fixture();
     let ctx = fixture.partition_ctx();
-    let res = run_worker_with_policy(
-        &mock_addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        token,
-        ReconnectPolicy::default(),
-        &worker_shutdown,
-    );
+    let res = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &mock_addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            ReconnectPolicy::default(),
+            &worker_shutdown,
+        )
+    });
     server_handle.join().unwrap();
 
     let out = res.expect("Signaled worker should return Ok with interrupted_by_signal=true");
@@ -420,19 +422,21 @@ fn test_worker_signal_shutdown_during_backoff_and_mid_unit() {
             max_backoff: Duration::from_millis(60),
             max_consecutive_failures: 3,
         };
-        let out = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &cfg,
-            token,
-            policy,
-            &shutdown,
-        )
+        let out = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                token,
+                policy,
+                &shutdown,
+            )
+        })
         .expect("signaled worker should return Ok with interrupted_by_signal=true");
         server_handle.join().unwrap();
 

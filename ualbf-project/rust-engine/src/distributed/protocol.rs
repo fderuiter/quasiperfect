@@ -339,6 +339,9 @@ pub enum Message {
         error: Option<String>,
     },
     RequestWork,
+    WaitForWork {
+        retry_after_ms: u64,
+    },
     WorkUnit(Option<WorkAssignment>),
     TraceChunk {
         work_unit_id: usize,
@@ -367,6 +370,7 @@ pub enum Message {
 
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024; // 16 MB limit
 pub(super) const STREAM_CHUNK_TARGET_BYTES: usize = 1024 * 1024; // 1 MiB target chunk size (< MAX_FRAME_SIZE)
+pub(super) const DEFAULT_WAIT_FOR_WORK_RETRY_MS: u64 = 100;
 
 /// Computes RFC 2104 HMAC-SHA256 using the existing `sha2` crate.
 pub fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
@@ -496,9 +500,7 @@ pub fn perform_worker_handshake(
     }
 }
 
-pub fn write_framed_msg<W: Write, T: Serialize>(writer: &mut W, msg: &T) -> std::io::Result<()> {
-    let payload = serde_json::to_vec(msg)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+pub fn write_framed_payload<W: Write>(writer: &mut W, payload: &[u8]) -> std::io::Result<()> {
     if payload.len() > MAX_FRAME_SIZE {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -511,9 +513,23 @@ pub fn write_framed_msg<W: Write, T: Serialize>(writer: &mut W, msg: &T) -> std:
     }
     let header = (payload.len() as u32).to_be_bytes();
     writer.write_all(&header)?;
-    writer.write_all(&payload)?;
+    writer.write_all(payload)?;
     writer.flush()?;
     Ok(())
+}
+
+pub fn write_framed_msg<W: Write, T: Serialize>(writer: &mut W, msg: &T) -> std::io::Result<()> {
+    let payload = serde_json::to_vec(msg)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
+    write_framed_payload(writer, &payload)
+}
+
+pub fn send_framed_payload(
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    payload: &[u8],
+) -> std::io::Result<()> {
+    let mut stream = stream_mutex.lock().unwrap_or_else(|e| e.into_inner());
+    write_framed_payload(&mut *stream, payload)
 }
 
 pub fn send_message<T: Serialize>(
