@@ -12,6 +12,14 @@ nix develop
 
 `nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), `ruff`, Python 3 with `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit/pre-push hooks are not yet installed, the shell hook in `flake.nix` automatically installs them.
 
+For frontend-only work (`site/` and `site-audit/`), enter the lightweight frontend shell instead to avoid realizing Rust, Lean 4, and Z3:
+
+```bash
+nix develop .#frontend
+```
+
+`nix develop .#frontend` provides only the pinned Node.js, Biome, and TypeScript tooling used by frontend CI.
+
 If running outside Nix, install native Z3 development headers (`libz3-dev` on Debian/Ubuntu or `pkgs.z3.dev` in Nix) because `make check-python` executes unit tests that compile rust-engine/z3-sys as subprocesses (matching `pyproject.toml`).
 
 ## 2. Fast Pre-Commit Validation
@@ -148,6 +156,27 @@ The `core-gating` job also dry-run evaluates macOS targets to catch flake evalua
 nix eval .#packages.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
 nix eval .#devShells.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
 nix eval .#checks.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
+```
+
+### Frontend Verification (`ci.yml: verify-frontend`)
+
+Run the Nix static frontend check and site build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell:
+
+```bash
+NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
+
+nix build .#checks.${NIX_ARCH}.frontend-static
+SITE_OUT=$(nix build .#packages.${NIX_ARCH}.site --no-link --print-out-paths)
+rm -rf site/dist && mkdir -p site/dist && cp -rL "$SITE_OUT"/. site/dist/ && chmod -R u+w site/dist
+
+nix develop .#frontend --command bash -euo pipefail -c '
+  cd site-audit
+  npm ci
+  npx playwright install --with-deps chromium
+  npm run test:a11y
+  CHROME_BIN="$(node -e "import(\"@playwright/test\").then(m => console.log(m.chromium.executablePath()))")"
+  CHROME_PATH="$CHROME_BIN" npm run test:lighthouse
+'
 ```
 
 ## 4. Documentation & Specification Governance
