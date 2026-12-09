@@ -940,6 +940,15 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     assert "contents: read" in top_perm_block
     assert "write" not in top_perm_block
 
+    # Top-level concurrency must be scoped per PR with cancel-in-progress: true
+    top_concurrency_match = re.search(
+        r"^concurrency:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE
+    )
+    assert top_concurrency_match is not None
+    top_concurrency_block = top_concurrency_match.group(1)
+    assert "github.event.pull_request.number" in top_concurrency_block
+    assert "cancel-in-progress: true" in top_concurrency_block
+
     # Split into classify and auto-approve-merge job blocks
     classify_idx = content.index("\n  classify:\n")
     merge_idx = content.index("\n  auto-approve-merge:\n")
@@ -947,8 +956,12 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     classify_block = content[classify_idx:merge_idx]
     merge_block = content[merge_idx:]
 
-    # classify job: read-only permissions, checks out base.ref, paginated fetch,
+    fork_guard = "github.event.pull_request.head.repo.full_name == github.repository"
+
+    # classify job: read-only permissions, fork guard, checks out base.ref, paginated fetch,
     # fail-closed allowlist policy, and --classify-only docs check
+    assert "github.event.pull_request.draft == false" in classify_block
+    assert fork_guard in classify_block
     assert "contents: read" in classify_block
     assert "pull-requests: read" in classify_block
     assert "write" not in classify_block
@@ -960,12 +973,17 @@ def test_auto_merge_workflow_split_and_core_file_rules():
     assert "git fetch" not in classify_block
     assert "is_core_file()" not in classify_block
 
-    # auto-approve-merge job: depends on classify, gated on eligible == 'true', write permissions, no checkout
+    # auto-approve-merge job: depends on classify, gated on eligible == 'true' and fork guard,
+    # write permissions, no checkout, and slurped review pagination
     assert "needs: classify" in merge_block
     assert "needs.classify.outputs.eligible == 'true'" in merge_block
+    assert fork_guard in merge_block
     assert "contents: write" in merge_block
     assert "pull-requests: write" in merge_block
     assert "actions/checkout" not in merge_block
+    assert "gh api --paginate --slurp" in merge_block
+    assert "/reviews?per_page=100" in merge_block
+    assert re.search(r"--jq[^\n]*\badd\b", merge_block) is not None
     assert "gh pr review" in merge_block
     assert "--approve" in merge_block
     assert "gh pr merge" in merge_block

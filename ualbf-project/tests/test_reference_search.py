@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import tracemalloc
 from fractions import Fraction
 from pathlib import Path
 
@@ -349,6 +350,247 @@ class TestProofTreeEmissionAndVerification:
         ok, msg = rs.verify_tree_locally(bad_cert)
         assert ok is False
         assert expected_fragment in msg
+
+    def test_local_checker_exact_error_paths(self) -> None:
+        # 1. Root-level failure formats as "root: ...".
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "target_bound"}},
+            }
+        )
+        assert ok is False
+        assert msg == "root: target_bound failed (1 <= 100)"
+
+        # 2. Nested split_prime_power -> not_div -> split_bipartition -> [z=1] failure.
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "25",
+                "tree": {
+                    "node": "split_prime_power",
+                    "p": 3,
+                    "e": 1,
+                    "not_div": {
+                        "node": "split_prime_power",
+                        "p": 5,
+                        "e": 1,
+                        "not_div": {
+                            "node": "split_bipartition",
+                            "z_max": 5,
+                            "children": [
+                                {
+                                    "z": 1,
+                                    "tree": {
+                                        "node": "leaf",
+                                        "reason": {"kind": "target_bound"},
+                                    },
+                                }
+                            ],
+                        },
+                        "exact": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                        "higher": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    },
+                    "exact": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    "higher": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == (
+            "root -> splitPrimePower(p=3,e=1).not_div"
+            " -> splitPrimePower(p=5,e=1).not_div[z=1]: target_bound failed (1 <= 25)"
+        )
+
+        # 3. split_prime_power e == 1 "already has higher constraint" includes current split suffix.
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "split_prime_power",
+                    "p": 3,
+                    "e": 1,
+                    "not_div": {
+                        "node": "split_bipartition",
+                        "z_max": 10,
+                        "children": [
+                            {
+                                "z": z,
+                                "tree": {
+                                    "node": "leaf",
+                                    "reason": {"kind": "direct_check"},
+                                },
+                            }
+                            for z in (1, 5, 7)
+                        ],
+                    },
+                    "exact": {
+                        "node": "leaf",
+                        "reason": {"kind": "sieve_mod8", "p": 3, "e": 1, "q": 13},
+                    },
+                    "higher": {
+                        "node": "split_prime_power",
+                        "p": 3,
+                        "e": 1,
+                        "not_div": {
+                            "node": "leaf",
+                            "reason": {"kind": "target_bound"},
+                        },
+                        "exact": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                        "higher": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    },
+                },
+            }
+        )
+        assert ok is False
+        assert msg == (
+            "root -> splitPrimePower(p=3,e=1).higher"
+            " -> splitPrimePower(p=3,e=1): prime 3 already has higher constraint"
+        )
+
+        # 4. split_prime_power e > 1 "missing prior constraint" includes current split suffix.
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "split_prime_power",
+                    "p": 3,
+                    "e": 2,
+                    "exact": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    "higher": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == (
+            "root -> splitPrimePower(p=3,e=2): missing prior constraint 3^4 | N"
+        )
+
+        # 5. split_min_prime branches (.no_more, [p=...], .tail).
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "split_min_prime",
+                    "p_max": 3,
+                    "no_more": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                    "children": [
+                        {
+                            "p": 3,
+                            "tree": {
+                                "node": "leaf",
+                                "reason": {"kind": "target_bound"},
+                            },
+                        }
+                    ],
+                    "tail": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == "root.no_more: target_bound failed (1 <= 100)"
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "split_min_prime",
+                    "p_max": 3,
+                    "no_more": {"node": "leaf", "reason": {"kind": "direct_check"}},
+                    "children": [
+                        {
+                            "p": 3,
+                            "tree": {
+                                "node": "leaf",
+                                "reason": {"kind": "target_bound"},
+                            },
+                        }
+                    ],
+                    "tail": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == "root[p=3]: target_bound failed (9 <= 100)"
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "split_min_prime",
+                    "p_max": 3,
+                    "no_more": {"node": "leaf", "reason": {"kind": "direct_check"}},
+                    "children": [
+                        {
+                            "p": 3,
+                            "tree": {
+                                "node": "leaf",
+                                "reason": {"kind": "euler_ceiling"},
+                            },
+                        }
+                    ],
+                    "tail": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == "root[p=3]: euler_ceiling failed"
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "8",
+                "tree": {
+                    "node": "split_min_prime",
+                    "p_max": 3,
+                    "no_more": {"node": "leaf", "reason": {"kind": "direct_check"}},
+                    "children": [
+                        {
+                            "p": 3,
+                            "tree": {
+                                "node": "leaf",
+                                "reason": {"kind": "target_bound"},
+                            },
+                        }
+                    ],
+                    "tail": {"node": "leaf", "reason": {"kind": "target_bound"}},
+                },
+            }
+        )
+        assert ok is False
+        assert msg == "root.tail: target_bound failed (1 <= 8)"
+
+    def test_format_verify_path_handles_deep_spine_iteratively(self) -> None:
+        depth = max(sys.getrecursionlimit() + 500, 1500)
+        path_node: tuple[object, ...] | None = None
+        for idx in range(depth):
+            path_node = (path_node, "split", 2 * idx + 3, 1, "not_div")
+        path_node = (path_node, "bipart", 7)
+
+        formatted = rs._format_verify_path(path_node)
+        assert formatted.startswith("root -> splitPrimePower(p=3,e=1).not_div")
+        assert formatted.endswith(
+            f" -> splitPrimePower(p={2 * (depth - 1) + 3},e=1).not_div[z=7]"
+        )
+        assert formatted.count(" -> splitPrimePower(") == depth
+
+    def test_verify_tree_locally_memory_ceiling_at_10_to_8(self) -> None:
+        cert = rs.emit_proof_tree(10**8)
+        was_tracing = tracemalloc.is_tracing()
+        if not was_tracing:
+            tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            ok, msg = rs.verify_tree_locally(cert)
+            _, peak_bytes = tracemalloc.get_traced_memory()
+        finally:
+            if not was_tracing:
+                tracemalloc.stop()
+
+        assert ok, msg
+        # Previously ~55 MiB due to O(D^2) eager path strings; linked tuples stay < 5 MiB.
+        assert peak_bytes < 5 * 1024 * 1024, (
+            f"verify_tree_locally peak memory {peak_bytes / (1024 * 1024):.2f} MiB "
+            "exceeded 5 MiB ceiling"
+        )
 
 
 class TestCrossCheckWithRustEmitterAndBruteForce:

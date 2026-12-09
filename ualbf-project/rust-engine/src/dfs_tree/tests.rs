@@ -4812,3 +4812,179 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
     let _ = std::fs::remove_dir_all(&dir1);
     let _ = std::fs::remove_dir_all(&dir2);
 }
+
+#[test]
+fn test_cert_find_bad_mod8_prime_factor_large_prime_powers() {
+    use crate::math::factorization::{
+        clear_compositeness_witnesses, get_compositeness_witnesses,
+        is_compositeness_witness_recording_enabled, quick_factor_u256,
+    };
+
+    let was_enabled = is_compositeness_witness_recording_enabled();
+    clear_compositeness_witnesses();
+
+    for (p, two_e) in [(11u64, 16u32), (23u64, 12u32), (3u64, 36u32)] {
+        let s = cert_sigma_prime_pow(p, two_e)
+            .unwrap_or_else(|| panic!("sigma({}^{}) should fit in Uint", p, two_e));
+        let got = cert_find_bad_mod8_prime_factor(s);
+
+        let expected = {
+            let _guard = crate::math::factorization::CompositenessWitnessRecordingGuard::disable();
+            quick_factor_u256(s)
+                .factors()
+                .iter()
+                .filter_map(|f| f.try_as_u64())
+                .filter(|&q| q != 2 && (q % 8 == 5 || q % 8 == 7))
+                .min()
+        };
+        assert_eq!(
+            got, expected,
+            "unexpected bad mod-8 prime factor for sigma({}^{}) = {}",
+            p, two_e, s
+        );
+
+        if let Some(q) = got {
+            assert!(cert_is_prime(q), "returned factor {} must be prime", q);
+            assert!(
+                q != 2 && (q % 8 == 5 || q % 8 == 7),
+                "returned factor {} must satisfy q != 2 and q % 8 in {{5, 7}}",
+                q
+            );
+            assert_eq!(
+                s % Uint::from_u64(q),
+                Uint::zero(),
+                "returned factor {} must divide sigma({}^{}) = {}",
+                q,
+                p,
+                two_e,
+                s
+            );
+        }
+    }
+
+    assert_eq!(
+        is_compositeness_witness_recording_enabled(),
+        was_enabled,
+        "witness recording flag must be restored after cert_find_bad_mod8_prime_factor"
+    );
+    assert!(
+        get_compositeness_witnesses().is_empty(),
+        "cert_find_bad_mod8_prime_factor must not leak compositeness witnesses globally"
+    );
+}
+
+#[test]
+fn test_proof_tree_sieve_cache_reuse_across_descendants() {
+    // Full proof tree emission should populate and reuse the (p, e) sieve cache across descendants.
+    let mut tree_ctx = ProofTreeBuildCtx::new(None, false);
+    let _tree = build_proof_tree_node(
+        &CertBranchState::root(),
+        Uint::from_u128(1_000_000_000_000),
+        &mut tree_ctx,
+    )
+    .expect("build_proof_tree_node should succeed");
+    assert!(
+        tree_ctx.sieve_cache_len() > 0,
+        "expected sieve_cache to be populated during proof-tree emission"
+    );
+    assert!(
+        tree_ctx.sieve_cache_hits() > 0,
+        "expected descendant nodes to reuse cached (p, e) sieve entries"
+    );
+
+    // Explicitly verify that an ancestor (11, 8) (sigma(11^16)) is cached once and reused by a descendant.
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let parent = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(11, 8)
+        .expect("11^16 should fit in Uint");
+    let big_bound = parent.prefix_prod * Uint::from_u64(17 * 17);
+    let _parent_node = build_proof_tree_node(&parent, big_bound, &mut ctx)
+        .expect("parent node evaluation should succeed");
+    let len_after_parent = ctx.sieve_cache_len();
+    let hits_after_parent = ctx.sieve_cache_hits();
+    assert!(
+        len_after_parent >= 1,
+        "expected (11, 8) to be inserted into sieve_cache"
+    );
+
+    let child = parent.with_excluded(5);
+    let _child_node = build_proof_tree_node(&child, big_bound, &mut ctx)
+        .expect("child node evaluation should succeed");
+    assert!(
+        ctx.sieve_cache_hits() > hits_after_parent,
+        "expected descendant visiting (11, 8) to hit sieve_cache (before={}, after={})",
+        hits_after_parent,
+        ctx.sieve_cache_hits()
+    );
+}
+
+#[test]
+fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
+    // sigma(7^2) = 57 = 3 * 19: not divisible by 5, divisible by 3, and no prime factor 5 or 7 mod 8.
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let bound = Uint::from_u128(1_000_000_000_000);
+
+    // 1. In a branch where 3 does NOT divide N, (7, 1) must be cached without triggering SieveMod3.
+    let coprime3_state = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let coprime3_node = build_proof_tree_node(&coprime3_state, Uint::from_u64(49 * 25), &mut ctx)
+        .expect("coprime-to-3 branch should succeed");
+    assert!(
+        !matches!(
+            coprime3_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { .. }
+            }
+        ),
+        "SieveMod3 must not fire when 3 does not divide the branch; got {:?}",
+        coprime3_node
+    );
+    let hits_before = ctx.sieve_cache_hits();
+
+    // 2. In a branch where 3 | N (via higher_divs), reusing the same ctx hits the cached (7, 1)
+    //    entry and immediately prunes with SieveMod3 { p: 7, e: 1 }.
+    let div3_higher_state = CertBranchState::root()
+        .with_higher(3, 1)
+        .expect("3^4 higher_div should succeed")
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let div3_higher_node = build_proof_tree_node(&div3_higher_state, bound, &mut ctx)
+        .expect("div-by-3 (higher) branch should succeed");
+    assert!(
+        matches!(
+            div3_higher_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            }
+        ),
+        "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
+        div3_higher_node
+    );
+    assert!(
+        ctx.sieve_cache_hits() > hits_before,
+        "expected SieveMod3 check to reuse cached (7, 1) entry"
+    );
+
+    // 3. In a branch where 3 | N via exact_vals (3^4, sigma(3^4) = 121 = 11^2 has no mod5/mod3/mod8 kill),
+    //    (7, 1) also triggers SieveMod3 { p: 7, e: 1 }.
+    let div3_exact_state = CertBranchState::root()
+        .with_exact(3, 2)
+        .expect("3^4 should fit in Uint")
+        .with_exact(7, 1)
+        .expect("7^2 should fit in Uint");
+    let div3_exact_node = build_proof_tree_node(&div3_exact_state, bound, &mut ctx)
+        .expect("div-by-3 (exact) branch should succeed");
+    assert!(
+        matches!(
+            div3_exact_node,
+            crate::trace::CertTreeNode::Leaf {
+                reason: crate::trace::CertLeafReason::SieveMod3 { p: 7, e: 1 }
+            }
+        ),
+        "expected Leaf(SieveMod3 {{ p: 7, e: 1 }}), got {:?}",
+        div3_exact_node
+    );
+}

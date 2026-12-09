@@ -1,14 +1,21 @@
 use crate::math::factorization::CompositenessWitness;
-use crate::schema_generated::Prefix;
 use crate::types::{PrimePower, Uint, UintExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use super::protocol::{HandshakeConfig, RangeWorkUnit};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct WorkUnitExpansionState {
+    pub(super) n_l: Uint,
+    pub(super) s_l: Uint,
+    pub(super) last_idx: usize,
+    pub(super) factors: Vec<u64>,
+}
 
 pub fn generate_work_units(
     components: &[PrimePower],
@@ -16,39 +23,19 @@ pub fn generate_work_units(
     depth_limit: usize,
     partition: crate::obstruction::Mod3Partition,
 ) -> Vec<RangeWorkUnit> {
-    let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
-            .collect(),
-    );
-    let backbone = crate::backbone::SearchBackbone::new(components, &lazy_cache);
-
-    let mut units = Vec::new();
-    for i in 0..components.len() {
-        let comp = &components[i];
+    let mut paths: Vec<Vec<u64>> = Vec::new();
+    for (i, comp) in components.iter().enumerate() {
         if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
             continue;
         }
         if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
             continue;
         }
-        let mut curr = Prefix {
+        let mut curr = WorkUnitExpansionState {
             n_l: comp.val,
             s_l: comp.sigma,
             last_idx: i + 1,
             factors: vec![comp.p],
-            sigma_factors_u64: {
-                let mut su = Vec::new();
-                for sf in &comp.sigma_factors {
-                    if *sf <= Uint::from_u128((u64::MAX) as u128) {
-                        su.push(sf.as_u64());
-                    }
-                }
-                su
-            },
-            sigma_factors: comp.sigma_factors.clone(),
-            active_mask: backbone.compatibility_matrix[i].clone().into(),
-            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
         };
         expand_work_units(
             &mut curr,
@@ -56,12 +43,10 @@ pub fn generate_work_units(
             target_bound,
             depth_limit,
             0,
-            &mut units,
-            &backbone,
+            &mut paths,
         );
     }
 
-    let mut paths: Vec<Vec<u64>> = units.into_iter().map(|u| u.factors).collect();
     // Sort paths lexicographically and deduplicate
     paths.sort();
     paths.dedup();
@@ -238,40 +223,36 @@ pub fn generate_recursive_work_units(
 }
 
 pub(super) fn expand_work_units(
-    curr: &mut Prefix,
+    curr: &mut WorkUnitExpansionState,
     components: &[PrimePower],
     target_bound: &Uint,
     depth_limit: usize,
     depth: usize,
-    units: &mut Vec<Prefix>,
-    backbone: &crate::backbone::SearchBackbone,
+    paths: &mut Vec<Vec<u64>>,
 ) {
     if curr.n_l > *target_bound {
         return;
     }
     if depth >= depth_limit {
-        units.push(curr.clone());
+        paths.push(curr.factors.clone());
         return;
     }
 
-    for i in curr.last_idx..components.len() {
+    let saved_n_l = curr.n_l;
+    let saved_s_l = curr.s_l;
+    let saved_last_idx = curr.last_idx;
+    let saved_factors_len = curr.factors.len();
+
+    for i in saved_last_idx..components.len() {
         let comp = &components[i];
         if !curr.factors.contains(&comp.p) {
-            let row = &backbone.compatibility_matrix[i];
-            let saved_state = curr.capture_state_and_intersect(row);
-            if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
+            if let Some(next_n_l) = saved_n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
-                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
+                    if let Some(next_s_l) = saved_s_l.checked_mul(comp.sigma) {
                         curr.n_l = next_n_l;
                         curr.s_l = next_s_l;
                         curr.last_idx = i + 1;
                         curr.factors.push(comp.p);
-                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
-                        for sf in &comp.sigma_factors {
-                            if *sf <= Uint::from_u128(u64::MAX as u128) {
-                                curr.sigma_factors_u64.push(sf.as_u64());
-                            }
-                        }
 
                         expand_work_units(
                             curr,
@@ -279,13 +260,16 @@ pub(super) fn expand_work_units(
                             target_bound,
                             depth_limit,
                             depth + 1,
-                            units,
-                            backbone,
+                            paths,
                         );
+
+                        curr.n_l = saved_n_l;
+                        curr.s_l = saved_s_l;
+                        curr.last_idx = saved_last_idx;
+                        curr.factors.truncate(saved_factors_len);
                     }
                 }
             }
-            curr.restore_state(&saved_state);
         }
     }
 }
@@ -603,36 +587,45 @@ pub fn assign_canonical_work_unit_ids(units: &[RangeWorkUnit]) -> HashMap<RangeW
         .collect()
 }
 
+pub fn merge_committed_traces_with_hash(
+    trace_paths: &[(usize, String)],
+    output_path: &str,
+) -> std::io::Result<String> {
+    let mut sorted = trace_paths.to_vec();
+    sorted.sort_by_key(|(unit_id, _)| *unit_id);
+
+    let mut total_bytes: usize = 0;
+    for (_, path_str) in &sorted {
+        let p = Path::new(path_str);
+        if let Ok(meta) = std::fs::metadata(p) {
+            total_bytes = total_bytes
+                .saturating_add(meta.len() as usize)
+                .saturating_add(1);
+        }
+    }
+
+    let mut buffer = String::with_capacity(total_bytes);
+    for (_, path_str) in &sorted {
+        let p = Path::new(path_str);
+        if !p.exists() {
+            continue;
+        }
+        let mut in_file = std::fs::File::open(p)?;
+        in_file.read_to_string(&mut buffer)?;
+        if !buffer.is_empty() && !buffer.ends_with('\n') {
+            buffer.push('\n');
+        }
+    }
+
+    crate::trace::canonicalize_trace_content_to_file(&buffer, output_path)
+}
+
+#[allow(dead_code)]
 pub fn merge_committed_traces(
     trace_paths: &[(usize, String)],
     output_path: &str,
 ) -> std::io::Result<()> {
-    let mut sorted = trace_paths.to_vec();
-    sorted.sort_by_key(|(unit_id, _)| *unit_id);
-
-    {
-        let out_file = std::fs::File::create(output_path)?;
-        let mut writer = BufWriter::new(out_file);
-        for (_, path_str) in &sorted {
-            let p = Path::new(path_str);
-            if !p.exists() {
-                continue;
-            }
-            let in_file = std::fs::File::open(p)?;
-            let reader = BufReader::new(in_file);
-            for line_res in reader.lines() {
-                let line = line_res?;
-                let trimmed = line.trim();
-                if !trimmed.is_empty() {
-                    writer.write_all(trimmed.as_bytes())?;
-                    writer.write_all(b"\n")?;
-                }
-            }
-        }
-        writer.flush()?;
-    }
-
-    crate::trace::canonicalize_trace_file(output_path)?;
+    merge_committed_traces_with_hash(trace_paths, output_path)?;
     Ok(())
 }
 
@@ -738,6 +731,63 @@ pub fn load_checkpoint_or_fallback(
     )
 }
 
+pub(super) struct RawControllerSnapshot {
+    pub(super) active: Vec<RangeWorkUnit>,
+    pub(super) pending: Vec<RangeWorkUnit>,
+    pub(super) completed: Vec<RangeWorkUnit>,
+    pub(super) retries: Vec<(RangeWorkUnit, usize)>,
+    pub(super) committed_units: Vec<CommittedUnitArtifact>,
+    pub(super) next_attempt_id: u64,
+}
+
+impl RawControllerSnapshot {
+    pub(super) fn into_checkpoint_schema(
+        mut self,
+        handshake_config: Option<HandshakeConfig>,
+    ) -> CheckpointSchema {
+        self.committed_units.sort_by_key(|a| a.work_unit_id);
+        CheckpointSchema {
+            active: self.active,
+            pending: self.pending,
+            completed: self.completed,
+            retries: self.retries,
+            committed_units: self.committed_units,
+            next_attempt_id: self.next_attempt_id,
+            handshake_config,
+        }
+    }
+}
+
+/// Clones raw controller state collections under a brief lock.
+/// Sorting, JSON serialization, and disk I/O execute off-lock via `into_checkpoint_schema`.
+pub(super) fn capture_raw_checkpoint_snapshot(
+    queue: &[RangeWorkUnit],
+    active_workers: &HashMap<usize, ActiveWorkerState>,
+    completed_set: &HashSet<RangeWorkUnit>,
+    retry_counts: &HashMap<RangeWorkUnit, usize>,
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    next_attempt_id: u64,
+) -> RawControllerSnapshot {
+    let active: Vec<RangeWorkUnit> = active_workers
+        .values()
+        .map(|w| w.active_task.clone())
+        .collect();
+    let pending = queue.to_vec();
+    let completed: Vec<RangeWorkUnit> = completed_set.iter().cloned().collect();
+    let retries: Vec<(RangeWorkUnit, usize)> =
+        retry_counts.iter().map(|(k, v)| (k.clone(), *v)).collect();
+    let committed_units: Vec<CommittedUnitArtifact> = committed_units.values().cloned().collect();
+    RawControllerSnapshot {
+        active,
+        pending,
+        completed,
+        retries,
+        committed_units,
+        next_attempt_id,
+    }
+}
+
+#[cfg(test)]
 pub(super) fn build_checkpoint_schema(
     queue: &[RangeWorkUnit],
     active_workers: &HashMap<usize, ActiveWorkerState>,
@@ -747,25 +797,15 @@ pub(super) fn build_checkpoint_schema(
     next_attempt_id: u64,
     handshake_config: Option<HandshakeConfig>,
 ) -> CheckpointSchema {
-    let active: Vec<RangeWorkUnit> = active_workers
-        .values()
-        .map(|w| w.active_task.clone())
-        .collect();
-    let pending = queue.to_vec();
-    let completed: Vec<RangeWorkUnit> = completed_set.iter().cloned().collect();
-    let retries: Vec<(RangeWorkUnit, usize)> =
-        retry_counts.iter().map(|(k, v)| (k.clone(), *v)).collect();
-    let mut committed_vec: Vec<CommittedUnitArtifact> = committed_units.values().cloned().collect();
-    committed_vec.sort_by_key(|a| a.work_unit_id);
-    CheckpointSchema {
-        active,
-        pending,
-        completed,
-        retries,
-        committed_units: committed_vec,
+    capture_raw_checkpoint_snapshot(
+        queue,
+        active_workers,
+        completed_set,
+        retry_counts,
+        committed_units,
         next_attempt_id,
-        handshake_config,
-    }
+    )
+    .into_checkpoint_schema(handshake_config)
 }
 
 pub fn write_checkpoint_atomic(

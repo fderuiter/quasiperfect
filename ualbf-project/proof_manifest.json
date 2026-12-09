@@ -1254,7 +1254,7 @@
     },
     {
       "file": "rust-engine/src/distributed/checkpoint.rs",
-      "checksum": "8c24aedc42b519d0aa7cfff75d622fd39ab244005d0db75c84e24575054718e4"
+      "checksum": "6dc7e5fb27c70572765839f951d4a8d6ce442e223491b8ac6cbd089d83ba8c09"
     },
     {
       "file": "rust-engine/src/distributed/controller.rs",
@@ -1421,6 +1421,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "ff14e26092c5541c489193c42e3b725dad178c587cb010137bd77a86eacdf03f",
+  "verified_logic_hash": "c43016b376a9cb3f50a27a6c0354259cc3d9311c292c77d1ca53109e51fa0ed7",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
