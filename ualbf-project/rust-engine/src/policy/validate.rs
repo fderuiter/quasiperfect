@@ -267,6 +267,11 @@ pub fn build_config_from_maps(
         None => config_file.enable_trace.unwrap_or(false),
     };
 
+    let export_components = match get_opt("--export-components", "UALBF_EXPORT_COMPONENTS") {
+        Some(v) => parse_strict_bool(&v, "--export-components", "UALBF_EXPORT_COMPONENTS")?,
+        None => config_file.export_components.unwrap_or(false),
+    };
+
     let checkpoint_path = get_opt("--checkpoint-path", "UALBF_CHECKPOINT_PATH")
         .or(config_file.checkpoint_path)
         .map(|v| v.trim().to_string())
@@ -334,6 +339,7 @@ pub fn build_config_from_maps(
         allow_ephemeral_signing_key,
         skip_cert,
         enable_trace,
+        export_components,
         checkpoint_path,
         checkpoint_interval_sec,
         no_resume,

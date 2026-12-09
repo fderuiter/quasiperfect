@@ -1,4 +1,3 @@
-static LAST_TELEMETRY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use crate::math_utils::{SigmaCache, TrialSieve};
 use crate::trace::{PruneReason, TraceEvent};
 use crate::types::UintExt;
@@ -9,7 +8,91 @@ use rayon::prelude::*;
 use smallvec::SmallVec;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+#[cfg(test)]
 use std::sync::Mutex;
+
+const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
+static LAST_TELEMETRY: AtomicU64 = AtomicU64::new(TELEMETRY_UNINITIALIZED);
+static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn telemetry_now_ms() -> u64 {
+    TELEMETRY_EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+pub(crate) fn should_emit_sieve_telemetry_with<F>(
+    current_count: usize,
+    last_telemetry: &AtomicU64,
+    interval_ms: u64,
+    now_ms_fn: F,
+) -> bool
+where
+    F: FnOnce() -> u64,
+{
+    if !current_count.is_multiple_of(128) {
+        return false;
+    }
+    let now_ms = now_ms_fn();
+    let last = last_telemetry.load(Ordering::Relaxed);
+    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
+    elapsed_ok
+        && last_telemetry
+            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+}
+
+fn merge_sigma_cache(dst: &mut SigmaCache, mut src: SigmaCache) {
+    if dst.len() < src.len() {
+        std::mem::swap(dst, &mut src);
+    }
+    dst.extend(src);
+}
+
+pub(crate) fn write_components_telemetry<'a, W: std::io::Write>(
+    writer: &mut W,
+    components: impl IntoIterator<Item = &'a PrimePower>,
+) -> std::io::Result<()> {
+    for comp in components {
+        write!(
+            writer,
+            "DATA|COMP|{}|{}|{:.6}|",
+            comp.p, comp.two_e, comp.abundance_fp
+        )?;
+        for (idx, factor) in comp.sigma_factors.iter().enumerate() {
+            if idx > 0 {
+                writer.write_all(b",")?;
+            }
+            write!(writer, "{}", factor)?;
+        }
+        writer.write_all(b"\n")?;
+    }
+    writer.flush()
+}
+
+pub(crate) fn maybe_export_components_to<'a, W: std::io::Write>(
+    enabled: bool,
+    writer: &mut W,
+    components: impl IntoIterator<Item = &'a PrimePower>,
+) -> std::io::Result<()> {
+    if !enabled {
+        return Ok(());
+    }
+    write_components_telemetry(writer, components)
+}
+
+fn maybe_export_components_stdout<'a>(
+    enabled: bool,
+    components: impl IntoIterator<Item = &'a PrimePower>,
+) {
+    if !enabled {
+        return;
+    }
+    let stdout = std::io::stdout();
+    let mut writer = std::io::BufWriter::new(stdout.lock());
+    let _ = maybe_export_components_to(true, &mut writer, components);
+}
 
 /// Phase 1 sieve result: valid components + prebuilt sigma cache.
 pub struct SieveResult {
@@ -369,126 +452,117 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         trial_sieve.small_primes.len()
     );
 
-    let sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
     let total_factor_ns = AtomicU64::new(0);
 
     let total_eval_primes = primes.len();
     let max_bound = target_bound;
 
-    let mut valid_components: Vec<PrimePower> = primes
-        .chunks(64)
-        .par_bridge()
-        .flat_map(|chunk| {
-            let mut local_components = Vec::new();
-            let mut local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
-            let mut tasks: Vec<(u64, u32, Uint, Uint, bool)> = Vec::new();
+    let (mut valid_components, sigma_cache): (Vec<PrimePower>, SigmaCache) = primes
+        .par_chunks(64)
+        .fold(
+            || (Vec::new(), HashMap::new()),
+            |(mut local_components, mut local_cache), chunk| {
+                let mut tasks: Vec<(u64, u32, Uint, Uint, bool)> = Vec::new();
 
-            for &p in chunk {
-                let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
-                if let Some(r) = reporter {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis() as u64;
-                    let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-                    if current_count.is_multiple_of(128)
-                        && now_ms.saturating_sub(last)
-                            >= crate::profile::get_profile().engine_telemetry_interval_ms
-                        && LAST_TELEMETRY
-                            .compare_exchange(
-                                last,
-                                now_ms,
-                                std::sync::atomic::Ordering::Relaxed,
-                                std::sync::atomic::Ordering::Relaxed,
-                            )
-                            .is_ok()
-                    {
-                        let elapsed = phase1_start.elapsed().as_secs_f64();
-                        let rate = if elapsed > 0.0 {
-                            current_count as f64 / elapsed
-                        } else {
-                            0.0
-                        };
-                        let ecm_n = ecm_calls.load(Ordering::Relaxed);
-                        let trial_n = trial_only.load(Ordering::Relaxed);
-                        let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-                        crate::events::send_event(
-                            r,
-                            crate::events::SearchEvent::SieveProgress {
-                                current_count,
-                                total_primes: total_eval_primes,
-                                prime: p,
-                                rate,
-                                trial_only: trial_n,
-                                ecm_calls: ecm_n,
-                                factor_time_ms: factor_ms,
-                            },
-                        );
-                    }
-                }
-                let p_bu = Uint::from_usize(p);
-                let prime_max_e = if max_e == 0 {
-                    max_exponent_for_prime(p as u64, max_bound)
-                } else {
-                    max_e.min(max_exponent_for_prime(p as u64, max_bound))
-                };
-
-                for e in 1..=prime_max_e {
-                    // Stage 2 (Mod8) exponent filter in O(1).
-                    // In stage2_bitset, a bit value of 0 (Some(false)) means the component is explicitly obstructed (pruned).
-                    // Both Some(true) (allowed) and None (index lookup overflow / out of bounds) yield is_pruned = false
-                    // for conservative fallback, preserving unverified candidate components for downstream checks.
-                    let p_mod_8 = p & 7;
-                    let is_pruned = matches!(
-                        check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e),
-                        Some(false)
-                    );
-                    if is_pruned {
-                        pruned.fetch_add(1, Ordering::Relaxed);
-                        continue;
-                    }
-
-                    let two_e = 2 * e;
-
-                    if let Some(rejection) = crate::obstruction::get_component_static_rejection(
-                        p as u64, two_e, partition,
-                    ) {
-                        pruned.fetch_add(1, Ordering::Relaxed);
-                        emit_static_rejection_trace(
-                            trace_tx,
-                            &step_counter,
-                            partition,
-                            p as u64,
-                            two_e,
-                            rejection,
-                        );
-                        continue;
-                    }
-
-                    let (val, sigma, overflowed) = compute_val_and_sigma(p_bu, two_e);
-
-                    if overflowed {
-                        local_cache.push(((p_bu, two_e), sigma));
-                        tasks.push((p as u64, two_e, val, sigma, true));
-                        break;
-                    } else {
-                        if val > max_bound {
-                            break;
+                for &p in chunk {
+                    let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
+                    if let Some(r) = reporter {
+                        if should_emit_sieve_telemetry_with(
+                            current_count,
+                            &LAST_TELEMETRY,
+                            crate::profile::get_profile().engine_telemetry_interval_ms,
+                            telemetry_now_ms,
+                        ) {
+                            let elapsed = phase1_start.elapsed().as_secs_f64();
+                            let rate = if elapsed > 0.0 {
+                                current_count as f64 / elapsed
+                            } else {
+                                0.0
+                            };
+                            let ecm_n = ecm_calls.load(Ordering::Relaxed);
+                            let trial_n = trial_only.load(Ordering::Relaxed);
+                            let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
+                            crate::events::send_event(
+                                r,
+                                crate::events::SearchEvent::SieveProgress {
+                                    current_count,
+                                    total_primes: total_eval_primes,
+                                    prime: p,
+                                    rate,
+                                    trial_only: trial_n,
+                                    ecm_calls: ecm_n,
+                                    factor_time_ms: factor_ms,
+                                },
+                            );
                         }
-                        if sigma == Uint::zero() {
+                    }
+                    let p_bu = Uint::from_usize(p);
+                    let prime_max_e = if max_e == 0 {
+                        max_exponent_for_prime(p as u64, max_bound)
+                    } else {
+                        max_e.min(max_exponent_for_prime(p as u64, max_bound))
+                    };
+
+                    for e in 1..=prime_max_e {
+                        // Stage 2 (Mod8) exponent filter in O(1).
+                        // In stage2_bitset, a bit value of 0 (Some(false)) means the component is explicitly obstructed (pruned).
+                        // Both Some(true) (allowed) and None (index lookup overflow / out of bounds) yield is_pruned = false
+                        // for conservative fallback, preserving unverified candidate components for downstream checks.
+                        let p_mod_8 = p & 7;
+                        let is_pruned = matches!(
+                            check_sieve_bit(&stage2_bitset, p_mod_8, global_max_e, e),
+                            Some(false)
+                        );
+                        if is_pruned {
+                            pruned.fetch_add(1, Ordering::Relaxed);
                             continue;
                         }
-                        local_cache.push(((p_bu, two_e), sigma));
-                        tasks.push((p as u64, two_e, val, sigma, false));
+
+                        let two_e = 2 * e;
+
+                        if let Some(rejection) = crate::obstruction::get_component_static_rejection(
+                            p as u64, two_e, partition,
+                        ) {
+                            pruned.fetch_add(1, Ordering::Relaxed);
+                            emit_static_rejection_trace(
+                                trace_tx,
+                                &step_counter,
+                                partition,
+                                p as u64,
+                                two_e,
+                                rejection,
+                            );
+                            continue;
+                        }
+
+                        let (val, sigma, overflowed) = compute_val_and_sigma(p_bu, two_e);
+
+                        if overflowed {
+                            local_cache.insert((p_bu, two_e), sigma);
+                            tasks.push((p as u64, two_e, val, sigma, true));
+                            break;
+                        } else {
+                            if val > max_bound {
+                                break;
+                            }
+                            if sigma == Uint::zero() {
+                                continue;
+                            }
+                            local_cache.insert((p_bu, two_e), sigma);
+                            tasks.push((p as u64, two_e, val, sigma, false));
+                        }
                     }
                 }
-            }
 
-            let t0 = std::time::Instant::now();
+                let t0 = std::time::Instant::now();
 
-            for (p, two_e, val, sigma, sigma_overflowed) in tasks {
-                let (mut pending_factors, needs_rho) =
-                    match screen_component_cofactors(p, two_e, sigma_overflowed, &trial_sieve) {
+                for (p, two_e, val, sigma, sigma_overflowed) in tasks {
+                    let (mut pending_factors, needs_rho) = match screen_component_cofactors(
+                        p,
+                        two_e,
+                        sigma_overflowed,
+                        &trial_sieve,
+                    ) {
                         FactorScreenOutcome::Overflow => (vec![], vec![]),
                         FactorScreenOutcome::Mod8Rejected => {
                             pruned.fetch_add(1, Ordering::Relaxed);
@@ -504,30 +578,33 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                         }
                     };
 
-                pending_factors.sort_unstable();
-                let abundance_fp = compute_abundance_fp(p, val, sigma);
+                    pending_factors.sort_unstable();
+                    let abundance_fp = compute_abundance_fp(p, val, sigma);
 
-                local_components.push(PrimePower {
-                    p,
-                    two_e,
-                    val,
-                    sigma,
-                    sigma_factors: pending_factors,
-                    needs_rho,
-                    abundance_fp,
-                });
-            }
+                    local_components.push(PrimePower {
+                        p,
+                        two_e,
+                        val,
+                        sigma,
+                        sigma_factors: pending_factors,
+                        needs_rho,
+                        abundance_fp,
+                    });
+                }
 
-            total_factor_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
+                total_factor_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
 
-            let mut global_cache = sigma_cache_mu.lock().unwrap();
-            for (k, v) in local_cache {
-                global_cache.insert(k, v);
-            }
-
-            local_components
-        })
-        .collect();
+                (local_components, local_cache)
+            },
+        )
+        .reduce(
+            || (Vec::new(), HashMap::new()),
+            |(mut acc_components, mut acc_cache), (mut chunk_components, chunk_cache)| {
+                acc_components.append(&mut chunk_components);
+                merge_sigma_cache(&mut acc_cache, chunk_cache);
+                (acc_components, acc_cache)
+            },
+        );
 
     let elapsed = phase1_start.elapsed();
     let ecm_n = ecm_calls.load(Ordering::Relaxed);
@@ -571,21 +648,12 @@ pub fn phase1_global_annihilation_sieve_with_trace(
         pruned.load(Ordering::Relaxed)
     );
 
-    // Telemetry Export: Dump valid components
-    for comp in &valid_components {
-        let factors_str = comp
-            .sigma_factors
-            .iter()
-            .map(|f| f.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        println!(
-            "DATA|COMP|{}|{}|{:.6}|{}",
-            comp.p, comp.two_e, comp.abundance_fp, factors_str
-        );
-    }
+    // Telemetry Export: Dump valid components when opt-in export is enabled
+    maybe_export_components_stdout(
+        crate::policy::get_safe_config().export_components,
+        &valid_components,
+    );
 
-    let sigma_cache = sigma_cache_mu.into_inner().unwrap();
     SieveResult {
         components: valid_components,
         sigma_cache,
@@ -700,7 +768,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                     continue;
                 }
                 coprime3_any = true;
-                if !div3_any && !crate::lean_ffi::check_mod_3(p as u64, two_e) {
+                if !div3_any && !crate::obstruction::check_mod_3_native(p as u64, two_e) {
                     div3_any = true;
                 }
                 if div3_any && coprime3_any {
@@ -730,8 +798,6 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
         trial_sieve.small_primes.len()
     );
 
-    let div3_sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
-    let coprime3_sigma_cache_mu: Mutex<SigmaCache> = Mutex::new(HashMap::new());
     let total_factor_ns = AtomicU64::new(0);
 
     let total_eval_primes = primes.len();
@@ -747,36 +813,33 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
         for_coprime3: bool,
     }
 
-    let chunk_results: Vec<(Vec<PrimePower>, Vec<PrimePower>)> = primes
-        .chunks(64)
-        .par_bridge()
-        .map(|chunk| {
-            let mut div3_local_components = Vec::new();
-            let mut coprime3_local_components = Vec::new();
-            let mut div3_local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
-            let mut coprime3_local_cache: Vec<((Uint, u32), Uint)> = Vec::new();
+    #[derive(Default)]
+    struct DualPartitionAcc {
+        div3_components: Vec<PrimePower>,
+        coprime3_components: Vec<PrimePower>,
+        div3_sigma_cache: SigmaCache,
+        coprime3_sigma_cache: SigmaCache,
+    }
+
+    let DualPartitionAcc {
+        mut div3_components,
+        mut coprime3_components,
+        div3_sigma_cache,
+        coprime3_sigma_cache,
+    } = primes
+        .par_chunks(64)
+        .fold(DualPartitionAcc::default, |mut acc, chunk| {
             let mut tasks: Vec<DualTask> = Vec::new();
 
             for &(p, div3_active, coprime3_active) in chunk {
                 let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(r) = reporter {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_millis() as u64;
-                    let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-                    if current_count.is_multiple_of(128)
-                        && now_ms.saturating_sub(last)
-                            >= crate::profile::get_profile().engine_telemetry_interval_ms
-                        && LAST_TELEMETRY
-                            .compare_exchange(
-                                last,
-                                now_ms,
-                                std::sync::atomic::Ordering::Relaxed,
-                                std::sync::atomic::Ordering::Relaxed,
-                            )
-                            .is_ok()
-                    {
+                    if should_emit_sieve_telemetry_with(
+                        current_count,
+                        &LAST_TELEMETRY,
+                        crate::profile::get_profile().engine_telemetry_interval_ms,
+                        telemetry_now_ms,
+                    ) {
                         let elapsed = phase1_start.elapsed().as_secs_f64();
                         let rate = if elapsed > 0.0 {
                             current_count as f64 / elapsed
@@ -853,7 +916,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                             Mod3Partition::CoprimeTo3,
                         );
                         let d_rej = if !div3_broken {
-                            if crate::lean_ffi::check_mod_3(p as u64, two_e) {
+                            if crate::obstruction::check_mod_3_native(p as u64, two_e) {
                                 Some(StaticRejectionReason::Mod3)
                             } else {
                                 shared_rej
@@ -911,11 +974,11 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
 
                     if overflowed {
                         if wants_div3 {
-                            div3_local_cache.push(((p_bu, two_e), sigma));
+                            acc.div3_sigma_cache.insert((p_bu, two_e), sigma);
                             div3_broken = true;
                         }
                         if wants_coprime3 {
-                            coprime3_local_cache.push(((p_bu, two_e), sigma));
+                            acc.coprime3_sigma_cache.insert((p_bu, two_e), sigma);
                             coprime3_broken = true;
                         }
                         tasks.push(DualTask {
@@ -941,10 +1004,10 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                             continue;
                         }
                         if wants_div3 {
-                            div3_local_cache.push(((p_bu, two_e), sigma));
+                            acc.div3_sigma_cache.insert((p_bu, two_e), sigma);
                         }
                         if wants_coprime3 {
-                            coprime3_local_cache.push(((p_bu, two_e), sigma));
+                            acc.coprime3_sigma_cache.insert((p_bu, two_e), sigma);
                         }
                         tasks.push(DualTask {
                             p: p as u64,
@@ -1020,40 +1083,26 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                 };
 
                 if task.for_div3 && task.for_coprime3 {
-                    div3_local_components.push(comp.clone());
-                    coprime3_local_components.push(comp);
+                    acc.div3_components.push(comp.clone());
+                    acc.coprime3_components.push(comp);
                 } else if task.for_div3 {
-                    div3_local_components.push(comp);
+                    acc.div3_components.push(comp);
                 } else if task.for_coprime3 {
-                    coprime3_local_components.push(comp);
+                    acc.coprime3_components.push(comp);
                 }
             }
 
             total_factor_ns.fetch_add(t0.elapsed().as_nanos() as u64, Ordering::Relaxed);
 
-            if !div3_local_cache.is_empty() {
-                let mut global_cache = div3_sigma_cache_mu.lock().unwrap();
-                for (k, v) in div3_local_cache {
-                    global_cache.insert(k, v);
-                }
-            }
-            if !coprime3_local_cache.is_empty() {
-                let mut global_cache = coprime3_sigma_cache_mu.lock().unwrap();
-                for (k, v) in coprime3_local_cache {
-                    global_cache.insert(k, v);
-                }
-            }
-
-            (div3_local_components, coprime3_local_components)
+            acc
         })
-        .collect();
-
-    let mut div3_components = Vec::new();
-    let mut coprime3_components = Vec::new();
-    for (mut d, mut c) in chunk_results {
-        div3_components.append(&mut d);
-        coprime3_components.append(&mut c);
-    }
+        .reduce(DualPartitionAcc::default, |mut a, mut b| {
+            a.div3_components.append(&mut b.div3_components);
+            a.coprime3_components.append(&mut b.coprime3_components);
+            merge_sigma_cache(&mut a.div3_sigma_cache, b.div3_sigma_cache);
+            merge_sigma_cache(&mut a.coprime3_sigma_cache, b.coprime3_sigma_cache);
+            a
+        });
 
     let elapsed = phase1_start.elapsed();
     let div3_ecm_n = div3_ecm_calls.into_inner();
@@ -1107,24 +1156,16 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
         div3_pruned_n + coprime3_pruned_n
     );
 
-    // Telemetry Export: Dump valid components for both partitions
-    for comp in div3_components.iter().chain(coprime3_components.iter()) {
-        let factors_str = comp
-            .sigma_factors
-            .iter()
-            .map(|f| f.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        println!(
-            "DATA|COMP|{}|{}|{:.6}|{}",
-            comp.p, comp.two_e, comp.abundance_fp, factors_str
-        );
-    }
+    // Telemetry Export: Dump valid components for both partitions when opt-in export is enabled
+    maybe_export_components_stdout(
+        crate::policy::get_safe_config().export_components,
+        div3_components.iter().chain(coprime3_components.iter()),
+    );
 
     let elapsed_ms = elapsed.as_millis();
     let div3_result = SieveResult {
         components: div3_components,
-        sigma_cache: div3_sigma_cache_mu.into_inner().unwrap(),
+        sigma_cache: div3_sigma_cache,
         pruned: div3_pruned_n,
         ecm_fallback: div3_ecm_n,
         trial_only: div3_trial_n,
@@ -1132,7 +1173,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
     };
     let coprime3_result = SieveResult {
         components: coprime3_components,
-        sigma_cache: coprime3_sigma_cache_mu.into_inner().unwrap(),
+        sigma_cache: coprime3_sigma_cache,
         pruned: coprime3_pruned_n,
         ecm_fallback: coprime3_ecm_n,
         trial_only: coprime3_trial_n,
