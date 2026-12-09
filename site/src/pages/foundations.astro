@@ -5,21 +5,21 @@ import RaycastPocklingtonIsland from '../components/islands/RaycastPocklingtonIs
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { getTheoremByName, loadVerifiedClaims, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
+import { getTheoremByName, loadBoundsManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
 
-const claims = loadVerifiedClaims();
+const bounds = loadBoundsManifest();
 const mod8Thm = getTheoremByName('UALBF.QPN.Obstruction.legendre_cattaneo_obstruction');
 const bipartThm = getTheoremByName('UALBF.Engine.Bipartition.no_solution_no_qpn');
 const pocklingtonThm = getTheoremByName('UALBF.Pure.Arithmetic.lemma_pocklington_certificate');
 
 if (!mod8Thm || !bipartThm || !pocklingtonThm) {
-  throw new Error('Required theorems missing from verified_claims.json');
+  throw new Error('Required theorems missing from proof_manifest.json');
 }
 
 const factorizationUrl = `${REPO_BASE_URL}/blob/main/ualbf-project/rust-engine/src/math/factorization.rs`;
-const prasadBound = claims.omega_bounds.prasad_sunitha.proof_bound;
-const div5Coprime3Bound = claims.omega_bounds.div_5_coprime_3.proof_bound;
-const hagisBound = claims.omega_bounds.hagis1982.proof_bound;
+const prasadBound = bounds.omega_bounds.prasad_sunitha.proof_bound;
+const div5Coprime3Bound = bounds.omega_bounds.div_5_coprime_3.proof_bound;
+const hagisBound = bounds.omega_bounds.hagis1982.proof_bound;
 ---
 
 <BaseLayout
@@ -58,7 +58,7 @@ const hagisBound = claims.omega_bounds.hagis1982.proof_bound;
 
     <Mod8SieveIsland
       client:visible
-      primes={claims.prime_factor_list}
+      primes={bounds.prime_factor_list}
       theoremName={mod8Thm.name}
       theoremChecksum={mod8Thm.checksum}
       theoremUrl={theoremSourceUrl(mod8Thm.file)}
@@ -72,22 +72,22 @@ const hagisBound = claims.omega_bounds.hagis1982.proof_bound;
       Branches are pruned using Lean-verified <MathFormula tex={String.raw`\omega(N)`} /> lower bounds (
       <MathFormula tex={`\\omega(N) \\ge ${prasadBound}`} /> for <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> and{' '}
       <MathFormula tex={`\\omega(N) \\ge ${hagisBound}`} /> unconditionally) and exact rational abundancy ceilings from{' '}
-      <code>site-data/verified_claims.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
+      <code>ualbf-project/bounds_manifest.json</code>. Unverified prototype rules (such as CDG forced-cascade and Rule B) are
       explicitly flagged and rejected by <code>checkCert</code>.
     </p>
 
     <BipartitionTreeIsland
       client:visible
-      prefixStopThreshold={claims.search_bounds.prefix_stop_threshold}
-      eulerCeilingNum={claims.euler_ceiling.num}
-      eulerCeilingDen={claims.euler_ceiling.den}
-      overflowNum={claims.overflow_threshold.num}
-      overflowDen={claims.overflow_threshold.den}
+      prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
+      eulerCeilingNum={bounds.euler_ceiling.num}
+      eulerCeilingDen={bounds.euler_ceiling.den}
+      overflowNum={bounds.overflow_threshold.num}
+      overflowDen={bounds.overflow_threshold.den}
       prasadSunithaBound={prasadBound}
       div5Coprime3Bound={div5Coprime3Bound}
       hagis1982Bound={hagisBound}
-      conjecturalCeilingLog10={claims.conjectural_bounds.target_max_log10_ceiling}
-      conjecturalActive={claims.conjectural_bounds.active}
+      conjecturalCeilingLog10={bounds.conjectural_bounds.target_max_log10_ceiling}
+      conjecturalActive={bounds.conjectural_bounds.active}
       bipartitionTheorem={bipartThm.name}
       bipartitionChecksum={bipartThm.checksum}
       bipartitionUrl={theoremSourceUrl(bipartThm.file)}
@@ -107,7 +107,7 @@ const hagisBound = claims.omega_bounds.hagis1982.proof_bound;
     />
     <p>
       When verifying large prime candidates in Phase 4, the engine rejects probabilistic 20-base Miller-Rabin sufficiency
-      as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = {String(claims.miller_rabin_20_base_sufficiency.is_axiomatic)}</code>) and requires a verified
+      as an axiom (<code>miller_rabin_20_base_sufficiency.is_axiomatic = {String(bounds.miller_rabin_20_base_sufficiency.is_axiomatic)}</code>) and requires a verified
       Pocklington certificate for all inputs <MathFormula tex={String.raw`n \ge 2^{64}`} />.
     </p>
 
@@ -119,8 +119,8 @@ const hagisBound = claims.omega_bounds.hagis1982.proof_bound;
       pocklingtonTheorem={pocklingtonThm.name}
       pocklingtonChecksum={pocklingtonThm.checksum}
       pocklingtonUrl={theoremSourceUrl(pocklingtonThm.file)}
-      mr20IsAxiomatic={claims.miller_rabin_20_base_sufficiency.is_axiomatic}
-      prefixStopThreshold={claims.search_bounds.prefix_stop_threshold}
+      mr20IsAxiomatic={bounds.miller_rabin_20_base_sufficiency.is_axiomatic}
+      prefixStopThreshold={bounds.search_bounds.prefix_stop_threshold.value}
       factorizationUrl={factorizationUrl}
     />
   </section>

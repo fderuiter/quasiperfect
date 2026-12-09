@@ -155,8 +155,8 @@ def test_cell_buffer_qp_found_borders_and_event_stream_across_viewports(monkeypa
 
 
 def test_cell_buffer_pruning_metrics_and_bound_history_header_clipped(monkeypatch):
-    """Verify merged RaycastPrune/BoundaryPrune metrics and Bound History (last N of M) stay clipped."""
-    for height, width in ((24, 70), (40, 100)):
+    """Verify merged RaycastPrune/BoundaryPrune metrics adapt compactly at 70/80 cols and keep full labels at 100 cols."""
+    for height, width in ((24, 70), (24, 80), (40, 100)):
         gui, buf = _make_gui_with_cell_buffer(monkeypatch, height=height, width=width)
         gui.abundance_pruned = 123_456_789
         gui.raycast_pruned = 98_765_432
@@ -181,10 +181,14 @@ def test_cell_buffer_pruning_metrics_and_bound_history_header_clipped(monkeypatc
             layout.main_panel.h,
         )
         prune_row = buf.row_text(layout.main_panel.abundance_y)
-        assert "AbundancePrune: 123,456,789" in prune_row
-        assert "RaycastPrune: 98,765,432" in prune_row
         if width >= 100:
+            assert "AbundancePrune: 123,456,789" in prune_row
+            assert "RaycastPrune: 98,765,432" in prune_row
             assert "BoundaryPrune: 11,223,344" in prune_row
+        else:
+            assert "Abund: 123,456,789" in prune_row
+            assert "Ray: 98,765,432" in prune_row
+            assert "Bound: 11,223,344" in prune_row
 
         assert layout.bound_history_header_y is not None
         assert layout.bound_history_rows >= 1
@@ -192,8 +196,56 @@ def test_cell_buffer_pruning_metrics_and_bound_history_header_clipped(monkeypatc
         assert f"last {layout.bound_history_rows} of 5" in header_row
 
 
+def test_cell_buffer_narrow_non_exhaustive_scope_and_large_pruning_counts(monkeypatch):
+    """At 70x24 and 80x24, non-exhaustive warnings and abbreviated huge pruning counts stay intact."""
+    for width in (70, 80):
+        for done_state in (False, True):
+            gui, buf = _make_gui_with_cell_buffer(monkeypatch, height=24, width=width)
+            gui.search_exhaustive = False
+            gui.scope_sieve_limit = 250_000
+            gui.scope_max_exponent = 4
+            gui.abundance_pruned = 123_456_789_012
+            gui.raycast_pruned = 98_765_432_109
+            gui.boundary_pruned = 11_223_344_556
+            if done_state:
+                gui.engine_done = True
+                gui.run_state = run_gui.RunState.COMPLETED
+                gui.search_scope_status = "10^37..10^43 (non-exhaustive)"
+            else:
+                gui.search_scope_status = "p < 250000, e <= 4 (non-exhaustive)"
+
+            gui._render()
+            layout = gui._compute_layout(24, width)
+            assert layout.main_panel is not None
+            _assert_box_vertical_borders_intact(
+                buf,
+                layout.main_panel.y,
+                layout.main_panel.x,
+                layout.main_panel.w,
+                layout.main_panel.h,
+            )
+
+            scope_row = buf.row_text(layout.main_panel.scope_y)
+            assert "Search Scope:" in scope_row
+            assert "non-exhaustive" in scope_row
+
+            bottom_scope_row = buf.row_text(layout.main_panel.scope_notice_y)
+            assert "non-exhaustive" in bottom_scope_row
+            assert "no lower bound established" in bottom_scope_row
+
+            prune_row = buf.row_text(layout.main_panel.abundance_y)
+            if width == 70:
+                assert "Abund: 123B" in prune_row
+                assert "Ray: 98.8B" in prune_row
+                assert "Bound: 11.2B" in prune_row
+            else:
+                assert "Abund: 123,456,789,012" in prune_row
+                assert "Ray: 98,765,432,109" in prune_row
+                assert "Bound: 11,223,344,556" in prune_row
+
+
 def test_cell_buffer_lean_overlay_borders_intact_across_viewports(monkeypatch):
-    """Verify Lean overlay borders remain intact at 70x24 and 100x40 with long theorem names."""
+    """Verify Lean overlay borders remain intact at 70x24, 80x30 (full-height), and 100x40 (split)."""
     long_theorems = [
         (
             f"very_long_theorem_identifier_number_{i:02d}_extra",
@@ -203,7 +255,7 @@ def test_cell_buffer_lean_overlay_borders_intact_across_viewports(monkeypatch):
     ]
     monkeypatch.setattr(run_gui, "LEAN_THEOREMS", long_theorems)
 
-    for height, width in ((24, 70), (24, 80), (40, 100)):
+    for height, width in ((24, 70), (24, 80), (30, 80), (40, 100)):
         gui, buf = _make_gui_with_cell_buffer(monkeypatch, height=height, width=width)
         gui.show_lean_overlay = True
         gui.lean_status.build_ok = True
@@ -213,6 +265,7 @@ def test_cell_buffer_lean_overlay_borders_intact_across_viewports(monkeypatch):
 
         layout = gui._compute_layout(height, width)
         assert layout.lean_overlay is not None
+        assert layout.lean_overlay.visible_rows >= 5
         _assert_box_vertical_borders_intact(
             buf,
             layout.lean_overlay.y,
@@ -220,6 +273,10 @@ def test_cell_buffer_lean_overlay_borders_intact_across_viewports(monkeypatch):
             layout.lean_overlay.w,
             layout.lean_overlay.panel_h,
         )
+        if height == 30:
+            assert layout.lean_overlay.visible_rows == 16
+            assert layout.main_panel is None
+            assert "[1-16/25]" in buf.row_text(layout.lean_overlay.y)
         if layout.main_panel is not None:
             _assert_box_vertical_borders_intact(
                 buf,

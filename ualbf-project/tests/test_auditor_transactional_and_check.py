@@ -720,11 +720,19 @@ class TestAuditorJsonModeAndTypedExitCodes:
         (tmp_path / "rust-engine" / "build.rs").write_text(
             "fn main() {}\n", encoding="utf-8"
         )
+        (tmp_path / "rust-engine" / "build").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "rust-engine" / "build" / "bounds.rs").write_text(
+            "// build bounds\n", encoding="utf-8"
+        )
         (tmp_path / "rust-engine" / "ualbf-macros" / "src").mkdir(
             parents=True, exist_ok=True
         )
         (tmp_path / "rust-engine" / "ualbf-macros" / "src" / "lib.rs").write_text(
             "// macro\n", encoding="utf-8"
+        )
+        (tmp_path / "verification-lib" / "src").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "verification-lib" / "src" / "manifest.rs").write_text(
+            "// manifest gate\n", encoding="utf-8"
         )
 
         real_cli = (

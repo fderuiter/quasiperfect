@@ -2,10 +2,12 @@
 
 import os
 import sys
+from collections.abc import Sequence
 from typing import Any
 
 import cert_util
 import hash_util
+from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
 
 NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(
@@ -13,7 +15,7 @@ NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(
 )
 
 
-def _partition_sort_rank(partition):
+def _partition_sort_rank(partition: object) -> int:
     if partition == "divisible_by_3":
         return 0
     if partition == "coprime_to_3":
@@ -21,7 +23,9 @@ def _partition_sort_rank(partition):
     return 2
 
 
-def _canonicalize_and_parse_trace(trace_path):
+def _canonicalize_and_parse_trace(
+    trace_path: str,
+) -> tuple[str, str, list[tuple[str, Any, Exception | None]]]:
     """
     Reads a trace JSONL file once, parses each non-empty line once using a
     reused BoundedJSONLoader, sorts records deterministically by
@@ -65,7 +69,7 @@ def _canonicalize_and_parse_trace(trace_path):
     return canonical_content, digest, sorted_entries
 
 
-def canonicalize_trace(trace_path):
+def canonicalize_trace(trace_path: str) -> str:
     """
     Sorts parallel trace log lines deterministically by (partition_rank, work_unit_id, step_index, line).
     Matches Rust's `canonicalize_trace_file` in `rust-engine/src/trace.rs`.
@@ -123,7 +127,7 @@ def _strip_lean_comments(source: str) -> str:
     return "".join(result)
 
 
-def _extract_proven_manifest_theorems(manifest):
+def _extract_proven_manifest_theorems(manifest: dict[str, Any]) -> set[str]:
     """Extract the set of theorem names marked 'proven' from a parsed manifest dict."""
     proven = set()
     for thm in manifest.get("theorems", []):
@@ -134,7 +138,7 @@ def _extract_proven_manifest_theorems(manifest):
     return proven
 
 
-def _load_proven_manifest_theorems(manifest_path):
+def _load_proven_manifest_theorems(manifest_path: str | None) -> set[str] | None:
     """Load the set of theorem names marked 'proven' in proof_manifest.json."""
     if not manifest_path or not os.path.exists(manifest_path):
         return None
@@ -143,8 +147,12 @@ def _load_proven_manifest_theorems(manifest_path):
 
 
 def _validate_trace_record(
-    line, record, proven_theorems, allow_conditional_traces, manifest_path
-):
+    line: str,
+    record: Any,
+    proven_theorems: set[str] | None,
+    allow_conditional_traces: bool,
+    manifest_path: str | None,
+) -> tuple[bool, bool]:
     """Validate a single parsed trace JSONL record and return (is_diagnostic, is_conditional)."""
     if not isinstance(record, dict):
         print(f"ERROR: Invalid trace record (expected JSON object): {line}")
@@ -242,13 +250,13 @@ def _validate_trace_record(
 
 
 def verify_trace_file(
-    cert,
-    trace_path,
-    allow_conditional_traces=False,
-    manifest_path=None,
-    manifest_ctx=None,
-    preloaded_trace=None,
-):
+    cert: dict[str, Any],
+    trace_path: str,
+    allow_conditional_traces: bool = False,
+    manifest_path: str | None = None,
+    manifest_ctx: VerifiedManifestContext | None = None,
+    preloaded_trace: tuple[str, list[tuple[str, Any, Exception | None]]] | None = None,
+) -> None:
     print("\n--- Verifying Trace ---")
     if not os.path.exists(trace_path):
         print(f"ERROR: Trace file '{trace_path}' not found.")
@@ -260,6 +268,8 @@ def verify_trace_file(
         print(f"ERROR: {e}")
         sys.exit(1)
 
+    proven_theorems: set[str] | None
+    effective_manifest_path: str | None
     if manifest_ctx is not None:
         proven_theorems = _extract_proven_manifest_theorems(manifest_ctx.manifest)
         effective_manifest_path = manifest_path or manifest_ctx.manifest_path
@@ -328,12 +338,12 @@ def verify_trace_file(
 
 
 def verify_meta_certificate_traces(
-    leaf_certs,
-    trace_paths,
-    allow_conditional_traces=False,
-    manifest_path=None,
-    manifest_ctx=None,
-):
+    leaf_certs: Sequence[dict[str, Any]],
+    trace_paths: str | Sequence[str] | None,
+    allow_conditional_traces: bool = False,
+    manifest_path: str | None = None,
+    manifest_ctx: VerifiedManifestContext | None = None,
+) -> None:
     """
     Validate that every leaf certificate in a meta-certificate has a non-empty
     telemetry.trace_hash and audit its matching trace file.
@@ -431,7 +441,7 @@ def verify_meta_certificate_traces(
     print(f"✓ All {len(leaf_certs)} meta-certificate leaf trace digest(s) verified.")
 
 
-def _extract_sidecar_hash(cert) -> str | None:
+def _extract_sidecar_hash(cert: Any) -> str | None:
     """Return the declared sidecar digest from a certificate or None if absent."""
     if not isinstance(cert, dict):
         return None
@@ -448,7 +458,9 @@ def _extract_sidecar_hash(cert) -> str | None:
     return None
 
 
-def verify_sidecar_file(cert, sidecar_path, require_sidecar: bool = False):
+def verify_sidecar_file(
+    cert: dict[str, Any], sidecar_path: str, require_sidecar: bool = False
+) -> None:
     print("\n--- Verifying Sidecar Log Digest & Schema ---")
     expected_hash = _extract_sidecar_hash(cert)
 
@@ -494,8 +506,10 @@ def verify_sidecar_file(cert, sidecar_path, require_sidecar: bool = False):
 
 
 def verify_meta_certificate_sidecars(
-    leaf_certs, sidecar_paths, require_sidecar: bool = False
-):
+    leaf_certs: Sequence[dict[str, Any]],
+    sidecar_paths: str | Sequence[str] | None,
+    require_sidecar: bool = False,
+) -> None:
     """
     Match and validate sidecar log files by content hash for every certificate
     that declares a sidecar digest (or for every certificate when require_sidecar=True).

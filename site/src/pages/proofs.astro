@@ -1,37 +1,46 @@
 ---
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
-import TheoremExplorerIsland, {
-  type FfiBindingView,
-  type FileModuleInfo,
-} from '../components/islands/TheoremExplorerIsland';
+import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
-import {
-  getAllTheorems,
-  getTheoremByName,
-  loadVerifiedClaims,
-  REPO_BASE_URL,
-  theoremSourceUrl,
-} from '../lib/manifests';
+import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
 
-const claims = loadVerifiedClaims();
-const allTheorems = getAllTheorems(claims);
+const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
-const provenCount = claims.theorems.summary.proven_count;
-const conjecturalCount = claims.theorems.summary.conjectural_count;
+const compactGraphNodes = graphNodes
+  .map((node) => {
+    const thms = node.theorems
+      .map((t) => `${t.name};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`)
+      .join('|');
+    return [
+      node.id,
+      node.label,
+      node.file,
+      node.layer,
+      node.col,
+      node.row,
+      node.summary,
+      node.imports.join(','),
+      node.fileChecksum,
+      thms,
+    ].join('\t');
+  })
+  .join('\n');
+const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
+const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
 if (!checkCertThm) {
-  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from verified_claims.json');
+  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from proof_manifest.json');
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
 const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
 
-const moduleOptions = buildModuleFilterOptions(allTheorems);
+const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
 const fileIndexMap = new Map<string, number>();
 const explorerFiles: FileModuleInfo[] = [];
 const layerCounts = new Map<string, number>();
 
-const compactTheorems = allTheorems
+const compactTheorems = proofManifest.theorems
   .map((thm) => {
     let fileIdx = fileIndexMap.get(thm.file);
     if (fileIdx === undefined) {
@@ -50,49 +59,66 @@ const compactTheorems = allTheorems
     layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
     const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
-    return `${thm.name}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${thm.hypothesis_dependency ?? ''}`;
+    const hyp = thm.hypothesis_dependency ?? '';
+    if (!checksumOverride && !hyp) {
+      return `${thm.name}\t${fileIdx}\t${statusCode}`;
+    }
+    return `${thm.name}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
   })
   .join('\n');
 
-const layerOptions = PROOF_LAYERS.map((layer) => ({
+const compactFiles = explorerFiles
+  .map((f) => `${f.file}\t${f.moduleId}\t${f.moduleLabel}\t${f.layer}\t${f.checksum ?? ''}`)
+  .join('\n');
+
+const compactModules = moduleOptions.map((opt) => `${opt.id}\t${opt.label}\t${opt.layer}\t${opt.count}`).join('\n');
+
+const compactLayers = PROOF_LAYERS.map((layer) => ({
   layer,
   count: layerCounts.get(layer) ?? 0,
-})).filter((opt) => opt.count > 0);
+}))
+  .filter((opt) => opt.count > 0)
+  .map((opt) => `${opt.layer}\t${opt.count}`)
+  .join('\n');
 
-const ffiBindings: FfiBindingView[] = claims.cross_language_bindings.map((b) => ({
-  section: b.section,
-  lean_symbols: b.lean_symbols,
-  rust_functions: b.rust_functions,
-  lean_files: b.lean_files,
-  rust_files: b.rust_files,
-}));
+const compactFfiBindings = proofManifest.cross_language_bindings
+  .map((b) =>
+    [
+      b.section,
+      b.lean_symbols.join('|'),
+      b.rust_functions.join('|'),
+      b.lean_files.join('|'),
+      b.rust_files.join('|'),
+    ].join('\t'),
+  )
+  .join('\n');
 ---
 
 <BaseLayout
   title="Lean 4 Proofs"
-  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from site-data/verified_claims.json."
+  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from ualbf-project/proof_manifest.json."
   currentPath="/proofs/"
 >
   <section class="hero" aria-labelledby="proofs-heading">
     <p class="eyebrow">Lean 4 Formal Verification Registry</p>
     <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
     <p class="lead">
-      Generated directly at build time from <code>site-data/verified_claims.json</code>. Every theorem and trusted
+      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem and trusted
       computing base file below is pinned by its path and SHA-256 checksum. Verified logic hash:{' '}
-      <span class="hash">{claims.manifest_hashes.verified_logic_hash}</span>.
+      <span class="hash">{proofManifest.verified_logic_hash}</span>.
     </p>
     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
       <span class="pill pill-proven">{provenCount} proven theorems</span>
       <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
-      <span class="pill pill-neutral">{claims.proof_files.length} tracked Lean files</span>
-      <span class="pill pill-neutral">{claims.cross_language_bindings.length} FFI bridge sections</span>
-      <span class="pill pill-neutral">{claims.tcb_files.length} TCB files</span>
+      <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
+      <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
+      <span class="pill pill-neutral">{proofManifest.tcb_files.length} TCB files</span>
     </div>
   </section>
 
   <ProofGraphIsland
     client:visible
-    nodes={graphNodes}
+    compactNodes={compactGraphNodes}
     checkCertTheoremName={checkCertThm.name}
     checkCertChecksum={checkCertThm.checksum}
     checkCertUrl={theoremSourceUrl(checkCertThm.file)}
@@ -103,20 +129,20 @@ const ffiBindings: FfiBindingView[] = claims.cross_language_bindings.map((b) => 
   <TheoremExplorerIsland
     client:idle
     compactTheorems={compactTheorems}
-    files={explorerFiles}
-    moduleOptions={moduleOptions}
-    layerOptions={layerOptions}
-    ffiBindings={ffiBindings}
+    compactFiles={compactFiles}
+    compactModules={compactModules}
+    compactLayers={compactLayers}
+    compactFfiBindings={compactFfiBindings}
   />
 
   <section aria-labelledby="tcb-files-heading">
     <h2 id="tcb-files-heading">Trusted Computing Base (TCB) File Inventory</h2>
     <p>
       Every file under <a href={`${REPO_BASE_URL}/tree/main/ualbf-project`} rel="noopener noreferrer"><code>ualbf-project/</code></a> below is hashed into the runtime TCB verification digest (<code>verified_logic_hash</code>:{' '}
-      <span class="hash">{claims.manifest_hashes.verified_logic_hash.slice(0, 16)}…</span>,{' '}
+      <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>,{' '}
       <code>verified_extension_hash</code>:{' '}
-      <span class="hash">{claims.manifest_hashes.verified_extension_hash.slice(0, 16)}…</span>) and exported in{' '}
-      <code>site-data/verified_claims.json</code>.
+      <span class="hash">{proofManifest.verified_extension_hash.slice(0, 16)}…</span>) and published in{' '}
+      <code>data/verified-manifests.json</code>.
     </p>
     <div class="table-wrap" tabindex="0">
       <table>
@@ -128,7 +154,7 @@ const ffiBindings: FfiBindingView[] = claims.cross_language_bindings.map((b) => 
         </thead>
         <tbody>
           {
-            claims.tcb_files.map((entry) => (
+            proofManifest.tcb_files.map((entry) => (
               <tr>
                 <td><code>{entry.file}</code></td>
                 <td class="hash">{entry.checksum}</td>

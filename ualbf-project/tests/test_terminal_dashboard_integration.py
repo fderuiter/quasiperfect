@@ -169,6 +169,7 @@ def test_parse_line_for_ui_patterns():
         "PROGRESS|UPDATE| P-Active: 3, 5, 7 (3 total) | Prefixes: 123 | AbPruned: 456"
     )
     res_update = run_gui.CursesGUI._parse_line_for_ui(None, line_update)
+    assert res_update is not None
     assert res_update["type"] == "progress_update"
     assert res_update["active_str"] == "3, 5, 7 (3 total)"
     assert res_update["active_cnt"] == 3
@@ -181,6 +182,7 @@ def test_parse_line_for_ui_patterns():
     res_update_no_total = run_gui.CursesGUI._parse_line_for_ui(
         None, line_update_no_total
     )
+    assert res_update_no_total is not None
     assert res_update_no_total["type"] == "progress_update"
     assert res_update_no_total["active_str"] == "3, 5, 7, 11"
     assert res_update_no_total["active_cnt"] == 4
@@ -189,24 +191,28 @@ def test_parse_line_for_ui_patterns():
     # JSON progress events (internally-tagged snake_case SearchEvent NDJSON)
     line_json_phase = '{"event":"phase","phase":1,"name":"Legendre-Cattaneo Sieve"}'
     res_json_phase = run_gui.CursesGUI._parse_line_for_ui(None, line_json_phase)
+    assert res_json_phase is not None
     assert res_json_phase["type"] == "json_progress"
     assert res_json_phase["event"]["event"] == "phase"
     assert res_json_phase["event"]["phase"] == 1
 
     line_json_sieve = '{"event":"sieve_progress","current_count":128,"total_primes":1000,"prime":719,"rate":2560.5,"trial_only":120,"ecm_calls":8,"factor_time_ms":42}'
     res_json_sieve = run_gui.CursesGUI._parse_line_for_ui(None, line_json_sieve)
+    assert res_json_sieve is not None
     assert res_json_sieve["type"] == "json_progress"
     assert res_json_sieve["event"]["event"] == "sieve_progress"
     assert res_json_sieve["event"]["current_count"] == 128
 
     line_json_status = '{"event":"status_update","c":100,"total_weight_scaled":1000,"comp":50,"pr":12,"active_str":"3, 5","prefixes":10,"ap":5}'
     res_json_status = run_gui.CursesGUI._parse_line_for_ui(None, line_json_status)
+    assert res_json_status is not None
     assert res_json_status["type"] == "json_progress"
     assert res_json_status["event"]["event"] == "status_update"
     assert res_json_status["event"]["c"] == 100
 
     line_json_dfs = '{"event":"dfs_complete","total_branches":200,"ap":150,"rp":20,"bp":3,"math_interruptions":0,"range":{"start_bound":[],"end_bound":[]}}'
     res_json_dfs = run_gui.CursesGUI._parse_line_for_ui(None, line_json_dfs)
+    assert res_json_dfs is not None
     assert res_json_dfs["type"] == "json_progress"
     assert res_json_dfs["event"]["event"] == "dfs_complete"
     assert res_json_dfs["event"]["total_branches"] == 200
@@ -215,6 +221,7 @@ def test_parse_line_for_ui_patterns():
         '{"event":"done","target_min_log10":35,"target_max_log10":37,"elapsed_ms":1234}'
     )
     res_json_done = run_gui.CursesGUI._parse_line_for_ui(None, line_json_done)
+    assert res_json_done is not None
     assert res_json_done["type"] == "json_progress"
     assert res_json_done["event"]["event"] == "done"
     assert res_json_done["event"]["target_min_log10"] == 35
@@ -222,22 +229,26 @@ def test_parse_line_for_ui_patterns():
     # Corrupted JSON starting with { falls back gracefully to unstructured
     line_json_corrupt = '{"event":"phase", invalid_json_syntax'
     res_json_corrupt = run_gui.CursesGUI._parse_line_for_ui(None, line_json_corrupt)
+    assert res_json_corrupt is not None
     assert res_json_corrupt["type"] == "unstructured"
 
     # Valid JSON without string "event" key falls back to unstructured
     line_json_non_event = '{"foo":"bar"}'
     res_json_non_event = run_gui.CursesGUI._parse_line_for_ui(None, line_json_non_event)
+    assert res_json_non_event is not None
     assert res_json_non_event["type"] == "unstructured"
 
     # Init marker
     res_init = run_gui.CursesGUI._parse_line_for_ui(
         None, "=== UALBF Engine Initializing ==="
     )
+    assert res_init is not None
     assert res_init["type"] == "init"
 
     # Target bound
     line_target = "Target Bound: 10^35 < N < 10^37"
     res_target = run_gui.CursesGUI._parse_line_for_ui(None, line_target)
+    assert res_target is not None
     assert res_target["type"] == "target_bound"
     assert res_target["min"] == "35"
     assert res_target["max"] == "37"
@@ -245,12 +256,14 @@ def test_parse_line_for_ui_patterns():
     # Sieve configuration
     line_sieve = "Sieve: Limit=250000"
     res_sieve = run_gui.CursesGUI._parse_line_for_ui(None, line_sieve)
+    assert res_sieve is not None
     assert res_sieve["type"] == "sieve"
     assert res_sieve["line"] == "Sieve: Limit=250000"
 
     # Retained/Pruned
     line_rp = "Retained: 1,234, Pruned: 5,678"
     res_rp = run_gui.CursesGUI._parse_line_for_ui(None, line_rp)
+    assert res_rp is not None
     assert res_rp["type"] == "retained_pruned"
     assert res_rp["retained"] == "1,234"
     assert res_rp["pruned"] == "5,678"
@@ -258,6 +271,7 @@ def test_parse_line_for_ui_patterns():
     # DFS complete text
     line_dfs = "DFS complete. Abundance-pruned: 100 | Topological-pruned: 200 | Conflicts learned: 50"
     res_dfs = run_gui.CursesGUI._parse_line_for_ui(None, line_dfs)
+    assert res_dfs is not None
     assert res_dfs["type"] == "dfs_complete"
     assert res_dfs["ab_pruned"] == 100
     assert res_dfs["z3"] == 200
@@ -266,16 +280,19 @@ def test_parse_line_for_ui_patterns():
     # Quasiperfect discovery
     line_qp = "QUASIPERFECT NUMBER FOUND N=12345"
     res_qp = run_gui.CursesGUI._parse_line_for_ui(None, line_qp)
+    assert res_qp is not None
     assert res_qp["type"] == "qp_found"
 
     # Overflow
     line_of = "overflow: threshold exceeded"
     res_of = run_gui.CursesGUI._parse_line_for_ui(None, line_of)
+    assert res_of is not None
     assert res_of["type"] == "overflow"
 
     # Unstructured fallback
     line_unstructured = "random telemetry log message"
     res_unstructured = run_gui.CursesGUI._parse_line_for_ui(None, line_unstructured)
+    assert res_unstructured is not None
     assert res_unstructured["type"] == "unstructured"
     assert res_unstructured["line"] == "random telemetry log message"
 

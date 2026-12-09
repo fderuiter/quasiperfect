@@ -1114,19 +1114,25 @@ def test_incremental_search_highlight_cycling_enter_and_esc(monkeypatch):
         for (_, _, text, attr) in win.writes
     )
 
-    # F3 outside input mode re-enters search mode and advances to next match
+    # F3 outside input mode advances to next match without re-entering modal search mode
     prev_match = gui.search_match_index
     gui.handle_key(curses.KEY_F3)
-    assert gui.input_mode == "search"
+    assert gui.input_mode == "none"
     assert gui.search_match_index != prev_match
 
-    # Esc exits search mode and clears query + highlight
+    # Re-enter search mode via '/', then Esc exits search mode and clears query + highlight
+    gui.handle_key(ord("/"))
+    assert gui.input_mode == "search"
     gui.handle_key(27)
     assert gui.input_mode == "none"
     assert gui.search_query == ""
     assert gui.search_match_index is None
     gui._render()
     assert not any(attr & curses.A_REVERSE for (_, _, _, attr) in win.writes)
+
+    # F3 with an empty search_query opens search input mode
+    gui.handle_key(curses.KEY_F3)
+    assert gui.input_mode == "search"
 
 
 def test_live_filter_pipe_delimited_and_esc_clears(monkeypatch):
@@ -1281,3 +1287,67 @@ def test_cli_filter_flag_initializes_live_filter_and_filters_headless_stdout(
     # Underlying log_lines buffer still preserves all 4 raw tuples for persistence/snapshot
     assert len(gui.log_lines) == 4
     assert all(len(entry) == 3 for entry in gui.log_lines)
+
+
+def test_esc_closes_lean_overlay_without_clearing_search_or_filter(monkeypatch):
+    """Pressing Esc while show_lean_overlay is True closes it without affecting search_query or filter_query."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.search_query = "target"
+    gui.filter_query = "error|DFS"
+    gui.show_lean_overlay = True
+
+    gui._render()
+    texts = [t for (_, _, t, _) in win.writes]
+    assert any("l/Esc to close" in t for t in texts)
+    assert any("l/Esc=Close Lean" in t for t in texts)
+
+    gui.handle_key(27)
+    assert gui.show_lean_overlay is False
+    assert gui.search_query == "target"
+    assert gui.filter_query == "error|DFS"
+
+
+def test_lean_log_error_level_visible_under_error_filter(monkeypatch):
+    """lean_log lines containing 'error' are logged at level 'error' and pass lvl:error filter."""
+    gui, win = _make_gui_with_window(monkeypatch, height=40, width=100)
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "UALBF/Core.lean:14:2: error: type mismatch",
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "UALBF/Core.lean:20:0: warning: unused variable",
+        }
+    )
+    gui.queue.put(
+        {
+            "type": "lean_log",
+            "text": "Building UALBF.Core",
+        }
+    )
+    gui._process_queue()
+
+    entries = list(gui.log_lines)
+    assert any(
+        "type mismatch" in text and level == "error" for _, text, level in entries
+    )
+    assert any(
+        "unused variable" in text and level == "phase" for _, text, level in entries
+    )
+    assert any(
+        "Building UALBF.Core" in text and level == "phase" for _, text, level in entries
+    )
+
+    gui.level_filter = "error"
+    gui._render()
+    layout = gui._compute_layout()
+    assert layout.log_panel is not None
+    log_y_start = layout.log_panel.y + 1
+    log_y_end = layout.log_panel.y + layout.log_panel.h - 1
+    log_texts = [t for (y, _, t, _) in win.writes if log_y_start <= y < log_y_end]
+    assert any("type mismatch" in t for t in log_texts)
+    assert not any("unused variable" in t for t in log_texts)
+    assert not any("Building UALBF.Core" in t for t in log_texts)

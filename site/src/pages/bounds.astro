@@ -2,33 +2,33 @@
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadVerifiedClaims } from '../lib/manifests';
+import { loadBoundsManifest, loadProofManifest } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
-const claims = loadVerifiedClaims();
+const bounds = loadBoundsManifest();
+const proofs = loadProofManifest();
 
-const omegaRows = Object.entries(claims.omega_bounds).map(([key, val]) => ({
+const omegaRows = Object.entries(bounds.omega_bounds).map(([key, val]) => ({
   key,
   ...val,
 }));
 
-const eulerRatio = (claims.euler_ceiling.num / claims.euler_ceiling.den).toFixed(4);
-const eulerDiv3Ratio = (claims.euler_ceiling.div_3.num / claims.euler_ceiling.div_3.den).toFixed(4);
-const overflowRatio = (claims.overflow_threshold.num / claims.overflow_threshold.den).toFixed(6);
+const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
+const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold.den).toFixed(6);
 ---
 
 <BaseLayout
   title="Bounds & Search Status"
-  description="Manifest-driven verified bounds from site-data/verified_claims.json alongside prototype Rust search scope disclosures."
+  description="Manifest-driven verified bounds from ualbf-project/bounds_manifest.json alongside prototype Rust search scope disclosures."
   currentPath="/bounds/"
 >
   <section class="hero" aria-labelledby="bounds-heading">
     <p class="eyebrow">Authoritative Bounds &amp; Engine Scope</p>
     <h1 id="bounds-heading">Verified Bounds &amp; Prototype Search Status</h1>
     <p class="lead">
-      Every numerical constant below is ingested directly from <code>site-data/verified_claims.json</code> (exported
-      from <code>ualbf-project/bounds_manifest.json</code>, SHA-256:{' '}
-      <span class="hash">{claims.manifest_hashes.bounds_manifest_hash.slice(0, 16)}…</span>).
+      Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code> (SHA-256:{' '}
+      <span class="hash">{proofs.bounds_manifest_hash.slice(0, 16)}…</span>).
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
@@ -92,44 +92,44 @@ const overflowRatio = (claims.overflow_threshold.num / claims.overflow_threshold
         <tbody>
           <tr>
             <td><code>euler_ceiling</code></td>
-            <td><code>{claims.euler_ceiling.num} / {claims.euler_ceiling.den}</code> ({eulerRatio})</td>
-            <td><span class="pill pill-proven">{claims.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td><code>{bounds.euler_ceiling.num} / {bounds.euler_ceiling.den}</code> ({eulerRatio})</td>
+            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>
               Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for coprime-to-3 quasiperfect numbers
               (also used for <code>div_5_coprime_3</code>:{' '}
-              <code>{claims.euler_ceiling.div_5_coprime_3.num} / {claims.euler_ceiling.div_5_coprime_3.den}</code>).
+              <code>{bounds.euler_ceiling.div_5_coprime_3.num} / {bounds.euler_ceiling.div_5_coprime_3.den}</code>).
             </td>
           </tr>
           <tr>
             <td><code>euler_ceiling.div_3</code></td>
-            <td><code>{claims.euler_ceiling.div_3.num} / {claims.euler_ceiling.div_3.den}</code> ({eulerDiv3Ratio})</td>
-            <td><span class="pill pill-proven">{claims.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td><code>{bounds.euler_ceiling.div_3.num} / {bounds.euler_ceiling.div_3.den}</code> ({eulerDiv3Ratio})</td>
+            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for 3-divisible quasiperfect numbers (<MathFormula tex={String.raw`3 \mid N`} />).</td>
           </tr>
           <tr>
             <td><code>overflow_threshold</code></td>
-            <td><code>{claims.overflow_threshold.num} / {claims.overflow_threshold.den}</code> ({overflowRatio})</td>
-            <td><span class="pill pill-proven">{claims.overflow_threshold.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td><code>{bounds.overflow_threshold.num} / {bounds.overflow_threshold.den}</code> ({overflowRatio})</td>
+            <td><span class="pill pill-proven">{bounds.overflow_threshold.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>Conservative abundancy overflow kill threshold in prefix DFS.</td>
           </tr>
           <tr>
             <td><code>crt_obstruction</code></td>
-            <td>Moduli <code>[{claims.crt_obstruction.moduli.join(', ')}]</code>, product <code>{claims.crt_obstruction.modulus_product}</code></td>
-            <td><span class="pill pill-proven">{claims.crt_obstruction.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>Moduli <code>[{bounds.crt_obstruction.moduli.join(', ')}]</code>, product <code>{bounds.crt_obstruction.modulus_product}</code></td>
+            <td><span class="pill pill-proven">{bounds.crt_obstruction.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>Combined CRT modular obstruction checked via Lean FFI bridge.</td>
           </tr>
           <tr>
             <td><code>touchard_mod_24</code></td>
-            <td><MathFormula tex={String.raw`\sigma(N) \equiv`} /> <code>{claims.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{claims.touchard_mod_24.modulus}</code>)</td>
-            <td><span class="pill pill-proven">{claims.touchard_mod_24.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>{claims.touchard_mod_24.justification} ({claims.touchard_mod_24.citation.author}, {claims.touchard_mod_24.citation.year}).</td>
+            <td><MathFormula tex={String.raw`\sigma(N) \equiv`} /> <code>{bounds.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{bounds.touchard_mod_24.modulus}</code>)</td>
+            <td><span class="pill pill-proven">{bounds.touchard_mod_24.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>{bounds.touchard_mod_24.justification} ({bounds.touchard_mod_24.citation.author}, {bounds.touchard_mod_24.citation.year}).</td>
           </tr>
           <tr>
             <td><code>conjectural_bounds</code></td>
-            <td>{claims.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${claims.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
+            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
             <td>
-              <span class={claims.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
-                active: {String(claims.conjectural_bounds.active)}
+              <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
+                active: {String(bounds.conjectural_bounds.active)}
               </span>
             </td>
             <td>Disabled by default; never used for unconditional claims.</td>
@@ -145,8 +145,8 @@ const overflowRatio = (claims.overflow_threshold.num / claims.overflow_threshold
       Staged sharded proof-tree verification targets tracked in <code>verified_bounds.milestones</code>. Highest
       independently verified bound:{' '}
       {
-        claims.verified_bounds.highest_verified_log10 !== null ? (
-          <strong><MathFormula tex={`10^{${claims.verified_bounds.highest_verified_log10}}`} /></strong>
+        bounds.verified_bounds.highest_verified_log10 !== null ? (
+          <strong><MathFormula tex={`10^{${bounds.verified_bounds.highest_verified_log10}}`} /></strong>
         ) : (
           <strong>None yet (all staged milestones pending)</strong>
         )
@@ -165,7 +165,7 @@ const overflowRatio = (claims.overflow_threshold.num / claims.overflow_threshold
         </thead>
         <tbody>
           {
-            claims.verified_bounds.milestones.map((milestone) => (
+            bounds.verified_bounds.milestones.map((milestone) => (
               <tr>
                 <td>
                   <strong>{milestone.label}</strong>
@@ -220,28 +220,28 @@ const overflowRatio = (claims.overflow_threshold.num / claims.overflow_threshold
         <tbody>
           <tr>
             <td><code>target_min_log10</code> .. <code>target_max_log10</code></td>
-            <td><MathFormula tex={`10^{${claims.search_bounds.target_min_log10}}`} /> to <MathFormula tex={`10^{${claims.search_bounds.target_max_log10}}`} /></td>
+            <td><MathFormula tex={`10^{${bounds.search_bounds.target_min_log10.value}}`} /> to <MathFormula tex={`10^{${bounds.search_bounds.target_max_log10.value}}`} /></td>
             <td>Prototype search window (not an established exclusion result).</td>
           </tr>
           <tr>
             <td><code>prefix_stop_threshold</code></td>
-            <td><code>{claims.search_bounds.prefix_stop_threshold.toLocaleString()}</code></td>
+            <td><code>{bounds.search_bounds.prefix_stop_threshold.value.toLocaleString()}</code></td>
             <td>Prefix cutoff where Phase 2 DFS hands off to Phase 4 ray-casting.</td>
           </tr>
           <tr>
             <td><code>prime_split_threshold</code></td>
-            <td><code>{claims.search_bounds.prime_split_threshold}</code></td>
+            <td><code>{bounds.search_bounds.prime_split_threshold.value}</code></td>
             <td>Prime split cutoff for prefix vs. suffix partitioning.</td>
           </tr>
           <tr>
             <td><code>trial_division_limit</code></td>
-            <td><code>{claims.search_bounds.trial_division_limit.toLocaleString()}</code></td>
+            <td><code>{bounds.search_bounds.trial_division_limit.value.toLocaleString()}</code></td>
             <td>Small prime trial-division limit during branch expansion.</td>
           </tr>
           <tr>
             <td><code>prime_factor_list</code> / <code>static_suffix_bounds</code></td>
-            <td>{claims.prime_factor_list.length} primes ({claims.prime_factor_list[0]}..{claims.prime_factor_list[claims.prime_factor_list.length - 1]})</td>
-            <td>Fixed64 suffix upper-bound table ({claims.static_suffix_bounds.length} entries).</td>
+            <td>{bounds.prime_factor_list.length} primes ({bounds.prime_factor_list[0]}..{bounds.prime_factor_list[bounds.prime_factor_list.length - 1]})</td>
+            <td>Fixed64 suffix upper-bound table ({bounds.static_suffix_bounds.length} entries).</td>
           </tr>
         </tbody>
       </table>
