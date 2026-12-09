@@ -212,6 +212,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/protocol.rs`
 - `src/distributed/worker.rs`
 - `src/distributed/tests/mod.rs`
+- `src/distributed/tests/artifact_promotion.rs`
 - `src/distributed/tests/checkpoint.rs`
 - `src/distributed/tests/checkpoint_coalescing.rs`
 - `src/distributed/tests/controller_dispatch.rs`

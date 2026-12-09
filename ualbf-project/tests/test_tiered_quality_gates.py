@@ -2,8 +2,9 @@ import json
 import sys
 from pathlib import Path
 
-import auto_merge_policy
 import pytest
+
+import auto_merge_policy
 
 
 def _repo_root() -> Path:

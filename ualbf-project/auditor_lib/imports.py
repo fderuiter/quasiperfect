@@ -5,7 +5,7 @@ import os
 import sys
 
 
-def check_imports(repo_root):
+def check_imports(repo_root: str) -> bool:
     errors = []
     exclude_dirs = {
         ".lake",

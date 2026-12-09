@@ -3,19 +3,21 @@
 import os
 import re
 import sys
+from typing import Any
 
 import cert_util
 import cli_util
 import hash_util
 import lean_util
 from cert_util import VerifiedManifestContext
-
 from verifier_lib.trace import _strip_lean_comments
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def _load_and_check_manifest_status(manifest_path, loader):
+def _load_and_check_manifest_status(
+    manifest_path: str, loader: cert_util.BoundedJSONLoader
+) -> tuple[dict[str, Any], str]:
     """Load manifest JSON, compute its hash, and reject unverified status."""
     if not os.path.exists(manifest_path):
         print(f"Error: Manifest file '{manifest_path}' not found.")
@@ -44,7 +46,9 @@ def _load_and_check_manifest_status(manifest_path, loader):
     return manifest, manifest_hash
 
 
-def _verify_bounds_hash(manifest, manifest_path):
+def _verify_bounds_hash(
+    manifest: dict[str, Any], manifest_path: str
+) -> tuple[str, str]:
     """Verify that bounds_manifest.json exists and matches manifest['bounds_manifest_hash']."""
     bounds_manifest_hash = manifest.get("bounds_manifest_hash")
     if not bounds_manifest_hash:
@@ -77,7 +81,7 @@ def _verify_bounds_hash(manifest, manifest_path):
     return bounds_manifest_hash, bounds_path
 
 
-def _compute_logic_hash(repo_root):
+def _compute_logic_hash(repo_root: str | None) -> tuple[str | None, str | None]:
     """Resolve rust-engine/src and compute the core TCB logic hash once if present."""
     if repo_root is not None:
         rust_src_dir = os.path.join(repo_root, "rust-engine", "src")
@@ -109,7 +113,12 @@ def _compute_logic_hash(repo_root):
     return resolved_repo_root, computed_logic_hash
 
 
-def _verify_proof_files(manifest, manifest_path, allow_missing, loader):
+def _verify_proof_files(
+    manifest: dict[str, Any],
+    manifest_path: str,
+    allow_missing: bool,
+    loader: cert_util.BoundedJSONLoader,
+) -> tuple[list[dict[str, Any]], bool, dict[str, str]]:
     """Verify physical Lean proof files, unmanifested files, tactics, and checksums."""
     print("\n--- Verifying Proof File Checksums ---")
     proof_files = manifest.get("proof_files", [])
@@ -184,8 +193,12 @@ def _verify_proof_files(manifest, manifest_path, allow_missing, loader):
 
 
 def _resolve_local_file_hash(
-    rel_file, base_dir, file_hashes, bounds_manifest_hash, checked_hashes
-):
+    rel_file: str,
+    base_dir: str,
+    file_hashes: dict[str, str],
+    bounds_manifest_hash: str | None,
+    checked_hashes: dict[str, str],
+) -> str | None:
     """Return the local SHA-256 digest for rel_file if present, reusing cached hashes."""
     if rel_file in checked_hashes:
         return checked_hashes[rel_file]
@@ -210,13 +223,13 @@ def _resolve_local_file_hash(
 
 
 def _verify_tcb_and_cross_language_files(
-    manifest,
-    manifest_path,
-    resolved_repo_root,
-    file_hashes,
-    bounds_manifest_hash,
-    allow_logic_mismatch,
-):
+    manifest: dict[str, Any],
+    manifest_path: str,
+    resolved_repo_root: str | None,
+    file_hashes: dict[str, str],
+    bounds_manifest_hash: str | None,
+    allow_logic_mismatch: bool,
+) -> None:
     """Verify cross_language_bindings file_checksums and tcb_files digests when local sources exist."""
     effective_allow_logic_mismatch = bool(allow_logic_mismatch) or os.getenv(
         "UALBF_ALLOW_LOGIC_MISMATCH", ""
@@ -306,8 +319,11 @@ def _verify_tcb_and_cross_language_files(
 
 
 def _verify_theorem_checksums_and_summary(
-    manifest, manifest_path, allow_missing, file_hashes
-):
+    manifest: dict[str, Any],
+    manifest_path: str,
+    allow_missing: bool,
+    file_hashes: dict[str, str],
+) -> tuple[int, int, int]:
     """Verify per-theorem checksums and enforce zero sorries / disallowed axioms."""
     print("\n--- Verifying Theorem Checksums ---")
     theorems = manifest.get("theorems", [])
@@ -371,10 +387,10 @@ def _verify_theorem_checksums_and_summary(
 
 
 def build_verified_manifest_context(
-    manifest_path,
-    allow_missing_sources=False,
-    allow_logic_mismatch=False,
-    repo_root=None,
+    manifest_path: str,
+    allow_missing_sources: bool = False,
+    allow_logic_mismatch: bool = False,
+    repo_root: str | None = None,
 ) -> VerifiedManifestContext:
     """
     Executes all certificate-independent manifest, bounds, TCB, Lean proof source,

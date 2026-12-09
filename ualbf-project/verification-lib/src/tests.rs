@@ -689,3 +689,44 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
         "Manifest hash mismatch in core verification engine!"
     );
 }
+
+#[test]
+fn test_core_tcb_excluded_files_covers_all_test_modules() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+
+    // 1. Exclusion list must stay strictly sorted to prevent merge churn.
+    for pair in CORE_TCB_EXCLUDED_FILES.windows(2) {
+        assert!(
+            pair[0] < pair[1],
+            "CORE_TCB_EXCLUDED_FILES must be strictly sorted: {:?} >= {:?}",
+            pair[0],
+            pair[1]
+        );
+    }
+
+    // 2. Every excluded path must exist on disk (no stale entries after refactors).
+    for excluded in CORE_TCB_EXCLUDED_FILES {
+        assert!(
+            repo_root.join(excluded).is_file(),
+            "Stale entry in CORE_TCB_EXCLUDED_FILES: {excluded}"
+        );
+    }
+
+    // 3. No #[cfg(test)]-only Rust module should silently leak into core TCB discovery
+    //    and churn proof_manifest.json / verified_logic_hash.
+    let discovery = discover_core_tcb_files(&repo_root).expect("TCB discovery should succeed");
+    let leaked_tests: Vec<&String> = discovery
+        .files
+        .iter()
+        .filter(|path| {
+            path.contains("/tests/")
+                || path.contains("/standalone_tests/")
+                || path.ends_with("_tests.rs")
+        })
+        .collect();
+    assert!(
+        leaked_tests.is_empty(),
+        "Test-only Rust files leaked into CORE TCB discovery (add to CORE_TCB_EXCLUDED_FILES and TCB.md): {:?}",
+        leaked_tests
+    );
+}

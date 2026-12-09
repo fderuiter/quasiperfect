@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
 import ts from 'typescript';
+import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,17 +49,41 @@ const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
 
-// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
+// 2b. Verify build-time generated JSON manifest bundle against its formal schema and authoritative manifests
 const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
+const verifiedManifestsSchemaPath = path.join(SITE_DIR, 'schemas', 'verified-manifests.schema.json');
+if (!fs.existsSync(verifiedManifestsSchemaPath)) {
+  fail('Missing formal JSON Schema: schemas/verified-manifests.schema.json');
+}
 if (!fs.existsSync(generatedDataPath)) {
   fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
 } else {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
+  if (fs.existsSync(verifiedManifestsSchemaPath)) {
+    const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaErrors = validateJsonSchema(generated, schema);
+    for (const err of schemaErrors) {
+      fail(`verified-manifests.json schema violation: ${err}`);
+    }
+  }
   if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
     fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
   }
+  if (generated.hashes?.verified_extension_hash !== proofManifest.verified_extension_hash) {
+    fail('verified-manifests.json verified_extension_hash does not match proof_manifest.json');
+  }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+  }
+  if (generated.proof_files_count !== proofManifest.proof_files.length) {
+    fail(
+      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
+    );
+  }
+  if (generated.cross_language_bindings_count !== proofManifest.cross_language_bindings.length) {
+    fail(
+      `verified-manifests.json cross_language_bindings_count (${generated.cross_language_bindings_count}) != proof_manifest.json (${proofManifest.cross_language_bindings.length})`,
+    );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
     fail(

@@ -17,6 +17,9 @@ import pytest
 
 pytest.importorskip("cryptography")
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
 import cert_util
 from cert_util import (
     BoundedJSONLoader,
@@ -29,8 +32,6 @@ from cert_util import (
     validate_file_size,
     validate_sidecar_schema,
 )
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 try:
     import verification_lib

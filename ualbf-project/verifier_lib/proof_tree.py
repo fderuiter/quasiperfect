@@ -3,21 +3,29 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
 
 import cli_util
-
 from verifier_lib import resolve_verify_cert_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def find_lean_validator(base_dir=None):
-    """Locate the compiled Lean 4 validator executable."""
+def find_lean_validator(base_dir: str | None = None) -> str | None:
+    """Locate the compiled Lean 4 validator executable.
+
+    Resolution order:
+    1. Local Lake build output under `base_dir` or its parent directory.
+    2. Explicit `UALBF_VALIDATOR_BIN` environment variable (fails closed if set
+       to a non-existent or non-executable path).
+    3. `validator` executable on `PATH`.
+    """
     if base_dir is None:
         base_dir = _PROJECT_ROOT
     candidates = [
@@ -34,10 +42,21 @@ def find_lean_validator(base_dir=None):
     for candidate in candidates:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
+
+    env_bin = os.environ.get("UALBF_VALIDATOR_BIN", "").strip()
+    if env_bin:
+        if os.path.isfile(env_bin) and os.access(env_bin, os.X_OK):
+            return env_bin
+        return None
+
+    path_bin = shutil.which("validator")
+    if path_bin and os.path.isfile(path_bin) and os.access(path_bin, os.X_OK):
+        return path_bin
+
     return None
 
 
-def _build_validator_env(base_dir):
+def _build_validator_env(base_dir: str) -> dict[str, str]:
     """Build subprocess environment so the compiled Lean validator resolves shared libs."""
     env = os.environ.copy()
     lib_dirs = [
@@ -148,14 +167,17 @@ def _load_bundle_checkpoint(
     }
 
 
-def _resolve_validator_binary(validator_bin=None) -> tuple[str, str]:
+def _resolve_validator_binary(validator_bin: str | None = None) -> tuple[str, str]:
     base_dir = _PROJECT_ROOT
     find_fn = resolve_verify_cert_attr("find_lean_validator", find_lean_validator)
     validator_path = validator_bin or find_fn(base_dir)
     if not validator_path or not os.path.isfile(validator_path):
         raise cli_util.CLIInputError(
             "ERROR: Compiled Lean 4 validator binary not found.",
-            hint="Build it with: cd ualbf-project && make lean",
+            hint=(
+                "Build it with: cd ualbf-project && make lean "
+                "(or ./scripts/setup_lean_validator.sh), or set UALBF_VALIDATOR_BIN"
+            ),
         )
     return base_dir, validator_path
 
@@ -189,7 +211,11 @@ def _run_validator_cmd(
         ) from exc
 
 
-def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
+def verify_proof_tree_file(
+    proof_tree_path: str,
+    validator_bin: str | None = None,
+    timeout: float | None = 300,
+) -> bool:
     """
     Verify a standalone proof-tree certificate using the formally verified Lean 4
     `validator --proof-tree` checker (`UALBF.Certificate.Checker.checkCert` /
@@ -232,12 +258,12 @@ def verify_proof_tree_file(proof_tree_path, validator_bin=None, timeout=300):
 
 
 def verify_proof_tree_bundle(
-    bundle_path,
-    validator_bin=None,
-    workers=None,
-    checkpoint_path=None,
-    timeout=None,
-):
+    bundle_path: str,
+    validator_bin: str | None = None,
+    workers: int | None = None,
+    checkpoint_path: str | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
     """
     Verify a sharded proof-tree certificate bundle in parallel using the formally
     verified Lean 4 validator (`--proof-tree-skeleton` + parallel `--proof-tree-shard`),

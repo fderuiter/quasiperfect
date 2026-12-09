@@ -6,8 +6,9 @@ import os
 import subprocess
 import sys
 
-from verify_cert import canonicalize_trace
 from verify_cert_helpers import build_cert, make_manifest, write_files
+
+from verify_cert import canonicalize_trace
 
 
 class TestVerifyCertJsonMode:

@@ -5,7 +5,6 @@ import subprocess
 import sys
 
 import manifest_util
-
 from docs_validation_lib.links import GENERATED_TEX_NAMES, WEB_CONTENT_EXTENSIONS
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+
 import validate_docs
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

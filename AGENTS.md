@@ -40,14 +40,14 @@ The commit hooks run fast static checks:
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
-- **Metadata, docs, tuning guide, and site data** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`, `export-site-data`): run fast manifest, spec, tuning-guide, and site-data integrity checks on `pre-commit`.
+- **Metadata, docs, and tuning guide** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`): run fast manifest, spec, and tuning-guide integrity checks on `pre-commit`.
 - **Rust Clippy** (`rust-clippy`, `pre-push` stage): runs the workspace and feature-gated `cargo clippy ... -- -D warnings` checks before pushing.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
 - **GitHub Actions workflow linting** (`actionlint`): runs `actionlint` on staged workflow YAML files under `.github/workflows/`.
 - **YAML linting** (`yamllint`): runs `yamllint` on staged GitHub workflow, composite action, and Dependabot YAML files, `.pre-commit-config.yaml`, and `.yamllint.yml`.
-- **Frontend formatting and linting** (`frontend-biome`): runs `biome check .` inside `site/` on staged frontend configuration, script, TypeScript, and CSS files.
-- **Frontend TypeScript check** (`frontend-typecheck`): runs `tsc --noEmit` inside `site/` on staged TypeScript files and `site/tsconfig.json`.
+- **Frontend formatting and linting** (`frontend-biome`): runs `biome check .` inside `site/` and `site-audit/` on staged frontend configuration, script, TypeScript (`.ts`/`.tsx`), CSS, and Astro (`.astro`) files.
+- **Frontend TypeScript check** (`frontend-typecheck`): runs `npm run typecheck` (`astro check && tsc --noEmit`) inside `site/` on staged Astro/TypeScript files, `site/astro.config.mjs`, and `site/tsconfig.json`.
 - **Frontend reduced-motion CSS check** (`frontend-reduced-motion`): runs `site/scripts/check-frontend-static.mjs` with `--css-only` via Node.js on staged CSS and Astro files under `site/src/`.
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
@@ -84,15 +84,11 @@ make check-core
 # Builds verification-lib and runs: check_literals.py, verify_metadata.py,
 #       ruff, mypy, validate_docs.py --check-specs,
 #       validate_tuning_guide.py, and pytest (including offline certificate
-#       verification tests in tests/test_verify_cert.py with 80% coverage gating).
+#       verification tests in tests/test_verify_cert_*.py with 80% coverage gating).
 # Coverage scope is configured via [tool.coverage.run] in root pyproject.toml;
 # when invoking pytest directly from ualbf-project/ with coverage enabled, pass
 # `--cov-config=../pyproject.toml`.
 make check-python
-
-# Site data bundle consistency check (ci.yml: verify-python)
-# Runs: python3 scripts/export_site_data.py --check
-make verify-site-data
 
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
 make check-paper
@@ -100,7 +96,7 @@ make check-paper
 # Regenerate specs, run auditor, and verify clean git status (ci.yml: verify-rust-quality)
 make verify-sync
 
-# Combined convenience target: runs check-core, check-python, and check-paper
+# Combined convenience target: runs check-core, check-python, check-paper, and site-check
 make check
 ```
 
@@ -111,14 +107,18 @@ Local invocations should always omit skip flags so every target remains standalo
 # - SKIP_LEAN_FMT=1 skips ./scripts/check_lean_fmt.sh (already checked by checks.formatting)
 # - SKIP_LITERALS_CHECK=1 passes --skip-literals to scripts/check_python_quality.py
 #   (already checked by checks.rust-literals)
-# - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in verify-sync
-#   when make verification-lib already ran in the same job
+# - SKIP_STATIC_LINTERS=1 passes --skip-static-linters to scripts/check_python_quality.py
+#   (already checked by Stage 1 verify-static-linters)
+# - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in check-python,
+#   check-paper, and verify-sync when verification_lib.so is already staged
+#   (via make verification-lib or a CI artifact)
 make check-core SKIP_LEAN_FMT=1
-make check-python SKIP_LITERALS_CHECK=1
+make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1 SKIP_VERIFICATION_LIB=1
+make check-paper SKIP_VERIFICATION_LIB=1
 make verify-sync SKIP_VERIFICATION_LIB=1
 ```
 
-### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-python`)
+### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-static-linters`)
 
 Run from the repository root to verify GitHub Actions SHA pins (40-character commit SHAs in `.github/workflows/` and `.github/actions/`), shell scripts, workflow syntax, and YAML formatting:
 
@@ -146,7 +146,27 @@ cd ualbf-project
 cargo test --workspace --release
 cargo test -p verification-lib --features cli,signing --release
 cargo test -p ualbf_engine --features lattice --release lattice
+
+# Sharded proof-tree bundle smoke test (emit, verify with checkpoint, and resume with --json)
+cargo build --release --bin ualbf_engine
+TMP_BUNDLE=$(mktemp -d)
+./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 "$TMP_BUNDLE/bundle" --shard-depth 2 --threads 2
+python3 verify_cert.py --proof-tree-bundle "$TMP_BUNDLE/bundle" --workers 2 --checkpoint "$TMP_BUNDLE/ckpt.json"
+python3 verify_cert.py --proof-tree-bundle "$TMP_BUNDLE/bundle" --workers 2 --checkpoint "$TMP_BUNDLE/ckpt.json" --json
+rm -rf "$TMP_BUNDLE"
+
+# Pure-kernel sharded Lean certificate (B = 10) axiom check
+cd lean4-proofs
+lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
+lake env lean --stdin <<'LEAN'
+import UALBF.Certificate.Bound10Cert
+#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : ∀ N < 10 ^ 10, ¬ IsQuasiperfect N)
+#print axioms UALBF.Certificate.Soundness.checkCert_sound
+#print axioms UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10
+LEAN
 ```
+
+The pure-kernel axiom check verifies that both `UALBF.Certificate.Soundness.checkCert_sound` and `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` depend only on `[propext, Classical.choice, Quot.sound]` (rejecting `Lean.ofReduceBool`, sorryAx, and `native_decide`).
 
 ### Nix Flake Checks (`ci.yml: core-gating`)
 
@@ -190,13 +210,13 @@ make site-build
 make site-check
 ```
 
-For full CI parity, run the Nix static frontend check and site build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell:
+For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-static-linters` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix`:
 
 ```bash
 NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
 
 nix build .#checks.${NIX_ARCH}.frontend-static
-SITE_OUT=$(nix build .#packages.${NIX_ARCH}.site --no-link --print-out-paths)
+SITE_OUT=$(nix build .#checks.${NIX_ARCH}.site --no-link --print-out-paths)
 rm -rf site/dist && mkdir -p site/dist && cp -rL "$SITE_OUT"/. site/dist/ && chmod -R u+w site/dist
 
 nix develop .#frontend --command bash -euo pipefail -c '

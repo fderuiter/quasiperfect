@@ -12,17 +12,14 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-import cert_util  # noqa: E402
-from cert_util import CertificateValidationError  # noqa: E402
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
-from cryptography.hazmat.primitives.serialization import (  # noqa: E402
+from cryptography.hazmat.primitives.serialization import (
     Encoding,
     PublicFormat,
 )
-from verify_cert import check_continuity, verify_certificate  # noqa: E402, F401
-from verify_cert_helpers import (  # noqa: E402, F401
+from verify_cert_helpers import (  # noqa: F401
     build_cert,
     make_manifest,
     mock_hash_tcb,
@@ -30,6 +27,10 @@ from verify_cert_helpers import (  # noqa: E402, F401
     write_files,
     write_mock_manifest_files,
 )
+
+import cert_util
+from cert_util import CertificateValidationError
+from verify_cert import check_continuity, verify_certificate  # noqa: F401
 
 
 class TestContinuityChecker:

@@ -51,18 +51,30 @@ pub fn build_config_from_maps(
         }
     };
 
-    let target_min_log10 = match get_opt("--target-min-log10", "UALBF_TARGET_MIN_LOG10") {
-        Some(v) => parse_typed::<u32>(&v, "--target-min-log10", "UALBF_TARGET_MIN_LOG10", "u32")?,
-        None => config_file
-            .target_min_log10
-            .unwrap_or_else(crate::lean_ffi::get_target_min_log10),
-    };
+    let target_min_opt = get_opt("--target-min-log10", "UALBF_TARGET_MIN_LOG10");
+    let has_explicit_target_min =
+        target_min_opt.is_some() || config_file.target_min_log10.is_some();
 
     let target_max_log10 = match get_opt("--target-max-log10", "UALBF_TARGET_MAX_LOG10") {
         Some(v) => parse_typed::<u32>(&v, "--target-max-log10", "UALBF_TARGET_MAX_LOG10", "u32")?,
         None => config_file
             .target_max_log10
             .unwrap_or_else(crate::lean_ffi::get_target_max_log10),
+    };
+
+    let manifest_min = crate::lean_ffi::get_target_min_log10();
+    let allow_sub_manifest_benchmark =
+        cfg!(feature = "allow-unverified-stub-fallback") && target_max_log10 < manifest_min;
+
+    let target_min_log10 = match target_min_opt {
+        Some(v) => parse_typed::<u32>(&v, "--target-min-log10", "UALBF_TARGET_MIN_LOG10", "u32")?,
+        None => config_file.target_min_log10.unwrap_or(
+            if allow_sub_manifest_benchmark && !has_explicit_target_min {
+                0
+            } else {
+                manifest_min
+            },
+        ),
     };
 
     let sieve_limit = match get_opt("--sieve-limit", "UALBF_SIEVE_LIMIT") {
@@ -267,6 +279,11 @@ pub fn build_config_from_maps(
         None => config_file.enable_trace.unwrap_or(false),
     };
 
+    let export_components = match get_opt("--export-components", "UALBF_EXPORT_COMPONENTS") {
+        Some(v) => parse_strict_bool(&v, "--export-components", "UALBF_EXPORT_COMPONENTS")?,
+        None => config_file.export_components.unwrap_or(false),
+    };
+
     let checkpoint_path = get_opt("--checkpoint-path", "UALBF_CHECKPOINT_PATH")
         .or(config_file.checkpoint_path)
         .map(|v| v.trim().to_string())
@@ -334,6 +351,7 @@ pub fn build_config_from_maps(
         allow_ephemeral_signing_key,
         skip_cert,
         enable_trace,
+        export_components,
         checkpoint_path,
         checkpoint_interval_sec,
         no_resume,
@@ -348,8 +366,7 @@ pub fn build_config_from_maps(
         });
     }
 
-    let manifest_min = crate::lean_ffi::get_target_min_log10();
-    if config.target_min_log10 < manifest_min {
+    if config.target_min_log10 < manifest_min && !allow_sub_manifest_benchmark {
         return Err(ConfigError::BoundOutOfRange {
             parameter: "UALBF_TARGET_MIN_LOG10 / --target-min-log10".to_string(),
             value: config.target_min_log10.to_string(),
