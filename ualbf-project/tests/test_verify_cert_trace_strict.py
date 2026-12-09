@@ -594,3 +594,88 @@ class TestStrictTraceAuditing:
         )
         captured = capsys.readouterr()
         assert "All 1 meta-certificate leaf trace digest(s) verified." in captured.out
+
+    def test_strict_trace_accepts_proven_omitted_tail_starvation_record(
+        self, tmp_path, capsys
+    ):
+        manifest = make_manifest(
+            theorems=[
+                {
+                    "name": (
+                        "UALBF.QPN.AbundancyBound."
+                        "abundancy_starvation_omitted_tail_unconditional"
+                    ),
+                    "file": "UALBF/QPN/AbundancyBound.lean",
+                    "status": "proven",
+                    "checksum": "x",
+                }
+            ]
+        )
+        manifest_path = tmp_path / "proof_manifest.json"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+        trace_path, digest = self._write_trace(
+            tmp_path,
+            [
+                {
+                    "work_unit_id": 0,
+                    "step_index": 0,
+                    "reason": "omitted_tail_starvation",
+                    "event_kind": "prune",
+                    "verification_status": (
+                        "lean: UALBF.QPN.AbundancyBound."
+                        "abundancy_starvation_omitted_tail_unconditional"
+                    ),
+                    "n_l": "9",
+                    "s_l": "13",
+                    "factors": [3],
+                    "k_tail": 2,
+                    "lhs": "244551290448000000000",
+                    "rhs": "332041393326771929088",
+                }
+            ],
+            filename="omitted_tail_ok.jsonl",
+        )
+        verify_trace_file(
+            {"telemetry": {"trace_hash": digest}},
+            trace_path,
+            allow_conditional_traces=False,
+            manifest_path=str(manifest_path),
+        )
+        out = capsys.readouterr().out
+        assert "1 records, 0 diagnostic" in out
+
+    @pytest.mark.parametrize("missing_field", ["lhs", "rhs", "k_tail"])
+    def test_strict_trace_rejects_omitted_tail_starvation_missing_witness(
+        self, tmp_path, missing_field, capsys
+    ):
+        record = {
+            "work_unit_id": 0,
+            "step_index": 0,
+            "reason": "omitted_tail_starvation",
+            "event_kind": "prune",
+            "verification_status": (
+                "lean: UALBF.QPN.AbundancyBound."
+                "abundancy_starvation_omitted_tail_unconditional"
+            ),
+            "n_l": "9",
+            "s_l": "13",
+            "factors": [3],
+            "k_tail": 2,
+            "lhs": "244551290448000000000",
+            "rhs": "332041393326771929088",
+        }
+        del record[missing_field]
+        trace_path, digest = self._write_trace(
+            tmp_path, [record], filename=f"omitted_tail_missing_{missing_field}.jsonl"
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            verify_trace_file(
+                {"telemetry": {"trace_hash": digest}},
+                trace_path,
+                allow_conditional_traces=False,
+            )
+        assert exc_info.value.code == 1
+        assert (
+            "missing omitted_tail_starvation witness fields" in capsys.readouterr().out
+        )

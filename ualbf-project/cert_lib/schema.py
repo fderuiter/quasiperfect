@@ -191,6 +191,7 @@ CORE_THEOREMS = [
     "UALBF.QPN.AbundancyBound.qpn_totient_bound",
     "UALBF.QPN.AbundancyBound.abundancy_starvation",
     "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
+    "UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
     "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
     "UALBF.QPN.BasicProperties.qpn_is_odd_square",
     "UALBF.QPN.BasicProperties.qpn_coprime_sigma",
