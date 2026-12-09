@@ -220,6 +220,212 @@ class TestVerifyPaperSyncCLI(unittest.TestCase):
         self.assertIn("malformed input", captured_err.getvalue())
         self.assertNotIn("Traceback", captured_err.getvalue())
 
+    def test_parse_tex_macros_conflict_detection(self):
+        tex = "\\newcommand{\\Foo}{1}\n\\newcommand{\\Foo}{1}\n\\newcommand{\\Foo}{2}\n"
+        macros = verify_paper_sync.parse_tex_macros(tex)
+        self.assertEqual(macros["Foo"], "CONFLICT:1 vs 2")
+
+    def test_verify_paper_macro_sync_missing_manifest_or_bounds(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            missing_manifest = os.path.join(root_dir, "missing_proof.json")
+            bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+            with open(bounds_path, "w", encoding="utf-8") as f:
+                f.write("{}")
+
+            err_buf = io.StringIO()
+            with patch.object(sys, "stderr", err_buf):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=missing_manifest,
+                        bounds_path=bounds_path,
+                        paper_directory=root_dir,
+                    )
+                )
+            self.assertIn("proof_manifest.json not found", err_buf.getvalue())
+
+            manifest_path = os.path.join(root_dir, "proof_manifest.json")
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                f.write("{}")
+            missing_bounds = os.path.join(root_dir, "missing_bounds.json")
+            err_buf2 = io.StringIO()
+            with patch.object(sys, "stderr", err_buf2):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=missing_bounds,
+                        paper_directory=root_dir,
+                    )
+                )
+            self.assertIn("bounds_manifest.json not found", err_buf2.getvalue())
+
+    def test_verify_paper_macro_sync_invalid_theorems_structures(self):
+        def _write_empty_tex(_m, _b, target_dir):
+            for fname in ("telemetry.tex", "verification_manifest.tex"):
+                with open(os.path.join(target_dir, fname), "w", encoding="utf-8") as f:
+                    f.write("")
+
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            os.makedirs(paper_dir, exist_ok=True)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
+
+            # 1. theorems is not a list
+            with open(manifest_path, encoding="utf-8") as f:
+                data = json.load(f)
+            data["theorems"] = "not-a-list"
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            with (
+                patch(
+                    "verify_paper_sync.generate_paper_macros",
+                    side_effect=_write_empty_tex,
+                ),
+                patch.object(sys, "stderr", io.StringIO()) as err_buf,
+            ):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        paper_directory=paper_dir,
+                    )
+                )
+            self.assertIn("must be a list", err_buf.getvalue())
+
+            # 2. non-object theorem entry
+            data["theorems"] = ["not-a-dict"]
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            with (
+                patch(
+                    "verify_paper_sync.generate_paper_macros",
+                    side_effect=_write_empty_tex,
+                ),
+                patch.object(sys, "stderr", io.StringIO()) as err_buf,
+            ):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        paper_directory=paper_dir,
+                    )
+                )
+            self.assertIn("non-object theorem entry", err_buf.getvalue())
+
+            # 3. missing required key in theorem entry
+            data["theorems"] = [{"name": "thm_one"}]
+            with open(manifest_path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            with (
+                patch(
+                    "verify_paper_sync.generate_paper_macros",
+                    side_effect=_write_empty_tex,
+                ),
+                patch.object(sys, "stderr", io.StringIO()) as err_buf,
+            ):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        paper_directory=paper_dir,
+                    )
+                )
+            self.assertIn("missing required key", err_buf.getvalue())
+
+    def test_verify_paper_macro_sync_missing_and_mismatched_status_macros(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            paper_dir = os.path.join(root_dir, "paper")
+            os.makedirs(paper_dir, exist_ok=True)
+            manifest_path, bounds_path = self._write_minimal_manifests(root_dir)
+
+            # telemetry.tex missing checksum and status macros altogether
+            with open(
+                os.path.join(paper_dir, "telemetry.tex"), "w", encoding="utf-8"
+            ) as f:
+                f.write("% empty\n")
+            err_buf = io.StringIO()
+            with patch.object(sys, "stderr", err_buf):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        paper_directory=paper_dir,
+                    )
+                )
+            self.assertIn("checksum macro", err_buf.getvalue())
+            self.assertIn("status macro", err_buf.getvalue())
+
+            # telemetry.tex with mismatched status macro
+            with open(
+                os.path.join(paper_dir, "telemetry.tex"), "w", encoding="utf-8"
+            ) as f:
+                f.write("\\newcommand{\\HashThmOne}{expected_abc}\n")
+                f.write("\\newcommand{\\HashThmOneStatus}{unproven}\n")
+            err_buf2 = io.StringIO()
+            with patch.object(sys, "stderr", err_buf2):
+                self.assertFalse(
+                    verify_paper_sync.verify_paper_macro_sync(
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        paper_directory=paper_dir,
+                    )
+                )
+            self.assertIn("is 'unproven', but expected 'proven'", err_buf2.getvalue())
+
+    def test_run_verify_update_and_failure_short_circuits(self):
+        # 1. --update path + all checks passing
+        with (
+            patch("verify_paper_sync.generate_paper_macros") as gen_mock,
+            patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
+            patch("verify_paper_sync.verify_paper_macro_sync", return_value=True),
+            patch(
+                "verify_paper_sync.verify_manuscript_prose_compliance",
+                return_value=True,
+            ),
+            patch(
+                "verify_paper_sync.validate_paper.validate_paper_sources",
+                return_value=True,
+            ),
+        ):
+            self.assertEqual(verify_paper_sync._run_verify(["--update"]), 0)
+            gen_mock.assert_called_once()
+
+        # 2. unit tests fail
+        with patch("verify_paper_sync.run_paper_unit_tests", return_value=False):
+            self.assertEqual(verify_paper_sync._run_verify([]), 1)
+
+        # 3. macro sync fails
+        with (
+            patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
+            patch("verify_paper_sync.verify_paper_macro_sync", return_value=False),
+        ):
+            self.assertEqual(verify_paper_sync._run_verify([]), 1)
+
+        # 4. prose compliance fails
+        with (
+            patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
+            patch("verify_paper_sync.verify_paper_macro_sync", return_value=True),
+            patch(
+                "verify_paper_sync.verify_manuscript_prose_compliance",
+                return_value=False,
+            ),
+        ):
+            self.assertEqual(verify_paper_sync._run_verify([]), 1)
+
+        # 5. validate_paper_sources fails
+        with (
+            patch("verify_paper_sync.run_paper_unit_tests", return_value=True),
+            patch("verify_paper_sync.verify_paper_macro_sync", return_value=True),
+            patch(
+                "verify_paper_sync.verify_manuscript_prose_compliance",
+                return_value=True,
+            ),
+            patch(
+                "verify_paper_sync.validate_paper.validate_paper_sources",
+                return_value=False,
+            ),
+        ):
+            self.assertEqual(verify_paper_sync._run_verify([]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
