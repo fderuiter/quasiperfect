@@ -120,6 +120,13 @@ fn test_buffered_reporter_batches_flushes_and_delivers_all_critical_events() {
                 end_bound: vec![],
             },
         },
+        SearchEvent::TelemetrySummary {
+            total_branches: 10,
+            abundance_pruned: 1,
+            raycast_pruned: 2,
+            boundary_pruned: 0,
+            math_interruptions: 0,
+        },
         SearchEvent::Done {
             target_min_log10: 37,
             target_max_log10: 43,
@@ -176,6 +183,9 @@ fn test_buffered_reporter_batches_flushes_and_delivers_all_critical_events() {
     assert!(parsed
         .iter()
         .any(|e| matches!(e, SearchEvent::DFSComplete { .. })));
+    assert!(parsed
+        .iter()
+        .any(|e| matches!(e, SearchEvent::TelemetrySummary { .. })));
     assert!(parsed.iter().any(|e| matches!(e, SearchEvent::Done { .. })));
 }
 

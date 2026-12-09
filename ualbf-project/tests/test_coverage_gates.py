@@ -61,8 +61,8 @@ def _baseline_rust_entries() -> list[tuple[str, int, int]]:
         ("rust-engine/src/dfs_tree/eval.rs", 220, 250),
         ("rust-engine/src/policy/validate.rs", 57, 63),
         ("verification-lib/src/lib.rs", 60, 90),
-        ("rust-engine/src/distributed/controller.rs", 90, 140),
-        ("rust-engine/src/distributed/worker.rs", 54, 82),
+        ("rust-engine/src/distributed/controller.rs", 112, 140),
+        ("rust-engine/src/distributed/worker.rs", 66, 82),
         ("rust-engine/src/main.rs", 36, 55),
         ("verification-lib/src/bin/verification_cli.rs", 9, 9),
     ]
@@ -80,11 +80,11 @@ def _baseline_python_entries() -> list[tuple[str, int, int]]:
         ("scripts/check_coverage_gates.py", 95, 100),
         ("scripts/check_literals.py", 67, 77),
         ("scripts/check_python_quality.py", 102, 114),
-        ("scripts/classify_ci_paths.py", 180, 200),
+        ("scripts/classify_ci_paths.py", 147, 150),
         ("scripts/export_lean_specs.py", 18, 22),
         ("scripts/parse_latex_log.py", 68, 150),
         ("scripts/refresh_tcb_hashes.py", 27, 29),
-        ("scripts/sync_active_file_indices.py", 24, 30),
+        ("scripts/sync_active_file_indices.py", 62, 68),
         ("scripts/validate_docs.py", 22, 26),
         ("scripts/validate_paper.py", 180, 189),
         ("scripts/validate_tuning_guide.py", 73, 87),
@@ -320,7 +320,7 @@ def test_python_core_drop_below_80_fails_gate(tmp_path):
 
 def test_python_new_script_automatically_enters_active_tier(tmp_path):
     entries = _baseline_python_entries() + [
-        ("scripts/brand_new_untested_script.py", 0, 500),
+        ("scripts/brand_new_untested_script.py", 0, 700),
     ]
     xml_path = _write_cobertura_xml(tmp_path / "coverage.xml", entries)
     result = check_coverage_gates.evaluate_python_coverage_xml(

@@ -170,6 +170,17 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             outcome.telemetry_data.boundary_pruned,
             outcome.telemetry_data.math_interruptions
         );
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::TelemetrySummary {
+                total_branches: outcome.telemetry_data.total_branches,
+                abundance_pruned: outcome.telemetry_data.abundance_pruned,
+                raycast_pruned: outcome.telemetry_data.raycast_pruned,
+                boundary_pruned: outcome.telemetry_data.boundary_pruned,
+                math_interruptions: outcome.telemetry_data.math_interruptions,
+            })
+            .unwrap()
+        );
     }
 
     println!(
