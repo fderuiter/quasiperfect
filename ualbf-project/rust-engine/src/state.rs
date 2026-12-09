@@ -42,6 +42,38 @@ impl BitSet {
         self.blocks.as_mut_ptr()
     }
 
+    /// Returns `true` if bit `idx` is set in this bitset, or `false` if cleared or out of bounds.
+    #[inline(always)]
+    pub fn contains(&self, idx: usize) -> bool {
+        let word = idx / 64;
+        if word >= self.blocks.len() {
+            return false;
+        }
+        (self.blocks[word] & (1u64 << (idx % 64))) != 0
+    }
+
+    /// Returns the smallest bit index `>= start` that is set in this bitset,
+    /// scanning at word granularity using `trailing_zeros`.
+    #[inline(always)]
+    pub fn next_set_bit(&self, start: usize) -> Option<usize> {
+        let mut word_idx = start / 64;
+        if word_idx >= self.blocks.len() {
+            return None;
+        }
+        let bit_offset = start % 64;
+        let mut word = self.blocks[word_idx] & (!0u64 << bit_offset);
+        loop {
+            if word != 0 {
+                return Some(word_idx * 64 + word.trailing_zeros() as usize);
+            }
+            word_idx += 1;
+            if word_idx >= self.blocks.len() {
+                return None;
+            }
+            word = self.blocks[word_idx];
+        }
+    }
+
     /// Performs in-place bitwise AND with `mask`, recording cleared bits (diff) in `undo_diff`.
     #[inline(always)]
     pub fn intersect_with_undo(&mut self, mask: &[u64], undo_diff: &mut SmallVec<[u64; 16]>) {
@@ -281,5 +313,46 @@ mod tests {
         let snap = prefix.capture_state();
         assert_eq!(snap.n_l, Uint::from_u64(10));
         assert!(snap.active_mask_diff.is_empty());
+    }
+
+    #[test]
+    fn test_bitset_contains_and_next_set_bit() {
+        let empty = BitSet::new();
+        assert!(!empty.contains(0));
+        assert_eq!(empty.next_set_bit(0), None);
+
+        let all_zero = BitSet::from_blocks(vec![0, 0, 0]);
+        assert!(!all_zero.contains(0));
+        assert!(!all_zero.contains(128));
+        assert_eq!(all_zero.next_set_bit(0), None);
+
+        // Bits set: 0, 5, 63 in word 0; none in word 1; 128 and 191 in word 2.
+        let bs = BitSet::from_blocks(vec![
+            (1u64 << 0) | (1u64 << 5) | (1u64 << 63),
+            0,
+            (1u64 << 0) | (1u64 << 63),
+        ]);
+
+        assert!(bs.contains(0));
+        assert!(!bs.contains(1));
+        assert!(bs.contains(5));
+        assert!(bs.contains(63));
+        assert!(!bs.contains(64));
+        assert!(bs.contains(128));
+        assert!(bs.contains(191));
+        assert!(!bs.contains(192));
+
+        assert_eq!(bs.next_set_bit(0), Some(0));
+        assert_eq!(bs.next_set_bit(1), Some(5));
+        assert_eq!(bs.next_set_bit(5), Some(5));
+        assert_eq!(bs.next_set_bit(6), Some(63));
+        assert_eq!(bs.next_set_bit(63), Some(63));
+        // Skips empty middle word (64..128)
+        assert_eq!(bs.next_set_bit(64), Some(128));
+        assert_eq!(bs.next_set_bit(128), Some(128));
+        assert_eq!(bs.next_set_bit(129), Some(191));
+        assert_eq!(bs.next_set_bit(191), Some(191));
+        assert_eq!(bs.next_set_bit(192), None);
+        assert_eq!(bs.next_set_bit(1024), None);
     }
 }
