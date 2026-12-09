@@ -221,6 +221,82 @@ fn run_lean_cert_emission_mode(
     std::process::exit(EXIT_SUCCESS);
 }
 
+fn run_omega_cert_emission_mode(
+    omega_args: Vec<String>,
+    coprime_3: bool,
+    shard_depth: Option<usize>,
+    max_shard_nodes: Option<usize>,
+    threads: Option<usize>,
+) -> ! {
+    let omega_max: usize = omega_args[0].parse().unwrap_or_else(|_| {
+        eprintln!(
+            "ERROR: Invalid --emit-omega-cert OMEGA_MAX '{}': expected integer in 1..={}.",
+            omega_args[0],
+            dfs_tree::MAX_SUPPORTED_OMEGA
+        );
+        std::process::exit(EXIT_CONFIG_ERROR);
+    });
+    if omega_max == 0 || omega_max > dfs_tree::MAX_SUPPORTED_OMEGA {
+        eprintln!(
+            "ERROR: Invalid --emit-omega-cert OMEGA_MAX '{}': must be in 1..={}.",
+            omega_max,
+            dfs_tree::MAX_SUPPORTED_OMEGA
+        );
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
+    let out_dir = std::path::Path::new(&omega_args[1]);
+    let cfg = dfs_tree::OmegaSearchConfig {
+        omega_max,
+        div3: !coprime_3,
+        shard_depth: shard_depth.unwrap_or(dfs_tree::DEFAULT_OMEGA_SHARD_DEPTH),
+        max_shard_nodes: max_shard_nodes.unwrap_or(dfs_tree::DEFAULT_OMEGA_MAX_SHARD_NODES),
+        ..dfs_tree::OmegaSearchConfig::default()
+    };
+
+    if let Some(num_threads) = threads {
+        if let Err(e) = rayon::ThreadPoolBuilder::new()
+            .num_threads(num_threads)
+            .build_global()
+        {
+            eprintln!(
+                "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
+                num_threads, e
+            );
+            std::process::exit(EXIT_CONFIG_ERROR);
+        }
+    }
+
+    let start = std::time::Instant::now();
+    let shutdown_flag = register_shutdown_signals();
+    let summary = match dfs_tree::emit_omega_sharded_cert(&cfg, out_dir, Some(&shutdown_flag), true)
+    {
+        Ok(summary) => summary,
+        Err(dfs_tree::OmegaCertError::Interrupted) => {
+            eprintln!("Omega certificate emission interrupted by signal.");
+            std::process::exit(130);
+        }
+        Err(err) => {
+            eprintln!("ERROR: Omega certificate emission failed: {}", err);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+    };
+
+    println!(
+        "Emitted sharded {}omega(N) <= {} certificate to {} (shards={}, subcerts={}, nodes={}, fuel={}, module={}.{}, elapsed_ms={})",
+        if summary.div3 { "3 | N, " } else { "gcd(N, 3) = 1, " },
+        summary.omega_max,
+        summary.assembly_path.display(),
+        summary.shard_count,
+        summary.subcert_count,
+        summary.total_nodes,
+        summary.root_fuel,
+        summary.namespace,
+        summary.module_prefix,
+        start.elapsed().as_millis()
+    );
+    std::process::exit(EXIT_SUCCESS);
+}
+
 fn run_proof_tree_bundle_mode(
     bundle_args: Vec<String>,
     shard_depth: Option<usize>,
@@ -1476,6 +1552,16 @@ pub(crate) fn run_engine(cli: EngineCli) {
 
     if let Some(lean_args) = cli.emit_lean_cert {
         run_lean_cert_emission_mode(lean_args, cli.shard_depth, cli.threads);
+    }
+
+    if let Some(omega_args) = cli.emit_omega_cert {
+        run_omega_cert_emission_mode(
+            omega_args,
+            cli.coprime_3,
+            cli.shard_depth,
+            cli.max_shard_nodes,
+            cli.threads,
+        );
     }
 
     if let Some(bundle_args) = cli.emit_proof_tree_bundle {
