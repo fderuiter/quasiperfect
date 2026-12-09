@@ -172,7 +172,6 @@
             chmod -R +w .lake
             ${rewriteManifest}
             lake build -Kwarnings_as_errors UALBF
-            lake build -Kwarnings_as_errors
           '';
 
           installPhase = ''
