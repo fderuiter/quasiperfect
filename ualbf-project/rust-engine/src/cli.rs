@@ -203,12 +203,28 @@ pub struct EngineCli {
         long = "emit-proof-tree-bundle",
         num_args = 2,
         value_names = ["BOUND", "OUT_DIR"],
-        conflicts_with_all = ["emit_proof_tree", "inspect_checkpoint", "verify_sidecar"]
+        group = "sharded_cert_mode",
+        conflicts_with_all = ["emit_proof_tree", "emit_lean_cert", "inspect_checkpoint", "verify_sidecar"]
     )]
     pub emit_proof_tree_bundle: Option<Vec<String>>,
 
-    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle; default: 2)
-    #[arg(long = "shard-depth", requires = "emit_proof_tree_bundle")]
+    /// Emit sharded pure-kernel Lean 4 certificate modules for N <= BOUND into OUT_DIR (with assembly OUT_DIR.lean) and exit.
+    /// BOUND must be a non-negative base-10 integer in 0..=10^45.
+    #[arg(
+        long = "emit-lean-cert",
+        num_args = 2,
+        value_names = ["BOUND", "OUT_DIR"],
+        group = "sharded_cert_mode",
+        conflicts_with_all = ["emit_proof_tree", "emit_proof_tree_bundle", "inspect_checkpoint", "verify_sidecar"]
+    )]
+    pub emit_lean_cert: Option<Vec<String>>,
+
+    /// Lean module namespace prefix for --emit-lean-cert (default: inferred from OUT_DIR, e.g. UALBF.Certificate.Bound10_10)
+    #[arg(long = "module-prefix", requires = "emit_lean_cert")]
+    pub module_prefix: Option<String>,
+
+    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle or --emit-lean-cert; default: 2)
+    #[arg(long = "shard-depth", requires = "sharded_cert_mode")]
     pub shard_depth: Option<usize>,
 }
 
@@ -713,6 +729,50 @@ mod tests {
             "--emit-proof-tree",
             "1000",
             "out.json",
+        ]);
+        assert!(conflict.is_err());
+    }
+
+    #[test]
+    fn test_emit_lean_cert_flags_and_conflicts() {
+        let cli = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-lean-cert",
+            "10000000000",
+            "UALBF/Certificate/Bound10_10",
+            "--shard-depth",
+            "2",
+            "--module-prefix",
+            "UALBF.Certificate.Bound10_10",
+        ])
+        .expect("--emit-lean-cert with --shard-depth and --module-prefix should parse");
+        assert_eq!(
+            cli.emit_lean_cert,
+            Some(vec![
+                "10000000000".to_string(),
+                "UALBF/Certificate/Bound10_10".to_string()
+            ])
+        );
+        assert_eq!(cli.shard_depth, Some(2));
+        assert_eq!(
+            cli.module_prefix,
+            Some("UALBF.Certificate.Bound10_10".to_string())
+        );
+
+        // --module-prefix requires --emit-lean-cert
+        let orphan_prefix =
+            EngineCli::try_parse_from(["ualbf_engine", "--module-prefix", "UALBF.Foo"]);
+        assert!(orphan_prefix.is_err());
+
+        // --emit-lean-cert conflicts with --emit-proof-tree-bundle
+        let conflict = EngineCli::try_parse_from([
+            "ualbf_engine",
+            "--emit-lean-cert",
+            "10000",
+            "lean_dir",
+            "--emit-proof-tree-bundle",
+            "10000",
+            "json_dir",
         ]);
         assert!(conflict.is_err());
     }

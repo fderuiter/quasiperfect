@@ -592,8 +592,17 @@ pub enum CertLeafReason {
     SuffixCongruence,
     DirectCheck,
     AbundancyOverflow,
+    AbundancyStarvation {
+        k_max: u32,
+    },
     AbundancyTailBound {
         k_max: u32,
+    },
+    PrefixSigmaCoprime {
+        d: String,
+    },
+    LastPrimeDiscriminant {
+        s: String,
     },
     SinglePrimeQuadratic,
     TwoPrimeTerminal {
@@ -632,6 +641,12 @@ pub enum CertTreeNode {
         higher: Box<CertTreeNode>,
     },
     SplitMinPrime {
+        p_max: u64,
+        no_more: Box<CertTreeNode>,
+        children: Vec<CertMinPrimeChild>,
+        tail: Box<CertTreeNode>,
+    },
+    BranchNextPrime {
         p_max: u64,
         no_more: Box<CertTreeNode>,
         children: Vec<CertMinPrimeChild>,

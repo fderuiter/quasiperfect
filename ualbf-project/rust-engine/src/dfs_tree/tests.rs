@@ -3752,6 +3752,12 @@ fn collect_tree_stats(
             children,
             tail,
             ..
+        }
+        | CertTreeNode::BranchNextPrime {
+            no_more,
+            children,
+            tail,
+            ..
         } => {
             *saw_split_min_prime = true;
             collect_tree_stats(
@@ -4654,6 +4660,12 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 collect_reasons(higher, out);
             }
             crate::trace::CertTreeNode::SplitMinPrime {
+                no_more,
+                children,
+                tail,
+                ..
+            }
+            | crate::trace::CertTreeNode::BranchNextPrime {
                 no_more,
                 children,
                 tail,

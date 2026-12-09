@@ -164,6 +164,10 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Engine/SearchState.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`
 - `UALBF/Certificate/Schema.lean`
+- `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Checker.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/Bound10_10.lean`
+- `UALBF/Certificate/Bound10_10/Shard00.lean`
+- `UALBF/Certificate/Bound10_10/Shard01.lean`
 

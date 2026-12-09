@@ -173,10 +173,10 @@ pub(super) fn cert_uint_iroot4(n: Uint) -> Uint {
 
 #[derive(Clone, Debug)]
 pub(super) struct CertBranchState {
-    exact_vals: Vec<(u64, u32)>,
+    pub(super) exact_vals: Vec<(u64, u32)>,
     pub(super) prefix_prod: Uint,
-    sigma_prefix: Uint,
-    excluded: Vec<u64>,
+    pub(super) sigma_prefix: Uint,
+    pub(super) excluded: Vec<u64>,
     pub(super) higher_divs: Vec<(u64, u32)>,
     pub(super) min_prime: u64,
 }
@@ -214,7 +214,7 @@ impl CertBranchState {
         Some(acc)
     }
 
-    fn has_exact_prime(&self, p: u64) -> bool {
+    pub(super) fn has_exact_prime(&self, p: u64) -> bool {
         self.exact_vals.iter().any(|&(q, _)| q == p)
     }
 
@@ -222,7 +222,7 @@ impl CertBranchState {
         self.higher_divs.iter().any(|&(q, _)| q == p)
     }
 
-    fn has_excluded(&self, p: u64) -> bool {
+    pub(super) fn has_excluded(&self, p: u64) -> bool {
         self.excluded.contains(&p)
     }
 
@@ -315,7 +315,7 @@ impl CertBranchState {
         Ok(next)
     }
 
-    fn with_min_prime_choice(&self, p: u64) -> Self {
+    pub(super) fn with_min_prime_choice(&self, p: u64) -> Self {
         let mut next = self.clone();
         next.higher_divs.retain(|&(q, _)| q != p);
         // Prepend to match Lean 4 `setHigherDiv`.
@@ -604,7 +604,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    fn check_cancelled(&self) -> Result<(), ProofTreeError> {
+    pub(super) fn check_cancelled(&self) -> Result<(), ProofTreeError> {
         if let Some(flag) = self.shutdown_flag {
             if flag.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(ProofTreeError::Interrupted {
@@ -617,7 +617,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    fn tick(&mut self) -> Result<(), ProofTreeError> {
+    pub(super) fn tick(&mut self) -> Result<(), ProofTreeError> {
         self.check_cancelled()?;
         if self.emit_progress {
             self.maybe_emit_progress();
@@ -626,7 +626,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    fn record_visit(&mut self) -> Result<(), ProofTreeError> {
+    pub(super) fn record_visit(&mut self) -> Result<(), ProofTreeError> {
         self.check_cancelled()?;
         self.nodes_visited = self.nodes_visited.saturating_add(1);
         if self.emit_progress && (self.nodes_visited & 0x3FF) == 0 {
@@ -636,7 +636,7 @@ impl<'a> ProofTreeBuildCtx<'a> {
     }
 
     #[inline]
-    fn record_leaf(&mut self) {
+    pub(super) fn record_leaf(&mut self) {
         self.leaves_pruned = self.leaves_pruned.saturating_add(1);
     }
 
@@ -711,7 +711,7 @@ pub(super) fn cert_bipartition_leaf_reason(
 
 /// Evaluates all sound leaf refutation rules for `state` at `bound`.
 /// Returns `Ok(Some(reason))` if the branch closes immediately as a leaf.
-fn try_close_as_leaf(
+pub(super) fn try_close_as_leaf(
     state: &CertBranchState,
     bound: Uint,
     ctx: &mut ProofTreeBuildCtx<'_>,

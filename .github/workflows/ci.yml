@@ -267,6 +267,14 @@ jobs:
             python3 verify_cert.py --proof-tree-bundle \"\$TMP_BUNDLE/bundle\" --workers 2 --checkpoint \"\$TMP_BUNDLE/ckpt.json\" --json
           "
 
+      - name: Verify Pure-Kernel Sharded Lean Certificate (B = 10) & Axioms
+        run: |
+          nix develop --command bash -euo pipefail -c '
+            cd ualbf-project/lean4-proofs
+            lake build -K warnings_as_errors=true UALBF.Certificate.Bound10_10
+            python3 ../scripts/check_cert_axioms.py
+          '
+
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest

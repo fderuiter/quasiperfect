@@ -14,7 +14,7 @@ use crate::startup::{
 use crate::types::{Uint, UintExt};
 use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipts};
 use crate::{
-    checkpoint, dfs_tree, distributed, lean_ffi, parse_proof_tree_bound,
+    checkpoint, dfs_tree, distributed, lean_ffi, parse_lean_cert_bound, parse_proof_tree_bound,
     parse_proof_tree_bundle_bound, policy, raycast, sidecar_resolver, sieve, standalone, trace,
     validate_suffix_bounds_sequence,
 };
@@ -58,6 +58,89 @@ fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
 }
 
 pub(crate) fn run_engine(cli: EngineCli) {
+    if let Some(lean_args) = cli.emit_lean_cert {
+        let bound = parse_lean_cert_bound(&lean_args[0]).unwrap_or_else(|msg| {
+            eprintln!("ERROR: {}", msg);
+            std::process::exit(EXIT_CONFIG_ERROR);
+        });
+        let out_dir = std::path::Path::new(&lean_args[1]);
+        let shard_depth = cli.shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
+
+        if let Some(num_threads) = cli.threads {
+            if let Err(e) = rayon::ThreadPoolBuilder::new()
+                .num_threads(num_threads)
+                .build_global()
+            {
+                eprintln!(
+                    "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
+                    num_threads, e
+                );
+                std::process::exit(EXIT_CONFIG_ERROR);
+            }
+        }
+
+        let bound_log10 = proof_tree_uint_bound_log10(bound);
+        let lean_start = std::time::Instant::now();
+        let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGINT,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+            let _ = signal_hook::flag::register(
+                signal_hook::consts::SIGTERM,
+                std::sync::Arc::clone(&shutdown_flag),
+            );
+        }
+
+        let summary = match dfs_tree::emit_lean_sharded_cert(
+            bound,
+            out_dir,
+            cli.module_prefix.as_deref(),
+            shard_depth,
+            Some(&shutdown_flag),
+            true,
+        ) {
+            Ok(summary) => summary,
+            Err(dfs_tree::ProofTreeError::Interrupted {
+                nodes_visited,
+                leaves_pruned,
+            }) => {
+                eprintln!(
+                    "Lean certificate emission interrupted by signal (nodes_visited={}, leaves_pruned={}).",
+                    nodes_visited, leaves_pruned
+                );
+                std::process::exit(130);
+            }
+            Err(err) => {
+                eprintln!("ERROR: Lean certificate emission failed: {}", err);
+                std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            }
+        };
+
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::Done {
+                target_min_log10: 0,
+                target_max_log10: bound_log10,
+                elapsed_ms: lean_start.elapsed().as_millis() as u64,
+                exhaustive: true,
+                sieve_limit: 0,
+                max_exponent: 0,
+            })
+            .unwrap()
+        );
+        println!(
+            "Emitted pure-kernel Lean 4 certificate for N <= {} to {} (module_prefix={}, shards={})",
+            summary.bound,
+            summary.assembly_path.display(),
+            summary.module_prefix,
+            summary.shard_count
+        );
+        std::process::exit(EXIT_SUCCESS);
+    }
+
     if let Some(bundle_args) = cli.emit_proof_tree_bundle {
         let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
             eprintln!("ERROR: {}", msg);
