@@ -79,6 +79,7 @@ fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
         let pruned = AtomicUsize::new(0);
         let ab_pruned = AtomicUsize::new(0);
         let steps = AtomicU64::new(0);
+        let (euler_num, euler_den, euler_overflowed) = Prefix::compute_euler_product(&factors);
         let mut curr = Prefix {
             n_l: Uint::from_u64(1000),
             s_l: Uint::from_u64(1500),
@@ -88,6 +89,9 @@ fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
             sigma_factors_u64: vec![],
             active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
             sigma_mod24: 19,
+            euler_num,
+            euler_den,
+            euler_overflowed,
         };
         let keep_exploring = check_and_evaluate_node(
             &mut curr,
@@ -192,6 +196,9 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
         sigma_factors_u64: vec![13],
         active_mask: vec![0b10].into(),
         sigma_mod24: 13,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
     let stop_threshold = Uint::from_u64(1000);
     let target_min = Uint::from_u64(1);
@@ -212,6 +219,7 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
     let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
     let (tx, rx) = crossbeam_channel::unbounded();
 
+    let undo_stride = curr.active_mask.len();
     let mut ctx = DfsContext {
         curr: &mut curr,
         components: &comps,
@@ -235,6 +243,8 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
         lazy_cache: &lazy_cache,
         backbone: &backbone,
         saved_states: Vec::new(),
+        undo_slab: vec![0u64; 64 * undo_stride],
+        undo_stride,
         dyn_min_factors: 0,
         should_explore_memo: false,
         trace_tx: Some(tx),
@@ -327,16 +337,23 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
     let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
     let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-    let make_prefix_case = || Prefix {
-        n_l: Uint::from_u64(1000),
-        s_l: Uint::from_u64(1050),
-        last_idx: 4,
-        // Euler product = (3/2)*(7/6)*(13/12)*(17/16) = 2.0136 < 2.0522 so EulerCeiling does not prune first.
-        factors: vec![3, 7, 13, 17],
-        sigma_factors: vec![],
-        sigma_factors_u64: vec![],
-        active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
-        sigma_mod24: 19,
+    let make_prefix_case = || {
+        let factors = vec![3, 7, 13, 17];
+        let (euler_num, euler_den, euler_overflowed) = Prefix::compute_euler_product(&factors);
+        Prefix {
+            n_l: Uint::from_u64(1000),
+            s_l: Uint::from_u64(1050),
+            last_idx: 4,
+            // Euler product = (3/2)*(7/6)*(13/12)*(17/16) = 2.0136 < 2.0522 so EulerCeiling does not prune first.
+            factors,
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
+            sigma_mod24: 19,
+            euler_num,
+            euler_den,
+            euler_overflowed,
+        }
     };
 
     // 1. Default `pure` mode: static UnconditionalStarvation triggers with the proven Lean theorem tag.
@@ -497,5 +514,204 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
             .get("verification_status")
             .and_then(|v| v.as_str()),
         Some("conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)")
+    );
+}
+
+#[test]
+fn test_incremental_euler_product_push_pop_and_overflow_restoration() {
+    let mut curr = make_prefix(1, 1, 0);
+    let comps = vec![
+        make_prime_power(3, 9, 13),
+        make_prime_power(5, 25, 31),
+        make_prime_power(7, 49, 57),
+    ];
+    let tb = Uint::from_u128(u128::MAX);
+
+    with_dfs_ctx!(
+        curr = curr,
+        components = &comps,
+        target_bound = tb,
+        max_idx_3 = 0,
+        max_idx_5 = 1,
+        saved_states = vec![],
+        |ptr| {
+            // Push 3, 5, 7 and verify incremental Euler product matches exact recomputation at each depth.
+            assert!(__rust_dfs_try_push(ptr, 0));
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    Prefix::compute_euler_product(&c.factors)
+                );
+                assert_eq!(
+                    (c.euler_num, c.euler_den),
+                    (Uint::from_u64(3), Uint::from_u64(2))
+                );
+            }
+
+            assert!(__rust_dfs_try_push(ptr, 1));
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    Prefix::compute_euler_product(&c.factors)
+                );
+                assert_eq!(
+                    (c.euler_num, c.euler_den),
+                    (Uint::from_u64(15), Uint::from_u64(8))
+                );
+            }
+
+            assert!(__rust_dfs_try_push(ptr, 2));
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    Prefix::compute_euler_product(&c.factors)
+                );
+                assert_eq!(
+                    (c.euler_num, c.euler_den),
+                    (Uint::from_u64(105), Uint::from_u64(48))
+                );
+            }
+
+            // Pop back to depth 2, 1, 0 and verify exact restoration.
+            __rust_dfs_pop(ptr);
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    (Uint::from_u64(15), Uint::from_u64(8), false)
+                );
+            }
+            __rust_dfs_pop(ptr);
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    (Uint::from_u64(3), Uint::from_u64(2), false)
+                );
+            }
+            __rust_dfs_pop(ptr);
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert_eq!(
+                    (c.euler_num, c.euler_den, c.euler_overflowed),
+                    (Uint::one(), Uint::one(), false)
+                );
+            }
+
+            // Force overflow saturation on push and verify pop clears euler_overflowed.
+            unsafe {
+                let ctx = &mut *(ptr as *mut DfsContext);
+                ctx.curr.euler_num = Uint::MAX;
+                ctx.curr.euler_den = Uint::one();
+                ctx.curr.euler_overflowed = false;
+            }
+            assert!(__rust_dfs_try_push(ptr, 0));
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert!(
+                    c.euler_overflowed,
+                    "Overflowing euler_num * p must set euler_overflowed"
+                );
+            }
+            __rust_dfs_pop(ptr);
+            {
+                let ctx_ref = DfsContextRef::from_handle(ptr).unwrap();
+                let c = &ctx_ref.get_ref().curr;
+                assert!(
+                    !c.euler_overflowed,
+                    "Pop must restore euler_overflowed to false"
+                );
+                assert_eq!(c.euler_num, Uint::MAX);
+            }
+        }
+    );
+}
+
+#[test]
+fn test_sigma_div_by_3_mask_reachability_across_word_boundaries() {
+    // Construct 130 components spanning 3 u64 words (indices 0..130):
+    // - All components have sigma % 3 == 1 (p=5, sigma=31), EXCEPT index 63 and index 65
+    //   which have sigma % 3 == 0 (p=7, sigma=57).
+    let mut comps = vec![make_prime_power(5, 25, 31); 130];
+    comps[63] = make_prime_power(7, 49, 57);
+    comps[65] = make_prime_power(7, 49, 57);
+
+    let lazy_cache = make_lazy_cache(comps.len());
+    let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+
+    assert_eq!(backbone.sigma_div_by_3_mask.len(), 3);
+    assert_eq!(backbone.sigma_div_by_3_mask[0], 1u64 << 63);
+    assert_eq!(backbone.sigma_div_by_3_mask[1], 1u64 << 1); // bit 65 = word 1, bit 1
+    assert_eq!(backbone.sigma_div_by_3_mask[2], 0);
+
+    // Mask with only bit 63 active
+    let mask_63 = vec![1u64 << 63, 0, 0];
+    let s3_mask = &backbone.sigma_div_by_3_mask;
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_63, 0, s3_mask
+    ));
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_63, 63, s3_mask
+    ));
+    assert!(!crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_63, 64, s3_mask
+    ));
+
+    // Mask with only bit 65 active
+    let mask_65 = vec![0, 1u64 << 1, 0];
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_65, 0, s3_mask
+    ));
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_65, 64, s3_mask
+    ));
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_65, 65, s3_mask
+    ));
+    assert!(!crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &mask_65, 66, s3_mask
+    ));
+
+    // Full mask checks all bits >= start_idx; empty mask has no active bits
+    let full_mask = vec![u64::MAX; 3];
+    assert!(crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &full_mask, 65, s3_mask
+    ));
+    assert!(!crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &full_mask, 66, s3_mask
+    ));
+    assert!(!crate::dfs_tree::eval::can_reach_sigma_div_by_3(
+        &[],
+        0,
+        s3_mask
+    ));
+}
+
+#[test]
+fn test_resolve_lazy_factors_returns_borrowed_slice_without_cloning() {
+    let mut comp = make_prime_power(5, 25, 31);
+    comp.needs_rho = vec![Uint::from_u64(33)]; // 3 * 11 (both ≡ 3 mod 8, no mod-8 obstruction)
+    let comps = [comp];
+    let cell: std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>> = std::sync::OnceLock::new();
+
+    let slice1 = crate::dfs_tree::eval::resolve_lazy_factors(&comps[0], &cell)
+        .expect("factorization of 33 must succeed");
+    let slice2 = crate::dfs_tree::eval::resolve_lazy_factors(&comps[0], &cell)
+        .expect("cached lookup must succeed");
+    assert_eq!(slice1, &[Uint::from_u64(3), Uint::from_u64(11)]);
+    assert_eq!(
+        slice1.as_ptr(),
+        slice2.as_ptr(),
+        "Repeated resolve_lazy_factors calls must return the same borrowed OnceLock slice"
     );
 }

@@ -22,7 +22,11 @@ def generate_lean_types(schema: dict[str, Any], repo_root: str) -> None:
         for struct_name, struct_def in schema.items():
             if "fields" not in struct_def:
                 continue
-            fields = struct_def["fields"]
+            fields = [
+                field
+                for field in struct_def["fields"]
+                if not field.get("rust_only", False)
+            ]
             f.write(f"structure {struct_name} where\n")
             for field in fields:
                 f.write(f"  {field['name']} : {field['lean_type']}\n")

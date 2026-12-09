@@ -43,6 +43,9 @@ fn test_pure_mode_prunes_coprime_to_3_prefix_with_max_allowed_ge_3() {
         sigma_factors_u64: vec![],
         active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
         sigma_mod24: 1,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
 
     let max_allowed = backbone.max_allowed_factors(curr.last_idx, curr.n_l, target_bound);
@@ -155,6 +158,9 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_11_and_max_allowed_ge_3() {
         sigma_factors_u64: vec![],
         active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
         sigma_mod24: 13,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let max_allowed = backbone.max_allowed_factors(curr.last_idx, curr.n_l, target_bound);
@@ -257,6 +263,9 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_61_via_omitted_tail_fallback()
         sigma_factors_u64: vec![],
         active_mask: vec![u64::MAX; comps.len().div_ceil(64)].into(),
         sigma_mod24: 13,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let max_allowed = backbone.max_allowed_factors(curr.last_idx, curr.n_l, target_bound);

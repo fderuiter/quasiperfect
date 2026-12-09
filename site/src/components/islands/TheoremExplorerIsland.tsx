@@ -24,10 +24,28 @@ export interface FfiBindingView {
 export interface TheoremExplorerProps {
   /** Compact TSV lines: name\tfileIdx\tstatusCode(p|c)\tchecksum\thypothesisDependency */
   compactTheorems: string;
-  files: FileModuleInfo[];
-  moduleOptions: ModuleFilterOption[];
+  /** Compact TSV lines: file\tmoduleId\tmoduleLabel\tlayer */
+  compactFiles: string;
+  /** Compact TSV lines: id\tlabel\tlayer\tcount */
+  compactModuleOptions: string;
   layerOptions: Array<{ layer: ProofLayer; count: number }>;
   ffiBindings: FfiBindingView[];
+}
+
+function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
+  if (!compactFiles) return [];
+  return compactFiles.split('\n').map((line) => {
+    const [file, moduleId, moduleLabel, layer] = line.split('\t');
+    return { file, moduleId, moduleLabel, layer: layer as ProofLayer };
+  });
+}
+
+function parseCompactModuleOptions(compactModuleOptions: string): ModuleFilterOption[] {
+  if (!compactModuleOptions) return [];
+  return compactModuleOptions.split('\n').map((line) => {
+    const [id, label, layer, countStr] = line.split('\t');
+    return { id, label, layer: layer as ProofLayer, count: Number(countStr) };
+  });
 }
 
 interface ParsedTheorem {
@@ -82,11 +100,13 @@ function matchesTheoremFilters(
 
 export default function TheoremExplorerIsland({
   compactTheorems,
-  files,
-  moduleOptions,
+  compactFiles,
+  compactModuleOptions,
   layerOptions,
   ffiBindings,
 }: TheoremExplorerProps) {
+  const files = useMemo(() => parseCompactFiles(compactFiles), [compactFiles]);
+  const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
   const [query, setQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [moduleFilter, setModuleFilter] = useState<string>('');
