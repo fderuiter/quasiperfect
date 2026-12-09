@@ -32,6 +32,7 @@ from dashboard.log_filter import (
     format_log_entry,
     matches_log_entry,
 )
+from dashboard.scope_format import format_panel_scope_line
 
 REFRESH_HZ = (
     1000 / get_dashboard_telemetry_interval()
@@ -46,20 +47,33 @@ for _thm in cert_util.CORE_THEOREMS:
     _module = "/".join(_parts[1:-1]) + ".lean"
     LEAN_THEOREMS.append((_name, _module))
 
-_HEADER_SCOPE_TEXT = (
-    f"Target: 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP} "
-    "(Prototype — Non-Exhaustive)"
-)
-HEADER_ART = [
-    "╔═══════════════════════════════════════════════════════════════╗",
-    "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
-    "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust Prototype Engine      ║",
-    f"║   {_HEADER_SCOPE_TEXT:<60s}║",
-    "╚═══════════════════════════════════════════════════════════════╝",
-]
-COMPACT_HEADER_TEXT = (
-    f"UALBF — Quasiperfect Search | 10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP}"
-)
+_HEADER_INNER_WIDTH = 60
+
+
+def build_header_art(target_bound: str, exhaustive: bool) -> list[str]:
+    """Build the 65-character-wide header banner for the live target interval and scope."""
+    status_label = "(Exhaustive)" if exhaustive else "(Prototype — Non-Exhaustive)"
+    scope_text = f"Target: {target_bound} {status_label}"
+    if len(scope_text) > _HEADER_INNER_WIDTH:
+        scope_text = scope_text[: _HEADER_INNER_WIDTH - 1] + "…"
+    return [
+        "╔═══════════════════════════════════════════════════════════════╗",
+        "║   █ █  █▀█  █   █▀▄  █▀▀   Quasiperfect Number Search         ║",
+        "║   █▄█  █▀█  █▄  █▀▄  █▀    Lean4 + Rust Prototype Engine      ║",
+        f"║   {scope_text:<60s}║",
+        "╚═══════════════════════════════════════════════════════════════╝",
+    ]
+
+
+def build_compact_header(target_bound: str, exhaustive: bool) -> str:
+    """Build the single-line compact header for short terminals."""
+    status_label = "Exhaustive" if exhaustive else "Non-Exhaustive"
+    return f"UALBF — Quasiperfect Search | {target_bound} ({status_label})"
+
+
+_DEFAULT_TARGET_BOUND = f"10^{MANIFEST_TARGET_MIN_EXP} < N < 10^{_MAX_EXP}"
+HEADER_ART = build_header_art(_DEFAULT_TARGET_BOUND, exhaustive=False)
+COMPACT_HEADER_TEXT = build_compact_header(_DEFAULT_TARGET_BOUND, exhaustive=False)
 
 
 def safe_addstr(win, y, x, text, attr=0):
@@ -110,6 +124,7 @@ class RenderMixin(InputMixin):
     active_primes_str: str
     lean_initialized: bool
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     is_indeterminate: bool
     progress_pct: float
@@ -315,13 +330,16 @@ class RenderMixin(InputMixin):
 
         # ── Header ─────────────────────────────────────────────────────
         if layout.compact_header:
-            banner = COMPACT_HEADER_TEXT[: max(0, w - 2)]
+            banner = build_compact_header(self.target_bound, self.search_exhaustive)[
+                : max(0, w - 2)
+            ]
             x = max(0, (w - len(banner)) // 2)
             safe_addstr(
                 self.stdscr, layout.header_y, x, banner, self.C_CYAN | curses.A_BOLD
             )
         else:
-            for i, art_line in enumerate(HEADER_ART):
+            header_lines = build_header_art(self.target_bound, self.search_exhaustive)
+            for i, art_line in enumerate(header_lines):
                 x = max(0, (w - len(art_line)) // 2)
                 safe_addstr(
                     self.stdscr,
@@ -542,9 +560,11 @@ class RenderMixin(InputMixin):
             lean_col,
         )
 
-        scope_line = (
-            f"Scope: p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} "
-            f"({'exhaustive' if self.search_exhaustive else 'non-exhaustive — no lower bound established'})"
+        scope_line = format_panel_scope_line(
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            getattr(self, "scope_effective_sieve_limit", None),
         )
         safe_addstr(
             self.stdscr,

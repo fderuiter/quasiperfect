@@ -20,6 +20,11 @@ from dashboard.lifecycle import (
     ProcessGroupRunner,
     RunState,
 )
+from dashboard.scope_format import (
+    format_done_scope_status,
+    format_scope_notice,
+    format_scope_summary,
+)
 
 LOG_THROTTLE_SEC = 5.0  # minimum interval between log file writes
 OUTPUT_FLUSH_INTERVAL_SEC = 0.25  # max interval between output file flushes
@@ -63,6 +68,7 @@ class PipelineMixin:
     verified_floor: str
     search_exhaustive: bool
     scope_sieve_limit: int
+    scope_effective_sieve_limit: int | None
     scope_max_exponent: int
     scope_notice: str
     search_scope_status: str
@@ -332,11 +338,8 @@ class PipelineMixin:
                 if run_success:
                     result = "✓ Complete"
                     self.verified_floor = f"10^{self.bound_max} (this session)"
-                    scope_kind = (
-                        "exhaustive" if self.search_exhaustive else "non-exhaustive"
-                    )
-                    self.search_scope_status = (
-                        f"10^{self.bound_min}..10^{self.bound_max} ({scope_kind})"
+                    self.search_scope_status = format_done_scope_status(
+                        self.bound_min, self.bound_max, self.search_exhaustive
                     )
                 elif (
                     self.stop_event.is_set() or self.run_state == RunState.SHUTTING_DOWN
@@ -400,17 +403,20 @@ class PipelineMixin:
                 self.stop_event.set()
 
     @staticmethod
-    def _format_scope_notice(sieve_limit, max_exponent, exhaustive):
-        if exhaustive:
-            return f"Search scope (exhaustive): p < {sieve_limit}, e <= {max_exponent}."
-        return (
-            f"Search scope (non-exhaustive): p < {sieve_limit}, e <= {max_exponent}. "
-            "This run is NOT an exhaustive search of the target interval."
+    def _format_scope_notice(
+        sieve_limit, max_exponent, exhaustive, effective_sieve_limit=None
+    ):
+        return format_scope_notice(
+            sieve_limit, max_exponent, exhaustive, effective_sieve_limit
         )
 
     def _format_scope_summary(self):
-        scope_kind = "exhaustive" if self.search_exhaustive else "non-exhaustive"
-        return f"p < {self.scope_sieve_limit}, e <= {self.scope_max_exponent} ({scope_kind})"
+        return format_scope_summary(
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            getattr(self, "scope_effective_sieve_limit", None),
+        )
 
     def _reset_engine_stats(self):
         self.paused = False
@@ -425,9 +431,13 @@ class PipelineMixin:
         self.pruned_comps = "—"
         self.search_exhaustive = False
         self.scope_sieve_limit = self.sieve_limit
+        self.scope_effective_sieve_limit = None
         self.scope_max_exponent = self.max_exponent
         self.scope_notice = self._format_scope_notice(
-            self.scope_sieve_limit, self.scope_max_exponent, self.search_exhaustive
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            self.scope_effective_sieve_limit,
         )
         self.search_scope_status = self._format_scope_summary()
         self.target_bound = f"10^{self.bound_min} < N < 10^{self.bound_max}"
@@ -469,6 +479,7 @@ class PipelineMixin:
         phase2_start_time = None
         run_exhaustive = False
         run_sieve_limit = self.sieve_limit
+        run_effective_sieve_limit: int | None = None
         run_max_exponent = self.max_exponent
 
         log_file = None
@@ -660,7 +671,11 @@ class PipelineMixin:
                         summary = self._summarize_buffer(log_buffer)  # type: ignore[attr-defined]
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
-                    self._trace_write_phase1_start(log_file, ts_full)  # type: ignore[attr-defined]
+                    self._trace_write_phase1_start(  # type: ignore[attr-defined]
+                        log_file,
+                        ts_full,
+                        effective_sieve_limit=run_effective_sieve_limit,
+                    )
                     log_file.flush()
                     last_log_time = now
 
@@ -763,6 +778,10 @@ class PipelineMixin:
                         run_sieve_limit = int(
                             done_data.get("sieve_limit", run_sieve_limit)
                         )
+                        if done_data.get("effective_sieve_limit") is not None:
+                            run_effective_sieve_limit = int(
+                                done_data["effective_sieve_limit"]
+                            )
                         run_max_exponent = int(
                             done_data.get("max_exponent", run_max_exponent)
                         )
@@ -783,6 +802,7 @@ class PipelineMixin:
                         exhaustive=run_exhaustive,
                         sieve_limit=run_sieve_limit,
                         max_exponent=run_max_exponent,
+                        effective_sieve_limit=run_effective_sieve_limit,
                     )
                     log_file.flush()
                     last_log_time = now
@@ -798,6 +818,10 @@ class PipelineMixin:
                     run_sieve_limit = int(
                         scope_data.get("sieve_limit", run_sieve_limit)
                     )
+                    if scope_data.get("effective_sieve_limit") is not None:
+                        run_effective_sieve_limit = int(
+                            scope_data["effective_sieve_limit"]
+                        )
                     run_max_exponent = int(
                         scope_data.get("max_exponent", run_max_exponent)
                     )

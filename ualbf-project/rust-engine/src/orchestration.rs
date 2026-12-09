@@ -152,6 +152,7 @@ fn run_lean_cert_emission_mode(
             target_min_log10: 0,
             target_max_log10: bound_log10,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
             exhaustive: true,
             omitted_tail_coverage: None,
@@ -204,6 +205,7 @@ fn run_lean_cert_emission_mode(
             elapsed_ms: lean_start.elapsed().as_millis() as u64,
             exhaustive: true,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
         })
         .unwrap()
@@ -252,6 +254,7 @@ fn run_proof_tree_bundle_mode(
             target_min_log10: 0,
             target_max_log10: bound_log10,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
             exhaustive: true,
             omitted_tail_coverage: None,
@@ -292,6 +295,7 @@ fn run_proof_tree_bundle_mode(
             elapsed_ms: bundle_start.elapsed().as_millis() as u64,
             exhaustive: true,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
         })
         .unwrap()
@@ -329,6 +333,7 @@ fn run_proof_tree_mode(proof_tree_args: Vec<String>) -> ! {
             target_min_log10: 0,
             target_max_log10: bound_log10,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
             exhaustive: true,
             omitted_tail_coverage: None,
@@ -377,6 +382,7 @@ fn run_proof_tree_mode(proof_tree_args: Vec<String>) -> ! {
             elapsed_ms: proof_tree_start.elapsed().as_millis() as u64,
             exhaustive: true,
             sieve_limit: 0,
+            effective_sieve_limit: None,
             max_exponent: 0,
         })
         .unwrap()
@@ -647,6 +653,7 @@ fn log_search_scope_and_skip_cert(
             target_min_log10,
             target_max_log10,
             sieve_limit,
+            effective_sieve_limit: Some(effective_sieve_limit),
             max_exponent,
             exhaustive: !truncated_bounds,
             omitted_tail_coverage: Some(true),
@@ -1551,6 +1558,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
                 && outcome.telemetry_data.math_interruptions == 0
                 && outcome.controller_is_complete,
             sieve_limit: config.sieve_limit,
+            effective_sieve_limit: Some(bootstrap.effective_sieve_limit),
             max_exponent: config.max_exponent,
         })
         .unwrap()
