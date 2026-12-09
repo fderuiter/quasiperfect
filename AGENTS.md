@@ -107,16 +107,18 @@ Local invocations should always omit skip flags so every target remains standalo
 # - SKIP_LEAN_FMT=1 skips ./scripts/check_lean_fmt.sh (already checked by checks.formatting)
 # - SKIP_LITERALS_CHECK=1 passes --skip-literals to scripts/check_python_quality.py
 #   (already checked by checks.rust-literals)
+# - SKIP_STATIC_LINTERS=1 passes --skip-static-linters to scripts/check_python_quality.py
+#   (already checked by Stage 1 verify-static-linters)
 # - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in check-python,
 #   check-paper, and verify-sync when verification_lib.so is already staged
 #   (via make verification-lib or a CI artifact)
 make check-core SKIP_LEAN_FMT=1
-make check-python SKIP_LITERALS_CHECK=1 SKIP_VERIFICATION_LIB=1
+make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1 SKIP_VERIFICATION_LIB=1
 make check-paper SKIP_VERIFICATION_LIB=1
 make verify-sync SKIP_VERIFICATION_LIB=1
 ```
 
-### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-python`)
+### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-static-linters`)
 
 Run from the repository root to verify GitHub Actions SHA pins (40-character commit SHAs in `.github/workflows/` and `.github/actions/`), shell scripts, workflow syntax, and YAML formatting:
 
@@ -208,7 +210,7 @@ make site-build
 make site-check
 ```
 
-For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-python` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix`:
+For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-static-linters` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix`:
 
 ```bash
 NIX_ARCH="${NIX_ARCH:-x86_64-linux}"

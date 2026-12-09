@@ -14,8 +14,10 @@ REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 SKIP_LEAN_FMT ?= 0
 SKIP_LEAN_CACHE ?= 0
 SKIP_LITERALS_CHECK ?= 0
+SKIP_STATIC_LINTERS ?= 0
 SKIP_VERIFICATION_LIB ?= 0
 VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebuilt-verification-lib,verification-lib)
+PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-literals,) $(if $(filter 1,$(SKIP_STATIC_LINTERS)),--skip-static-linters,))
 
 # UALBF Project — Monorepo Build Script
 #
@@ -147,11 +149,7 @@ verify-prebuilt-verification-lib:
 
 .PHONY: check-python
 check-python: $(VERIFICATION_LIB_DEPS) ## Runs Python style checks, type-checking, doc validation, and unit tests
-ifeq ($(SKIP_LITERALS_CHECK),1)
-	python3 scripts/check_python_quality.py --skip-literals
-else
-	python3 scripts/check_python_quality.py
-endif
+	python3 scripts/check_python_quality.py$(if $(PYTHON_QUALITY_ARGS), $(PYTHON_QUALITY_ARGS),)
 
 .PHONY: check-paper
 check-paper: $(VERIFICATION_LIB_DEPS) ## Verifies paper unit tests and LaTeX macro synchronization
