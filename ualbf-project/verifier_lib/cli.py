@@ -193,6 +193,63 @@ def _resolve_cert_inputs(cert_arg: str | list[str] | None) -> list[str]:
     sys.exit(1)
 
 
+def _verify_combined_proof_tree(
+    args: argparse.Namespace,
+    summary: dict[str, Any],
+    *,
+    embedded_proof_tree_path: str | None = None,
+) -> None:
+    """Run optional proof-tree or proof-tree-bundle verification for combined --cert runs."""
+    cli_proof_tree = getattr(args, "proof_tree", None)
+    cli_bundle = getattr(args, "proof_tree_bundle", None)
+    timeout = getattr(args, "proof_tree_timeout", None)
+    validator_bin = getattr(args, "validator_bin", None)
+    workers = getattr(args, "workers", None)
+    checkpoint = getattr(args, "checkpoint", None)
+
+    if cli_proof_tree and cli_bundle:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree and --proof-tree-bundle are mutually exclusive.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if cli_bundle and embedded_proof_tree_path:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree-bundle cannot be combined with a certificate that embeds 'proof_tree_path'.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+
+    if cli_bundle:
+        verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
+            "verify_proof_tree_bundle", verify_proof_tree_bundle
+        )
+        summary["proof_tree_bundle_path"] = cli_bundle
+        bundle_summary = verify_proof_tree_bundle_fn(
+            cli_bundle,
+            validator_bin=validator_bin,
+            workers=workers,
+            checkpoint_path=checkpoint,
+            timeout=timeout,
+        )
+        if isinstance(bundle_summary, dict):
+            summary["bundle"] = bundle_summary
+        return
+
+    proof_tree_path = cli_proof_tree or embedded_proof_tree_path
+    if proof_tree_path:
+        verify_proof_tree_fn = resolve_verify_cert_attr(
+            "verify_proof_tree_file", verify_proof_tree_file
+        )
+        summary["proof_tree_path"] = proof_tree_path
+        if timeout is not None:
+            verify_proof_tree_fn(
+                proof_tree_path,
+                validator_bin=validator_bin,
+                timeout=timeout,
+            )
+        else:
+            verify_proof_tree_fn(proof_tree_path, validator_bin=validator_bin)
+
+
 def _try_handle_single_meta_cert(
     cert_path: str,
     args: argparse.Namespace,
@@ -236,9 +293,6 @@ def _try_handle_single_meta_cert(
     audit_fn = resolve_verify_cert_attr(
         "audit_verified_certificates", audit_verified_certificates
     )
-    verify_proof_tree_fn = resolve_verify_cert_attr(
-        "verify_proof_tree_file", verify_proof_tree_file
-    )
     try:
         manifest_ctx = build_ctx_fn(
             args.manifest,
@@ -268,10 +322,11 @@ def _try_handle_single_meta_cert(
             summary=summary,
             single_mode=False,
         )
-        proof_tree_path = args.proof_tree or content_json.get("proof_tree_path")
-        if proof_tree_path:
-            summary["proof_tree_path"] = proof_tree_path
-            verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+        _verify_combined_proof_tree(
+            args,
+            summary,
+            embedded_proof_tree_path=content_json.get("proof_tree_path"),
+        )
         sys.exit(0)
     except cert_util.CertificateError as e:
         print(f"ERROR: {e}", file=sys.stderr)
@@ -318,8 +373,8 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
             verify_proof_tree_fn(args.proof_tree, validator_bin=args.validator_bin)
         sys.exit(0)
 
-    allow_logic_mismatch = args.allow_logic_mismatch or (
-        os.getenv("UALBF_ALLOW_LOGIC_MISMATCH", "").lower() in ("1", "true", "yes")
+    allow_logic_mismatch = args.allow_logic_mismatch or cli_util.get_env_var(
+        "UALBF_ALLOW_LOGIC_MISMATCH", False
     )
 
     min_rigor = args.min_rigor
@@ -428,10 +483,11 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
         single_mode=True,
     )
 
-    proof_tree_path = args.proof_tree or cert.get("proof_tree_path")
-    if proof_tree_path:
-        summary["proof_tree_path"] = proof_tree_path
-        verify_proof_tree_fn(proof_tree_path, validator_bin=args.validator_bin)
+    _verify_combined_proof_tree(
+        args,
+        summary,
+        embedded_proof_tree_path=cert.get("proof_tree_path"),
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

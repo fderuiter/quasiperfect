@@ -182,10 +182,13 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/tests/pruning_rules_euler.rs`
 - `src/dfs_tree/tests/touchard_and_bounds.rs`
 - `src/dfs_tree/tests/trace_gating.rs`
+- `src/distributed/artifacts.rs`
+- `src/distributed/batching.rs`
 - `src/distributed/checkpoint.rs`
 - `src/distributed/controller.rs`
 - `src/distributed/mod.rs`
 - `src/distributed/protocol.rs`
+- `src/distributed/status_http.rs`
 - `src/distributed/tests/artifact_promotion.rs`
 - `src/distributed/tests/checkpoint.rs`
 - `src/distributed/tests/checkpoint_coalescing.rs`
@@ -200,6 +203,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/tests/worker_reconnect.rs`
 - `src/distributed/tests/worker_shutdown.rs`
 - `src/distributed/tests/worker_streaming.rs`
+- `src/distributed/work_units.rs`
 - `src/distributed/worker.rs`
 - `src/distributed_sidecar.rs`
 - `src/events.rs`

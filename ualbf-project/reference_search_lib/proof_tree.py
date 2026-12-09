@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -403,6 +404,8 @@ def _write_tree_json_iterative(tree: dict[str, Any], fp: TextIO) -> None:
 def write_proof_tree_json(cert: dict[str, Any], output_path: str | Path) -> Path:
     """Atomically write a `CertFile` dict as valid JSON using iterative serialization."""
     dest = Path(output_path)
+    if dest.is_dir():
+        raise IsADirectoryError(errno.EISDIR, "Is a directory", str(dest))
     dest.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f".{dest.name}.", suffix=".tmp", dir=str(dest.parent)

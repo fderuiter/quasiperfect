@@ -351,3 +351,76 @@ class TestCompleteIntervalBipartitionGating:
         assert exc_info.value.code == 1
         captured = capsys.readouterr()
         assert "--require-sidecar" in captured.err
+
+
+class TestAllowLogicMismatchEnvValidation:
+    """Verify UALBF_ALLOW_LOGIC_MISMATCH is validated via env_manifest.json."""
+
+    def test_invalid_env_var_fails_closed_in_cli_text_and_json_modes(self, tmp_path):
+        verify_cert_script = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "verify_cert.py",
+        )
+        env = os.environ.copy()
+        env["UALBF_ALLOW_LOGIC_MISMATCH"] = "notabool"
+
+        proc_text = subprocess.run(
+            [sys.executable, verify_cert_script, "--cert", str(tmp_path / "c.json")],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc_text.returncode == 1
+        assert "UALBF_ALLOW_LOGIC_MISMATCH" in proc_text.stderr
+        assert "notabool" in proc_text.stderr
+        assert "Traceback" not in proc_text.stderr
+
+        proc_json = subprocess.run(
+            [
+                sys.executable,
+                verify_cert_script,
+                "--cert",
+                str(tmp_path / "c.json"),
+                "--json",
+            ],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        assert proc_json.returncode == 2
+        payload = json.loads(proc_json.stdout)
+        assert payload["status"] == "error"
+        assert payload["exit_code"] == 2
+        assert payload["error_code"] == "config_error"
+        assert "UALBF_ALLOW_LOGIC_MISMATCH" in payload["message"]
+
+    def test_invalid_env_var_raises_cli_input_error_in_library_functions(
+        self, tmp_path, monkeypatch
+    ):
+        import cli_util
+        from verify_cert import (
+            build_verified_manifest_context,
+            verify_meta_certificate,
+        )
+
+        monkeypatch.setenv("UALBF_ALLOW_LOGIC_MISMATCH", "notabool")
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert_path, manifest_path = write_files(manifest, cert)
+
+        with pytest.raises(cli_util.CLIInputError) as cert_exc:
+            verify_certificate(cert_path, manifest_path)
+        assert cert_exc.value.exit_code == cli_util.EXIT_CONFIG_ERROR
+        assert "UALBF_ALLOW_LOGIC_MISMATCH" in cert_exc.value.message
+
+        with pytest.raises(cli_util.CLIInputError) as meta_exc:
+            verify_meta_certificate({"node_certificates": []}, manifest_path)
+        assert meta_exc.value.exit_code == cli_util.EXIT_CONFIG_ERROR
+        assert "UALBF_ALLOW_LOGIC_MISMATCH" in meta_exc.value.message
+
+        with pytest.raises(cli_util.CLIInputError) as manifest_exc:
+            build_verified_manifest_context(manifest_path, allow_missing_sources=True)
+        assert manifest_exc.value.exit_code == cli_util.EXIT_CONFIG_ERROR
+        assert "UALBF_ALLOW_LOGIC_MISMATCH" in manifest_exc.value.message
