@@ -316,9 +316,16 @@ instance : FromJson LeafReason where
     | "suffix_congruence" => pure .suffixCongruence
     | "direct_check" => pure .directCheck
     | "abundancy_overflow" => pure .abundancyOverflow
+    | "abundancy_starvation" =>
+      let kMax ← getNatField j "k_max"
+      pure (.abundancyStarvation kMax)
     | "abundancy_tail_bound" =>
       let kMax ← getNatField j "k_max"
       pure (.abundancyTailBound kMax)
+    | "prefix_sigma_coprime" =>
+      let d ← getNatField j "d"
+      pure (.prefixSigmaCoprime d)
+    | "last_prime_discriminant" => pure .lastPrimeDiscriminant
     | "single_prime_quadratic" => pure .singlePrimeQuadratic
     | "two_prime_terminal" =>
       let pMax ← getNatField j "p_max"
@@ -355,6 +362,19 @@ partial def certTreeFromJson (j : Json) : Except String CertTree := do
       | _ => Except.error "Expected JSON array for 'children' in split_min_prime"
     let tail ← certTreeFromJson (← j.getObjVal? "tail")
     pure (.splitMinPrime pMax noMore children tail)
+  | "branch_next_prime" =>
+    let pMax ← getNatField j "p_max"
+    let noMore ← certTreeFromJson (← j.getObjVal? "no_more")
+    let cJson ← j.getObjVal? "children"
+    let children ← match cJson with
+      | Json.arr arr =>
+        arr.toList.mapM fun item => do
+          let p ← getNatField item "p"
+          let t ← certTreeFromJson (← item.getObjVal? "tree")
+          pure (p, t)
+      | _ => Except.error "Expected JSON array for 'children' in branch_next_prime"
+    let tail ← certTreeFromJson (← j.getObjVal? "tail")
+    pure (.branchNextPrime pMax noMore children tail)
   | "split_bipartition" =>
     let zMax ← getNatField j "z_max"
     let cJson ← j.getObjVal? "children"

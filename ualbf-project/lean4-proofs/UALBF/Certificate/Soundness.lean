@@ -47,7 +47,101 @@ namespace UALBF.Certificate.Soundness
 open UALBF UALBF.Certificate UALBF.QPN.BasicProperties UALBF.QPN.Valuation UALBF.QPN.AbundancyBound
 open UALBF.Engine UALBF.Engine.SieveSoundness UALBF.Engine.TouchardBridge UALBF.Engine.Bipartition
 
+/-! ## Core Pure-Init Normalization Helpers -/
+
+private lemma nat_add_eq (a b : Nat) : Nat.add a b = a + b := rfl
+private lemma nat_sub_eq (a b : Nat) : Nat.sub a b = a - b := rfl
+private lemma nat_mul_eq (a b : Nat) : Nat.mul a b = a * b := rfl
+private lemma nat_div_eq (a b : Nat) : Nat.div a b = a / b := rfl
+private lemma nat_mod_eq (a b : Nat) : Nat.mod a b = a % b := rfl
+private lemma nat_pow_eq (a b : Nat) : Nat.pow a b = a ^ b := rfl
+private lemma nat_beq_eq_beq (a b : Nat) : Nat.beq a b = (a == b) := by
+  rw [Bool.eq_iff_iff]
+  simp [Nat.beq_eq]
+private lemma nat_ble_eq_decide (a b : Nat) : Nat.ble a b = decide (a ≤ b) := by
+  rw [Bool.eq_iff_iff]
+  simp [Nat.ble_eq]
+private lemma nat_blt_eq_decide (a b : Nat) : Nat.blt a b = decide (a < b) := by
+  rw [Bool.eq_iff_iff]
+  simp [Nat.blt_eq]
+private lemma cond_eq_ite {α : Type*} (b : Bool) (t f : α) :
+    cond b t f = if b = true then t else f := by
+  cases b <;> rfl
+
+attribute [local simp] nat_add_eq nat_sub_eq nat_mul_eq nat_div_eq nat_mod_eq nat_pow_eq
+  nat_beq_eq_beq nat_ble_eq_decide nat_blt_eq_decide cond_eq_ite
+
 /-! ## Arithmetic Helper Soundness Proofs -/
+
+private lemma noDivRange_sound (n k d : Nat)
+    (h : noDivRange n k d = true) :
+    ∀ x, d ≤ x → x < d + 2 ^ k → x * x ≤ n → ¬ (x ∣ n) := by
+  induction k generalizing d with
+  | zero =>
+    intro x hx1 hx2 hxsq hdvd
+    have hxeq : x = d := by simp at hx2; omega
+    subst hxeq
+    unfold noDivRange at h
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq, nat_beq_eq_beq, nat_mod_eq] at h
+    split at h
+    · rename_i hlt
+      simp only [decide_eq_true_eq] at hlt
+      omega
+    · have hmod : n % x = 0 := Nat.mod_eq_zero_of_dvd hdvd
+      simp [hmod] at h
+  | succ k' ih =>
+    intro x hx1 hx2 hxsq hdvd
+    unfold noDivRange at h
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
+    split at h
+    · rename_i hlt
+      simp only [decide_eq_true_eq] at hlt
+      have hdd : d * d ≤ x * x := Nat.mul_le_mul hx1 hx1
+      omega
+    · rw [cond_eq_ite] at h
+      split at h
+      · rename_i hleft
+        have hshift : Nat.add d (Nat.shiftLeft 1 k') = d + 2 ^ k' := by
+          simp [Nat.shiftLeft_eq]
+        rw [hshift] at h
+        by_cases hmid : x < d + 2 ^ k'
+        · exact ih d hleft x hx1 hmid hxsq hdvd
+        · have hpow : 2 ^ (k' + 1) = 2 ^ k' + 2 ^ k' := by ring
+          exact ih (d + 2 ^ k') h x (by omega) (by omega) hxsq hdvd
+      · simp at h
+
+private lemma noDivRange_complete {p : Nat} (hp : p.Prime) (k d : Nat) (hd : 2 ≤ d) :
+    noDivRange p k d = true := by
+  induction k generalizing d with
+  | zero =>
+    unfold noDivRange
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq, nat_beq_eq_beq, nat_mod_eq]
+    split
+    · rfl
+    · rename_i hge
+      simp only [decide_eq_true_eq, not_lt] at hge
+      have hnot_dvd : ¬ (d ∣ p) := by
+        intro hdvd
+        rcases hp.eq_one_or_self_of_dvd d hdvd with hd1 | hdp
+        · omega
+        · subst hdp
+          have := hp.two_le
+          nlinarith
+      have hmod : (p % d == 0) = false := by
+        simp only [beq_eq_false_iff_ne, ne_eq]
+        intro h0
+        exact hnot_dvd (Nat.dvd_of_mod_eq_zero h0)
+      simp [hmod]
+  | succ k' ih =>
+    unfold noDivRange
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+    split
+    · rfl
+    · rw [cond_eq_ite]
+      have h1 := ih d hd
+      have h2 := ih (Nat.add d (Nat.shiftLeft 1 k')) (by rw [nat_add_eq]; omega)
+      rw [h1, if_pos rfl]
+      exact h2
 
 private lemma noDivisorFrom_sound (n d fuel : Nat)
     (h : noDivisorFrom n d fuel = true) :
@@ -58,12 +152,15 @@ private lemma noDivisorFrom_sound (n d fuel : Nat)
     omega
   | succ fuel' ih =>
     unfold noDivisorFrom at h
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
     split at h
     · rename_i hgt
+      simp only [decide_eq_true_eq] at hgt
       intro k hk1 _ hk_sq _
       have hdd : d * d ≤ k * k := Nat.mul_le_mul hk1 hk1
       omega
-    · split at h
+    · rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq] at h
+      split at h
       · simp at h
       · rename_i hle hmod
         intro k hk1 hk2 hk_sq hdvd
@@ -73,14 +170,26 @@ private lemma noDivisorFrom_sound (n d fuel : Nat)
           simp [this] at hmod
         · exact ih (d + 1) h k (by omega) (by omega) hk_sq hdvd
 
-/-- Soundness of the computable trial-division primality test `isPrimeBool`. -/
+/-- Soundness of the computable primality test `isPrimeBool`. -/
 theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime := by
   unfold isPrimeBool at h
+  rw [cond_eq_ite, nat_blt_eq_decide] at h
   split at h
   · simp at h
   · rename_i hge
+    simp only [decide_eq_true_eq, not_lt] at hge
     have hn2 : 2 ≤ n := by omega
-    have hnodiv := noDivisorFrom_sound n 2 n h
+    have hnodiv : ∀ k, 2 ≤ k → k * k ≤ n → ¬ (k ∣ n) := by
+      rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
+      split at h
+      · rename_i hlt
+        simp only [decide_eq_true_eq] at hlt
+        intro k hk2 hksq
+        have hk_lt : k < 2 + 2 ^ 10 := by nlinarith
+        exact noDivRange_sound n 10 2 h k hk2 hk_lt hksq
+      · intro k hk2 hksq
+        have hk_lt : k < 2 + n := by nlinarith
+        exact noDivisorFrom_sound n 2 n h k hk2 hk_lt hksq
     rw [Nat.prime_def_lt']
     refine ⟨hn2, fun m hm2 hmlt hm => ?_⟩
     rcases hm with ⟨q, hq⟩
@@ -102,44 +211,125 @@ theorem isPrimeBool_sound {n : Nat} (h : isPrimeBool n = true) : n.Prime := by
     · have hm_sq : m * m ≤ n := by
         calc m * m ≤ m * q := Nat.mul_le_mul_left m hmq
           _ = n := hq.symm
-      exact hnodiv m hm2 (by omega) hm_sq ⟨q, hq⟩
+      exact hnodiv m hm2 hm_sq ⟨q, hq⟩
     · have hqm : q ≤ m := by omega
       have hq_sq : q * q ≤ n := by
         calc q * q ≤ q * m := Nat.mul_le_mul_left q hqm
           _ = m * q := Nat.mul_comm q m
           _ = n := hq.symm
-      exact hnodiv q hq2 (by omega) hq_sq hq_dvd
+      exact hnodiv q hq2 hq_sq hq_dvd
 
 /-- Completeness of `isPrimeBool` for prime inputs. -/
 theorem isPrimeBool_complete {p : Nat} (hp : p.Prime) : isPrimeBool p = true := by
   unfold isPrimeBool
+  rw [cond_eq_ite, nat_blt_eq_decide]
   have hp2 : ¬ (p < 2) := by have := hp.two_le; omega
-  simp only [hp2, ↓reduceIte]
-  suffices ∀ d fuel, 2 ≤ d → noDivisorFrom p d fuel = true from this 2 p (by omega)
-  intro d fuel
-  induction fuel generalizing d with
-  | zero => intro _; rfl
-  | succ fuel' ih =>
-    intro hd2
-    unfold noDivisorFrom
-    split
-    · rfl
-    · rename_i hsq
-      have hnot_dvd : ¬ (d ∣ p) := by
-        intro hdvd
-        rcases hp.eq_one_or_self_of_dvd d hdvd with hd1 | hdp
-        · omega
-        · subst hdp
-          have : d * d > d := by
+  simp only [hp2, decide_false, Bool.false_eq_true, ↓reduceIte]
+  rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+  split
+  · exact noDivRange_complete hp 10 2 (by decide)
+  · suffices ∀ d fuel, 2 ≤ d → noDivisorFrom p d fuel = true from this 2 p (by omega)
+    intro d fuel
+    induction fuel generalizing d with
+    | zero => intro _; rfl
+    | succ fuel' ih =>
+      intro hd2
+      unfold noDivisorFrom
+      rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+      split
+      · rfl
+      · rename_i hsq
+        simp only [decide_eq_true_eq, not_lt] at hsq
+        have hnot_dvd : ¬ (d ∣ p) := by
+          intro hdvd
+          rcases hp.eq_one_or_self_of_dvd d hdvd with hd1 | hdp
+          · omega
+          · subst hdp
             have := hp.two_le
             nlinarith
-          omega
-      have hmod : (p % d == 0) = false := by
-        simp only [beq_eq_false_iff_ne, ne_eq]
-        intro h0
-        exact hnot_dvd (Nat.dvd_of_mod_eq_zero h0)
-      simp only [hmod, Bool.false_eq_true, ↓reduceIte]
-      exact ih (d + 1) (by omega)
+        have hmod : (p % d == 0) = false := by
+          simp only [beq_eq_false_iff_ne, ne_eq]
+          intro h0
+          exact hnot_dvd (Nat.dvd_of_mod_eq_zero h0)
+        rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq]
+        simp only [hmod, Bool.false_eq_true, ↓reduceIte]
+        exact ih (d + 1) (by omega)
+
+private lemma sqrtUpperAux_spec (n fuel hi steps : Nat)
+    (hhi : hi ≤ 2 ^ steps) :
+    let res := sqrtUpperAux n fuel hi steps
+    n < res.1 * res.1 ∧ res.1 ≤ 2 ^ res.2 := by
+  induction fuel generalizing hi steps with
+  | zero =>
+    unfold sqrtUpperAux
+    dsimp only
+    rw [nat_add_eq]
+    constructor
+    · nlinarith
+    · have hpow : n < 2 ^ n := Nat.lt_two_pow_self
+      omega
+  | succ fuel' ih =>
+    unfold sqrtUpperAux
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+    split
+    · rename_i hlt
+      simp only [decide_eq_true_eq] at hlt
+      exact ⟨hlt, hhi⟩
+    · rw [nat_mul_eq, nat_add_eq]
+      apply ih (hi * 2) (steps + 1)
+      have hpow : 2 ^ (steps + 1) = 2 ^ steps * 2 := by ring
+      omega
+
+private lemma natSqrtStep_spec (n lo hi fuel : Nat)
+    (hlo : lo * lo ≤ n) (hhi : n < hi * hi) (hlen : hi - lo ≤ 2 ^ fuel) :
+    let r := natSqrtStep n lo hi fuel
+    r * r ≤ n ∧ n < (r + 1) * (r + 1) := by
+  induction fuel generalizing lo hi with
+  | zero =>
+    unfold natSqrtStep
+    dsimp only
+    have hhi_le : hi ≤ lo + 1 := by simp at hlen; omega
+    refine ⟨hlo, ?_⟩
+    have : hi * hi ≤ (lo + 1) * (lo + 1) := Nat.mul_le_mul hhi_le hhi_le
+    omega
+  | succ fuel' ih =>
+    unfold natSqrtStep
+    rw [cond_eq_ite, nat_ble_eq_decide, nat_add_eq]
+    split
+    · rename_i hle
+      simp only [decide_eq_true_eq] at hle
+      refine ⟨hlo, ?_⟩
+      have : hi * hi ≤ (lo + 1) * (lo + 1) := Nat.mul_le_mul hle hle
+      omega
+    · rename_i hgt
+      simp only [decide_eq_true_eq, not_le] at hgt
+      dsimp only
+      rw [cond_eq_ite, nat_ble_eq_decide, nat_mul_eq, nat_div_eq, nat_add_eq]
+      have hpow : 2 ^ (fuel' + 1) = 2 * 2 ^ fuel' := by ring
+      split
+      · rename_i hmid_le
+        simp only [decide_eq_true_eq] at hmid_le
+        exact ih ((lo + hi) / 2) hi hmid_le hhi (by omega)
+      · rename_i hmid_gt
+        simp only [decide_eq_true_eq, not_le] at hmid_gt
+        exact ih lo ((lo + hi) / 2) hlo hmid_gt (by omega)
+
+/-- Exactness of pure-Init `natSqrt`: `natSqrt n = Nat.sqrt n` for all `n`. -/
+theorem natSqrt_eq_sqrt (n : Nat) : natSqrt n = Nat.sqrt n := by
+  unfold natSqrt
+  rw [cond_eq_ite, nat_ble_eq_decide]
+  split
+  · rename_i hle
+    simp only [decide_eq_true_eq] at hle
+    have h01 : n = 0 ∨ n = 1 := by omega
+    rcases h01 with rfl | rfl <;> decide
+  · rename_i hgt
+    simp only [decide_eq_true_eq, not_le] at hgt
+    have hup := sqrtUpperAux_spec n 256 2 1 (by decide)
+    have hspec := natSqrtStep_spec n 1 (sqrtUpperAux n 256 2 1).1 (sqrtUpperAux n 256 2 1).2
+      (by omega) hup.1 (by have := hup.2; omega)
+    dsimp only
+    exact Nat.eq_sqrt.mpr ⟨hspec.1, by omega⟩
 
 /-- Exactness of `sigmaPrimePow`: `sigmaPrimePow p k = sigma (p ^ k)` for prime `p`. -/
 theorem sigmaPrimePow_eq_sigma {p : Nat} (hp : p.Prime) (k : Nat) :
@@ -154,7 +344,7 @@ theorem sigmaPrimePow_eq_sigma {p : Nat} (hp : p.Prime) (k : Nat) :
   | succ k' ih =>
     have ih' : sigmaPrimePow p k' = ∑ x ∈ Finset.range (k' + 1), p ^ x :=
       ih (by unfold sigma; exact Nat.sum_divisors_prime_pow hp)
-    simp only [sigmaPrimePow, ih']
+    simp only [sigmaPrimePow, nat_add_eq, nat_mul_eq, ih']
     conv_rhs => rw [Finset.sum_range_succ']
     simp only [pow_zero]
     rw [Finset.sum_mul]
@@ -167,6 +357,8 @@ private lemma sigmaNatAux_spec (n d acc : Nat) :
     simp [sigmaNatAux]
   | succ d' ih =>
     unfold sigmaNatAux
+    dsimp only
+    rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq, nat_add_eq]
     rw [ih]
     have hIcc : Finset.Icc 1 (d' + 1) = insert (d' + 1) (Finset.Icc 1 d') := by
       ext x
@@ -252,18 +444,19 @@ private lemma ctxHolds_root {N : Nat} (hodd : Odd N) : CtxHolds BranchCtx.root N
   fixed_suffix := by intro _ h; simp [BranchCtx.root] at h
 
 private lemma higherDivProd_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
-    hs.foldl (fun acc pk => acc * pk.1 ^ pk.2) init = init * higherDivProd hs := by
+    hs.foldl (fun acc pk => Nat.mul acc (Nat.pow pk.1 pk.2)) init = init * higherDivProd hs := by
   unfold higherDivProd
   induction hs generalizing init with
   | nil => simp
   | cons pk rest ih =>
-    simp only [List.foldl_cons, Nat.one_mul]
-    rw [ih (init * pk.1 ^ pk.2), ih (pk.1 ^ pk.2), Nat.mul_assoc]
+    simp only [List.foldl_cons]
+    rw [ih (Nat.mul init (Nat.pow pk.1 pk.2)), ih (Nat.mul 1 (Nat.pow pk.1 pk.2)),
+      nat_mul_eq, nat_mul_eq, nat_pow_eq, Nat.one_mul, Nat.mul_assoc]
 
 private lemma higherDivProd_cons (p k : Nat) (rest : List (Nat × Nat)) :
     higherDivProd ((p, k) :: rest) = p ^ k * higherDivProd rest := by
   unfold higherDivProd
-  simp only [List.foldl_cons, Nat.one_mul]
+  simp only [List.foldl_cons, nat_mul_eq, nat_pow_eq, Nat.one_mul]
   exact higherDivProd_foldl_mul rest (p ^ k)
 
 private lemma higherDivProd_coprime_prime {q : Nat} (hq : q.Prime) (hs : List (Nat × Nat))
@@ -344,32 +537,36 @@ private lemma advanceMinPrime_le {ctx : BranchCtx} {N p q : Nat}
     advanceMinPrime ctx p ≤ q := by
   have hq_ge : ctx.minPrime ≤ q := hctx.min_prime_le q hq_prime hq_dvd hq_not_pref hq_not_hi
   unfold advanceMinPrime
+  rw [cond_eq_ite, nat_add_eq]
   split
   · rename_i hdec
     unfold allOddPrimesDecidedBelow at hdec
+    rw [cond_eq_ite, nat_blt_eq_decide] at hdec
     split at hdec
     · simp at hdec
     · rename_i hle_p
+      simp only [decide_eq_true_eq, not_lt] at hle_p
       have hq_odd : q % 2 = 1 := odd_prime_of_dvd_odd hodd hq_prime hq_dvd
       have hge_p : p ≤ q := by
         by_contra hlt
         have hd_lt : q - ctx.minPrime < p - ctx.minPrime := by omega
-        rw [List.all_eq_true] at hdec
+        rw [nat_sub_eq, List.all_eq_true] at hdec
         have hmem := hdec (q - ctx.minPrime) (List.mem_range.mpr hd_lt)
         have hq_eq : ctx.minPrime + (q - ctx.minPrime) = q := by omega
-        simp only [hq_eq, isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true,
+        simp only [nat_add_eq, cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, hq_eq,
+          isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true,
           Bool.and_self, ↓reduceIte, Bool.or_eq_true] at hmem
         rcases hmem with (hex | hhi) | hexcl
         · unfold BranchCtx.hasExactPrime at hex
           rw [List.any_eq_true] at hex
           rcases hex with ⟨⟨q', e'⟩, hm, heq⟩
-          simp only [beq_iff_eq] at heq
+          simp only [nat_beq_eq_beq, beq_iff_eq] at heq
           subst heq
           exact hq_not_pref ((hctx.prefix_prime_dvd q' hq_prime).mpr ⟨e', hm⟩)
         · unfold BranchCtx.hasAnyHigherPrime at hhi
           rw [List.any_eq_true] at hhi
           rcases hhi with ⟨⟨q', k'⟩, hm, heq⟩
-          simp only [beq_iff_eq] at heq
+          simp only [nat_beq_eq_beq, beq_iff_eq] at heq
           subst heq
           exact hq_not_hi k' hm
         · rw [List.any_eq_true] at hexcl
@@ -450,7 +647,7 @@ private lemma ctxHolds_withHigher {ctx : BranchCtx} {N p e : Nat}
     simp only [BranchCtx.withHigher, setHigherDiv, List.mem_cons, removeHigherPrime_mem] at hmem
     rcases hmem with h_eq | ⟨h_old, _⟩
     · rcases Prod.mk.inj h_eq with ⟨rfl, rfl⟩
-      refine ⟨hp_prime, by omega, hp_dvd, ?_⟩
+      refine ⟨hp_prime, by rw [nat_add_eq, nat_mul_eq]; omega, hp_dvd, ?_⟩
       intro hdvd_pref
       rcases (hctx.prefix_prime_dvd q hp_prime).mp hdvd_pref with ⟨e', he'⟩
       have : ctx.hasExactPrime q = true := by
@@ -549,18 +746,18 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
       prefix_sq := by
         rcases hctx.prefix_sq with ⟨a, ha⟩
         refine ⟨a * p ^ e, ?_⟩
-        simp only [BranchCtx.withExact, ha]
+        simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq, ha]
         ring
       prefix_dvd := hnew_dvd
       prefix_coprime := hnew_coprime
       prefix_sigma := by
-        simp only [BranchCtx.withExact]
+        simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq]
         rw [hctx.prefix_sigma, sigmaPrimePow_eq_sigma hp_prime (2 * e)]
         unfold sigma
         exact (Nat.Coprime.sum_divisors_mul hcop_pref_pe).symm
       prefix_prime_dvd := by
         intro q hq
-        simp only [BranchCtx.withExact, List.mem_cons]
+        simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq, List.mem_cons]
         constructor
         · intro hdvd
           rcases hq.dvd_mul.mp hdvd with hdvd1 | hdvd2
@@ -580,6 +777,7 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
         rcases hctx.higher_valid q k h_old with ⟨hq_prime, hk1, hqk_dvd, hq_not_pref⟩
         refine ⟨hq_prime, hk1, hqk_dvd, ?_⟩
         intro hdvd_new
+        simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq] at hdvd_new
         rcases hq_prime.dvd_mul.mp hdvd_new with h1 | h2
         · exact hq_not_pref h1
         · have hqp : q = p := (Nat.prime_dvd_prime_iff_eq hq_prime hp_prime).mp (hq_prime.dvd_of_dvd_pow h2)
@@ -587,6 +785,7 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
       higher_nodup := removeHigherPrime_nodup hctx.higher_nodup
       min_prime_le := by
         intro q hq hqdvd hqnotpref hqnothi
+        simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq] at hqnotpref
         have hq_ne_p : q ≠ p := by
           intro h
           subst h
@@ -606,15 +805,18 @@ private lemma ctxHolds_withExact {ctx : BranchCtx} {N p e : Nat}
 
 private lemma nextOdd_odd (n : Nat) : nextOdd n % 2 = 1 := by
   unfold nextOdd
+  rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq]
   split <;> rename_i h <;> simp only [beq_iff_eq] at h <;> omega
 
 private lemma nextOdd_ge (n : Nat) : n ≤ nextOdd n := by
   unfold nextOdd
+  rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq]
   split <;> omega
 
 private lemma nextOdd_le_of_odd {n q : Nat} (hq_odd : q % 2 = 1) (hle : n ≤ q) :
     nextOdd n ≤ q := by
   unfold nextOdd
+  rw [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq]
   split <;> rename_i h <;> simp only [beq_iff_eq] at h <;> omega
 
 private lemma list_sort_prod_eq_finset_prod (s : Finset Nat) (f : Nat → Nat) :
@@ -655,33 +857,35 @@ private lemma sigma_prime_pow_mul_pred_le {p : Nat} (hp : p.Prime) (k : Nat) :
   Nat.le_of_lt (sigma_prime_pow_mul_pred_lt hp k)
 
 private lemma higherDivNum_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
-    hs.foldl (fun acc pk => acc * pk.1) init = init * higherDivNum hs := by
+    hs.foldl (fun acc pk => Nat.mul acc pk.1) init = init * higherDivNum hs := by
   unfold higherDivNum
   induction hs generalizing init with
   | nil => simp
   | cons pk rest ih =>
-    simp only [List.foldl_cons, Nat.one_mul]
-    rw [ih (init * pk.1), ih pk.1, Nat.mul_assoc]
+    simp only [List.foldl_cons]
+    rw [ih (Nat.mul init pk.1), ih (Nat.mul 1 pk.1),
+      nat_mul_eq, nat_mul_eq, Nat.one_mul, Nat.mul_assoc]
 
 private lemma higherDivNum_cons (p k : Nat) (rest : List (Nat × Nat)) :
     higherDivNum ((p, k) :: rest) = p * higherDivNum rest := by
   unfold higherDivNum
-  simp only [List.foldl_cons, Nat.one_mul]
+  simp only [List.foldl_cons, nat_mul_eq, Nat.one_mul]
   exact higherDivNum_foldl_mul rest p
 
 private lemma higherDivDen_foldl_mul (hs : List (Nat × Nat)) (init : Nat) :
-    hs.foldl (fun acc pk => acc * (pk.1 - 1)) init = init * higherDivDen hs := by
+    hs.foldl (fun acc pk => Nat.mul acc (Nat.sub pk.1 1)) init = init * higherDivDen hs := by
   unfold higherDivDen
   induction hs generalizing init with
   | nil => simp
   | cons pk rest ih =>
-    simp only [List.foldl_cons, Nat.one_mul]
-    rw [ih (init * (pk.1 - 1)), ih (pk.1 - 1), Nat.mul_assoc]
+    simp only [List.foldl_cons]
+    rw [ih (Nat.mul init (Nat.sub pk.1 1)), ih (Nat.mul 1 (Nat.sub pk.1 1)),
+      nat_mul_eq, nat_mul_eq, nat_sub_eq, Nat.one_mul, Nat.mul_assoc]
 
 private lemma higherDivDen_cons (p k : Nat) (rest : List (Nat × Nat)) :
     higherDivDen ((p, k) :: rest) = (p - 1) * higherDivDen rest := by
   unfold higherDivDen
-  simp only [List.foldl_cons, Nat.one_mul]
+  simp only [List.foldl_cons, nat_mul_eq, nat_sub_eq, Nat.one_mul]
   exact higherDivDen_foldl_mul rest (p - 1)
 
 private lemma higherDivDen_pos (hs : List (Nat × Nat))
@@ -700,6 +904,7 @@ private lemma oddTailDen_pos (m k : Nat) (hm : 3 ≤ m) : 0 < oddTailDen m k := 
   | zero => unfold oddTailDen; decide
   | succ k' ih =>
     unfold oddTailDen
+    simp only [nat_mul_eq, nat_sub_eq, nat_add_eq]
     exact Nat.mul_pos ih (by omega)
 
 private lemma oddSqProd_pos (m k : Nat) (hm : 3 ≤ m) : 0 < oddSqProd m k := by
@@ -707,6 +912,7 @@ private lemma oddSqProd_pos (m k : Nat) (hm : 3 ≤ m) : 0 < oddSqProd m k := by
   | zero => unfold oddSqProd; decide
   | succ k' ih =>
     unfold oddSqProd
+    simp only [nat_mul_eq, nat_add_eq]
     exact Nat.mul_pos ih (Nat.mul_pos (by omega) (by omega))
 
 private lemma oddSqProd_mono {m k1 k2 : Nat} (hm : 3 ≤ m) (hle : k1 ≤ k2) :
@@ -1000,6 +1206,8 @@ private lemma noSinglePrimeSquareSolution_sound {ctx : BranchCtx} {bound m N q :
     rw [← hsigma_N, ← hNq]
     exact h_qpn.2
   unfold noSinglePrimeSquareSolution at hcheck
+  simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_blt_eq_decide,
+    nat_add_eq, nat_sub_eq, nat_mul_eq, nat_div_eq, nat_mod_eq, natSqrt_eq_sqrt] at hcheck
   split at hcheck
   · simp at hcheck
   · rename_i hs_ne0
@@ -1008,10 +1216,12 @@ private lemma noSinglePrimeSquareSolution_sound {ctx : BranchCtx} {bound m N q :
       omega
     split at hcheck
     · rename_i hs_ge
+      simp only [decide_eq_true_eq] at hs_ge
       have hq_pos : 1 ≤ q := Nat.one_le_of_lt hq_prime.one_lt
       have hpref_pos : 1 ≤ ctx.prefixProd := hctx.prefix_pos
       nlinarith
     · rename_i hs_lt
+      simp only [decide_eq_true_eq, not_le] at hs_lt
       have hA_pos : 0 < 2 * ctx.prefixProd - ctx.sigmaPrefix := by omega
       set a := 2 * ctx.prefixProd - ctx.sigmaPrefix
       set s := ctx.sigmaPrefix
@@ -1029,22 +1239,22 @@ private lemma noSinglePrimeSquareSolution_sound {ctx : BranchCtx} {bound m N q :
         nlinarith
       have hsqrt_eq : Nat.sqrt disc = 2 * a * q - s := by
         rw [← hsq, Nat.sqrt_eq]
-      have hrr : (Nat.sqrt disc * Nat.sqrt disc != disc) = false := by
+      have hrr : (!(Nat.sqrt disc * Nat.sqrt disc == disc)) = false := by
         simp [hsqrt_eq, hsq]
       have hsr_eq : s + Nat.sqrt disc = 2 * a * q := by
         rw [hsqrt_eq]
         omega
-      have hmod0 : ((s + Nat.sqrt disc) % (2 * a) != 0) = false := by
+      have hmod0 : (!((s + Nat.sqrt disc) % (2 * a) == 0)) = false := by
         rw [hsr_eq]
         have : (2 * a * q) % (2 * a) = 0 := Nat.mul_mod_right (2 * a) q
         simp [this]
       have hq_div : (s + Nat.sqrt disc) / (2 * a) = q := by
         rw [hsr_eq]
         exact Nat.mul_div_cancel_left q (by omega)
-      change (if (Nat.sqrt disc * Nat.sqrt disc != disc) = true then true
-        else if ((s + Nat.sqrt disc) % (2 * a) != 0) = true then true
+      change (if (!(Nat.sqrt disc * Nat.sqrt disc == disc)) = true then true
+        else if (!((s + Nat.sqrt disc) % (2 * a) == 0)) = true then true
         else decide ((s + Nat.sqrt disc) / (2 * a) < m) ||
-          decide (ctx.prefixProd * (((s + Nat.sqrt disc) / (2 * a)) * ((s + Nat.sqrt disc) / (2 * a))) > bound) ||
+          decide (bound < ctx.prefixProd * (((s + Nat.sqrt disc) / (2 * a)) * ((s + Nat.sqrt disc) / (2 * a)))) ||
           !(isPrimeBool ((s + Nat.sqrt disc) / (2 * a)) && ((s + Nat.sqrt disc) / (2 * a)) % 2 == 1) ||
           ctx.hasExactPrime ((s + Nat.sqrt disc) / (2 * a)) ||
           ctx.excluded.any (fun p => p == ((s + Nat.sqrt disc) / (2 * a)))) = true at hcheck
@@ -1058,7 +1268,7 @@ private lemma noSinglePrimeSquareSolution_sound {ctx : BranchCtx} {bound m N q :
           unfold BranchCtx.hasExactPrime at h
           rw [List.any_eq_true] at h
           rcases h with ⟨⟨q', e'⟩, hm, heq⟩
-          simp only [beq_iff_eq] at heq
+          simp only [nat_beq_eq_beq, beq_iff_eq] at heq
           subst heq
           exact hq_not_pref ((hctx.prefix_prime_dvd q' hq_prime).mpr ⟨e', hm⟩)
       have hq_not_excl : ctx.excluded.any (fun p => p == q) = false := by
@@ -1095,15 +1305,23 @@ private lemma checkTwoPrimeLoop_at {ctx : BranchCtx} {bound pStart pMax fuel p :
   | zero => omega
   | succ fuel' ih =>
     unfold checkTwoPrimeLoop at hloop
+    simp only [cond_eq_ite, nat_blt_eq_decide, nat_beq_eq_beq, nat_mod_eq, nat_add_eq,
+      nat_mul_eq] at hloop
     split at hloop
-    · omega
+    · rename_i hgt; simp only [decide_eq_true_eq] at hgt; omega
     · simp only [Bool.and_eq_true] at hloop
       by_cases heq : p = pStart
       · subst heq
         have hthis := hloop.1
         split at hthis
-        · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne] at hthis
-          exact hthis
+        · simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+            beq_eq_false_iff_ne] at hthis
+          refine ⟨hthis.1, ?_⟩
+          rcases hthis.2 with h1 | h2
+          · left; have : p * p * (p * p) = p * p * p * p := by ring
+            rw [this] at h1; exact h1
+          · right; have : p * p * (p * p) = p * p * p * p := by ring
+            rw [this] at h2; exact h2
         · rename_i hneg
           exfalso
           exact hneg (by simp [hp_prime, hp_odd, hp_not_exact, hp_not_excl])
@@ -1123,8 +1341,9 @@ private lemma allUnassignedPrimesPresentLoop_at {ps : List Nat} {ctx : BranchCtx
   | zero => omega
   | succ fuel' ih =>
     unfold allUnassignedPrimesPresentLoop at hloop
+    simp only [cond_eq_ite, nat_blt_eq_decide, nat_beq_eq_beq, nat_mod_eq, nat_add_eq] at hloop
     split at hloop
-    · omega
+    · rename_i hgt; simp only [decide_eq_true_eq] at hgt; omega
     · simp only [Bool.and_eq_true] at hloop
       by_cases heq : p = pStart
       · subst heq
@@ -1219,19 +1438,20 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     False := by
   cases reason with
   | targetBound =>
-    simp only [checkLeaf, decide_eq_true_eq] at hleaf
+    simp only [checkLeaf, nat_blt_eq_decide, decide_eq_true_eq] at hleaf
     let s : SearchState :=
       { n_l := ctx.forcedDiv, s_l := 0, last_idx := 0, factors := #[],
         sigma_factors := #[], sigma_factors_u64 := #[], active_mask := #[], sigma_mod24 := 0 }
     have hgt : bound < N := ruleA_safe s bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
     omega
   | sieveMod8 p e q =>
-    simp only [checkLeaf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hleaf
+    simp only [checkLeaf, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true,
+      Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq] at hleaf
     rcases hleaf with ⟨⟨⟨⟨hhas, hq_prime_b⟩, hq_ne2⟩, hq_mod⟩, hdiv_mod⟩
     unfold BranchCtx.hasExactVal at hhas
     rw [List.any_eq_true] at hhas
     rcases hhas with ⟨⟨p', e'⟩, hmem, hpe⟩
-    simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+    simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpe
     rcases hpe with ⟨rfl, rfl⟩
     rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, _, hexact⟩
     have hq_prime : q.Prime := isPrimeBool_sound hq_prime_b
@@ -1240,17 +1460,17 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       exact Nat.dvd_of_mod_eq_zero hdiv_mod
     exact rust_sieve_soundness h_qpn hp_prime hq_prime hq_ne2 hq_mod hq_dvd hexact
   | sieveMod3 p e =>
-    simp only [checkLeaf, Bool.and_eq_true, beq_iff_eq] at hleaf
+    simp only [checkLeaf, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true, beq_iff_eq] at hleaf
     rcases hleaf with ⟨⟨hhas, hdiv3⟩, hmod3⟩
     unfold BranchCtx.hasExactVal at hhas
     rw [List.any_eq_true] at hhas
     rcases hhas with ⟨⟨p', e'⟩, hmem, hpe⟩
-    simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+    simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpe
     rcases hpe with ⟨rfl, rfl⟩
     rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, _, hexact⟩
     have h3_dvd_N : 3 ∣ N := by
       unfold BranchCtx.primeDivides BranchCtx.hasExactPrime BranchCtx.hasAnyHigherPrime at hdiv3
-      simp only [Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at hdiv3
+      simp only [nat_beq_eq_beq, Bool.or_eq_true, List.any_eq_true, beq_iff_eq] at hdiv3
       rcases hdiv3 with ⟨⟨p3, e3⟩, hm3, rfl⟩ | ⟨⟨p3, k3⟩, hm3, rfl⟩
       · rcases hctx.exact_valid 3 e3 hm3 with ⟨_, _, he3, hex3⟩
         exact dvd_trans (dvd_pow_self 3 (by omega)) hex3.1
@@ -1262,12 +1482,12 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       exact hmod3
     exact rust_sieve_soundness_mod_3 h_qpn hN_mod3 hp_prime hbad hexact
   | sieveMod5 p e =>
-    simp only [checkLeaf, Bool.and_eq_true, beq_iff_eq] at hleaf
+    simp only [checkLeaf, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true, beq_iff_eq] at hleaf
     rcases hleaf with ⟨hhas, hmod5⟩
     unfold BranchCtx.hasExactVal at hhas
     rw [List.any_eq_true] at hhas
     rcases hhas with ⟨⟨p', e'⟩, hmem, hpe⟩
-    simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+    simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpe
     rcases hpe with ⟨rfl, rfl⟩
     rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, _, hexact⟩
     have hbad : sigma (p' ^ (2 * e')) % 5 = 0 := by
@@ -1287,7 +1507,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     cases hfs : ctx.fixedSuffix with
     | none =>
       rw [hfs] at hleaf
-      simp only [List.all_eq_true, List.mem_range, Bool.and_eq_true, bne_iff_ne] at hleaf
+      simp only [List.all_eq_true, List.mem_range, nat_mod_eq, nat_mul_eq, nat_beq_eq_beq,
+        Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
       let r := sigma (N / ctx.prefixProd) % 24
       have hr_lt : r < 24 := Nat.mod_lt _ (by decide)
       have hbad := hleaf r hr_lt
@@ -1300,13 +1521,15 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       · exact hbad.2 h19
     | some z =>
       rw [hfs] at hleaf
+      simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq] at hleaf
       have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
       have hdiv_eq : N / ctx.prefixProd = z * z := by
         rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
       rw [hdiv_eq] at hsigma_mul
       by_cases hz1 : z = 1
       · subst hz1
-        simp only [beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, bne_iff_ne] at hleaf
+        simp only [beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
+          beq_eq_false_iff_ne] at hleaf
         have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
         rw [hs1, Nat.mul_one] at hsigma_mul
         rw [hsigma_mul] at hreach
@@ -1314,7 +1537,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         · exact hleaf.1 h3
         · exact hleaf.2 h19
       · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, bne_iff_ne] at hleaf
+        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
+          beq_eq_false_iff_ne] at hleaf
         have hz_pos : 0 < z * z := by
           by_contra h0
           have : z * z = 0 := by omega
@@ -1326,7 +1550,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         · exact hleaf.1 h3
         · exact hleaf.2 h19
   | prasadSunitha primeLimit components =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    simp only [checkLeaf, nat_add_eq, nat_blt_eq_decide, nat_div_eq, nat_mul_eq, nat_beq_eq_beq,
+      Bool.and_eq_true, decide_eq_true_eq] at hleaf
     rcases hleaf with ⟨⟨⟨⟨⟨hex3, hex5⟩, hplim⟩, hlen⟩, hex_in⟩, hall_odd⟩
     have hnot3 : ¬ (3 ∣ N) := by
       rw [List.any_eq_true] at hex3
@@ -1411,9 +1636,10 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           omega
         unfold allUnexcludedOddPrimesIn at hall_odd
         rw [List.all_eq_true] at hall_odd
-        have hmem_c := hall_odd q (List.mem_range.mpr (by omega))
-        simp only [isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true, hq_not_ex,
-          Bool.not_false, Bool.and_self, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hmem_c
+        have hmem_c := hall_odd q (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+        simp only [cond_eq_ite, nat_mod_eq, nat_beq_eq_beq, isPrimeBool_complete hq_prime,
+          hq_odd, beq_self_eq_true, hq_not_ex, Bool.not_false, Bool.and_self, ↓reduceIte,
+          List.any_eq_true, beq_iff_eq] at hmem_c
         rcases hmem_c with ⟨c, hcmem, rfl⟩
         exact hcmem
     have hps := prasad_sunitha_component_bound_qpn h_qpn hcop15 hsub
@@ -1421,7 +1647,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     omega
   | eulerCeiling =>
     unfold checkLeaf at hleaf
-    simp only [decide_eq_true_eq] at hleaf
+    simp only [nat_ble_eq_decide, nat_mul_eq, decide_eq_true_eq] at hleaf
     have hN_gt1 : N > 1 := by
       by_contra hle
       have hp_cases : N = 0 ∨ N = 1 := by omega
@@ -1452,23 +1678,23 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       · rcases hctx.higher_valid p2 k2 hm2 with ⟨hp_prime, hk2, hdvd, _⟩
         exact Nat.mem_primeFactors.mpr ⟨hp_prime, dvd_trans (dvd_pow_self p2 (by omega)) hdvd, Nat.ne_of_gt h_qpn.1⟩
     have hnum_fold : ∀ (l : List Nat) (init : Nat),
-        l.foldl (fun acc p => acc * p) init = init * l.prod := by
+        l.foldl (fun acc p => Nat.mul acc p) init = init * l.prod := by
       intro l
       induction l with
       | nil => intro init; simp
       | cons a rest ih =>
         intro init
         simp only [List.foldl_cons, List.prod_cons]
-        rw [ih (init * a), Nat.mul_assoc]
+        rw [ih, nat_mul_eq, Nat.mul_assoc]
     have hden_fold : ∀ (l : List Nat) (init : Nat),
-        l.foldl (fun acc p => acc * (p - 1)) init = init * (l.map (fun p => p - 1)).prod := by
+        l.foldl (fun acc p => Nat.mul acc (Nat.sub p 1)) init = init * (l.map (fun p => p - 1)).prod := by
       intro l
       induction l with
       | nil => intro init; simp
       | cons a rest ih =>
         intro init
         simp only [List.foldl_cons, List.map_cons, List.prod_cons]
-        rw [ih (init * (a - 1)), Nat.mul_assoc]
+        rw [ih, nat_mul_eq, nat_sub_eq, Nat.mul_assoc]
     have hmap_prod : ∀ (f : Nat → Nat) (l : List Nat),
         l.Nodup → (l.map f).prod = ∏ p ∈ l.toFinset, f p := by
       intro f l
@@ -1516,6 +1742,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         ((ctx.eulerCeilingRat.1 : ℚ) / (ctx.eulerCeilingRat.2 : ℚ)) ∧
         (0 : ℚ) < (ctx.eulerCeilingRat.2 : ℚ) := by
       unfold BranchCtx.eulerCeilingRat
+      simp only [cond_eq_ite, nat_beq_eq_beq]
       split
       · rename_i hex35
         simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at hex35
@@ -1549,7 +1776,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       exact_mod_cast hleaf
     linarith
   | coprime3Omega8 primeLimit components =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    simp only [checkLeaf, nat_add_eq, nat_blt_eq_decide, nat_div_eq, nat_mul_eq, nat_beq_eq_beq,
+      Bool.and_eq_true, decide_eq_true_eq] at hleaf
     rcases hleaf with ⟨⟨⟨⟨hex3, hplim⟩, hlen⟩, hex_in⟩, hall_odd⟩
     have hnot3 : ¬ (3 ∣ N) := by
       rw [List.any_eq_true] at hex3
@@ -1618,16 +1846,18 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           omega
         unfold allUnexcludedOddPrimesIn at hall_odd
         rw [List.all_eq_true] at hall_odd
-        have hmem_c := hall_odd q (List.mem_range.mpr (by omega))
-        simp only [isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true, hq_not_ex,
-          Bool.not_false, Bool.and_self, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hmem_c
+        have hmem_c := hall_odd q (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+        simp only [cond_eq_ite, nat_mod_eq, nat_beq_eq_beq, isPrimeBool_complete hq_prime,
+          hq_odd, beq_self_eq_true, hq_not_ex, Bool.not_false, Bool.and_self, ↓reduceIte,
+          List.any_eq_true, beq_iff_eq] at hmem_c
         rcases hmem_c with ⟨c, hcmem, rfl⟩
         exact hcmem
     have hps := coprime_3_component_bound_qpn h_qpn hcop3 hsub
     have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
     omega
   | div3Omega7 primeLimit components =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    simp only [checkLeaf, nat_add_eq, nat_blt_eq_decide, nat_div_eq, nat_mul_eq, nat_beq_eq_beq,
+      Bool.and_eq_true, decide_eq_true_eq] at hleaf
     rcases hleaf with ⟨⟨⟨⟨_, hplim⟩, hlen⟩, hex_in⟩, hall_odd⟩
     have hsub : N.primeFactors ⊆ components.toFinset := by
       intro q hq
@@ -1688,21 +1918,23 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           omega
         unfold allUnexcludedOddPrimesIn at hall_odd
         rw [List.all_eq_true] at hall_odd
-        have hmem_c := hall_odd q (List.mem_range.mpr (by omega))
-        simp only [isPrimeBool_complete hq_prime, hq_odd, beq_self_eq_true, hq_not_ex,
-          Bool.not_false, Bool.and_self, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hmem_c
+        have hmem_c := hall_odd q (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+        simp only [cond_eq_ite, nat_mod_eq, nat_beq_eq_beq, isPrimeBool_complete hq_prime,
+          hq_odd, beq_self_eq_true, hq_not_ex, Bool.not_false, Bool.and_self, ↓reduceIte,
+          List.any_eq_true, beq_iff_eq] at hmem_c
         rcases hmem_c with ⟨c, hcmem, rfl⟩
         exact hcmem
     have hps := baseline_component_bound_qpn h_qpn hsub
     have hcard_le : components.toFinset.card ≤ components.length := List.toFinset_card_le components
     omega
   | mod8ExpBound p e =>
-    simp only [checkLeaf, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hleaf
+    simp only [checkLeaf, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true,
+      Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq] at hleaf
     rcases hleaf with ⟨hhas, hcond⟩
     unfold BranchCtx.hasExactVal at hhas
     rw [List.any_eq_true] at hhas
     rcases hhas with ⟨⟨p', e'⟩, hmem, hpe⟩
-    simp only [Bool.and_eq_true, beq_iff_eq] at hpe
+    simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpe
     rcases hpe with ⟨rfl, rfl⟩
     rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, he1, hexact⟩
     have hp_dvd : p' ∣ N := dvd_trans (dvd_pow_self p' (by omega)) hexact.1
@@ -1732,7 +1964,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       simp at hleaf
     | some z =>
       rw [hfs] at hleaf
-      simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hleaf
+      simp only [nat_blt_eq_decide, nat_beq_eq_beq, nat_mod_eq, nat_add_eq, nat_mul_eq,
+        Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
       rcases hleaf with ⟨hsp_pos, hmod_ne⟩
       have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
       have hz_pos : 0 < z * z := by
@@ -1778,13 +2011,15 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
       by_cases hz1 : z = 1
       · subst hz1
-        simp only [beq_self_eq_true, ↓reduceIte, bne_iff_ne] at hleaf
+        simp only [cond_eq_ite, nat_beq_eq_beq, nat_mul_eq, nat_add_eq, beq_self_eq_true,
+          ↓reduceIte, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
         have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
         rw [hs1, Nat.mul_one] at hsigma_mul
         rw [← hsigma_mul, ← hNz] at hleaf
         exact hleaf h_qpn.2
       · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte, bne_iff_ne] at hleaf
+        simp only [cond_eq_ite, nat_beq_eq_beq, nat_mul_eq, nat_add_eq, hz_beq,
+          Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
         have hz_pos : 0 < z * z := by
           by_contra h0
           have : z * z = 0 := by omega
@@ -1794,7 +2029,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul, ← hNz] at hleaf
         exact hleaf h_qpn.2
   | abundancyOverflow =>
-    simp only [checkLeaf, decide_eq_true_eq] at hleaf
+    simp only [checkLeaf, nat_blt_eq_decide, nat_add_eq, nat_mul_eq, Bool.or_eq_true,
+      Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hleaf
     have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
       (Nat.mul_div_cancel' hctx.prefix_dvd).symm
     have hR_pos : 1 ≤ N / ctx.prefixProd := by
@@ -1808,15 +2044,46 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       conv_lhs => rw [hN_eq]
       unfold sigma
       exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
-    have hsigma_R_ge : N / ctx.prefixProd ≤ sigma (N / ctx.prefixProd) := by
-      unfold sigma
-      have hmem : N / ctx.prefixProd ∈ (N / ctx.prefixProd).divisors :=
-        Nat.mem_divisors.mpr ⟨dvd_refl _, by omega⟩
-      exact Finset.single_le_sum (f := id) (fun _ _ => Nat.zero_le _) hmem
     have hqpn_eq : sigma N = 2 * N + 1 := h_qpn.2
-    nlinarith
-  | abundancyTailBound kMax =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq] at hleaf
+    rcases hleaf with hstrict | ⟨hhi_ne, hgt2⟩
+    · have hsigma_R_ge : N / ctx.prefixProd ≤ sigma (N / ctx.prefixProd) := by
+        unfold sigma
+        have hmem : N / ctx.prefixProd ∈ (N / ctx.prefixProd).divisors :=
+          Nat.mem_divisors.mpr ⟨dvd_refl _, by omega⟩
+        exact Finset.single_le_sum (f := id) (fun _ _ => Nat.zero_le _) hmem
+      nlinarith
+    · cases hhd : ctx.higherDivs with
+      | nil => rw [hhd] at hhi_ne; simp at hhi_ne
+      | cons pk rest =>
+        rcases pk with ⟨p, k⟩
+        have hmem : (p, k) ∈ ctx.higherDivs := by rw [hhd]; exact List.mem_cons_self ..
+        rcases hctx.higher_valid p k hmem with ⟨hp_prime, hk1, hpk_dvd, hp_not_pref⟩
+        have hp_dvd_N : p ∣ N := dvd_trans (dvd_pow_self p (by omega)) hpk_dvd
+        have hp_cop : p.Coprime ctx.prefixProd := hp_prime.coprime_iff_not_dvd.mpr hp_not_pref
+        have hp_dvd_R : p ∣ N / ctx.prefixProd := by
+          rw [hN_eq] at hp_dvd_N
+          exact hp_cop.dvd_of_dvd_mul_left hp_dvd_N
+        have hR_gt1 : 1 < N / ctx.prefixProd :=
+          lt_of_lt_of_le hp_prime.one_lt (Nat.le_of_dvd (by omega) hp_dvd_R)
+        have hsigma_R_ge : N / ctx.prefixProd + 1 ≤ sigma (N / ctx.prefixProd) := by
+          unfold sigma
+          have hmem1 : 1 ∈ (N / ctx.prefixProd).divisors :=
+            Nat.mem_divisors.mpr ⟨one_dvd _, by omega⟩
+          have hmemR : N / ctx.prefixProd ∈ (N / ctx.prefixProd).divisors :=
+            Nat.mem_divisors.mpr ⟨dvd_refl _, by omega⟩
+          have hsub : ({1, N / ctx.prefixProd} : Finset Nat) ⊆ (N / ctx.prefixProd).divisors := by
+            intro x hx
+            simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+            rcases hx with rfl | rfl <;> assumption
+          have hsum := Finset.sum_le_sum_of_subset (f := id) hsub
+          rw [Finset.sum_pair (by omega : 1 ≠ N / ctx.prefixProd)] at hsum
+          simp only [id_eq] at hsum
+          omega
+        have hpref_pos := hctx.prefix_pos
+        nlinarith
+  | abundancyStarvation kMax | abundancyTailBound kMax =>
+    simp only [checkLeaf, checkAbundancyStarvation, nat_ble_eq_decide, nat_blt_eq_decide,
+      nat_add_eq, nat_mul_eq, Bool.and_eq_true, decide_eq_true_eq] at hleaf
     rcases hleaf with ⟨⟨hm3, hbound_gt⟩, habund_le⟩
     set m := nextOdd ctx.minPrime
     have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
@@ -2026,8 +2293,32 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     have hsigma_le_2N : sigma N ≤ 2 * N := Nat.le_of_mul_le_mul_right hle2 haDen_pos
     have hqpn_eq := h_qpn.2
     omega
-  | singlePrimeQuadratic =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hleaf
+  | prefixSigmaCoprime d =>
+    simp only [checkLeaf, nat_blt_eq_decide, nat_beq_eq_beq, nat_mod_eq, Bool.and_eq_true,
+      decide_eq_true_eq, beq_iff_eq] at hleaf
+    rcases hleaf with ⟨⟨hd_gt1, hd_pref⟩, hd_sig⟩
+    have hd_dvd_pref : d ∣ ctx.prefixProd := Nat.dvd_of_mod_eq_zero hd_pref
+    have hd_dvd_sig : d ∣ ctx.sigmaPrefix := Nat.dvd_of_mod_eq_zero hd_sig
+    have hd_dvd_N : d ∣ N := dvd_trans hd_dvd_pref hctx.prefix_dvd
+    have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+      (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+    have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (N / ctx.prefixProd) := by
+      rw [hctx.prefix_sigma]
+      conv_lhs => rw [hN_eq]
+      unfold sigma
+      exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+    have hd_dvd_sigmaN : d ∣ sigma N := by
+      rw [hsigma_mul]
+      exact dvd_mul_of_dvd_left hd_dvd_sig _
+    have hd_dvd_2N : d ∣ 2 * N := dvd_mul_of_dvd_right hd_dvd_N 2
+    have hd_dvd_2N1 : d ∣ 2 * N + 1 := by rw [← h_qpn.2]; exact hd_dvd_sigmaN
+    have hd_dvd_1 : d ∣ 1 := (Nat.dvd_add_right hd_dvd_2N).mp hd_dvd_2N1
+    have hd_le_1 : d ≤ 1 := Nat.le_of_dvd (by decide) hd_dvd_1
+    omega
+  | lastPrimeDiscriminant | singlePrimeQuadratic =>
+    simp only [checkLeaf, checkLastPrimeDiscriminant, nat_ble_eq_decide, nat_blt_eq_decide,
+      nat_beq_eq_beq, nat_add_eq, nat_mul_eq, Bool.and_eq_true, decide_eq_true_eq,
+      Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
     rcases hleaf with ⟨⟨⟨⟨hhi_empty, hm3⟩, hm4_gt⟩, hnot_nl⟩, hno_sq⟩
     set m := nextOdd ctx.minPrime
     have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
@@ -2098,12 +2389,16 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           calc m * m * m * m = (m * m) * (m * m) := by ring
             _ ≤ (q * q) * (u * u) := Nat.mul_le_mul h1 h2
         have hN_gt : bound < N := by
+          have hm4_eq : m * m * (m * m) = m * m * m * m := by ring
+          rw [hm4_eq] at hm4_gt
           calc bound < ctx.prefixProd * (m * m * m * m) := hm4_gt
             _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hR_ge_m4
             _ = N := hN_eq.symm
         omega
   | twoPrimeTerminal pMax =>
-    simp only [checkLeaf, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hleaf
+    simp only [checkLeaf, cond_eq_ite, nat_ble_eq_decide, nat_blt_eq_decide, nat_beq_eq_beq,
+      nat_add_eq, nat_sub_eq, nat_mul_eq, nat_div_eq, Bool.and_eq_true, decide_eq_true_eq,
+      Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
     rcases hleaf with ⟨⟨⟨⟨⟨⟨hhi_empty, hm3⟩, hm6_gt⟩, hpmax4_gt⟩, hnot_nl⟩, hno_sq⟩, hloop⟩
     set m := nextOdd ctx.minPrime
     have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
@@ -2209,6 +2504,8 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
             calc m * m * m * m * m * m = (m * m) * (m * m) * (m * m) := by ring
               _ ≤ (p * p) * (q * q) * (v * v) := Nat.mul_le_mul (Nat.mul_le_mul h1 h2) h3
           have hN_gt : bound < N := by
+            have hm6_eq : m * m * (m * m) * (m * m) = m * m * m * m * m * m := by ring
+            rw [hm6_eq] at hm6_gt
             calc bound < ctx.prefixProd * (m * m * m * m * m * m) := hm6_gt
               _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hR_ge_m6
               _ = N := hN_eq.symm
@@ -2227,6 +2524,9 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
                 = ((pMax + 1) * (pMax + 1)) * ((pMax + 1) * (pMax + 1)) := by ring
               _ ≤ (p * p) * (q * q) := Nat.mul_le_mul h1 h2
           have hN_gt : bound < N := by
+            have hpmax4_eq : (pMax + 1) * (pMax + 1) * ((pMax + 1) * (pMax + 1)) =
+                (pMax + 1) * (pMax + 1) * (pMax + 1) * (pMax + 1) := by ring
+            rw [hpmax4_eq] at hpmax4_gt
             calc bound < ctx.prefixProd * ((pMax + 1) * (pMax + 1) * (pMax + 1) * (pMax + 1)) := hpmax4_gt
               _ ≤ ctx.prefixProd * R := Nat.mul_le_mul_left _ hp4_le_R
               _ = N := hN_eq.symm
@@ -2240,7 +2540,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
             unfold BranchCtx.hasExactPrime at h
             rw [List.any_eq_true] at h
             rcases h with ⟨⟨p', e'⟩, hm, heq⟩
-            simp only [beq_iff_eq] at heq
+            simp only [nat_beq_eq_beq, beq_iff_eq] at heq
             rw [heq] at hm
             exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
         have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
@@ -2299,7 +2599,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
             · have := (Nat.prime_dvd_prime_iff_eq hq_prime hp_prime).mp (hq_prime.dvd_of_dvd_pow h2)
               exact hpq this.symm
           have hN_p_q2 : N = (ctx.withExact p 1).prefixProd * (q * q) := by
-            simp only [BranchCtx.withExact]
+            simp only [BranchCtx.withExact, nat_mul_eq, nat_pow_eq]
             rw [hN_eq, hR_pqv]
             ring
           exact noSinglePrimeSquareSolution_sound hok_p2q2 hctx_p hN_le h_qpn
@@ -2362,6 +2662,7 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     simp [checkNode] at hcheck
   | .splitPrimePower p e notDiv exact higher =>
     unfold checkNode at hcheck
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hcheck
     split at hcheck
     · simp at hcheck
     · rename_i hcond
@@ -2369,10 +2670,10 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
       have hpre : isPrimeBool p = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
           ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
         by_contra hneg
-        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (e ≥ 1) &&
+        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (1 ≤ e) &&
             !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
           cases h1 : isPrimeBool p <;> cases h2 : (p % 2 == 1) <;>
-            cases h3 : decide (e ≥ 1) <;> cases h4 : ctx.hasExactPrime p <;>
+            cases h3 : decide (1 ≤ e) <;> cases h4 : ctx.hasExactPrime p <;>
             cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
         simp [hfalse] at hcond
       rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
@@ -2385,7 +2686,7 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
           unfold BranchCtx.hasHigherDiv at hhas_hi_true
           rw [List.any_eq_true] at hhas_hi_true
           rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hpk
+          simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpk
           rcases hpk with ⟨hp_eq, hk_eq⟩
           rw [← hp_eq, ← hk_eq]
           exact (hctx.higher_valid p' k' hmem).2.2.1
@@ -2410,16 +2711,17 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
             · exact checkNode_sound higher (ctx.withHigher p 1) bound N h_hi
                 (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h3) hN_le h_qpn
         · simp at hcheck
-  | .splitMinPrime pMax noMore children tail =>
+  | .splitMinPrime pMax noMore children tail
+  | .branchNextPrime pMax noMore children tail =>
     unfold checkNode at hcheck
-    dsimp only at hcheck
+    simp only [cond_eq_ite, nat_blt_eq_decide, nat_ble_eq_decide, nat_add_eq] at hcheck
     split at hcheck
     · simp at hcheck
     · rename_i hpre_neg
       have hpre : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
-          decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3)) = true := by
+          decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime)) = true := by
         cases h : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
-            decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3))
+            decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime))
         · simp [h] at hpre_neg
         · rfl
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hpre
@@ -2464,7 +2766,8 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
         by_cases hp_le : p ≤ pMax
         · have hnot_lt : ¬ (pMax < m) := by omega
           unfold allUnassignedPrimesPresent at hall_pres
-          simp only [hnot_lt, ↓reduceIte] at hall_pres
+          simp only [cond_eq_ite, nat_blt_eq_decide, nat_add_eq, nat_div_eq, nat_sub_eq,
+            hnot_lt, decide_false, Bool.false_eq_true, ↓reduceIte] at hall_pres
           have hp_not_exact : ctx.hasExactPrime p = false := by
             cases h : ctx.hasExactPrime p
             · rfl
@@ -2472,7 +2775,7 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
               unfold BranchCtx.hasExactPrime at h
               rw [List.any_eq_true] at h
               rcases h with ⟨⟨p', e'⟩, hm, heq⟩
-              simp only [beq_iff_eq] at heq
+              simp only [nat_beq_eq_beq, beq_iff_eq] at heq
               rw [heq] at hm
               exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
           have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
@@ -2523,7 +2826,7 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
                 have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
                 have hq_odd := odd_prime_of_dvd_odd hodd_N hq hqdvd
                 have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref (by simp [hhi_nil])
-                simp only [BranchCtx.withMinPrimeChoice, Nat.max_le]
+                simp only [BranchCtx.withMinPrimeChoice, nat_add_eq, Nat.max_le]
                 exact ⟨hq_min, by omega⟩
               fixed_suffix := hctx.fixed_suffix }
           exact checkNode_sound child (ctx.withMinPrimeChoice p) bound N hchild_ok hctx_p hN_le h_qpn
@@ -2543,6 +2846,8 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
           exact checkNode_sound tail (ctx.withMinPrime (pMax + 1)) bound N h_tail hctx_tail hN_le h_qpn
   | .splitBipartition zMax children =>
     unfold checkNode at hcheck
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_add_eq, nat_blt_eq_decide, nat_div_eq,
+      nat_mul_eq] at hcheck
     split at hcheck
     · simp at hcheck
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
@@ -2572,10 +2877,10 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
         have h2N : 2 ∣ N := ⟨ctx.prefixProd * (r * (2 * r)), by rw [hNz, hr]; ring⟩
         rcases h2N with ⟨j, hj⟩
         omega
-      have hz_exact : ctx.exactVals.all (fun pe => z % pe.1 != 0) = true := by
+      have hz_exact : ctx.exactVals.all (fun pe => !(z % pe.1 == 0)) = true := by
         rw [List.all_eq_true]
         intro ⟨p, e⟩ hmem
-        simp only [bne_iff_ne]
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
         intro hmod0
         have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
         have hp_prime : p.Prime := (hctx.exact_valid p e hmem).1
@@ -2589,10 +2894,10 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
           Nat.dvd_gcd hp_dvd_pref hp_dvd_NR
         rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
         exact hp_prime.not_dvd_one hgcd
-      have hz_excl : ctx.excluded.all (fun p => z % p != 0) = true := by
+      have hz_excl : ctx.excluded.all (fun p => !(z % p == 0)) = true := by
         rw [List.all_eq_true]
         intro p hmem
-        simp only [bne_iff_ne]
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
         intro hmod0
         have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
         have hp_dvd_N : p ∣ N := by
@@ -2601,7 +2906,8 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
         exact hctx.excluded_not_dvd p hmem hp_dvd_N
       have hz_adm : isAdmissibleSuffixRoot ctx z = true := by
         unfold isAdmissibleSuffixRoot
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+        simp only [nat_ble_eq_decide, nat_beq_eq_beq, nat_mod_eq, Bool.and_eq_true,
+          decide_eq_true_eq, beq_iff_eq]
         exact ⟨⟨⟨hz_pos, hz_odd⟩, hz_exact⟩, hz_excl⟩
       have hz_le : z ≤ zMax := by
         have h1 : ctx.prefixProd * (z * z) ≤ bound := by rw [← hNz]; exact hN_le
@@ -2613,8 +2919,9 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
         omega
       unfold allAdmissiblePresent at hall_adm
       rw [List.all_eq_true] at hall_adm
-      have hz_in := hall_adm z (List.mem_range.mpr (by omega))
-      simp only [hz_adm, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hz_in
+      have hz_in := hall_adm z (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+      simp only [cond_eq_ite, nat_beq_eq_beq, hz_adm, ↓reduceIte, List.any_eq_true,
+        beq_iff_eq] at hz_in
       rcases hz_in with ⟨z', hz'mem, rfl⟩
       rcases checkChildren_mem hch_ok hz'mem with ⟨child, hsz, hchild_ok⟩
       have hctx_z : CtxHolds (ctx.withFixedSuffix z') N :=
@@ -2735,6 +3042,7 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
       exact checkNode_sound shardTree ctx bound N hshard_ok hctx hN_le h_qpn
   | .splitPrimePower p e notDiv exact higher =>
     unfold checkSkeletonNode at hskel
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hskel
     split at hskel
     · simp at hskel
     · rename_i hcond
@@ -2742,10 +3050,10 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
       have hpre : isPrimeBool p = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
           ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
         by_contra hneg
-        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (e ≥ 1) &&
+        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (1 ≤ e) &&
             !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
           cases h1 : isPrimeBool p <;> cases h2 : (p % 2 == 1) <;>
-            cases h3 : decide (e ≥ 1) <;> cases h4 : ctx.hasExactPrime p <;>
+            cases h3 : decide (1 ≤ e) <;> cases h4 : ctx.hasExactPrime p <;>
             cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
         simp [hfalse] at hcond
       rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
@@ -2758,7 +3066,7 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
           unfold BranchCtx.hasHigherDiv at hhas_hi_true
           rw [List.any_eq_true] at hhas_hi_true
           rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
-          simp only [Bool.and_eq_true, beq_iff_eq] at hpk
+          simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpk
           rcases hpk with ⟨hp_eq, hk_eq⟩
           rw [← hp_eq, ← hk_eq]
           exact (hctx.higher_valid p' k' hmem).2.2.1
@@ -2784,16 +3092,17 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
             · exact checkSkeletonNode_sound higher (ctx.withHigher p 1) bound N specs shards h_hi
                 hshards (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h3) hN_le h_qpn
         · simp at hskel
-  | .splitMinPrime pMax noMore children tail =>
+  | .splitMinPrime pMax noMore children tail
+  | .branchNextPrime pMax noMore children tail =>
     unfold checkSkeletonNode at hskel
-    dsimp only at hskel
+    simp only [cond_eq_ite, nat_blt_eq_decide, nat_ble_eq_decide, nat_add_eq] at hskel
     split at hskel
     · simp at hskel
     · rename_i hpre_neg
       have hpre : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
-          decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3)) = true := by
+          decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime)) = true := by
         cases h : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
-            decide (ctx.prefixProd > 0) && decide (nextOdd ctx.minPrime ≥ 3))
+            decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime))
         · simp [h] at hpre_neg
         · rfl
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hpre
@@ -2839,7 +3148,8 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
         by_cases hp_le : p ≤ pMax
         · have hnot_lt : ¬ (pMax < m) := by omega
           unfold allUnassignedPrimesPresent at hall_pres
-          simp only [hnot_lt, ↓reduceIte] at hall_pres
+          simp only [cond_eq_ite, nat_blt_eq_decide, nat_add_eq, nat_div_eq, nat_sub_eq,
+            hnot_lt, decide_false, Bool.false_eq_true, ↓reduceIte] at hall_pres
           have hp_not_exact : ctx.hasExactPrime p = false := by
             cases h : ctx.hasExactPrime p
             · rfl
@@ -2847,7 +3157,7 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
               unfold BranchCtx.hasExactPrime at h
               rw [List.any_eq_true] at h
               rcases h with ⟨⟨p', e'⟩, hm, heq⟩
-              simp only [beq_iff_eq] at heq
+              simp only [nat_beq_eq_beq, beq_iff_eq] at heq
               rw [heq] at hm
               exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
           have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
@@ -2898,7 +3208,7 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
                 have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
                 have hq_odd := odd_prime_of_dvd_odd hodd_N hq hqdvd
                 have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref (by simp [hhi_nil])
-                simp only [BranchCtx.withMinPrimeChoice, Nat.max_le]
+                simp only [BranchCtx.withMinPrimeChoice, nat_add_eq, Nat.max_le]
                 exact ⟨hq_min, by omega⟩
               fixed_suffix := hctx.fixed_suffix }
           exact checkSkeletonNode_sound child (ctx.withMinPrimeChoice p) bound N specs shards
@@ -2919,6 +3229,8 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
             h_tail hshards hctx_tail hN_le h_qpn
   | .splitBipartition zMax children =>
     unfold checkSkeletonNode at hskel
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_add_eq, nat_blt_eq_decide, nat_div_eq,
+      nat_mul_eq] at hskel
     split at hskel
     · simp at hskel
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at hskel
@@ -2948,10 +3260,10 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
         have h2N : 2 ∣ N := ⟨ctx.prefixProd * (r * (2 * r)), by rw [hNz, hr]; ring⟩
         rcases h2N with ⟨j, hj⟩
         omega
-      have hz_exact : ctx.exactVals.all (fun pe => z % pe.1 != 0) = true := by
+      have hz_exact : ctx.exactVals.all (fun pe => !(z % pe.1 == 0)) = true := by
         rw [List.all_eq_true]
         intro ⟨p, e⟩ hmem
-        simp only [bne_iff_ne]
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
         intro hmod0
         have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
         have hp_prime : p.Prime := (hctx.exact_valid p e hmem).1
@@ -2965,10 +3277,10 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
           Nat.dvd_gcd hp_dvd_pref hp_dvd_NR
         rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
         exact hp_prime.not_dvd_one hgcd
-      have hz_excl : ctx.excluded.all (fun p => z % p != 0) = true := by
+      have hz_excl : ctx.excluded.all (fun p => !(z % p == 0)) = true := by
         rw [List.all_eq_true]
         intro p hmem
-        simp only [bne_iff_ne]
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
         intro hmod0
         have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
         have hp_dvd_N : p ∣ N := by
@@ -2977,7 +3289,8 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
         exact hctx.excluded_not_dvd p hmem hp_dvd_N
       have hz_adm : isAdmissibleSuffixRoot ctx z = true := by
         unfold isAdmissibleSuffixRoot
-        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
+        simp only [nat_ble_eq_decide, nat_beq_eq_beq, nat_mod_eq, Bool.and_eq_true,
+          decide_eq_true_eq, beq_iff_eq]
         exact ⟨⟨⟨hz_pos, hz_odd⟩, hz_exact⟩, hz_excl⟩
       have hz_le : z ≤ zMax := by
         have h1 : ctx.prefixProd * (z * z) ≤ bound := by rw [← hNz]; exact hN_le
@@ -2989,8 +3302,9 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
         omega
       unfold allAdmissiblePresent at hall_adm
       rw [List.all_eq_true] at hall_adm
-      have hz_in := hall_adm z (List.mem_range.mpr (by omega))
-      simp only [hz_adm, ↓reduceIte, List.any_eq_true, beq_iff_eq] at hz_in
+      have hz_in := hall_adm z (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+      simp only [cond_eq_ite, nat_beq_eq_beq, hz_adm, ↓reduceIte, List.any_eq_true,
+        beq_iff_eq] at hz_in
       rcases hz_in with ⟨z', hz'mem, rfl⟩
       rcases checkSkeletonChildren_mem hch_ok hz'mem with ⟨child, hsz, hchild_ok⟩
       have hctx_z : CtxHolds (ctx.withFixedSuffix z') N :=
@@ -3085,16 +3399,95 @@ theorem sampleSplitMinPrimeTree1000_passes :
 theorem no_qpn_le_1000 : ∀ N ≤ 1000, ¬ IsQuasiperfect N :=
   checkCert_sound sampleSplitMinPrimeTree1000 1000 sampleSplitMinPrimeTree1000_passes
 
-/-- Positive kernel check: `singlePrimeQuadratic` works in the Lean kernel (zero axioms). -/
+/-- Positive kernel check: `singlePrimeQuadratic` reduces directly via `decide` using pure `natSqrt`. -/
 theorem sampleSinglePrimeQuadratic_passes :
     checkNode (.leaf .singlePrimeQuadratic) (BranchCtx.root.withExact 3 1) 100 = true := by
-  have hctx_eq : BranchCtx.root.withExact 3 1 =
-      { prefixProd := 9, sigmaPrefix := 13, exactVals := [(3, 1)],
-        excluded := [], higherDivs := [], fixedSuffix := none, minPrime := 5 } := rfl
-  rw [hctx_eq]
-  unfold checkNode checkLeaf noSinglePrimeSquareSolution
-  have hsqrt : Nat.sqrt 409 = 20 := (Nat.eq_sqrt.mpr (by decide)).symm
-  simp [nextOdd, hsqrt]
+  decide
+
+/-- Positive kernel check: `lastPrimeDiscriminant` reduces directly via `decide`. -/
+theorem sampleLastPrimeDiscriminant_passes :
+    checkNode (.leaf .lastPrimeDiscriminant) (BranchCtx.root.withExact 3 1) 100 = true := by
+  decide
+
+/-- Negative kernel check: `lastPrimeDiscriminant` rejects when `prefixProd * m^4 ≤ bound`. -/
+theorem negative_lastPrimeDiscriminant_rejected :
+    checkCert (.leaf .lastPrimeDiscriminant) 100 = false := by
+  decide
+
+/-- Positive kernel check: `abundancyOverflow` accepts strict overflow `σ(N_L) > 2 N_L + 1`. -/
+theorem sampleAbundancyOverflow_strict_passes :
+    checkLeaf .abundancyOverflow { prefixProd := 10, sigmaPrefix := 22 } 1000 = true := by
+  decide
+
+/-- Positive kernel check: `abundancyOverflow` accepts `σ(N_L) > 2 N_L` when `higherDivs` is non-empty. -/
+theorem sampleAbundancyOverflow_higher_passes :
+    checkLeaf .abundancyOverflow
+      { prefixProd := 10, sigmaPrefix := 21, higherDivs := [(7, 2)] } 1000 = true := by
+  decide
+
+/-- Negative kernel check: `abundancyOverflow` rejects `σ(N_L) = 2 N_L + 1` when `higherDivs` is empty. -/
+theorem negative_abundancyOverflow_empty_higher_rejected :
+    checkLeaf .abundancyOverflow { prefixProd := 10, sigmaPrefix := 21 } 1000 = false := by
+  decide
+
+/-- Positive kernel check: `abundancyStarvation` accepts a starved branch. -/
+theorem sampleAbundancyStarvation_passes :
+    checkLeaf (.abundancyStarvation 0) (BranchCtx.root.withExact 3 1) 100 = true := by
+  decide
+
+/-- Negative kernel check: `abundancyStarvation` rejects insufficient `kMax`. -/
+theorem negative_abundancyStarvation_rejected :
+    checkCert (.leaf (.abundancyStarvation 0)) 100 = false := by
+  decide
+
+/-- Positive kernel check: `prefixSigmaCoprime` accepts common divisor `d = 7` of `N_L` and `σ(N_L)`. -/
+theorem samplePrefixSigmaCoprime_passes :
+    checkLeaf (.prefixSigmaCoprime 7) { prefixProd := 49, sigmaPrefix := 56 } 1000 = true := by
+  decide
+
+/-- Negative kernel check: `prefixSigmaCoprime` rejects `d = 1` and non-divisors. -/
+theorem negative_prefixSigmaCoprime_d1_rejected :
+    checkLeaf (.prefixSigmaCoprime 1) { prefixProd := 49, sigmaPrefix := 56 } 1000 = false := by
+  decide
+
+theorem negative_prefixSigmaCoprime_nondivisor_rejected :
+    checkLeaf (.prefixSigmaCoprime 3) { prefixProd := 49, sigmaPrefix := 56 } 1000 = false := by
+  decide
+
+/-- Positive kernel check: `branchNextPrime` rules out `N ≤ 1000` via `decide`. -/
+private def sampleBranchNextPrimeTree1000 : CertTree :=
+  .branchNextPrime 5
+    (.leaf .directCheck)
+    [ (3, .splitPrimePower 3 1
+        (.leaf .targetBound)
+        (.leaf (.abundancyStarvation 1))
+        (.splitPrimePower 3 2
+          (.leaf .targetBound)
+          (.leaf (.abundancyStarvation 0))
+          (.splitPrimePower 3 3
+            (.leaf .targetBound)
+            (.leaf (.abundancyStarvation 0))
+            (.leaf .targetBound)))),
+      (5, .splitPrimePower 5 1
+        (.leaf .targetBound)
+        (.leaf (.sieveMod8 5 1 31))
+        (.splitPrimePower 5 2
+          (.leaf .targetBound)
+          (.leaf (.sieveMod8 5 2 71))
+          (.leaf .targetBound))) ]
+    (.leaf (.abundancyStarvation 1))
+
+theorem sampleBranchNextPrimeTree1000_passes :
+    checkCert sampleBranchNextPrimeTree1000 1000 = true := by
+  decide
+
+/-- Negative kernel check: `branchNextPrime` rejects missing prime `5` in `[3, 5]`. -/
+theorem negative_branchNextPrime_missing_prime_rejected :
+    checkCert (.branchNextPrime 5
+      (.leaf .directCheck)
+      [ (3, .leaf .targetBound) ]
+      (.leaf (.abundancyStarvation 1))) 1000 = false := by
+  decide
 
 /-- Negative test: `abundancyTailBound` with insufficient `kMax` is rejected. -/
 theorem negative_abundancy_tail_insufficient_kmax_rejected :

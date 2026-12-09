@@ -1059,13 +1059,13 @@ pub(super) fn build_proof_tree_node(
     Ok(CertTreeNode::SplitBipartition { z_max, children })
 }
 
-struct PendingShard {
-    shard_id: String,
-    rel_file: String,
-    state: CertBranchState,
+pub(super) struct PendingShard {
+    pub(super) shard_id: String,
+    pub(super) rel_file: String,
+    pub(super) state: CertBranchState,
 }
 
-fn build_skeleton_node(
+pub(super) fn build_skeleton_node(
     state: &CertBranchState,
     bound: Uint,
     depth: usize,
