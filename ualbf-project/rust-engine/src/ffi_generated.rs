@@ -112,7 +112,6 @@ extern "C" {
     pub static ualbf_sieve_limit: u64;
     pub static ualbf_max_exponent: u32;
     pub static ualbf_prefix_stop_threshold: u64;
-    pub static ualbf_raycast_gpu_threshold: u32;
     pub static ualbf_raycast_chunk_size: u32;
     pub fn ualbf_check_crt_1155(
         z_val: *mut crate::lean_ffi::lean_object,

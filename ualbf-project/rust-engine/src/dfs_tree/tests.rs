@@ -3785,6 +3785,33 @@ fn collect_tree_stats(
                 );
             }
         }
+        CertTreeNode::BranchNextPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        } => {
+            collect_tree_stats(
+                no_more,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+            for child in children {
+                collect_tree_stats(
+                    &child.tree,
+                    max_exp_by_prime,
+                    saw_abundancy_tail,
+                    saw_split_min_prime,
+                );
+            }
+            collect_tree_stats(
+                tail,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+        }
         CertTreeNode::ShardRef { .. } => {}
     }
 }
@@ -4669,6 +4696,18 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 for ch in children {
                     collect_reasons(&ch.tree, out);
                 }
+            }
+            crate::trace::CertTreeNode::BranchNextPrime {
+                no_more,
+                children,
+                tail,
+                ..
+            } => {
+                collect_reasons(no_more, out);
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+                collect_reasons(tail, out);
             }
             crate::trace::CertTreeNode::ShardRef { .. } => {}
         }

@@ -3,6 +3,7 @@
 pub mod bounds;
 pub mod eval;
 pub mod lean_callbacks;
+pub mod lean_cert;
 pub mod proof_tree;
 
 #[allow(unused_imports)]
@@ -11,6 +12,8 @@ pub use bounds::*;
 pub use eval::*;
 #[allow(unused_imports)]
 pub use lean_callbacks::*;
+#[allow(unused_imports)]
+pub use lean_cert::*;
 #[allow(unused_imports)]
 pub use proof_tree::*;
 

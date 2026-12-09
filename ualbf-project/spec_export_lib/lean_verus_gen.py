@@ -100,7 +100,6 @@ verus! {{
     pub open spec fn lean_pollard_rho_batch_size() -> nat {{ {cfg.pollard_rho_batch_size} }}
     pub open spec fn lean_overflow_threshold_num() -> nat {{ {cfg.overflow_num} }}
     pub open spec fn lean_overflow_threshold_den() -> nat {{ {cfg.overflow_den} }}
-    pub open spec fn lean_raycast_gpu_threshold() -> nat {{ {cfg.raycast_gpu_threshold} }}
     pub open spec fn lean_raycast_chunk_size() -> nat {{ {cfg.raycast_chunk_size} }}
     pub open spec fn lean_conjectural_active() -> bool {{ {str(cfg.conjectural_active).lower()} }}
     pub open spec fn lean_conjectural_max_log10_ceiling() -> nat {{ {cfg.conjectural_max_log10} }}
@@ -186,10 +185,6 @@ verus! {{
 
     pub proof fn prove_overflow_threshold_den_equivalence()
         ensures (crate::manifest_constants::OVERFLOW_THRESHOLD_DEN as nat) == lean_overflow_threshold_den()
-    {{}}
-
-    pub proof fn prove_raycast_gpu_threshold_equivalence()
-        ensures (crate::manifest_constants::RAYCAST_GPU_THRESHOLD as nat) == lean_raycast_gpu_threshold()
     {{}}
 
     pub proof fn prove_raycast_chunk_size_equivalence()

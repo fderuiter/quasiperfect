@@ -11,7 +11,6 @@ from verifier_lib import resolve_verify_cert_attr
 from verifier_lib.manifest import build_verified_manifest_context
 from verifier_lib.witnesses import (
     verify_compositeness_witnesses,
-    verify_gpu_witnesses,
     verify_lattice_witnesses,
 )
 
@@ -235,15 +234,21 @@ def verify_certificate(
     _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch)
     _print_search_summary(tel, allow_truncated_bounds=allow_truncated_bounds)
 
+    if cert.get("gpu_witnesses") is not None:
+        print(
+            "ERROR: Certificate contains unsupported 'gpu_witnesses' field. "
+            "GPU execution and witness verification have been removed; failing closed.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
     lattice_fn = resolve_verify_cert_attr(
         "verify_lattice_witnesses", verify_lattice_witnesses
     )
-    gpu_fn = resolve_verify_cert_attr("verify_gpu_witnesses", verify_gpu_witnesses)
     comp_fn = resolve_verify_cert_attr(
         "verify_compositeness_witnesses", verify_compositeness_witnesses
     )
     lattice_fn(cert, manifest_path)
-    gpu_fn(cert)
     comp_fn(cert, manifest_path)
 
     return cert

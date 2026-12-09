@@ -47,7 +47,6 @@
     "search_bounds.target_min_log10.value": "TUNING.md",
     "search_bounds.pollard_rho.iteration_limit": "TUNING.md",
     "search_bounds.pollard_rho.batch_size": "TUNING.md",
-    "search_bounds.raycast.gpu_threshold": "TUNING.md",
     "search_bounds.raycast.chunk_size": "TUNING.md",
     "euler_ceiling.num": "TUNING.md",
     "euler_ceiling.den": "TUNING.md",
