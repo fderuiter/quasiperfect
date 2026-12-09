@@ -714,3 +714,33 @@ fn test_pollard_rho_brent_and_quick_factor_downcast_boundaries() {
         }
     }
 }
+
+#[test]
+fn test_trial_divide_u512_batched_prime_products_reduces_u512_mods() {
+    // 2^130 + 17 is > 2^128 and has no prime factor <= 10,000 (or few), forcing full trial division
+    // through primes < 10,000. Batching into 64-bit prime products must cut 512-bit modulo calls
+    // from 1,229 down to < 300 while preserving exact factorization.
+    let trial = shared_trial_sieve();
+    let large_composite = ((Uint::one() << 130) + Uint::from_u64(9)) * Uint::from_u64(9_973);
+    reset_u512_trial_div_call_count();
+    let res = quick_factor_u256_with_sieve(large_composite, trial);
+    let calls = u512_trial_div_call_count();
+    assert!(
+        calls > 0 && calls < 300,
+        "Batched 512-bit trial division should use < 300 u512 mod calls (vs 1,229 unbatched), got {calls}"
+    );
+    match res {
+        FactorizationResult::Complete(facs) => {
+            assert!(
+                facs.contains(&Uint::from_u64(9_973)),
+                "Must extract prime factor 9973"
+            );
+            let mut prod = Uint::one();
+            for &f in &facs {
+                prod *= f;
+            }
+            assert_eq!(prod, large_composite);
+        }
+        other => panic!("Expected Complete factorization, got {other:?}"),
+    }
+}

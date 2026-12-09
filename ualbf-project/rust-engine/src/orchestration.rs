@@ -1501,6 +1501,11 @@ pub(crate) fn run_engine(cli: EngineCli) {
     let shutdown_flag = register_shutdown_signals();
 
     let phase2_start = std::time::Instant::now();
+    let _phase2_witness_guard = if bootstrap.skip_cert || !cfg!(feature = "signing") {
+        Some(crate::math_utils::CompositenessWitnessRecordingGuard::disable())
+    } else {
+        None
+    };
     let mut outcome = match mode {
         "controller" => run_controller_mode(
             config,

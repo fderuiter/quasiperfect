@@ -36,6 +36,18 @@ static COMPOSITENESS_WITNESSES: [WitnessShard; COMPOSITENESS_WITNESS_SHARDS] =
 
 static NEXT_WITNESS_SHARD_SLOT: AtomicUsize = AtomicUsize::new(0);
 static COMPOSITENESS_WITNESS_RECORDING_ENABLED: AtomicBool = AtomicBool::new(true);
+#[cfg(test)]
+static WITNESS_SHARD_MUTEX_ACQUISITIONS: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(test)]
+pub(crate) fn reset_witness_shard_mutex_acquisitions() {
+    WITNESS_SHARD_MUTEX_ACQUISITIONS.store(0, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+pub(crate) fn witness_shard_mutex_acquisitions() -> usize {
+    WITNESS_SHARD_MUTEX_ACQUISITIONS.load(Ordering::SeqCst)
+}
 
 thread_local! {
     static WITNESS_SHARD_SLOT: usize =
@@ -133,6 +145,8 @@ pub fn add_compositeness_witness(witness: CompositenessWitness) {
     });
     if !captured_locally && is_compositeness_witness_recording_enabled() {
         let shard = &COMPOSITENESS_WITNESSES[current_witness_shard_index()];
+        #[cfg(test)]
+        WITNESS_SHARD_MUTEX_ACQUISITIONS.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut lock) = shard.bucket.lock() {
             lock.push(witness);
         }
@@ -1124,6 +1138,11 @@ fn trial_divide_u128(
     Uint::from_u128(n_u128)
 }
 
+pub fn shared_trial_sieve() -> &'static TrialSieve {
+    static SHARED_SIEVE: std::sync::OnceLock<TrialSieve> = std::sync::OnceLock::new();
+    SHARED_SIEVE.get_or_init(|| TrialSieve::new(1_000_000))
+}
+
 fn trial_divide_u512(
     mut remaining: Uint,
     primes: &[u64],
@@ -1136,20 +1155,48 @@ fn trial_divide_u512(
     if let Some(n128) = remaining.try_as_u128() {
         return trial_divide_u128(n128, primes, 0, trial, factors);
     }
-    for (idx, &p) in primes.iter().enumerate() {
-        #[cfg(test)]
-        U512_TRIAL_DIV_CALLS.with(|c| c.set(c.get() + 1));
-        let p_u = Uint::from_u64(p);
-        while remaining % p_u == Uint::zero() {
-            factors.push(p_u);
-            remaining /= p_u;
-            if let Some(rem64) = remaining.try_as_u64() {
-                return Uint::from_u64(trial_divide_u64(rem64, primes, idx, trial, factors));
+    let mut batch_start = 0usize;
+    while batch_start < primes.len() {
+        let mut batch_prod = 1u64;
+        let mut batch_end = batch_start;
+        while batch_end < primes.len() {
+            let p = primes[batch_end];
+            if p <= 1 {
+                batch_end += 1;
+                continue;
             }
-            if let Some(rem128) = remaining.try_as_u128() {
-                return trial_divide_u128(rem128, primes, idx, trial, factors);
+            if let Some(next_prod) = batch_prod.checked_mul(p) {
+                batch_prod = next_prod;
+                batch_end += 1;
+            } else {
+                break;
             }
         }
+        if batch_end == batch_start {
+            batch_start += 1;
+            continue;
+        }
+        #[cfg(test)]
+        U512_TRIAL_DIV_CALLS.with(|c| c.set(c.get() + 1));
+        let rem_u64 = (remaining % Uint::from_u64(batch_prod)).as_u64();
+        for (offset, &p) in primes[batch_start..batch_end].iter().enumerate() {
+            if p <= 1 || !rem_u64.is_multiple_of(p) {
+                continue;
+            }
+            let idx = batch_start + offset;
+            let p_u = Uint::from_u64(p);
+            while remaining % p_u == Uint::zero() {
+                factors.push(p_u);
+                remaining /= p_u;
+                if let Some(rem64) = remaining.try_as_u64() {
+                    return Uint::from_u64(trial_divide_u64(rem64, primes, idx, trial, factors));
+                }
+                if let Some(rem128) = remaining.try_as_u128() {
+                    return trial_divide_u128(rem128, primes, idx, trial, factors);
+                }
+            }
+        }
+        batch_start = batch_end;
     }
     remaining
 }
