@@ -70,6 +70,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/math/tests/modular_arithmetic.rs`
     - `rust-engine/src/math/tests/primality_and_factorization.rs`
     - `rust-engine/src/math/tests/proptests.rs`
+    - `rust-engine/src/orchestration/tests.rs`
     - `rust-engine/src/policy/tests/bounds_and_modes.rs`
     - `rust-engine/src/policy/tests/cli_and_env.rs`
     - `rust-engine/src/policy/tests/json_config.rs`
