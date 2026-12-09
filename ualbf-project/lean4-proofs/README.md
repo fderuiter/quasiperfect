@@ -99,6 +99,9 @@ lean4-proofs/
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
+- **`UALBF/QPN/ReflectiveCertCore.lean`**, **`UALBF/QPN/ReflectiveCertSoundness.lean`**
+  Shared pure-kernel reflective certificate primitives and parameterized soundness proofs factored out of the QPN verifiers (`HagisCohenCore.lean`, `HagisCohenVerifier.lean`, `Div3Omega8Core.lean`, `Div3Omega8Verifier.lean`). `ReflectiveCertCore.lean` has zero Mathlib imports (pure Lean 4 Init Nat/Bool primality, entry arithmetic, exponent-witness, last-prime-witness, and multilinear-lift primitives). `ReflectiveCertSoundness.lean` proves their soundness parameterized by `RemMode` and `LastPrimeWitness` (zero custom axioms, zero sorry, zero native_decide).
+
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
@@ -199,6 +202,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenVerifier.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/ReflectiveCertCore.lean`
+- `UALBF/QPN/ReflectiveCertSoundness.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`
