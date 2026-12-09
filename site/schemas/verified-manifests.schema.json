@@ -10,6 +10,7 @@
     "hashes",
     "bounds",
     "theorems",
+    "tcb_files",
     "proof_files_count",
     "cross_language_bindings_count"
   ],
@@ -61,7 +62,8 @@
         "touchard_mod_24",
         "miller_rabin_20_base_sufficiency",
         "conjectural_bounds",
-        "prime_factor_list"
+        "prime_factor_list",
+        "verified_bounds"
       ],
       "properties": {
         "omega_bounds": {
@@ -266,6 +268,24 @@
             "type": "integer",
             "minimum": 2
           }
+        },
+        "verified_bounds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["highest_verified_log10", "milestones"],
+          "properties": {
+            "highest_verified_log10": {
+              "type": ["integer", "null"],
+              "minimum": 1
+            },
+            "milestones": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/definitions/verifiedMilestone"
+              }
+            }
+          }
         }
       }
     },
@@ -274,6 +294,13 @@
       "minItems": 1,
       "items": {
         "$ref": "#/definitions/theoremEntry"
+      }
+    },
+    "tcb_files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/tcbFileEntry"
       }
     },
     "proof_files_count": {
@@ -401,6 +428,70 @@
         "hypothesis_dependency": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "tcbFileEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "checksum"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "checksum": {
+          "$ref": "#/definitions/sha256Hex"
+        }
+      }
+    },
+    "verifiedMilestone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "target_log10",
+        "reference",
+        "status",
+        "artifact_url",
+        "bundle_sha256",
+        "root_sha256",
+        "shard_count"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target_log10": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifact_url": {
+          "type": ["string", "null"]
+        },
+        "bundle_sha256": {
+          "type": ["string", "null"]
+        },
+        "root_sha256": {
+          "type": ["string", "null"]
+        },
+        "shard_count": {
+          "type": ["integer", "null"],
+          "minimum": 1
         }
       }
     }

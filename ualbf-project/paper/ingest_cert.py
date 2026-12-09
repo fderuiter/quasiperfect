@@ -1,6 +1,7 @@
 import argparse
 import collections
 import json
+import math
 import os
 import re
 import subprocess
@@ -239,6 +240,52 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
         sys.exit(1)
 
     return manifest_data_macros, manifest_path
+
+
+def _extract_bound_int(mapping: dict, key: str, default: int = 0) -> int:
+    """Extract an integer bound from search_bounds (supporting {'value': int} or int)."""
+    raw = mapping.get(key, default)
+    if isinstance(raw, dict):
+        raw = raw.get("value", default)
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return default
+    return raw
+
+
+def _compute_sieve_macros(bounds: dict) -> tuple[int, int, str]:
+    """Derive (prefix_stop_threshold, effective_sieve_limit, sieve_limit_mode) from bounds_manifest.json.
+
+    Matches rust-engine/src/sieve.rs::compute_effective_sieve_limit.
+    """
+    sb = bounds.get("search_bounds", {})
+    if not isinstance(sb, dict):
+        return 0, 0, "dynamic"
+
+    configured_limit = _extract_bound_int(sb, "sieve_limit", 0)
+    max_exponent = _extract_bound_int(sb, "max_exponent", 0)
+    prefix_stop_threshold = _extract_bound_int(sb, "prefix_stop_threshold", 0)
+    target_max_log10 = _extract_bound_int(sb, "target_max_log10", 0)
+
+    if configured_limit == 0 and max_exponent == 0:
+        sieve_mode = "dynamic"
+    elif configured_limit > 0 and max_exponent > 0:
+        sieve_mode = "static"
+    else:
+        sieve_mode = "hybrid"
+
+    if configured_limit > 0:
+        effective_limit = configured_limit
+    else:
+        target_bound = 10**target_max_log10 if target_max_log10 > 0 else 0
+        if prefix_stop_threshold > 0 and target_bound > 0:
+            effective_bound = min(prefix_stop_threshold, target_bound)
+        else:
+            effective_bound = prefix_stop_threshold or target_bound
+        effective_limit = (
+            max(math.isqrt(effective_bound), 3) if effective_bound > 0 else 0
+        )
+
+    return prefix_stop_threshold, effective_limit, sieve_mode
 
 
 def write_telemetry_tex(
@@ -527,6 +574,52 @@ def write_telemetry_tex(
         )
 
         all_thms = manifest_data_macros.get("theorems", [])
+        proven_thms = [
+            t
+            for t in all_thms
+            if str(t.get("status", "")).strip().lower() in ("proven", "verified")
+        ]
+        conjectural_thms = [
+            t
+            for t in all_thms
+            if str(t.get("status", "")).strip().lower() == "conjectural"
+        ]
+        other_thms = [
+            t
+            for t in all_thms
+            if str(t.get("status", "")).strip().lower()
+            not in ("proven", "verified", "conjectural")
+        ]
+
+        module_counts: dict[str, dict[str, int]] = {}
+        for thm in all_thms:
+            mod_file = thm.get("file")
+            if isinstance(mod_file, str) and mod_file.strip():
+                mod_key = mod_file.strip()
+                if mod_key not in module_counts:
+                    module_counts[mod_key] = {"proven": 0, "conjectural": 0, "other": 0}
+                st = str(thm.get("status", "")).strip().lower()
+                if st in ("proven", "verified"):
+                    module_counts[mod_key]["proven"] += 1
+                elif st == "conjectural":
+                    module_counts[mod_key]["conjectural"] += 1
+                else:
+                    module_counts[mod_key]["other"] += 1
+
+        prefix_stop_threshold, effective_sieve_limit, sieve_limit_mode = (
+            _compute_sieve_macros(bounds)
+        )
+        telemetry_lines.extend(
+            [
+                f"\\newcommand{{\\ManifestPrefixStopThreshold}}{{{prefix_stop_threshold:,}}}\n",
+                f"\\newcommand{{\\ManifestEffectiveSieveLimit}}{{{effective_sieve_limit:,}}}\n",
+                f"\\newcommand{{\\ManifestSieveLimitMode}}{{{sieve_limit_mode}}}\n",
+                f"\\newcommand{{\\ManifestProvenTheoremCount}}{{{len(proven_thms)}}}\n",
+                f"\\newcommand{{\\ManifestConjecturalTheoremCount}}{{{len(conjectural_thms)}}}\n",
+                f"\\newcommand{{\\ManifestModuleCount}}{{{len(module_counts)}}}\n",
+            ]
+        )
+
         for thm in all_thms:
             name = thm["name"]
             status = thm["status"]
@@ -537,21 +630,46 @@ def write_telemetry_tex(
                 f"\\newcommand{{\\{macro_name}Status}}{{{status}}}\n"
             )
 
-        verif_lines = [
-            "\\begin{table}[h]\n",
-            "\\centering\n",
-            "\\begin{tabular}{|l|l|}\n",
-            "\\hline\n",
-            "\\textbf{Component} & \\textbf{Cryptographic Certificate (SHA-256)} \\\\\n",
-            "\\hline\n",
-        ]
-        proven_thms = [t for t in all_thms if t.get("status") in ("proven", "verified")]
-        conjectural_thms = [t for t in all_thms if t.get("status") == "conjectural"]
-        other_thms = [
-            t
-            for t in all_thms
-            if t.get("status") not in ("proven", "verified", "conjectural")
-        ]
+        verif_lines: list[str] = []
+        if module_counts:
+            verif_lines.extend(
+                [
+                    "\\begin{table}[htbp]\n",
+                    "\\centering\n",
+                    "\\begin{tabular}{|l|r|r|}\n",
+                    "\\hline\n",
+                    "\\textbf{Lean~4 Module} & \\textbf{Proven} & \\textbf{Conjectural} \\\\\n",
+                    "\\hline\n",
+                ]
+            )
+            for mod_file in sorted(module_counts):
+                mod_escaped = mod_file.replace("_", "\\_")
+                counts = module_counts[mod_file]
+                verif_lines.append(
+                    f"\\texttt{{{mod_escaped}}} & {counts['proven']} & {counts['conjectural']} \\\\\n"
+                )
+            verif_lines.extend(
+                [
+                    "\\hline\n",
+                    f"\\textbf{{Total ({len(module_counts)} modules)}} & \\textbf{{{len(proven_thms)}}} & \\textbf{{{len(conjectural_thms)}}} \\\\\n",
+                    "\\hline\n",
+                    "\\end{tabular}\n",
+                    "\\caption{Module-level Lean~4 theorem coverage synchronized with \\texttt{proof\\_manifest.json}.}\n",
+                    "\\label{tab:module_manifest}\n",
+                    "\\end{table}\n\n",
+                ]
+            )
+
+        verif_lines.extend(
+            [
+                "\\begin{table}[h]\n",
+                "\\centering\n",
+                "\\begin{tabular}{|l|l|}\n",
+                "\\hline\n",
+                "\\textbf{Component} & \\textbf{Cryptographic Certificate (SHA-256)} \\\\\n",
+                "\\hline\n",
+            ]
+        )
 
         if proven_thms or other_thms:
             verif_lines.append("\\multicolumn{2}{|c|}{\\textbf{Lean Theorems}} \\\\\n")
@@ -620,6 +738,25 @@ def strip_latex_comment(line: str) -> str:
         return line[:pos]
 
 
+REMOVED_ARCHITECTURE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("Rns512", re.compile(r"\bRns512\b")),
+    ("RNS512", re.compile(r"\bRNS512\b")),
+    ("Apple Metal", re.compile(r"\bApple\s+Metal\b")),
+    ("Montgomery", re.compile(r"\bMontgomery\b")),
+]
+
+LEGACY_SIEVE_BOUND_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    ("250,000", re.compile(r"(?<![0-9])250(?:\{,\}|,)000(?![0-9])")),
+    ("2e \\le 8", re.compile(r"2e\s*\\le\s*8(?![0-9])")),
+    (
+        "2e \\in \\{2, 4, 6, 8\\}",
+        re.compile(r"2e\s*\\in\s*\\\{\s*2\s*,\s*4\s*,\s*6\s*,\s*8\s*\\\}"),
+    ),
+]
+
+HISTORICAL_CITATION_DIRECTIVE = "allow-historical-citation"
+
+
 def check_manuscript_compliance(
     base_dir: str | None = None,
     telemetry_tex_path: str | None = None,
@@ -641,16 +778,23 @@ def check_manuscript_compliance(
         )
 
     target_exponent_bounds = set()
+    dynamic_sieve_mode = False
     if os.path.exists(bounds_path):
         try:
             bdata = cert_util.BoundedJSONLoader().load_file(bounds_path)
             sb = bdata.get("search_bounds", {})
-            for k, v in sb.items():
-                if "log10" in k:
-                    if isinstance(v, dict) and "value" in v:
-                        target_exponent_bounds.add(str(v["value"]))
-                    elif isinstance(v, (int, str)):
-                        target_exponent_bounds.add(str(v))
+            if isinstance(sb, dict):
+                has_sieve_cfg = "sieve_limit" in sb or "max_exponent" in sb
+                if has_sieve_cfg:
+                    sieve_lim = _extract_bound_int(sb, "sieve_limit", 0)
+                    max_exp = _extract_bound_int(sb, "max_exponent", 0)
+                    dynamic_sieve_mode = sieve_lim == 0 or max_exp == 0
+                for k, v in sb.items():
+                    if "log10" in k:
+                        if isinstance(v, dict) and "value" in v:
+                            target_exponent_bounds.add(str(v["value"]))
+                        elif isinstance(v, (int, str)):
+                            target_exponent_bounds.add(str(v))
             cb = bdata.get("conjectural_bounds", {})
             for k, v in cb.items():
                 if "log10" in k:
@@ -695,14 +839,24 @@ def check_manuscript_compliance(
                 )
                 with open(file_path, encoding="utf-8") as tf:
                     lines_tf = tf.readlines()
+                in_historical_note = False
                 for line_no, linetf in enumerate(lines_tf, 1):
                     code_line = strip_latex_comment(linetf)
+                    if re.search(r"\\begin\{historicalnote\}", code_line):
+                        in_historical_note = True
+                    if re.search(r"\\end\{historicalnote\}", code_line):
+                        in_historical_note = False
+                        continue
                     if not code_line.strip():
                         continue
 
+                    allow_historical = (
+                        in_historical_note or HISTORICAL_CITATION_DIRECTIVE in linetf
+                    )
+
                     # Requirement 3: Reject manual inline definitions or redefinitions
                     for m in re.finditer(
-                        r"\\(?:newcommand|def|renewcommand|providecommand)\s*\{?\\(?:Claimed|Telemetry)[A-Za-z0-9_]+\}?",
+                        r"\\(?:newcommand|def|renewcommand|providecommand)\s*\{?\\(?:Claimed|Telemetry|Manifest)[A-Za-z0-9_]+\}?",
                         code_line,
                     ):
                         print(
@@ -734,6 +888,24 @@ def check_manuscript_compliance(
                                 file=sys.stderr,
                             )
                             has_errors = True
+
+                    if not allow_historical:
+                        for term_label, pattern in REMOVED_ARCHITECTURE_PATTERNS:
+                            if pattern.search(code_line):
+                                print(
+                                    f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active CPU-only bnum::types::U512 / BigUint architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}').",
+                                    file=sys.stderr,
+                                )
+                                has_errors = True
+
+                        if dynamic_sieve_mode:
+                            for bound_label, pattern in LEGACY_SIEVE_BOUND_PATTERNS:
+                                if pattern.search(code_line):
+                                    print(
+                                        f"Error in {rel_file_path}:{line_no}: Hardcoded legacy sieve bound '{bound_label}' detected while bounds_manifest.json is in dynamic mode. Use '\\ManifestEffectiveSieveLimit', '\\ManifestPrefixStopThreshold', and '\\ManifestSieveLimitMode' macros instead.",
+                                        file=sys.stderr,
+                                    )
+                                    has_errors = True
 
     if has_errors:
         if raise_on_error:

@@ -1,19 +1,24 @@
 ---
 import ProofGraphIsland from '../components/islands/ProofGraphIsland';
-import TheoremExplorerIsland, {
-  type FfiBindingView,
-  type FileModuleInfo,
-} from '../components/islands/TheoremExplorerIsland';
+import TheoremExplorerIsland, { type FileModuleInfo } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
-import { getTheoremByName, loadProofManifest, theoremSourceUrl } from '../lib/manifests';
+import { getTheoremByName, loadProofManifest, REPO_BASE_URL, theoremSourceUrl } from '../lib/manifests';
 
 const proofManifest = loadProofManifest();
 const graphNodes = buildLeanProofGraph();
 const compactGraphNodes = graphNodes
   .map((node) => {
+    const nodePrefix = `${node.file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
     const thms = node.theorems
-      .map((t) => `${t.name};${t.status === 'conjectural' ? 'c' : 'p'};${t.hypothesis_dependency ?? ''}`)
+      .map((t) => {
+        const shortName = t.name.startsWith(nodePrefix) ? `.${t.name.slice(nodePrefix.length)}` : t.name;
+        const hyp = t.hypothesis_dependency ?? '';
+        if (t.status !== 'conjectural' && !hyp) {
+          return shortName;
+        }
+        return `${shortName};${t.status === 'conjectural' ? 'c' : 'p'};${hyp}`;
+      })
       .join('|');
     return [
       node.id,
@@ -55,40 +60,63 @@ const compactTheorems = proofManifest.theorems
         moduleId: mod.id,
         moduleLabel: mod.label,
         layer: mod.layer,
+        checksum: thm.checksum,
       });
     }
     const layer = explorerFiles[fileIdx].layer;
     layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
+    const filePrefix = `${thm.file.replace(/\.lean$/, '').replace(/\//g, '.')}.`;
+    const shortName = thm.name.startsWith(filePrefix) ? `.${thm.name.slice(filePrefix.length)}` : thm.name;
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
-    return `${thm.name}\t${fileIdx}\t${statusCode}\t${thm.checksum}\t${thm.hypothesis_dependency ?? ''}`;
+    const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
+    const hyp = thm.hypothesis_dependency ?? '';
+    if (statusCode === 'p' && !checksumOverride && !hyp) {
+      return `${shortName}\t${fileIdx}`;
+    }
+    if (!checksumOverride && !hyp) {
+      return `${shortName}\t${fileIdx}\t${statusCode}`;
+    }
+    return `${shortName}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${hyp}`;
   })
   .join('\n');
 
-const layerOptions = PROOF_LAYERS.map((layer) => ({
+const compactExplorerFiles = explorerFiles
+  .map((f) => [f.file, f.moduleId, f.moduleLabel, f.layer, f.checksum ?? ''].join('\t'))
+  .join('\n');
+const compactModuleOptions = moduleOptions.map((m) => [m.id, m.label, m.layer, m.count].join('\t')).join('\n');
+
+const compactLayers = PROOF_LAYERS.map((layer) => ({
   layer,
   count: layerCounts.get(layer) ?? 0,
-})).filter((opt) => opt.count > 0);
+}))
+  .filter((opt) => opt.count > 0)
+  .map((opt) => `${opt.layer}\t${opt.count}`)
+  .join('\n');
 
-const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map((b) => ({
-  section: b.section,
-  lean_symbols: b.lean_symbols,
-  rust_functions: b.rust_functions,
-  lean_files: b.lean_files,
-  rust_files: b.rust_files,
-}));
+const compactFfiBindings = proofManifest.cross_language_bindings
+  .map((b) =>
+    [
+      b.section,
+      b.lean_symbols.join('|'),
+      b.rust_functions.join('|'),
+      b.lean_files.join('|'),
+      b.rust_files.join('|'),
+    ].join('\t'),
+  )
+  .join('\n');
 ---
 
 <BaseLayout
   title="Lean 4 Proofs"
-  description="Interactive Lean 4 module dependency graph and complete manifest-backed theorem registry from ualbf-project/proof_manifest.json."
+  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from ualbf-project/proof_manifest.json."
   currentPath="/proofs/"
 >
   <section class="hero" aria-labelledby="proofs-heading">
     <p class="eyebrow">Lean 4 Formal Verification Registry</p>
     <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
     <p class="lead">
-      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem below is
-      pinned by its file path and SHA-256 checksum. Verified logic hash:{' '}
+      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem and trusted
+      computing base file below is pinned by its path and SHA-256 checksum. Verified logic hash:{' '}
       <span class="hash">{proofManifest.verified_logic_hash}</span>.
     </p>
     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -96,6 +124,7 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
       <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
       <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
       <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
+      <span class="pill pill-neutral">{proofManifest.tcb_files.length} TCB files</span>
     </div>
   </section>
 
@@ -112,9 +141,40 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
   <TheoremExplorerIsland
     client:idle
     compactTheorems={compactTheorems}
-    files={explorerFiles}
-    moduleOptions={moduleOptions}
-    layerOptions={layerOptions}
-    ffiBindings={ffiBindings}
+    compactFiles={compactExplorerFiles}
+    compactModuleOptions={compactModuleOptions}
+    compactLayers={compactLayers}
+    compactFfiBindings={compactFfiBindings}
   />
+
+  <section aria-labelledby="tcb-files-heading">
+    <h2 id="tcb-files-heading">Trusted Computing Base (TCB) File Inventory</h2>
+    <p>
+      Every file under <a href={`${REPO_BASE_URL}/tree/main/ualbf-project`} rel="noopener noreferrer"><code>ualbf-project/</code></a> below is hashed into the runtime TCB verification digest (<code>verified_logic_hash</code>:{' '}
+      <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>,{' '}
+      <code>verified_extension_hash</code>:{' '}
+      <span class="hash">{proofManifest.verified_extension_hash.slice(0, 16)}…</span>) and published in{' '}
+      <code>data/verified-manifests.json</code>.
+    </p>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">TCB File (<code>ualbf-project/</code>)</th>
+            <th scope="col">SHA-256 Checksum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            proofManifest.tcb_files.map((entry) => (
+              <tr>
+                <td><code>{entry.file}</code></td>
+                <td class="hash">{entry.checksum}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
 </BaseLayout>

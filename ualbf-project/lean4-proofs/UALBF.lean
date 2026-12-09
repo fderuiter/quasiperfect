@@ -23,6 +23,8 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.LargestPrimeFactor
+import UALBF.QPN.Div3Omega8Core
+import UALBF.QPN.Div3Omega8Verifier
 
 -- Layer 3: Engine Verification
 import UALBF.Engine.SearchState
