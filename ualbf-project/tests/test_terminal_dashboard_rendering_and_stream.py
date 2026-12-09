@@ -727,6 +727,15 @@ def test_parse_line_for_ui_filters_data_lines():
     assert unstructured == {"type": "unstructured", "line": "plain status message"}
 
 
+def test_parse_line_for_ui_ignores_prefix_json_events():
+    """_parse_line_for_ui returns None for prefix JSON lines instead of unstructured log items."""
+    prefix_json = '{"event":"prefix","len":4,"factors_str":"3,5,7,11"}'
+    legacy_prefix_json = '{"Prefix":{"len":4,"factors_str":"3,5,7,11"}}'
+
+    assert run_gui.CursesGUI._parse_line_for_ui(None, prefix_json) is None
+    assert run_gui.CursesGUI._parse_line_for_ui(None, legacy_prefix_json) is None
+
+
 def test_run_engine_batches_flushes_and_preserves_output_on_data_burst(
     monkeypatch, tmp_path
 ):

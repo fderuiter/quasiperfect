@@ -170,8 +170,17 @@ pub struct TrialSieve {
 
 impl TrialSieve {
     pub fn new(limit: u64) -> Self {
-        let sieve = primal::Sieve::new(limit as usize);
-        let small_primes: Vec<u64> = sieve.primes_from(2).map(|p| p as u64).collect();
+        let prime_limit = limit.min(SIEVE_PRIME_GUARD_CUTOFF) as usize;
+        let small_primes: Vec<u64> = if prime_limit >= 2 {
+            let sieve = primal::Sieve::new(prime_limit);
+            sieve
+                .primes_from(2)
+                .take_while(|&p| p <= prime_limit)
+                .map(|p| p as u64)
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         // SPF lookup table up to min(limit, 10_000_000)
         let spf_limit = (limit as usize).min(10_000_000);
@@ -196,6 +205,50 @@ impl TrialSieve {
         }
 
         TrialSieve { small_primes, spf }
+    }
+
+    /// Write prime factors using the SPF table directly into `factors` without heap allocation.
+    /// Returns `true` if `n` was completely factored via SPF, or `false` otherwise (leaving
+    /// `factors` unchanged).
+    pub fn extend_spf_factors(
+        &self,
+        mut n: u64,
+        factors: &mut smallvec::SmallVec<[Uint; 8]>,
+    ) -> bool {
+        if n <= 1 || (n as usize) >= self.spf.len() {
+            return false;
+        }
+        let initial_len = factors.len();
+        while n > 1 && (n as usize) < self.spf.len() {
+            let p = self.spf[n as usize] as u64;
+            if p == 0 {
+                factors.truncate(initial_len);
+                return false;
+            }
+            factors.push(Uint::from_u64(p));
+            n /= p;
+        }
+        if n == 1 {
+            true
+        } else {
+            factors.truncate(initial_len);
+            false
+        }
+    }
+
+    fn trial_division_primes(&self) -> &[u64] {
+        if self
+            .small_primes
+            .last()
+            .is_none_or(|&p| p <= SIEVE_PRIME_GUARD_CUTOFF)
+        {
+            &self.small_primes
+        } else {
+            let end = self
+                .small_primes
+                .partition_point(|&p| p <= SIEVE_PRIME_GUARD_CUTOFF);
+            &self.small_primes[..end]
+        }
     }
 
     /// Retrieve prime factors using SPF table for small n (<= 10^7) in O(1) time.
@@ -227,10 +280,7 @@ impl TrialSieve {
 
         if let Some(mut n64) = n.try_as_u64() {
             // Fast-path: O(1) factor retrieval via SPF lookup table
-            if let Some(spf_facs) = self.get_spf_factors(n64) {
-                for p in spf_facs {
-                    factors.push(Uint::from_u64(p));
-                }
+            if self.extend_spf_factors(n64, &mut factors) {
                 return (factors, Uint::one());
             }
 
@@ -242,10 +292,7 @@ impl TrialSieve {
                 while n64 % p == 0 {
                     factors.push(Uint::from_u64(p));
                     n64 /= p;
-                    if let Some(rem_spf) = self.get_spf_factors(n64) {
-                        for sp in rem_spf {
-                            factors.push(Uint::from_u64(sp));
-                        }
+                    if self.extend_spf_factors(n64, &mut factors) {
                         n64 = 1;
                         break;
                     }
@@ -278,10 +325,7 @@ impl TrialSieve {
                     n /= p_u;
 
                     if let Some(mut n64) = n.try_as_u64() {
-                        if let Some(spf_facs) = self.get_spf_factors(n64) {
-                            for sp in spf_facs {
-                                factors.push(Uint::from_u64(sp));
-                            }
+                        if self.extend_spf_factors(n64, &mut factors) {
                             return (factors, Uint::one());
                         }
 
@@ -292,10 +336,7 @@ impl TrialSieve {
                             while n64 % p2 == 0 {
                                 factors.push(Uint::from_u64(p2));
                                 n64 /= p2;
-                                if let Some(rem_spf) = self.get_spf_factors(n64) {
-                                    for sp in rem_spf {
-                                        factors.push(Uint::from_u64(sp));
-                                    }
+                                if self.extend_spf_factors(n64, &mut factors) {
                                     n64 = 1;
                                     break;
                                 }
@@ -377,6 +418,7 @@ impl TrialSieve {
 std::thread_local! {
     static RHO_FACTOR_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static POCKLINGTON_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static U512_TRIAL_DIV_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -397,6 +439,16 @@ pub(crate) fn reset_pocklington_call_count() {
 #[cfg(test)]
 pub(crate) fn pocklington_call_count() -> u64 {
     POCKLINGTON_CALLS.with(|c| c.get())
+}
+
+#[cfg(test)]
+pub(crate) fn reset_u512_trial_div_call_count() {
+    U512_TRIAL_DIV_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn u512_trial_div_call_count() -> u64 {
+    U512_TRIAL_DIV_CALLS.with(|c| c.get())
 }
 
 pub fn rho_factor_u256(mut n: Uint) -> FactorizationResult {
@@ -1015,15 +1067,29 @@ fn trial_divide_u64(
     mut n_u64: u64,
     primes: &[u64],
     start_idx: usize,
+    trial: Option<&TrialSieve>,
     factors: &mut smallvec::SmallVec<[Uint; 8]>,
 ) -> u64 {
+    if n_u64 <= 1 {
+        return n_u64;
+    }
+    if let Some(sieve) = trial {
+        if sieve.extend_spf_factors(n_u64, factors) {
+            return 1;
+        }
+    }
     for &p in &primes[start_idx..] {
-        if p * p > n_u64 {
+        if (p as u128) * (p as u128) > (n_u64 as u128) {
             break;
         }
         while n_u64.is_multiple_of(p) {
             factors.push(Uint::from_u64(p));
             n_u64 /= p;
+            if let Some(sieve) = trial {
+                if sieve.extend_spf_factors(n_u64, factors) {
+                    return 1;
+                }
+            }
         }
     }
     n_u64
@@ -1033,6 +1099,7 @@ fn trial_divide_u128(
     mut n_u128: u128,
     primes: &[u64],
     start_idx: usize,
+    trial: Option<&TrialSieve>,
     factors: &mut smallvec::SmallVec<[Uint; 8]>,
 ) -> Uint {
     for (offset, &p) in primes[start_idx..].iter().enumerate() {
@@ -1048,6 +1115,7 @@ fn trial_divide_u128(
                     n_u64,
                     primes,
                     start_idx + offset,
+                    trial,
                     factors,
                 ));
             }
@@ -1059,24 +1127,27 @@ fn trial_divide_u128(
 fn trial_divide_u512(
     mut remaining: Uint,
     primes: &[u64],
+    trial: Option<&TrialSieve>,
     factors: &mut smallvec::SmallVec<[Uint; 8]>,
 ) -> Uint {
     if let Some(n64) = remaining.try_as_u64() {
-        return Uint::from_u64(trial_divide_u64(n64, primes, 0, factors));
+        return Uint::from_u64(trial_divide_u64(n64, primes, 0, trial, factors));
     }
     if let Some(n128) = remaining.try_as_u128() {
-        return trial_divide_u128(n128, primes, 0, factors);
+        return trial_divide_u128(n128, primes, 0, trial, factors);
     }
     for (idx, &p) in primes.iter().enumerate() {
+        #[cfg(test)]
+        U512_TRIAL_DIV_CALLS.with(|c| c.set(c.get() + 1));
         let p_u = Uint::from_u64(p);
         while remaining % p_u == Uint::zero() {
             factors.push(p_u);
             remaining /= p_u;
             if let Some(rem64) = remaining.try_as_u64() {
-                return Uint::from_u64(trial_divide_u64(rem64, primes, idx, factors));
+                return Uint::from_u64(trial_divide_u64(rem64, primes, idx, trial, factors));
             }
             if let Some(rem128) = remaining.try_as_u128() {
-                return trial_divide_u128(rem128, primes, idx, factors);
+                return trial_divide_u128(rem128, primes, idx, trial, factors);
             }
         }
     }
@@ -1090,7 +1161,7 @@ pub fn quick_factor_u256(n: Uint) -> FactorizationResult {
 
     let primes = cached_primes_under_10000();
     let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
-    let remaining = trial_divide_u512(n, primes, &mut factors);
+    let remaining = trial_divide_u512(n, primes, None, &mut factors);
 
     if remaining > Uint::one() {
         if remaining < Uint::from_u64(100_000_000) || verified_is_prime(remaining) {
@@ -1128,7 +1199,6 @@ const SIEVE_PRIME_GUARD_CUTOFF: u64 = 10_000;
 fn quick_factor_u64_with_sieve(
     mut n64: u64,
     trial: &TrialSieve,
-    start_idx: usize,
     factors: &mut smallvec::SmallVec<[Uint; 8]>,
 ) -> FactorizationResult {
     if n64 <= 1 {
@@ -1137,24 +1207,16 @@ fn quick_factor_u64_with_sieve(
     }
 
     // Fast-path: O(1) factor retrieval via SPF lookup table
-    if let Some(spf_facs) = trial.get_spf_factors(n64) {
-        for p in spf_facs {
-            factors.push(Uint::from_u64(p));
-        }
+    if trial.extend_spf_factors(n64, factors) {
         factors.sort_unstable();
         return FactorizationResult::Complete(std::mem::take(factors));
     }
 
-    let primes = &trial.small_primes;
-    let mut idx = start_idx;
+    let primes = trial.trial_division_primes();
     let mut hit_sqrt_bound = false;
 
-    // Phase A: divide by small primes up to SIEVE_PRIME_GUARD_CUTOFF (10,000)
-    while idx < primes.len() {
-        let p = primes[idx];
-        if p > SIEVE_PRIME_GUARD_CUTOFF {
-            break;
-        }
+    // Divide by small primes up to SIEVE_PRIME_GUARD_CUTOFF (10,000)
+    for &p in primes {
         if (p as u128) * (p as u128) > (n64 as u128) {
             hit_sqrt_bound = true;
             break;
@@ -1162,10 +1224,7 @@ fn quick_factor_u64_with_sieve(
         while n64.is_multiple_of(p) {
             factors.push(Uint::from_u64(p));
             n64 /= p;
-            if let Some(rem_spf) = trial.get_spf_factors(n64) {
-                for sp in rem_spf {
-                    factors.push(Uint::from_u64(sp));
-                }
+            if trial.extend_spf_factors(n64, factors) {
                 n64 = 1;
                 break;
             }
@@ -1173,7 +1232,6 @@ fn quick_factor_u64_with_sieve(
         if n64 == 1 {
             break;
         }
-        idx += 1;
     }
 
     if n64 == 1 {
@@ -1187,92 +1245,29 @@ fn quick_factor_u64_with_sieve(
         return FactorizationResult::Complete(std::mem::take(factors));
     }
 
-    // Phase B: if more primes remain in trial.small_primes beyond 10,000,
-    // guard against slow prime-table scans on large primes using verified_is_prime.
-    let limit = primes.last().copied().unwrap_or(0) as u128;
-    let limit_sq = limit.checked_mul(limit);
-    let mut known_composite = false;
-    if idx < primes.len() {
-        let n_uint = Uint::from_u64(n64);
-        if verified_is_prime(n_uint) {
-            factors.push(n_uint);
-            factors.sort_unstable();
-            return FactorizationResult::Complete(std::mem::take(factors));
-        }
-        known_composite = true;
-
-        for &p in &primes[idx..] {
-            if (p as u128) * (p as u128) > (n64 as u128) {
-                hit_sqrt_bound = true;
-                break;
+    let n_uint = Uint::from_u64(n64);
+    if verified_is_prime(n_uint) {
+        factors.push(n_uint);
+    } else {
+        match rho_factor_composite_u256(n_uint) {
+            FactorizationResult::Complete(v) => factors.extend(v),
+            FactorizationResult::Partial {
+                known_factors,
+                remaining,
+            } => {
+                factors.extend(known_factors);
+                factors.sort_unstable();
+                return FactorizationResult::Partial {
+                    known_factors: std::mem::take(factors),
+                    remaining,
+                };
             }
-            let mut divided = false;
-            while n64.is_multiple_of(p) {
-                factors.push(Uint::from_u64(p));
-                n64 /= p;
-                divided = true;
-                if let Some(rem_spf) = trial.get_spf_factors(n64) {
-                    for sp in rem_spf {
-                        factors.push(Uint::from_u64(sp));
-                    }
-                    n64 = 1;
-                    break;
-                }
-            }
-            if n64 == 1 {
-                break;
-            }
-            if divided {
-                if (p as u128) * (p as u128) > (n64 as u128) {
-                    hit_sqrt_bound = true;
-                    break;
-                }
-                if limit_sq.is_none_or(|sq| (n64 as u128) > sq) {
-                    let rem_uint = Uint::from_u64(n64);
-                    if verified_is_prime(rem_uint) {
-                        factors.push(rem_uint);
-                        factors.sort_unstable();
-                        return FactorizationResult::Complete(std::mem::take(factors));
-                    }
-                    known_composite = true;
-                } else {
-                    known_composite = false;
-                }
-            }
-        }
-    }
-
-    if n64 > 1 {
-        if hit_sqrt_bound {
-            factors.push(Uint::from_u64(n64));
-        } else {
-            // After full trial.small_primes division, any remainder <= limit^2 is prime.
-            let within_limit_sq = limit_sq.is_some_and(|sq| (n64 as u128) <= sq);
-            let n_uint = Uint::from_u64(n64);
-            if within_limit_sq || (!known_composite && verified_is_prime(n_uint)) {
-                factors.push(n_uint);
-            } else {
-                match rho_factor_composite_u256(n_uint) {
-                    FactorizationResult::Complete(v) => factors.extend(v),
-                    FactorizationResult::Partial {
-                        known_factors,
-                        remaining,
-                    } => {
-                        factors.extend(known_factors);
-                        factors.sort_unstable();
-                        return FactorizationResult::Partial {
-                            known_factors: std::mem::take(factors),
-                            remaining,
-                        };
-                    }
-                    FactorizationResult::Failure(u) => {
-                        factors.sort_unstable();
-                        return FactorizationResult::Partial {
-                            known_factors: std::mem::take(factors),
-                            remaining: u,
-                        };
-                    }
-                }
+            FactorizationResult::Failure(u) => {
+                factors.sort_unstable();
+                return FactorizationResult::Partial {
+                    known_factors: std::mem::take(factors),
+                    remaining: u,
+                };
             }
         }
     }
@@ -1288,48 +1283,38 @@ pub fn quick_factor_u256_with_sieve(n: Uint, trial: &TrialSieve) -> Factorizatio
 
     let mut factors = smallvec::SmallVec::<[Uint; 8]>::new();
     if let Some(n64) = n.try_as_u64() {
-        return quick_factor_u64_with_sieve(n64, trial, 0, &mut factors);
+        return quick_factor_u64_with_sieve(n64, trial, &mut factors);
     }
 
-    // n > u64::MAX: cap 512-bit Uint trial division at SIEVE_PRIME_GUARD_CUTOFF (10,000)
-    // to avoid slow U512 division across all primes in trial.small_primes.
-    let mut remaining = n;
-    for (idx, &p) in trial.small_primes.iter().enumerate() {
-        if p > SIEVE_PRIME_GUARD_CUTOFF {
-            break;
-        }
-        let p_u = Uint::from_u64(p);
-        while remaining % p_u == Uint::zero() {
-            factors.push(p_u);
-            remaining /= p_u;
-            if let Some(rem64) = remaining.try_as_u64() {
-                return quick_factor_u64_with_sieve(rem64, trial, idx, &mut factors);
-            }
-        }
-    }
+    // n > u64::MAX: use u128/U512 trial division over primes up to SIEVE_PRIME_GUARD_CUTOFF,
+    // downgrading mid-loop to u128 and u64 with immediate SPF lookup.
+    let prime_prefix = trial.trial_division_primes();
+    let remaining = trial_divide_u512(n, prime_prefix, Some(trial), &mut factors);
 
-    if verified_is_prime(remaining) {
-        factors.push(remaining);
-    } else {
-        match rho_factor_composite_u256(remaining) {
-            FactorizationResult::Complete(v) => factors.extend(v),
-            FactorizationResult::Partial {
-                known_factors,
-                remaining: rem,
-            } => {
-                factors.extend(known_factors);
-                factors.sort_unstable();
-                return FactorizationResult::Partial {
-                    known_factors: factors,
+    if remaining > Uint::one() {
+        if verified_is_prime(remaining) {
+            factors.push(remaining);
+        } else {
+            match rho_factor_composite_u256(remaining) {
+                FactorizationResult::Complete(v) => factors.extend(v),
+                FactorizationResult::Partial {
+                    known_factors,
                     remaining: rem,
-                };
-            }
-            FactorizationResult::Failure(u) => {
-                factors.sort_unstable();
-                return FactorizationResult::Partial {
-                    known_factors: factors,
-                    remaining: u,
-                };
+                } => {
+                    factors.extend(known_factors);
+                    factors.sort_unstable();
+                    return FactorizationResult::Partial {
+                        known_factors: factors,
+                        remaining: rem,
+                    };
+                }
+                FactorizationResult::Failure(u) => {
+                    factors.sort_unstable();
+                    return FactorizationResult::Partial {
+                        known_factors: factors,
+                        remaining: u,
+                    };
+                }
             }
         }
     }

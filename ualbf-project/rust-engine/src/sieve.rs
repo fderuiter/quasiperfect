@@ -289,10 +289,13 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     reporter: Option<&Sender<crate::events::SearchEvent>>,
 ) -> SieveResult {
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::Phase {
-            phase: 1,
-            name: format!("Legendre-Cattaneo Sieve ({})", partition.as_str()),
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::Phase {
+                phase: 1,
+                name: format!("Legendre-Cattaneo Sieve ({})", partition.as_str()),
+            },
+        );
     }
     let phase1_start = std::time::Instant::now();
     let effective_limit = if limit == 0 {
@@ -409,15 +412,18 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                         let ecm_n = ecm_calls.load(Ordering::Relaxed);
                         let trial_n = trial_only.load(Ordering::Relaxed);
                         let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-                        let _ = r.send(crate::events::SearchEvent::SieveProgress {
-                            current_count,
-                            total_primes: total_eval_primes,
-                            prime: p,
-                            rate,
-                            trial_only: trial_n,
-                            ecm_calls: ecm_n,
-                            factor_time_ms: factor_ms,
-                        });
+                        crate::events::send_event(
+                            r,
+                            crate::events::SearchEvent::SieveProgress {
+                                current_count,
+                                total_primes: total_eval_primes,
+                                prime: p,
+                                rate,
+                                trial_only: trial_n,
+                                ecm_calls: ecm_n,
+                                factor_time_ms: factor_ms,
+                            },
+                        );
                     }
                 }
                 let p_bu = Uint::from_usize(p);
@@ -535,15 +541,18 @@ pub fn phase1_global_annihilation_sieve_with_trace(
             0.0
         };
         let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-        let _ = r.send(crate::events::SearchEvent::SieveProgress {
-            current_count: final_count,
-            total_primes: total_eval_primes,
-            prime: primes.last().copied().unwrap_or(0),
-            rate,
-            trial_only: trial_n,
-            ecm_calls: ecm_n,
-            factor_time_ms: factor_ms,
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::SieveProgress {
+                current_count: final_count,
+                total_primes: total_eval_primes,
+                prime: primes.last().copied().unwrap_or(0),
+                rate,
+                trial_only: trial_n,
+                ecm_calls: ecm_n,
+                factor_time_ms: factor_ms,
+            },
+        );
     }
     println!(
         "Sieve|DIAG|Phase 1 complete in {:.1}s | {} retained, {} pruned | trial={} ecm_fallback={}",
@@ -619,10 +628,13 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
     use crate::obstruction::{Mod3Partition, StaticRejectionReason};
 
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::Phase {
-            phase: 1,
-            name: "Legendre-Cattaneo Sieve (divisible_by_3 + coprime_to_3)".to_string(),
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::Phase {
+                phase: 1,
+                name: "Legendre-Cattaneo Sieve (divisible_by_3 + coprime_to_3)".to_string(),
+            },
+        );
     }
     let phase1_start = std::time::Instant::now();
     let effective_limit = if limit == 0 {
@@ -776,15 +788,18 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                         let trial_n = div3_trial_only.load(Ordering::Relaxed)
                             + coprime3_trial_only.load(Ordering::Relaxed);
                         let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-                        let _ = r.send(crate::events::SearchEvent::SieveProgress {
-                            current_count,
-                            total_primes: total_eval_primes,
-                            prime: p,
-                            rate,
-                            trial_only: trial_n,
-                            ecm_calls: ecm_n,
-                            factor_time_ms: factor_ms,
-                        });
+                        crate::events::send_event(
+                            r,
+                            crate::events::SearchEvent::SieveProgress {
+                                current_count,
+                                total_primes: total_eval_primes,
+                                prime: p,
+                                rate,
+                                trial_only: trial_n,
+                                ecm_calls: ecm_n,
+                                factor_time_ms: factor_ms,
+                            },
+                        );
                     }
                 }
 
@@ -1057,15 +1072,18 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
             0.0
         };
         let factor_ms = total_factor_ns.load(Ordering::Relaxed) / 1_000_000;
-        let _ = r.send(crate::events::SearchEvent::SieveProgress {
-            current_count: final_count,
-            total_primes: total_eval_primes,
-            prime: primes.last().map(|&(p, _, _)| p).unwrap_or(0),
-            rate,
-            trial_only: div3_trial_n + coprime3_trial_n,
-            ecm_calls: div3_ecm_n + coprime3_ecm_n,
-            factor_time_ms: factor_ms,
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::SieveProgress {
+                current_count: final_count,
+                total_primes: total_eval_primes,
+                prime: primes.last().map(|&(p, _, _)| p).unwrap_or(0),
+                rate,
+                trial_only: div3_trial_n + coprime3_trial_n,
+                ecm_calls: div3_ecm_n + coprime3_ecm_n,
+                factor_time_ms: factor_ms,
+            },
+        );
     }
 
     println!(

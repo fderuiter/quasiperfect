@@ -124,7 +124,11 @@ fn test_trial_sieve_spf_and_primitive_division() {
         memory_bytes
     );
 
-    // Test O(1) factor retrieval for small inputs
+    // Verify small_primes is bounded to SIEVE_PRIME_GUARD_CUTOFF (10,000)
+    assert_eq!(trial_sieve.small_primes.len(), 1_229);
+    assert_eq!(trial_sieve.small_primes.last(), Some(&9_973));
+
+    // Test O(1) factor retrieval for small inputs (backwards-compatible get_spf_factors)
     let facs_12 = trial_sieve.get_spf_factors(12).unwrap();
     assert_eq!(facs_12, vec![2, 2, 3]);
 
@@ -136,6 +140,34 @@ fn test_trial_sieve_spf_and_primitive_division() {
 
     let facs_prime = trial_sieve.get_spf_factors(9_999_991).unwrap();
     assert_eq!(facs_prime, vec![9_999_991]);
+
+    // Test zero-allocation extend_spf_factors helper
+    let mut sv = smallvec::SmallVec::<[Uint; 8]>::new();
+    assert!(!trial_sieve.extend_spf_factors(0, &mut sv));
+    assert!(!trial_sieve.extend_spf_factors(1, &mut sv));
+    assert!(!trial_sieve.extend_spf_factors(10_000_019, &mut sv));
+    assert!(sv.is_empty());
+
+    sv.push(Uint::from_u64(7));
+    assert!(trial_sieve.extend_spf_factors(12, &mut sv));
+    assert_eq!(
+        sv.as_slice(),
+        &[
+            Uint::from_u64(7),
+            Uint::from_u64(2),
+            Uint::from_u64(2),
+            Uint::from_u64(3)
+        ]
+    );
+
+    // Corrupt/zero SPF entry must roll back factors without partial mutation
+    let corrupt_sieve = TrialSieve {
+        small_primes: Vec::new(),
+        spf: vec![0, 0, 0, 3, 2],
+    };
+    let mut rollback_sv = smallvec::smallvec![Uint::from_u64(11)];
+    assert!(!corrupt_sieve.extend_spf_factors(4, &mut rollback_sv));
+    assert_eq!(rollback_sv.as_slice(), &[Uint::from_u64(11)]);
 
     // Test TrialSieve::trial_factor_only with SPF fast path
     let (uint_facs_12, rem_12) = trial_sieve.trial_factor_only(Uint::from_u64(12));
@@ -179,12 +211,23 @@ fn test_quick_factor_u256_with_sieve_matches_baseline() {
         Uint::from_u64(10_000_019),
         Uint::from_u64(1_000_000_007),
         Uint::from_u64(18_446_744_073_709_551_557),
-        // > u64::MAX prime
+        // [2^64, 2^128) prime
         Uint::from_u128(18_446_744_073_709_551_629),
-        // > u64::MAX composite that drops into u64 during small-prime division
+        // [2^64, 2^128) composite that drops into u64 and hits SPF
+        (Uint::one() << 64) * Uint::from_u64(199_999),
+        // [2^64, 2^128) composite that drops into u64 during small-prime division
         Uint::from_u64(10_007 * 10_009) * (Uint::one() << 40),
-        // > u64::MAX composite that remains > u64::MAX after small-prime division
+        // [2^64, 2^128) composite that remains > u64::MAX after small-prime division
         Uint::from_u128(1_000_000_007) * Uint::from_u128(18_446_744_073_709_551_557),
+        // > u128::MAX composite that drops U512 -> u128 -> u64 + SPF
+        (Uint::one() << 130) * Uint::from_u64(190_133),
+        // > u128::MAX composite that drops U512 -> u128 -> u64 (> SPF)
+        (Uint::one() << 130) * Uint::from_u64(10_007 * 10_009),
+        // > u128::MAX composite that remains > u128::MAX after small-prime division
+        Uint::from_u128(1_000_000_007)
+            * Uint::from_u128(18_446_744_073_709_551_557)
+            * Uint::from_u64(10_007)
+            * Uint::from_u64(10_009),
     ];
 
     for val in &test_values {
@@ -196,8 +239,8 @@ fn test_quick_factor_u256_with_sieve_matches_baseline() {
         );
     }
 
-    // Verify custom small trial_division_limit values (including 2, 10, 100, 10_000)
-    // and an empty TrialSieve
+    // Verify custom small trial_division_limit values (including 2, 10, 100, 10_000),
+    // an empty TrialSieve, and a manually constructed sieve containing primes > 10_000.
     let mut small_sieves: Vec<(u64, TrialSieve)> = [2u64, 10, 100, 10_000]
         .into_iter()
         .map(|limit| (limit, TrialSieve::new(limit)))
@@ -209,12 +252,20 @@ fn test_quick_factor_u256_with_sieve_matches_baseline() {
             spf: Vec::new(),
         },
     ));
+    small_sieves.push((
+        20_000,
+        TrialSieve {
+            small_primes: vec![2, 3, 5, 7, 10_007, 10_009],
+            spf: Vec::new(),
+        },
+    ));
     for (small_limit, small_trial) in small_sieves {
         for val in [
             Uint::from_u64(12),
             Uint::from_u64(10_007 * 10_009),
             Uint::from_u64(1_000_000_007),
             Uint::from_u128(18_446_744_073_709_551_629),
+            (Uint::one() << 130) * Uint::from_u64(12),
         ] {
             assert_eq!(
                 quick_factor_u256_with_sieve(val, &small_trial),
@@ -263,14 +314,53 @@ fn test_factor_sigma_cyclotomic_with_sieve_matches_baseline() {
 fn test_quick_factor_u256_with_sieve_avoids_rho_for_medium_composites() {
     let trial = TrialSieve::new(200_000);
 
-    // 10_007 * 10_009 = 100_160_063 in (10^8, 10^14]
+    // SPF-covered inputs (both direct SPF hits and inputs reducing into SPF after small-prime
+    // division) must resolve with zero rho calls and exact parity with quick_factor_u256.
+    let spf_covered_cases = [
+        Uint::from_u64(12),
+        Uint::from_u64(190_133), // 19 * 10_007 <= 200_000 (direct SPF hit)
+        Uint::from_u64(199_999), // direct SPF hit
+        Uint::from_u64(200_000), // direct SPF hit
+        Uint::from_u64(190_133 * 1_024), // reduces into SPF after dividing by 2^10
+        (Uint::one() << 64) * Uint::from_u64(190_133), // u128 -> u64 -> SPF hit
+    ];
+    for val in spf_covered_cases {
+        reset_rho_factor_call_count();
+        let res = quick_factor_u256_with_sieve(val, &trial);
+        assert_eq!(
+            rho_factor_call_count(),
+            0,
+            "SPF-covered input {} should resolve without rho fallback",
+            val
+        );
+        assert_eq!(res, quick_factor_u256(val));
+    }
+
+    // Large 64-bit primes also avoid rho via sqrt bound or verified_is_prime
+    for prime_val in [Uint::from_u64(10_000_019), Uint::from_u64(1_000_000_007)] {
+        reset_rho_factor_call_count();
+        let res = quick_factor_u256_with_sieve(prime_val, &trial);
+        assert_eq!(
+            rho_factor_call_count(),
+            0,
+            "Prime {} should resolve without rho fallback",
+            prime_val
+        );
+        assert_eq!(
+            res,
+            FactorizationResult::Complete(smallvec::smallvec![prime_val])
+        );
+    }
+
+    // Composites above 10^8 with factors > SIEVE_PRIME_GUARD_CUTOFF (10,000) hand off directly
+    // to Pollard's rho after 10,000 rather than linearly scanning large prime tables, while
+    // preserving complete factorization parity.
     let c1 = Uint::from_u64(10_007 * 10_009);
     reset_rho_factor_call_count();
     let res1 = quick_factor_u256_with_sieve(c1, &trial);
-    assert_eq!(
-        rho_factor_call_count(),
-        0,
-        "TrialSieve should resolve 10_007 * 10_009 without rho_factor_u256 fallback"
+    assert!(
+        rho_factor_call_count() > 0,
+        "Composite 10_007 * 10_009 should hand off directly to rho after SIEVE_PRIME_GUARD_CUTOFF"
     );
     assert_eq!(
         res1,
@@ -279,15 +369,14 @@ fn test_quick_factor_u256_with_sieve_avoids_rho_for_medium_composites() {
             Uint::from_u64(10_009),
         ])
     );
+    assert_eq!(res1, quick_factor_u256(c1));
 
-    // 100_003 * 100_019 = 10_002_200_057 in (10^8, 10^14]
     let c2 = Uint::from_u64(100_003 * 100_019);
     reset_rho_factor_call_count();
     let res2 = quick_factor_u256_with_sieve(c2, &trial);
-    assert_eq!(
-        rho_factor_call_count(),
-        0,
-        "TrialSieve should resolve 100_003 * 100_019 without rho_factor_u256 fallback"
+    assert!(
+        rho_factor_call_count() > 0,
+        "Composite 100_003 * 100_019 should hand off directly to rho after SIEVE_PRIME_GUARD_CUTOFF"
     );
     assert_eq!(
         res2,
@@ -296,27 +385,66 @@ fn test_quick_factor_u256_with_sieve_avoids_rho_for_medium_composites() {
             Uint::from_u64(100_019),
         ])
     );
+    assert_eq!(res2, quick_factor_u256(c2));
 
-    // Confirm remainder <= limit^2 after full prime-table scan avoids rho_factor_u256
-    // (100_003 * 100_019 with limit = 100_010 leaves remainder 100_019 <= 100_003^2)
     let narrow_trial = TrialSieve::new(100_010);
-    reset_rho_factor_call_count();
     let res3 = quick_factor_u256_with_sieve(c2, &narrow_trial);
-    assert_eq!(
-        rho_factor_call_count(),
-        0,
-        "Remainder <= limit^2 should be recorded as prime without rho_factor_u256"
-    );
     assert_eq!(res3, res2);
+}
 
-    // Sanity check: baseline quick_factor_u256 does fall back to rho_factor_u256 on c1
-    reset_rho_factor_call_count();
-    let baseline_res = quick_factor_u256(c1);
+#[test]
+fn test_quick_factor_u256_with_sieve_u128_fast_path_zero_u512_divisions() {
+    let trial = TrialSieve::new(200_000);
+
+    // Inputs strictly in [2^64, 2^128) must execute zero 512-bit trial divisions.
+    let u128_inputs = [
+        // 65-bit prime
+        Uint::from_u128(18_446_744_073_709_551_629),
+        // Composite downgrading u128 -> u64 + SPF hit
+        (Uint::one() << 70) * Uint::from_u64(199_999),
+        // Composite downgrading u128 -> u64 (> SPF)
+        (Uint::one() << 40) * Uint::from_u64(10_007 * 10_009),
+        // Composite remaining in u128 after small-prime division
+        Uint::from_u128(1_000_000_007) * Uint::from_u128(18_446_744_073_709_551_557),
+    ];
+
+    for val in u128_inputs {
+        assert!(val.try_as_u64().is_none() && val.try_as_u128().is_some());
+        reset_u512_trial_div_call_count();
+        let sieve_res = quick_factor_u256_with_sieve(val, &trial);
+        assert_eq!(
+            u512_trial_div_call_count(),
+            0,
+            "Input {} in [2^64, 2^128) must execute zero U512 trial divisions",
+            val
+        );
+        assert_eq!(sieve_res, quick_factor_u256(val));
+    }
+
+    // 65-bit to 128-bit cyclotomic evaluations also execute zero U512 trial divisions.
+    for (p, two_e) in [(249_989u64, 4u32), (100_003u64, 6u32)] {
+        reset_u512_trial_div_call_count();
+        let sieve_res = factor_sigma_cyclotomic_with_sieve(p, two_e, &trial);
+        assert_eq!(
+            u512_trial_div_call_count(),
+            0,
+            "Cyclotomic evaluation (p={}, two_e={}) in [2^64, 2^128) must use u128 fast path",
+            p,
+            two_e
+        );
+        assert_eq!(sieve_res, factor_sigma_cyclotomic(p, two_e));
+    }
+
+    // Input > u128::MAX uses U512 loop and downgrades mid-loop to u128 -> u64 + SPF.
+    let over_u128: Uint = (Uint::one() << 130) * Uint::from_u64(199_999);
+    assert!(over_u128.try_as_u128().is_none());
+    reset_u512_trial_div_call_count();
+    let over_res = quick_factor_u256_with_sieve(over_u128, &trial);
     assert!(
-        rho_factor_call_count() > 0,
-        "Baseline quick_factor_u256 should invoke rho_factor_u256 on 10_007 * 10_009"
+        u512_trial_div_call_count() > 0,
+        "Input > u128::MAX should enter U512 trial division before downgrading"
     );
-    assert_eq!(baseline_res, res1);
+    assert_eq!(over_res, quick_factor_u256(over_u128));
 }
 
 #[test]

@@ -7,6 +7,8 @@ pub enum SearchEvent {
         target_min_log10: u32,
         target_max_log10: u32,
         sieve_limit: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effective_sieve_limit: Option<usize>,
         max_exponent: u32,
         exhaustive: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -87,6 +89,8 @@ pub enum SearchEvent {
         elapsed_ms: u64,
         exhaustive: bool,
         sieve_limit: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effective_sieve_limit: Option<usize>,
         max_exponent: u32,
     },
     ControllerStatus {
@@ -99,6 +103,29 @@ pub enum SearchEvent {
         units_per_sec: f64,
         eta_sec: Option<f64>,
     },
+}
+
+impl SearchEvent {
+    /// Returns `true` for high-frequency progress events that may be dropped
+    /// non-blockingly when a bounded reporter channel is full.
+    pub fn is_droppable(&self) -> bool {
+        matches!(
+            self,
+            SearchEvent::StatusUpdate { .. } | SearchEvent::SieveProgress { .. }
+        )
+    }
+}
+
+/// Sends a [`SearchEvent`] on `sender` according to its delivery priority:
+/// high-frequency progress events (`StatusUpdate`, `SieveProgress`) drop
+/// non-blockingly via `try_send` when a bounded channel is full, while
+/// critical events block via `send` so they are never lost under backpressure.
+pub fn send_event(sender: &crossbeam_channel::Sender<SearchEvent>, event: SearchEvent) {
+    if event.is_droppable() {
+        let _ = sender.try_send(event);
+    } else {
+        let _ = sender.send(event);
+    }
 }
 
 #[cfg(test)]
@@ -254,6 +281,7 @@ mod tests {
             target_min_log10: 37,
             target_max_log10: 43,
             sieve_limit: 250_000,
+            effective_sieve_limit: Some(250_000),
             max_exponent: 4,
             exhaustive: false,
             omitted_tail_coverage: Some(true),
@@ -262,9 +290,62 @@ mod tests {
         assert!(json.contains("\"event\":\"search_scope\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"effective_sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
         assert!(json.contains("\"omitted_tail_coverage\":true"));
         assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_search_scope_effective_sieve_optional_and_backward_compat() {
+        let dynamic_event = SearchEvent::SearchScope {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            sieve_limit: 0,
+            effective_sieve_limit: Some(316_227),
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: Some(true),
+        };
+        let dynamic_json = serde_json::to_string(&dynamic_event).unwrap();
+        assert!(dynamic_json.contains("\"sieve_limit\":0"));
+        assert!(dynamic_json.contains("\"effective_sieve_limit\":316227"));
+        assert!(dynamic_json.contains("\"max_exponent\":0"));
+        assert!(dynamic_json.contains("\"exhaustive\":true"));
+        assert_roundtrip(dynamic_event);
+
+        let none_event = SearchEvent::SearchScope {
+            target_min_log10: 0,
+            target_max_log10: 3,
+            sieve_limit: 0,
+            effective_sieve_limit: None,
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: None,
+        };
+        let none_json = serde_json::to_string(&none_event).unwrap();
+        assert!(!none_json.contains("effective_sieve_limit"));
+        assert_roundtrip(none_event);
+
+        // Historical JSON without effective_sieve_limit must deserialize cleanly as None.
+        let legacy_json = r#"{"event":"search_scope","target_min_log10":37,"target_max_log10":43,"sieve_limit":0,"max_exponent":0,"exhaustive":true}"#;
+        let parsed: SearchEvent = serde_json::from_str(legacy_json)
+            .expect("Legacy SearchScope JSON without effective_sieve_limit must parse");
+        match parsed {
+            SearchEvent::SearchScope {
+                sieve_limit,
+                effective_sieve_limit,
+                max_exponent,
+                exhaustive,
+                ..
+            } => {
+                assert_eq!(sieve_limit, 0);
+                assert_eq!(effective_sieve_limit, None);
+                assert_eq!(max_exponent, 0);
+                assert!(exhaustive);
+            }
+            other => panic!("Expected SearchScope, got {:?}", other),
+        }
     }
 
     #[test]
@@ -275,14 +356,52 @@ mod tests {
             elapsed_ms: 12345678,
             exhaustive: false,
             sieve_limit: 250_000,
+            effective_sieve_limit: Some(250_000),
             max_exponent: 4,
         };
         let json = serde_json::to_string(&event).expect("Failed to serialize Done");
         assert!(json.contains("\"event\":\"done\""));
         assert!(json.contains("\"exhaustive\":false"));
         assert!(json.contains("\"sieve_limit\":250000"));
+        assert!(json.contains("\"effective_sieve_limit\":250000"));
         assert!(json.contains("\"max_exponent\":4"));
         assert_roundtrip(event);
+    }
+
+    #[test]
+    fn test_search_event_done_effective_sieve_optional_and_backward_compat() {
+        let none_event = SearchEvent::Done {
+            target_min_log10: 0,
+            target_max_log10: 3,
+            elapsed_ms: 42,
+            exhaustive: true,
+            sieve_limit: 0,
+            effective_sieve_limit: None,
+            max_exponent: 0,
+        };
+        let none_json = serde_json::to_string(&none_event).unwrap();
+        assert!(!none_json.contains("effective_sieve_limit"));
+        assert_roundtrip(none_event);
+
+        // Historical Done JSON without effective_sieve_limit must deserialize cleanly as None.
+        let legacy_json = r#"{"event":"done","target_min_log10":37,"target_max_log10":43,"elapsed_ms":100,"exhaustive":false,"sieve_limit":250000,"max_exponent":4}"#;
+        let parsed: SearchEvent = serde_json::from_str(legacy_json)
+            .expect("Legacy Done JSON without effective_sieve_limit must parse");
+        match parsed {
+            SearchEvent::Done {
+                sieve_limit,
+                effective_sieve_limit,
+                max_exponent,
+                exhaustive,
+                ..
+            } => {
+                assert_eq!(sieve_limit, 250_000);
+                assert_eq!(effective_sieve_limit, None);
+                assert_eq!(max_exponent, 4);
+                assert!(!exhaustive);
+            }
+            other => panic!("Expected Done, got {:?}", other),
+        }
     }
 
     #[test]
@@ -318,5 +437,106 @@ mod tests {
             eta_sec: None,
         };
         assert_roundtrip(no_eta);
+    }
+
+    #[test]
+    fn test_search_event_droppable_classification_and_send_policy() {
+        let status = SearchEvent::StatusUpdate {
+            c: 1,
+            total_weight_scaled: 10,
+            comp: 1,
+            pr: 0,
+            active_str: "3".to_string(),
+            prefixes: 1,
+            ap: 0,
+        };
+        let sieve = SearchEvent::SieveProgress {
+            current_count: 1,
+            total_primes: 10,
+            prime: 3,
+            rate: 1.0,
+            trial_only: 1,
+            ecm_calls: 0,
+            factor_time_ms: 1,
+        };
+        let candidate = SearchEvent::Candidate {
+            len: 2,
+            factors_str: "3,5".to_string(),
+            rem_str: String::new(),
+        };
+        let phase = SearchEvent::Phase {
+            phase: 2,
+            name: "DFS".to_string(),
+        };
+        let scope = SearchEvent::SearchScope {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            sieve_limit: 0,
+            max_exponent: 0,
+            exhaustive: true,
+            omitted_tail_coverage: None,
+        };
+        let dfs_complete = SearchEvent::DFSComplete {
+            total_branches: 1,
+            ap: 0,
+            rp: 0,
+            bp: 0,
+            math_interruptions: 0,
+            range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        };
+        let dfs_interrupted = SearchEvent::DFSInterrupted {
+            total_branches: 1,
+            ap: 0,
+            rp: 0,
+            bp: 0,
+            math_interruptions: 1,
+            error_metadata: "err".to_string(),
+            range: crate::distributed::RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            },
+        };
+        let done = SearchEvent::Done {
+            target_min_log10: 37,
+            target_max_log10: 43,
+            elapsed_ms: 1,
+            exhaustive: true,
+            sieve_limit: 0,
+            max_exponent: 0,
+        };
+        let overflow = SearchEvent::Overflow {
+            p: "3".to_string(),
+            pow: 2,
+        };
+        let unresolved = SearchEvent::UnresolvedCandidate {
+            n_l: "9".to_string(),
+            z: "5".to_string(),
+            required_s_r: "19".to_string(),
+            reason: "limit".to_string(),
+        };
+
+        assert!(status.is_droppable());
+        assert!(sieve.is_droppable());
+        assert!(!candidate.is_droppable());
+        assert!(!phase.is_droppable());
+        assert!(!scope.is_droppable());
+        assert!(!dfs_complete.is_droppable());
+        assert!(!dfs_interrupted.is_droppable());
+        assert!(!done.is_droppable());
+        assert!(!overflow.is_droppable());
+        assert!(!unresolved.is_droppable());
+
+        // Droppable events must not block when bounded channel is full.
+        let (tx, rx) = crossbeam_channel::bounded(2);
+        for _ in 0..10 {
+            send_event(&tx, status.clone());
+            send_event(&tx, sieve.clone());
+        }
+        assert_eq!(rx.len(), 2);
     }
 }
