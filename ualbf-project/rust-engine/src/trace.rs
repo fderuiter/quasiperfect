@@ -174,9 +174,12 @@ impl TraceEmitter for Sender<TraceEvent> {
     }
 }
 
+pub type TraceLineCallback = Box<dyn FnMut(String) -> std::io::Result<()>>;
+
 pub enum TraceSink {
     Channel(Sender<TraceEvent>),
     Direct(RefCell<BufWriter<File>>),
+    LineCallback(RefCell<TraceLineCallback>),
 }
 
 impl TraceSink {
@@ -192,6 +195,13 @@ impl TraceSink {
         ))))
     }
 
+    pub fn from_line_callback<F>(callback: F) -> Self
+    where
+        F: FnMut(String) -> std::io::Result<()> + 'static,
+    {
+        Self::LineCallback(RefCell::new(Box::new(callback)))
+    }
+
     pub fn emit(&self, event: TraceEvent) -> std::io::Result<()> {
         match self {
             Self::Channel(tx) => send_trace_event(tx, event)
@@ -204,6 +214,11 @@ impl TraceSink {
                 w.write_all(b"\n")?;
                 Ok(())
             }
+            Self::LineCallback(callback) => {
+                let line = serialize_trace_event_to_json_line(&event)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                (callback.borrow_mut())(line)
+            }
         }
     }
 
@@ -215,6 +230,7 @@ impl TraceSink {
                 w.flush()?;
                 Ok(())
             }
+            Self::LineCallback(_) => Ok(()),
         }
     }
 }
@@ -1274,6 +1290,32 @@ mod tests {
             std::fs::read(&writer_path).unwrap(),
             std::fs::read(&direct_path).unwrap(),
             "Direct TraceSink output must match TraceWriter byte-for-byte"
+        );
+
+        let captured = std::rc::Rc::new(RefCell::new(Vec::<String>::new()));
+        let captured_cb = std::rc::Rc::clone(&captured);
+        let callback_sink = TraceSink::from_line_callback(move |line| {
+            captured_cb.borrow_mut().push(line);
+            Ok(())
+        });
+        for ev in make_events() {
+            callback_sink.emit(ev).unwrap();
+        }
+        callback_sink.finish().unwrap();
+
+        let callback_bytes: Vec<u8> = captured
+            .borrow()
+            .iter()
+            .flat_map(|line| {
+                let mut b = line.as_bytes().to_vec();
+                b.push(b'\n');
+                b
+            })
+            .collect();
+        assert_eq!(
+            std::fs::read(&writer_path).unwrap(),
+            callback_bytes,
+            "LineCallback TraceSink output must match TraceWriter byte-for-byte"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
