@@ -1,7 +1,5 @@
 use crate::schema_generated::Prefix;
-use crate::types::Uint;
-#[cfg(test)]
-use crate::types::UintExt;
+use crate::types::{Uint, UintExt};
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BitSet {
@@ -133,12 +131,43 @@ pub struct PrefixStateSnapshot {
     pub sigma_factors_len: usize,
     pub sigma_factors_u64_len: usize,
     pub sigma_mod24: u32,
+    pub sigma_mod72: u8,
+    pub sigma_mod5: u8,
+    pub special_factor_parity: u8,
     pub euler_num: Uint,
     pub euler_den: Uint,
     pub euler_overflowed: bool,
 }
 
+impl Default for Prefix {
+    fn default() -> Self {
+        Self {
+            n_l: Uint::one(),
+            s_l: Uint::one(),
+            last_idx: 0,
+            factors: Vec::new(),
+            sigma_factors: Vec::new(),
+            sigma_factors_u64: Vec::new(),
+            active_mask: BitSet::new(),
+            sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
+        }
+    }
+}
+
 impl Prefix {
+    /// Constructs a root `Prefix` with an all-ones active mask of `mask_len` words.
+    pub fn root(mask_len: usize) -> Self {
+        Self {
+            active_mask: vec![u64::MAX; mask_len].into(),
+            ..Self::default()
+        }
+    }
     /// Computes the incremental Euler product `(prod p, prod (p - 1), overflowed)` for `factors`.
     #[cfg(test)]
     pub fn compute_euler_product(factors: &[u64]) -> (Uint, Uint, bool) {
@@ -182,6 +211,9 @@ impl Prefix {
             sigma_factors_len: self.sigma_factors.len(),
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
             sigma_mod24: self.sigma_mod24,
+            sigma_mod72: self.sigma_mod72,
+            sigma_mod5: self.sigma_mod5,
+            special_factor_parity: self.special_factor_parity,
             euler_num: self.euler_num,
             euler_den: self.euler_den,
             euler_overflowed: self.euler_overflowed,
@@ -199,6 +231,9 @@ impl Prefix {
             sigma_factors_len: self.sigma_factors.len(),
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
             sigma_mod24: self.sigma_mod24,
+            sigma_mod72: self.sigma_mod72,
+            sigma_mod5: self.sigma_mod5,
+            special_factor_parity: self.special_factor_parity,
             euler_num: self.euler_num,
             euler_den: self.euler_den,
             euler_overflowed: self.euler_overflowed,
@@ -217,6 +252,9 @@ impl Prefix {
         let start_word = snap.last_idx / 64;
         self.active_mask.undo_intersect(start_word, undo_buf);
         self.sigma_mod24 = snap.sigma_mod24;
+        self.sigma_mod72 = snap.sigma_mod72;
+        self.sigma_mod5 = snap.sigma_mod5;
+        self.special_factor_parity = snap.special_factor_parity;
         self.euler_num = snap.euler_num;
         self.euler_den = snap.euler_den;
         self.euler_overflowed = snap.euler_overflowed;
@@ -240,6 +278,9 @@ mod tests {
             sigma_factors_u64: vec![13, 31],
             active_mask: BitSet::from_blocks(vec![0b101, 0b010]),
             sigma_mod24: 1,
+            sigma_mod72: 49,
+            sigma_mod5: 3,
+            special_factor_parity: 1,
             euler_num,
             euler_den,
             euler_overflowed,
@@ -258,6 +299,9 @@ mod tests {
         assert_eq!(undo_buf.as_slice(), &[0b100, 0b000]);
         assert_eq!(prefix.active_mask.blocks, vec![0b001, 0b010]);
         assert_eq!(snap.sigma_mod24, 1);
+        assert_eq!(snap.sigma_mod72, 49);
+        assert_eq!(snap.sigma_mod5, 3);
+        assert_eq!(snap.special_factor_parity, 1);
         assert_eq!(snap.euler_num, Uint::from_u64(105));
         assert_eq!(snap.euler_den, Uint::from_u64(48));
         assert!(!snap.euler_overflowed);
@@ -271,6 +315,9 @@ mod tests {
         prefix.sigma_factors.push(Uint::from_u64(57));
         prefix.sigma_factors_u64.push(57);
         prefix.sigma_mod24 = 17;
+        prefix.sigma_mod72 = 65;
+        prefix.sigma_mod5 = 4;
+        prefix.special_factor_parity = 0;
         prefix.euler_num = Uint::from_u64(105 * 11 * 13);
         prefix.euler_den = Uint::from_u64(48 * 10 * 12);
         prefix.euler_overflowed = true;
@@ -290,6 +337,9 @@ mod tests {
         assert_eq!(prefix.sigma_factors_u64, vec![13, 31]);
         assert_eq!(prefix.active_mask.blocks, vec![0b101, 0b010]);
         assert_eq!(prefix.sigma_mod24, 1);
+        assert_eq!(prefix.sigma_mod72, 49);
+        assert_eq!(prefix.sigma_mod5, 3);
+        assert_eq!(prefix.special_factor_parity, 1);
         assert_eq!(prefix.euler_num, Uint::from_u64(105));
         assert_eq!(prefix.euler_den, Uint::from_u64(48));
         assert!(!prefix.euler_overflowed);
@@ -321,6 +371,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: BitSet::new(),
             sigma_mod24: 0,
+            sigma_mod72: 0,
+            sigma_mod5: 0,
+            special_factor_parity: 0,
             euler_num: Uint::one(),
             euler_den: Uint::one(),
             euler_overflowed: false,
@@ -338,6 +391,9 @@ mod tests {
             sigma_factors_u64: vec![13],
             active_mask: BitSet::from_blocks(vec![1]),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
             euler_num: Uint::from_u64(3),
             euler_den: Uint::from_u64(2),
             euler_overflowed: false,
@@ -386,6 +442,9 @@ mod tests {
             sigma_factors_u64: vec![4],
             active_mask: BitSet::from_blocks(vec![0b111]),
             sigma_mod24: 0,
+            sigma_mod72: 0,
+            sigma_mod5: 0,
+            special_factor_parity: 0,
             euler_num: Uint::from_u64(3),
             euler_den: Uint::from_u64(2),
             euler_overflowed: false,
