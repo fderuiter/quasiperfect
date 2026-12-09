@@ -33,7 +33,10 @@ inductive LeafReason where
   | suffixCongruence
   | directCheck
   | abundancyOverflow
+  | abundancyStarvation (kMax : Nat)
   | abundancyTailBound (kMax : Nat)
+  | prefixSigmaCoprime (d : Nat)
+  | lastPrimeDiscriminant
   | singlePrimeQuadratic
   | twoPrimeTerminal (pMax : Nat)
   | unsound (reason : String)
@@ -70,6 +73,7 @@ inductive CertTree where
   | shardRef (shardId : String)
   | splitPrimePower (p e : Nat) (notDiv : CertTree) (exact : CertTree) (higher : CertTree)
   | splitMinPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
+  | branchNextPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
   | splitBipartition (zMax : Nat) (children : List (Nat × CertTree))
   deriving Repr, BEq, Inhabited
 
