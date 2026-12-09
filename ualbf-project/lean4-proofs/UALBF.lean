@@ -21,6 +21,7 @@ import UALBF.QPN.Valuation
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AbundancyBound
+import UALBF.QPN.SmoothnessBound
 
 -- Layer 3: Engine Verification
 import UALBF.Engine.SearchState
