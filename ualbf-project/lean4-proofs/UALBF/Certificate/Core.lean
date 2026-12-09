@@ -564,6 +564,36 @@ def checkLastPrimeDiscriminant (ctx : BranchCtx) (bound : Nat) : Bool :=
   !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
   noSinglePrimeSquareSolution ctx bound m
 
+/-- Check whether a residue `r` mod 5 is admissible for `σ(N) % 5`
+    (`{1}` when `5 ∣ N`, otherwise `{1, 3, 4}`). -/
+def isTargetMod5 (div5 : Bool) (r : Nat) : Bool :=
+  cond div5 (Nat.beq r 1) (Nat.beq r 1 || Nat.beq r 3 || Nat.beq r 4)
+
+/-- Count special factors `(p, e) ∈ exactVals` (`p ≡ 1 (mod 4)` and `e` odd,
+    i.e., `2e ≡ 2 (mod 4)`). -/
+def countSpecialExact (xs : List (Nat × Nat)) : Nat :=
+  xs.foldl
+    (fun acc pe =>
+      cond (Nat.beq (Nat.mod pe.1 4) 1 && Nat.beq (Nat.mod pe.2 2) 1) (Nat.add acc 1) acc)
+    0
+
+/-- Smallest natural number `≥ m` congruent to `1 (mod 4)`. -/
+def nextMod4Eq1 (m : Nat) : Nat :=
+  let r := Nat.mod m 4
+  cond (Nat.beq r 1) m
+    (cond (Nat.beq r 0) (Nat.add m 1)
+      (cond (Nat.beq r 2) (Nat.add m 3) (Nat.add m 2)))
+
+/-- Bounded check verifying no undecided prime `q ≥ q0` with `q ≡ 1 (mod 4)`
+    satisfies `forcedDiv * q^2 ≤ bound`. -/
+def noMod4Eq1PrimeFitsAux (ctx : BranchCtx) (bound forcedDiv q : Nat) : Nat → Bool
+  | 0 => Nat.blt bound (Nat.mul forcedDiv (Nat.mul q q))
+  | fuel' + 1 =>
+    cond (Nat.blt bound (Nat.mul forcedDiv (Nat.mul q q))) true
+      (cond (isPrimeBool q && !ctx.hasExactPrime q && !(ctx.excluded.any (fun r => Nat.beq r q)))
+        false
+        (noMod4Eq1PrimeFitsAux ctx bound forcedDiv (Nat.add q 4) fuel'))
+
 /-- Check whether a leaf refutation is valid in the given branch context and bound. -/
 def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match reason with
@@ -594,6 +624,55 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       (List.range 24).all fun r =>
         let m := Nat.mod (Nat.mul ctx.sigmaPrefix r) 24
         !(Nat.beq m 3) && !(Nat.beq m 19)
+  | .touchardMod72 =>
+    cond (ctx.primeDivides 3)
+      (match ctx.fixedSuffix with
+       | some z =>
+         let sTotal :=
+           cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
+         !(Nat.beq (Nat.mod sTotal 72) 19)
+       | none =>
+         (List.range 72).all fun r =>
+           !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix r) 72) 19))
+      (cond (ctx.excluded.any (fun p => Nat.beq p 3))
+        (match ctx.fixedSuffix with
+         | some z =>
+           let sTotal :=
+             cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
+           !(Nat.beq (Nat.mod sTotal 24) 3)
+         | none =>
+           (List.range 24).all fun r =>
+             !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix r) 24) 3))
+        (match ctx.fixedSuffix with
+         | some z =>
+           let sTotal :=
+             cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
+           !(Nat.beq (Nat.mod sTotal 24) 3) && !(Nat.beq (Nat.mod sTotal 24) 19)
+         | none =>
+           (List.range 24).all fun r =>
+             let m := Nat.mod (Nat.mul ctx.sigmaPrefix r) 24
+             !(Nat.beq m 3) && !(Nat.beq m 19)))
+  | .mod5Reachability =>
+    let div5 := ctx.primeDivides 5
+    match ctx.fixedSuffix with
+    | some z =>
+      let sTotal :=
+        cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
+      !(isTargetMod5 div5 (Nat.mod sTotal 5))
+    | none =>
+      (List.range 5).all fun r =>
+        !(isTargetMod5 div5 (Nat.mod (Nat.mul ctx.sigmaPrefix r) 5))
+  | .specialFactorParity =>
+    match ctx.fixedSuffix with
+    | some z =>
+      cond (Nat.beq z 1)
+        (Nat.beq (Nat.mod (countSpecialExact ctx.exactVals) 2) 0)
+        (!(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z))) 4) 3))
+    | none =>
+      let q1 := nextMod4Eq1 (max 5 ctx.minPrime)
+      ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
+      noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv q1 64 &&
+      Nat.beq (Nat.mod (countSpecialExact ctx.exactVals) 2) 0
   | .prasadSunitha primeLimit components =>
     let pl1 := Nat.add primeLimit 1
     ctx.excluded.any (fun p => Nat.beq p 3) &&
