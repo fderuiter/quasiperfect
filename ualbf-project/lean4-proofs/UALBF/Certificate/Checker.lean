@@ -64,6 +64,9 @@ structure BranchCtx where
   /-- Lower-bound prime-power divisibilities `(p, k)` meaning `p^k ∣ N`,
       with pairwise distinct odd primes `p` disjoint from `exactVals` and `excluded`. -/
   higherDivs : List (Nat × Nat) := []
+  /-- Lower bound on every unassigned odd prime factor of `N`
+      (i.e. primes not in `exactVals` and not in `higherDivs`). -/
+  minPrime : Nat := 3
   /-- Optional fixed odd suffix root `z` meaning `N_R = z^2` and `N = N_L * z^2`. -/
   fixedSuffix : Option Nat := none
   deriving Repr, BEq, Inhabited
@@ -71,9 +74,39 @@ structure BranchCtx where
 /-- Initial root context for verifying all `N ≤ bound`. -/
 def BranchCtx.root : BranchCtx := {}
 
+/-- Smallest odd integer `≥ n`. -/
+def nextOdd (n : Nat) : Nat :=
+  if n % 2 == 1 then n else n + 1
+
 /-- Product of all forced divisors in `higherDivs`. -/
 def higherDivProd (hs : List (Nat × Nat)) : Nat :=
   hs.foldl (fun acc pk => acc * pk.1 ^ pk.2) 1
+
+/-- Asymptotic abundancy numerator `∏_{(p,_) ∈ higherDivs} p`. -/
+def higherDivNum (hs : List (Nat × Nat)) : Nat :=
+  hs.foldl (fun acc pk => acc * pk.1) 1
+
+/-- Asymptotic abundancy denominator `∏_{(p,_) ∈ higherDivs} (p - 1)`. -/
+def higherDivDen (hs : List (Nat × Nat)) : Nat :=
+  hs.foldl (fun acc pk => acc * (pk.1 - 1)) 1
+
+/-- Product `∏_{j=0}^{k-1} (m + 2*j)^2` for distinct odd integers starting at `m`. -/
+def oddSqProd (m k : Nat) : Nat :=
+  match k with
+  | 0 => 1
+  | k' + 1 => oddSqProd m k' * ((m + 2 * k') * (m + 2 * k'))
+
+/-- Numerator `∏_{j=0}^{k-1} (m + 2*j)` for asymptotic tail abundancy bound. -/
+def oddTailNum (m k : Nat) : Nat :=
+  match k with
+  | 0 => 1
+  | k' + 1 => oddTailNum m k' * (m + 2 * k')
+
+/-- Denominator `∏_{j=0}^{k-1} (m + 2*j - 1)` for asymptotic tail abundancy bound. -/
+def oddTailDen (m k : Nat) : Nat :=
+  match k with
+  | 0 => 1
+  | k' + 1 => oddTailDen m k' * (m + 2 * k' - 1)
 
 /-- Total forced divisor `N_L * ∏_{(p,k) ∈ higherDivs} p^k` guaranteed to divide `N`. -/
 def BranchCtx.forcedDiv (ctx : BranchCtx) : Nat :=
@@ -107,9 +140,27 @@ def removeHigherPrime (hs : List (Nat × Nat)) (p : Nat) : List (Nat × Nat) :=
 def setHigherDiv (hs : List (Nat × Nat)) (p k : Nat) : List (Nat × Nat) :=
   (p, k) :: removeHigherPrime hs p
 
+/-- Check whether every odd prime `q` in `[ctx.minPrime, p)` is already decided in `ctx`. -/
+def allOddPrimesDecidedBelow (ctx : BranchCtx) (p : Nat) : Bool :=
+  if p < ctx.minPrime then
+    false
+  else
+    (List.range (p - ctx.minPrime)).all fun d =>
+      let q := ctx.minPrime + d
+      if isPrimeBool q && q % 2 == 1 then
+        ctx.hasExactPrime q || ctx.hasAnyHigherPrime q || ctx.excluded.any (fun r => r == q)
+      else
+        true
+
+/-- Advance `minPrime` to `p + 2` when `p` is the smallest undecided odd prime `≥ ctx.minPrime`. -/
+def advanceMinPrime (ctx : BranchCtx) (p : Nat) : Nat :=
+  if allOddPrimesDecidedBelow ctx p then p + 2 else ctx.minPrime
+
 /-- Transition context for the `notDiv` branch (`¬ (p ∣ N)`). -/
 def BranchCtx.withExcluded (ctx : BranchCtx) (p : Nat) : BranchCtx :=
-  { ctx with excluded := p :: ctx.excluded }
+  { ctx with
+    excluded := p :: ctx.excluded
+    minPrime := advanceMinPrime ctx p }
 
 /-- Transition context for the `exact` branch (`ExactValuation p (2*e) N`). -/
 def BranchCtx.withExact (ctx : BranchCtx) (p e : Nat) : BranchCtx :=
@@ -118,15 +169,96 @@ def BranchCtx.withExact (ctx : BranchCtx) (p e : Nat) : BranchCtx :=
     prefixProd := ctx.prefixProd * p ^ (2 * e)
     sigmaPrefix := ctx.sigmaPrefix * sigmaPrimePow p (2 * e)
     higherDivs := removeHigherPrime ctx.higherDivs p
+    minPrime := advanceMinPrime ctx p
     fixedSuffix := none }
 
 /-- Transition context for the `higher` branch (`p^(2*e+2) ∣ N`). -/
 def BranchCtx.withHigher (ctx : BranchCtx) (p e : Nat) : BranchCtx :=
-  { ctx with higherDivs := setHigherDiv ctx.higherDivs p (2 * e + 2) }
+  { ctx with
+    higherDivs := setHigherDiv ctx.higherDivs p (2 * e + 2)
+    minPrime := advanceMinPrime ctx p }
+
+/-- Transition context for selecting the smallest unassigned prime `p` (`p^2 ∣ N`,
+    all other unassigned primes `≥ p + 2`). -/
+def BranchCtx.withMinPrimeChoice (ctx : BranchCtx) (p : Nat) : BranchCtx :=
+  { ctx with
+    higherDivs := setHigherDiv ctx.higherDivs p 2
+    minPrime := max ctx.minPrime (p + 2) }
+
+/-- Transition context for the tail branch where all unassigned primes are `≥ newMin`. -/
+def BranchCtx.withMinPrime (ctx : BranchCtx) (newMin : Nat) : BranchCtx :=
+  { ctx with minPrime := max ctx.minPrime newMin }
 
 /-- Transition context for a fixed odd suffix root `z` (`N_R = z^2`). -/
 def BranchCtx.withFixedSuffix (ctx : BranchCtx) (z : Nat) : BranchCtx :=
   { ctx with fixedSuffix := some z }
+
+/-- Exact quadratic discriminant and divisor-sum test ruling out `N = N_L * q^2`
+    for any odd prime `q ≥ m` coprime to `N_L` and not excluded, with `N ≤ bound`. -/
+def noSinglePrimeSquareSolution (ctx : BranchCtx) (bound m : Nat) : Bool :=
+  if ctx.sigmaPrefix == 0 then
+    false
+  else if ctx.sigmaPrefix >= 2 * ctx.prefixProd then
+    true
+  else
+    let a := 2 * ctx.prefixProd - ctx.sigmaPrefix
+    let s := ctx.sigmaPrefix
+    let disc := s * s + 4 * a * (s - 1)
+    let r := Nat.sqrt disc
+    if r * r != disc then
+      true
+    else if (s + r) % (2 * a) != 0 then
+      true
+    else
+      let q := (s + r) / (2 * a)
+      q < m ||
+      ctx.prefixProd * (q * q) > bound ||
+      !(isPrimeBool q && q % 2 == 1) ||
+      ctx.hasExactPrime q ||
+      ctx.excluded.any (fun p => p == q)
+
+/-- Check all odd primes `p` in `[pStart, pStart + 2 * fuel)` for the 2-prime terminal rule:
+    rules out both `N = N_L * p^2 * q^2` (`q ≥ p + 2`) and `N = N_L * p^4`. -/
+def checkTwoPrimeLoop (ctx : BranchCtx) (bound p pMax fuel : Nat) : Bool :=
+  match fuel with
+  | 0 => true
+  | fuel' + 1 =>
+    if p > pMax then
+      true
+    else
+      let okThis :=
+        if isPrimeBool p && p % 2 == 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun r => r == p)) then
+          let p4 := p * p * p * p
+          let okP2Q2 := noSinglePrimeSquareSolution (ctx.withExact p 1) bound (p + 2)
+          let okP4 :=
+            ctx.prefixProd * p4 > bound ||
+            ctx.sigmaPrefix * sigmaPrimePow p 4 != 2 * (ctx.prefixProd * p4) + 1
+          okP2Q2 && okP4
+        else
+          true
+      okThis && checkTwoPrimeLoop ctx bound (p + 2) pMax fuel'
+
+/-- Check that every odd prime `p` in `[m, pMax]` not in `exactVals` or `excluded` appears in `ps`. -/
+def allUnassignedPrimesPresentLoop (ps : List Nat) (ctx : BranchCtx) (p pMax fuel : Nat) : Bool :=
+  match fuel with
+  | 0 => true
+  | fuel' + 1 =>
+    if p > pMax then
+      true
+    else
+      let okThis :=
+        if isPrimeBool p && p % 2 == 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun r => r == p)) then
+          ps.any (fun p' => p' == p)
+        else
+          true
+      okThis && allUnassignedPrimesPresentLoop ps ctx (p + 2) pMax fuel'
+
+/-- Check that every unassigned odd prime `p ∈ [m, pMax]` appears in `ps`. -/
+def allUnassignedPrimesPresent (ps : List Nat) (ctx : BranchCtx) (m pMax : Nat) : Bool :=
+  if pMax < m then
+    true
+  else
+    allUnassignedPrimesPresentLoop ps ctx m pMax ((pMax - m) / 2 + 1)
 
 /-- Check whether `z` is admissible as an odd suffix root coprime to `N_L`
     and all excluded primes. -/
@@ -194,6 +326,32 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       let sVal := if z == 1 then ctx.sigmaPrefix else ctx.sigmaPrefix * sigmaNat (z * z)
       sVal != 2 * nVal + 1
     | none => false
+  | .abundancyOverflow =>
+    ctx.sigmaPrefix > 2 * ctx.prefixProd + 1
+  | .abundancyTailBound kMax =>
+    let m := nextOdd ctx.minPrime
+    m >= 3 &&
+    ctx.forcedDiv * oddSqProd m (kMax + 1) > bound &&
+    let aNum := ctx.sigmaPrefix * higherDivNum ctx.higherDivs * oddTailNum m kMax
+    let aDen := ctx.prefixProd * higherDivDen ctx.higherDivs * oddTailDen m kMax
+    aNum <= 2 * aDen
+  | .singlePrimeQuadratic =>
+    let m := nextOdd ctx.minPrime
+    ctx.higherDivs.isEmpty &&
+    m >= 3 &&
+    ctx.prefixProd * (m * m * m * m) > bound &&
+    ctx.sigmaPrefix != 2 * ctx.prefixProd + 1 &&
+    noSinglePrimeSquareSolution ctx bound m
+  | .twoPrimeTerminal pMax =>
+    let m := nextOdd ctx.minPrime
+    let pNext := pMax + 1
+    ctx.higherDivs.isEmpty &&
+    m >= 3 &&
+    ctx.prefixProd * (m * m * m * m * m * m) > bound &&
+    ctx.prefixProd * (pNext * pNext * pNext * pNext) > bound &&
+    ctx.sigmaPrefix != 2 * ctx.prefixProd + 1 &&
+    noSinglePrimeSquareSolution ctx bound m &&
+    (if pMax < m then true else checkTwoPrimeLoop ctx bound m pMax ((pMax - m) / 2 + 1))
   | .unsound _ => false
 
 /-- Check that every admissible suffix root `z ≤ zMax` appears in `zs`. -/
@@ -211,6 +369,9 @@ def checkNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
   | .splitPrimePower p e notDiv exact higher =>
     if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
       false
+    else if ctx.hasHigherDiv p (2 * e) then
+      checkNode exact (ctx.withExact p e) bound &&
+      checkNode higher (ctx.withHigher p e) bound
     else if e == 1 then
       if ctx.hasAnyHigherPrime p then
         false
@@ -219,11 +380,16 @@ def checkNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
         checkNode exact (ctx.withExact p 1) bound &&
         checkNode higher (ctx.withHigher p 1) bound
     else
-      if !ctx.hasHigherDiv p (2 * e) then
-        false
-      else
-        checkNode exact (ctx.withExact p e) bound &&
-        checkNode higher (ctx.withHigher p e) bound
+      false
+  | .splitMinPrime pMax noMore children tail =>
+    let m := nextOdd ctx.minPrime
+    if !(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && ctx.prefixProd > 0 && m >= 3) then
+      false
+    else
+      checkNode noMore (ctx.withFixedSuffix 1) bound &&
+      allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
+      checkMinPrimeChildren children ctx bound m pMax &&
+      checkNode tail (ctx.withMinPrime (pMax + 1)) bound
   | .splitBipartition zMax children =>
     if ctx.prefixProd == 0 then
       false
@@ -232,6 +398,17 @@ def checkNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
       allAdmissiblePresent (children.map Prod.fst) ctx zMax &&
       checkChildren children ctx bound
 where
+  checkMinPrimeChildren : List (Nat × CertTree) → BranchCtx → Nat → Nat → Nat → Bool
+    | [], _, _, _, _ => true
+    | (p, child) :: rest, ctx, bound, m, pMax =>
+      isPrimeBool p &&
+      p % 2 == 1 &&
+      m <= p &&
+      p <= pMax &&
+      !ctx.hasExactPrime p &&
+      !(ctx.excluded.any (fun q => q == p)) &&
+      checkNode child (ctx.withMinPrimeChoice p) bound &&
+      checkMinPrimeChildren rest ctx bound m pMax
   checkChildren : List (Nat × CertTree) → BranchCtx → Nat → Bool
     | [], _, _ => true
     | (z, child) :: rest, ctx, bound =>
@@ -270,6 +447,14 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
       Except.error s!"{path}: suffix_congruence failed (prefix product N_L={ctx.prefixProd}, prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .directCheck =>
       Except.error s!"{path}: direct_check failed (prefix product N_L={ctx.prefixProd}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
+    | .abundancyOverflow =>
+      Except.error s!"{path}: abundancy_overflow failed (σ(N_L)={ctx.sigmaPrefix} does not exceed 2*N_L+1={2 * ctx.prefixProd + 1})"
+    | .abundancyTailBound kMax =>
+      Except.error s!"{path}: abundancy_tail_bound(k_max={kMax}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
+    | .singlePrimeQuadratic =>
+      Except.error s!"{path}: single_prime_quadratic failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
+    | .twoPrimeTerminal pMax =>
+      Except.error s!"{path}: two_prime_terminal(p_max={pMax}) failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
     | .unsound r =>
       Except.error s!"{path}: rejected unsound or unproven prune rule '{r}'"
 
@@ -287,6 +472,9 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
     let here := s!"{path} -> splitPrimePower(p={p},e={e})"
     if !(isPrimeBool p && p % 2 == 1 && e >= 1 && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
       Except.error s!"{here}: invalid prime-power split parameters"
+    else if ctx.hasHigherDiv p (2 * e) then do
+      checkNodeDetailed exact (ctx.withExact p e) bound (here ++ ".exact")
+      checkNodeDetailed higher (ctx.withHigher p e) bound (here ++ ".higher")
     else if e == 1 then
       if ctx.hasAnyHigherPrime p then
         Except.error s!"{here}: prime {p} already has a higher divisibility constraint"
@@ -295,11 +483,18 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
         checkNodeDetailed exact (ctx.withExact p 1) bound (here ++ ".exact")
         checkNodeDetailed higher (ctx.withHigher p 1) bound (here ++ ".higher")
     else
-      if !ctx.hasHigherDiv p (2 * e) then
-        Except.error s!"{here}: missing prior divisibility constraint {p}^{2 * e} | N"
-      else do
-        checkNodeDetailed exact (ctx.withExact p e) bound (here ++ ".exact")
-        checkNodeDetailed higher (ctx.withHigher p e) bound (here ++ ".higher")
+      Except.error s!"{here}: missing prior divisibility constraint {p}^{2 * e} | N"
+  | .splitMinPrime pMax noMore children tail =>
+    let here := s!"{path} -> splitMinPrime(p_max={pMax},min={ctx.minPrime})"
+    let m := nextOdd ctx.minPrime
+    if !(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && ctx.prefixProd > 0 && m >= 3) then
+      Except.error s!"{here}: invalid splitMinPrime branch context"
+    else if !(allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax) then
+      Except.error s!"{here}: missing required unassigned odd prime child in [{m}, {pMax}]"
+    else do
+      checkNodeDetailed noMore (ctx.withFixedSuffix 1) bound (here ++ ".no_more")
+      checkMinPrimeChildrenDetailed children ctx bound m pMax here
+      checkNodeDetailed tail (ctx.withMinPrime (pMax + 1)) bound (here ++ ".tail")
   | .splitBipartition zMax children =>
     let here := s!"{path} -> splitBipartition(N_L={ctx.prefixProd})"
     if ctx.prefixProd == 0 then
@@ -313,6 +508,15 @@ def checkNodeDetailed (tree : CertTree) (ctx : BranchCtx) (bound : Nat) (path : 
       | none =>
         checkChildrenDetailed children ctx bound here
 where
+  checkMinPrimeChildrenDetailed :
+      List (Nat × CertTree) → BranchCtx → Nat → Nat → Nat → String → Except String Unit
+    | [], _, _, _, _, _ => Except.ok ()
+    | (p, child) :: rest, ctx, bound, m, pMax, here =>
+      if !(isPrimeBool p && p % 2 == 1 && m <= p && p <= pMax && !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => q == p))) then
+        Except.error s!"{here}[p={p}]: invalid min-prime child parameter"
+      else do
+        checkNodeDetailed child (ctx.withMinPrimeChoice p) bound s!"{here}[p={p}]"
+        checkMinPrimeChildrenDetailed rest ctx bound m pMax here
   checkChildrenDetailed : List (Nat × CertTree) → BranchCtx → Nat → String → Except String Unit
     | [], _, _, _ => Except.ok ()
     | (z, child) :: rest, ctx, bound, here => do

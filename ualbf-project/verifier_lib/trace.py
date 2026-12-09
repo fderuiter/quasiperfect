@@ -329,7 +329,11 @@ def verify_trace_file(
 
 
 def verify_meta_certificate_traces(
-    leaf_certs, trace_paths, allow_conditional_traces=False, manifest_path=None
+    leaf_certs,
+    trace_paths,
+    allow_conditional_traces=False,
+    manifest_path=None,
+    manifest_ctx=None,
 ):
     """
     Validate that every leaf certificate in a meta-certificate has a non-empty
@@ -420,6 +424,7 @@ def verify_meta_certificate_traces(
             matched_trace,
             allow_conditional_traces=allow_conditional_traces,
             manifest_path=manifest_path,
+            manifest_ctx=manifest_ctx,
             preloaded_trace=(expected_hash, sorted_entries),
         )
         audited_digests.add(expected_hash)
@@ -427,38 +432,172 @@ def verify_meta_certificate_traces(
     print(f"✓ All {len(leaf_certs)} meta-certificate leaf trace digest(s) verified.")
 
 
-def verify_sidecar_file(cert, sidecar_path):
-    print("\n--- Verifying Sidecar Log Digest & Schema ---")
-    tel = cert.get("telemetry", {})
-    expected_hash = (
-        tel.get("sidecar_hash")
-        or tel.get("sidecar_log_digest")
+def _extract_sidecar_hash(cert) -> str | None:
+    """Return the declared sidecar digest from a certificate or None if absent."""
+    if not isinstance(cert, dict):
+        return None
+    tel = cert.get("telemetry")
+    tel_dict = tel if isinstance(tel, dict) else {}
+    raw = (
+        tel_dict.get("sidecar_hash")
+        or tel_dict.get("sidecar_log_digest")
         or cert.get("sidecar_hash")
         or cert.get("sidecar_log_digest")
     )
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
+def verify_sidecar_file(cert, sidecar_path, require_sidecar: bool = False):
+    print("\n--- Verifying Sidecar Log Digest & Schema ---")
+    expected_hash = _extract_sidecar_hash(cert)
 
     if not expected_hash:
+        if require_sidecar:
+            print(
+                "ERROR: Certificate does not contain a sidecar log digest, "
+                "but --require-sidecar is enabled.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
         print("INFO: Certificate does not contain sidecar log digest.")
         return
 
     if not os.path.exists(sidecar_path):
         print(
-            f"ERROR: Sidecar log file '{sidecar_path}' not found, but certificate requires sidecar digest ({expected_hash})."
+            f"ERROR: Sidecar log file '{sidecar_path}' not found, but certificate requires sidecar digest ({expected_hash}).",
+            file=sys.stderr,
         )
         sys.exit(1)
 
-    computed_hash = hash_util.hash_file_bounded(sidecar_path)
+    try:
+        cert_util.validate_file_size(sidecar_path)
+        computed_hash = hash_util.hash_file_bounded(sidecar_path)
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
 
     if computed_hash != expected_hash:
         print(
-            f"ERROR: Sidecar log hash mismatch!\nExpected: {expected_hash}\nGot:      {computed_hash}"
+            f"ERROR: Sidecar log hash mismatch!\nExpected: {expected_hash}\nGot:      {computed_hash}",
+            file=sys.stderr,
         )
         sys.exit(1)
 
     try:
         cert_util.validate_sidecar_schema(sidecar_path)
     except cert_util.CertificateValidationError as e:
-        print(f"ERROR: Sidecar log schema validation failed: {e}")
+        print(f"ERROR: Sidecar log schema validation failed: {e}", file=sys.stderr)
         sys.exit(1)
 
     print(f"✓ Sidecar log digest and schema verified ({computed_hash}).")
+
+
+def verify_meta_certificate_sidecars(
+    leaf_certs, sidecar_paths, require_sidecar: bool = False
+):
+    """
+    Match and validate sidecar log files by content hash for every certificate
+    that declares a sidecar digest (or for every certificate when require_sidecar=True).
+    """
+    print("\n--- Verifying Meta-Certificate Leaf Sidecars ---")
+    if not leaf_certs:
+        print(
+            "ERROR: Meta-certificate contains no leaf certificates to audit for sidecars.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    leaves_requiring_sidecar: list[tuple[int, dict, str]] = []
+    for idx, leaf in enumerate(leaf_certs):
+        expected_hash = _extract_sidecar_hash(leaf)
+        if not expected_hash:
+            if require_sidecar:
+                print(
+                    f"ERROR: Leaf certificate #{idx} does not contain a sidecar log digest, "
+                    "but --require-sidecar is enabled.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+        else:
+            leaves_requiring_sidecar.append((idx, leaf, expected_hash))
+
+    if not leaves_requiring_sidecar:
+        print("INFO: No certificates declare a sidecar log digest.")
+        return
+
+    if isinstance(sidecar_paths, str):
+        sidecar_path_list = [sidecar_paths]
+    else:
+        sidecar_path_list = list(sidecar_paths or [])
+
+    candidate_files: list[str] = []
+    seen_paths: set[str] = set()
+
+    def _add_candidate(path: str) -> None:
+        abs_p = os.path.abspath(path)
+        if abs_p not in seen_paths:
+            seen_paths.add(abs_p)
+            candidate_files.append(path)
+
+    for sp in sidecar_path_list:
+        if os.path.isdir(sp):
+            for entry in sorted(os.listdir(sp)):
+                full_entry = os.path.join(sp, entry)
+                if os.path.isfile(full_entry) and not entry.endswith(".json"):
+                    _add_candidate(full_entry)
+        elif os.path.isfile(sp):
+            _add_candidate(sp)
+        else:
+            print(
+                f"ERROR: Sidecar path '{sp}' not found, but certificate(s) require sidecar digest(s).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    for leaf in leaf_certs:
+        leaf_sidecar_path = leaf.get("sidecar_path") if isinstance(leaf, dict) else None
+        if isinstance(leaf_sidecar_path, str) and os.path.isfile(leaf_sidecar_path):
+            _add_candidate(leaf_sidecar_path)
+
+    if not candidate_files:
+        print(
+            "ERROR: No sidecar files found to match required certificate sidecar digest(s).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    required_hashes = {h for _, _, h in leaves_requiring_sidecar}
+    hash_to_sidecar: dict[str, str] = {}
+    for candidate in candidate_files:
+        try:
+            cert_util.validate_file_size(candidate)
+            digest = hash_util.hash_file_bounded(candidate)
+        except cert_util.CertificateError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            sys.exit(1)
+        if digest in required_hashes and digest not in hash_to_sidecar:
+            hash_to_sidecar[digest] = candidate
+
+    verify_sidecar_fn = resolve_verify_cert_attr(
+        "verify_sidecar_file", verify_sidecar_file
+    )
+    audited_digests: set[str] = set()
+    for idx, leaf, expected_hash in leaves_requiring_sidecar:
+        if expected_hash in audited_digests:
+            continue
+        matched_path = hash_to_sidecar.get(expected_hash)
+        if matched_path is None:
+            print(
+                f"ERROR: No sidecar file matches leaf certificate #{idx} "
+                f"sidecar digest '{expected_hash}'.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        verify_sidecar_fn(leaf, matched_path, require_sidecar=require_sidecar)
+        audited_digests.add(expected_hash)
+
+    print(
+        f"✓ All {len(leaves_requiring_sidecar)} certificate sidecar digest(s) verified."
+    )

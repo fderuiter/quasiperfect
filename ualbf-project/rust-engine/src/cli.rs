@@ -187,8 +187,8 @@ pub struct EngineCli {
     #[arg(long = "allow-unverified-gpu")]
     pub allow_unverified_gpu: bool,
 
-    /// Emit a bounded proof-tree certificate for N <= BOUND to OUT_PATH and exit.
-    /// BOUND must be a non-negative base-10 integer in 0..=1000000000000 (10^12).
+    /// Emit a complete recursive proof-tree certificate for N <= BOUND to OUT_PATH and exit.
+    /// BOUND must be a non-negative base-10 integer in 0..=1000000000000000000 (10^18).
     #[arg(
         long = "emit-proof-tree",
         num_args = 2,

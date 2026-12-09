@@ -199,8 +199,8 @@ class TestSinglePassTraceAndManifestReuse:
         tel = {
             "target_min_log10": 35,
             "target_max_log10": 36,
-            "sieve_limit": 250000,
-            "max_exponent": 4,
+            "sieve_limit": 0,
+            "max_exponent": 0,
             "prefix_stop": 100000000000,
             "total_branches_searched": 100,
             "abundance_pruned": 10,

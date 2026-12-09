@@ -946,6 +946,53 @@ class TestVerifyMetaCertificateEnvelope:
             )
         assert exc_info.value.code == 1
 
+    @pytest.mark.parametrize("bound_field", ["sieve_limit", "max_exponent"])
+    def test_mismatched_leaf_bounds_raises(self, tmp_path, bound_field):
+        meta_cert, manifest_path, verified_leaves = self._create_setup(tmp_path)
+        verified_leaves[0]["telemetry"][bound_field] = 0
+        verified_leaves[1]["telemetry"][bound_field] = 4
+        with pytest.raises(
+            CertificateValidationError, match=f"mismatched '{bound_field}' values"
+        ):
+            cert_util.verify_meta_certificate_envelope(
+                meta_cert, manifest_path, verified_leaves
+            )
+
+    def test_top_level_sampling_rate_exceeding_min_leaf_raises(self, tmp_path):
+        meta_cert, manifest_path, verified_leaves = self._create_setup(tmp_path)
+        verified_leaves[0]["telemetry"]["verification_profile"] = {"sampling_rate": 0.9}
+        verified_leaves[1]["telemetry"]["verification_profile"] = {"sampling_rate": 0.4}
+        meta_cert["telemetry"]["verification_profile"] = {"sampling_rate": 0.9}
+        with pytest.raises(
+            CertificateValidationError,
+            match="exceeds minimum leaf sampling_rate",
+        ):
+            cert_util.verify_meta_certificate_envelope(
+                meta_cert, manifest_path, verified_leaves
+            )
+
+    def test_top_level_sampling_rate_equal_to_min_leaf_passes(self, tmp_path):
+        meta_cert, manifest_path, verified_leaves = self._create_setup(tmp_path)
+        verified_leaves[0]["telemetry"]["verification_profile"] = {"sampling_rate": 0.9}
+        verified_leaves[1]["telemetry"]["verification_profile"] = {"sampling_rate": 0.4}
+        meta_cert["telemetry"]["verification_profile"] = {"sampling_rate": 0.4}
+        res = cert_util.verify_meta_certificate_envelope(
+            meta_cert, manifest_path, verified_leaves
+        )
+        assert res == meta_cert
+
+    def test_top_level_sampling_rate_with_missing_leaf_profile_raises(self, tmp_path):
+        meta_cert, manifest_path, verified_leaves = self._create_setup(tmp_path)
+        verified_leaves[0]["telemetry"]["verification_profile"] = {"sampling_rate": 0.9}
+        meta_cert["telemetry"]["verification_profile"] = {"sampling_rate": 0.9}
+        with pytest.raises(
+            CertificateValidationError,
+            match="lacks a valid verification_profile.sampling_rate",
+        ):
+            cert_util.verify_meta_certificate_envelope(
+                meta_cert, manifest_path, verified_leaves
+            )
+
 
 class TestEd25519FallbackAndSignedTestCert:
     """Tests for pure-Python RFC 8032 Ed25519 signing fallback and create_signed_test_cert."""

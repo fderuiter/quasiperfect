@@ -39,14 +39,15 @@ def _sign_leaf(
     total_leaves: int,
     ext_hash: str | None = None,
     tamper_sig: bool = False,
+    trace_hash: str = "",
 ) -> dict:
     start_b = [] if index == 0 else [index]
     end_b = [] if index == total_leaves - 1 else [index + 1]
     tel = {
         "target_min_log10": 35 + index,
         "target_max_log10": 36 + index,
-        "sieve_limit": 250000,
-        "max_exponent": 4,
+        "sieve_limit": 0,
+        "max_exponent": 0,
         "prefix_stop": 100000000000,
         "total_branches_searched": 100 + index,
         "abundance_pruned": 10,
@@ -55,6 +56,7 @@ def _sign_leaf(
         "total_execution_time_ms": 120,
         "raycast_pruned": 5,
         "math_interruptions": 0,
+        "trace_hash": trace_hash,
         "path_ranges": [{"start_bound": start_b, "end_bound": end_b}],
     }
     map_obj: dict = {
@@ -63,7 +65,7 @@ def _sign_leaf(
         "total_branches_searched": tel["total_branches_searched"],
         "target_min_log10": tel["target_min_log10"],
         "target_max_log10": tel["target_max_log10"],
-        "trace_hash": "",
+        "trace_hash": trace_hash,
         "factorization_depth": 0,
         "math_interruptions": tel["math_interruptions"],
         "path_ranges": tel["path_ranges"],
@@ -298,8 +300,29 @@ class TestReadAndHashCounts:
 
         certs_dir = tmp_path / "batch_certs"
         certs_dir.mkdir()
+        traces_dir = tmp_path / "batch_traces"
+        traces_dir.mkdir()
+        proven_theorem = next(
+            t["name"] for t in real_manifest["theorems"] if t.get("status") == "proven"
+        )
         for i in range(20):
-            leaf = _sign_leaf(priv, pub_hex, mhash, tcb_hash, i, 20)
+            trace_line = (
+                json.dumps(
+                    {
+                        "work_unit_id": i,
+                        "step_index": 0,
+                        "reason": "target_bound",
+                        "event_kind": "prune",
+                        "verification_status": f"lean: {proven_theorem}",
+                    }
+                )
+                + "\n"
+            )
+            (traces_dir / f"trace_{i:02d}.jsonl").write_text(
+                trace_line, encoding="utf-8"
+            )
+            t_hash = hashlib.sha256(trace_line.encode("utf-8")).hexdigest()
+            leaf = _sign_leaf(priv, pub_hex, mhash, tcb_hash, i, 20, trace_hash=t_hash)
             (certs_dir / f"leaf_{i:02d}.json").write_text(
                 json.dumps(leaf), encoding="utf-8"
             )
@@ -313,6 +336,8 @@ class TestReadAndHashCounts:
                 str(certs_dir),
                 "--manifest",
                 REAL_MANIFEST_PATH,
+                "--trace",
+                str(traces_dir),
             ],
         )
 

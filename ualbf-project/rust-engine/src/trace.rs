@@ -577,6 +577,14 @@ pub enum CertLeafReason {
     },
     SuffixCongruence,
     DirectCheck,
+    AbundancyOverflow,
+    AbundancyTailBound {
+        k_max: u32,
+    },
+    SinglePrimeQuadratic,
+    TwoPrimeTerminal {
+        p_max: u64,
+    },
 }
 
 /// Child entry for a `split_bipartition` node associating odd suffix root `z`
@@ -584,6 +592,14 @@ pub enum CertLeafReason {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CertBipartitionChild {
     pub z: u64,
+    pub tree: CertTreeNode,
+}
+
+/// Child entry for a `split_min_prime` node associating the smallest unassigned
+/// odd prime factor `p` (`p^2 | N`) with its refutation subtree.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertMinPrimeChild {
+    pub p: u64,
     pub tree: CertTreeNode,
 }
 
@@ -600,6 +616,12 @@ pub enum CertTreeNode {
         not_div: Box<CertTreeNode>,
         exact: Box<CertTreeNode>,
         higher: Box<CertTreeNode>,
+    },
+    SplitMinPrime {
+        p_max: u64,
+        no_more: Box<CertTreeNode>,
+        children: Vec<CertMinPrimeChild>,
+        tail: Box<CertTreeNode>,
     },
     SplitBipartition {
         z_max: u64,

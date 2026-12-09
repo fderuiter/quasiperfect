@@ -433,7 +433,7 @@
       "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
       "flake.nix": "157f94a3078e106688ebc6ddcc20ac48c05457d51250c412fd4aa7cca34659a5",
       "ualbf-project/bounds_manifest.json": "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e",
-      "ualbf-project/proof_manifest.json": "c6100f598d96de8f155644727fd02aeb135300057be3cceb6c0c492e7e7e8d8d",
+      "ualbf-project/proof_manifest.json": "51230bc725199183de48feae3f070e65a9175b988db59c9c263ccbbf0ce486fc",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -479,7 +479,7 @@
     ],
     "proven": [
       {
-        "checksum": "8f54150203a23e864c05a28209f154c4b32e96a76e1dfc8e5eef0749a9d62a81",
+        "checksum": "92d4c3c4a98768d70191dd23452f2cebf9cb09ab71eadfc448ae7c1612903b26",
         "file": "UALBF/Certificate/Soundness.lean",
         "name": "UALBF.Certificate.Soundness.checkCert_sound",
         "status": "proven"

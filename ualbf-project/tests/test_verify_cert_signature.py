@@ -159,8 +159,8 @@ class TestPayloadFormat:
             "telemetry": {
                 "target_min_log10": target_min_log10,
                 "target_max_log10": target_max_log10,
-                "sieve_limit": 250000,
-                "max_exponent": 4,
+                "sieve_limit": 0,
+                "max_exponent": 0,
                 "prefix_stop": 100000000000,
                 "total_branches_searched": total_branches,
                 "abundance_pruned": 0,
@@ -346,6 +346,8 @@ class TestConditionalCertificates:
             map_obj["path_ranges"] = tel["path_ranges"]
         elif "inner_paths" in tel:
             map_obj["path_ranges"] = tel["inner_paths"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -429,6 +431,8 @@ class TestConditionalCertificates:
             map_obj["path_ranges"] = tel["path_ranges"]
         elif "inner_paths" in tel:
             map_obj["path_ranges"] = tel["inner_paths"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
