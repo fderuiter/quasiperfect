@@ -31,6 +31,7 @@ packages = [
     "docs_validation_lib",
     "spec_export_lib",
     "metadata_lib",
+    "reference_search_lib",
 ]
 
 [tool.ruff]
@@ -108,6 +109,8 @@ module = [
     "env_util",
     "verify_cert",
     "reference_search",
+    "reference_search_lib",
+    "reference_search_lib.*",
     "cert_util",
     "time_utils",
     "matrix_utils",

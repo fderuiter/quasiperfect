@@ -11,6 +11,7 @@ export interface FileModuleInfo {
   moduleId: string;
   moduleLabel: string;
   layer: ProofLayer;
+  checksum?: string;
 }
 
 export interface FfiBindingView {
@@ -22,12 +23,55 @@ export interface FfiBindingView {
 }
 
 export interface TheoremExplorerProps {
-  /** Compact TSV lines: name\tfileIdx\tstatusCode(p|c)\tchecksum\thypothesisDependency */
+  /** Compact TSV lines: name\tfileIdx\tstatusCode(p|c)\tchecksumOverride\thypothesisDependency */
   compactTheorems: string;
-  files: FileModuleInfo[];
-  moduleOptions: ModuleFilterOption[];
-  layerOptions: Array<{ layer: ProofLayer; count: number }>;
-  ffiBindings: FfiBindingView[];
+  /** Compact TSV lines: file\tmoduleId\tmoduleLabel\tlayer\tchecksum */
+  compactFiles: string;
+  /** Compact TSV lines: id\tlabel\tlayer\tcount */
+  compactModuleOptions: string;
+  /** Compact TSV lines: layer\tcount */
+  compactLayers: string;
+  /** Compact TSV lines: section\tlean_symbols(|)\trust_functions(|)\tlean_files(|)\trust_files(|) */
+  compactFfiBindings: string;
+}
+
+function parseCompactFiles(compactFiles: string): FileModuleInfo[] {
+  if (!compactFiles) return [];
+  return compactFiles.split('\n').map((line) => {
+    const [file, moduleId, moduleLabel, layer, checksum = ''] = line.split('\t');
+    return { file, moduleId, moduleLabel, layer: layer as ProofLayer, checksum };
+  });
+}
+
+function parseCompactModuleOptions(compactModuleOptions: string): ModuleFilterOption[] {
+  if (!compactModuleOptions) return [];
+  return compactModuleOptions.split('\n').map((line) => {
+    const [id, label, layer, countStr] = line.split('\t');
+    return { id, label, layer: layer as ProofLayer, count: Number(countStr) };
+  });
+}
+
+function parseCompactLayers(compactLayers: string): Array<{ layer: ProofLayer; count: number }> {
+  if (!compactLayers) return [];
+  return compactLayers.split('\n').map((line) => {
+    const [layer, countStr] = line.split('\t');
+    return { layer: layer as ProofLayer, count: Number(countStr) };
+  });
+}
+
+function parseCompactFfiBindings(compactFfiBindings: string): FfiBindingView[] {
+  if (!compactFfiBindings) return [];
+  const splitPipe = (val: string) => (val ? val.split('|') : []);
+  return compactFfiBindings.split('\n').map((line) => {
+    const [section, leanSyms = '', rustFns = '', leanFiles = '', rustFiles = ''] = line.split('\t');
+    return {
+      section,
+      lean_symbols: splitPipe(leanSyms),
+      rust_functions: splitPipe(rustFns),
+      lean_files: splitPipe(leanFiles),
+      rust_files: splitPipe(rustFiles),
+    };
+  });
 }
 
 interface ParsedTheorem {
@@ -82,17 +126,22 @@ function matchesTheoremFilters(
 
 export default function TheoremExplorerIsland({
   compactTheorems,
-  files,
-  moduleOptions,
-  layerOptions,
-  ffiBindings,
+  compactFiles,
+  compactModuleOptions,
+  compactLayers,
+  compactFfiBindings,
 }: TheoremExplorerProps) {
+  const files = useMemo(() => parseCompactFiles(compactFiles), [compactFiles]);
+  const moduleOptions = useMemo(() => parseCompactModuleOptions(compactModuleOptions), [compactModuleOptions]);
+  const layerOptions = useMemo(() => parseCompactLayers(compactLayers), [compactLayers]);
+  const ffiBindings = useMemo(() => parseCompactFfiBindings(compactFfiBindings), [compactFfiBindings]);
   const [query, setQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [moduleFilter, setModuleFilter] = useState<string>('');
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
   const [highlightedSlug, setHighlightedSlug] = useState<string>('');
+  const [hydrated, setHydrated] = useState<boolean>(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hydratedRef = useRef<boolean>(false);
@@ -101,13 +150,15 @@ export default function TheoremExplorerIsland({
   const theorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
     return compactTheorems.split('\n').map((line) => {
-      const [name, fileIdxStr, statusCode, checksum, hyp = ''] = line.split('\t');
+      const [rawName, fileIdxStr, statusCode = 'p', checksumOverride = '', hyp = ''] = line.split('\t');
       const fileInfo = files[Number(fileIdxStr)] ?? {
         file: '',
         moduleId: '',
         moduleLabel: '',
         layer: 'Layer 0: Basic' as ProofLayer,
       };
+      const name = rawName.startsWith('~') ? `UALBF.${fileInfo.moduleLabel}.${rawName.slice(1)}` : rawName;
+      const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
       const searchText =
         `${name} ${fileInfo.file} ${hyp} ${fileInfo.moduleLabel} ${fileInfo.layer} ${status}`.toLowerCase();
@@ -202,6 +253,7 @@ export default function TheoremExplorerIsland({
     setStatusFilter(nextStatus);
     setModuleFilter(nextModule);
     hydratedRef.current = true;
+    setHydrated(true);
   }, [theorems, validModuleValues]);
 
   // Sync active search and filter values to URL query parameters
@@ -555,7 +607,7 @@ export default function TheoremExplorerIsland({
                       </span>
                     </td>
                     <td>
-                      <span class="hash" title={thm.checksum}>
+                      <span class="hash" title={hydrated ? thm.checksum : undefined}>
                         {thm.checksum.slice(0, 16)}…
                       </span>
                     </td>
