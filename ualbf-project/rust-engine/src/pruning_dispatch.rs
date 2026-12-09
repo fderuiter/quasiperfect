@@ -9,7 +9,7 @@ pub fn check_starvation_kill(s_l: u128, n_l: u128, best_num: u128, best_den: u12
 }
 
 /// Hot-path 128-bit CDG forced pruning predicate (TCB; differentially cross-checked against
-/// Lean 4 export `ualbf_check_cdg_forced_kill` and `UALBF.Engine.CyclotomicGraph.forced_inclusion`).
+/// Lean 4 export `ualbf_check_cdg_forced_kill` and `UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion`).
 pub fn check_cdg_forced_kill(
     s_l: u128,
     n_l: u128,

@@ -34,20 +34,31 @@ theorem ruleA_safe (s : SearchState) (target_bound : Nat) (N : Nat)
   Nat.lt_of_lt_of_le h_prune (Nat.le_of_dvd h_pos h_ext)
 
 /--
-  Cyclotomic forcing lemma used by Rule B.
-  This is `CyclotomicGraph.forced_inclusion`: an even exponent `2e` on `p` forces a
-  prime `q ≡ 1 (mod d)` to divide `σ(N)`. It is a statement about `σ(N)`, not about
-  the factors of `N`, so it does not by itself justify `ruleB_pruning`; that pruning
-  rule has no soundness proof.
+  Soundness of Rule B pruning (`ruleB_pruning`):
+  If every entry in `s.factors` is a prime divisor of `N` and every entry in
+  `s.sigma_factors` is a prime divisor of `σ(p^(2e))` for some exact-valued
+  component `(p, e)` of `N`, then any collision between `s.factors` and
+  `s.sigma_factors` refutes `IsQuasiperfect N` via `qpn_exact_val_sigma_not_dvd`.
 -/
-theorem ruleB_safe {p e N : ℕ}
-    (hp_prime : p.Prime)
-    (hp_ge_3 : 3 ≤ p)
-    (he1 : 1 ≤ e)
-    (h_exact : ExactValuation p (2 * e) N)
-    (h_qpn : IsQuasiperfect N) (d : ℕ) (hd : d ∣ (2 * e + 1)) (hd1 : 1 < d) :
-    ∃ q, q.Prime ∧ q % d = 1 ∧ q ∣ sigma N :=
-  CyclotomicGraph.forced_inclusion hp_prime hp_ge_3 he1 h_exact h_qpn d hd hd1
+theorem ruleB_exclusion_safe (s : SearchState) (N : ℕ)
+    (h_qpn : IsQuasiperfect N)
+    (h_factors : ∀ f ∈ s.factors, f.toNat.Prime ∧ f.toNat ∣ N)
+    (h_sigma : ∀ sf ∈ s.sigma_factors,
+      ∃ p e, p.Prime ∧ ExactValuation p (2 * e) N ∧ sf.Prime ∧ sf ∣ sigma (p ^ (2 * e)))
+    (h_collision : s.sigma_factors.any (fun sf => s.factors.any (fun f => f.toNat == sf)) = true) :
+    False := by
+  rw [Array.any_eq_true] at h_collision
+  obtain ⟨i, hi, h_inner⟩ := h_collision
+  rw [Array.any_eq_true] at h_inner
+  obtain ⟨j, hj, h_eq⟩ := h_inner
+  have h_sf_mem : s.sigma_factors[i] ∈ s.sigma_factors := Array.getElem_mem hi
+  have h_f_mem : s.factors[j] ∈ s.factors := Array.getElem_mem hj
+  have h_nat_eq : s.factors[j].toNat = s.sigma_factors[i] := beq_iff_eq.mp h_eq
+  have ⟨_, h_f_dvd_N⟩ := h_factors s.factors[j] h_f_mem
+  rw [h_nat_eq] at h_f_dvd_N
+  obtain ⟨p, e, hp_prime, h_exact, hsf_prime, hsf_dvd_sigma⟩ := h_sigma s.sigma_factors[i] h_sf_mem
+  exact UALBF.QPN.BasicProperties.qpn_exact_val_sigma_not_dvd
+    h_qpn hp_prime hsf_prime h_exact hsf_dvd_sigma h_f_dvd_N
 
 /--
   Prasad-Sunitha Search Tree Component Bounding Theorem.

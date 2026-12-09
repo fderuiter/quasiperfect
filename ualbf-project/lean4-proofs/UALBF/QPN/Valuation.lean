@@ -1,5 +1,6 @@
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
+import UALBF.Pure.Cyclotomic
 import UALBF.Engine.SieveSoundness
 import Mathlib.Data.Nat.Factorization.Basic
 import Mathlib.Data.Nat.Prime.Basic
@@ -24,6 +25,7 @@ namespace UALBF.QPN.Valuation
 open UALBF
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
+open UALBF.Pure.Cyclotomic
 open UALBF.Engine.SieveSoundness
 
 /-! ### Part 1: Divisor-Sum Helpers for Prime Powers -/
@@ -276,12 +278,100 @@ theorem val_7_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
   have hmod3 := qpn_exp_mod3_rule h_qpn h3 h_7 (by decide)
   omega
 
-/-- Cattaneo (1951) / Hagis & Cohen (1982): if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 4`
-    (since `11 ≡ 3 (mod 8)`, equivalently `7 ∣ σ(11^2) = 133` with `7 ≡ 7 (mod 8)`). -/
-theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
-    N.factorization 11 ≥ 4 := by
+/-- Reusable helper: if an odd prime `q ≡ 5 or 7 (mod 8)` divides `σ(p^(2e))`,
+    then `v_p(N) ≠ 2e` for any quasiperfect `N` divisible by `p`. -/
+lemma qpn_not_exact_val_of_prime_dvd_sigma {N p e q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (hq_odd : q ≠ 2)
+    (h_bad_mod : q % 8 = 5 ∨ q % 8 = 7)
+    (h_dvd : q ∣ sigma (p ^ (2 * e))) :
+    N.factorization p ≠ 2 * e := by
+  intro h_eq
+  have h_exact : ExactValuation p (2 * e) N := by
+    rw [← h_eq]
+    exact qpn_exact_val h_qpn hp
+  exact rust_sieve_soundness h_qpn (Nat.prime_of_mem_primeFactors hp)
+    hq hq_odd h_bad_mod h_dvd h_exact
+
+/-- Reusable cyclotomic helper: if a prime `q ≡ 5 or 7 (mod 8)` divides `|Φ_d(p)|`
+    for some `d > 1` with `d ∣ 2e + 1`, then `v_p(N) ≠ 2e` for any QPN `N`. -/
+lemma qpn_not_val_of_cyclotomic_mod8 {N p e d q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (h_bad_mod : q % 8 = 5 ∨ q % 8 = 7)
+    (hd1 : 1 < d)
+    (hd : d ∣ 2 * e + 1)
+    (hq_phi : q ∣ (Polynomial.eval (p : ℤ) (Polynomial.cyclotomic d ℤ)).natAbs) :
+    N.factorization p ≠ 2 * e := by
+  have hp_prime := Nat.prime_of_mem_primeFactors hp
+  have hq_odd : q ≠ 2 := by omega
+  have h_dvd : q ∣ sigma (p ^ (2 * e)) :=
+    dvd_trans hq_phi (cyclotomic_eval_dvd_sigma_pp p e d hp_prime hd hd1)
+  exact qpn_not_exact_val_of_prime_dvd_sigma h_qpn hp hq hq_odd h_bad_mod h_dvd
+
+/-- Unconditional cyclotomic mod-8 valuation floor for `p = 11`:
+    if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 16`.
+    Combines `qpn_exp_mod8_3` (`4 ∣ v_11(N)`) with prime witnesses
+    `5 ∣ Φ_5(11) = 16105`, `7 ∣ Φ_3(11) = 133`, and `1093 ∣ Φ_13(11)`. -/
+theorem val_11_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
+    N.factorization 11 ≥ 16 := by
   have hge2 := qpn_factorization_ge_two h_qpn h_11
   have h4 := qpn_exp_mod8_3 h_qpn h_11 (by decide)
+  have h_ne4 : N.factorization 11 ≠ 4 := by
+    have hphi : 5 ∣ (Polynomial.eval ((11 : ℕ) : ℤ) (Polynomial.cyclotomic 5 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 11 5 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 2) (d := 5) (q := 5)
+      h_qpn h_11 (by decide) (Or.inl (by decide)) (by decide) (by decide) hphi
+  have h_ne8 : N.factorization 11 ≠ 8 := by
+    have hphi : 7 ∣ (Polynomial.eval ((11 : ℕ) : ℤ) (Polynomial.cyclotomic 3 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 11 3 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 4) (d := 3) (q := 7)
+      h_qpn h_11 (by decide) (Or.inr (by decide)) (by decide) (by decide) hphi
+  have h_ne12 : N.factorization 11 ≠ 12 := by
+    have hphi : 1093 ∣ (Polynomial.eval ((11 : ℕ) : ℤ) (Polynomial.cyclotomic 13 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 11 13 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 6) (d := 13) (q := 1093)
+      h_qpn h_11 (by norm_num) (Or.inl (by decide)) (by decide) (by decide) hphi
+  omega
+
+/-- Cattaneo (1951) / Hagis & Cohen (1982): if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 4`
+    (retained for backward compatibility; see `val_11_ge_16` for the sharper bound). -/
+theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
+    N.factorization 11 ≥ 4 :=
+  le_trans (by decide : 4 ≤ 16) (val_11_ge_16 h_qpn h_11)
+
+/-- Unconditional cyclotomic mod-8 valuation floor for `p = 19`:
+    if `19 ∣ N` for a QPN `N`, then `v_19(N) ≥ 16`.
+    Combines `qpn_exp_mod8_3` (`4 ∣ v_19(N)`) with prime witnesses
+    `151 ∣ Φ_5(19) = 137561`, `127 ∣ Φ_3(19) = 381`, and `599 ∣ Φ_13(19)`. -/
+theorem val_19_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_19 : 19 ∈ N.primeFactors) :
+    N.factorization 19 ≥ 16 := by
+  have hge2 := qpn_factorization_ge_two h_qpn h_19
+  have h4 := qpn_exp_mod8_3 h_qpn h_19 (by decide)
+  have h_ne4 : N.factorization 19 ≠ 4 := by
+    have hphi : 151 ∣ (Polynomial.eval ((19 : ℕ) : ℤ) (Polynomial.cyclotomic 5 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 19 5 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 2) (d := 5) (q := 151)
+      h_qpn h_19 (by norm_num) (Or.inr (by decide)) (by decide) (by decide) hphi
+  have h_ne8 : N.factorization 19 ≠ 8 := by
+    have hphi : 127 ∣ (Polynomial.eval ((19 : ℕ) : ℤ) (Polynomial.cyclotomic 3 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 19 3 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 4) (d := 3) (q := 127)
+      h_qpn h_19 (by norm_num) (Or.inr (by decide)) (by decide) (by decide) hphi
+  have h_ne12 : N.factorization 19 ≠ 12 := by
+    have hphi : 599 ∣ (Polynomial.eval ((19 : ℕ) : ℤ) (Polynomial.cyclotomic 13 ℤ)).natAbs := by
+      rw [cyclotomic_prime_eval_natAbs 19 13 (by decide)]
+      norm_num [Finset.sum_range_succ]
+    exact qpn_not_val_of_cyclotomic_mod8 (e := 6) (d := 13) (q := 599)
+      h_qpn h_19 (by norm_num) (Or.inr (by decide)) (by decide) (by decide) hphi
   omega
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 6`

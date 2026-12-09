@@ -178,8 +178,9 @@ const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 3: Engine',
     col: 3,
     row: 2,
-    summary: 'Zsigmondy preconditions and cyclotomic prime-divisor inclusion properties for sigma(N).',
-    imports: ['Basic', 'Cyclotomic', 'Zsigmondy', 'SieveSoundness'],
+    summary:
+      'Compositional cyclotomic exclusion graph, mod-8 obstructions, and Zsigmondy forced exclusion for sigma(N).',
+    imports: ['Basic', 'Cyclotomic', 'Zsigmondy', 'BasicProperties', 'Obstruction', 'SieveSoundness'],
   },
   {
     id: 'SearchMonad',
@@ -188,7 +189,7 @@ const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 3: Engine',
     col: 3,
     row: 3,
-    summary: 'Pruning rule safety (ruleA_safe, ruleB_safe) and component lower-bound invariants.',
+    summary: 'Pruning rule safety (ruleA_safe, ruleB_exclusion_safe) and component lower-bound invariants.',
     imports: ['Basic', 'CyclotomicGraph', 'PrasadSunitha'],
   },
   {
