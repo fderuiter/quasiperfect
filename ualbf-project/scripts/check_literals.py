@@ -38,7 +38,6 @@ FILES_TO_CHECK = get_rs_files(
 
 FORBIDDEN_PATTERNS = [
     r"TARGET_ABUNDANCE\s*:\s*f64",
-    r"gpu_threshold\s*=\s*\d+",
     r"chunk_size\s*=\s*std::cmp::min\([^,]+,\s*\d+\)",
     r"<<\s*65",
     r"2\.058",

@@ -127,7 +127,6 @@ pub struct PollardRhoBounds {
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct RaycastBounds {
-    pub gpu_threshold: usize,
     pub chunk_size: usize,
     pub is_axiomatic: bool,
 }
