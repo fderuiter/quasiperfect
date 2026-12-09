@@ -30,6 +30,7 @@ from verifier_lib.meta import (
     verify_meta_certificate,
 )
 from verifier_lib.proof_tree import (
+    _verify_combined_proof_tree,
     verify_proof_tree_bundle,
     verify_proof_tree_file,
 )
@@ -191,63 +192,6 @@ def _resolve_cert_inputs(cert_arg: str | list[str] | None) -> list[str]:
         file=sys.stderr,
     )
     sys.exit(1)
-
-
-def _verify_combined_proof_tree(
-    args: argparse.Namespace,
-    summary: dict[str, Any],
-    *,
-    embedded_proof_tree_path: str | None = None,
-) -> None:
-    """Run optional proof-tree or proof-tree-bundle verification for combined --cert runs."""
-    cli_proof_tree = getattr(args, "proof_tree", None)
-    cli_bundle = getattr(args, "proof_tree_bundle", None)
-    timeout = getattr(args, "proof_tree_timeout", None)
-    validator_bin = getattr(args, "validator_bin", None)
-    workers = getattr(args, "workers", None)
-    checkpoint = getattr(args, "checkpoint", None)
-
-    if cli_proof_tree and cli_bundle:
-        raise cli_util.CLIInputError(
-            "ERROR: --proof-tree and --proof-tree-bundle are mutually exclusive.",
-            exit_code=cli_util.EXIT_CONFIG_ERROR,
-        )
-    if cli_bundle and embedded_proof_tree_path:
-        raise cli_util.CLIInputError(
-            "ERROR: --proof-tree-bundle cannot be combined with a certificate that embeds 'proof_tree_path'.",
-            exit_code=cli_util.EXIT_CONFIG_ERROR,
-        )
-
-    if cli_bundle:
-        verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
-            "verify_proof_tree_bundle", verify_proof_tree_bundle
-        )
-        summary["proof_tree_bundle_path"] = cli_bundle
-        bundle_summary = verify_proof_tree_bundle_fn(
-            cli_bundle,
-            validator_bin=validator_bin,
-            workers=workers,
-            checkpoint_path=checkpoint,
-            timeout=timeout,
-        )
-        if isinstance(bundle_summary, dict):
-            summary["bundle"] = bundle_summary
-        return
-
-    proof_tree_path = cli_proof_tree or embedded_proof_tree_path
-    if proof_tree_path:
-        verify_proof_tree_fn = resolve_verify_cert_attr(
-            "verify_proof_tree_file", verify_proof_tree_file
-        )
-        summary["proof_tree_path"] = proof_tree_path
-        if timeout is not None:
-            verify_proof_tree_fn(
-                proof_tree_path,
-                validator_bin=validator_bin,
-                timeout=timeout,
-            )
-        else:
-            verify_proof_tree_fn(proof_tree_path, validator_bin=validator_bin)
 
 
 def _try_handle_single_meta_cert(
@@ -435,8 +379,6 @@ def _execute_verify_cli(args: argparse.Namespace, run_state: dict) -> None:
             run_state,
             min_rigor=min_rigor,
         )
-        _verify_combined_proof_tree(args, summary)
-        sys.exit(0)
 
     run_state["mode"] = "single_certificate"
     build_ctx_fn = resolve_verify_cert_attr(

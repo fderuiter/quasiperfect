@@ -15,14 +15,39 @@ export interface ProofGraphProps {
   checkerUrl: string;
 }
 
+const PROOF_LAYERS_LIST: readonly ProofLayer[] = [
+  'Layer 0: Basic',
+  'Layer 1: Pure',
+  'Layer 2: QPN',
+  'Layer 3: Engine',
+  'FFI & Cert',
+];
+
+function decodeLayer(raw: string): ProofLayer {
+  const idx = Number(raw);
+  if (Number.isInteger(idx) && idx >= 0 && idx < PROOF_LAYERS_LIST.length) {
+    return PROOF_LAYERS_LIST[idx];
+  }
+  return raw as ProofLayer;
+}
+
 function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
   if (!compactNodes) return [];
   return compactNodes.split('\n').map((line) => {
-    const [id, label, file, layer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
+    const [rawId, label, rawFile, rawLayer, colStr, rowStr, summary, importsStr, fileChecksum, theoremsStr = ''] =
       line.split('\t');
+    const id = rawId || label.split('.').pop() || label;
+    const file = rawFile || `UALBF/${label.replace(/\./g, '/')}.lean`;
+    const layer = decodeLayer(rawLayer);
+    const prefix = `UALBF.${label}.`;
     const theorems: TheoremSummary[] = theoremsStr
       ? theoremsStr.split('|').map((entry) => {
-          const [name, statusCode, hyp] = entry.split(';');
+          const [rawName, statusCode = 'p', hyp] = entry.split(';');
+          const name = rawName.startsWith('~')
+            ? `${prefix}${rawName.slice(1)}`
+            : rawName.startsWith('^')
+              ? `UALBF.${rawName.slice(1)}`
+              : rawName;
           return {
             name,
             status: statusCode === 'c' ? 'conjectural' : 'proven',
@@ -34,7 +59,7 @@ function parseCompactNodes(compactNodes: string): LeanModuleNode[] {
       id,
       label,
       file,
-      layer: layer as ProofLayer,
+      layer,
       col: Number(colStr),
       row: Number(rowStr),
       summary,
