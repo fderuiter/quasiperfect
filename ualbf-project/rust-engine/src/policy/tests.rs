@@ -1872,3 +1872,42 @@ fn test_status_and_inspect_checkpoint_policy_validation() {
         inspect_conflict
     );
 }
+
+#[test]
+fn test_target_work_units_flag_env_and_validation() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+
+    let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
+    assert_eq!(
+        default_cfg.target_work_units,
+        crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION
+    );
+
+    let env_cfg = parse_config_from(
+        vec!["engine".to_string()],
+        vec![("UALBF_TARGET_WORK_UNITS".to_string(), "256".to_string())],
+    )
+    .unwrap();
+    assert_eq!(env_cfg.target_work_units, 256);
+
+    let cli_override_cfg = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--target-work-units".to_string(),
+            "512".to_string(),
+        ],
+        vec![("UALBF_TARGET_WORK_UNITS".to_string(), "256".to_string())],
+    )
+    .unwrap();
+    assert_eq!(cli_override_cfg.target_work_units, 512);
+
+    let zero_err = parse_config_from(
+        vec!["engine".to_string(), "--target-work-units=0".to_string()],
+        vec![],
+    );
+    assert!(
+        matches!(zero_err, Err(ConfigError::BoundOutOfRange { .. })),
+        "Expected --target-work-units=0 to fail with BoundOutOfRange, got {:?}",
+        zero_err
+    );
+}

@@ -9,7 +9,6 @@ use super::worker::*;
 use super::*;
 use crate::math::factorization::CompositenessWitness;
 use crate::math_utils::SigmaCache;
-use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint, UintExt};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -1550,7 +1549,12 @@ fn test_end_to_end_controller_two_workers_real_dfs_and_trace_assembly() {
             .sum();
         let max_idx_3 = valid_components.iter().rposition(|c| c.p == 3).unwrap_or(0);
         let max_idx_5 = valid_components.iter().rposition(|c| c.p == 5).unwrap_or(0);
-        let units = generate_work_units(&valid_components, &target_bound, 1, partition);
+        let units = generate_work_units(
+            &valid_components,
+            &target_bound,
+            DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
+            partition,
+        );
         (
             valid_components,
             sigma_cache,
@@ -1720,68 +1724,222 @@ fn test_verify_both_partitions_complete_rejects_single_partition() {
     assert!(verify_both_partitions_complete(&both).is_ok());
 }
 
-#[test]
-fn test_expand_work_units_skips_sigma_overflow_and_restores_state() {
-    let comp_overflow = PrimePower {
-        p: 5,
+fn make_synthetic_component(p: u64, val: Uint) -> PrimePower {
+    PrimePower {
+        p,
         two_e: 2,
-        val: Uint::from_u64(25),
-        sigma: Uint::from_u64(31),
-        sigma_factors: vec![Uint::from_u64(31)],
-        needs_rho: vec![],
-        abundance_fp: 0,
-    };
-    let comp_safe = PrimePower {
-        p: 7,
-        two_e: 2,
-        val: Uint::from_u64(49),
+        val,
         sigma: Uint::from_u64(1),
         sigma_factors: vec![],
         needs_rho: vec![],
         abundance_fp: 0,
-    };
-    let components = vec![comp_overflow, comp_safe];
-    let lazy_cache: crate::backbone::LazyFactorCache =
-        Arc::new(vec![std::sync::OnceLock::new(), std::sync::OnceLock::new()]);
-    let backbone = crate::backbone::SearchBackbone::new(&components, &lazy_cache);
+    }
+}
 
-    let initial_s_l = Uint::MAX;
-    let mut curr = Prefix {
-        n_l: Uint::from_u64(9),
-        s_l: initial_s_l,
-        last_idx: 0,
-        factors: vec![3],
-        sigma_factors_u64: vec![13],
-        sigma_factors: vec![Uint::from_u64(13)],
-        active_mask: vec![!0u64].into(),
-        sigma_mod24: 13,
-    };
-    let target_bound = Uint::from_u128(u128::MAX);
-    let mut units = Vec::new();
+#[test]
+fn test_generate_work_units_skips_overflow_and_out_of_bound_primes() {
+    let comp_3 = make_synthetic_component(3, Uint::from_u64(9));
+    let comp_overflow = make_synthetic_component(5, Uint::MAX);
+    let comp_safe = make_synthetic_component(7, Uint::from_u64(49));
+    let components = vec![comp_3, comp_overflow, comp_safe];
+    let target_bound = Uint::MAX;
 
-    expand_work_units(
-        &mut curr,
+    let div3 = generate_work_units(
         &components,
         &target_bound,
-        1,
-        0,
-        &mut units,
-        &backbone,
+        16,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    // p=5 overflows 9 * Uint::MAX so only [3, 7] survives as a second-prime boundary.
+    assert_eq!(div3.len(), 2);
+    assert_eq!(div3[0].start_bound, Vec::<u64>::new());
+    assert_eq!(div3[0].end_bound, vec![3, 7]);
+    assert_eq!(div3[1].start_bound, vec![3, 7]);
+    assert_eq!(div3[1].end_bound, Vec::<u64>::new());
+
+    let cop3 = generate_work_units(
+        &components,
+        &target_bound,
+        16,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    // p=5 and p=7 both fit <= target_bound individually, but 5*7 overflows so [5, 7] is skipped.
+    assert_eq!(cop3.len(), 2);
+    assert_eq!(cop3[0].start_bound, Vec::<u64>::new());
+    assert_eq!(cop3[0].end_bound, vec![7]);
+    assert_eq!(cop3[1].start_bound, vec![7]);
+    assert_eq!(cop3[1].end_bound, Vec::<u64>::new());
+
+    let mut combined = div3;
+    combined.extend(cop3);
+    verify_both_partitions_complete(&combined)
+        .expect("overflow-filtered partitions must remain continuous");
+}
+
+#[test]
+fn test_generate_work_units_edge_cases_and_unit_caps() {
+    let target_bound = Uint::from_u128(10u128.pow(30));
+
+    // Empty components produce a single full-partition unit.
+    let empty_div3 = generate_work_units(
+        &[],
+        &target_bound,
+        64,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    assert_eq!(empty_div3.len(), 1);
+    assert!(empty_div3[0].start_bound.is_empty());
+    assert!(empty_div3[0].end_bound.is_empty());
+
+    let empty_cop3 = generate_work_units(
+        &[],
+        &target_bound,
+        64,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    assert_eq!(empty_cop3.len(), 1);
+    assert!(empty_cop3[0].start_bound.is_empty());
+    assert!(empty_cop3[0].end_bound.is_empty());
+
+    // target_units = 0 or 1 collapses to a single unit [] -> [].
+    let small_comps: Vec<PrimePower> = [3u64, 5, 7, 11, 13, 17, 19]
+        .into_iter()
+        .map(|p| make_synthetic_component(p, Uint::from_u64(p * p)))
+        .collect();
+    for cap in [0usize, 1] {
+        let div3 = generate_work_units(
+            &small_comps,
+            &target_bound,
+            cap,
+            crate::obstruction::Mod3Partition::DivisibleBy3,
+        );
+        let cop3 = generate_work_units(
+            &small_comps,
+            &target_bound,
+            cap,
+            crate::obstruction::Mod3Partition::CoprimeTo3,
+        );
+        assert_eq!(div3.len(), 1);
+        assert_eq!(cop3.len(), 1);
+        let mut both = div3;
+        both.extend(cop3);
+        verify_both_partitions_complete(&both).expect("single-unit partitions must be complete");
+    }
+}
+
+#[test]
+fn test_generate_work_units_large_sieve_bounded_and_continuous() {
+    // Simulate default effective_sieve_limit = 316,227 (27,293 odd primes >= 3).
+    let sieve = primal::Sieve::new(316_227);
+    let target_bound = Uint::from_u128(10u128.pow(35));
+    let mut div3_components = Vec::new();
+    let mut cop3_components = Vec::new();
+    for p in sieve.primes_from(3) {
+        let p64 = p as u64;
+        let val = Uint::from_u128((p64 as u128) * (p64 as u128));
+        // Add multiple exponents for small primes to verify deduplication by prime.
+        div3_components.push(make_synthetic_component(p64, val));
+        if p64 <= 101 {
+            let val4 = val * val;
+            div3_components.push(make_synthetic_component(p64, val4));
+        }
+        if p64 != 3 {
+            cop3_components.push(make_synthetic_component(p64, val));
+            if p64 <= 101 {
+                let val4 = val * val;
+                cop3_components.push(make_synthetic_component(p64, val4));
+            }
+        }
+    }
+    // Reverse order to ensure generate_work_units does not depend on input ordering.
+    div3_components.reverse();
+    cop3_components.reverse();
+
+    let cap = 256usize;
+    let div3_units = generate_work_units(
+        &div3_components,
+        &target_bound,
+        cap,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    let cop3_units = generate_work_units(
+        &cop3_components,
+        &target_bound,
+        cap,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
     );
 
-    // Overflowing branch (p=5, sigma=31) must be skipped; safe branch (p=7, sigma=1) succeeds.
-    assert_eq!(units.len(), 1);
-    assert_eq!(units[0].factors, vec![3, 7]);
-    assert_eq!(units[0].n_l, Uint::from_u64(9 * 49));
-    assert_eq!(units[0].s_l, initial_s_l);
+    assert!(
+        !div3_units.is_empty() && div3_units.len() <= cap,
+        "DivisibleBy3 unit count {} exceeded cap {}",
+        div3_units.len(),
+        cap
+    );
+    assert!(
+        !cop3_units.is_empty() && cop3_units.len() <= cap,
+        "CoprimeTo3 unit count {} exceeded cap {}",
+        cop3_units.len(),
+        cap
+    );
 
-    // Parent Prefix state must be restored cleanly after expand_work_units returns.
-    assert_eq!(curr.n_l, Uint::from_u64(9));
-    assert_eq!(curr.s_l, initial_s_l);
-    assert_eq!(curr.last_idx, 0);
-    assert_eq!(curr.factors, vec![3]);
-    assert_eq!(curr.sigma_factors, vec![Uint::from_u64(13)]);
-    assert_eq!(curr.sigma_factors_u64, vec![13]);
+    // Determinism check: repeated calls produce identical unit chains.
+    let div3_units_2 = generate_work_units(
+        &div3_components,
+        &target_bound,
+        cap,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    let cop3_units_2 = generate_work_units(
+        &cop3_components,
+        &target_bound,
+        cap,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    );
+    assert_eq!(div3_units, div3_units_2);
+    assert_eq!(cop3_units, cop3_units_2);
+
+    // Verify strict lexicographic ordering of boundaries for both partitions.
+    for units in [&div3_units, &cop3_units] {
+        assert!(units.first().unwrap().start_bound.is_empty());
+        assert!(units.last().unwrap().end_bound.is_empty());
+        for w in units.windows(2) {
+            assert_eq!(w[0].end_bound, w[1].start_bound);
+            if !w[0].start_bound.is_empty() {
+                assert!(w[0].start_bound < w[0].end_bound);
+            }
+            if !w[1].end_bound.is_empty() {
+                assert!(w[1].start_bound < w[1].end_bound);
+            }
+        }
+    }
+
+    // CoprimeTo3 should expand heavy small primes (e.g. [5, q]) and coalesce tail primes ([p]).
+    assert!(
+        cop3_units
+            .iter()
+            .any(|u| u.end_bound.len() == 2 && u.end_bound[0] == 5),
+        "Expected CoprimeTo3 to expand heavy small prime 5 into [5, q] boundaries"
+    );
+    assert!(
+        cop3_units.iter().any(|u| u.start_bound.len() == 1
+            && u.end_bound.len() == 1
+            && u.end_bound[0] > u.start_bound[0] + 100),
+        "Expected CoprimeTo3 to coalesce tail primes into multi-prime contiguous intervals"
+    );
+
+    // DivisibleBy3 should use [3, q] boundaries and coalesce tail primes.
+    assert!(
+        div3_units
+            .iter()
+            .filter(|u| !u.end_bound.is_empty())
+            .all(|u| u.end_bound.len() == 2 && u.end_bound[0] == 3),
+        "Expected all DivisibleBy3 internal boundaries to have form [3, q]"
+    );
+
+    let mut all_units = div3_units;
+    all_units.extend(cop3_units);
+    verify_both_partitions_complete(&all_units)
+        .expect("large-sieve partitions must pass verify_both_partitions_complete with zero gaps");
 }
 
 #[test]

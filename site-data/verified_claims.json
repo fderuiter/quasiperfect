@@ -13,10 +13,10 @@
     "target_max_log10_ceiling": 30
   },
   "environment": {
-    "active_count": 38,
+    "active_count": 39,
     "deprecated_count": 6,
     "internal_count": 0,
-    "total_count": 44,
+    "total_count": 45,
     "variables": {
       "ALLOW_UNVERIFIED_BUILD": {
         "allowed_values": null,
@@ -347,6 +347,13 @@
         "status": "active",
         "type": "integer"
       },
+      "UALBF_TARGET_WORK_UNITS": {
+        "allowed_values": null,
+        "default": 1024,
+        "description": "Target maximum number of RangeWorkUnit intervals generated per Mod-3 partition in standalone and controller modes.",
+        "status": "active",
+        "type": "integer"
+      },
       "UALBF_THREADS": {
         "allowed_values": null,
         "default": null,
@@ -430,7 +437,7 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
+      "env_manifest.json": "7ad24c30031c318b3ffe6250a43d30271049abbe9e8b98c5be33445ea9ea8c25",
       "flake.nix": "157f94a3078e106688ebc6ddcc20ac48c05457d51250c412fd4aa7cca34659a5",
       "ualbf-project/bounds_manifest.json": "8a1fa859e4afcb064f439ad35f16d97832213ea64de69dde72f486e9a963ae8e",
       "ualbf-project/proof_manifest.json": "aacef537e6d6a337bdce6008a04564f48d2bd21be1ea8a98e1c69f6741307e79",

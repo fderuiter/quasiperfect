@@ -1,8 +1,7 @@
 use crate::math::factorization::CompositenessWitness;
-use crate::schema_generated::Prefix;
-use crate::types::{PrimePower, Uint, UintExt};
+use crate::types::{PrimePower, Uint};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -10,64 +9,198 @@ use std::time::{Duration, Instant};
 
 use super::protocol::{HandshakeConfig, RangeWorkUnit};
 
+pub const DEFAULT_TARGET_WORK_UNITS_PER_PARTITION: usize = 1024;
+
+fn coalesce_second_prime_boundaries(
+    root_p: u64,
+    second_primes: &[u64],
+    max_boundaries: usize,
+) -> Vec<Vec<u64>> {
+    if second_primes.is_empty() || max_boundaries == 0 {
+        return Vec::new();
+    }
+    if second_primes.len() <= max_boundaries {
+        return second_primes.iter().map(|&q| vec![root_p, q]).collect();
+    }
+
+    let m = second_primes.len();
+    let mut suffix_w = vec![0.0f64; m + 1];
+    for idx in (0..m).rev() {
+        let q = second_primes[idx] as f64;
+        suffix_w[idx] = suffix_w[idx + 1] + 1.0 / (q * q);
+    }
+
+    let mut boundaries = Vec::with_capacity(max_boundaries);
+    let mut rem_buckets = max_boundaries + 1;
+    let mut bucket_start = 0usize;
+    while rem_buckets > 1 && bucket_start < m {
+        let target_w = suffix_w[bucket_start] / (rem_buckets as f64);
+        let mut acc_w = 0.0f64;
+        let mut idx = bucket_start;
+        // Ensure at least 1 prime per bucket and leave at least (rem_buckets - 1) primes remaining.
+        let max_end = m - (rem_buckets - 1);
+        while idx < max_end {
+            let q = second_primes[idx] as f64;
+            acc_w += 1.0 / (q * q);
+            idx += 1;
+            if acc_w >= target_w {
+                break;
+            }
+        }
+        if idx < m {
+            boundaries.push(vec![root_p, second_primes[idx]]);
+        }
+        bucket_start = idx;
+        rem_buckets -= 1;
+    }
+    boundaries
+}
+
 pub fn generate_work_units(
     components: &[PrimePower],
     target_bound: &Uint,
-    depth_limit: usize,
+    target_units: usize,
     partition: crate::obstruction::Mod3Partition,
 ) -> Vec<RangeWorkUnit> {
-    let lazy_cache: crate::backbone::LazyFactorCache = std::sync::Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
-            .collect(),
-    );
-    let backbone = crate::backbone::SearchBackbone::new(components, &lazy_cache);
-
-    let mut units = Vec::new();
-    for i in 0..components.len() {
-        let comp = &components[i];
-        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
-            continue;
-        }
-        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
-            continue;
-        }
-        let mut curr = Prefix {
-            n_l: comp.val,
-            s_l: comp.sigma,
-            last_idx: i + 1,
-            factors: vec![comp.p],
-            sigma_factors_u64: {
-                let mut su = Vec::new();
-                for sf in &comp.sigma_factors {
-                    if *sf <= Uint::from_u128((u64::MAX) as u128) {
-                        su.push(sf.as_u64());
-                    }
-                }
-                su
-            },
-            sigma_factors: comp.sigma_factors.clone(),
-            active_mask: backbone.compatibility_matrix[i].clone().into(),
-            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
-        };
-        expand_work_units(
-            &mut curr,
-            components,
-            target_bound,
-            depth_limit,
-            0,
-            &mut units,
-            &backbone,
-        );
+    let cap = target_units.max(1);
+    if cap == 1 {
+        return vec![RangeWorkUnit {
+            partition,
+            start_bound: vec![],
+            end_bound: vec![],
+        }];
     }
 
-    let mut paths: Vec<Vec<u64>> = units.into_iter().map(|u| u.factors).collect();
-    // Sort paths lexicographically and deduplicate
-    paths.sort();
-    paths.dedup();
+    // Collect sorted unique primes that fit within target_bound, keeping the minimum component value per prime.
+    let mut min_val_by_prime: BTreeMap<u64, Uint> = BTreeMap::new();
+    for comp in components {
+        if comp.val > *target_bound {
+            continue;
+        }
+        min_val_by_prime
+            .entry(comp.p)
+            .and_modify(|existing| {
+                if comp.val < *existing {
+                    *existing = comp.val;
+                }
+            })
+            .or_insert(comp.val);
+    }
 
-    let mut ranges = Vec::new();
-    if paths.is_empty() {
+    let max_boundaries = cap - 1;
+    let boundaries: Vec<Vec<u64>> = match partition {
+        crate::obstruction::Mod3Partition::DivisibleBy3 => {
+            let Some(&min_val_3) = min_val_by_prime.get(&3) else {
+                return vec![RangeWorkUnit {
+                    partition,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                }];
+            };
+            let second_primes: Vec<u64> = min_val_by_prime
+                .iter()
+                .filter_map(|(&p, &val_p)| {
+                    if p == 3 {
+                        return None;
+                    }
+                    min_val_3
+                        .checked_mul(val_p)
+                        .filter(|prod| prod <= target_bound)
+                        .map(|_| p)
+                })
+                .collect();
+            coalesce_second_prime_boundaries(3, &second_primes, max_boundaries)
+        }
+        crate::obstruction::Mod3Partition::CoprimeTo3 => {
+            let primes: Vec<(u64, Uint)> = min_val_by_prime
+                .into_iter()
+                .filter(|&(p, _)| p != 3)
+                .collect();
+            let m = primes.len();
+            if m == 0 {
+                return vec![RangeWorkUnit {
+                    partition,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                }];
+            }
+
+            let mut suffix_w = vec![0.0f64; m + 1];
+            for idx in (0..m).rev() {
+                let p = primes[idx].0 as f64;
+                suffix_w[idx] = suffix_w[idx + 1] + 1.0 / (p * p);
+            }
+
+            let mut out = Vec::with_capacity(max_boundaries);
+            let mut second_primes_buf = Vec::new();
+            let mut rem_units = cap;
+            let mut i = 0usize;
+
+            while i < m && rem_units > 1 {
+                let (p_i, val_i) = primes[i];
+                let w_i = 1.0 / ((p_i as f64) * (p_i as f64));
+                let rem_w = suffix_w[i];
+                let share = if rem_w > 0.0 {
+                    (w_i / rem_w) * (rem_units as f64)
+                } else {
+                    1.0
+                };
+
+                if share >= 1.5 {
+                    let max_alloc = if i + 1 < m { rem_units - 1 } else { rem_units };
+                    let alloc = (share.round() as usize).clamp(1, max_alloc);
+                    if alloc >= 2 {
+                        second_primes_buf.clear();
+                        for &(q, val_q) in &primes[(i + 1)..] {
+                            if val_i
+                                .checked_mul(val_q)
+                                .is_some_and(|prod| prod <= *target_bound)
+                            {
+                                second_primes_buf.push(q);
+                            }
+                        }
+                        let internal =
+                            coalesce_second_prime_boundaries(p_i, &second_primes_buf, alloc - 1);
+                        let units_used = internal.len() + 1;
+                        out.extend(internal);
+                        rem_units -= units_used;
+                        i += 1;
+                        if i < m {
+                            out.push(vec![primes[i].0]);
+                        }
+                        continue;
+                    }
+                }
+
+                // Single prime or tail-prime coalescing into a contiguous single-prime range.
+                let target_w = rem_w / (rem_units as f64);
+                let max_end = if m - i > rem_units - 1 {
+                    m - (rem_units - 1)
+                } else {
+                    i + 1
+                };
+                let mut acc_w = 0.0f64;
+                let mut j = i;
+                while j < max_end {
+                    let p = primes[j].0 as f64;
+                    acc_w += 1.0 / (p * p);
+                    j += 1;
+                    if acc_w >= target_w {
+                        break;
+                    }
+                }
+                rem_units -= 1;
+                i = j;
+                if i < m {
+                    out.push(vec![primes[i].0]);
+                }
+            }
+            out
+        }
+    };
+
+    let mut ranges = Vec::with_capacity(boundaries.len() + 1);
+    if boundaries.is_empty() {
         ranges.push(RangeWorkUnit {
             partition,
             start_bound: vec![],
@@ -77,75 +210,22 @@ pub fn generate_work_units(
         ranges.push(RangeWorkUnit {
             partition,
             start_bound: vec![],
-            end_bound: paths[0].clone(),
+            end_bound: boundaries[0].clone(),
         });
-        for i in 0..paths.len() - 1 {
+        for i in 0..boundaries.len() - 1 {
             ranges.push(RangeWorkUnit {
                 partition,
-                start_bound: paths[i].clone(),
-                end_bound: paths[i + 1].clone(),
+                start_bound: boundaries[i].clone(),
+                end_bound: boundaries[i + 1].clone(),
             });
         }
         ranges.push(RangeWorkUnit {
             partition,
-            start_bound: paths.last().unwrap().clone(),
+            start_bound: boundaries.last().unwrap().clone(),
             end_bound: vec![],
         });
     }
     ranges
-}
-
-pub(super) fn expand_work_units(
-    curr: &mut Prefix,
-    components: &[PrimePower],
-    target_bound: &Uint,
-    depth_limit: usize,
-    depth: usize,
-    units: &mut Vec<Prefix>,
-    backbone: &crate::backbone::SearchBackbone,
-) {
-    if curr.n_l > *target_bound {
-        return;
-    }
-    if depth >= depth_limit {
-        units.push(curr.clone());
-        return;
-    }
-
-    for i in curr.last_idx..components.len() {
-        let comp = &components[i];
-        if !curr.factors.contains(&comp.p) {
-            let row = &backbone.compatibility_matrix[i];
-            let saved_state = curr.capture_state_and_intersect(row);
-            if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
-                if next_n_l <= *target_bound {
-                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
-                        curr.n_l = next_n_l;
-                        curr.s_l = next_s_l;
-                        curr.last_idx = i + 1;
-                        curr.factors.push(comp.p);
-                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
-                        for sf in &comp.sigma_factors {
-                            if *sf <= Uint::from_u128(u64::MAX as u128) {
-                                curr.sigma_factors_u64.push(sf.as_u64());
-                            }
-                        }
-
-                        expand_work_units(
-                            curr,
-                            components,
-                            target_bound,
-                            depth_limit,
-                            depth + 1,
-                            units,
-                            backbone,
-                        );
-                    }
-                }
-            }
-            curr.restore_state(&saved_state);
-        }
-    }
 }
 
 pub const DEFAULT_MAX_RETRIES: usize = 3;

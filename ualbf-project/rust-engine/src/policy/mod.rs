@@ -205,6 +205,7 @@ struct ConfigFile {
     checkpoint_interval_sec: Option<u64>,
     no_resume: Option<bool>,
     threads: Option<usize>,
+    target_work_units: Option<usize>,
 }
 
 impl ConfigFile {
@@ -322,6 +323,7 @@ struct RedactedEngineConfig<'a> {
     checkpoint_interval_sec: u64,
     no_resume: bool,
     threads: Option<usize>,
+    target_work_units: usize,
     dry_run: bool,
 }
 
@@ -362,6 +364,7 @@ pub struct EngineConfig {
     pub checkpoint_interval_sec: u64,
     pub no_resume: bool,
     pub threads: Option<usize>,
+    pub target_work_units: usize,
     pub dry_run: bool,
 }
 
@@ -403,6 +406,7 @@ impl EngineConfig {
             checkpoint_interval_sec: self.checkpoint_interval_sec,
             no_resume: self.no_resume,
             threads: self.threads,
+            target_work_units: self.target_work_units,
             dry_run: self.dry_run,
         };
         serde_json::to_string_pretty(&view)
@@ -434,6 +438,7 @@ const ENGINE_VALUE_FLAGS: &[&str] = &[
     "--status-interval-sec",
     "--target-max-log10",
     "--target-min-log10",
+    "--target-work-units",
     "--threads",
     "--trial-division-limit",
     "--verify-sidecar",

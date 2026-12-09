@@ -24,6 +24,7 @@ pub struct StandaloneCheckpointConfig {
     pub checkpoint_interval_sec: u64,
     pub no_resume: bool,
     pub trace_enabled: bool,
+    pub target_work_units_per_partition: usize,
 }
 
 pub struct StandaloneRunOutput {
@@ -163,17 +164,17 @@ pub fn run_standalone_with_checkpoint(
         });
     }
 
-    let depth_limit = 1;
+    let target_units = checkpoint_cfg.target_work_units_per_partition;
     let mut default_units = generate_work_units(
         div3_components,
         target_bound,
-        depth_limit,
+        target_units,
         crate::obstruction::Mod3Partition::DivisibleBy3,
     );
     default_units.extend(generate_work_units(
         coprime3_components,
         target_bound,
-        depth_limit,
+        target_units,
         crate::obstruction::Mod3Partition::CoprimeTo3,
     ));
 
@@ -947,6 +948,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: true,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let out_full = run_standalone_with_executor(
             units.clone(),
@@ -972,6 +975,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: true,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let out_part = run_standalone_with_executor(
             units.clone(),
@@ -1074,6 +1079,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let out = run_standalone_with_executor(
             units.clone(),
@@ -1141,6 +1148,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let err = run_standalone_with_executor(
             units.clone(),
@@ -1159,6 +1168,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let out =
             run_standalone_with_executor(units, &cfg_fresh, &handshake, &flag, |_, _, _, _, _| {
@@ -1252,6 +1263,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: true,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
 
         let out = run_standalone_with_checkpoint(
@@ -1318,6 +1331,8 @@ mod tests {
                 checkpoint_interval_sec: 0,
                 no_resume: true,
                 trace_enabled: false,
+                target_work_units_per_partition:
+                    crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
             };
             run_standalone_with_executor_impl(
                 units_clone,
@@ -1431,6 +1446,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: true,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
 
         let out = run_standalone_with_executor_impl(
@@ -1501,6 +1518,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
 
         let res = run_standalone_with_executor_impl(
@@ -1567,6 +1586,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
 
         let res = run_standalone_with_executor_impl(
@@ -1688,6 +1709,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: true,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let out_full = run_standalone_with_executor(
             units.clone(),
@@ -1720,6 +1743,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
         let seen_units = AtomicUsize::new(0);
         let out_part = run_standalone_with_executor(
@@ -1823,6 +1848,8 @@ mod tests {
             checkpoint_interval_sec: 0,
             no_resume: false,
             trace_enabled: false,
+            target_work_units_per_partition:
+                crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION,
         };
 
         // Run 1: commit some units, then interrupt so checkpoint & staged sidecars are saved.

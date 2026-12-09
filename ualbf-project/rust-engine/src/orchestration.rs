@@ -524,17 +524,17 @@ pub(crate) fn run_engine(cli: EngineCli) {
             drop(tx);
             let _ = handle.join();
         }
-        let depth_limit = 1; // shallow DFS depths
+        let target_units = config.target_work_units;
         let mut work_units = distributed::generate_work_units(
             &div3_components,
             &target_bound,
-            depth_limit,
+            target_units,
             crate::obstruction::Mod3Partition::DivisibleBy3,
         );
         work_units.extend(distributed::generate_work_units(
             &coprime3_components,
             &target_bound,
-            depth_limit,
+            target_units,
             crate::obstruction::Mod3Partition::CoprimeTo3,
         ));
         let total_work_units = work_units.len();
@@ -694,6 +694,7 @@ pub(crate) fn run_engine(cli: EngineCli) {
             checkpoint_interval_sec: config.checkpoint_interval_sec,
             no_resume: config.no_resume,
             trace_enabled,
+            target_work_units_per_partition: config.target_work_units,
         };
 
         match standalone::run_standalone_with_checkpoint(

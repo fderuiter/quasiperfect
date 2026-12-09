@@ -40,6 +40,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_STATUS_INTERVAL_SEC` | integer | `30` | Active | Interval in seconds between periodic ControllerStatus progress summaries in controller mode |
 | `UALBF_TARGET_MAX_LOG10` | integer | `43` | Active | Upper bound log10 exponent for search space (N < 10^max) |
 | `UALBF_TARGET_MIN_LOG10` | integer | `37` | Active | Lower bound log10 exponent for search space (N > 10^min) |
+| `UALBF_TARGET_WORK_UNITS` | integer | `1024` | Active | Target maximum number of RangeWorkUnit intervals generated per Mod-3 partition in standalone and controller modes |
 | `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | integer | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
 | `UALBF_TRUSTED_PUBLIC_KEY` | string | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |

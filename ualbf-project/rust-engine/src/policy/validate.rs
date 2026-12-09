@@ -307,6 +307,26 @@ pub fn build_config_from_maps(
             hint: "Specify a positive integer >= 1 (e.g., --threads=4) or omit --threads to use all available cores.".to_string(),
         });
     }
+    let target_work_units = match get_opt("--target-work-units", "UALBF_TARGET_WORK_UNITS") {
+        Some(v) => parse_typed::<usize>(
+            &v,
+            "--target-work-units",
+            "UALBF_TARGET_WORK_UNITS",
+            "usize",
+        )?,
+        None => config_file
+            .target_work_units
+            .unwrap_or(crate::distributed::DEFAULT_TARGET_WORK_UNITS_PER_PARTITION),
+    };
+    if target_work_units == 0 {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_TARGET_WORK_UNITS / --target-work-units".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint: "Specify a positive integer >= 1 (e.g., --target-work-units=1024).".to_string(),
+        });
+    }
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -338,6 +358,7 @@ pub fn build_config_from_maps(
         checkpoint_interval_sec,
         no_resume,
         threads,
+        target_work_units,
         dry_run,
     };
 

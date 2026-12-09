@@ -171,6 +171,10 @@ pub struct EngineCli {
     #[arg(long = "threads")]
     pub threads: Option<usize>,
 
+    /// Target work-unit budget per Mod-3 partition (env: UALBF_TARGET_WORK_UNITS)
+    #[arg(long = "target-work-units")]
+    pub target_work_units: Option<usize>,
+
     /// Path to atomic JSON checkpoint file (env: UALBF_CHECKPOINT_PATH)
     #[arg(long = "checkpoint-path")]
     pub checkpoint_path: Option<String>,
@@ -295,6 +299,9 @@ impl EngineCli {
         }
         if let Some(v) = self.threads {
             map.insert("--threads".to_string(), v.to_string());
+        }
+        if let Some(v) = self.target_work_units {
+            map.insert("--target-work-units".to_string(), v.to_string());
         }
         if let Some(v) = self.checkpoint_path {
             map.insert("--checkpoint-path".to_string(), v);
