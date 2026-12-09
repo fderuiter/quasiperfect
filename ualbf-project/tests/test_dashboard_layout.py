@@ -9,6 +9,7 @@ from dashboard.layout import (
     COMPACT_HEADER_HEIGHT_THRESHOLD,
     MAIN_PANEL_HEIGHT,
     MIN_HEIGHT,
+    MIN_LEAN_OVERLAY_SPLIT_ROWS,
     MIN_LOG_PANEL_HEIGHT,
     MIN_WIDTH,
     NARROW_FOOTER_WIDTH_THRESHOLD,
@@ -148,6 +149,52 @@ def test_lean_overlay_layout_compact_vs_standard():
 
     max_h, vis = compute_lean_overlay_bounds(6, 40)
     assert (max_h, vis) == (18, 11)
+
+
+def test_lean_overlay_split_budget_never_collapses_below_minimum_rows():
+    """Heights 24..50 never drop Lean overlay below MIN_LEAN_OVERLAY_SPLIT_ROWS; h=30 stays full-height."""
+    for height in range(24, 51):
+        layout = compute_dashboard_layout(
+            height, 100, show_lean_overlay=True, total_lean_theorems=40
+        )
+        assert layout.lean_overlay is not None
+        assert layout.lean_overlay.visible_rows >= MIN_LEAN_OVERLAY_SPLIT_ROWS
+        if layout.main_panel is not None:
+            assert layout.main_panel.h == MAIN_PANEL_HEIGHT
+            assert (
+                layout.lean_overlay.y + layout.lean_overlay.panel_h
+                <= layout.main_panel.y
+            )
+            assert layout.main_panel.y + layout.main_panel.h <= layout.footer_y
+
+    # At height 30, split mode would only leave 1 theorem row (< 5), so stay full-height (16 rows)
+    h30 = compute_dashboard_layout(
+        30, 100, show_lean_overlay=True, total_lean_theorems=40
+    )
+    assert h30.compact_header is False
+    assert h30.lean_overlay is not None
+    assert h30.lean_overlay.y == 6
+    assert h30.lean_overlay.visible_rows == 16
+    assert h30.main_panel is None
+    assert compute_lean_overlay_bounds(6, 30) == (23, 16)
+
+    # At height 33, split mode would leave 4 rows (< 5), so still full-height (19 rows)
+    h33 = compute_dashboard_layout(
+        33, 100, show_lean_overlay=True, total_lean_theorems=40
+    )
+    assert h33.lean_overlay is not None
+    assert h33.lean_overlay.visible_rows == 19
+    assert h33.main_panel is None
+
+    # At height 34, split mode leaves exactly 5 theorem rows -> split activates with 15-row main panel
+    h34 = compute_dashboard_layout(
+        34, 100, show_lean_overlay=True, total_lean_theorems=40
+    )
+    assert h34.lean_overlay is not None
+    assert h34.lean_overlay.visible_rows == 5
+    assert h34.main_panel is not None
+    assert h34.main_panel.h == MAIN_PANEL_HEIGHT
+    assert h34.main_panel.y + h34.main_panel.h == h34.footer_y
 
 
 @pytest.mark.parametrize("width", [70, 80, 90, 100, 120])
