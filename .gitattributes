@@ -28,7 +28,6 @@ ualbf-project/lean4-proofs/include/verification_lib.h linguist-generated=true
 ualbf-project/lean4-proofs/schema_generated.h linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.h linguist-generated=true
-ualbf-project/rust-engine/src/lean_export.rs linguist-generated=true
 ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
 ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
 site-data/verified_claims.json linguist-generated=true

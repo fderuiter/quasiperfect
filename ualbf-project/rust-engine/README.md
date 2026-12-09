@@ -150,7 +150,6 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/types.rs`
 - `src/sieve.rs`
 - `src/sieve_tests.rs`
-- `src/cdg.rs`
 - `src/dfs_tree/mod.rs`
 - `src/dfs_tree/bounds.rs`
 - `src/dfs_tree/eval.rs`
@@ -190,7 +189,6 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/worker.rs`
 - `src/distributed/tests.rs`
 - `src/distributed_sidecar.rs`
-- `src/lean_export.rs`
 - `src/biguint_verify.rs`
 - `src/biguint_verify_tests.rs`
 - `src/sidecar_resolver.rs`

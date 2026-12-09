@@ -39,7 +39,7 @@ pub enum StaticRejectionReason {
     Mod3,
     Mod5,
     Mod8,
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), allow(dead_code))]
     Mod9,
     Touchard,
 }

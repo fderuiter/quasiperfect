@@ -1,12 +1,7 @@
-#[allow(unused_imports)]
 use super::checkpoint::*;
-#[allow(unused_imports)]
 use super::controller::*;
-#[allow(unused_imports)]
 use super::protocol::*;
-#[allow(unused_imports)]
 use super::worker::*;
-use super::*;
 use crate::math::factorization::CompositenessWitness;
 use crate::math_utils::SigmaCache;
 use crate::schema_generated::Prefix;

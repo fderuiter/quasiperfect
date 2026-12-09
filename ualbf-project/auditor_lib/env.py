@@ -96,10 +96,6 @@ def theorem_checksum(name, rel_file, status, repo_root=None):
     return hash_util.hash_theorem_metadata(name, rel_file, status)
 
 
-def compute_verus_hashes(verus_content):
-    return cert_util.compute_verus_hashes(verus_content)
-
-
 def walk_dir(top):
     visited = set()
     for root, dirs, files in os.walk(top, followlinks=True):

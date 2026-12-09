@@ -344,7 +344,7 @@ fn test_validate_proof_manifest_ghost_binding_hash_mismatch() {
 }
 
 // =========================================================================
-// Source Cleaning, Brace Counting & Verus Hash Computation Unit Tests
+// Source Cleaning & Brace Counting Unit Tests
 // =========================================================================
 
 #[test]
@@ -372,84 +372,46 @@ fn test_count_non_literal_braces() {
     assert_eq!(open, 1);
     assert_eq!(close, 1);
 
-    let line2 = r#"pub open spec fn test_fn(x: u32) -> bool {"#;
+    let line2 = r#"pub fn test_fn(x: u32) -> bool {"#;
     let (open2, close2) = count_non_literal_braces(line2);
     assert_eq!(open2, 1);
     assert_eq!(close2, 0);
 }
 
 // =========================================================================
-// Constant & Spec Equivalence and Hash Synchronization Tests
+// Bounds Manifest Hash Synchronization Tests
 // =========================================================================
 
 #[test]
-fn test_validate_constant_spec_equivalence_success() {
-    let constants = r#"
-        pub const PRIME_SPLIT_THRESHOLD: u64 = 61;
-        pub const PRASAD_SUNITHA_PROOF_BOUND: u64 = 15;
-        pub const PRASAD_SUNITHA_BOUND_NO_3_5: u64 = 15;
-        pub const DIV_5_COPRIME_3_PROOF_BOUND: u64 = 11;
-        pub const DIV_5_COPRIME_3_BOUND: u64 = 11;
-        pub const BASELINE_MIN_PRIME_FACTORS: u64 = 7;
-        pub const EULER_CEILING_NUM: u64 = 20442;
-        pub const EULER_CEILING_DEN: u64 = 10000;
-        pub const TARGET_MIN_LOG10: u32 = 35;
-        pub const TARGET_MAX_LOG10: u32 = 37;
-        pub const SIEVE_LIMIT: usize = 250000;
-        pub const TRIAL_DIVISION_LIMIT: usize = 10000000;
-        pub const MAX_EXPONENT: u32 = 4;
-        pub const PREFIX_STOP_THRESHOLD: u64 = 10000;
-        pub const POLLARD_RHO_ITERATION_LIMIT: u32 = 1000;
-        pub const POLLARD_RHO_BATCH_SIZE: u32 = 100;
-        pub const OVERFLOW_THRESHOLD_NUM: u64 = 2;
-        pub const OVERFLOW_THRESHOLD_DEN: u64 = 1;
-        pub const RAYCAST_GPU_THRESHOLD: usize = 1000;
-        pub const RAYCAST_CHUNK_SIZE: usize = 10000;
-        pub const CONJECTURAL_ACTIVE: bool = false;
-        pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = 37;
-    "#;
-
-    let specs = r#"
-        pub open spec fn lean_prime_split_threshold() -> u64 { 61 }
-        pub open spec fn lean_prasad_sunitha_bound() -> u64 { 15 }
-        pub open spec fn lean_prasad_sunitha_combined() -> u64 { 15 }
-        pub open spec fn lean_div_5_coprime_3_bound() -> u64 { 11 }
-        pub open spec fn lean_div_5_coprime_3_combined() -> u64 { 11 }
-        pub open spec fn lean_hagis1982_combined() -> u64 { 7 }
-        pub open spec fn lean_qpn_totient_bound_num() -> u64 { 20442 }
-        pub open spec fn lean_qpn_totient_bound_den() -> u64 { 10000 }
-        pub open spec fn lean_target_min_log10() -> u32 { 35 }
-        pub open spec fn lean_target_max_log10() -> u32 { 37 }
-        pub open spec fn lean_sieve_limit() -> usize { 250000 }
-        pub open spec fn lean_trial_division_limit() -> usize { 10000000 }
-        pub open spec fn lean_max_exponent() -> u32 { 4 }
-        pub open spec fn lean_prefix_stop_threshold() -> u64 { 10000 }
-        pub open spec fn lean_pollard_rho_iteration_limit() -> u32 { 1000 }
-        pub open spec fn lean_pollard_rho_batch_size() -> u32 { 100 }
-        pub open spec fn lean_overflow_threshold_num() -> u64 { 2 }
-        pub open spec fn lean_overflow_threshold_den() -> u64 { 1 }
-        pub open spec fn lean_raycast_gpu_threshold() -> usize { 1000 }
-        pub open spec fn lean_raycast_chunk_size() -> usize { 10000 }
-        pub open spec fn lean_conjectural_active() -> bool { false }
-        pub open spec fn lean_conjectural_max_log10_ceiling() -> u32 { 37 }
-    "#;
-
-    assert!(validate_constant_spec_equivalence(constants, specs).is_ok());
+fn test_validate_bounds_hash_sync_success() {
+    use sha2::{Digest, Sha256};
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let hash = hex::encode(Sha256::digest(manifest.as_bytes()));
+    let constants = format!(
+        "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\npub const MANIFEST_HASH: &str = \"{}\";\n",
+        hash
+    );
+    assert!(validate_bounds_hash_sync(manifest, &constants).is_ok());
 }
 
 #[test]
-fn test_validate_constant_spec_equivalence_mismatch() {
-    let constants = r#"
-        pub const PRIME_SPLIT_THRESHOLD: u64 = 60;
-    "#;
-    let specs = r#"
-        pub open spec fn lean_prime_split_threshold() -> u64 { 61 }
-    "#;
-    let err = validate_constant_spec_equivalence(constants, specs)
-        .expect_err("Should fail when split threshold constant != spec");
-    assert!(err.contains(
-        "PRIME_SPLIT_THRESHOLD' (60) does not equal the baseline Lean split threshold (61)"
-    ));
+fn test_validate_bounds_hash_sync_mismatch() {
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let constants =
+        "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\npub const MANIFEST_HASH: &str = \"deadbeef\";\n";
+    let err = validate_bounds_hash_sync(manifest, constants)
+        .expect_err("Should fail when MANIFEST_HASH does not match bounds_manifest.json");
+    assert!(err.contains("Mathematical Bound Synchronization Guardrail Triggered"));
+    assert!(err.contains("deadbeef"));
+}
+
+#[test]
+fn test_validate_bounds_hash_sync_missing_constant() {
+    let manifest = r#"{"omega_bounds": {}}"#;
+    let constants = "pub const PRIME_SPLIT_THRESHOLD: u64 = 61;\n";
+    let err = validate_bounds_hash_sync(manifest, constants)
+        .expect_err("Should fail when MANIFEST_HASH is missing");
+    assert!(err.contains("MANIFEST_HASH"));
 }
 
 #[test]

@@ -1,12 +1,7 @@
-#[allow(unused_imports)]
 use super::bounds::*;
-#[allow(unused_imports)]
 use super::eval::*;
-#[allow(unused_imports)]
 use super::lean_callbacks::*;
-#[allow(unused_imports)]
 use super::proof_tree::*;
-use super::*;
 use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint, UintExt};
 use std::collections::HashMap;

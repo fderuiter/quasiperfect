@@ -13,7 +13,6 @@ SPEC_FILES = [
     "lean4-proofs/schema_generated.h",
     "lean4-proofs/include/verification_lib.h",
     "lean4-proofs/UALBF/Engine/SearchState.lean",
-    "rust-engine/src/lean_export.rs",
     "lean4-proofs/UALBF/FFI_generated.lean",
     "rust-engine/src/ffi_generated.rs",
     "rust-engine/src/manifest_constants.rs",
@@ -414,154 +413,6 @@ def generate_lean_types(schema, repo_root):
         f.write("end UALBF.Engine\n")
 
     normalize_mtime_if_lean_spec(lean_path)
-
-
-def generate_verus_specs(bounds, repo_root, bounds_hash):
-    export_path = os.path.join(repo_root, "rust-engine", "src", "lean_export.rs")
-    cfg = manifest_util.unpack_bounds_manifest(bounds)
-    with open(export_path, "w", encoding="utf-8") as f:
-        f.write(f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
-
-pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = "{bounds_hash}";
-
-use vstd::prelude::*;
-
-verus! {{
-    pub open spec fn lean_prime_split_threshold() -> nat {{ 61 }}
-    pub open spec fn lean_prasad_sunitha_bound() -> nat {{ {cfg.prasad_proof} }}
-    pub open spec fn lean_prasad_sunitha_combined() -> nat {{ {cfg.prasad_bound} }}
-    pub open spec fn lean_div_5_coprime_3_bound() -> nat {{ {cfg.div_5_coprime_3_proof} }}
-    pub open spec fn lean_div_5_coprime_3_combined() -> nat {{ {cfg.div_5_coprime_3_bound} }}
-    pub open spec fn lean_hagis1982_combined() -> nat {{ {cfg.baseline_min} }}
-    pub open spec fn lean_qpn_totient_bound_num() -> nat {{ {cfg.euler_num} }}
-    pub open spec fn lean_qpn_totient_bound_den() -> nat {{ {cfg.euler_den} }}
-    pub open spec fn lean_target_min_log10() -> nat {{ {cfg.target_min_log10} }}
-    pub open spec fn lean_target_max_log10() -> nat {{ {cfg.target_max_log10} }}
-    pub open spec fn lean_sieve_limit() -> nat {{ {cfg.sieve_limit} }}
-    pub open spec fn lean_trial_division_limit() -> nat {{ {cfg.trial_division_limit} }}
-    pub open spec fn lean_max_exponent() -> nat {{ {cfg.max_exponent} }}
-    pub open spec fn lean_prefix_stop_threshold() -> nat {{ {cfg.prefix_stop_threshold} }}
-    pub open spec fn lean_pollard_rho_iteration_limit() -> nat {{ {cfg.pollard_rho_iteration_limit} }}
-    pub open spec fn lean_pollard_rho_batch_size() -> nat {{ {cfg.pollard_rho_batch_size} }}
-    pub open spec fn lean_overflow_threshold_num() -> nat {{ {cfg.overflow_num} }}
-    pub open spec fn lean_overflow_threshold_den() -> nat {{ {cfg.overflow_den} }}
-    pub open spec fn lean_raycast_gpu_threshold() -> nat {{ {cfg.raycast_gpu_threshold} }}
-    pub open spec fn lean_raycast_chunk_size() -> nat {{ {cfg.raycast_chunk_size} }}
-    pub open spec fn lean_conjectural_active() -> bool {{ {str(cfg.conjectural_active).lower()} }}
-    pub open spec fn lean_conjectural_max_log10_ceiling() -> nat {{ {cfg.conjectural_max_log10} }}
-    pub open spec fn lean_crt_modulus_product() -> nat {{ {cfg.crt_modulus_product} }}
-
-    pub open spec fn lean_hagis1982_min_prime_factors() -> nat {{ {cfg.hagis1982_proof} }}
-    pub open spec fn lean_hagis1982_offset() -> nat {{ {cfg.hagis1982_gap} }}
-    pub open spec fn lean_prasad_sunitha_offset() -> nat {{ {cfg.prasad_gap} }}
-    pub open spec fn lean_div_5_coprime_3_offset() -> nat {{ {cfg.div_5_coprime_3_gap} }}
-    pub open spec fn lean_miller_rabin_20_base_sufficiency() -> bool {{ {str(cfg.mr_20_base_axiomatic).lower()} }}
-
-    pub proof fn prove_prime_split_threshold_equivalence()
-        ensures (crate::manifest_constants::PRIME_SPLIT_THRESHOLD as nat) == lean_prime_split_threshold()
-    {{}}
-
-    pub proof fn prove_prasad_sunitha_bound_equivalence()
-        ensures (crate::manifest_constants::PRASAD_SUNITHA_PROOF_BOUND as nat) == lean_prasad_sunitha_bound()
-    {{}}
-
-    pub proof fn prove_prasad_sunitha_combined_equivalence()
-        ensures (crate::manifest_constants::PRASAD_SUNITHA_BOUND_NO_3_5 as nat) == lean_prasad_sunitha_combined()
-    {{}}
-
-    pub proof fn prove_div_5_coprime_3_bound_equivalence()
-        ensures (crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as nat) == lean_div_5_coprime_3_bound()
-    {{}}
-
-    pub proof fn prove_div_5_coprime_3_combined_equivalence()
-        ensures (crate::manifest_constants::DIV_5_COPRIME_3_BOUND as nat) == lean_div_5_coprime_3_combined()
-    {{}}
-
-    pub proof fn prove_baseline_min_prime_factors_proof_bound_equivalence()
-        ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND as nat) == lean_hagis1982_min_prime_factors()
-    {{}}
-
-    pub proof fn prove_baseline_min_prime_factors_equivalence()
-        ensures (crate::manifest_constants::BASELINE_MIN_PRIME_FACTORS as nat) == lean_hagis1982_combined()
-    {{}}
-
-    pub proof fn prove_euler_ceiling_num_equivalence()
-        ensures (crate::manifest_constants::EULER_CEILING_NUM as nat) == lean_qpn_totient_bound_num()
-    {{}}
-
-    pub proof fn prove_euler_ceiling_den_equivalence()
-        ensures (crate::manifest_constants::EULER_CEILING_DEN as nat) == lean_qpn_totient_bound_den()
-    {{}}
-
-    pub proof fn prove_target_min_log10_equivalence()
-        ensures (crate::manifest_constants::TARGET_MIN_LOG10 as nat) == lean_target_min_log10()
-    {{}}
-
-    pub proof fn prove_target_max_log10_equivalence()
-        ensures (crate::manifest_constants::TARGET_MAX_LOG10 as nat) == lean_target_max_log10()
-    {{}}
-
-    pub proof fn prove_sieve_limit_equivalence()
-        ensures (crate::manifest_constants::SIEVE_LIMIT as nat) == lean_sieve_limit()
-    {{}}
-
-    pub proof fn prove_trial_division_limit_equivalence()
-        ensures (crate::manifest_constants::TRIAL_DIVISION_LIMIT as nat) == lean_trial_division_limit()
-    {{}}
-
-    pub proof fn prove_max_exponent_equivalence()
-        ensures (crate::manifest_constants::MAX_EXPONENT as nat) == lean_max_exponent()
-    {{}}
-
-    pub proof fn prove_prefix_stop_threshold_equivalence()
-        ensures (crate::manifest_constants::PREFIX_STOP_THRESHOLD as nat) == lean_prefix_stop_threshold()
-    {{}}
-
-    pub proof fn prove_pollard_rho_iteration_limit_equivalence()
-        ensures (crate::manifest_constants::POLLARD_RHO_ITERATION_LIMIT as nat) == lean_pollard_rho_iteration_limit()
-    {{}}
-
-    pub proof fn prove_pollard_rho_batch_size_equivalence()
-        ensures (crate::manifest_constants::POLLARD_RHO_BATCH_SIZE as nat) == lean_pollard_rho_batch_size()
-    {{}}
-
-    pub proof fn prove_overflow_threshold_num_equivalence()
-        ensures (crate::manifest_constants::OVERFLOW_THRESHOLD_NUM as nat) == lean_overflow_threshold_num()
-    {{}}
-
-    pub proof fn prove_overflow_threshold_den_equivalence()
-        ensures (crate::manifest_constants::OVERFLOW_THRESHOLD_DEN as nat) == lean_overflow_threshold_den()
-    {{}}
-
-    pub proof fn prove_raycast_gpu_threshold_equivalence()
-        ensures (crate::manifest_constants::RAYCAST_GPU_THRESHOLD as nat) == lean_raycast_gpu_threshold()
-    {{}}
-
-    pub proof fn prove_raycast_chunk_size_equivalence()
-        ensures (crate::manifest_constants::RAYCAST_CHUNK_SIZE as nat) == lean_raycast_chunk_size()
-    {{}}
-
-    pub proof fn prove_conjectural_active_equivalence()
-        ensures crate::manifest_constants::CONJECTURAL_ACTIVE == lean_conjectural_active()
-    {{}}
-
-    pub proof fn prove_conjectural_max_log10_ceiling_equivalence()
-        ensures (crate::manifest_constants::CONJECTURAL_MAX_LOG10_CEILING as nat) == lean_conjectural_max_log10_ceiling()
-    {{}}
-
-    pub proof fn prove_crt_modulus_product_equivalence()
-        ensures (crate::manifest_constants::CRT_MODULUS_PRODUCT as nat) == lean_crt_modulus_product()
-    {{}}
-
-    pub proof fn prove_combined_bounds() {{
-        assert(lean_hagis1982_combined() == lean_hagis1982_min_prime_factors() + lean_hagis1982_offset());
-        assert(lean_prasad_sunitha_combined() == lean_prasad_sunitha_bound() + lean_prasad_sunitha_offset());
-        assert(lean_div_5_coprime_3_combined() == lean_div_5_coprime_3_bound() + lean_div_5_coprime_3_offset());
-    }}
-}}
-""")
-
-    _format_rust_file(export_path, repo_root, strict=True)
 
 
 def map_type(t):
@@ -1090,8 +941,6 @@ def _run_export(repo_root):
             bounds_content = f.read()
             bounds = json.loads(bounds_content)
             bounds_hash = hash_util.hash_file(bounds_path)
-        generate_verus_specs(bounds, repo_root, bounds_hash)
-        print(f"Verus specs generated from {bounds_path}")
         generate_ffi(repo_root, schema, schema_hash)
 
         # Generate manifest constants

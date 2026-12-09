@@ -447,155 +447,43 @@ pub fn validate_schema_hash_sync(
 
 pub fn validate_bounds_hash_sync(
     manifest_content: &str,
-    export_content: &str,
+    manifest_constants_content: &str,
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(manifest_content.as_bytes());
     let current_manifest_hash = hex::encode(hasher.finalize());
 
-    if let Some(idx) = export_content.find("pub const EXPORTED_BOUNDS_MANIFEST_HASH") {
-        let rest = &export_content[idx..];
-        let start = rest.find('"').unwrap_or(0) + 1;
-        let end = rest[start..].find('"').unwrap_or(0) + start;
-        if start < end {
-            let recorded_hash = &rest[start..end];
-            if current_manifest_hash != recorded_hash {
-                return Err(format!(
-                    "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
-                     The contents of 'bounds_manifest.json' have changed, but the Lean specifications \
-                     have not been regenerated. This risks a silent desynchronization between \
-                     mathematical bounds and verified specifications.\n\
-                     Current hash : {}\n\
-                     Recorded hash: {}\n\
-                     Please run `scripts/export_lean_specs.py` (or `make rust`) to update the exported \
-                     specifications before building the engine.",
-                    current_manifest_hash, recorded_hash
-                ));
-            }
-        }
+    let idx = manifest_constants_content
+        .find("pub const MANIFEST_HASH")
+        .ok_or_else(|| {
+            "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+             `MANIFEST_HASH` constant not found in `src/manifest_constants.rs`.\n\
+             Please run `scripts/export_lean_specs.py` (or `make rust`) to regenerate \
+             `src/manifest_constants.rs` before building the engine."
+                .to_string()
+        })?;
+    let rest = &manifest_constants_content[idx..];
+    let start = rest.find('"').ok_or_else(|| {
+        "FATAL: Malformed `MANIFEST_HASH` in `src/manifest_constants.rs`.".to_string()
+    })? + 1;
+    let end = rest[start..].find('"').ok_or_else(|| {
+        "FATAL: Malformed `MANIFEST_HASH` in `src/manifest_constants.rs`.".to_string()
+    })? + start;
+    let recorded_hash = &rest[start..end];
+    if current_manifest_hash != recorded_hash {
+        return Err(format!(
+            "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+             The contents of 'bounds_manifest.json' have changed, but the generated constants \
+             have not been regenerated. This risks a silent desynchronization between \
+             mathematical bounds and verified specifications.\n\
+             Current hash : {}\n\
+             Recorded hash: {}\n\
+             Please run `scripts/export_lean_specs.py` (or `make rust`) to update the exported \
+             specifications before building the engine.",
+            current_manifest_hash, recorded_hash
+        ));
     }
-    Ok(())
-}
-
-pub fn validate_constant_spec_equivalence(
-    manifest_constants_content: &str,
-    export_content: &str,
-) -> Result<(), String> {
-    let mut constants_map = HashMap::new();
-    for line in manifest_constants_content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("pub const ") {
-            if let Some(eq_idx) = trimmed.find('=') {
-                if let Some(colon_idx) = trimmed.find(':') {
-                    let name = trimmed["pub const ".len()..colon_idx].trim();
-                    let mut val_str = trimmed[eq_idx + 1..].trim();
-                    if val_str.ends_with(';') {
-                        val_str = val_str[..val_str.len() - 1].trim();
-                    }
-                    constants_map.insert(name.to_string(), val_str.to_string());
-                }
-            }
-        }
-    }
-
-    let mut specs_map = HashMap::new();
-    for line in export_content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("pub open spec fn ") {
-            if let Some(fn_idx) = trimmed.find("pub open spec fn ") {
-                let rest = &trimmed[fn_idx + "pub open spec fn ".len()..];
-                if let Some(p_idx) = rest.find('(') {
-                    let name = rest[..p_idx].trim();
-                    if let Some(brace_idx) = rest.find('{') {
-                        if let Some(r_brace_idx) = rest.find('}') {
-                            let val_str = rest[brace_idx + 1..r_brace_idx].trim();
-                            specs_map.insert(name.to_string(), val_str.to_string());
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let mapping = [
-        ("PRIME_SPLIT_THRESHOLD", "lean_prime_split_threshold"),
-        ("PRASAD_SUNITHA_PROOF_BOUND", "lean_prasad_sunitha_bound"),
-        (
-            "PRASAD_SUNITHA_BOUND_NO_3_5",
-            "lean_prasad_sunitha_combined",
-        ),
-        ("DIV_5_COPRIME_3_PROOF_BOUND", "lean_div_5_coprime_3_bound"),
-        ("DIV_5_COPRIME_3_BOUND", "lean_div_5_coprime_3_combined"),
-        ("BASELINE_MIN_PRIME_FACTORS", "lean_hagis1982_combined"),
-        ("EULER_CEILING_NUM", "lean_qpn_totient_bound_num"),
-        ("EULER_CEILING_DEN", "lean_qpn_totient_bound_den"),
-        ("TARGET_MIN_LOG10", "lean_target_min_log10"),
-        ("TARGET_MAX_LOG10", "lean_target_max_log10"),
-        ("SIEVE_LIMIT", "lean_sieve_limit"),
-        ("TRIAL_DIVISION_LIMIT", "lean_trial_division_limit"),
-        ("MAX_EXPONENT", "lean_max_exponent"),
-        ("PREFIX_STOP_THRESHOLD", "lean_prefix_stop_threshold"),
-        (
-            "POLLARD_RHO_ITERATION_LIMIT",
-            "lean_pollard_rho_iteration_limit",
-        ),
-        ("POLLARD_RHO_BATCH_SIZE", "lean_pollard_rho_batch_size"),
-        ("OVERFLOW_THRESHOLD_NUM", "lean_overflow_threshold_num"),
-        ("OVERFLOW_THRESHOLD_DEN", "lean_overflow_threshold_den"),
-        ("RAYCAST_GPU_THRESHOLD", "lean_raycast_gpu_threshold"),
-        ("RAYCAST_CHUNK_SIZE", "lean_raycast_chunk_size"),
-        ("CONJECTURAL_ACTIVE", "lean_conjectural_active"),
-        (
-            "CONJECTURAL_MAX_LOG10_CEILING",
-            "lean_conjectural_max_log10_ceiling",
-        ),
-    ];
-
-    for (const_name, spec_name) in &mapping {
-        let const_val = match constants_map.get(*const_name) {
-            Some(v) => v,
-            None => {
-                return Err(format!(
-                    "Constant {} not found in manifest_constants.rs",
-                    const_name
-                ))
-            }
-        };
-        let spec_val = match specs_map.get(*spec_name) {
-            Some(v) => v,
-            None => {
-                return Err(format!(
-                    "Specification function {} not found in lean_export.rs",
-                    spec_name
-                ))
-            }
-        };
-        if *const_name == "PRIME_SPLIT_THRESHOLD" {
-            let c_val: u64 = const_val
-                .parse()
-                .map_err(|_| format!("Failed to parse PRIME_SPLIT_THRESHOLD ({})", const_val))?;
-            let s_val: u64 = spec_val.parse().map_err(|_| {
-                format!("Failed to parse lean_prime_split_threshold ({})", spec_val)
-            })?;
-            if c_val != s_val {
-                return Err(format!(
-                    "FATAL: Mathematical Bound Desynchronization!\n\
-                     The runtime constant 'PRIME_SPLIT_THRESHOLD' ({}) does not equal the baseline Lean split threshold ({}) in lean_export.rs.\n\
-                     This violates the formal refinement proof safety conditions.",
-                    c_val, s_val
-                ));
-            }
-        } else if const_val != spec_val {
-            return Err(format!(
-                "FATAL: Mathematical Bound Desynchronization!\n\
-                 The runtime constant '{}' ({}) in manifest_constants.rs diverges from its spec function '{}' ({}) in lean_export.rs.\n\
-                 This violates the autogenerated Verus equivalence lemma.",
-                const_name, const_val, spec_name, spec_val
-            ));
-        }
-    }
-
     Ok(())
 }
 
@@ -773,7 +661,7 @@ fn main() {
     hasher.update(manifest_content.as_bytes());
     let current_manifest_hash = hex::encode(hasher.finalize());
 
-    let lean_export_path = PathBuf::from(&manifest_dir).join("src/lean_export.rs");
+    let manifest_constants_path = PathBuf::from(&manifest_dir).join("src/manifest_constants.rs");
 
     // --- Schema Manifest Synchronization Guardrail ---
     let schema_manifest_path = PathBuf::from(&manifest_dir).join("../schema_manifest.json");
@@ -810,26 +698,14 @@ fn main() {
         }
     }
 
-    if lean_export_path.exists() {
-        let export_content =
-            fs::read_to_string(&lean_export_path).expect("Failed to read lean_export.rs");
-        if let Err(e) = validate_bounds_hash_sync(&manifest_content, &export_content) {
+    if manifest_constants_path.exists() {
+        let manifest_constants_content = fs::read_to_string(&manifest_constants_path)
+            .expect("Failed to read manifest_constants.rs");
+        if let Err(e) = validate_bounds_hash_sync(&manifest_content, &manifest_constants_content) {
             panic!("{}", e);
         }
-
-        let manifest_constants_path =
-            PathBuf::from(&manifest_dir).join("src/manifest_constants.rs");
-        if manifest_constants_path.exists() {
-            let manifest_constants_content = fs::read_to_string(&manifest_constants_path)
-                .expect("Failed to read manifest_constants.rs");
-            if let Err(e) =
-                validate_constant_spec_equivalence(&manifest_constants_content, &export_content)
-            {
-                panic!("{}", e);
-            }
-        }
     } else {
-        println!("cargo:warning=lean_export.rs not found, skipping manifest hash check. Please ensure specifications are exported.");
+        println!("cargo:warning=manifest_constants.rs not found, skipping manifest hash check. Please ensure specifications are exported.");
     }
 
     // --- Proof Manifest Check ---

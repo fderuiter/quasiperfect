@@ -2,52 +2,27 @@ use crate::math_utils::SigmaCache;
 use crate::raycast::{phase4_exact_ray_casting, RaycastOutcome};
 use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint, UintExt};
+#[cfg(test)]
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+#[cfg(test)]
+use super::bounds::DfsTelemetry;
 use super::bounds::{
     compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
-    get_target_abundance_num, is_axiomatic_proof_mode, DfsTelemetry, LAST_TELEMETRY,
+    get_target_abundance_num, is_axiomatic_proof_mode, LAST_TELEMETRY,
 };
 use super::lean_callbacks::DfsContext;
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn should_enable_trace(enable_trace_flag: bool) -> bool {
     cfg!(feature = "signing") || enable_trace_flag
 }
 
-#[allow(dead_code)]
-pub fn phase2_and_4_fused(
-    components: &[PrimePower],
-    stop_threshold: &Uint,
-    target_min: &Uint,
-    target_bound: &Uint,
-    illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    sigma_cache: &SigmaCache,
-    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
-    partition: crate::obstruction::Mod3Partition,
-    trace_path: &str,
-) -> DfsTelemetry {
-    let trace_enabled = should_enable_trace(crate::policy::get_safe_config().enable_trace);
-    phase2_and_4_fused_with_trace(
-        components,
-        stop_threshold,
-        target_min,
-        target_bound,
-        illegal_valuations,
-        suffix_abundance,
-        sigma_cache,
-        reporter,
-        partition,
-        trace_enabled,
-        trace_path,
-    )
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn phase2_and_4_fused_with_trace(
     components: &[PrimePower],
     stop_threshold: &Uint,
@@ -236,7 +211,7 @@ pub(super) fn phase2_and_4_fused_with_trace(
 
 /// Claims the first available slot in the active-primes array.
 /// Returns the slot index.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
     for (idx, slot) in slots.iter().enumerate() {
         if slot
@@ -253,7 +228,7 @@ pub(super) fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
 }
 
 /// Releases a slot in the active-primes array.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn release_active_slot(slots: &[AtomicU64], idx: usize, prime: u64) {
     let _ = slots[idx].compare_exchange(prime, 0, Ordering::Relaxed, Ordering::Relaxed);
 }
@@ -300,6 +275,7 @@ pub(super) fn can_reach_sigma_div_by_3(
     false
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn check_and_evaluate_node(
     curr: &mut Prefix,
     components: &[PrimePower],
@@ -875,6 +851,7 @@ pub fn check_and_evaluate_node(
     true
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn explore_prefix(
     start_bound: Option<&[u64]>,
