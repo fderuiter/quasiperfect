@@ -1,7 +1,7 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import Math from '../components/Math.astro';
+import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
 import { loadBoundsManifest, loadProofManifest } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
@@ -38,7 +38,7 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
   <PrototypeCaveats />
 
   <section aria-labelledby="omega-heading">
-    <h2 id="omega-heading">Verified Prime-Factor Lower Bounds (<Math tex={String.raw`\omega(N)`} />)</h2>
+    <h2 id="omega-heading">Verified Prime-Factor Lower Bounds (<MathFormula tex={String.raw`\omega(N)`} />)</h2>
     <div class="table-wrap" tabindex="0">
       <table>
         <thead>
@@ -93,7 +93,7 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td><code>euler_ceiling</code></td>
             <td><code>{bounds.euler_ceiling.num} / {bounds.euler_ceiling.den}</code> ({eulerRatio})</td>
             <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>Upper bound on <Math tex={String.raw`N / \varphi(N)`} /> for coprime-to-15 quasiperfect numbers.</td>
+            <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for coprime-to-15 quasiperfect numbers.</td>
           </tr>
           <tr>
             <td><code>overflow_threshold</code></td>
@@ -109,13 +109,13 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
           </tr>
           <tr>
             <td><code>touchard_mod_24</code></td>
-            <td><Math tex={String.raw`\sigma(N) \equiv`} /> <code>{bounds.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{bounds.touchard_mod_24.modulus}</code>)</td>
+            <td><MathFormula tex={String.raw`\sigma(N) \equiv`} /> <code>{bounds.touchard_mod_24.residues.join(' or ')}</code> (mod <code>{bounds.touchard_mod_24.modulus}</code>)</td>
             <td><span class="pill pill-proven">{bounds.touchard_mod_24.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
             <td>{bounds.touchard_mod_24.justification} ({bounds.touchard_mod_24.citation.author}, {bounds.touchard_mod_24.citation.year}).</td>
           </tr>
           <tr>
             <td><code>conjectural_bounds</code></td>
-            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <Math tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
+            <td>{bounds.conjectural_bounds.conjecture_name}: ceiling <MathFormula tex={`10^{${bounds.conjectural_bounds.target_max_log10_ceiling}}`} /></td>
             <td>
               <span class={bounds.conjectural_bounds.active ? 'pill pill-conjectural' : 'pill pill-neutral'}>
                 active: {String(bounds.conjectural_bounds.active)}
@@ -147,7 +147,7 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
         <tbody>
           <tr>
             <td><code>target_min_log10</code> .. <code>target_max_log10</code></td>
-            <td><Math tex={`10^{${bounds.search_bounds.target_min_log10.value}}`} /> to <Math tex={`10^{${bounds.search_bounds.target_max_log10.value}}`} /></td>
+            <td><MathFormula tex={`10^{${bounds.search_bounds.target_min_log10.value}}`} /> to <MathFormula tex={`10^{${bounds.search_bounds.target_max_log10.value}}`} /></td>
             <td>Prototype search window (not an established exclusion result).</td>
           </tr>
           <tr>

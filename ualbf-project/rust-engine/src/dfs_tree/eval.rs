@@ -1067,10 +1067,81 @@ pub(super) fn explore_prefix_sequential(
         partition,
     };
 
-    let ctx_ptr = &mut ctx as *mut DfsContext as u64;
     crate::lean_ffi::initialize_lean_runtime();
-    unsafe {
-        crate::lean_ffi::ualbf_dfs_loop(ctx_ptr, std::ptr::null_mut());
+
+    let trace_emitter: Option<&dyn crate::trace::TraceEmitter> =
+        ctx.trace_sink.map(|s| s as &dyn crate::trace::TraceEmitter);
+    let comp_len = ctx.components.len();
+    let mut stack: Vec<usize> = Vec::with_capacity(64);
+    stack.push(ctx.curr.last_idx);
+
+    while let Some(mut i) = stack.pop() {
+        if ctx
+            .shutdown_flag
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            while let Some(parent) = ctx.saved_states.pop() {
+                ctx.curr.restore_state(&parent);
+            }
+            break;
+        }
+
+        let mut pushed = false;
+        while let Some(current_i) = if ctx.curr.active_mask.is_empty() {
+            (i < comp_len).then_some(i)
+        } else {
+            ctx.curr
+                .active_mask
+                .next_set_bit(i)
+                .filter(|&idx| idx < comp_len)
+        } {
+            i = current_i + 1;
+            if super::lean_callbacks::try_push_child(&mut ctx, current_i) {
+                let should_explore = check_and_evaluate_node(
+                    ctx.curr,
+                    ctx.components,
+                    ctx.stop_threshold,
+                    ctx.target_min,
+                    ctx.target_bound,
+                    ctx.illegal_valuations,
+                    ctx.suffix_abundance,
+                    ctx.count,
+                    ctx.pruned_count,
+                    ctx.abundance_pruned,
+                    ctx.completed_weight_scaled,
+                    ctx.math_interruptions,
+                    ctx.total_weight_scaled,
+                    ctx.active_primes,
+                    ctx.sigma_cache,
+                    ctx.reporter,
+                    ctx.max_idx_3,
+                    ctx.max_idx_5,
+                    ctx.backbone,
+                    trace_emitter,
+                    ctx.work_unit_id,
+                    &ctx.step_counter,
+                    ctx.partition,
+                );
+                if should_explore {
+                    stack.push(i);
+                    stack.push(i);
+                    pushed = true;
+                    break;
+                } else if let Some(parent) = ctx.saved_states.pop() {
+                    ctx.curr.restore_state(&parent);
+                }
+            }
+        }
+
+        // Backtracking Invariant: If no child was pushed (exploration exhausted or pruned),
+        // evaluate omitted-prime tail suffixes for the small prefix before restoring parent state.
+        // This preserves the post-order backtracking invariant from UALBF/FFI.lean.
+        if !pushed && !stack.is_empty() {
+            super::lean_callbacks::evaluate_omitted_tail(&mut ctx);
+            if let Some(parent) = ctx.saved_states.pop() {
+                ctx.curr.restore_state(&parent);
+            }
+        }
     }
 
     // Evaluate omitted-prime tail suffixes for the initial prefix after in-table DFS completes:

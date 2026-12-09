@@ -30,12 +30,34 @@ pub extern "C" fn _rust_dfs_get_curr_last_idx(
     unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_uint32(res)) }
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_FFI_TRY_PUSH_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static TEST_FFI_PS_INFO_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_ffi_dfs_callback_counters() {
+    TEST_FFI_TRY_PUSH_CALLS.with(|c| c.set(0));
+    TEST_FFI_PS_INFO_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn get_ffi_dfs_callback_counters() -> (usize, usize) {
+    (
+        TEST_FFI_TRY_PUSH_CALLS.with(std::cell::Cell::get),
+        TEST_FFI_PS_INFO_CALLS.with(std::cell::Cell::get),
+    )
+}
+
 #[no_mangle]
 pub extern "C" fn _rust_dfs_try_push(
     ctx: u64,
     i: u32,
     _w: *mut crate::lean_ffi::lean_object,
 ) -> *mut crate::lean_ffi::lean_object {
+    #[cfg(test)]
+    TEST_FFI_TRY_PUSH_CALLS.with(|c| c.set(c.get() + 1));
     let res = crate::ffi_boundary::catch_ffi_panic(false, || __rust_dfs_try_push(ctx, i));
     unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_bool(res)) }
 }
@@ -63,6 +85,8 @@ pub extern "C" fn _rust_dfs_get_prasad_sunitha_info(
     ctx: u64,
     _w: *mut crate::lean_ffi::lean_object,
 ) -> *mut crate::lean_ffi::lean_object {
+    #[cfg(test)]
+    TEST_FFI_PS_INFO_CALLS.with(|c| c.set(c.get() + 1));
     let res = crate::ffi_boundary::catch_ffi_panic(0, || __rust_dfs_get_prasad_sunitha_info(ctx));
     unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_uint32(res)) }
 }
@@ -239,24 +263,17 @@ pub fn __rust_dfs_get_curr_last_idx(ctx: u64) -> u32 {
     ctx_ref.last_idx() as u32
 }
 
-pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
-    let Some(ctx_handle) = crate::ffi_boundary::NonNullContext::<DfsContext>::from_u64(ctx) else {
-        return false;
-    };
-    let dfs_ctx = unsafe {
-        match ctx_handle.as_mut() {
-            Some(r) => r,
-            None => return false,
-        }
-    };
+pub(crate) fn try_push_child(dfs_ctx: &mut DfsContext<'_>, i: usize) -> bool {
     if dfs_ctx
         .shutdown_flag
         .is_some_and(|flag| flag.load(Ordering::Relaxed))
     {
         return false;
     }
-    let i = i as usize;
     if i >= dfs_ctx.components.len() {
+        return false;
+    }
+    if !dfs_ctx.curr.active_mask.is_empty() && !dfs_ctx.curr.active_mask.contains(i) {
         return false;
     }
     let comp = &dfs_ctx.components[i];
@@ -401,6 +418,19 @@ pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
         }
     }
     true
+}
+
+pub fn __rust_dfs_try_push(ctx: u64, i: u32) -> bool {
+    let Some(ctx_handle) = crate::ffi_boundary::NonNullContext::<DfsContext>::from_u64(ctx) else {
+        return false;
+    };
+    let dfs_ctx = unsafe {
+        match ctx_handle.as_mut() {
+            Some(r) => r,
+            None => return false,
+        }
+    };
+    try_push_child(dfs_ctx, i as usize)
 }
 
 pub fn __rust_dfs_pop(ctx: u64) {
