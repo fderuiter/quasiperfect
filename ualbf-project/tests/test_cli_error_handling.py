@@ -177,6 +177,98 @@ class TestCliUtil:
         assert "--json" in auditor_help
         assert "2" in auditor_help and "3" in auditor_help
 
+    def test_has_json_flag_respects_double_dash_separator(self) -> None:
+        assert cli_util.has_json_flag(["--json"]) is True
+        assert cli_util.has_json_flag(["--check", "--json", "--bad"]) is True
+        assert cli_util.has_json_flag(["--check"]) is False
+        assert cli_util.has_json_flag(["--", "--json"]) is False
+        assert cli_util.has_json_flag(["--json", "--", "positional"]) is True
+
+    def test_json_aware_argument_parser_converts_errors_in_json_mode(self) -> None:
+        parser = cli_util.JSONAwareArgumentParser(prog="sample_cli")
+        parser.add_argument("--json", action="store_true")
+        parser.add_argument("--count", type=int)
+
+        with pytest.raises(cli_util.CLIInputError) as exc_info:
+            parser.parse_args(["--json", "--count", "notanint"])
+        assert exc_info.value.exit_code == cli_util.EXIT_CONFIG_ERROR
+        assert exc_info.value.error_code == "config_error"
+        assert "invalid int value" in exc_info.value.message
+        assert exc_info.value.hint and "--help" in exc_info.value.hint
+
+        with pytest.raises(SystemExit) as text_exc:
+            parser.parse_args(["--count", "notanint"])
+        assert text_exc.value.code == 2
+
+    def test_run_cli_json_mode_catches_oserror_and_exits_one(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def io_failing_main() -> None:
+            raise PermissionError(13, "Permission denied", "proof_manifest.json")
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli_util.run_cli(io_failing_main, json_mode=True, tool="test_tool")
+        assert exc_info.value.code == cli_util.EXIT_RUNTIME_IO_ERROR
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "test_tool"
+        assert payload["exit_code"] == cli_util.EXIT_RUNTIME_IO_ERROR
+        assert payload["error_code"] == "io_error"
+        assert "Permission denied" in payload["message"]
+        assert payload["hint"]
+        assert payload["diagnostics"] == [payload["message"]]
+
+    def test_run_cli_json_mode_catches_unexpected_exception_and_exits_one(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        def buggy_main() -> None:
+            raise RuntimeError("unexpected internal boom")
+
+        with pytest.raises(SystemExit) as exc_info:
+            cli_util.run_cli(buggy_main, json_mode=True, tool="test_tool")
+        assert exc_info.value.code == cli_util.EXIT_RUNTIME_IO_ERROR
+        captured = capsys.readouterr()
+        assert captured.err == ""
+        payload = json.loads(captured.out)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "test_tool"
+        assert payload["exit_code"] == cli_util.EXIT_RUNTIME_IO_ERROR
+        assert payload["error_code"] == "runtime_error"
+        assert "RuntimeError" in payload["message"]
+        assert "unexpected internal boom" in payload["message"]
+        assert payload["hint"]
+        assert payload["diagnostics"] == [payload["message"]]
+
+    def test_auditor_json_check_unreadable_manifest_emits_json_and_exits_one(
+        self, tmp_path: Path
+    ) -> None:
+        manifest = tmp_path / "proof_manifest.json"
+        manifest.write_text("{}", encoding="utf-8")
+        manifest.chmod(0o000)
+        try:
+            proc = _run_script(
+                "auditor.py",
+                ["--json", "--check", "--repo-root", str(tmp_path)],
+                cwd=tmp_path,
+            )
+        finally:
+            manifest.chmod(0o644)
+
+        assert proc.returncode == cli_util.EXIT_RUNTIME_IO_ERROR
+        assert "Traceback" not in proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["status"] == "error"
+        assert payload["tool"] == "auditor"
+        assert payload["mode"] == "check"
+        assert payload["check_mode"] is True
+        assert payload["exit_code"] == cli_util.EXIT_RUNTIME_IO_ERROR
+        assert payload["error_code"] == "io_error"
+        assert "proof_manifest.json" in payload["message"]
+        assert isinstance(payload["failure_categories"], dict)
+        assert "io_error" in payload["failure_categories"]
+
 
 class TestVerifyCertNegativeCli:
     def test_help_succeeds_without_import_time_env_failure(self) -> None:

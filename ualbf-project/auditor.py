@@ -6,6 +6,8 @@ import os
 import shutil  # noqa: F401
 import subprocess
 import sys
+from collections.abc import Sequence
+from typing import Any
 
 import cli_util
 from auditor_lib.bindings import (  # noqa: F401
@@ -49,7 +51,7 @@ __version__ = "0.1.0"
 
 
 def build_arg_parser():
-    parser = argparse.ArgumentParser(
+    parser = cli_util.JSONAwareArgumentParser(
         description=(
             "Audit UALBF Lean 4 proofs, Verus specifications, and bounds manifests. "
             "By default, runs the full audit and regenerates proof_manifest.json in-place."
@@ -205,6 +207,14 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
             exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
         cli_exc.__cause__ = exc
+    except OSError as exc:
+        cli_exc = cli_util.CLIInputError(
+            f"ERROR: Filesystem or I/O error: {exc}",
+            hint="Check file permissions and workspace paths, then retry.",
+            error_code="io_error",
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+        )
+        cli_exc.__cause__ = exc
     except RuntimeError as exc:
         cli_exc = cli_util.CLIInputError(
             f"ERROR: {exc}",
@@ -248,18 +258,74 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
     return 0
 
 
+def _infer_auditor_json_context(
+    argv: Sequence[str] | None,
+) -> tuple[bool, bool]:
+    tokens = sys.argv[1:] if argv is None else argv
+    before_sep: list[str] = []
+    for token in tokens:
+        if token == "--":
+            break
+        before_sep.append(token)
+    check_mode = "--check" in before_sep
+    targeted_mode = any(
+        tok == "--theorem"
+        or tok.startswith("--theorem=")
+        or tok == "--file"
+        or tok.startswith("--file=")
+        for tok in before_sep
+    )
+    return check_mode, targeted_mode
+
+
 def main(argv=None):
-    args = parse_args(argv)
+    json_requested = cli_util.has_json_flag(argv)
+    inferred_check, inferred_targeted = _infer_auditor_json_context(argv)
+    state: dict[str, Any] = {
+        "check_mode": inferred_check,
+        "targeted_mode": inferred_targeted,
+    }
+
+    def _build_error_payload(
+        *,
+        exit_code: int,
+        error_code: str,
+        message: str,
+        hint: str | None,
+        diagnostics: list[str],
+    ) -> dict[str, Any]:
+        targeted = bool(state["targeted_mode"])
+        return _build_audit_json_payload(
+            check_mode=bool(state["check_mode"]),
+            exit_code=exit_code,
+            theorem_count=None,
+            verified_logic_hash=None,
+            verified_extension_hash=None,
+            failure_categories={error_code: [message]},
+            error_code=error_code,
+            message=message,
+            hint=hint,
+            diagnostics=diagnostics,
+            targeted_mode=targeted,
+            selected_theorems=[] if targeted else None,
+            selected_files=[] if targeted else None,
+        )
+
+    def _entry() -> int:
+        args = parse_args(argv)
+        state["check_mode"] = bool(args.check)
+        state["targeted_mode"] = bool(args.theorem or args.file)
+        return _run_audit_cli(argv, parsed_args=args)
+
     mode = (
-        "targeted"
-        if (args.theorem or args.file)
-        else ("check" if args.check else "generate")
+        "targeted" if inferred_targeted else ("check" if inferred_check else "generate")
     )
     cli_util.run_cli(
-        lambda: _run_audit_cli(argv, parsed_args=args),
-        json_mode=args.json,
+        _entry,
+        json_mode=json_requested,
         tool="auditor",
         mode=mode,
+        error_payload_builder=_build_error_payload,
     )
 
 
