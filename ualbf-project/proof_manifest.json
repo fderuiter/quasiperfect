@@ -1325,6 +1325,22 @@
       "checksum": "410c2d628f15fe5b8e6c4ae794a9078ca0e0e2a7830089b2f478a0f42d6e9f77"
     },
     {
+      "file": "rust-engine/build/bounds.rs",
+      "checksum": "c9173c18378b95877512fd002f13ddb59f87430fc1565f5cccf92a5afe19e831"
+    },
+    {
+      "file": "rust-engine/build/c_ir.rs",
+      "checksum": "e620c21ed0a03e346d192e278fdee7c73a2d1f5eff4d8181d376a811aa0bb1d5"
+    },
+    {
+      "file": "rust-engine/build/lean.rs",
+      "checksum": "437d88727879b571d0a6e19a70a1c1f163609b0b7ddd6649048f415f39300ddf"
+    },
+    {
+      "file": "rust-engine/build/link.rs",
+      "checksum": "f486ba4d65afdbb2a5b571dd24d30a4df10ab386b5d01c5d090be44c6ead6081"
+    },
+    {
       "file": "rust-engine/src/backbone.rs",
       "checksum": "fc0e2acc27891b419088751b477aff3ffa08588e0ebf14214fbc58f163fd5277"
     },
@@ -1395,10 +1411,6 @@
     {
       "file": "rust-engine/src/dfs_tree/proof_tree/state.rs",
       "checksum": "a99f58c03e417823a25cbce104adc226e4e65868a2b506f0b2a28eb56662deb3"
-    },
-    {
-      "file": "rust-engine/src/dfs_tree/tests/offset_suffix_bounds.rs",
-      "checksum": "7a7510c97442fb5e3f628b92261893c5d0e38401ae920311cc7874069f3d241d"
     },
     {
       "file": "rust-engine/src/distributed/artifacts.rs",
@@ -1583,8 +1595,12 @@
     {
       "file": "rust-engine/ualbf-macros/src/lib.rs",
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
+    },
+    {
+      "file": "verification-lib/src/manifest.rs",
+      "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "588760de507671fd4bd876941f1de81ecca801a6955a0347aecf9cec6f2abd0c",
+  "verified_logic_hash": "a6f0413c80bda00b1a6ae61ff3fb0d88f1e8f16abd6eaa0354a48d8afa713f0e",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
