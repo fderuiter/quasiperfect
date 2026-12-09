@@ -490,20 +490,7 @@
               sed -i 's/parser = self._parser_class(\*\*kwargs)/kwargs.pop("color", None); parser = self._parser_class(\*\*kwargs)/g' paper/argparse.py
               export PYTHONPATH=$PWD:$PWD/paper:$PYTHONPATH
 
-              echo "Generating test certificate..."
-              python3 -c '
-import json, cert_util
-cert, pub_hex = cert_util.create_signed_test_cert("proof_manifest.json", "bounds_manifest.json")
-with open("test_cert.json", "w") as f:
-    json.dump(cert, f)
-with open("pubkey.txt", "w") as f:
-    f.write(pub_hex)
-'
-              export UALBF_CERT_PATH=$PWD/test_cert.json
-              export UALBF_TRUSTED_PUBLIC_KEY=$(cat pubkey.txt)
-              export PYTHONPATH=$PWD:$PWD/paper:$PYTHONPATH
-              
-              echo "Compiling LaTeX paper..."
+              echo "Compiling LaTeX paper in publication mode..."
               cd paper
               make all
               cd ..

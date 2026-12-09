@@ -442,6 +442,23 @@ make proof-tree-bundle
 python3 verify_cert.py --proof-tree-bundle target/bundle_10e10 --workers 4 --checkpoint target/bundle_10e10.ckpt.json
 ```
 
+**Pure-kernel sharded Lean 4 certificates (--emit-lean-cert and --emit-omega-cert):**
+
+To emit zero-Mathlib sharded Lean 4 certificate modules verified directly by the Lean 4 kernel (eliminating the compiled validator binary and JSON decoder from the TCB), use **--emit-lean-cert** for bounded N <= BOUND certificates or **--emit-omega-cert** for 3 | N, omega(N) <= OMEGA_MAX (with **OMEGA_MAX** in 1..=15, or gcd(N, 3) = 1 via **--coprime-3**):
+
+```bash
+cd ualbf-project
+# Emit sharded pure-kernel Lean 4 modules for N <= 10^10:
+make lean-cert
+./target/release/ualbf_engine --emit-lean-cert 10000000000 target/lean_cert_10000000000 --shard-depth 2
+
+# Emit sharded Mathlib-free Lean 4 modules and SHA-256 JSON bundle for omega(N) <= 7 (3 | N):
+make omega-cert
+./target/release/ualbf_engine --emit-omega-cert 7 target/omega_cert_7 --shard-depth 2 --max-shard-nodes 64
+# Add --coprime-3 (or OMEGA_CERT_COPRIME_3=1) to target gcd(N, 3) = 1:
+./target/release/ualbf_engine --emit-omega-cert 7 target/omega_cert_7_coprime3 --coprime-3 --shard-depth 2 --max-shard-nodes 64
+```
+
 **Zero-compilation pure-Python reference search (`reference_search.py`):**
 
 To experiment with exact proof-tree certificate emission or run the reference search without compiling the Rust engine, use `ualbf-project/reference_search.py` (exact Python integer and rational arithmetic, fail-closed, outside the TCB). You can emit and Lean-verify a reference proof tree with **make reference-proof-tree** (override **REF_PROOF_TREE_BOUND**, default 1000000, and **REF_PROOF_TREE_OUT**) or run `reference_search.py` directly with zero compilation:
@@ -527,7 +544,12 @@ python3 run_gui.py --debug --allow-ephemeral-signing-key
 | 's' / 'S' / 'n' / 'N' | Skip & raise bounds after failure |
 | 'e' / 'E' | Export diagnostic snapshot to logs directory |
 | 'l' / 'L' | Toggle Lean proof status overlay |
-| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
+| '/' | Open live Event Stream search prompt |
+| 'F3' / 'Shift-F3' | Jump to next / previous Event Stream search match (opens search prompt if empty) |
+| '\' / 'F4' | Open live Event Stream filter prompt (pipe-separated terms) |
+| 'v' / 'V' | Cycle Event Stream log severity filter (all / important / error) |
+| '↑' / '↓' / 'j' / 'k' / 'PgUp' / 'PgDn' / 'Home' / 'End' | Scroll Event Stream logs (or Lean overlay when open) |
+| 'Esc' | Close Lean proof overlay, cancel search prompt, or clear active filter prompt |
 
 ### Directly
 

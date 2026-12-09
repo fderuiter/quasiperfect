@@ -536,7 +536,7 @@ export default function RaycastPocklingtonIsland({
                 : 'Emits divisor / MR base witness if composite'}
             </text>
             <text x="635" y="86" text-anchor="middle" font-size="10" fill="#475569">
-              No unverified 12-base assumption in TCB (TCB.md:L106-L107)
+              No unverified 12-base assumption in TCB (TCB.md:L107-L108)
             </text>
           </g>
 
