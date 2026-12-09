@@ -433,7 +433,7 @@
       "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
       "flake.nix": "3d1b8d3d89a266be1628c7cf7f4c33289319396588381bebdb233100f7f77bb4",
       "ualbf-project/bounds_manifest.json": "807c63d60a70625875777c7904d6da3730c51b60ff8fe54bb56fd3d1d37ac4ea",
-      "ualbf-project/proof_manifest.json": "bfc6b645b185dd3555bfb7b594c345f5ec0eb2d6daf0143c3d9818bc6fc2a7a7",
+      "ualbf-project/proof_manifest.json": "70c162d14f5cdd3697089203403454b2e22e3ea72a8e738469483298a5f37cea",
       "ualbf-project/rust-engine/src/types.rs": "2483437cac00dc33d598d99b7970810ee6105eab55f0be971c2b45d3acbd3a7a"
     }
   },
@@ -1090,6 +1090,30 @@
         "status": "proven"
       },
       {
+        "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d",
+        "file": "UALBF/QPN/SmoothnessBound.lean",
+        "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
+        "status": "proven"
+      },
+      {
+        "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d",
+        "file": "UALBF/QPN/SmoothnessBound.lean",
+        "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
+        "status": "proven"
+      },
+      {
+        "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d",
+        "file": "UALBF/QPN/SmoothnessBound.lean",
+        "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_prime_factor_mod_8",
+        "status": "proven"
+      },
+      {
+        "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d",
+        "file": "UALBF/QPN/SmoothnessBound.lean",
+        "name": "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
+        "status": "proven"
+      },
+      {
         "checksum": "9cc566426952947f41130b267e82abef3dd8d539ca1a1e477c0c6a0239230a25",
         "file": "UALBF/QPN/TouchardQPN.lean",
         "name": "UALBF.QPN.TouchardQPN.qpn_sigma_mod_24",
@@ -1152,9 +1176,9 @@
     ],
     "summary": {
       "conjectural_count": 2,
-      "proven_count": 112,
-      "total_count": 114,
-      "verified_count": 112
+      "proven_count": 116,
+      "total_count": 118,
+      "verified_count": 116
     }
   },
   "verified_bounds": {
