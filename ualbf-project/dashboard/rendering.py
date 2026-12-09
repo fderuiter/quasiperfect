@@ -75,7 +75,7 @@ HEADER_ART = build_header_art(_DEFAULT_TARGET_BOUND, exhaustive=False)
 COMPACT_HEADER_TEXT = build_compact_header(_DEFAULT_TARGET_BOUND, exhaustive=False)
 
 
-def safe_addstr(win, y, x, text, attr=0):
+def safe_addstr(win: Any, y: int, x: int, text: str, attr: int = 0) -> None:
     """Write text to the curses window, silently clipping at the edge."""
     h, w = win.getmaxyx()
     if y < 0 or y >= h or x >= w:
@@ -264,7 +264,7 @@ class RenderMixin(InputMixin):
             input_query=input_query,
         )
 
-    def _draw_loop(self):
+    def _draw_loop(self) -> None:
         self._install_signal_handlers()
         try:
             if getattr(self, "is_headless", False):
@@ -311,7 +311,7 @@ class RenderMixin(InputMixin):
             self.shutdown()
             self._restore_signal_handlers()
 
-    def _render(self):
+    def _render(self) -> None:
         self.stdscr.erase()
         h, w = self.stdscr.getmaxyx()
         layout = self._compute_layout(h, w)
@@ -935,7 +935,7 @@ class RenderMixin(InputMixin):
     #  Drawing helpers
     # ═══════════════════════════════════════════════════════════════════
 
-    def _draw_box(self, y, x, w, h, title, color):
+    def _draw_box(self, y: int, x: int, w: int, h: int, title: str, color: int) -> None:
         safe_addstr(self.stdscr, y, x, "╭" + "─" * (w - 2) + "╮", color)
         for i in range(1, h - 1):
             safe_addstr(self.stdscr, y + i, x, "│", color)
@@ -951,7 +951,9 @@ class RenderMixin(InputMixin):
                 color | curses.A_BOLD,
             )
 
-    def _label_value(self, y, x, label, value, value_color, max_x):
+    def _label_value(
+        self, y: int, x: int, label: str, value: object, value_color: int, max_x: int
+    ) -> None:
         """Render a 'label: value' pair strictly clipped before column max_x."""
         if max_x <= x:
             return

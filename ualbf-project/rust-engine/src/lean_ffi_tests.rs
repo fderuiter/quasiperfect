@@ -552,3 +552,20 @@ fn test_pruning_checks_differential_parity_with_lean() {
         );
     }
 }
+
+#[test]
+fn test_run_runtime_parity_check_under_stub_fallback() {
+    setup();
+    if cfg!(all(
+        feature = "allow-unverified-stub-fallback",
+        unverified_build
+    )) {
+        assert_eq!(get_logic_hash(), "dummy_hash");
+        assert!(is_unverified_stub_runtime());
+        // Must warn and return without panicking under unverified stub fallback.
+        run_runtime_parity_check();
+        run_cyclotomic_differential_fuzzing();
+    } else {
+        assert!(!is_unverified_stub_runtime());
+    }
+}

@@ -251,8 +251,10 @@ def validate_cert_json(
 
 
 def load_and_validate_cert(
-    cert_path, trusted_public_key=None, expected_manifest_hash=None
-):
+    cert_path: str,
+    trusted_public_key: str | None = None,
+    expected_manifest_hash: str | None = None,
+) -> dict[str, Any]:
     """
     Loads and validates an exhaustion certificate from the given path.
     Delegates to the shared Rust native library to ensure 100% schema parity
