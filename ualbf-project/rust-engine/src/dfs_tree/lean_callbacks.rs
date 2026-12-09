@@ -568,10 +568,14 @@ pub(crate) fn evaluate_omitted_tail(dfs_ctx: &mut DfsContext<'_>) {
             "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
         } else if is_coprime_3 {
             "lean: UALBF.Engine.coprime_3_component_bound_qpn"
-        } else if hypothetical_len < baseline_proof_bound {
-            "lean: UALBF.Engine.baseline_component_bound_qpn"
         } else {
-            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+            assert!(
+                baseline_min <= baseline_proof_bound,
+                "baseline_min ({}) must not exceed verified baseline_proof_bound ({})",
+                baseline_min,
+                baseline_proof_bound
+            );
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
         };
         if let Some(tx) = trace_emitter {
             let mut f_vec = smallvec::SmallVec::new();

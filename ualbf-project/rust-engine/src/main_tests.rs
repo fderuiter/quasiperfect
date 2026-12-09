@@ -518,19 +518,17 @@ fn test_parse_proof_tree_bound_accepts_valid_and_rejects_invalid_or_unsafe() {
 }
 
 #[test]
-fn test_engine_cli_into_cli_map_and_deprecated_gpu() {
+fn test_engine_cli_into_cli_map() {
     let cli = EngineCli::try_parse_from([
         "ualbf_engine",
         "--mode",
         "controller",
         "--pure-proofs",
-        "--allow-unverified-gpu",
         "--allow-ephemeral-signing-key",
         "--threads",
         "4",
     ])
     .unwrap();
-    assert!(cli.allow_unverified_gpu);
     assert_eq!(cli.threads, Some(4));
     let map = cli.into_cli_map();
     assert_eq!(map.get("--mode").map(String::as_str), Some("controller"));

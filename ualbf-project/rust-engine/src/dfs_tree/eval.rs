@@ -2,13 +2,9 @@ use crate::math_utils::SigmaCache;
 use crate::raycast::{phase4_exact_ray_casting, RaycastOutcome};
 use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint, UintExt};
-#[cfg(test)]
-use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-#[cfg(test)]
-use super::bounds::DfsTelemetry;
 use super::bounds::{
     compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
@@ -49,224 +45,6 @@ where
 #[cfg(test)]
 pub(super) fn should_enable_trace(enable_trace_flag: bool) -> bool {
     cfg!(feature = "signing") || enable_trace_flag
-}
-
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn phase2_and_4_fused_with_trace(
-    components: &[PrimePower],
-    stop_threshold: &Uint,
-    target_min: &Uint,
-    target_bound: &Uint,
-    illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    sigma_cache: &SigmaCache,
-    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
-    partition: crate::obstruction::Mod3Partition,
-    trace_enabled: bool,
-    trace_path: &str,
-) -> DfsTelemetry {
-    if let Some(r) = reporter {
-        crate::events::send_event(
-            r,
-            crate::events::SearchEvent::Phase {
-                phase: 2,
-                name: format!(
-                    "Fused DFS Construction & Ray-Casting ({})",
-                    partition.as_str()
-                ),
-            },
-        );
-    }
-
-    // Pre-compute the highest index where 3 and 5 appear in the sorted components
-    // array. This turns the O(N) linear scan into an O(1) lookup inside explore_prefix.
-    let max_idx_3 = components.iter().rposition(|c| c.p == 3).unwrap_or(0);
-    let max_idx_5 = components.iter().rposition(|c| c.p == 5).unwrap_or(0);
-
-    let count = AtomicUsize::new(0);
-    let pruned_count = AtomicUsize::new(0);
-    let abundance_pruned = AtomicUsize::new(0);
-    let boundary_pruned = AtomicUsize::new(0);
-    let completed_weight_scaled = AtomicUsize::new(0);
-    let math_interruptions = AtomicUsize::new(0);
-    let total_weight_scaled: usize = components
-        .iter()
-        .map(|c| (10_000_000.0 / ((c.p as f64) * (c.p as f64))) as usize)
-        .sum();
-
-    // Lock-free active-primes telemetry: fixed array of AtomicU64 slots.
-    // Each parallel task claims a slot on entry and clears it on exit.
-    let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
-        .take(crate::profile::get_profile().active_prime_slots)
-        .collect::<Arc<[AtomicU64]>>();
-
-    let trace_writer = trace_enabled.then(|| crate::trace::TraceWriter::new(trace_path));
-    let trace_tx = trace_writer.as_ref().map(|tw| tw.sender.clone());
-    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
-        std::iter::repeat_with(std::sync::OnceLock::new)
-            .take(components.len())
-            .collect(),
-    );
-    let backbone = Arc::new(crate::backbone::SearchBackbone::new(
-        components,
-        &lazy_cache,
-    ));
-
-    // Top-level parallelism over components
-    (0..components.len()).into_par_iter().for_each(|i| {
-        let comp = &components[i];
-        // In DivisibleBy3 mode, every candidate N must be divisible by 3, so every
-        // root prefix must start with a p = 3 component (highest abundance, ordered first).
-        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
-            return;
-        }
-        // In CoprimeTo3 mode, p = 3 is excluded from the partition.
-        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
-            return;
-        }
-
-        let extra_factors = match resolve_lazy_factors(comp, &lazy_cache[i]) {
-            Ok(factors) => factors,
-            Err(LazyFactorError::Mod8Obstruction) => {
-                let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
-                completed_weight_scaled.fetch_add(w, Ordering::Relaxed);
-                return;
-            }
-            Err(LazyFactorError::FactorizationIncomplete) => {
-                math_interruptions.fetch_add(1, Ordering::Relaxed);
-                let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
-                completed_weight_scaled.fetch_add(w, Ordering::Relaxed);
-                return;
-            }
-        };
-
-        // Claim an active-prime slot (lock-free)
-        let slot = claim_active_slot(&active_primes, comp.p);
-
-        let mut curr = Prefix {
-            n_l: comp.val,
-            s_l: comp.sigma,
-            last_idx: i + 1,
-            factors: vec![comp.p],
-            sigma_factors_u64: {
-                let mut su = Vec::new();
-                for sf in &comp.sigma_factors {
-                    if *sf <= Uint::from_u128((u64::MAX) as u128) {
-                        su.push(sf.as_u64());
-                    }
-                }
-                for sf in &extra_factors {
-                    if *sf <= Uint::from_u128((u64::MAX) as u128) {
-                        su.push(sf.as_u64());
-                    }
-                }
-                su
-            },
-            sigma_factors: {
-                let mut sf = comp.sigma_factors.clone();
-                sf.extend_from_slice(&extra_factors);
-                sf
-            },
-            active_mask: backbone.compatibility_matrix[i].clone().into(),
-            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
-        };
-
-        explore_prefix(
-            None,
-            None,
-            &mut curr,
-            components,
-            stop_threshold,
-            target_min,
-            target_bound,
-            illegal_valuations,
-            suffix_abundance,
-            &count,
-            &pruned_count,
-            &abundance_pruned,
-            &boundary_pruned,
-            &completed_weight_scaled,
-            &math_interruptions,
-            total_weight_scaled,
-            &active_primes,
-            0,
-            sigma_cache,
-            reporter,
-            max_idx_3,
-            max_idx_5,
-            &lazy_cache,
-            &backbone,
-            trace_tx.as_ref(),
-            i,
-            partition,
-        );
-
-        let w = (10_000_000.0 / ((comp.p as f64) * (comp.p as f64))) as usize;
-        completed_weight_scaled.fetch_add(w, Ordering::Relaxed);
-
-        // Release active-prime slot (lock-free)
-        release_active_slot(&active_primes, slot, comp.p);
-    });
-
-    let ap = abundance_pruned.load(Ordering::Relaxed);
-    let total_branches = count.load(Ordering::Relaxed);
-    let rp = pruned_count.load(Ordering::Relaxed);
-    let bp = boundary_pruned.load(Ordering::Relaxed);
-    drop(trace_tx);
-    if let Some(tw) = trace_writer {
-        let _ = tw.finish();
-    }
-    let density = (total_branches as f64) / (total_weight_scaled as f64 + 1.0); // simple proxy for density
-    if let Some(r) = reporter {
-        crate::events::send_event(
-            r,
-            crate::events::SearchEvent::DFSComplete {
-                total_branches,
-                ap,
-                rp,
-                bp,
-                math_interruptions: math_interruptions.load(Ordering::Relaxed),
-                range: crate::distributed::RangeWorkUnit {
-                    partition,
-                    start_bound: vec![],
-                    end_bound: vec![],
-                },
-            },
-        );
-    }
-    DfsTelemetry {
-        total_branches,
-        abundance_pruned: ap,
-        raycast_pruned: rp,
-        search_space_density: density,
-        math_interruptions: math_interruptions.load(Ordering::Relaxed),
-        boundary_pruned: bp,
-    }
-}
-
-/// Claims the first available slot in the active-primes array.
-/// Returns the slot index.
-#[cfg(test)]
-pub(super) fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
-    for (idx, slot) in slots.iter().enumerate() {
-        if slot
-            .compare_exchange(0, prime, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-        {
-            return idx;
-        }
-    }
-    // Fallback: if all slots are full (shouldn't happen with 64 slots), just overwrite last
-    let last_idx = slots.len() - 1;
-    slots[last_idx].store(prime, Ordering::Relaxed);
-    last_idx
-}
-
-/// Releases a slot in the active-primes array.
-#[cfg(test)]
-pub(super) fn release_active_slot(slots: &[AtomicU64], idx: usize, prime: u64) {
-    let _ = slots[idx].compare_exchange(prime, 0, Ordering::Relaxed, Ordering::Relaxed);
 }
 
 /// Collects the currently active primes from the lock-free array (for display).
@@ -773,10 +551,14 @@ fn stage_min_factors_prune(
             "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
         } else if is_coprime_3 {
             "lean: UALBF.Engine.coprime_3_component_bound_qpn"
-        } else if hypothetical_len < baseline_proof_bound {
-            "lean: UALBF.Engine.baseline_component_bound_qpn"
         } else {
-            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+            assert!(
+                baseline_min <= baseline_proof_bound,
+                "baseline_min ({}) must not exceed verified baseline_proof_bound ({})",
+                baseline_min,
+                baseline_proof_bound
+            );
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
         };
         emit_node_trace_event(
             trace_tx,

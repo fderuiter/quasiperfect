@@ -135,8 +135,6 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
     for binding in manifest.get("cross_language_bindings", []):
         for sym in binding.get("lean_symbols", []):
             manifest_symbols.update((sym, sym.split(".")[-1]))
-        for v_id in binding.get("verus_identifiers", []):
-            manifest_symbols.update((v_id, v_id.split("::")[-1]))
         for r_fn in binding.get("rust_functions", []):
             manifest_symbols.update((r_fn, r_fn.split("::")[-1]))
 
@@ -386,7 +384,7 @@ def _check_semantic_report_sync(manifest, repo_root, manifest_dir, errors):
                 errors.append(
                     f"[DOC CHECK ERROR] Cross-language binding section title mismatch: '{p_item.get('section')}' vs '{m_item.get('section')}'"
                 )
-            for field in ("lean_symbols", "verus_identifiers", "rust_functions"):
+            for field in ("lean_symbols", "rust_functions"):
                 if p_item.get(field) != m_item.get(field):
                     errors.append(
                         f"[DOC CHECK ERROR] Cross-language binding {field} mismatch in '{p_item.get('section')}': {p_item.get(field)} vs {m_item.get(field)}"

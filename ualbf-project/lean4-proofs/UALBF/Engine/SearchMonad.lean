@@ -117,12 +117,4 @@ theorem prasad_sunitha_component_bound_hagis1982 {N : ℕ} {components : Finset 
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ components.card :=
   prasad_sunitha_component_bound h_sub (UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound h_qpn)
 
-def dfs_step : SearchM Unit := do
-  let s ← get
-  set s
-
-@[export ualbf_search_monad_step]
-def ualbf_search_monad_step_impl (_ctx : UInt64) : IO Unit :=
-  return ()
-
 end UALBF.Engine

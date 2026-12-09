@@ -344,41 +344,6 @@ fn test_validate_proof_manifest_ghost_binding_hash_mismatch() {
 }
 
 // =========================================================================
-// Source Cleaning & Brace Counting Unit Tests
-// =========================================================================
-
-#[test]
-fn test_clean_source_comments_and_strings() {
-    let code = r#"
-        // This is a line comment with { braces }
-        /* This is a block
-           comment with { braces } */
-        let str = "string with { braces } // and comment markers";
-        let ch = '{';
-        pub fn foo() {}
-    "#;
-    let cleaned = clean_source(code);
-    assert!(!cleaned.contains("This is a line comment"));
-    assert!(!cleaned.contains("This is a block"));
-    assert!(cleaned.contains(r#""string with { braces } // and comment markers""#));
-    assert!(cleaned.contains("'{'"));
-    assert!(cleaned.contains("pub fn foo() {}"));
-}
-
-#[test]
-fn test_count_non_literal_braces() {
-    let line1 = r#"let s = "{ }"; let c = '{'; if true { return; }"#;
-    let (open, close) = count_non_literal_braces(line1);
-    assert_eq!(open, 1);
-    assert_eq!(close, 1);
-
-    let line2 = r#"pub fn test_fn(x: u32) -> bool {"#;
-    let (open2, close2) = count_non_literal_braces(line2);
-    assert_eq!(open2, 1);
-    assert_eq!(close2, 0);
-}
-
-// =========================================================================
 // Hash Synchronization & Lean Artifact Reuse Tests
 // =========================================================================
 
@@ -698,9 +663,104 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
         );
     }
 
+    // Minimal C-comment stripping helper for inspecting src/c_shims.c.
+    fn strip_c_comments(src: &str) -> String {
+        let mut out = String::with_capacity(src.len());
+        let bytes = src.as_bytes();
+        let mut i = 0;
+        let mut in_string = false;
+        let mut in_char = false;
+        while i < bytes.len() {
+            if in_string {
+                let c = bytes[i] as char;
+                out.push(c);
+                if c == '\\' && i + 1 < bytes.len() {
+                    out.push(bytes[i + 1] as char);
+                    i += 2;
+                    continue;
+                }
+                if c == '"' {
+                    in_string = false;
+                }
+                i += 1;
+            } else if in_char {
+                let c = bytes[i] as char;
+                out.push(c);
+                if c == '\\' && i + 1 < bytes.len() {
+                    out.push(bytes[i + 1] as char);
+                    i += 2;
+                    continue;
+                }
+                if c == '\'' {
+                    in_char = false;
+                }
+                i += 1;
+            } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    if bytes[i] == b'\n' {
+                        out.push('\n');
+                    }
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            } else {
+                let c = bytes[i] as char;
+                if c == '"' {
+                    in_string = true;
+                } else if c == '\'' {
+                    in_char = true;
+                }
+                out.push(c);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    fn count_c_braces(line: &str) -> (i32, i32) {
+        let (mut open, mut close) = (0, 0);
+        let bytes = line.as_bytes();
+        let mut i = 0;
+        let mut in_string = false;
+        let mut in_char = false;
+        while i < bytes.len() {
+            if in_string {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                } else if bytes[i] == b'"' {
+                    in_string = false;
+                }
+            } else if in_char {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                } else if bytes[i] == b'\'' {
+                    in_char = false;
+                }
+            } else {
+                match bytes[i] {
+                    b'"' => in_string = true,
+                    b'\'' => in_char = true,
+                    b'{' => open += 1,
+                    b'}' => close += 1,
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        (open, close)
+    }
+
     // Ensure ualbf_mod_inverse_opt is declared extern (not a stub body), returned Lean objects
     // are released with lean_dec(opt), and the legacy 9-call limb exports are no longer used.
-    let cleaned = clean_source(&content);
+    let cleaned = strip_c_comments(&content);
     assert!(
         cleaned.contains("extern lean_object* ualbf_mod_inverse_opt("),
         "src/c_shims.c must contain extern declaration: extern lean_object* ualbf_mod_inverse_opt("
@@ -759,7 +819,7 @@ fn test_c_shims_has_no_dummy_stubs_or_lean_shims_impl() {
             }
         }
 
-        let (open, close) = count_non_literal_braces(line);
+        let (open, close) = count_c_braces(line);
         brace_depth = brace_depth + open - close;
     }
 }

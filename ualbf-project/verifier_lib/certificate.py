@@ -15,7 +15,7 @@ from verifier_lib.witnesses import (
 
 
 def _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch):
-    """Verify certificate logic and optional GPU extension hashes against manifest_ctx."""
+    """Verify certificate logic and optional extension TCB hashes against manifest_ctx."""
     if manifest_ctx.computed_logic_hash is None:
         return
 
@@ -39,19 +39,19 @@ def _check_logic_and_extension_hashes(cert, manifest_ctx, allow_logic_mismatch):
     computed_ext_hash, ext_err = manifest_ctx.get_or_compute_extension_hash()
     if ext_err is not None:
         print(
-            f"INFO: Skipping extension hash check (GPU files missing or inaccessible): {ext_err}"
+            f"INFO: Skipping extension hash check (extension TCB files missing or inaccessible): {ext_err}"
         )
     elif computed_ext_hash is not None and computed_ext_hash != cert.get(
         "verified_extension_hash"
     ):
         if not allow_logic_mismatch:
             print(
-                f"ERROR: Extension hash mismatch! GPU files may have been modified locally.\nExpected: {cert.get('verified_extension_hash')}\nGot:      {computed_ext_hash}",
+                f"ERROR: Extension hash mismatch! Extension TCB files may have been modified locally.\nExpected: {cert.get('verified_extension_hash')}\nGot:      {computed_ext_hash}",
                 file=sys.stderr,
             )
             sys.exit(1)
         print(
-            "WARNING: Extension hash mismatch! GPU files may have been modified locally."
+            "WARNING: Extension hash mismatch! Extension TCB files may have been modified locally."
         )
         print(f"Expected: {cert.get('verified_extension_hash')}")
         print(f"Got:      {computed_ext_hash}")

@@ -235,7 +235,6 @@ def test_cross_language_bindings_parsed_and_verified():
 
     for b in bindings:
         assert "lean_symbols" in b
-        assert "verus_identifiers" in b
         assert "rust_functions" in b
         assert "component_hashes" in b
         assert "file_checksums" in b
@@ -299,8 +298,6 @@ def test_cross_language_bindings_mismatch_fails_check_documentation():
             "section": "1. Pruning Starvation Logic",
             "lean_symbols": ["tampered_symbol"],
             "lean_files": [],
-            "verus_identifiers": [],
-            "verus_files": [],
             "rust_functions": [],
             "rust_files": [],
             "component_hashes": {},

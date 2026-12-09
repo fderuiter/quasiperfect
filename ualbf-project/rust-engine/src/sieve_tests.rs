@@ -8,12 +8,8 @@ fn test_phase1_sieve_logic() {
     let limit = 50;
     let max_e = 2;
     let target_bound = Uint::from_u32(10).pow(crate::policy::get_safe_config().target_max_log10);
-    let result = phase1_global_annihilation_sieve(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let (result, _) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, None, None);
 
     assert!(!result.components.is_empty());
     for comp in result.components {
@@ -39,12 +35,8 @@ fn test_parameterized_sieve_target_bound_completeness() {
     let custom_target_log10 = 10u32;
     let custom_target_bound = Uint::from_u32(10).pow(custom_target_log10);
 
-    let result = phase1_global_annihilation_sieve(
-        limit,
-        max_e,
-        custom_target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let (result, _) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, custom_target_bound, None, None);
 
     // Verify all retained components have val <= custom_target_bound
     for comp in &result.components {
@@ -209,12 +201,8 @@ fn test_phase1_candidate_inclusion() {
     let limit = 50;
     let max_e = 2;
     let target_bound = Uint::from_u128(u128::MAX);
-    let result = phase1_global_annihilation_sieve(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let (result, _) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, None, None);
 
     assert!(
         !result.components.is_empty(),
@@ -275,29 +263,19 @@ fn test_phase1_mod3_partitions_disjoint_and_sound() {
     let max_e = 2;
     let target_bound = Uint::from_u128(u128::MAX);
 
-    let (div3_tx, div3_rx) = crossbeam_channel::unbounded();
-    let div3_res = phase1_global_annihilation_sieve_with_trace(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        Some(&div3_tx),
-        None,
-    );
-    drop(div3_tx);
-    let div3_events: Vec<_> = div3_rx.iter().collect();
-
-    let (cop3_tx, cop3_rx) = crossbeam_channel::unbounded();
-    let cop3_res = phase1_global_annihilation_sieve_with_trace(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-        Some(&cop3_tx),
-        None,
-    );
-    drop(cop3_tx);
-    let cop3_events: Vec<_> = cop3_rx.iter().collect();
+    let (trace_tx, trace_rx) = crossbeam_channel::unbounded();
+    let (div3_res, cop3_res) =
+        phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, Some(&trace_tx), None);
+    drop(trace_tx);
+    let all_events: Vec<_> = trace_rx.iter().collect();
+    let div3_events: Vec<_> = all_events
+        .iter()
+        .filter(|e| e.partition == Some(crate::obstruction::Mod3Partition::DivisibleBy3))
+        .collect();
+    let cop3_events: Vec<_> = all_events
+        .iter()
+        .filter(|e| e.partition == Some(crate::obstruction::Mod3Partition::CoprimeTo3))
+        .collect();
 
     // DivisibleBy3 retains p = 3 components and excludes p = 7, 2e = 2 (sigma = 57, 3 | 57)
     assert!(div3_res.components.iter().any(|c| c.p == 3));
@@ -378,14 +356,7 @@ proptest! {
 fn test_phase1_sieve_emits_search_events() {
     let (tx, rx) = crossbeam_channel::unbounded();
     let target_bound = Uint::from_u32(10).pow(12);
-    let _res = phase1_global_annihilation_sieve_with_trace(
-        500,
-        2,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        None,
-        Some(&tx),
-    );
+    let _res = phase1_dual_partition_sieve_with_trace(500, 2, target_bound, None, Some(&tx));
     drop(tx);
     let events: Vec<crate::events::SearchEvent> = rx.iter().collect();
     assert!(
@@ -434,13 +405,9 @@ fn test_dynamic_exponent_and_sieve_limit_no_truncation() {
         500
     );
 
-    // Verify phase1_global_annihilation_sieve with max_e = 0 enumerates 2e > 8 and primes up to limit
-    let sieve_res = phase1_global_annihilation_sieve(
-        200,
-        0,
-        Uint::from_u128(100_000_000),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    // Verify phase1_dual_partition_sieve_with_trace with max_e = 0 enumerates 2e > 8 and primes up to limit
+    let (sieve_res, _) =
+        phase1_dual_partition_sieve_with_trace(200, 0, Uint::from_u128(100_000_000), None, None);
     let comps = sieve_res.components;
     assert!(
         comps.iter().any(|c| c.two_e > 8),
@@ -452,115 +419,8 @@ fn test_dynamic_exponent_and_sieve_limit_no_truncation() {
     );
 }
 
-fn component_key(
-    c: &PrimePower,
-) -> (
-    std::cmp::Reverse<u128>,
-    u64,
-    u32,
-    Uint,
-    Uint,
-    Vec<Uint>,
-    Vec<Uint>,
-) {
-    (
-        std::cmp::Reverse(c.abundance_fp),
-        c.p,
-        c.two_e,
-        c.val,
-        c.sigma,
-        c.sigma_factors.clone(),
-        c.needs_rho.clone(),
-    )
-}
-
-fn assert_sieve_results_equivalent(label: &str, expected: &SieveResult, actual: &SieveResult) {
-    assert_eq!(
-        actual.pruned, expected.pruned,
-        "{}: pruned count mismatch",
-        label
-    );
-    assert_eq!(
-        actual.trial_only, expected.trial_only,
-        "{}: trial_only count mismatch",
-        label
-    );
-    assert_eq!(
-        actual.ecm_fallback, expected.ecm_fallback,
-        "{}: ecm_fallback count mismatch",
-        label
-    );
-    assert_eq!(
-        actual.sigma_cache, expected.sigma_cache,
-        "{}: sigma_cache mismatch",
-        label
-    );
-    assert_eq!(
-        actual.components.len(),
-        expected.components.len(),
-        "{}: component count mismatch",
-        label
-    );
-    // Verify descending abundance_fp sort order
-    for win in actual.components.windows(2) {
-        assert!(
-            win[0].abundance_fp >= win[1].abundance_fp,
-            "{}: components not sorted by Reverse(abundance_fp)",
-            label
-        );
-    }
-    let mut expected_keys: Vec<_> = expected.components.iter().map(component_key).collect();
-    let mut actual_keys: Vec<_> = actual.components.iter().map(component_key).collect();
-    expected_keys.sort();
-    actual_keys.sort();
-    assert_eq!(actual_keys, expected_keys, "{}: components mismatch", label);
-}
-
 #[test]
-fn test_dual_partition_equivalence_with_single_pass() {
-    crate::lean_ffi::initialize_lean_runtime();
-
-    let cases: &[(usize, u32, Uint, &str)] = &[
-        (200, 4, Uint::from_u128(u128::MAX), "limit=200,max_e=4"),
-        (200, 0, Uint::from_u128(100_000_000), "limit=200,max_e=0"),
-    ];
-
-    for &(limit, max_e, target_bound, name) in cases {
-        let baseline_div3 = phase1_global_annihilation_sieve_with_trace(
-            limit,
-            max_e,
-            target_bound,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-            None,
-            None,
-        );
-        let baseline_cop3 = phase1_global_annihilation_sieve_with_trace(
-            limit,
-            max_e,
-            target_bound,
-            crate::obstruction::Mod3Partition::CoprimeTo3,
-            None,
-            None,
-        );
-
-        let (dual_div3, dual_cop3) =
-            phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, None, None);
-
-        assert_sieve_results_equivalent(
-            &format!("{} (DivisibleBy3)", name),
-            &baseline_div3,
-            &dual_div3,
-        );
-        assert_sieve_results_equivalent(
-            &format!("{} (CoprimeTo3)", name),
-            &baseline_cop3,
-            &dual_cop3,
-        );
-    }
-}
-
-#[test]
-fn test_dual_partition_trace_equivalence() {
+fn test_dual_partition_sort_order_and_trace_precedence() {
     use std::collections::BTreeMap;
 
     crate::lean_ffi::initialize_lean_runtime();
@@ -569,31 +429,22 @@ fn test_dual_partition_trace_equivalence() {
     let max_e = 7;
     let target_bound = Uint::from_u128(u128::MAX);
 
-    let (base_tx, base_rx) = crossbeam_channel::unbounded();
-    let _base_div3 = phase1_global_annihilation_sieve_with_trace(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        Some(&base_tx),
-        None,
-    );
-    let _base_cop3 = phase1_global_annihilation_sieve_with_trace(
-        limit,
-        max_e,
-        target_bound,
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-        Some(&base_tx),
-        None,
-    );
-    drop(base_tx);
-    let base_events: Vec<TraceEvent> = base_rx.iter().collect();
-
     let (dual_tx, dual_rx) = crossbeam_channel::unbounded();
-    let (_dual_div3, _dual_cop3) =
+    let (dual_div3, dual_cop3) =
         phase1_dual_partition_sieve_with_trace(limit, max_e, target_bound, Some(&dual_tx), None);
     drop(dual_tx);
     let dual_events: Vec<TraceEvent> = dual_rx.iter().collect();
+
+    // Verify descending abundance_fp sort order for both partitions
+    for (label, res) in [("DivisibleBy3", &dual_div3), ("CoprimeTo3", &dual_cop3)] {
+        for win in res.components.windows(2) {
+            assert!(
+                win[0].abundance_fp >= win[1].abundance_fp,
+                "{}: components not sorted by Reverse(abundance_fp)",
+                label
+            );
+        }
+    }
 
     type TraceKey = (
         Option<crate::obstruction::Mod3Partition>,
@@ -601,30 +452,20 @@ fn test_dual_partition_trace_equivalence() {
         &'static str,
         &'static str,
     );
-    let to_multiset = |events: &[TraceEvent]| {
-        let mut counts: BTreeMap<TraceKey, usize> = BTreeMap::new();
-        for ev in events {
-            let rule = match ev.reason {
-                PruneReason::StaticComponentObstruction { rule } => rule,
-                _ => panic!("Unexpected non-static Phase 1 trace reason"),
-            };
-            let key = (
-                ev.partition,
-                ev.factors.to_vec(),
-                rule,
-                ev.verification_status,
-            );
-            *counts.entry(key).or_insert(0) += 1;
-        }
-        counts
-    };
-
-    let base_multiset = to_multiset(&base_events);
-    let dual_multiset = to_multiset(&dual_events);
-    assert_eq!(
-        dual_multiset, base_multiset,
-        "Dual-partition TraceEvent multiset must match two-pass baseline"
-    );
+    let mut dual_multiset: BTreeMap<TraceKey, usize> = BTreeMap::new();
+    for ev in &dual_events {
+        let rule = match ev.reason {
+            PruneReason::StaticComponentObstruction { rule } => rule,
+            _ => panic!("Unexpected non-static Phase 1 trace reason"),
+        };
+        let key = (
+            ev.partition,
+            ev.factors.to_vec(),
+            rule,
+            ev.verification_status,
+        );
+        *dual_multiset.entry(key).or_insert(0) += 1;
+    }
 
     // Explicitly verify precedence for (p=31, 2e=14), which fails both mod3 and mod5:
     // DivisibleBy3 must emit mod3, CoprimeTo3 must emit mod5.

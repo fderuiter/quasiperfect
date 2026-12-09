@@ -461,118 +461,68 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
 def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
     """
     Emit `rust-engine/src/manifest_constants.rs` from a single table of
-    constant definitions for both standard Rust and Verus ghost builds.
+    constant definitions for Rust builds.
     """
     touchard_residues_str = ", ".join(map(str, cfg.touchard_residues))
     crt_moduli_str = ", ".join(map(str, cfg.crt_moduli))
     conjectural_str = str(cfg.conjectural_active).lower()
 
-    # Tuple layout: (name, rust_type, value_expr, include_in_verus, verus_type_override)
-    const_table: list[tuple[str, str, str, bool, str | None]] = [
-        ("PRIME_SPLIT_THRESHOLD", "u64", str(cfg.prime_split_threshold), True, None),
-        ("PRASAD_SUNITHA_PROOF_BOUND", "u64", str(cfg.prasad_proof), True, None),
-        ("PRASAD_SUNITHA_BOUND_NO_3_5", "u64", str(cfg.prasad_bound), True, None),
-        (
-            "DIV_5_COPRIME_3_PROOF_BOUND",
-            "u64",
-            str(cfg.div_5_coprime_3_proof),
-            True,
-            None,
-        ),
-        ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound), True, None),
-        (
-            "BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND",
-            "u64",
-            str(cfg.hagis1982_proof),
-            True,
-            None,
-        ),
-        ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min), True, None),
-        ("EULER_CEILING_NUM", "u64", str(cfg.euler_num), True, None),
-        ("EULER_CEILING_DEN", "u64", str(cfg.euler_den), True, None),
+    # Tuple layout: (name, rust_type, value_expr)
+    const_table: list[tuple[str, str, str]] = [
+        ("PRIME_SPLIT_THRESHOLD", "u64", str(cfg.prime_split_threshold)),
+        ("PRASAD_SUNITHA_PROOF_BOUND", "u64", str(cfg.prasad_proof)),
+        ("PRASAD_SUNITHA_BOUND_NO_3_5", "u64", str(cfg.prasad_bound)),
+        ("DIV_5_COPRIME_3_PROOF_BOUND", "u64", str(cfg.div_5_coprime_3_proof)),
+        ("DIV_5_COPRIME_3_BOUND", "u64", str(cfg.div_5_coprime_3_bound)),
+        ("BASELINE_MIN_PRIME_FACTORS_PROOF_BOUND", "u64", str(cfg.hagis1982_proof)),
+        ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min)),
+        ("EULER_CEILING_NUM", "u64", str(cfg.euler_num)),
+        ("EULER_CEILING_DEN", "u64", str(cfg.euler_den)),
         (
             "EULER_CEILING_DIV_5_COPRIME_3_NUM",
             "u64",
             str(cfg.euler_div_5_coprime_3_num),
-            True,
-            None,
         ),
         (
             "EULER_CEILING_DIV_5_COPRIME_3_DEN",
             "u64",
             str(cfg.euler_div_5_coprime_3_den),
-            True,
-            None,
         ),
-        ("EULER_CEILING_DIV_3_NUM", "u64", str(cfg.euler_div_3_num), True, None),
-        ("EULER_CEILING_DIV_3_DEN", "u64", str(cfg.euler_div_3_den), True, None),
-        ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10), True, None),
-        ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10), True, None),
-        ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit), True, None),
-        ("TRIAL_DIVISION_LIMIT", "usize", str(cfg.trial_division_limit), True, None),
-        ("MAX_EXPONENT", "u32", str(cfg.max_exponent), True, None),
-        ("PREFIX_STOP_THRESHOLD", "u64", str(cfg.prefix_stop_threshold), True, None),
-        (
-            "POLLARD_RHO_ITERATION_LIMIT",
-            "u32",
-            str(cfg.pollard_rho_iteration_limit),
-            True,
-            None,
-        ),
-        (
-            "POLLARD_RHO_BATCH_SIZE",
-            "u32",
-            str(cfg.pollard_rho_batch_size),
-            True,
-            None,
-        ),
-        ("OVERFLOW_THRESHOLD_NUM", "u64", str(cfg.overflow_num), True, None),
-        ("OVERFLOW_THRESHOLD_DEN", "u64", str(cfg.overflow_den), True, None),
-        ("RAYCAST_CHUNK_SIZE", "usize", str(cfg.raycast_chunk_size), True, None),
-        ("CONJECTURAL_ACTIVE", "bool", conjectural_str, True, None),
-        ("CONJECTURE_NAME", "&str", f'"{cfg.conjecture_name}"', False, None),
-        (
-            "CONJECTURAL_MAX_LOG10_CEILING",
-            "u32",
-            str(cfg.conjectural_max_log10),
-            True,
-            None,
-        ),
-        ("TOUCHARD_MOD_24_MODULUS", "u32", str(cfg.touchard_mod), True, None),
+        ("EULER_CEILING_DIV_3_NUM", "u64", str(cfg.euler_div_3_num)),
+        ("EULER_CEILING_DIV_3_DEN", "u64", str(cfg.euler_div_3_den)),
+        ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10)),
+        ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10)),
+        ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit)),
+        ("TRIAL_DIVISION_LIMIT", "usize", str(cfg.trial_division_limit)),
+        ("MAX_EXPONENT", "u32", str(cfg.max_exponent)),
+        ("PREFIX_STOP_THRESHOLD", "u64", str(cfg.prefix_stop_threshold)),
+        ("POLLARD_RHO_ITERATION_LIMIT", "u32", str(cfg.pollard_rho_iteration_limit)),
+        ("POLLARD_RHO_BATCH_SIZE", "u32", str(cfg.pollard_rho_batch_size)),
+        ("OVERFLOW_THRESHOLD_NUM", "u64", str(cfg.overflow_num)),
+        ("OVERFLOW_THRESHOLD_DEN", "u64", str(cfg.overflow_den)),
+        ("RAYCAST_CHUNK_SIZE", "usize", str(cfg.raycast_chunk_size)),
+        ("CONJECTURAL_ACTIVE", "bool", conjectural_str),
+        ("CONJECTURE_NAME", "&str", f'"{cfg.conjecture_name}"'),
+        ("CONJECTURAL_MAX_LOG10_CEILING", "u32", str(cfg.conjectural_max_log10)),
+        ("TOUCHARD_MOD_24_MODULUS", "u32", str(cfg.touchard_mod)),
         (
             "TOUCHARD_MOD_24_RESIDUES",
             f"[u32; {len(cfg.touchard_residues)}]",
             f"[{touchard_residues_str}]",
-            False,
-            None,
         ),
-        ("CRT_MODULUS_PRODUCT", "u32", str(cfg.crt_modulus_product), True, None),
+        ("CRT_MODULUS_PRODUCT", "u32", str(cfg.crt_modulus_product)),
         (
             "CRT_MODULI",
             f"[u32; {len(cfg.crt_moduli)}]",
             f"[{crt_moduli_str}]",
-            False,
-            None,
         ),
-        (
-            "LATTICE_PRECISION_TOLERANCE",
-            "f64",
-            str(cfg.lattice_precision_tolerance),
-            False,
-            None,
-        ),
-        (
-            "LATTICE_TARGET_PENALTY_BASE",
-            "f64",
-            str(cfg.lattice_target_penalty_base),
-            False,
-            None,
-        ),
-        ("MANIFEST_HASH", "&str", f'"{bounds_hash}"', True, "&'static str"),
+        ("LATTICE_PRECISION_TOLERANCE", "f64", str(cfg.lattice_precision_tolerance)),
+        ("LATTICE_TARGET_PENALTY_BASE", "f64", str(cfg.lattice_target_penalty_base)),
+        ("MANIFEST_HASH", "&str", f'"{bounds_hash}"'),
     ]
 
     lines = ["// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT."]
-    for name, rust_type, value_expr, _, _ in const_table:
+    for name, rust_type, value_expr in const_table:
         lines.append(f"pub const {name}: {rust_type} = {value_expr};")
     lines.append("")
     return "\n".join(lines)

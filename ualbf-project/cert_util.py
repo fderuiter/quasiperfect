@@ -15,8 +15,6 @@ from cert_lib.json_loader import (  # noqa: F401
     BoundedJSONLoader,
     CertificateError,
     CertificateValidationError,
-    clean_source_py,
-    count_non_literal_braces_py,
     get_max_cert_size_bytes,
     validate_file_size,
 )

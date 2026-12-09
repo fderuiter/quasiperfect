@@ -339,15 +339,20 @@ fn test_end_to_end_controller_two_workers_real_dfs_and_trace_assembly() {
     let illegal_z_valuations =
         crate::raycast::generate_illegal_z_valuations(sieve_limit as u64, max_exponent);
 
+    let (div3_sieve, cop3_sieve) = crate::sieve::phase1_dual_partition_sieve_with_trace(
+        sieve_limit,
+        max_exponent,
+        target_bound,
+        None,
+        None,
+    );
     let build_partition_data = |partition: crate::obstruction::Mod3Partition| {
-        let sieve_result = crate::sieve::phase1_global_annihilation_sieve(
-            sieve_limit,
-            max_exponent,
-            target_bound,
-            partition,
-        );
-        let valid_components = sieve_result.components;
-        let sigma_cache = sieve_result.sigma_cache;
+        let sieve_result = match partition {
+            crate::obstruction::Mod3Partition::DivisibleBy3 => &div3_sieve,
+            crate::obstruction::Mod3Partition::CoprimeTo3 => &cop3_sieve,
+        };
+        let valid_components = sieve_result.components.clone();
+        let sigma_cache = sieve_result.sigma_cache.clone();
         let mut suffix_abundance = vec![0u128; valid_components.len() + 1];
         for (k, slot) in suffix_abundance.iter_mut().enumerate() {
             *slot = crate::lean_ffi::get_static_suffix_bound(k as u32);

@@ -279,13 +279,9 @@ pub(super) fn make_test_prime_power(p: u64, two_e: u32) -> PrimePower {
 
 pub(super) fn build_small_standalone_components() -> Vec<PrimePower> {
     let target_bound = Uint::from_u32(10).pow(43);
-    let mut comps = crate::sieve::phase1_global_annihilation_sieve(
-        100,
-        2,
-        target_bound,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    )
-    .components;
+    let (div3_res, _) =
+        crate::sieve::phase1_dual_partition_sieve_with_trace(100, 2, target_bound, None, None);
+    let mut comps = div3_res.components;
     comps.sort_by_key(|c| std::cmp::Reverse(c.abundance_fp));
     comps
 }

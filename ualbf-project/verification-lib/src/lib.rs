@@ -4,7 +4,6 @@ pub mod ffi_boundary;
 #[cfg(feature = "python")]
 mod python;
 pub mod tcb;
-pub mod verus;
 
 #[cfg(test)]
 mod tests;
@@ -30,7 +29,6 @@ pub use tcb::{
     CoreTcbDiscovery, CoreTcbFileDigest, CORE_TCB_EXCLUDED_FILES, CORE_TCB_EXTRA_FILES,
     CORE_TCB_SOURCE_DIRS, EXTENSION_TCB_FILES,
 };
-pub use verus::{clean_source, count_non_literal_braces};
 
 pub const MAX_PATH_LEN: usize = 4096;
 pub const MAX_CERT_JSON_LEN: usize = 10 * 1024 * 1024;

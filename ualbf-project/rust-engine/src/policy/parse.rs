@@ -174,16 +174,6 @@ where
     let args_vec: Vec<String> = args.into_iter().collect();
     let vars_map: HashMap<String, String> = vars.into_iter().collect();
 
-    // Check for deprecated GPU-related CLI arguments
-    for arg in args_vec.iter().skip(1) {
-        if arg.contains("gpu") || arg.contains("GPU") {
-            eprintln!(
-                "WARNING: Runtime flag '{}' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU.",
-                arg
-            );
-        }
-    }
-
     let mut cli_map: HashMap<String, String> = HashMap::new();
 
     let harness_value_flags = [
@@ -240,9 +230,6 @@ where
                     || k == "--pure-proofs" =>
                 {
                     cli_map.insert(key, val);
-                }
-                k if k.contains("gpu") || k.contains("GPU") => {
-                    // Deprecated GPU flag, warning already issued
                 }
                 "--enable-diagnostics" | "--fp-rate" => {
                     return Err(ConfigError::RemovedFlag { flag: key });

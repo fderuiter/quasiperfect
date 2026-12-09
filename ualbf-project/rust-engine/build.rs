@@ -7,10 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
-pub use verification_lib::{
-    clean_source, compute_verified_core_hash_runtime, count_non_literal_braces,
-    discover_core_tcb_files,
-};
+pub use verification_lib::{compute_verified_core_hash_runtime, discover_core_tcb_files};
 
 pub fn compute_compile_time_tcb_directives(
     repo_root: &std::path::Path,

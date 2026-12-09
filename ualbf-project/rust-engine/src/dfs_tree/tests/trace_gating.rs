@@ -29,50 +29,82 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
 
     let tmp_dir = TempTestDir::new("trace_gating");
-    let disabled_trace_path = tmp_dir.path().join("disabled_trace.jsonl");
-    let enabled_trace_path = tmp_dir.path().join("enabled_trace.jsonl");
+    let disabled_ckpt_path = tmp_dir.path().join("disabled_ckpt.json");
+    let enabled_ckpt_path = tmp_dir.path().join("enabled_ckpt.json");
+    let handshake_config = crate::distributed::HandshakeConfig {
+        manifest_hash: "test".to_string(),
+        verified_logic_hash: "test".to_string(),
+        target_min_log10: 6,
+        target_max_log10: 9,
+        sieve_limit: 100,
+        max_exponent: 2,
+        prefix_stop: 10_000,
+        proof_mode: "pure".to_string(),
+    };
+    let shutdown_flag = std::sync::atomic::AtomicBool::new(false);
+    let empty_comps: Vec<PrimePower> = vec![];
+    let empty_cache: crate::math_utils::SigmaCache = HashMap::new();
 
-    let tel_disabled = phase2_and_4_fused_with_trace(
+    let disabled_out = crate::standalone::run_standalone_with_checkpoint(
         &comps,
+        &sigma_cache,
+        &empty_comps,
+        &empty_cache,
         &stop_threshold,
         &target_min,
         &target_bound,
         &illegal_valuations,
         &suffix_abundance,
-        &sigma_cache,
         None,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        false,
-        disabled_trace_path.to_str().unwrap(),
-    );
+        &crate::standalone::StandaloneCheckpointConfig {
+            checkpoint_path: disabled_ckpt_path.to_str().unwrap().to_string(),
+            checkpoint_interval_sec: 30,
+            no_resume: true,
+            trace_enabled: false,
+        },
+        &handshake_config,
+        &shutdown_flag,
+    )
+    .expect("trace-disabled standalone DFS should succeed");
     assert!(
-        !disabled_trace_path.exists(),
-        "Trace-disabled DFS run must not create trace.jsonl"
+        disabled_out.committed_trace_paths.is_empty(),
+        "Trace-disabled DFS run must not commit trace files"
     );
+    let tel_disabled = disabled_out.telemetry;
 
-    let tel_enabled = phase2_and_4_fused_with_trace(
+    let enabled_out = crate::standalone::run_standalone_with_checkpoint(
         &comps,
+        &sigma_cache,
+        &empty_comps,
+        &empty_cache,
         &stop_threshold,
         &target_min,
         &target_bound,
         &illegal_valuations,
         &suffix_abundance,
-        &sigma_cache,
         None,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        true,
-        enabled_trace_path.to_str().unwrap(),
-    );
+        &crate::standalone::StandaloneCheckpointConfig {
+            checkpoint_path: enabled_ckpt_path.to_str().unwrap().to_string(),
+            checkpoint_interval_sec: 30,
+            no_resume: true,
+            trace_enabled: true,
+        },
+        &handshake_config,
+        &shutdown_flag,
+    )
+    .expect("trace-enabled standalone DFS should succeed");
     assert!(
-        enabled_trace_path.exists(),
-        "Trace-enabled DFS run must create trace.jsonl"
+        !enabled_out.committed_trace_paths.is_empty(),
+        "Trace-enabled DFS run must commit trace files"
     );
-    let trace_content =
-        std::fs::read_to_string(&enabled_trace_path).expect("read enabled trace.jsonl");
-    let non_empty_lines: Vec<&str> = trace_content
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .collect();
+    let mut non_empty_lines: Vec<String> = Vec::new();
+    for (_, trace_path) in &enabled_out.committed_trace_paths {
+        let trace_content =
+            std::fs::read_to_string(trace_path).expect("read enabled committed trace file");
+        for line in trace_content.lines().filter(|l| !l.trim().is_empty()) {
+            non_empty_lines.push(line.to_string());
+        }
+    }
     #[cfg(not(unverified_build))]
     assert!(
         !non_empty_lines.is_empty(),
@@ -83,6 +115,7 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
             serde_json::from_str(line).expect("each trace line must be valid JSON");
         assert!(parsed.get("reason").is_some());
     }
+    let tel_enabled = enabled_out.telemetry;
 
     // Exact functional equivalence between trace-disabled and trace-enabled runs
     assert_eq!(tel_disabled.total_branches, tel_enabled.total_branches);
@@ -197,7 +230,7 @@ fn test_phase2_and_4_fused_default_unsigned_skips_trace_file() {
     crate::lean_ffi::initialize_lean_runtime();
 
     let tmp_dir = TempTestDir::new("default_unsigned_trace");
-    let trace_file = tmp_dir.path().join("trace.jsonl");
+    let ckpt_path = tmp_dir.path().join("ckpt.json");
     let expected_trace = should_enable_trace(crate::policy::get_safe_config().enable_trace);
 
     let comps = build_small_standalone_components();
@@ -209,24 +242,48 @@ fn test_phase2_and_4_fused_default_unsigned_skips_trace_file() {
         .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
         .collect();
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
+    let handshake_config = crate::distributed::HandshakeConfig {
+        manifest_hash: "test".to_string(),
+        verified_logic_hash: "test".to_string(),
+        target_min_log10: 6,
+        target_max_log10: 9,
+        sieve_limit: 100,
+        max_exponent: 2,
+        prefix_stop: 10_000,
+        proof_mode: "pure".to_string(),
+    };
+    let shutdown_flag = std::sync::atomic::AtomicBool::new(false);
+    let empty_comps: Vec<PrimePower> = vec![];
+    let empty_cache: crate::math_utils::SigmaCache = HashMap::new();
 
-    let _tel = phase2_and_4_fused_with_trace(
+    let run_out = crate::standalone::run_standalone_with_checkpoint(
         &comps,
+        &sigma_cache,
+        &empty_comps,
+        &empty_cache,
         &stop_threshold,
         &target_min,
         &target_bound,
         &illegal_valuations,
         &suffix_abundance,
-        &sigma_cache,
         None,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-        expected_trace,
-        trace_file.to_str().expect("valid utf-8 trace path"),
-    );
+        &crate::standalone::StandaloneCheckpointConfig {
+            checkpoint_path: ckpt_path
+                .to_str()
+                .expect("valid utf-8 ckpt path")
+                .to_string(),
+            checkpoint_interval_sec: 30,
+            no_resume: true,
+            trace_enabled: expected_trace,
+        },
+        &handshake_config,
+        &shutdown_flag,
+    )
+    .expect("standalone DFS should succeed");
     assert_eq!(
-        trace_file.exists(),
+        !run_out.committed_trace_paths.is_empty(),
         expected_trace,
-        "trace.jsonl existence must match trace activation state"
+        "committed trace files must match trace activation state"
     );
 }
 

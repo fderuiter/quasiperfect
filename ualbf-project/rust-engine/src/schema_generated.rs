@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "ce7d8946be98803db0a465b33948d0470229bbcd9c361a79b44319f2e01d7ab6";
+    "d21baf13d18fefe70bcfe847daa7a881b20e0e80b3b133094319e7b3a83e2e0b";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -127,35 +127,3 @@ const _: () = {
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod24) == 200);
     assert!(core::mem::size_of::<PrefixTransport>() == 208);
 };
-
-#[derive(Clone, Debug)]
-pub struct SidecarEvent {
-    pub event: String,
-    pub p: String,
-    pub pow: u32,
-}
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct SerializedSidecarEvent {
-    pub event: String,
-    pub p: String,
-    pub pow: u32,
-}
-
-impl SerializedSidecarEvent {
-    pub fn from_sidecarevent(p: &SidecarEvent) -> Self {
-        Self {
-            event: p.event.clone(),
-            p: p.p.clone(),
-            pow: p.pow.clone(),
-        }
-    }
-
-    pub fn to_sidecarevent(&self) -> SidecarEvent {
-        SidecarEvent {
-            event: self.event.clone(),
-            p: self.p.clone(),
-            pow: self.pow.clone(),
-        }
-    }
-}

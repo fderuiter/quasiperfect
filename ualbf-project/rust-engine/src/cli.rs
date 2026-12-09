@@ -201,10 +201,6 @@ pub struct EngineCli {
     #[arg(long = "no-resume")]
     pub no_resume: bool,
 
-    /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
-    #[arg(long = "allow-unverified-gpu")]
-    pub allow_unverified_gpu: bool,
-
     /// Emit a complete recursive proof-tree certificate for N <= BOUND to OUT_PATH and exit.
     /// BOUND must be a non-negative base-10 integer in 0..=1000000000000000000 (10^18).
     #[arg(
@@ -244,12 +240,6 @@ pub struct EngineCli {
 
 impl EngineCli {
     pub fn into_cli_map(self) -> std::collections::HashMap<String, String> {
-        if self.allow_unverified_gpu {
-            eprintln!(
-                "WARNING: Runtime flag '--allow-unverified-gpu' is deprecated. The unverified GPU path has been eliminated; all calculations now run securely on the CPU."
-            );
-        }
-
         let mut map = std::collections::HashMap::new();
         if let Some(v) = self.config {
             map.insert("--config".to_string(), v);
@@ -419,7 +409,6 @@ mod tests {
             "--checkpoint-interval-sec",
             "45",
             "--no-resume",
-            "--allow-unverified-gpu",
         ])
         .expect("CLI flags should parse");
 
