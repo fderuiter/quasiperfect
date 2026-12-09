@@ -159,6 +159,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Allow generating an ephemeral Ed25519 signing key for local testing",
     )
+    p.add_argument(
+        "-F",
+        "--filter",
+        type=str,
+        default="",
+        help="Initial case-insensitive '|'-separated live filter for Event Stream logs",
+    )
     args = p.parse_args(argv)
     if args.threads is not None and args.threads < 1:
         p.error("--threads must be at least 1")

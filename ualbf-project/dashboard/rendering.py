@@ -5,7 +5,6 @@ from __future__ import annotations
 import collections
 import contextlib
 import curses
-import itertools
 import queue
 import sys
 import threading
@@ -27,6 +26,12 @@ from dashboard.layout import (
     compute_lean_overlay_bounds,
 )
 from dashboard.lifecycle import PipelineAction, RunState
+from dashboard.log_filter import (
+    find_match_spans,
+    find_search_matches,
+    format_log_entry,
+    matches_log_entry,
+)
 
 REFRESH_HZ = (
     1000 / get_dashboard_telemetry_interval()
@@ -138,28 +143,33 @@ class RenderMixin(InputMixin):
 
     def _log(self, text: str, level: str = "info") -> None:
         ts = time_utils.get_current_timestamp("%H:%M:%S")
-        if getattr(self, "is_headless", False) and level in (
-            "phase",
-            "success",
-            "error",
-            "qp",
-        ):
-            # In headless mode, only print milestones and errors, filter out high-frequency info
-            print(f"[{ts}] {text}")
-            sys.stdout.flush()
+        entry = (ts, text, level)
+        if getattr(self, "is_headless", False):
+            filter_query = getattr(self, "filter_query", "")
+            level_preset = getattr(self, "level_filter", "all")
+            if filter_query:
+                if matches_log_entry(
+                    entry, filter_query=filter_query, level_preset=level_preset
+                ):
+                    print(f"[{ts}] {text}")
+                    sys.stdout.flush()
+            elif level in ("phase", "success", "error", "qp"):
+                # In headless mode, only print milestones and errors, filter out high-frequency info
+                print(f"[{ts}] {text}")
+                sys.stdout.flush()
         if isinstance(self.log_lines, collections.deque):
             if self.log_lines.maxlen is not None:
                 evicted = len(self.log_lines) >= self.log_lines.maxlen
-                self.log_lines.append((ts, text, level))
+                self.log_lines.append(entry)
             else:
-                self.log_lines.append((ts, text, level))
+                self.log_lines.append(entry)
                 evicted = len(self.log_lines) > MAX_LOG_LINES
                 if evicted:
                     self.log_lines.popleft()
             if evicted and not self.auto_follow:
                 self.log_scroll_offset = max(0, self.log_scroll_offset - 1)
         else:
-            self.log_lines.append((ts, text, level))
+            self.log_lines.append(entry)
             if len(self.log_lines) > MAX_LOG_LINES:
                 self.log_lines.pop(0)
                 if not self.auto_follow:
@@ -222,6 +232,12 @@ class RenderMixin(InputMixin):
                 log_visible_rows = self._log_panel_visible_rows()
             else:
                 log_visible_rows = 1
+        input_mode = getattr(self, "input_mode", "none")
+        input_query = (
+            getattr(self, "search_query", "")
+            if input_mode == "search"
+            else (getattr(self, "filter_query", "") if input_mode == "filter" else "")
+        )
         return compute_footer_text(
             self.run_state,
             width=width,
@@ -230,6 +246,8 @@ class RenderMixin(InputMixin):
             can_raise_bounds=self.can_raise_bounds,
             log_visible_rows=log_visible_rows,
             max_exp=_MAX_EXP,
+            input_mode=input_mode,
+            input_query=input_query,
         )
 
     def _draw_loop(self):
@@ -617,31 +635,53 @@ class RenderMixin(InputMixin):
         if layout.log_panel is not None:
             log = layout.log_panel
             max_visible = log.visible_rows
-            self._clamp_log_scroll(max_visible)
+            filtered_logs = self._get_filtered_log_lines()
+            total_logs = len(filtered_logs)
+            self._clamp_log_scroll(max_visible, filtered_count=total_logs)
             visible = (
-                list(
-                    itertools.islice(
-                        self.log_lines,
-                        self.log_scroll_offset,
-                        self.log_scroll_offset + max_visible,
-                    )
-                )
+                filtered_logs[
+                    self.log_scroll_offset : self.log_scroll_offset + max_visible
+                ]
                 if max_visible > 0
                 else []
             )
-            if self.auto_follow:
-                log_title = "Event Stream"
-            else:
-                total_logs = len(self.log_lines)
+            filter_query = getattr(self, "filter_query", "")
+            level_filter = getattr(self, "level_filter", "all")
+            search_query = getattr(self, "search_query", "")
+            search_match_index = getattr(self, "search_match_index", None)
+            match_indices = (
+                find_search_matches(filtered_logs, search_query) if search_query else []
+            )
+
+            title_parts = ["Event Stream"]
+            if not self.auto_follow:
                 if total_logs > 0 and visible:
                     start_idx = self.log_scroll_offset + 1
                     end_idx = self.log_scroll_offset + len(visible)
-                    log_title = f"Event Stream [{start_idx}-{end_idx}/{total_logs}]"
+                    title_parts.append(f"[{start_idx}-{end_idx}/{total_logs}]")
                 else:
-                    log_title = f"Event Stream [0/{total_logs}]"
+                    title_parts.append(f"[0/{total_logs}]")
+            if level_filter != "all":
+                title_parts.append(f"[lvl:{level_filter}]")
+            if filter_query:
+                title_parts.append(
+                    f"[filter:{filter_query} ({total_logs}/{len(self.log_lines)})]"
+                )
+            if search_query:
+                if match_indices:
+                    if search_match_index in match_indices:
+                        match_pos = match_indices.index(search_match_index) + 1
+                        title_parts.append(f"[match {match_pos}/{len(match_indices)}]")
+                    else:
+                        title_parts.append(f"[{len(match_indices)} matches]")
+                else:
+                    title_parts.append("[0 matches]")
+            log_title = " ".join(title_parts)
             self._draw_box(log.y, log.x, log.w, log.h, log_title, self.C_MAGENTA)
 
-            for i, (ts, text, level) in enumerate(visible):
+            max_line_w = max(0, log.w - 3)
+            for i, entry_tuple in enumerate(visible):
+                _, _, level = entry_tuple
                 color = self.C_WHITE
                 if level == "error":
                     color = self.C_RED | curses.A_BOLD
@@ -651,10 +691,47 @@ class RenderMixin(InputMixin):
                     color = self.C_CYAN | curses.A_BOLD
                 elif level == "qp":
                     color = self.C_GREEN | curses.A_BOLD
-                entry = f"[{ts}] {text}"
-                safe_addstr(
-                    self.stdscr, log.y + 1 + i, log.x + 1, entry[: log.w - 3], color
+                display_entry = format_log_entry(entry_tuple)[:max_line_w]
+                row_y = log.y + 1 + i
+                row_x = log.x + 1
+                view_idx = self.log_scroll_offset + i
+                spans = (
+                    find_match_spans(display_entry, search_query)
+                    if search_query
+                    else []
                 )
+                if not spans:
+                    safe_addstr(self.stdscr, row_y, row_x, display_entry, color)
+                else:
+                    highlight_attr = color | curses.A_REVERSE
+                    if view_idx == search_match_index:
+                        highlight_attr |= curses.A_BOLD
+                    cursor = 0
+                    for start, end in spans:
+                        if start > cursor:
+                            safe_addstr(
+                                self.stdscr,
+                                row_y,
+                                row_x + cursor,
+                                display_entry[cursor:start],
+                                color,
+                            )
+                        safe_addstr(
+                            self.stdscr,
+                            row_y,
+                            row_x + start,
+                            display_entry[start:end],
+                            highlight_attr,
+                        )
+                        cursor = end
+                    if cursor < len(display_entry):
+                        safe_addstr(
+                            self.stdscr,
+                            row_y,
+                            row_x + cursor,
+                            display_entry[cursor:],
+                            color,
+                        )
 
         # ── Footer ─────────────────────────────────────────────────────
         self._render_footer(h, w, layout=layout)
@@ -667,6 +744,12 @@ class RenderMixin(InputMixin):
         if layout is None:
             layout = self._compute_layout(h, w)
         ts_str = time_utils.get_current_timestamp(" %H:%M:%S ")
+        input_mode = getattr(self, "input_mode", "none")
+        input_query = (
+            getattr(self, "search_query", "")
+            if input_mode == "search"
+            else (getattr(self, "filter_query", "") if input_mode == "filter" else "")
+        )
         footer_layout = compute_footer_layout(
             h,
             w,
@@ -677,6 +760,8 @@ class RenderMixin(InputMixin):
             can_raise_bounds=self.can_raise_bounds,
             log_visible_rows=layout.log_visible_rows,
             max_exp=_MAX_EXP,
+            input_mode=input_mode,
+            input_query=input_query,
         )
         safe_addstr(
             self.stdscr,
