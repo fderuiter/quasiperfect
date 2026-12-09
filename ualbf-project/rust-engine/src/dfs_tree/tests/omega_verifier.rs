@@ -1,6 +1,7 @@
 use super::omega_cert::*;
 use num_bigint::BigUint;
 use num_traits::One;
+use rayon::prelude::*;
 
 #[test]
 fn test_verifier_mirror_primality_and_exp_witnesses() {
@@ -411,4 +412,143 @@ fn test_p5_helpers_and_prime_table_witness_discovery() {
         table.find_p6_witness(&es, &l_num, &l_den, &u_num, &u_den, 11),
         Some(P6Witness::ModM)
     );
+}
+
+#[test]
+fn test_abundancy_state_incremental_matches_full_folds_on_all_transitions() {
+    let assert_matches = |label: &str, es: &[OmegaEntry], st: &AbundancyState| {
+        assert_eq!(st.l_num, l_num_of(es), "{label}: l_num mismatch");
+        assert_eq!(st.l_den, l_den_of(es), "{label}: l_den mismatch");
+        assert_eq!(st.u_num, u_num_of(es), "{label}: u_num mismatch");
+        assert_eq!(st.u_den, u_den_of(es), "{label}: u_den mismatch");
+        assert_eq!(st.factors.len(), es.len(), "{label}: factors len mismatch");
+    };
+
+    // Initial state
+    let mut es = vec![OmegaEntry {
+        p: 3,
+        e: 4,
+        fixed: false,
+    }];
+    let mut st = AbundancyState::from_entries(&es);
+    assert_matches("initial", &es, &st);
+
+    // BranchNext / P5Sweep prepend transitions
+    for (p, e) in [(5u64, 6u32), (17, 2), (37, 22), (73, 4)] {
+        let entry = OmegaEntry { p, e, fixed: false };
+        es.insert(0, entry.clone());
+        st = st.with_prepended(&entry);
+        assert_matches(&format!("prepend p={p}^{e}"), &es, &st);
+    }
+
+    // SplitExp c_eq (fix entry at idx = 2)
+    let idx_fix = 2;
+    let es_eq = update_entry(&es, idx_fix, es[idx_fix].e, true);
+    let st_eq = st.with_updated(idx_fix, &es_eq[idx_fix]);
+    assert_matches("split_exp c_eq", &es_eq, &st_eq);
+
+    // SplitExp c_ge (lift unfixed exponent at idx = 2)
+    let es_ge = update_entry(&es, idx_fix, es[idx_fix].e + 4, false);
+    let st_ge = st.with_updated(idx_fix, &es_ge[idx_fix]);
+    assert_matches("split_exp c_ge", &es_ge, &st_ge);
+
+    // MultilinearResolve sequential in-place lifts on multiple unfixed entries
+    let mut ml_es = es.clone();
+    let mut ml_st = st.clone();
+    for (idx, delta) in [(0usize, 2u32), (1, 4), (3, 2)] {
+        let updated = OmegaEntry {
+            p: ml_es[idx].p,
+            e: ml_es[idx].e + delta,
+            fixed: false,
+        };
+        ml_es[idx] = updated.clone();
+        ml_st.update_in_place(idx, &updated);
+        assert_matches(&format!("multilinear idx={idx}"), &ml_es, &ml_st);
+    }
+
+    // Empty state (coprime to 3 initial state)
+    let empty_es: Vec<OmegaEntry> = Vec::new();
+    let empty_st = AbundancyState::from_entries(&empty_es);
+    assert_matches("empty", &empty_es, &empty_st);
+}
+
+#[test]
+fn test_cattaneo_witness_cache_parity_and_es_independence() {
+    let cached = OmegaPrimeTable::with_caching(true);
+    let uncached = OmegaPrimeTable::with_caching(false);
+
+    let es_div3 = vec![
+        OmegaEntry {
+            p: 5,
+            e: 6,
+            fixed: false,
+        },
+        OmegaEntry {
+            p: 3,
+            e: 4,
+            fixed: true,
+        },
+    ];
+    let es_no5 = vec![OmegaEntry {
+        p: 3,
+        e: 4,
+        fixed: true,
+    }];
+    let es_empty: Vec<OmegaEntry> = Vec::new();
+
+    let primes = [7u64, 11, 13, 17, 19, 23, 29, 31, 37, 41, 53, 61, 73, 101];
+    let exps = [2u32, 4, 6, 8, 10, 12, 14, 16, 18, 22];
+
+    // Query twice across varying `es` slices to exercise both cache misses and cache hits
+    // while confirming `es`-dependent `Coprime` and `Mod3` checks are never cached across `es`.
+    for _pass in 0..2 {
+        for &p in &primes {
+            for &k in &exps {
+                for es in [&es_div3[..], &es_no5[..], &es_empty[..]] {
+                    let w_cached = cached.find_exp_witness(es, p, k);
+                    let w_uncached = uncached.find_exp_witness(es, p, k);
+                    assert_eq!(
+                        w_cached, w_uncached,
+                        "witness mismatch for p={p}, k={k}, es={es:?}"
+                    );
+                    if let Some(ref w) = w_cached {
+                        assert!(
+                            check_exp_wit(es, p, k, w),
+                            "returned witness {w:?} failed check_exp_wit for p={p}, k={k}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    // Specifically verify Coprime witness for (p=11, k=4) depends on whether 5 is in `es`
+    assert_eq!(
+        cached.find_exp_witness(&es_div3, 11, 4),
+        Some(ExpWitness::Coprime { q: 5 })
+    );
+    assert_eq!(
+        cached.find_exp_witness(&es_no5, 11, 4),
+        uncached.find_exp_witness(&es_no5, 11, 4)
+    );
+    assert_ne!(
+        cached.find_exp_witness(&es_no5, 11, 4),
+        Some(ExpWitness::Coprime { q: 5 })
+    );
+
+    // Concurrent Rayon lookup parity
+    let pairs: Vec<(u64, u32)> = primes
+        .iter()
+        .flat_map(|&p| exps.iter().map(move |&k| (p, k)))
+        .collect();
+    let par_results: Vec<Option<ExpWitness>> = pairs
+        .par_iter()
+        .map(|&(p, k)| cached.find_exp_witness(&es_empty, p, k))
+        .collect();
+    for (&(p, k), w_par) in pairs.iter().zip(par_results.iter()) {
+        assert_eq!(*w_par, uncached.find_exp_witness(&es_empty, p, k));
+        if let Some(w) = w_par {
+            assert!(check_exp_wit(&es_empty, p, k, w));
+        }
+    }
 }

@@ -1,8 +1,13 @@
 //! Configuration, error, manifest, and summary types for omega certificate emission.
 
 use super::model::OmegaEntry;
-use super::{DEFAULT_OMEGA_MAX_SHARD_NODES, DEFAULT_OMEGA_SHARD_DEPTH};
+use super::{
+    DEFAULT_OMEGA_MAX_RECURSION_DEPTH, DEFAULT_OMEGA_MAX_SHARD_NODES,
+    DEFAULT_OMEGA_PARALLEL_MAX_DEPTH, DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH,
+    DEFAULT_OMEGA_SHARD_DEPTH,
+};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +57,12 @@ pub struct OmegaSearchConfig {
     pub max_branch_primes: usize,
     /// Maximum even exponent considered when lifting a prime power.
     pub max_exp: u32,
+    /// Maximum recursion depth allowed inside `build_omega_cert_inner`.
+    pub max_recursion_depth: usize,
+    /// Maximum recursion depth at which nested Rayon work-stealing spawns parallel tasks.
+    pub parallel_max_depth: usize,
+    /// Minimum child-list width for spawning parallel iterators inside `build_omega_cert_inner`.
+    pub parallel_min_branch_width: usize,
     /// Optional Lean module prefix override (defaults to `Div3Omega8Cert` for `div3=true, omega_max=7`).
     pub module_prefix: Option<String>,
     /// Whether to emit SHA-256-indexed JSON bundle files alongside Lean 4 shard modules.
@@ -69,6 +80,9 @@ impl Default for OmegaSearchConfig {
             max_p5_sweep_span: 131_072,
             max_branch_primes: 80,
             max_exp: 60,
+            max_recursion_depth: DEFAULT_OMEGA_MAX_RECURSION_DEPTH,
+            parallel_max_depth: DEFAULT_OMEGA_PARALLEL_MAX_DEPTH,
+            parallel_min_branch_width: DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH,
             module_prefix: None,
             emit_json_bundle: true,
         }
@@ -76,6 +90,16 @@ impl Default for OmegaSearchConfig {
 }
 
 impl OmegaSearchConfig {
+    /// Deterministic SHA-256 fingerprint of search parameters that affect frontier structure
+    /// and certificate generation (`omega_max`, `div3`, `shard_depth`, `max_exp`, `max_branch_primes`).
+    pub fn checkpoint_fingerprint(&self) -> String {
+        let canonical = format!(
+            "omega_max={};div3={};shard_depth={};max_exp={};max_branch_primes={}",
+            self.omega_max, self.div3, self.shard_depth, self.max_exp, self.max_branch_primes
+        );
+        hex::encode(Sha256::digest(canonical.as_bytes()))
+    }
+
     pub fn resolved_module_prefix(&self) -> String {
         if let Some(ref custom) = self.module_prefix {
             return custom.clone();

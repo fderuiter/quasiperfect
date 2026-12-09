@@ -30,6 +30,18 @@ pub const DEFAULT_OMEGA_MAX_SHARD_NODES: usize = 64;
 /// Default skeleton split depth before transitioning to independent parallel shards.
 pub const DEFAULT_OMEGA_SHARD_DEPTH: usize = 2;
 
+/// Default maximum recursion depth inside `build_omega_cert_inner`.
+pub const DEFAULT_OMEGA_MAX_RECURSION_DEPTH: usize = 96;
+
+/// Default maximum recursion depth at which nested Rayon work-stealing spawns parallel tasks.
+pub const DEFAULT_OMEGA_PARALLEL_MAX_DEPTH: usize = 12;
+
+/// Default minimum child-list width for spawning parallel iterators inside `build_omega_cert_inner`.
+pub const DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH: usize = 2;
+
+/// Subdirectory under `out_dir` storing incremental frontier checkpoints for resume.
+pub const OMEGA_CHECKPOINT_DIR_NAME: &str = ".omega_checkpoints";
+
 /// Maximum supported `omega_max` for CLI validation.
 pub const MAX_SUPPORTED_OMEGA: usize = 15;
 
@@ -43,8 +55,8 @@ pub use config::{
 pub use lean_render::infer_omega_lean_namespace;
 #[allow(unused_imports)]
 pub use model::{
-    BranchChild, CertBTree, ExpWitness, MultilinearLift, OmegaCert, OmegaEntry, P5ExceptionVal,
-    P6Witness,
+    l_den_of, l_num_of, u_den_of, u_num_of, AbundancyState, BranchChild, CertBTree, EntryFactors,
+    ExpWitness, MultilinearLift, OmegaCert, OmegaEntry, P5ExceptionVal, P6Witness,
 };
 #[allow(unused_imports)]
 pub use prime_table::OmegaPrimeTable;
@@ -55,8 +67,14 @@ pub use sharding::SolvedSubCert;
 #[allow(unused_imports)]
 pub use verifier::{
     all_fixed, check_div6, check_exp_wit, check_p5_fast, has_div_tree, has_prime, is_abundant_nat,
-    is_composite, is_prime_check, is_small_comp, is_small_comp_wheel, l_den_of, l_num_of,
-    sigma_mod_list, sigma_pp, sigma_pp_mod, u_den_of, u_num_of, update_entry, verify_cert,
+    is_composite, is_prime_check, is_small_comp, is_small_comp_wheel, sigma_mod_list, sigma_pp,
+    sigma_pp_mod, update_entry, verify_cert,
+};
+
+#[cfg(test)]
+#[allow(unused_imports)]
+pub(super) use bundle_io::{
+    emit_omega_sharded_cert_with_stats, write_frontier_checkpoint, EmitOmegaStats,
 };
 
 #[cfg(test)]

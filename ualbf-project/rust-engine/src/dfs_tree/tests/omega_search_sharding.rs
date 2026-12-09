@@ -61,8 +61,9 @@ fn test_classify_branch_step_parity_and_decisions() {
         e: 4,
         fixed: true,
     }];
-    let d_skel = classify_branch_step(&es_def, 100, 2, &cfg, &table, false);
-    let d_search = classify_branch_step(&es_def, 100, 2, &cfg, &table, true);
+    let st_def = AbundancyState::from_entries(&es_def);
+    let d_skel = classify_branch_step(&es_def, &st_def, 100, 2, &cfg, &table, false);
+    let d_search = classify_branch_step(&es_def, &st_def, 100, 2, &cfg, &table, true);
     assert!(matches!(d_skel, BranchDecision::Deficient { .. }));
     assert!(matches!(d_search, BranchDecision::Deficient { .. }));
 
@@ -84,12 +85,13 @@ fn test_classify_branch_step_parity_and_decisions() {
             fixed: true,
         },
     ];
+    let st_ab = AbundancyState::from_entries(&es_ab);
     assert!(matches!(
-        classify_branch_step(&es_ab, 7, 2, &cfg, &table, false),
+        classify_branch_step(&es_ab, &st_ab, 7, 2, &cfg, &table, false),
         BranchDecision::Abundant
     ));
     assert!(matches!(
-        classify_branch_step(&es_ab, 7, 2, &cfg, &table, true),
+        classify_branch_step(&es_ab, &st_ab, 7, 2, &cfg, &table, true),
         BranchDecision::Abundant
     ));
 
@@ -112,12 +114,13 @@ fn test_classify_branch_step_parity_and_decisions() {
             fixed: false,
         },
     ];
+    let st_lift = AbundancyState::from_entries(&es_lift);
     assert!(matches!(
-        classify_branch_step(&es_lift, 11, 2, &cfg, &table, false),
+        classify_branch_step(&es_lift, &st_lift, 11, 2, &cfg, &table, false),
         BranchDecision::Split(_)
     ));
     assert!(matches!(
-        classify_branch_step(&es_lift, 11, 2, &cfg, &table, true),
+        classify_branch_step(&es_lift, &st_lift, 11, 2, &cfg, &table, true),
         BranchDecision::MultilinearResolve { .. }
     ));
 
@@ -129,19 +132,37 @@ fn test_classify_branch_step_parity_and_decisions() {
         e: 4,
         fixed: false,
     }];
+    let st_split = AbundancyState::from_entries(&es_split);
     assert!(matches!(
-        classify_branch_step(&es_split, 3, 4, &cfg_split, &table, false),
+        classify_branch_step(&es_split, &st_split, 3, 4, &cfg_split, &table, false),
         BranchDecision::Split(_)
     ));
     assert!(matches!(
-        classify_branch_step(&es_split, 3, 4, &cfg_split, &table, true),
+        classify_branch_step(&es_split, &st_split, 3, 4, &cfg_split, &table, true),
         BranchDecision::Split(_)
     ));
 
     // 4. General BranchNext parity: initial div3 state with omega_max=5 (rem=4)
     let (init_es, init_last_p, init_rem) = cfg.initial_state();
-    let b_skel = classify_branch_step(&init_es, init_last_p, init_rem, &cfg, &table, false);
-    let b_search = classify_branch_step(&init_es, init_last_p, init_rem, &cfg, &table, true);
+    let init_st = AbundancyState::from_entries(&init_es);
+    let b_skel = classify_branch_step(
+        &init_es,
+        &init_st,
+        init_last_p,
+        init_rem,
+        &cfg,
+        &table,
+        false,
+    );
+    let b_search = classify_branch_step(
+        &init_es,
+        &init_st,
+        init_last_p,
+        init_rem,
+        &cfg,
+        &table,
+        true,
+    );
     match (b_skel, b_search) {
         (
             BranchDecision::BranchNext {
@@ -199,8 +220,9 @@ fn test_classify_branch_step_parity_and_decisions() {
         },
     ];
     let _ = es_fixed_high;
+    let st_fixed = AbundancyState::from_entries(&es_fixed);
     assert!(matches!(
-        classify_branch_step(&es_fixed, 5, 3, &cfg_no_branch, &table, false),
+        classify_branch_step(&es_fixed, &st_fixed, 5, 3, &cfg_no_branch, &table, false),
         BranchDecision::NoSplitAvailable
     ));
 }
@@ -320,9 +342,11 @@ fn test_skeleton_split_oversized_fuel_and_pack_shards() {
         ..OmegaSearchConfig::default()
     };
     let (init_es, init_last_p, init_rem) = cfg.initial_state();
+    let init_st = AbundancyState::from_entries(&init_es);
     let mut pending2 = Vec::new();
     let built = build_skeleton(
         &init_es,
+        &init_st,
         init_last_p,
         init_rem,
         0,
@@ -352,4 +376,50 @@ fn test_skeleton_split_oversized_fuel_and_pack_shards() {
     assert_eq!(packed[1].len(), 1);
     assert_eq!(packed[2].len(), 1);
     assert!(pack_into_shards(vec![], 5).is_empty());
+}
+
+#[test]
+fn test_configurable_max_recursion_depth_and_nested_work_stealing_determinism() {
+    let table = OmegaPrimeTable::new();
+    let es = vec![OmegaEntry {
+        p: 3,
+        e: 4,
+        fixed: false,
+    }];
+
+    // Very low recursion depth must fail with SearchExhausted
+    let cfg_shallow = OmegaSearchConfig {
+        omega_max: 5,
+        div3: true,
+        max_recursion_depth: 1,
+        ..OmegaSearchConfig::default()
+    };
+    let err = build_omega_cert(&es, 3, 4, &cfg_shallow, &table, None)
+        .expect_err("max_recursion_depth=1 should exhaust");
+    assert!(
+        matches!(err, OmegaCertError::SearchExhausted(ref msg) if msg.contains("max recursion depth (1)")),
+        "unexpected error: {err:?}"
+    );
+
+    // Sequential (parallel_max_depth = 0) vs nested work-stealing (parallel_max_depth = 12)
+    // must produce byte-for-byte identical OmegaCert ASTs.
+    let cfg_seq = OmegaSearchConfig {
+        omega_max: 5,
+        div3: true,
+        parallel_max_depth: 0,
+        ..OmegaSearchConfig::default()
+    };
+    let cfg_par = OmegaSearchConfig {
+        omega_max: 5,
+        div3: true,
+        parallel_max_depth: 12,
+        ..OmegaSearchConfig::default()
+    };
+    let cert_seq = build_omega_cert(&es, 3, 4, &cfg_seq, &table, None)
+        .expect("sequential build should succeed");
+    let cert_par =
+        build_omega_cert(&es, 3, 4, &cfg_par, &table, None).expect("parallel build should succeed");
+    assert_eq!(cert_seq, cert_par);
+    assert!(cert_par.node_count() > 10);
+    assert!(verify_cert(cert_par.required_fuel(), &cert_par, &es, 3, 4));
 }

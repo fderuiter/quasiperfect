@@ -94,6 +94,7 @@ fn test_module_prefix_and_namespace_defaults() {
     let cfg7 = OmegaSearchConfig::default();
     assert_eq!(cfg7.omega_max, 7);
     assert!(cfg7.div3);
+    assert_eq!(cfg7.max_recursion_depth, DEFAULT_OMEGA_MAX_RECURSION_DEPTH);
     assert_eq!(cfg7.resolved_module_prefix(), "Div3Omega8Cert");
     assert_eq!(
         infer_omega_lean_namespace(Path::new("lean4-proofs/UALBF/QPN")),
@@ -288,4 +289,113 @@ fn test_emit_omega_sharded_cert_error_and_interruption_paths() {
         .expect("atomic text write should succeed");
     assert_eq!(digest, sha256_hex_for_test(b"hello\n"));
     assert_eq!(std::fs::read_to_string(&text_path).unwrap(), "hello\n");
+}
+
+#[test]
+fn test_frontier_checkpoint_interrupt_resume_single_verify_and_compact_json() {
+    let dir_full = TempTestDir::new("omega_ckpt_full");
+    let dir_resume = TempTestDir::new("omega_ckpt_resume");
+
+    let cfg = OmegaSearchConfig {
+        omega_max: 5,
+        div3: true,
+        shard_depth: 2,
+        max_shard_nodes: 16,
+        ..OmegaSearchConfig::default()
+    };
+
+    // 1. Uninterrupted baseline run
+    let (summary_full, stats_full) =
+        emit_omega_sharded_cert_with_stats(&cfg, dir_full.path(), None, false)
+            .expect("uninterrupted div3 omega<=5 should succeed");
+    assert!(stats_full.frontier_total >= 2);
+    assert_eq!(stats_full.resumed_frontiers, 0);
+    assert_eq!(stats_full.solved_frontiers, stats_full.frontier_total);
+    // Self-verification executes exactly once per active sub-certificate
+    assert_eq!(stats_full.verify_calls, summary_full.subcert_count);
+    // Checkpoints cleaned up on successful completion
+    assert!(!dir_full.path().join(OMEGA_CHECKPOINT_DIR_NAME).exists());
+
+    // Verify shard JSON files are compact (no pretty-print newlines)
+    let manifest_full_text =
+        std::fs::read_to_string(summary_full.manifest_path.as_ref().unwrap()).unwrap();
+    let manifest_full: OmegaBundleManifest = serde_json::from_str(&manifest_full_text).unwrap();
+    for entry in &manifest_full.shards {
+        let jtext =
+            std::fs::read_to_string(dir_full.path().join(entry.json_file.as_ref().unwrap()))
+                .unwrap();
+        assert!(
+            !jtext.contains('\n'),
+            "shard JSON {} should be compact single-line JSON",
+            entry.shard_id
+        );
+    }
+
+    // 2. Simulate a mid-frontier interruption:
+    // First trigger an immediate interrupt to verify meta.json is written and Interrupted is returned.
+    let shutdown = AtomicBool::new(true);
+    let interrupted =
+        emit_omega_sharded_cert_with_stats(&cfg, dir_resume.path(), Some(&shutdown), false);
+    assert_eq!(interrupted.unwrap_err(), OmegaCertError::Interrupted);
+    let ckpt_dir = dir_resume.path().join(OMEGA_CHECKPOINT_DIR_NAME);
+    assert!(ckpt_dir.join("meta.json").exists());
+
+    // Now populate half of the frontier checkpoints as if completed prior to SIGINT
+    let table = OmegaPrimeTable::new();
+    let (init_es, init_last_p, init_rem) = cfg.initial_state();
+    let init_state = AbundancyState::from_entries(&init_es);
+    let mut pending = Vec::new();
+    let _ = build_skeleton(
+        &init_es,
+        &init_state,
+        init_last_p,
+        init_rem,
+        0,
+        &cfg,
+        &table,
+        &mut pending,
+    );
+    let pre_solved = pending.len() / 2;
+    assert!(pre_solved >= 1);
+    let digest = cfg.checkpoint_fingerprint();
+    for p in &pending[..pre_solved] {
+        let cert = build_omega_cert(&p.es, p.last_p, p.rem, &cfg, &table, None).unwrap();
+        let sc = SolvedSubCert {
+            id: p.id,
+            es: p.es.clone(),
+            last_p: p.last_p,
+            rem: p.rem,
+            fuel: cert.required_fuel(),
+            node_count: cert.node_count(),
+            cert,
+        };
+        write_frontier_checkpoint(&ckpt_dir, &digest, &sc).unwrap();
+    }
+
+    // 3. Mismatched config must be cleanly rejected with InvalidConfig
+    let bad_cfg = OmegaSearchConfig {
+        max_exp: cfg.max_exp + 2,
+        ..cfg.clone()
+    };
+    let mismatch = emit_omega_sharded_cert_with_stats(&bad_cfg, dir_resume.path(), None, false);
+    assert!(
+        matches!(mismatch, Err(OmegaCertError::InvalidConfig(ref msg)) if msg.contains("checkpoint config mismatch")),
+        "expected checkpoint config mismatch error, got {mismatch:?}"
+    );
+
+    // 4. Resume with matching config: solves only remaining frontiers and produces exact same manifest SHA-256 hashes
+    let (summary_resume, stats_resume) =
+        emit_omega_sharded_cert_with_stats(&cfg, dir_resume.path(), None, false)
+            .expect("resumed div3 omega<=5 should succeed");
+    assert_eq!(stats_resume.resumed_frontiers, pre_solved);
+    assert_eq!(stats_resume.solved_frontiers, pending.len() - pre_solved);
+    assert_eq!(stats_resume.verify_calls, summary_resume.subcert_count);
+    assert!(!ckpt_dir.exists());
+
+    let manifest_resume_text =
+        std::fs::read_to_string(summary_resume.manifest_path.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        manifest_full_text, manifest_resume_text,
+        "resumed run must produce exact same manifest.json and SHA-256 hashes as uninterrupted run"
+    );
 }

@@ -1,6 +1,6 @@
 //! Faithful Rust mirror of `UALBF/QPN/HagisCohenCore.lean`.
 
-use super::model::{ExpWitness, MultilinearLift, OmegaCert, OmegaEntry, P6Witness};
+use super::model::{AbundancyState, ExpWitness, MultilinearLift, OmegaCert, OmegaEntry, P6Witness};
 use super::CATTANEO_PRIME_CHECK_BOUND;
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive, Zero};
@@ -120,36 +120,6 @@ pub fn sigma_pp_mod(p: u64, e: u32, m: u64) -> u64 {
         }
     }
     sum as u64
-}
-
-pub fn l_num_of(es: &[OmegaEntry]) -> BigUint {
-    es.iter()
-        .fold(BigUint::one(), |acc, x| acc * sigma_pp(x.p, x.e))
-}
-
-pub fn l_den_of(es: &[OmegaEntry]) -> BigUint {
-    es.iter()
-        .fold(BigUint::one(), |acc, x| acc * BigUint::from(x.p).pow(x.e))
-}
-
-pub fn u_num_of(es: &[OmegaEntry]) -> BigUint {
-    es.iter().fold(BigUint::one(), |acc, x| {
-        if x.fixed {
-            acc * sigma_pp(x.p, x.e)
-        } else {
-            acc * BigUint::from(x.p)
-        }
-    })
-}
-
-pub fn u_den_of(es: &[OmegaEntry]) -> BigUint {
-    es.iter().fold(BigUint::one(), |acc, x| {
-        if x.fixed {
-            acc * BigUint::from(x.p).pow(x.e)
-        } else {
-            acc * BigUint::from(x.p - 1)
-        }
-    })
 }
 
 pub fn has_prime(p: u64, es: &[OmegaEntry]) -> bool {
@@ -311,13 +281,13 @@ pub(crate) fn check_p6_wit(
             let Ok(sb) = s.parse::<BigUint>() else {
                 return false;
             };
-            let m = l_den_of(es);
-            let sv = l_num_of(es);
-            let two_m = &m << 1usize;
-            if !all_fixed(es) || sv >= two_m || sv < BigUint::one() {
+            let m = l_den;
+            let sv = l_num;
+            let two_m = m << 1usize;
+            if !all_fixed(es) || sv >= &two_m || sv < &BigUint::one() {
                 return false;
             }
-            let d = &sv * &sv + BigUint::from(4u32) * (&two_m - &sv) * (&sv - BigUint::one());
+            let d = sv * sv + BigUint::from(4u32) * (&two_m - sv) * (sv - BigUint::one());
             let s1 = &sb + BigUint::one();
             let (s4, x4) = sigma4_pair(x);
             &sb * &sb < d && d < &s1 * &s1 && is_abundant_nat(&(l_num * &s4), &(l_den * &x4), p_min)
@@ -449,11 +419,13 @@ pub(crate) fn p5_pmin_cap(l_den: &BigUint) -> BigUint {
     }
 }
 
-fn apply_multilinear_lifts(
+fn apply_multilinear_lifts_with_state(
     lifts: &[MultilinearLift],
     es: &[OmegaEntry],
-) -> Option<Vec<OmegaEntry>> {
+    state: &AbundancyState,
+) -> Option<(Vec<OmegaEntry>, AbundancyState)> {
     let mut cur = es.to_vec();
+    let mut cur_state = state.clone();
     for (idx, e_next, wits) in lifts {
         let x = cur.get(*idx)?;
         if x.fixed
@@ -464,9 +436,15 @@ fn apply_multilinear_lifts(
         {
             return None;
         }
-        cur = update_entry(&cur, *idx, *e_next, false);
+        let updated = OmegaEntry {
+            p: x.p,
+            e: *e_next,
+            fixed: false,
+        };
+        cur[*idx] = updated.clone();
+        cur_state.update_in_place(*idx, &updated);
     }
-    Some(cur)
+    Some((cur, cur_state))
 }
 
 /// Faithful Rust mirror of `UALBF.QPN.HagisCohen.verifyCert`.
@@ -477,16 +455,24 @@ pub fn verify_cert(
     last_p: u64,
     rem: usize,
 ) -> bool {
+    let state = AbundancyState::from_entries(es);
+    verify_cert_with_state(fuel, cert, es, &state, last_p, rem)
+}
+
+fn verify_cert_with_state(
+    fuel: usize,
+    cert: &OmegaCert,
+    es: &[OmegaEntry],
+    state: &AbundancyState,
+    last_p: u64,
+    rem: usize,
+) -> bool {
     if fuel == 0 {
         return false;
     }
     let next_fuel = fuel - 1;
     match cert {
-        OmegaCert::Abundant => {
-            let ln = l_num_of(es);
-            let ld = l_den_of(es);
-            is_abundant_nat(&ln, &ld, &ld)
-        }
+        OmegaCert::Abundant => is_abundant_nat(&state.l_num, &state.l_den, &state.l_den),
         OmegaCert::Deficient { qs, t } => {
             if qs.len() != rem || last_p >= *t {
                 return false;
@@ -498,7 +484,7 @@ pub fn verify_cert(
                 return false;
             }
             let (prod_q, prod_qm1) = prime_window_products(qs);
-            u_num_of(es) * prod_q <= (u_den_of(es) << 1usize) * prod_qm1
+            &state.u_num * prod_q <= (&state.u_den << 1usize) * prod_qm1
         }
         OmegaCert::SplitExp {
             idx,
@@ -519,11 +505,13 @@ pub fn verify_cert(
             }
             let es_eq = update_entry(es, *idx, x.e, true);
             let es_ge = update_entry(es, *idx, *e_next, false);
-            verify_cert(next_fuel, c_eq, &es_eq, last_p, rem)
-                && verify_cert(next_fuel, c_ge, &es_ge, last_p, rem)
+            let state_eq = state.with_updated(*idx, &es_eq[*idx]);
+            let state_ge = state.with_updated(*idx, &es_ge[*idx]);
+            verify_cert_with_state(next_fuel, c_eq, &es_eq, &state_eq, last_p, rem)
+                && verify_cert_with_state(next_fuel, c_ge, &es_ge, &state_ge, last_p, rem)
         }
         OmegaCert::BranchNext { ps, t, c_tail } => {
-            if rem < 1 || u_num_of(es) > (u_den_of(es) << 1usize) || last_p >= *t {
+            if rem < 1 || state.u_num > (&state.u_den << 1usize) || last_p >= *t {
                 return false;
             }
             let allowed: Vec<u64> = ps.iter().map(|c| c.p).collect();
@@ -540,29 +528,37 @@ pub fn verify_cert(
                     return false;
                 }
                 let child_es = prepend_entry(es, child.p, child.e_init);
-                if !verify_cert(next_fuel, &child.child, &child_es, child.p, rem - 1) {
+                let child_state = state.with_prepended(&child_es[0]);
+                if !verify_cert_with_state(
+                    next_fuel,
+                    &child.child,
+                    &child_es,
+                    &child_state,
+                    child.p,
+                    rem - 1,
+                ) {
                     return false;
                 }
             }
-            verify_cert(next_fuel, c_tail, es, t - 1, rem)
+            verify_cert_with_state(next_fuel, c_tail, es, state, t - 1, rem)
         }
         OmegaCert::LastPrimeRange { lo, hi, wits } => {
-            let l_num = l_num_of(es);
-            let l_den = l_den_of(es);
-            let u_num = u_num_of(es);
-            let u_den = u_den_of(es);
+            let l_num = &state.l_num;
+            let l_den = &state.l_den;
+            let u_num = &state.u_num;
+            let u_den = &state.u_den;
             if rem > 1
-                || u_num > (&u_den << 1usize)
+                || *u_num > (u_den << 1usize)
                 || last_p >= *lo
-                || &u_num * BigUint::from(hi + 1) > (&u_den << 1usize) * BigUint::from(*hi)
+                || u_num * BigUint::from(hi + 1) > (u_den << 1usize) * BigUint::from(*hi)
             {
                 return false;
             }
             if hi < lo {
-                *hi <= last_p || is_abundant_with_x2(&l_num, &l_den, &l_den, *hi)
+                *hi <= last_p || is_abundant_with_x2(l_num, l_den, l_den, *hi)
             } else {
                 let lm = lo - 1;
-                if lm > last_p && !is_abundant_with_x2(&l_num, &l_den, &l_den, lm) {
+                if lm > last_p && !is_abundant_with_x2(l_num, l_den, l_den, lm) {
                     return false;
                 }
                 for x in *lo..=*hi {
@@ -572,7 +568,7 @@ pub fn verify_cert(
                     let Some((_, w)) = wits.iter().find(|(xw, _)| *xw == x) else {
                         return false;
                     };
-                    if !check_p6_wit(es, &l_num, &l_den, &u_num, &u_den, &l_den, x, w) {
+                    if !check_p6_wit(es, l_num, l_den, u_num, u_den, l_den, x, w) {
                         return false;
                     }
                 }
@@ -597,10 +593,10 @@ pub fn verify_cert(
             ) else {
                 return false;
             };
-            let l_num = l_num_of(es);
-            let l_den = l_den_of(es);
-            let u_num = u_num_of(es);
-            let u_den = u_den_of(es);
+            let l_num = &state.l_num;
+            let l_den = &state.l_den;
+            let u_num = &state.u_num;
+            let u_den = &state.u_den;
             let lm = lo - 1;
             let base0 = 30 * (lo / 30);
             let div3 = has_prime(3, es);
@@ -608,22 +604,22 @@ pub fn verify_cert(
                 || *lo < 7
                 || ld_b.is_zero()
                 || ud_b.is_zero()
-                || &ln_b * &l_den > &l_num * &ld_b
-                || &u_num * &ud_b > &un_b * &u_den
-                || u_num > (&u_den << 1usize)
+                || &ln_b * l_den > l_num * &ld_b
+                || u_num * &ud_b > &un_b * u_den
+                || *u_num > (u_den << 1usize)
                 || last_p >= *lo
                 || lo > hi
             {
                 return false;
             }
-            let lo_ok = lm <= last_p || is_abundant_with_x2(&ln_b, &ld_b, &l_den, lm);
+            let lo_ok = lm <= last_p || is_abundant_with_x2(&ln_b, &ld_b, l_den, lm);
             let hi_ok = &un_b * BigUint::from(hi + 1) * BigUint::from(hi + 1)
                 <= (&ud_b << 1usize) * BigUint::from(*hi) * BigUint::from(*hi);
             let span_ok = *hi < base0 + 30 * (1u64 << (*depth));
             if !lo_ok || !hi_ok || !span_ok {
                 return false;
             }
-            let p_min = p5_pmin_cap(&l_den);
+            let p_min = p5_pmin_cap(l_den);
             let wheel_offsets = [1u64, 7, 11, 13, 17, 19, 23, 29];
             let blocks = 1u64 << (*depth);
             for b in 0..blocks {
@@ -649,7 +645,15 @@ pub fn verify_cert(
                         return false;
                     }
                     let child_es = prepend_entry(es, x, *e_init);
-                    if !verify_cert(next_fuel, child, &child_es, x, rem - 1) {
+                    let child_state = state.with_prepended(&child_es[0]);
+                    if !verify_cert_with_state(
+                        next_fuel,
+                        child,
+                        &child_es,
+                        &child_state,
+                        x,
+                        rem - 1,
+                    ) {
                         return false;
                     }
                 }
@@ -657,12 +661,11 @@ pub fn verify_cert(
             true
         }
         OmegaCert::MultilinearResolve { lifts } => {
-            let Some(es_next) = apply_multilinear_lifts(lifts, es) else {
+            let Some((_es_next, next_state)) = apply_multilinear_lifts_with_state(lifts, es, state)
+            else {
                 return false;
             };
-            let ln = l_num_of(&es_next);
-            let ld = l_den_of(&es_next);
-            is_abundant_nat(&ln, &ld, &ld)
+            is_abundant_nat(&next_state.l_num, &next_state.l_den, &next_state.l_den)
         }
     }
 }

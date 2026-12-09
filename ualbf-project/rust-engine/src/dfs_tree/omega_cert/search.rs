@@ -1,17 +1,20 @@
 //! Shared branching decision classifier and exhaustive certificate search engine.
 
 use super::config::{OmegaCertError, OmegaSearchConfig};
-use super::model::{BranchChild, CertBTree, ExpWitness, MultilinearLift, OmegaCert, OmegaEntry};
+use super::model::{
+    AbundancyState, BranchChild, CertBTree, ExpWitness, MultilinearLift, OmegaCert, OmegaEntry,
+    P5ExceptionVal,
+};
 use super::prime_table::OmegaPrimeTable;
 use super::verifier::{
     check_p5_fast, has_prime, is_abundant_nat, is_abundant_with_x2, is_composite, is_small_comp,
-    l_den_of, l_num_of, p5_pmin_cap, prepend_entry, prime_window_products, u_den_of, u_num_of,
-    update_entry,
+    p5_pmin_cap, prepend_entry, prime_window_products, update_entry,
 };
 use super::EXACT_IS_COMPOSITE_MAX;
 use num_bigint::BigUint;
 use num_integer::Integer;
 use num_traits::{One, ToPrimitive};
+use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Planned exponent split on an unfixed entry in `es`.
@@ -22,6 +25,8 @@ pub(crate) struct SplitPlan {
     pub wits: Vec<(u32, ExpWitness)>,
     pub es_eq: Vec<OmegaEntry>,
     pub es_ge: Vec<OmegaEntry>,
+    pub state_eq: AbundancyState,
+    pub state_ge: AbundancyState,
 }
 
 /// Prepared candidate prime child for a `BranchNext` node.
@@ -31,15 +36,7 @@ pub(crate) struct BranchCandidate {
     pub e_init: u32,
     pub wits: Vec<(u32, ExpWitness)>,
     pub child_es: Vec<OmegaEntry>,
-}
-
-/// Lower and upper abundancy fractions for the current search state.
-#[derive(Clone, Debug)]
-pub(crate) struct AbundancyBounds {
-    pub l_num: BigUint,
-    pub l_den: BigUint,
-    pub u_num: BigUint,
-    pub u_den: BigUint,
+    pub child_state: AbundancyState,
 }
 
 /// Unified branching decision shared by exhaustive search (`build_omega_cert_inner`)
@@ -54,14 +51,14 @@ pub(crate) enum BranchDecision {
         qs: Vec<u64>,
         t: u64,
     },
-    Split(SplitPlan),
+    Split(Box<SplitPlan>),
     BranchNext {
         t: u64,
         tail_qs: Vec<u64>,
         candidates: Vec<BranchCandidate>,
     },
-    TerminalRem1(AbundancyBounds),
-    SweepRem2(AbundancyBounds),
+    TerminalRem1,
+    SweepRem2,
     NoSplitAvailable,
 }
 
@@ -93,6 +90,7 @@ fn choose_split_idx(es: &[OmegaEntry]) -> Option<usize> {
 
 pub(crate) fn plan_split_best_entry(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     cfg: &OmegaSearchConfig,
     table: &OmegaPrimeTable,
 ) -> Option<SplitPlan> {
@@ -101,22 +99,28 @@ pub(crate) fn plan_split_best_entry(
     let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
     let es_eq = update_entry(es, idx, x.e, true);
     let es_ge = update_entry(es, idx, e_next, false);
+    let state_eq = state.with_updated(idx, &es_eq[idx]);
+    let state_ge = state.with_updated(idx, &es_ge[idx]);
     Some(SplitPlan {
         idx,
         e_next,
         wits,
         es_eq,
         es_ge,
+        state_eq,
+        state_ge,
     })
 }
 
 fn try_multilinear_resolve(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     cfg: &OmegaSearchConfig,
     table: &OmegaPrimeTable,
 ) -> Option<Vec<MultilinearLift>> {
     let mut lifts = Vec::new();
     let mut cur_es = es.to_vec();
+    let mut cur_state = state.clone();
     for idx in 0..cur_es.len() {
         if cur_es[idx].fixed {
             continue;
@@ -126,15 +130,17 @@ fn try_multilinear_resolve(
         let (e_next, wits) = table.find_min_valid_exp(&cur_es, p, start_e, cfg.max_exp);
         if e_next > start_e {
             lifts.push((idx, e_next, wits));
-            cur_es = update_entry(&cur_es, idx, e_next, false);
+            let updated = OmegaEntry {
+                p,
+                e: e_next,
+                fixed: false,
+            };
+            cur_es[idx] = updated.clone();
+            cur_state.update_in_place(idx, &updated);
         }
     }
-    if !lifts.is_empty() {
-        let ln_next = l_num_of(&cur_es);
-        let ld_next = l_den_of(&cur_es);
-        if is_abundant_nat(&ln_next, &ld_next, &ld_next) {
-            return Some(lifts);
-        }
+    if !lifts.is_empty() && is_abundant_nat(&cur_state.l_num, &cur_state.l_den, &cur_state.l_den) {
+        return Some(lifts);
     }
     None
 }
@@ -226,6 +232,7 @@ fn find_deficient_tail_threshold(
 
 fn build_branch_candidates(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     primes: Vec<u64>,
     cfg: &OmegaSearchConfig,
     table: &OmegaPrimeTable,
@@ -235,11 +242,13 @@ fn build_branch_candidates(
         .map(|p| {
             let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
             let child_es = prepend_entry(es, p, e_init);
+            let child_state = state.with_prepended(&child_es[0]);
             BranchCandidate {
                 p,
                 e_init,
                 wits,
                 child_es,
+                child_state,
             }
         })
         .collect()
@@ -247,19 +256,24 @@ fn build_branch_candidates(
 
 fn classify_general_branch(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
-    u_num: &BigUint,
-    u_den: &BigUint,
     cfg: &OmegaSearchConfig,
     table: &OmegaPrimeTable,
+    allow_wider_fixed_branch: bool,
 ) -> BranchDecision {
+    let branch_limit = if allow_wider_fixed_branch && choose_split_idx(es).is_none() {
+        cfg.max_branch_primes.max(2048)
+    } else {
+        cfg.max_branch_primes
+    };
     if let Some((t, tail_qs)) =
-        find_deficient_tail_threshold(table, u_num, u_den, last_p, rem, cfg.max_branch_primes)
+        find_deficient_tail_threshold(table, &state.u_num, &state.u_den, last_p, rem, branch_limit)
     {
         let primes = table.primes_in_open(last_p, t);
         if !primes.is_empty() {
-            let candidates = build_branch_candidates(es, primes, cfg, table);
+            let candidates = build_branch_candidates(es, state, primes, cfg, table);
             return BranchDecision::BranchNext {
                 t,
                 tail_qs,
@@ -267,8 +281,8 @@ fn classify_general_branch(
             };
         }
     }
-    match plan_split_best_entry(es, cfg, table) {
-        Some(plan) => BranchDecision::Split(plan),
+    match plan_split_best_entry(es, state, cfg, table) {
+        Some(plan) => BranchDecision::Split(Box::new(plan)),
         None => BranchDecision::NoSplitAvailable,
     }
 }
@@ -277,30 +291,29 @@ fn classify_general_branch(
 /// and `build_skeleton` (`allow_special_rem = false`).
 pub(crate) fn classify_branch_step(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     cfg: &OmegaSearchConfig,
     table: &OmegaPrimeTable,
     allow_special_rem: bool,
 ) -> BranchDecision {
-    let l_num = l_num_of(es);
-    let l_den = l_den_of(es);
-    if is_abundant_nat(&l_num, &l_den, &l_den) {
+    if is_abundant_nat(&state.l_num, &state.l_den, &state.l_den) {
         return BranchDecision::Abundant;
     }
 
     if allow_special_rem {
-        if let Some(lifts) = try_multilinear_resolve(es, cfg, table) {
+        if let Some(lifts) = try_multilinear_resolve(es, state, cfg, table) {
             return BranchDecision::MultilinearResolve { lifts };
         }
     }
 
-    let u_num = u_num_of(es);
-    let u_den = u_den_of(es);
-    let two_ud = &u_den << 1usize;
+    let u_num = &state.u_num;
+    let u_den = &state.u_den;
+    let two_ud = u_den << 1usize;
 
     if rem == 0 {
-        if u_num <= two_ud {
+        if *u_num <= two_ud {
             return BranchDecision::Deficient {
                 qs: Vec::new(),
                 t: last_p + 1,
@@ -309,38 +322,28 @@ pub(crate) fn classify_branch_step(
     } else {
         let qs = table.first_k_primes_gt(last_p, rem);
         let (prod_q, prod_qm1) = prime_window_products(&qs);
-        if &u_num * prod_q <= &two_ud * prod_qm1 {
+        if u_num * prod_q <= &two_ud * prod_qm1 {
             let t = qs[rem - 1] + 1;
             return BranchDecision::Deficient { qs, t };
         }
     }
 
-    if u_num >= two_ud {
-        return match plan_split_best_entry(es, cfg, table) {
-            Some(plan) => BranchDecision::Split(plan),
+    if *u_num >= two_ud {
+        return match plan_split_best_entry(es, state, cfg, table) {
+            Some(plan) => BranchDecision::Split(Box::new(plan)),
             None => BranchDecision::NoSplitAvailable,
         };
     }
 
     if allow_special_rem && rem == 1 {
-        return BranchDecision::TerminalRem1(AbundancyBounds {
-            l_num,
-            l_den,
-            u_num,
-            u_den,
-        });
+        return BranchDecision::TerminalRem1;
     }
 
     if allow_special_rem && rem == 2 && last_p >= 6 {
-        return BranchDecision::SweepRem2(AbundancyBounds {
-            l_num,
-            l_den,
-            u_num,
-            u_den,
-        });
+        return BranchDecision::SweepRem2;
     }
 
-    classify_general_branch(es, last_p, rem, &u_num, &u_den, cfg, table)
+    classify_general_branch(es, state, last_p, rem, cfg, table, allow_special_rem)
 }
 
 /// Exhaustively constructs a verified `OmegaCert` refuting all quasiperfect numbers
@@ -358,7 +361,8 @@ pub fn build_omega_cert(
         table,
         shutdown_flag,
     };
-    build_omega_cert_inner(es, last_p, rem, 0, ctx)
+    let state = AbundancyState::from_entries(es);
+    build_omega_cert_inner(es, &state, last_p, rem, 0, ctx)
 }
 
 fn solve_split_plan(
@@ -368,8 +372,19 @@ fn solve_split_plan(
     depth: usize,
     ctx: SearchCtx<'_>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    let c_eq = build_omega_cert_inner(&plan.es_eq, last_p, rem, depth + 1, ctx)?;
-    let c_ge = build_omega_cert_inner(&plan.es_ge, last_p, rem, depth + 1, ctx)?;
+    let (c_eq, c_ge) = if depth < ctx.cfg.parallel_max_depth && rem >= 1 {
+        let (res_eq, res_ge) = rayon::join(
+            || build_omega_cert_inner(&plan.es_eq, &plan.state_eq, last_p, rem, depth + 1, ctx),
+            || build_omega_cert_inner(&plan.es_ge, &plan.state_ge, last_p, rem, depth + 1, ctx),
+        );
+        (res_eq?, res_ge?)
+    } else {
+        let c_eq =
+            build_omega_cert_inner(&plan.es_eq, &plan.state_eq, last_p, rem, depth + 1, ctx)?;
+        let c_ge =
+            build_omega_cert_inner(&plan.es_ge, &plan.state_ge, last_p, rem, depth + 1, ctx)?;
+        (c_eq, c_ge)
+    };
     Ok(OmegaCert::SplitExp {
         idx: plan.idx,
         e_next: plan.e_next,
@@ -387,16 +402,35 @@ fn solve_branch_next(
     depth: usize,
     ctx: SearchCtx<'_>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    let mut ps = Vec::with_capacity(candidates.len());
-    for cand in candidates {
-        let child = build_omega_cert_inner(&cand.child_es, cand.p, rem - 1, depth + 1, ctx)?;
-        ps.push(BranchChild {
+    let solve_cand = |cand: BranchCandidate| -> Result<BranchChild, OmegaCertError> {
+        let child = build_omega_cert_inner(
+            &cand.child_es,
+            &cand.child_state,
+            cand.p,
+            rem - 1,
+            depth + 1,
+            ctx,
+        )?;
+        Ok(BranchChild {
             p: cand.p,
             e_init: cand.e_init,
             wits: cand.wits,
             child,
-        });
-    }
+        })
+    };
+    let ps = if depth < ctx.cfg.parallel_max_depth
+        && candidates.len() >= ctx.cfg.parallel_min_branch_width
+    {
+        candidates
+            .into_par_iter()
+            .map(solve_cand)
+            .collect::<Result<Vec<_>, OmegaCertError>>()?
+    } else {
+        candidates
+            .into_iter()
+            .map(solve_cand)
+            .collect::<Result<Vec<_>, OmegaCertError>>()?
+    };
     let tail_t = tail_qs[rem - 1] + 1;
     let c_tail = OmegaCert::Deficient {
         qs: tail_qs,
@@ -411,19 +445,22 @@ fn solve_branch_next(
 
 fn solve_terminal_rem1(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     depth: usize,
-    bounds: &AbundancyBounds,
     ctx: SearchCtx<'_>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    let two_ud = &bounds.u_den << 1usize;
-    let gap = &two_ud - &bounds.u_num;
-    let hi_big = bounds.u_num.div_ceil(&gap);
+    let l_num = &state.l_num;
+    let l_den = &state.l_den;
+    let u_num = &state.u_num;
+    let u_den = &state.u_den;
+    let two_ud = u_den << 1usize;
+    let gap = &two_ud - u_num;
+    let hi_big = u_num.div_ceil(&gap);
     if let Some(hi) = hi_big.to_u64() {
-        let lo = compute_abundant_lo(&bounds.l_num, &bounds.l_den, &bounds.l_den, last_p, hi);
+        let lo = compute_abundant_lo(l_num, l_den, l_den, last_p, hi);
         if hi < lo {
-            if hi <= last_p || is_abundant_with_x2(&bounds.l_num, &bounds.l_den, &bounds.l_den, hi)
-            {
+            if hi <= last_p || is_abundant_with_x2(l_num, l_den, l_den, hi) {
                 return Ok(OmegaCert::LastPrimeRange {
                     lo,
                     hi,
@@ -437,14 +474,7 @@ fn solve_terminal_rem1(
                 if is_small_comp(x) || is_composite(x) {
                     continue;
                 }
-                if let Some(w) = ctx.table.find_p6_witness(
-                    es,
-                    &bounds.l_num,
-                    &bounds.l_den,
-                    &bounds.u_num,
-                    &bounds.u_den,
-                    x,
-                ) {
+                if let Some(w) = ctx.table.find_p6_witness(es, l_num, l_den, u_num, u_den, x) {
                     wits.push((x, w));
                 } else {
                     all_ok = false;
@@ -457,14 +487,14 @@ fn solve_terminal_rem1(
         }
     }
 
-    if let Some(plan) = plan_split_best_entry(es, ctx.cfg, ctx.table) {
+    if let Some(plan) = plan_split_best_entry(es, state, ctx.cfg, ctx.table) {
         return solve_split_plan(plan, last_p, 1, depth, ctx);
     }
 
     if let Some(hi) = hi_big.to_u64() {
         let t = hi + 1;
         let primes = ctx.table.primes_in_open(last_p, t);
-        let candidates = build_branch_candidates(es, primes, ctx.cfg, ctx.table);
+        let candidates = build_branch_candidates(es, state, primes, ctx.cfg, ctx.table);
         let q_tail = ctx.table.next_prime_gt(t - 1);
         return solve_branch_next(t, vec![q_tail], candidates, 1, depth, ctx);
     }
@@ -477,18 +507,22 @@ fn solve_terminal_rem1(
 
 fn try_solve_p5_sweep(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     depth: usize,
-    bounds: &AbundancyBounds,
     ctx: SearchCtx<'_>,
 ) -> Result<Option<OmegaCert>, OmegaCertError> {
+    let l_num = &state.l_num;
+    let l_den = &state.l_den;
+    let u_num = &state.u_num;
+    let u_den = &state.u_den;
     let scale = BigUint::from(1_000_000_000_000u64);
-    let ln_approx = (&bounds.l_num * &scale) / &bounds.l_den;
+    let ln_approx = (l_num * &scale) / l_den;
     let ld_approx = scale.clone();
-    let (un_approx, ud_approx) = if bounds.u_den <= scale {
-        (bounds.u_num.clone(), bounds.u_den.clone())
+    let (un_approx, ud_approx) = if *u_den <= scale {
+        (u_num.clone(), u_den.clone())
     } else {
-        ((&bounds.u_num * &scale).div_ceil(&bounds.u_den), scale)
+        ((u_num * &scale).div_ceil(u_den), scale)
     };
     let Some(hi) = compute_p5_hi(&un_approx, &ud_approx) else {
         return Ok(None);
@@ -496,7 +530,7 @@ fn try_solve_p5_sweep(
     if hi > EXACT_IS_COMPOSITE_MAX {
         return Ok(None);
     }
-    let lo = compute_abundant_lo(&ln_approx, &ld_approx, &bounds.l_den, last_p, hi).max(7);
+    let lo = compute_abundant_lo(&ln_approx, &ld_approx, l_den, last_p, hi).max(7);
     if lo > hi || hi - lo > ctx.cfg.max_p5_sweep_span {
         return Ok(None);
     }
@@ -505,11 +539,11 @@ fn try_solve_p5_sweep(
     while base0 + 30 * (1u64 << wheel_depth) <= hi {
         wheel_depth += 1;
     }
-    let p_min = p5_pmin_cap(&bounds.l_den);
+    let p_min = p5_pmin_cap(l_den);
     let div3 = has_prime(3, es);
     let wheel_offsets = [1u64, 7, 11, 13, 17, 19, 23, 29];
     let blocks = 1u64 << wheel_depth;
-    let mut exc_items = Vec::new();
+    let mut exc_xs = Vec::new();
     for b in 0..blocks {
         let base = base0 + 30 * b;
         if base > hi {
@@ -525,12 +559,29 @@ fn try_solve_p5_sweep(
             ) {
                 continue;
             }
-            let (e_init, wits) = ctx.table.find_min_valid_exp(es, x, 2, ctx.cfg.max_exp);
-            let child_es = prepend_entry(es, x, e_init);
-            let child = build_omega_cert_inner(&child_es, x, 1, depth + 1, ctx)?;
-            exc_items.push((x, (e_init, wits, child)));
+            exc_xs.push(x);
         }
     }
+    let solve_exc = |x: u64| -> Result<(u64, P5ExceptionVal), OmegaCertError> {
+        let (e_init, wits) = ctx.table.find_min_valid_exp(es, x, 2, ctx.cfg.max_exp);
+        let child_es = prepend_entry(es, x, e_init);
+        let child_state = state.with_prepended(&child_es[0]);
+        let child = build_omega_cert_inner(&child_es, &child_state, x, 1, depth + 1, ctx)?;
+        Ok((x, (e_init, wits, child)))
+    };
+    let exc_items = if depth < ctx.cfg.parallel_max_depth
+        && exc_xs.len() >= ctx.cfg.parallel_min_branch_width
+    {
+        exc_xs
+            .into_par_iter()
+            .map(solve_exc)
+            .collect::<Result<Vec<_>, OmegaCertError>>()?
+    } else {
+        exc_xs
+            .into_iter()
+            .map(solve_exc)
+            .collect::<Result<Vec<_>, OmegaCertError>>()?
+    };
     Ok(Some(OmegaCert::P5Sweep {
         ln: ln_approx.to_string(),
         ld: ld_approx.to_string(),
@@ -551,7 +602,7 @@ fn dispatch_general_decision(
     ctx: SearchCtx<'_>,
 ) -> Result<OmegaCert, OmegaCertError> {
     match decision {
-        BranchDecision::Split(plan) => solve_split_plan(plan, last_p, rem, depth, ctx),
+        BranchDecision::Split(plan) => solve_split_plan(*plan, last_p, rem, depth, ctx),
         BranchDecision::BranchNext {
             t,
             tail_qs,
@@ -566,14 +617,16 @@ fn dispatch_general_decision(
 
 fn build_omega_cert_inner(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     depth: usize,
     ctx: SearchCtx<'_>,
 ) -> Result<OmegaCert, OmegaCertError> {
-    if depth > 48 {
+    if depth > ctx.cfg.max_recursion_depth {
         return Err(OmegaCertError::SearchExhausted(format!(
-            "max recursion depth exceeded at depth={}, last_p={}, rem={}, es={:?}",
+            "max recursion depth ({}) exceeded at depth={}, last_p={}, rem={}, es={:?}",
+            ctx.cfg.max_recursion_depth,
             depth,
             last_p,
             rem,
@@ -584,26 +637,16 @@ fn build_omega_cert_inner(
         return Err(OmegaCertError::Interrupted);
     }
 
-    match classify_branch_step(es, last_p, rem, ctx.cfg, ctx.table, true) {
+    match classify_branch_step(es, state, last_p, rem, ctx.cfg, ctx.table, true) {
         BranchDecision::Abundant => Ok(OmegaCert::Abundant),
         BranchDecision::MultilinearResolve { lifts } => Ok(OmegaCert::MultilinearResolve { lifts }),
         BranchDecision::Deficient { qs, t } => Ok(OmegaCert::Deficient { qs, t }),
-        BranchDecision::TerminalRem1(bounds) => {
-            solve_terminal_rem1(es, last_p, depth, &bounds, ctx)
-        }
-        BranchDecision::SweepRem2(bounds) => {
-            if let Some(cert) = try_solve_p5_sweep(es, last_p, depth, &bounds, ctx)? {
+        BranchDecision::TerminalRem1 => solve_terminal_rem1(es, state, last_p, depth, ctx),
+        BranchDecision::SweepRem2 => {
+            if let Some(cert) = try_solve_p5_sweep(es, state, last_p, depth, ctx)? {
                 return Ok(cert);
             }
-            let general = classify_general_branch(
-                es,
-                last_p,
-                rem,
-                &bounds.u_num,
-                &bounds.u_den,
-                ctx.cfg,
-                ctx.table,
-            );
+            let general = classify_general_branch(es, state, last_p, rem, ctx.cfg, ctx.table, true);
             dispatch_general_decision(general, last_p, rem, depth, ctx)
         }
         other => dispatch_general_decision(other, last_p, rem, depth, ctx),

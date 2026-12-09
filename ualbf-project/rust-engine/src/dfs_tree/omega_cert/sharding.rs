@@ -1,7 +1,7 @@
 //! Skeleton construction, oversized subtree splitting, fuel propagation, and shard bin-packing.
 
 use super::config::OmegaSearchConfig;
-use super::model::{ExpWitness, OmegaCert, OmegaEntry};
+use super::model::{AbundancyState, ExpWitness, OmegaCert, OmegaEntry};
 use super::prime_table::OmegaPrimeTable;
 use super::search::{classify_branch_step, BranchDecision};
 use super::verifier::{prepend_entry, update_entry};
@@ -56,8 +56,10 @@ pub(crate) fn push_pending_leaf(
     SkeletonTree::Leaf(id)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_skeleton(
     es: &[OmegaEntry],
+    state: &AbundancyState,
     last_p: u64,
     rem: usize,
     depth: usize,
@@ -69,10 +71,29 @@ pub(crate) fn build_skeleton(
         return push_pending_leaf(pending, es, last_p, rem);
     }
 
-    match classify_branch_step(es, last_p, rem, cfg, table, false) {
+    match classify_branch_step(es, state, last_p, rem, cfg, table, false) {
         BranchDecision::Split(plan) => {
-            let c_eq = build_skeleton(&plan.es_eq, last_p, rem, depth + 1, cfg, table, pending);
-            let c_ge = build_skeleton(&plan.es_ge, last_p, rem, depth + 1, cfg, table, pending);
+            let plan = *plan;
+            let c_eq = build_skeleton(
+                &plan.es_eq,
+                &plan.state_eq,
+                last_p,
+                rem,
+                depth + 1,
+                cfg,
+                table,
+                pending,
+            );
+            let c_ge = build_skeleton(
+                &plan.es_ge,
+                &plan.state_ge,
+                last_p,
+                rem,
+                depth + 1,
+                cfg,
+                table,
+                pending,
+            );
             SkeletonTree::SplitExp {
                 idx: plan.idx,
                 e_next: plan.e_next,
@@ -89,6 +110,7 @@ pub(crate) fn build_skeleton(
             for cand in candidates {
                 let child = build_skeleton(
                     &cand.child_es,
+                    &cand.child_state,
                     cand.p,
                     rem - 1,
                     depth + 1,
@@ -112,8 +134,8 @@ pub(crate) fn build_skeleton(
         | BranchDecision::Deficient { .. }
         | BranchDecision::NoSplitAvailable
         | BranchDecision::MultilinearResolve { .. }
-        | BranchDecision::TerminalRem1 { .. }
-        | BranchDecision::SweepRem2 { .. } => push_pending_leaf(pending, es, last_p, rem),
+        | BranchDecision::TerminalRem1
+        | BranchDecision::SweepRem2 => push_pending_leaf(pending, es, last_p, rem),
     }
 }
 

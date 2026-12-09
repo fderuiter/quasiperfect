@@ -6,14 +6,25 @@ use super::CATTANEO_PRIME_CHECK_BOUND;
 use num_bigint::BigUint;
 use num_traits::{One, ToPrimitive};
 use primal::Sieve;
+use std::collections::HashMap;
+use std::sync::RwLock;
+
+const CATTANEO_CACHE_SHARDS: usize = 64;
+type CattaneoCacheShard = RwLock<HashMap<(u64, u32), Option<u64>>>;
 
 pub struct OmegaPrimeTable {
     sieve: Sieve,
     cattaneo_small: Vec<u64>,
+    cattaneo_cache: Vec<CattaneoCacheShard>,
+    cache_enabled: bool,
 }
 
 impl OmegaPrimeTable {
     pub fn new() -> Self {
+        Self::with_caching(true)
+    }
+
+    pub fn with_caching(cache_enabled: bool) -> Self {
         let sieve = Sieve::new((CATTANEO_PRIME_CHECK_BOUND - 1) as usize);
         let cattaneo_small: Vec<u64> = sieve
             .primes_from(5)
@@ -21,10 +32,70 @@ impl OmegaPrimeTable {
             .filter(|&p| p % 8 == 5 || p % 8 == 7)
             .map(|p| p as u64)
             .collect();
+        let cattaneo_cache = (0..CATTANEO_CACHE_SHARDS)
+            .map(|_| RwLock::new(HashMap::new()))
+            .collect();
         Self {
             sieve,
             cattaneo_small,
+            cattaneo_cache,
+            cache_enabled,
         }
+    }
+
+    #[inline]
+    fn cattaneo_bucket(p: u64, k: u32) -> usize {
+        let h = p
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(u64::from(k).wrapping_mul(0xBF58_476D_1CE4_E5B9));
+        ((h ^ (h >> 32)) as usize) & (CATTANEO_CACHE_SHARDS - 1)
+    }
+
+    fn compute_cattaneo_witness_uncached(&self, p: u64, k: u32) -> Option<u64> {
+        // Fast trial-div against small primes q ≡ 5, 7 (mod 8)
+        for &q in &self.cattaneo_small {
+            if sigma_pp_mod(p, k, q) == 0 {
+                return Some(q);
+            }
+        }
+        // Factor sigma(p^k) when it fits in <= 10^16 to catch larger Cattaneo witnesses < 1026^2
+        if k <= 16 {
+            let s = sigma_pp(p, k);
+            if let Some(s128) = s.to_u128() {
+                if s128 > 1 && s128 <= 10_000_000_000_000_000u128 {
+                    let fac = prime_factorization::Factorization::run(s128);
+                    for f in fac.factors {
+                        if let Ok(q) = u64::try_from(f) {
+                            if q < CATTANEO_PRIME_CHECK_BOUND
+                                && q != 2
+                                && (q % 8 == 5 || q % 8 == 7)
+                                && self.is_prime(q)
+                            {
+                                return Some(q);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn find_cattaneo_witness(&self, p: u64, k: u32) -> Option<u64> {
+        if !self.cache_enabled {
+            return self.compute_cattaneo_witness_uncached(p, k);
+        }
+        let bucket = Self::cattaneo_bucket(p, k);
+        if let Ok(guard) = self.cattaneo_cache[bucket].read() {
+            if let Some(&cached) = guard.get(&(p, k)) {
+                return cached;
+            }
+        }
+        let computed = self.compute_cattaneo_witness_uncached(p, k);
+        if let Ok(mut guard) = self.cattaneo_cache[bucket].write() {
+            guard.insert((p, k), computed);
+        }
+        computed
     }
 
     pub fn is_prime(&self, n: u64) -> bool {
@@ -86,33 +157,8 @@ impl OmegaPrimeTable {
                 return Some(ExpWitness::Coprime { q: entry.p });
             }
         }
-        // Fast trial-div against small primes q ≡ 5, 7 (mod 8)
-        for &q in &self.cattaneo_small {
-            if sigma_pp_mod(p, k, q) == 0 {
-                return Some(ExpWitness::Cattaneo { q });
-            }
-        }
-        // Factor sigma(p^k) when it fits in <= 10^16 to catch larger Cattaneo witnesses < 1026^2
-        if k <= 16 {
-            let s = sigma_pp(p, k);
-            if let Some(s128) = s.to_u128() {
-                if s128 > 1 && s128 <= 10_000_000_000_000_000u128 {
-                    let fac = prime_factorization::Factorization::run(s128);
-                    for f in fac.factors {
-                        if let Ok(q) = u64::try_from(f) {
-                            if q < CATTANEO_PRIME_CHECK_BOUND
-                                && q != 2
-                                && (q % 8 == 5 || q % 8 == 7)
-                                && self.is_prime(q)
-                            {
-                                return Some(ExpWitness::Cattaneo { q });
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        None
+        self.find_cattaneo_witness(p, k)
+            .map(|q| ExpWitness::Cattaneo { q })
     }
 
     /// Finds the smallest even exponent `e >= start_e` not refuted by any `ExpWitness`,

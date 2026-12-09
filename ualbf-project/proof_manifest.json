@@ -1354,7 +1354,7 @@
     },
     {
       "file": "rust-engine/src/cert_modes.rs",
-      "checksum": "fae9f15e19274c744dcb81179dc34c6ce3d968ce654bd25b67ccbb595a531e54"
+      "checksum": "be572f7ea0f498ea6573a349f52d6887367483aa4ecb995d421399c80e8b9d97"
     },
     {
       "file": "rust-engine/src/certificate.rs",
@@ -1386,15 +1386,15 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/mod.rs",
-      "checksum": "7156adc77cbbc940390b8c2f3f275187d044f2973463d157ff8a287838241367"
+      "checksum": "5a4f2b9f1555b7c6aa0c7143baf15ee50e7aced7789790db91baad55b220674a"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/bundle_io.rs",
-      "checksum": "db853880db51b219095f2369ec3a06c970252d655070519e88b61b664925ee6d"
+      "checksum": "239afd9f0036ca916ead43c462a4ae836d7a6c552febc8d7e51c525c8808dfe1"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/config.rs",
-      "checksum": "4004cdc504fdf8a13a8bfea1a92d62561d14ddf24b9faedb6d81b743ddd364bb"
+      "checksum": "7ffcb645d0ed1ebaebb19dee401ecb0811fc31b3f2dc5310628e89e324d72a90"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/lean_render.rs",
@@ -1402,27 +1402,27 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/mod.rs",
-      "checksum": "dc848dee639aa9a1d958b9866db76ae320e0e7f224b6bb7799c50f8398fab41f"
+      "checksum": "0d61c65d8f4b8444f703caf39f660afad49abd4672ad86c7e835a2759cc4b7e5"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/model.rs",
-      "checksum": "65985f4b64b6d1006ebcfb30436da70ac3b4f28ccad0d39895b26f2eb9ab6587"
+      "checksum": "101bfda9a2d6faff99c9fcfbf238115bd8e4ec226590c51fb9bba8df4ecec79b"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/prime_table.rs",
-      "checksum": "e51e2dad83ef9543469590dbce43a364ee4f3163ad5b97e6249e05eee4d3d2cc"
+      "checksum": "87fbaaced933f72b4e32a077288b642e0cdde365db76f306fa52cbb1ce097e64"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/search.rs",
-      "checksum": "27e95b0f530ad62391295ca16dcbccd5d0c371ea526412180b1f95451b33a874"
+      "checksum": "c8e079df3bedbd249bb10de28ffd1c7faf2dcddd1fe2bf1e021d6671f1ce554f"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/sharding.rs",
-      "checksum": "8e79bebd7db9bb411285a8332f816fdc5029b246bbb8568f5dd92775dfdee98b"
+      "checksum": "8721249421635bfdd3429737ee7e9dd92b3b1380e93662b59cf4097dc778476b"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert/verifier.rs",
-      "checksum": "a8c5e109045879a8d6cfb4de55c403c115b4d2f84b277ec0fac43df8fcffc857"
+      "checksum": "f598b79c5e2dd8f7cd6327107da439b25650a85a17222f7f6c1b134680cf874f"
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree/builder.rs",
@@ -1545,8 +1545,28 @@
       "checksum": "190be08a2cc703dff9bfc17ab9773b3f48610ccf529188f6d597256c80055ea6"
     },
     {
-      "file": "rust-engine/src/orchestration.rs",
-      "checksum": "a90025112edc339e8d7aba1ad836f9e5aeefb91bcaeeee2d1931b90226b8e6cd"
+      "file": "rust-engine/src/orchestration/bootstrap.rs",
+      "checksum": "6b063f7416ce59ed07125a33dfeaeeaef8394b53a0d6de84e998199c962164a3"
+    },
+    {
+      "file": "rust-engine/src/orchestration/certificate_emit.rs",
+      "checksum": "1beec5a7500d102ba33541dbaac918bc1ebb550321eb54cd03ea0679ccab594a"
+    },
+    {
+      "file": "rust-engine/src/orchestration/init_config.rs",
+      "checksum": "da7dbc8a7ba67f00b87464ffc7c8d93f0ccb3912bf427a117465df6bfb7272b9"
+    },
+    {
+      "file": "rust-engine/src/orchestration/mod.rs",
+      "checksum": "f9dafe629646a54fb5131e174776ddf6cfe13185affbe1bfccaf107ba067089b"
+    },
+    {
+      "file": "rust-engine/src/orchestration/modes.rs",
+      "checksum": "d814729556b66b7081dcffd614f8e9131ec697ec91442e217ddc83f0a1f86297"
+    },
+    {
+      "file": "rust-engine/src/orchestration/reporter.rs",
+      "checksum": "91f19e1fd148b850410380f7819f00df6d81f521db8c71995e29a9271bb65cb2"
     },
     {
       "file": "rust-engine/src/policy/mod.rs",
@@ -1637,6 +1657,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "da0ba167ac5d70860fe136b429f4ae9a8bcb0692b4a95184163e6d85606cdbc3",
+  "verified_logic_hash": "9ee16c6316accb180b0943fa5db414b460f91e8a3d0b3661197ffd6a71982796",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
