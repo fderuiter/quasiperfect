@@ -202,4 +202,39 @@ def test_footer_omits_scroll_hint_when_log_panel_has_zero_rows():
         )
         assert "↑/↓/j/k=Scroll" in with_logs
         assert "↑/↓/j/k=Scroll" not in without_logs
+        assert "/=Search" in with_logs
+        assert "\\=Filter" in with_logs
+        assert "/=Search" not in without_logs
+        assert "\\=Filter" not in without_logs
         assert "q=Quit" in without_logs
+
+
+@pytest.mark.parametrize("width", [70, 80, 90, 100, 120])
+@pytest.mark.parametrize("mode", ["search", "filter"])
+@pytest.mark.parametrize(
+    "query",
+    ["", "error|DFS", "a" * 90 + "TAIL"],
+)
+def test_footer_modal_prompt_never_collides_with_timestamp(
+    width: int, mode: str, query: str
+):
+    """Modal search and filter prompts fit before the clock and preserve the typed tail."""
+    ts = " 12:34:56 "
+    fl = compute_footer_layout(
+        24,
+        width,
+        RunState.RUNNING_ENGINE,
+        timestamp=ts,
+        log_visible_rows=1,
+        input_mode=mode,
+        input_query=query,
+    )
+    assert fl.timestamp_x == width - len(ts) - 1
+    assert fl.text_x + len(fl.text) <= fl.max_text_w
+    assert fl.text_x + len(fl.text) < fl.timestamp_x
+    expected_label = "Search" if mode == "search" else "Filter"
+    assert expected_label in fl.text
+    if query.endswith("TAIL"):
+        assert "TAIL_" in fl.text
+    else:
+        assert f"{query}_" in fl.text
