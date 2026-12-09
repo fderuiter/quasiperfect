@@ -663,11 +663,30 @@ fn test_dual_partition_no_duplicate_trial_sieve_or_factorization() {
     let (div3, cop3) =
         phase1_dual_partition_sieve_inner(limit, max_e, target_bound, None, None, Some(&metrics));
 
-    assert_eq!(
-        metrics.trial_sieve_builds.load(Ordering::Relaxed),
-        1,
-        "TrialSieve must be constructed exactly once across both partitions"
+    let first_builds = metrics.trial_sieve_builds.load(Ordering::Relaxed);
+    assert!(
+        first_builds <= 1,
+        "TrialSieve must be constructed at most once across both partitions (got {})",
+        first_builds
     );
+
+    // A second call with the same trial_division_limit must reuse the cached TrialSieve.
+    let second_metrics = Phase1WorkMetrics::default();
+    let (div3_second, cop3_second) = phase1_dual_partition_sieve_inner(
+        limit,
+        max_e,
+        target_bound,
+        None,
+        None,
+        Some(&second_metrics),
+    );
+    assert_eq!(
+        second_metrics.trial_sieve_builds.load(Ordering::Relaxed),
+        0,
+        "Second dual-partition sieve call must reuse cached TrialSieve without rebuilding"
+    );
+    assert_sieve_results_equivalent("repeat dual (DivisibleBy3)", &div3, &div3_second);
+    assert_sieve_results_equivalent("repeat dual (CoprimeTo3)", &cop3, &cop3_second);
 
     let factored = metrics.factored_candidates.lock().unwrap();
     assert!(!factored.is_empty());
@@ -838,4 +857,56 @@ fn test_component_export_disabled_by_default_and_buffered_when_enabled() {
     }
     assert_eq!(actual, expected);
     assert!(actual.starts_with("DATA|COMP|3|2|123456|\n"));
+}
+
+#[test]
+fn test_phase1_single_and_dual_repeat_calls_reuse_cached_trial_sieve() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let limit = 150;
+    let max_e = 4;
+    let target_bound = Uint::from_u128(100_000_000_000);
+
+    // Warm the cache via single-partition call, then verify a second single-partition call
+    // and a dual-partition call both hit the cache and match results.
+    let first_single = phase1_global_annihilation_sieve_with_trace(
+        limit,
+        max_e,
+        target_bound,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        None,
+        None,
+    );
+    let second_single = phase1_global_annihilation_sieve_with_trace(
+        limit,
+        max_e,
+        target_bound,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        None,
+        None,
+    );
+    assert_sieve_results_equivalent(
+        "repeat single (DivisibleBy3)",
+        &first_single,
+        &second_single,
+    );
+
+    let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
+    let (cached_a, built_a) = TrialSieve::cached_with_status(trial_limit);
+    let (cached_b, built_b) = TrialSieve::cached_with_status(trial_limit);
+    assert!(
+        !built_a,
+        "Cache must already be warm after single-partition sieve"
+    );
+    assert!(!built_b, "Repeated cache lookup must be a cache hit");
+    assert!(std::sync::Arc::ptr_eq(&cached_a, &cached_b));
+
+    let metrics = Phase1WorkMetrics::default();
+    let (dual_div3, _dual_cop3) =
+        phase1_dual_partition_sieve_inner(limit, max_e, target_bound, None, None, Some(&metrics));
+    assert_eq!(
+        metrics.trial_sieve_builds.load(Ordering::Relaxed),
+        0,
+        "Dual-partition sieve after single-partition warm-up must reuse cached TrialSieve"
+    );
+    assert_sieve_results_equivalent("single vs dual (DivisibleBy3)", &first_single, &dual_div3);
 }

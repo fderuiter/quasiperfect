@@ -701,6 +701,12 @@ fn bench_active_mask_rust_dfs_vs_unmasked_scan() {
         sigma_factors_u64: vec![],
         active_mask: crate::state::BitSet::new(), // unmasked
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let count_b = AtomicUsize::new(0);
     let pruned_b = AtomicUsize::new(0);
@@ -755,6 +761,12 @@ fn bench_active_mask_rust_dfs_vs_unmasked_scan() {
         sigma_factors_u64: vec![],
         active_mask: crate::state::BitSet::from_blocks(vec![u64::MAX; mask_len]),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let count_a = AtomicUsize::new(0);
     let pruned_a = AtomicUsize::new(0);

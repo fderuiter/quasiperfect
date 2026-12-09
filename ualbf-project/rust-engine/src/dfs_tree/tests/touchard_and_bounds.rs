@@ -208,8 +208,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 1: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 1: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 1: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }
@@ -287,8 +290,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 2: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 2: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 2: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }
@@ -367,8 +373,11 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::StaticComponentObstruction { .. } => {
                             panic!("Case 3: Pruned by StaticComponentObstruction")
                         }
-                        crate::trace::PruneReason::Mod3Reachability { .. } => {
-                            panic!("Case 3: Pruned by Mod3Reachability")
+                        crate::trace::PruneReason::Mod3Reachability { .. }
+                        | crate::trace::PruneReason::Mod72Reachability { .. }
+                        | crate::trace::PruneReason::Mod5Reachability { .. }
+                        | crate::trace::PruneReason::SpecialFactorParity => {
+                            panic!("Case 3: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
                         | crate::trace::PruneReason::OmittedTailMinFactors { .. }
@@ -405,11 +414,11 @@ fn test_dfs_context_ref_methods() {
             assert_eq!(ctx_ref.saved_states_len(), 0);
             assert_eq!(ctx_ref.bit_set().blocks, vec![0b1111]);
 
-            let mut diff = smallvec::SmallVec::new();
-            ctx_ref.intersect_bit_set(&[0b0011], &mut diff);
+            let mut diff = vec![0u64; 1];
+            ctx_ref.intersect_bit_set(&[0b0011], 0, &mut diff);
             assert_eq!(ctx_ref.bit_set().blocks, vec![0b0011]);
 
-            ctx_ref.undo_intersect_bit_set(&diff);
+            ctx_ref.undo_intersect_bit_set(0, &diff);
             assert_eq!(ctx_ref.bit_set().blocks, vec![0b1111]);
 
             let _mut_ref = ctx_ref.bit_set_mut();

@@ -14,6 +14,9 @@
 *.html diff=html
 *.astro diff=html
 
+# Unordered append-only Lean root import registry (lake build UALBF validates all imports)
+ualbf-project/lean4-proofs/UALBF.lean merge=union
+
 # Mark generated manifests, specifications, and telemetry artifacts to reduce PR diff noise
 # (intentionally keep standard 3-way merge so stale hashes are never silently merged)
 ualbf-project/proof_manifest.json linguist-generated=true
@@ -26,6 +29,9 @@ ualbf-project/lean4-proofs/UALBF/Engine/SearchState.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/FFI_generated.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/ManifestConstants.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/Certificate/Bound*Cert*.lean linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/Certificate/Bound*/*.lean linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/QPN/Div3Omega*Cert*.lean linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/QPN/Coprime3Omega*Cert*.lean linguist-generated=true
 ualbf-project/lean4-proofs/include/verification_lib.h linguist-generated=true
 ualbf-project/lean4-proofs/schema_generated.h linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true
@@ -34,4 +40,5 @@ ualbf-project/rust-engine/src/ffi_generated.rs linguist-generated=true
 ualbf-project/rust-engine/src/schema_generated.rs linguist-generated=true
 site/package-lock.json linguist-generated=true
 site-audit/package-lock.json linguist-generated=true
+site-data/verified_claims.json linguist-generated=true
 flake.lock linguist-generated=true

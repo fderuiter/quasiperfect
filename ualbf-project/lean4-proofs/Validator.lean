@@ -298,6 +298,9 @@ instance : FromJson LeafReason where
       let e ← getNatField j "e"
       pure (.sieveMod5 p e)
     | "touchard_mod24" => pure .touchardMod24
+    | "touchard_mod72" => pure .touchardMod72
+    | "mod5_reachability" => pure .mod5Reachability
+    | "special_factor_parity" => pure .specialFactorParity
     | "prasad_sunitha" =>
       let primeLimit ← getNatField j "prime_limit"
       let components ← getNatListField j "components"

@@ -90,6 +90,12 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
             sigma_factors_u64: sigma_u64,
             active_mask: active_mask.into(),
             sigma_mod24: u32::try_from(comp.sigma % Uint::from_u64(24)).unwrap_or(0),
+            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
+            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
+            special_factor_parity: 0,
+            euler_num: Uint::from_u64(comp.p),
+            euler_den: Uint::from_u64(comp.p - 1),
+            euler_overflowed: false,
         };
         stack.push((prefix, i + 1));
     }
@@ -154,6 +160,8 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
                     new_sf64.push(v);
                 }
             }
+            let (euler_num, euler_den, euler_overflowed) =
+                Prefix::compute_euler_product(&new_factors);
             let next_prefix = Prefix {
                 n_l: new_n,
                 s_l: new_s,
@@ -163,6 +171,12 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
                 sigma_factors_u64: new_sf64,
                 active_mask: new_mask.into(),
                 sigma_mod24: u32::try_from(new_s % Uint::from_u64(24)).unwrap_or(0),
+                sigma_mod72: u8::try_from(new_s % Uint::from_u64(72)).unwrap_or(0),
+                sigma_mod5: u8::try_from(new_s % Uint::from_u64(5)).unwrap_or(0),
+                special_factor_parity: 0,
+                euler_num,
+                euler_den,
+                euler_overflowed,
             };
             stack.push((next_prefix, j + 1));
         }
@@ -327,15 +341,25 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     // - Euler product = (3/2)*(5/4)*(7/6)*(11/10) = 2.40625 >= 2.0522 (div_3 ceiling),
     //   so EulerCeiling prunes the branch unconditionally (whether trace_tx is None or Some).
     // - s_l / n_l = 1500 / 1000 = 1.5 < 2.0, so OverflowKill does NOT fire.
-    let make_prefix_case = || Prefix {
-        n_l: Uint::from_u64(1000),
-        s_l: Uint::from_u64(1500),
-        last_idx: 4,
-        factors: vec![3, 5, 7, 11],
-        sigma_factors: vec![],
-        sigma_factors_u64: vec![],
-        active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
-        sigma_mod24: 19,
+    let make_prefix_case = || {
+        let factors = vec![3, 5, 7, 11];
+        let (euler_num, euler_den, euler_overflowed) = Prefix::compute_euler_product(&factors);
+        Prefix {
+            n_l: Uint::from_u64(1000),
+            s_l: Uint::from_u64(1500),
+            last_idx: 4,
+            factors,
+            sigma_factors: vec![],
+            sigma_factors_u64: vec![],
+            active_mask: vec![0u64; comps.len().div_ceil(64)].into(),
+            sigma_mod24: 19,
+            sigma_mod72: 19,
+            sigma_mod5: 4,
+            special_factor_parity: 0,
+            euler_num,
+            euler_den,
+            euler_overflowed,
+        }
     };
 
     let none_count = AtomicUsize::new(0);
@@ -498,6 +522,8 @@ fn test_explore_prefix_finds_small_prefix_plus_omitted_prime_square() {
 
     // Start from the small prefix (n_l = 61 < stop_threshold = 100, last_idx = 1 < len = 2)
     // so both real Lean FFI builds and stub builds execute explore_prefix_sequential cleanly.
+    let (euler_num, euler_den, euler_overflowed) =
+        Prefix::compute_euler_product(&[3, 5, 13, 17, 19, 23]);
     let mut curr = Prefix {
         n_l: Uint::from_u64(61),
         s_l: Uint::from_u64(111),
@@ -507,6 +533,12 @@ fn test_explore_prefix_finds_small_prefix_plus_omitted_prime_square() {
         sigma_factors_u64: vec![3, 37],
         active_mask: backbone.compatibility_matrix[0].clone().into(),
         sigma_mod24: (111 % 24) as u32,
+        sigma_mod72: 39,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num,
+        euler_den,
+        euler_overflowed,
     };
 
     explore_prefix(
@@ -605,6 +637,12 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     explore_prefix(
         None,
@@ -657,6 +695,12 @@ fn test_explore_prefix_coprime_to_3_evaluates_root_prefix_once() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     explore_prefix(
         Some(&[5]),
@@ -794,6 +838,7 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
     // Also verify a depth >= 4 exact QPN node emits Candidate and zero Prefix events.
     let lazy_cache = make_lazy_cache(comps.len());
     let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
+    let (qpn_en, qpn_ed, qpn_eo) = Prefix::compute_euler_product(&[3, 5, 7, 11]);
     let mut qpn_depth4 = Prefix {
         n_l: Uint::from_u64(225),
         s_l: Uint::from_u64(451), // 2 * 225 + 1
@@ -803,6 +848,12 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
         sigma_factors_u64: vec![451],
         active_mask: vec![].into(),
         sigma_mod24: 451 % 24,
+        sigma_mod72: 19,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: qpn_en,
+        euler_den: qpn_ed,
+        euler_overflowed: qpn_eo,
     };
     let active_primes = make_active_primes();
     let count = AtomicUsize::new(0);
@@ -840,15 +891,23 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
     if tel.total_branches < 1024 {
         LAST_TELEMETRY.store(TELEMETRY_UNINITIALIZED, Ordering::Relaxed);
         let leaf_count = AtomicUsize::new(1023);
+        let leaf_factors = vec![3, 101, 103, 107, 109, 113, 127];
+        let (leaf_en, leaf_ed, leaf_eo) = Prefix::compute_euler_product(&leaf_factors);
         let mut leaf_node = Prefix {
             n_l: stop_threshold,
             s_l: Uint::from_u64(19_993),
             last_idx: comps.len(),
-            factors: vec![3, 101, 103, 107, 109, 113, 127],
+            factors: leaf_factors,
             sigma_factors: vec![Uint::from_u64(19_993)],
             sigma_factors_u64: vec![19_993],
             active_mask: vec![].into(),
             sigma_mod24: 19_993 % 24,
+            sigma_mod72: ((19_993) % 72) as u8,
+            sigma_mod5: ((19_993) % 5) as u8,
+            special_factor_parity: 0,
+            euler_num: leaf_en,
+            euler_den: leaf_ed,
+            euler_overflowed: leaf_eo,
         };
         let _ = check_and_evaluate_node(
             &mut leaf_node,

@@ -222,6 +222,12 @@ def is_valid_code_file_path(code_path: str, repo_root: str, paper_dir: str) -> b
 
 
 GENERATED_PAPER_INPUTS = {"telemetry.tex", "verification_manifest.tex"}
+GENERATED_PAPER_LABELS: dict[str, set[str]] = {
+    "verification_manifest.tex": {
+        "tab:module_manifest",
+        "tab:verification_manifest",
+    },
+}
 
 _LEAN_DECL_PATTERN = re.compile(
     r"^\s*(?:(?:private|protected|noncomputable|unsafe|partial|local|scoped)\s+)*"
@@ -405,6 +411,9 @@ def validate_paper_sources(
                 pass
 
     labels = extract_paper_labels(paper_dir_abs)
+    for generated_file, generated_labels in GENERATED_PAPER_LABELS.items():
+        if not os.path.exists(os.path.join(paper_dir_abs, generated_file)):
+            labels |= generated_labels
     bib_keys = extract_bib_keys(paper_dir_abs)
     refs_data = extract_paper_refs(paper_dir_abs)
 

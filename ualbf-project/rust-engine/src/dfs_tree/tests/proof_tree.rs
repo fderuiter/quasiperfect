@@ -816,3 +816,127 @@ fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
         );
     }
 }
+
+#[test]
+fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    // 67^4 has sigma(67^4) = 20456441 = 761 * 26881, and 761^2 has sigma(761^2) = 579883 (prime ≡ 3 mod 8).
+    // Both pass Mod8ExpBound, SieveMod5, SieveMod3, and SieveMod8; 761 | sigma_prefix closes as PrefixSigmaCoprime { d: 761 }.
+    let state = CertBranchState::root()
+        .with_exact(67, 2)
+        .expect("67^4 fits")
+        .with_exact(761, 1)
+        .expect("761^2 fits");
+    let bound = Uint::from_u128(100_000_000_000_000_000_000u128);
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&state, bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed");
+    assert_eq!(
+        node,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::PrefixSigmaCoprime { d: 761 },
+        },
+        "expected PrefixSigmaCoprime {{ d: 761 }} when 761 | sigma(67^4), got {:?}",
+        node
+    );
+}
+
+#[test]
+fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() {
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    // 1. TouchardMod72 on fixed suffix with 3 | N:
+    //    3^4 = 81 (sigma = 121) and z = 167 satisfy 121 | (2 * 81 * 167^2 + 1) so
+    //    SuffixCongruence does not fire, while sigma(81 * 167^2) % 72 = 25 != 19.
+    let state_mod72 = CertBranchState::root().with_exact(3, 2).expect("3^4 fits");
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let fixed_reason = cert_bipartition_leaf_reason_with_state(&state_mod72, 167)
+        .expect("fixed suffix mod72 leaf reason should succeed");
+    assert_eq!(
+        fixed_reason,
+        CertLeafReason::TouchardMod72,
+        "expected TouchardMod72 for 3^4 * 167^2 (sigma % 72 = 25 != 19), got {:?}",
+        fixed_reason
+    );
+
+    // 2. Mod5Reachability on fixed suffix with 3 ∤ N, 5 ∤ N:
+    //    7^2 = 49 (sigma = 57) and prime z = 2969 satisfy 57 | (2 * 49 * 2969^2 + 1) and
+    //    sigma(49 * 2969^2) % 24 = 3 (passes TouchardMod72), while sigma % 5 = 2 (not in {1,3,4}).
+    let state_mod5 = CertBranchState::root()
+        .with_excluded(3)
+        .with_excluded(5)
+        .with_exact(7, 1)
+        .expect("7^2 fits");
+    let mod5_reason = cert_bipartition_leaf_reason_with_state(&state_mod5, 2969)
+        .expect("fixed suffix mod5 leaf reason should succeed");
+    assert_eq!(
+        mod5_reason,
+        CertLeafReason::Mod5Reachability,
+        "expected Mod5Reachability for 7^2 * 2969^2 (sigma % 24 = 3, sigma % 5 = 2), got {:?}",
+        mod5_reason
+    );
+
+    // 3. SpecialFactorParity on open suffix where no prime p ≡ 1 (mod 4) fits below bound:
+    //    3^2 (sigma = 13 ≡ 13 mod 72, 13 mod 24, 3 mod 5; 0 special factors) with omitted >= 5:
+    //    bound = 9 * 24 = 216 => 5^2 = 25 does not fit (9 * 25 = 225 > 216), so no p ≡ 1 (mod 4) fits.
+    //    On fixed suffix, SpecialFactorParity fires for even count; on open suffix, bound=216 forces
+    //    TargetBound or SpecialFactorParity. Use 3^2 * 7^2? No, 3 | sigma(7^2)=57.
+    //    Use 11^2 (val=121, sigma=133; 133 % 24 = 13, 133 % 5 = 3; 0 special factors), exclude 3 and 5,
+    //    bound = 121 * 168 = 20328 (next prime ≡ 1 mod 4 is 13, 13^2 = 169 => 121 * 169 = 20449 > 20328,
+    //    while 7^2 = 49 fits so TargetBound does NOT fire).
+    let state_parity = CertBranchState::root()
+        .with_excluded(3)
+        .with_excluded(5)
+        .with_exact(7, 1)
+        .expect("7^2 fits");
+    let parity_bound = Uint::from_u64(49 * 168);
+    let node_parity = build_proof_tree_node(&state_parity, parity_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for parity open suffix");
+    assert_eq!(
+        node_parity,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::SpecialFactorParity,
+        },
+        "expected SpecialFactorParity when even special factors and 13^2 exceeds bound, got {:?}",
+        node_parity
+    );
+
+    // 4. Verify JSON serialization and Lean AST rendering for all 3 new constructors.
+    for (reason, expected_json_tag, expected_lean_ctor) in [
+        (
+            CertLeafReason::TouchardMod72,
+            "\"touchard_mod72\"",
+            ".touchardMod72",
+        ),
+        (
+            CertLeafReason::Mod5Reachability,
+            "\"mod5_reachability\"",
+            ".mod5Reachability",
+        ),
+        (
+            CertLeafReason::SpecialFactorParity,
+            "\"special_factor_parity\"",
+            ".specialFactorParity",
+        ),
+    ] {
+        let json = serde_json::to_string(&reason).expect("serialize CertLeafReason");
+        assert!(
+            json.contains(expected_json_tag),
+            "JSON {} must contain {}",
+            json,
+            expected_json_tag
+        );
+        let roundtrip: CertLeafReason =
+            serde_json::from_str(&json).expect("deserialize CertLeafReason");
+        assert_eq!(roundtrip, reason);
+
+        let mut lean_rendered = String::new();
+        crate::dfs_tree::lean_cert::write_leaf_reason(&mut lean_rendered, &reason);
+        assert_eq!(
+            lean_rendered, expected_lean_ctor,
+            "Lean rendering {} must equal {}",
+            lean_rendered, expected_lean_ctor
+        );
+    }
+}

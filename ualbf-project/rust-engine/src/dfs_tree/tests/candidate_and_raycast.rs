@@ -18,6 +18,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
     {
         let mut curr_valid = make_prefix(1000, 1990, 0);
         curr_valid.sigma_mod24 = 3; // Touchard residue 3
+        curr_valid.sigma_mod72 = 19;
+        curr_valid.sigma_mod5 = 1;
+        curr_valid.special_factor_parity = 1;
         curr_valid.active_mask = vec![0xFFFFF; 1].into();
         curr_valid.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -40,6 +43,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         // Exact abundancy ratio boundary: s_l / n_l = 2000 / 1000 (= 2.0) passes
         let mut curr_exact_abundancy = make_prefix(1000, 2000, 0);
         curr_exact_abundancy.sigma_mod24 = 3;
+        curr_exact_abundancy.sigma_mod72 = 19;
+        curr_exact_abundancy.sigma_mod5 = 1;
+        curr_exact_abundancy.special_factor_parity = 1;
         curr_exact_abundancy.active_mask = vec![0xFFFFF; 1].into();
         curr_exact_abundancy.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -62,6 +68,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         // Overflowing prefix with s_l / n_l = 2050 / 1000 (= 2.05 > 2.0) must fail
         let mut curr_overflow = make_prefix(1000, 2050, 0);
         curr_overflow.sigma_mod24 = 3;
+        curr_overflow.sigma_mod72 = 19;
+        curr_overflow.sigma_mod5 = 1;
+        curr_overflow.special_factor_parity = 1;
         curr_overflow.active_mask = vec![0xFFFFF; 1].into();
         curr_overflow.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -88,6 +97,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         let exact_bound = Uint::from_u64(500);
         let mut curr_exact = make_prefix(500, 1000, 0); // 1000/500 = 2.0
         curr_exact.sigma_mod24 = 19; // Touchard residue 19
+        curr_exact.sigma_mod72 = 19;
+        curr_exact.sigma_mod5 = 1;
+        curr_exact.special_factor_parity = 1;
         curr_exact.active_mask = vec![0xFFFFF; 1].into();
         curr_exact.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -110,6 +122,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         // Prefix exceeding target bound (n_l = target_bound + 1) must fail
         let mut curr_exceeded = make_prefix(501, 1002, 0);
         curr_exceeded.sigma_mod24 = 19;
+        curr_exceeded.sigma_mod72 = 19;
+        curr_exceeded.sigma_mod5 = 1;
+        curr_exceeded.special_factor_parity = 1;
         curr_exceeded.active_mask = vec![0xFFFFF; 1].into();
         curr_exceeded.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -133,6 +148,9 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         for &res in &[3u32, 19u32] {
             let mut curr_touchard = make_prefix(100, 195, 0);
             curr_touchard.sigma_mod24 = res;
+            curr_touchard.sigma_mod72 = res as u8;
+            curr_touchard.sigma_mod5 = 1;
+            curr_touchard.special_factor_parity = 1;
             curr_touchard.active_mask = vec![0xFFFFF; 1].into();
             curr_touchard.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -242,6 +260,9 @@ fn test_raycast_inconclusive_fallback_to_dfs_search() {
     curr_inconclusive.active_mask = vec![1; 1].into();
     curr_inconclusive.factors = vec![3, 17, 19, 23, 29, 31, 37];
     curr_inconclusive.sigma_mod24 = 3;
+    curr_inconclusive.sigma_mod72 = 19;
+    curr_inconclusive.sigma_mod5 = 1;
+    curr_inconclusive.special_factor_parity = 1;
 
     let res_inconclusive = check_and_evaluate_node(
         &mut curr_inconclusive,
@@ -363,8 +384,11 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     std::env::set_var("UALBF_PROOF_MODE", "pure");
 
     // 1. Pure mode, 3-divisible with 2 possible factors (curr=[3], max_allowed_universe=1) -> pruned with lean 7-factor theorem
-    let mut curr_3_two = make_prefix(100, 195, 9);
+    let mut curr_3_two = make_prefix(100, 199, 9);
     curr_3_two.factors = vec![3];
+    curr_3_two.sigma_mod72 = 19;
+    curr_3_two.sigma_mod5 = 1;
+    curr_3_two.special_factor_parity = 1;
     curr_3_two.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_3_two, 0, 0, tb_1_rem);
     assert!(
@@ -385,8 +409,10 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     }
 
     // 2. Pure mode, 3-divisible with 5 possible factors (curr=[3], max_allowed_universe=4) -> pruned with lean 7-factor theorem
-    let mut curr_3_five = make_prefix(100, 195, 6);
+    let mut curr_3_five = make_prefix(100, 199, 6);
     curr_3_five.factors = vec![3];
+    curr_3_five.sigma_mod72 = 19;
+    curr_3_five.sigma_mod5 = 1;
     curr_3_five.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_3_five, 0, 0, tb_4_rem);
     assert!(
@@ -411,7 +437,9 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     }
 
     // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 8-factor theorem
-    let mut curr_c3 = make_prefix(100, 195, 4);
+    let mut curr_c3 = make_prefix(100, 199, 4);
+    curr_c3.sigma_mod72 = 19;
+    curr_c3.sigma_mod5 = 1;
     curr_c3.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_c3, 2, 10, tb_6_rem);
     assert!(!explore);
@@ -429,7 +457,9 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     }
 
     // 4. Pure mode, coprime to 15 with 6 possible factors -> pruned with lean 15-factor theorem
-    let mut curr_c15 = make_prefix(100, 195, 4);
+    let mut curr_c15 = make_prefix(100, 199, 4);
+    curr_c15.sigma_mod72 = 19;
+    curr_c15.sigma_mod5 = 1;
     curr_c15.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_c15, 2, 3, tb_6_rem);
     assert!(!explore);
@@ -450,8 +480,10 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
 
     // 5. Axiomatic mode, 3-divisible with 5 possible factors -> pruned with lean 7-factor theorem (no gap)
-    let mut curr_ax_gap = make_prefix(100, 195, 6);
+    let mut curr_ax_gap = make_prefix(100, 199, 6);
     curr_ax_gap.factors = vec![3];
+    curr_ax_gap.sigma_mod72 = 19;
+    curr_ax_gap.sigma_mod5 = 1;
     curr_ax_gap.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_ax_gap, 0, 0, tb_4_rem);
     assert!(!explore);
@@ -473,8 +505,11 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     }
 
     // 6. Axiomatic mode, 3-divisible with 2 possible factors (< 3) -> still stamped with lean 3-factor theorem
-    let mut curr_ax_proved = make_prefix(100, 195, 9);
+    let mut curr_ax_proved = make_prefix(100, 199, 9);
     curr_ax_proved.factors = vec![3];
+    curr_ax_proved.sigma_mod72 = 19;
+    curr_ax_proved.sigma_mod5 = 1;
+    curr_ax_proved.special_factor_parity = 1;
     curr_ax_proved.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_ax_proved, 0, 0, tb_1_rem);
     assert!(!explore);

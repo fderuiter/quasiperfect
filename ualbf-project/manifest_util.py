@@ -377,6 +377,7 @@ class BoundsConfig:
     lattice_target_penalty_base: float
     prime_factor_list: list[int]
     static_suffix_bounds: list[int]
+    static_suffix_bounds_offset: list[list[int]]
 
 
 def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
@@ -455,6 +456,9 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
         lattice_target_penalty_base=bounds.get("lattice_target_penalty_base", 1e9),
         prime_factor_list=list(bounds.get("prime_factor_list", [])),
         static_suffix_bounds=list(bounds.get("static_suffix_bounds", [])),
+        static_suffix_bounds_offset=[
+            list(row) for row in bounds.get("static_suffix_bounds_offset", [])
+        ],
     )
 
 
@@ -466,6 +470,12 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
     touchard_residues_str = ", ".join(map(str, cfg.touchard_residues))
     crt_moduli_str = ", ".join(map(str, cfg.crt_moduli))
     conjectural_str = str(cfg.conjectural_active).lower()
+    offset_count = len(cfg.static_suffix_bounds_offset)
+    offset_len = (
+        len(cfg.static_suffix_bounds_offset[0])
+        if cfg.static_suffix_bounds_offset
+        else 0
+    )
 
     # Tuple layout: (name, rust_type, value_expr, include_in_verus, verus_type_override)
     const_table: list[tuple[str, str, str, bool, str | None]] = [
@@ -565,6 +575,20 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
             "LATTICE_TARGET_PENALTY_BASE",
             "f64",
             str(cfg.lattice_target_penalty_base),
+            False,
+            None,
+        ),
+        (
+            "STATIC_SUFFIX_BOUNDS_OFFSET_COUNT",
+            "usize",
+            str(offset_count),
+            False,
+            None,
+        ),
+        (
+            "STATIC_SUFFIX_BOUNDS_OFFSET_LEN",
+            "usize",
+            str(offset_len),
             False,
             None,
         ),
