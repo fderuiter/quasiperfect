@@ -656,8 +656,73 @@ fn test_mul_mod_u512_and_modpow_u256_microbenchmark() {
     }
     let pow128_us = t3.elapsed().as_micros();
 
+    let mut add_acc = Uint::from_u128(0x1234_5678_9abc_def0_fedc_ba98_7654_3211);
+    let t4 = std::time::Instant::now();
+    for _ in 0..iterations {
+        add_acc = std::hint::black_box(add_mod_u256(std::hint::black_box(add_acc), step128, m128));
+    }
+    let add128_us = t4.elapsed().as_micros();
+    let expected_add = add_mod_u256(
+        Uint::from_u128(0x1234_5678_9abc_def0_fedc_ba98_7654_3211),
+        mul_mod_u512(step128, Uint::from_u64(iterations), m128),
+        m128,
+    );
+    assert_eq!(add_acc, expected_add);
+
+    let gcd_iters: u64 = 10_000;
+    let t5 = std::time::Instant::now();
+    for i in 0..gcd_iters {
+        let a = Uint::from_u64(18_446_744_073_709_551_557 - i);
+        let b = Uint::from_u64(9_876_543_210_987_654_323 + i);
+        let g = std::hint::black_box(gcd_u256(std::hint::black_box(a), std::hint::black_box(b)));
+        assert!(g >= Uint::one());
+    }
+    let gcd64_us = t5.elapsed().as_micros();
+
+    let t6 = std::time::Instant::now();
+    for i in 0..gcd_iters {
+        let a = m128 - Uint::from_u64(i);
+        let b = step128 + Uint::from_u64(i);
+        let g = std::hint::black_box(gcd_u256(std::hint::black_box(a), std::hint::black_box(b)));
+        assert!(g >= Uint::one());
+    }
+    let gcd128_us = t6.elapsed().as_micros();
+
+    let prime_iters: u64 = 500;
+    let t7 = std::time::Instant::now();
+    for i in 0..prime_iters {
+        let cand = Uint::from_u64(18_446_744_073_709_551_557 - 2 * i);
+        let _ = std::hint::black_box(verified_is_prime_low(std::hint::black_box(cand)));
+    }
+    let prime_low_us = t7.elapsed().as_micros();
+
+    let rho_iters: u64 = 20;
+    let rho_semiprime_68 = Uint::from_u128(1_000_003u128 * 1_000_000_000_039u128);
+    let t8 = std::time::Instant::now();
+    for _ in 0..rho_iters {
+        let f = std::hint::black_box(pollard_rho_brent_u256(std::hint::black_box(
+            rho_semiprime_68,
+        )))
+        .expect("pollard_rho_brent_u256 should factor 68-bit semiprime");
+        assert!(f > Uint::one() && f < rho_semiprime_68);
+        assert_eq!(rho_semiprime_68 % f, Uint::zero());
+    }
+    let rho_us = t8.elapsed().as_micros();
+
+    let qf_iters: u64 = 50;
+    let qf_prime_above_64 = Uint::from_u128(18_446_744_073_709_551_629u128); // 2^64 + 13
+    let qf_smooth_above_64 = Uint::from_u128(2 * 3 * 5 * 7 * 9_973u128) * m64;
+    let t9 = std::time::Instant::now();
+    for _ in 0..qf_iters {
+        let r1 = std::hint::black_box(quick_factor_u256(std::hint::black_box(qf_prime_above_64)));
+        assert!(r1.is_complete());
+        let r2 = std::hint::black_box(quick_factor_u256(std::hint::black_box(qf_smooth_above_64)));
+        assert!(r2.is_complete());
+    }
+    let quick_factor_us = t9.elapsed().as_micros();
+
     eprintln!(
-        "[microbench] mul_mod_u512(64b x{iterations})={mul64_us}us, mul_mod_u512(128b x{iterations})={mul128_us}us, modpow_u256(64b x{pow_iters})={pow64_us}us, modpow_u256(128b x{pow_iters})={pow128_us}us"
+        "[microbench] mul_mod_u512(64b x{iterations})={mul64_us}us, mul_mod_u512(128b x{iterations})={mul128_us}us, modpow_u256(64b x{pow_iters})={pow64_us}us, modpow_u256(128b x{pow_iters})={pow128_us}us, add_mod_u256(128b x{iterations})={add128_us}us, gcd_u256(64b x{gcd_iters})={gcd64_us}us, gcd_u256(128b x{gcd_iters})={gcd128_us}us, verified_is_prime_low(64b x{prime_iters})={prime_low_us}us, pollard_rho_brent_u256(68b x{rho_iters})={rho_us}us, quick_factor_u256(>64b x{qf_iters})={quick_factor_us}us"
     );
 }
 
@@ -1394,4 +1459,472 @@ fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
             .any(|w| w.witness_type == sentinel_type),
         "clear_compositeness_witnesses must clear all shards"
     );
+}
+
+fn limbs_to_uint(limbs: [u64; 8], active_limbs: usize) -> Uint {
+    let mut bytes = [0u8; 64];
+    for (i, &limb) in limbs.iter().take(active_limbs).enumerate() {
+        bytes[i * 8..(i + 1) * 8].copy_from_slice(&limb.to_le_bytes());
+    }
+    Uint::from_le_bytes(bytes)
+}
+
+#[test]
+fn test_add_mod_u256_boundaries_against_biguint() {
+    let u256_max =
+        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
+    let moduli = [
+        Uint::one(),
+        Uint::from_u64(2),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(1u128 << 64),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::one(),
+        u256_max,
+        u256_max + Uint::one(),
+        Uint::MAX - Uint::one(),
+        Uint::MAX,
+    ];
+    let operands = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(u64::MAX - 1),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(u128::MAX - 1),
+        Uint::from_u128(u128::MAX),
+        u256_max - Uint::one(),
+        u256_max,
+        Uint::MAX - Uint::one(),
+        Uint::MAX,
+    ];
+
+    for &m in &moduli {
+        let m_big = crate::biguint_verify::uint_to_biguint(m);
+        for &a in &operands {
+            let a_big = crate::biguint_verify::uint_to_biguint(a);
+            for &b in &operands {
+                let b_big = crate::biguint_verify::uint_to_biguint(b);
+                let expected =
+                    crate::biguint_verify::biguint_to_uint(&((&a_big + &b_big) % &m_big)).unwrap();
+                assert_eq!(
+                    add_mod_u256(a, b, m),
+                    expected,
+                    "add_mod_u256 mismatch for a={a}, b={b}, m={m}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "m must be greater than 0")]
+fn test_add_mod_u256_zero_modulus_panics() {
+    let _ = add_mod_u256(Uint::from_u64(5), Uint::from_u64(7), Uint::zero());
+}
+
+#[test]
+#[should_panic(expected = "m must be greater than 0")]
+fn test_pow_mod_u128_zero_modulus_panics() {
+    let _ = pow_mod_u128(5, 3, 0);
+}
+
+#[test]
+fn test_modpow_u256_and_pow_mod_u128_boundaries() {
+    // modulus <= 1 returns 0
+    assert_eq!(
+        modpow_u256(Uint::from_u64(5), Uint::from_u64(3), Uint::zero()),
+        Uint::zero()
+    );
+    assert_eq!(
+        modpow_u256(Uint::from_u64(5), Uint::from_u64(3), Uint::one()),
+        Uint::zero()
+    );
+    assert_eq!(
+        modpow_u256(Uint::zero(), Uint::zero(), Uint::one()),
+        Uint::zero()
+    );
+    assert_eq!(pow_mod_u128(5, 3, 1), 0);
+    assert_eq!(pow_mod_u128(0, 0, 1), 0);
+
+    // exp == 0 with modulus > 1 returns 1
+    assert_eq!(pow_mod_u128(0, 0, 7), 1);
+    assert_eq!(pow_mod_u128(u128::MAX, 0, u128::MAX), 1);
+    assert_eq!(
+        modpow_u256(Uint::MAX, Uint::zero(), Uint::from_u64(7)),
+        Uint::one()
+    );
+    assert_eq!(modpow_u256(Uint::MAX, Uint::zero(), Uint::MAX), Uint::one());
+
+    let u256_max =
+        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
+    let bases = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::from_u64(17),
+        u256_max,
+        Uint::MAX,
+    ];
+    let exps = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(2),
+        Uint::from_u64(65537),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::one(),
+        (Uint::one() << 200) + Uint::from_u64(13),
+    ];
+    let moduli = [
+        Uint::from_u64(2),
+        Uint::from_u64(18_446_744_073_709_551_557),
+        Uint::from_u128(u128::MAX - 158),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::from_u64(2),
+        u256_max,
+        (Uint::one() << 300) + Uint::from_u64(157),
+        Uint::MAX,
+    ];
+
+    for &m in &moduli {
+        let m_big = crate::biguint_verify::uint_to_biguint(m);
+        for &b in &bases {
+            let b_big = crate::biguint_verify::uint_to_biguint(b);
+            for &e in &exps {
+                let e_big = crate::biguint_verify::uint_to_biguint(e);
+                let expected =
+                    crate::biguint_verify::biguint_to_uint(&b_big.modpow(&e_big, &m_big)).unwrap();
+                assert_eq!(
+                    modpow_u256(b, e, m),
+                    expected,
+                    "modpow_u256 mismatch for base={b}, exp={e}, modulus={m}"
+                );
+            }
+        }
+    }
+}
+
+fn reference_gcd_biguint(
+    mut a: num_bigint::BigUint,
+    mut b: num_bigint::BigUint,
+) -> num_bigint::BigUint {
+    use num_traits::Zero;
+    while !b.is_zero() {
+        let r = a % &b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+#[test]
+fn test_gcd_u256_boundaries_and_downcast() {
+    let u256_max =
+        <Uint as bnum::cast::CastFrom<bnum::types::U256>>::cast_from(bnum::types::U256::MAX);
+    let values = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(42),
+        Uint::from_u64(u64::MAX),
+        Uint::from_u128(1u128 << 64),
+        Uint::from_u128(u128::MAX),
+        Uint::from_u128(u128::MAX) + Uint::one(),
+        u256_max,
+        (Uint::one() << 300) * Uint::from_u64(1_000_000_007),
+        (Uint::one() << 450) + Uint::from_u64(9973),
+        Uint::MAX - Uint::one(),
+        Uint::MAX,
+    ];
+
+    for &x in &values {
+        assert_eq!(gcd_u256(Uint::zero(), x), x);
+        assert_eq!(gcd_u256(x, Uint::zero()), x);
+        assert_eq!(gcd_u256(x, x), x);
+    }
+
+    for &a in &values {
+        let a_big = crate::biguint_verify::uint_to_biguint(a);
+        for &b in &values {
+            let b_big = crate::biguint_verify::uint_to_biguint(b);
+            let expected = crate::biguint_verify::biguint_to_uint(&reference_gcd_biguint(
+                a_big.clone(),
+                b_big,
+            ))
+            .unwrap();
+            assert_eq!(
+                gcd_u256(a, b),
+                expected,
+                "gcd_u256 mismatch for a={a}, b={b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn test_tonelli_shanks_multi_width_and_cached_crt_parity() {
+    // Primes across 64-bit, 128-bit, and 256-bit widths
+    let primes = [
+        Uint::from_u64(2),
+        Uint::from_u64(18_446_744_073_709_551_557), // 2^64 - 59
+        Uint::from_u128(u128::MAX - 158),           // 2^128 - 159
+        (Uint::one() << 255) - Uint::from_u64(19),  // 2^255 - 19
+    ];
+
+    assert_eq!(tonelli_shanks(Int::from_u32(5), Int::zero()), None);
+    assert_eq!(tonelli_shanks(Int::from_u32(5), -Int::from_u32(7)), None);
+
+    for &p_u in &primes {
+        let p = p_u.as_int();
+        assert_eq!(tonelli_shanks(Int::zero(), p), Some(Int::zero()));
+        let x = Uint::from_u64(123_456_789) % p_u;
+        let sq = mul_mod_u512(x, x, p_u).as_int();
+        let r = tonelli_shanks(sq, p).expect("square must have a root");
+        assert_eq!(mul_mod_u512(r.as_uint(), r.as_uint(), p_u), sq.as_uint());
+        // Negative and unreduced residue inputs
+        let r_neg = tonelli_shanks(sq - p, p).expect("negative congruent square must have a root");
+        assert_eq!(
+            mul_mod_u512(r_neg.as_uint(), r_neg.as_uint(), p_u),
+            sq.as_uint()
+        );
+        let r_unred =
+            tonelli_shanks(sq + p, p).expect("unreduced congruent square must have a root");
+        assert_eq!(
+            mul_mod_u512(r_unred.as_uint(), r_unred.as_uint(), p_u),
+            sq.as_uint()
+        );
+    }
+
+    // Verify cached CRT via composite_tonelli_shanks across >128-bit product of odd primes
+    let p1 = Uint::from_u64(18_446_744_073_709_551_557);
+    let p2 = Uint::from_u64(18_446_744_073_709_551_533);
+    let p3 = Uint::from_u64(1_000_000_007);
+    let factors = [p1, p2, p3];
+    let n = Int::from_u64(49); // 7^2 is a quadratic residue mod every prime
+    let mut iter = composite_tonelli_shanks(n, &factors);
+    let roots: Vec<Int> = iter.by_ref().collect();
+    assert!(!iter.math_interruption);
+    assert_eq!(roots.len(), 8);
+    let total_mod = p1 * p2 * p3;
+    for r in roots {
+        assert!(r >= Int::zero());
+        assert!(r.as_uint() < total_mod);
+        assert_eq!(
+            mul_mod_u512(r.as_uint(), r.as_uint(), total_mod),
+            Uint::from_u64(49)
+        );
+    }
+}
+
+#[test]
+fn test_find_compositeness_witness_and_verified_is_prime_low_boundaries() {
+    // Out-of-range inputs (<= 1 and >= 2^64)
+    for x in [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u128(1u128 << 64),
+        Uint::from_u128(1u128 << 64) + Uint::from_u64(13),
+        Uint::MAX,
+    ] {
+        assert_eq!(find_compositeness_witness(x), None);
+        assert!(!verified_is_prime_low(x));
+    }
+
+    // Divisor witnesses preserve exact 12-base order
+    let w_even = find_compositeness_witness(Uint::from_u64(2 * 3 * 5)).unwrap();
+    assert_eq!(w_even.witness_type, "divisor");
+    assert_eq!(w_even.witness, 2);
+
+    let w_37 = find_compositeness_witness(Uint::from_u64(37 * 41)).unwrap();
+    assert_eq!(w_37.witness_type, "divisor");
+    assert_eq!(w_37.witness, 37);
+
+    // 341_550_071_728_321 = 10_670_053 * 32_010_157 is a strong pseudoprime to bases 2..=19,
+    // so the first Miller-Rabin witness in bases_12 must be 23.
+    let spsp = Uint::from_u64(341_550_071_728_321);
+    assert!(!verified_is_prime_low(spsp));
+    let w_mr = find_compositeness_witness(spsp).unwrap();
+    assert_eq!(
+        w_mr,
+        CompositenessWitness {
+            candidate: 341_550_071_728_321,
+            witness_type: "miller_rabin".to_string(),
+            witness: 23,
+        }
+    );
+
+    // Largest 64-bit prime 2^64 - 59
+    let largest_u64_prime = Uint::from_u64(18_446_744_073_709_551_557);
+    assert!(verified_is_prime_low(largest_u64_prime));
+    assert_eq!(find_compositeness_witness(largest_u64_prime), None);
+}
+
+#[test]
+fn test_pollard_rho_brent_and_quick_factor_downcast_boundaries() {
+    // Pollard's rho edge cases
+    assert_eq!(pollard_rho_brent_u256(Uint::one()), None);
+    assert_eq!(
+        pollard_rho_brent_u256(Uint::from_u64(100)),
+        Some(Uint::from_u64(2))
+    );
+
+    // 64-bit, 128-bit, and >128-bit semiprimes/composites
+    let rho_cases = [
+        Uint::from_u64(10_007 * 10_009),
+        Uint::from_u128(1_000_003u128 * 1_000_000_000_039u128),
+        Uint::from_u128(1_000_003u128) * Uint::from_u128(18_446_744_073_709_551_629u128),
+        ((Uint::one() << 128) + Uint::from_u64(51)) * Uint::from_u64(10_007),
+    ];
+    for &n in &rho_cases {
+        let d = pollard_rho_brent_u256(n).expect("pollard_rho_brent_u256 must find a factor");
+        assert!(d > Uint::one() && d < n);
+        assert_eq!(n % d, Uint::zero());
+    }
+
+    // quick_factor_u256 downcasting from >2^128 -> u128 -> u64, including repeated boundary primes
+    let p_64 = Uint::from_u64(18_446_744_073_709_551_557); // 2^64 - 59
+    let p_above_64 = Uint::from_u128(18_446_744_073_709_551_629); // 2^64 + 13
+    let cases = [
+        Uint::zero(),
+        Uint::one(),
+        Uint::from_u64(9_973 * 9_973),
+        Uint::from_u128(2 * 3 * 5 * 9_973 * 9_973) * p_64,
+        (Uint::one() << 130) * Uint::from_u64(9_973) * Uint::from_u64(10_007),
+        Uint::from_u64(2 * 3 * 7 * 9_973) * p_above_64,
+    ];
+
+    for &n in &cases {
+        match quick_factor_u256(n) {
+            FactorizationResult::Complete(facs) => {
+                if n <= Uint::one() {
+                    assert!(facs.is_empty());
+                } else {
+                    let mut prod = Uint::one();
+                    for window in facs.windows(2) {
+                        assert!(window[0] <= window[1], "factors must be sorted");
+                    }
+                    for &f in &facs {
+                        assert!(verified_is_prime(f), "factor {f} must be prime");
+                        prod *= f;
+                    }
+                    assert_eq!(prod, n, "product of factors must equal {n}");
+                }
+            }
+            other => panic!("Expected Complete factorization for {n}, got {other:?}"),
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn prop_add_mod_u256_all_widths(
+        a_limbs in any::<[u64; 8]>(),
+        b_limbs in any::<[u64; 8]>(),
+        m_limbs in any::<[u64; 8]>(),
+        m_regime in 0u8..4u8,
+        a_unreduced in any::<bool>(),
+        b_unreduced in any::<bool>(),
+    ) {
+        let active_limbs = match m_regime {
+            0 => 1,
+            1 => 2,
+            2 => 4,
+            _ => 8,
+        };
+        let mut m = limbs_to_uint(m_limbs, active_limbs);
+        if m == Uint::zero() {
+            m = Uint::one();
+        }
+        let a_raw = limbs_to_uint(a_limbs, 8);
+        let b_raw = limbs_to_uint(b_limbs, 8);
+        let a = if a_unreduced { a_raw } else { a_raw % m };
+        let b = if b_unreduced { b_raw } else { b_raw % m };
+
+        let a_big = crate::biguint_verify::uint_to_biguint(a);
+        let b_big = crate::biguint_verify::uint_to_biguint(b);
+        let m_big = crate::biguint_verify::uint_to_biguint(m);
+        let expected =
+            crate::biguint_verify::biguint_to_uint(&((a_big + b_big) % m_big)).unwrap();
+        prop_assert_eq!(add_mod_u256(a, b, m), expected);
+    }
+
+    #[test]
+    fn prop_modpow_u256_all_widths(
+        base_limbs in any::<[u64; 8]>(),
+        exp_u in 0u64..2000u64,
+        m_limbs in any::<[u64; 8]>(),
+        m_regime in 0u8..4u8,
+        base_unreduced in any::<bool>(),
+    ) {
+        let active_limbs = match m_regime {
+            0 => 1,
+            1 => 2,
+            2 => 4,
+            _ => 8,
+        };
+        let mut m = limbs_to_uint(m_limbs, active_limbs);
+        if m <= Uint::one() {
+            m = Uint::from_u64(2);
+        }
+        let base_raw = limbs_to_uint(base_limbs, 8);
+        let base = if base_unreduced { base_raw } else { base_raw % m };
+        let exp = Uint::from_u64(exp_u);
+
+        let b_big = crate::biguint_verify::uint_to_biguint(base);
+        let e_big = crate::biguint_verify::uint_to_biguint(exp);
+        let m_big = crate::biguint_verify::uint_to_biguint(m);
+        let expected =
+            crate::biguint_verify::biguint_to_uint(&b_big.modpow(&e_big, &m_big)).unwrap();
+        prop_assert_eq!(modpow_u256(base, exp, m), expected);
+    }
+
+    #[test]
+    fn prop_gcd_u256_all_widths(
+        a_limbs in any::<[u64; 8]>(),
+        b_limbs in any::<[u64; 8]>(),
+        a_regime in 0u8..4u8,
+        b_regime in 0u8..4u8,
+    ) {
+        let a_active = match a_regime { 0 => 1, 1 => 2, 2 => 4, _ => 8 };
+        let b_active = match b_regime { 0 => 1, 1 => 2, 2 => 4, _ => 8 };
+        let a = limbs_to_uint(a_limbs, a_active);
+        let b = limbs_to_uint(b_limbs, b_active);
+
+        let a_big = crate::biguint_verify::uint_to_biguint(a);
+        let b_big = crate::biguint_verify::uint_to_biguint(b);
+        let expected =
+            crate::biguint_verify::biguint_to_uint(&reference_gcd_biguint(a_big, b_big)).unwrap();
+        prop_assert_eq!(gcd_u256(a, b), expected);
+    }
+
+    #[test]
+    fn prop_quick_factor_u256_multi_width_products(
+        small_exp_2 in 0u32..140u32,
+        small_idx_a in 0usize..10usize,
+        small_idx_b in 0usize..10usize,
+        med_idx in 0usize..4usize,
+    ) {
+        let small_primes = [3u64, 5, 7, 11, 13, 97, 997, 4999, 9967, 9973];
+        let med_primes = [10_007u64, 10_009, 100_003, 1_000_003];
+        let n = (Uint::one() << small_exp_2)
+            * Uint::from_u64(small_primes[small_idx_a])
+            * Uint::from_u64(small_primes[small_idx_b])
+            * Uint::from_u64(med_primes[med_idx]);
+
+        match quick_factor_u256(n) {
+            FactorizationResult::Complete(facs) => {
+                let mut prod = Uint::one();
+                for window in facs.windows(2) {
+                    prop_assert!(window[0] <= window[1]);
+                }
+                for &f in &facs {
+                    prop_assert!(verified_is_prime(f));
+                    prod *= f;
+                }
+                prop_assert_eq!(prod, n);
+            }
+            other => prop_assert!(false, "Expected Complete factorization, got {:?}", other),
+        }
+    }
 }
