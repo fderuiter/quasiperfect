@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import cli_util
@@ -403,7 +404,7 @@ class TestProofTreeWrapperCertificateModes:
 
         monkeypatch.setattr(verify_cert, "verify_meta_certificate", lambda *a, **k: [])
         monkeypatch.setattr(
-            verify_cert, "verify_meta_certificate_traces", lambda *a, **k: None
+            verify_cert, "audit_verified_certificates", lambda *a, **k: None
         )
 
         def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
@@ -451,6 +452,8 @@ class TestProofTreeWrapperCertificateModes:
                     "total_execution_time_ms": 2,
                     "math_interruptions": 0,
                     "bounds_exceeded": False,
+                    "sieve_limit": 0,
+                    "max_exponent": 0,
                 },
             }
 
@@ -459,13 +462,18 @@ class TestProofTreeWrapperCertificateModes:
 
         monkeypatch.chdir(tmp_path)
         monkeypatch.setattr(
-            verify_cert, "build_verified_manifest_context", lambda *a, **k: {}
+            verify_cert,
+            "build_verified_manifest_context",
+            lambda *a, **k: types.SimpleNamespace(manifest_hash="a" * 64),
         )
         monkeypatch.setattr(
             verify_cert, "verify_certificate", lambda *a, **k: next(certs_iter)
         )
         monkeypatch.setattr(verify_cert, "check_continuity", lambda *a, **k: None)
         monkeypatch.setattr(verify_cert, "verify_telemetry_paths", lambda *a, **k: None)
+        monkeypatch.setattr(
+            verify_cert, "audit_verified_certificates", lambda *a, **k: None
+        )
 
         def _fake_verify_proof_tree(path, validator_bin=None, timeout=300):
             called.append(path)

@@ -2132,12 +2132,21 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
         "Emitted proof tree must never contain unverified ruleB_pruning"
     );
     assert!(
-        json.contains("split_prime_power"),
-        "Emitted proof tree should exercise prime-power splits"
+        json.contains("abundancy_tail_bound"),
+        "Bound 10,000 should be refuted directly by abundancy_tail_bound"
+    );
+
+    let cert_100k = emit_bounded_proof_tree(100_000);
+    let json_100k = serde_json::to_string(&cert_100k).unwrap();
+    assert!(
+        json_100k.contains("split_prime_power")
+            && (json_100k.contains("split_min_prime")
+                || json_100k.contains("abundancy_tail_bound")),
+        "Emitted proof tree at 100,000 should exercise both prime-power splits and complete recursive tail/min-prime rules"
     );
     assert!(
-        json.contains("mod8_exp_bound") && json.contains("div3_omega7"),
-        "Emitted proof tree should exercise the new verified leaf rules before bipartition fallback"
+        json_100k.contains("mod8_exp_bound"),
+        "Emitted proof tree at 100,000 should exercise mod8_exp_bound before bipartition fallback"
     );
 }
 
@@ -3700,6 +3709,183 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     );
 }
 
+fn collect_tree_stats(
+    node: &crate::trace::CertTreeNode,
+    max_exp_by_prime: &mut std::collections::HashMap<u64, u32>,
+    saw_abundancy_tail: &mut bool,
+    saw_split_min_prime: &mut bool,
+) {
+    use crate::trace::{CertLeafReason, CertTreeNode};
+    match node {
+        CertTreeNode::Leaf { reason } => {
+            if matches!(reason, CertLeafReason::AbundancyTailBound { .. }) {
+                *saw_abundancy_tail = true;
+            }
+        }
+        CertTreeNode::SplitPrimePower {
+            p,
+            e,
+            not_div,
+            exact,
+            higher,
+        } => {
+            let entry = max_exp_by_prime.entry(*p).or_insert(0);
+            if *e > *entry {
+                *entry = *e;
+            }
+            collect_tree_stats(
+                not_div,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+            collect_tree_stats(
+                exact,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+            collect_tree_stats(
+                higher,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+        }
+        CertTreeNode::SplitMinPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        } => {
+            *saw_split_min_prime = true;
+            collect_tree_stats(
+                no_more,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+            for child in children {
+                collect_tree_stats(
+                    &child.tree,
+                    max_exp_by_prime,
+                    saw_abundancy_tail,
+                    saw_split_min_prime,
+                );
+            }
+            collect_tree_stats(
+                tail,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+        }
+        CertTreeNode::SplitBipartition { children, .. } => {
+            for child in children {
+                collect_tree_stats(
+                    &child.tree,
+                    max_exp_by_prime,
+                    saw_abundancy_tail,
+                    saw_split_min_prime,
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn test_complete_recursive_proof_tree_scales_past_10e12_deterministically() {
+    let bound_13: u128 = 10_000_000_000_000;
+    let cert_a = emit_bounded_proof_tree(bound_13);
+    let cert_b = emit_bounded_proof_tree(bound_13);
+    assert_eq!(cert_a, cert_b, "Proof-tree emission must be deterministic");
+    assert_eq!(cert_a.bound, bound_13.to_string());
+
+    let bound_14: u128 = 100_000_000_000_000;
+    let cert_14 = emit_bounded_proof_tree(bound_14);
+    let mut max_exp = std::collections::HashMap::new();
+    let mut saw_tail = false;
+    let mut saw_split_min = false;
+    collect_tree_stats(
+        &cert_14.tree,
+        &mut max_exp,
+        &mut saw_tail,
+        &mut saw_split_min,
+    );
+
+    assert!(
+        saw_tail,
+        "Expected AbundancyTailBound leaves in complete recursive proof tree"
+    );
+    assert!(
+        saw_split_min,
+        "Expected SplitMinPrime dynamic next-prime bound nodes in complete recursive proof tree"
+    );
+    // Unbounded even exponents: 3^(2e) must exceed 2e = 8 (i.e. e >= 5, 2e >= 10) at bound 10^14.
+    let max_e_3 = max_exp.get(&3).copied().unwrap_or(0);
+    assert!(
+        max_e_3 >= 10,
+        "Expected unbounded even exponents for p=3 (e >= 10, 2e >= 20), got max e={}",
+        max_e_3
+    );
+    // Prime p=5 has mod-8 obstructions at 5^2 (sigma=31) and 5^4 (sigma=781=11*71),
+    // yet its higher exponents 5^6, 5^8, 5^10... must still be explored rather than dropped.
+    let max_e_5 = max_exp.get(&5).copied().unwrap_or(0);
+    assert!(
+        max_e_5 >= 5,
+        "Expected p=5 higher exponents (e >= 5, 2e >= 10) to be explored despite low-power mod-8 obstructions, got max e={}",
+        max_e_5
+    );
+}
+
+#[test]
+fn test_single_prime_quadratic_and_two_prime_terminal_helpers() {
+    // At prefix 3^2 = 9 (sigma = 13), min_prime = 5, bound = 100:
+    // 9 * 5^4 = 5625 > 100, so SinglePrimeQuadratic must refute the entire tail.
+    let state_3 = CertBranchState::root().with_exact(3, 1).unwrap();
+    assert!(
+        cert_check_single_prime_quadratic(&state_3, 100),
+        "SinglePrimeQuadratic should refute prefix=9, min_prime=5 for bound=100"
+    );
+    // For bound = 10^14 and min_prime = 320_001 (> 316,227), 9 * 320001^4 > 10^14,
+    // so SinglePrimeQuadratic refutes all primes q >= 320,001 without any sieve cap.
+    let state_high_min = state_3.with_min_prime(320_001);
+    assert!(
+        cert_check_single_prime_quadratic(&state_high_min, 100_000_000_000_000),
+        "SinglePrimeQuadratic must handle primes above 316,227 without truncation"
+    );
+    // At prefix 3^2 = 9, min_prime = 5, bound = 100_000:
+    // 9 * 5^6 = 140,625 > 100,000, so TwoPrimeTerminal should refute the branch.
+    let p_max = cert_check_two_prime_terminal(&state_3, 100_000, 2000);
+    assert!(
+        p_max.is_some(),
+        "TwoPrimeTerminal should refute prefix=9, min_prime=5 for bound=100_000"
+    );
+}
+
+#[test]
+fn test_generate_recursive_work_units_covers_both_partitions_without_components() {
+    let target_bound = Uint::from_u128(100_000_000_000_000);
+    let mut ranges = crate::distributed::generate_recursive_work_units(
+        &target_bound,
+        1,
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+    );
+    ranges.extend(crate::distributed::generate_recursive_work_units(
+        &target_bound,
+        1,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ));
+    assert!(
+        ranges.len() >= 4,
+        "Expected multiple recursive subtree work units, got {}",
+        ranges.len()
+    );
+    crate::distributed::verify_both_partitions_complete(&ranges).expect(
+        "Recursive work units must form a complete continuous cover for both mod-3 partitions",
+    );
+}
+
 #[test]
 fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
     let _guard = crate::lean_ffi::ENV_LOCK.lock().unwrap();
@@ -3973,8 +4159,18 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
         "Expected OmittedTailStarvation trace event, got {:?}",
         events[0].reason
     );
+    assert_eq!(
+        events[0].verification_status,
+        "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional"
+    );
     let json = crate::trace::serialize_trace_event_to_json_line(&events[0]).unwrap();
     assert!(json.contains("\"reason\":\"omitted_tail_starvation\""));
+    assert!(json.contains(
+        "\"verification_status\":\"lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional\""
+    ));
+    assert!(json.contains("\"k_tail\":2"));
+    assert!(json.contains("\"lhs\":"));
+    assert!(json.contains("\"rhs\":"));
 }
 
 #[test]
@@ -4461,6 +4657,18 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                 collect_reasons(exact, out);
                 collect_reasons(higher, out);
             }
+            crate::trace::CertTreeNode::SplitMinPrime {
+                no_more,
+                children,
+                tail,
+                ..
+            } => {
+                collect_reasons(no_more, out);
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+                collect_reasons(tail, out);
+            }
             crate::trace::CertTreeNode::SplitBipartition { children, .. } => {
                 for ch in children {
                     collect_reasons(&ch.tree, out);
@@ -4469,8 +4677,7 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         }
     }
 
-    // Bound 1_000_000 allows 5^6 = 15625 <= bound on the 3 ∤ N branch, exercising
-    // Mod8ExpBound, Coprime3Omega8, and Div3Omega7 in a single emitted proof tree.
+    // Bound 1_000_000 exercises Mod8ExpBound and AbundancyTailBound in a single emitted proof tree.
     let cert = emit_bounded_proof_tree(1_000_000);
     let mut kinds = Vec::new();
     collect_reasons(&cert.tree, &mut kinds);
@@ -4480,15 +4687,57 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
         kinds
     );
     assert!(
-        kinds.iter().any(|k| k == "coprime3_omega8"),
-        "expected coprime3_omega8 leaf in tree, got: {:?}",
+        kinds.iter().any(|k| k == "abundancy_tail_bound"),
+        "expected abundancy_tail_bound leaf in tree, got: {:?}",
         kinds
     );
-    assert!(
-        kinds.iter().any(|k| k == "div3_omega7"),
-        "expected div3_omega7 leaf in tree, got: {:?}",
-        kinds
-    );
+
+    // Direct Div3Omega7 leaf emission on 3^4 * 5^6 (abundancy ~1.867, k_max=1 -> 1.867*7/6 > 2,
+    // so AbundancyTailBound does not fire, while z_max=13 leaves only 5 odd primes <= 13 < 7).
+    let div3_state = CertBranchState::root()
+        .with_exact(3, 2)
+        .unwrap()
+        .with_exact(5, 3)
+        .unwrap();
+    let div3_bound = div3_state.prefix_prod * 13 * 13;
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let div3_node = build_proof_tree_node(&div3_state, div3_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for Div3Omega7");
+    match div3_node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::Div3Omega7 { .. },
+        } => {}
+        other => panic!("expected Leaf(Div3Omega7), got: {:?}", other),
+    }
+
+    // Direct Coprime3Omega8 leaf emission on 3 ∤ N with 5^6 * 7^2 * 11^16 * 13^6 * 17^2 * 31^2
+    // (prefix_prod ~4.7e34, bound = prefix_prod * 19^2 ~1.7e37 < u128::MAX;
+    // abundancy ~1.902, min_prime=19, k_max=1 -> 1.902*19/18 ~2.008 > 2, euler ~1.909 < 2.0442,
+    // while z_max=19 leaves only 7 odd primes coprime to 3 < 8).
+    let cop3_state = CertBranchState::root()
+        .with_excluded(3)
+        .with_exact(5, 3)
+        .unwrap()
+        .with_exact(7, 1)
+        .unwrap()
+        .with_exact(11, 8)
+        .unwrap()
+        .with_exact(13, 3)
+        .unwrap()
+        .with_exact(17, 1)
+        .unwrap()
+        .with_exact(31, 1)
+        .unwrap();
+    let cop3_bound = cop3_state.prefix_prod * 19 * 19;
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let cop3_node = build_proof_tree_node(&cop3_state, cop3_bound, &mut ctx)
+        .expect("build_proof_tree_node should succeed for Coprime3Omega8");
+    match cop3_node {
+        crate::trace::CertTreeNode::Leaf {
+            reason: crate::trace::CertLeafReason::Coprime3Omega8 { .. },
+        } => {}
+        other => panic!("expected Leaf(Coprime3Omega8), got: {:?}", other),
+    }
 
     // Direct EulerCeiling leaf emission on a branch with [3, 5, 7, 11] (Euler prod = 2.40625 >= 2.0522).
     let state = CertBranchState::root()

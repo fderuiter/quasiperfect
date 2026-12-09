@@ -323,7 +323,6 @@ pub fn phase4_exact_ray_casting(
     let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
     let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size().max(1);
     let max_chunk_minus_1 = Uint::from_usize(max_chunk_size - 1);
-    let mut had_interruption = false;
 
     STRIDE_ENTRIES_POOL.with(|stride_cell| {
         FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
@@ -515,7 +514,6 @@ pub fn phase4_exact_ray_casting(
                                             required_s_r,
                                             reason,
                                         } => {
-                                            had_interruption = true;
                                             crate::sidecar_resolver::record_unresolved_candidate(
                                                 crate::sidecar_resolver::UnresolvedCandidateRecord {
                                                     n_l: n_l_tiered.to_string(),
@@ -576,7 +574,6 @@ pub fn phase4_exact_ray_casting(
                                             required_s_r,
                                             reason,
                                         } => {
-                                            had_interruption = true;
                                             crate::sidecar_resolver::record_unresolved_candidate(
                                                 crate::sidecar_resolver::UnresolvedCandidateRecord {
                                                     n_l: prefix.n_l.to_string(),
@@ -605,7 +602,7 @@ pub fn phase4_exact_ray_casting(
         });
     });
 
-    if roots_opt.as_ref().is_some_and(|r| r.math_interruption) || had_interruption {
+    if roots_opt.as_ref().is_some_and(|r| r.math_interruption) {
         math_interruptions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return RaycastOutcome::Inconclusive;
     }

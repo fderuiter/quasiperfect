@@ -103,7 +103,7 @@ class TestCandidateCertificateDiscovery:
                     "step_index": 0,
                     "reason": "target_bound",
                     "event_kind": "prune",
-                    "verification_status": "lean: UALBF.Engine.ruleA_safe",
+                    "verification_status": f"lean: {manifest['theorems'][0]['name']}",
                     "n_l": "100",
                     "s_l": "100",
                     "factors": [3],
@@ -124,6 +124,7 @@ class TestCandidateCertificateDiscovery:
             "target_max_log10": tel["target_max_log10"],
             "trace_hash": trace_hash,
             "factorization_depth": tel.get("factorization_depth", 0),
+            "math_interruptions": tel["math_interruptions"],
         }
         if "path_ranges" in tel:
             map_obj["path_ranges"] = tel["path_ranges"]
@@ -308,3 +309,44 @@ class TestCompleteIntervalBipartitionGating:
             )
         finally:
             os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    @pytest.mark.parametrize(
+        "sieve_limit, max_exponent",
+        [(250000, 0), (0, 4), (250000, 4)],
+    )
+    def test_truncated_bounds_rejected_by_default_and_allowed_with_opt_in(
+        self, capsys, sieve_limit, max_exponent
+    ):
+        """Non-zero sieve_limit or max_exponent must fail unless allow_truncated_bounds=True."""
+        manifest = make_manifest()
+        cert = build_cert(
+            "placeholder",
+            sieve_limit=sieve_limit,
+            max_exponent=max_exponent,
+        )
+        cert_path, manifest_path = write_files(manifest, cert)
+        os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = cert["public_key"]
+        try:
+            with pytest.raises(SystemExit) as exc_info:
+                verify_certificate(cert_path, manifest_path)
+            assert exc_info.value.code == 1
+            captured = capsys.readouterr()
+            assert "--allow-truncated-bounds" in captured.err
+
+            verified = verify_certificate(
+                cert_path, manifest_path, allow_truncated_bounds=True
+            )
+            assert verified["telemetry"]["sieve_limit"] == sieve_limit
+            assert verified["telemetry"]["max_exponent"] == max_exponent
+        finally:
+            os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+
+    def test_require_sidecar_fails_when_digest_absent(self, capsys):
+        from verify_cert import verify_sidecar_file
+
+        cert = build_cert("placeholder")
+        with pytest.raises(SystemExit) as exc_info:
+            verify_sidecar_file(cert, "nonexistent_sidecar.log", require_sidecar=True)
+        assert exc_info.value.code == 1
+        captured = capsys.readouterr()
+        assert "--require-sidecar" in captured.err

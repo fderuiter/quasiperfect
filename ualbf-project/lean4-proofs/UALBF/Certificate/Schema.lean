@@ -32,6 +32,10 @@ inductive LeafReason where
   | mod8ExpBound (p e : Nat)
   | suffixCongruence
   | directCheck
+  | abundancyOverflow
+  | abundancyTailBound (kMax : Nat)
+  | singlePrimeQuadratic
+  | twoPrimeTerminal (pMax : Nat)
   | unsound (reason : String)
   deriving Repr, BEq, Inhabited
 
@@ -39,6 +43,7 @@ inductive LeafReason where
 inductive CertTree where
   | leaf (reason : LeafReason)
   | splitPrimePower (p e : Nat) (notDiv : CertTree) (exact : CertTree) (higher : CertTree)
+  | splitMinPrime (pMax : Nat) (noMore : CertTree) (children : List (Nat × CertTree)) (tail : CertTree)
   | splitBipartition (zMax : Nat) (children : List (Nat × CertTree))
   deriving Repr, BEq, Inhabited
 

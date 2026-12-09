@@ -259,3 +259,75 @@ pub(crate) fn resolve_merged_sidecar_and_hash(
     let sidecar_hash = compute_sidecar_hash(sidecar_path);
     (summary_opt, sidecar_hash)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sidecar_resolver::{SidecarResolutionBudget, UnresolvedCandidateRecord};
+    use num_bigint::BigUint;
+    use num_traits::One;
+
+    #[test]
+    fn test_resolve_merged_sidecar_unresolved_blocks_certificate_readiness() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_cert_sidecar_gate_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let sidecar_path = dir.join("unresolved_sidecar.log");
+
+        // Hard 196-bit semiprime M_89 * M_107 that cannot be factored under a tiny rho budget.
+        let p1 = (BigUint::one() << 89usize) - BigUint::one();
+        let p2 = (BigUint::one() << 107usize) - BigUint::one();
+        let hard_z = (&p1 * &p2).to_string();
+        let rec = UnresolvedCandidateRecord {
+            n_l: "15".to_string(),
+            z: hard_z,
+            required_s_r: "123456789".to_string(),
+            reason: "factorization_failure".to_string(),
+        };
+        crate::distributed::write_sidecar_records_atomic(&sidecar_path, &[rec]).unwrap();
+
+        let tiny_budget = SidecarResolutionBudget {
+            trial_division_limit: 100,
+            pollard_rho_max_iterations: 5,
+            pollard_rho_restarts: 1,
+            pocklington_max_bases: 5,
+        };
+        let mut telemetry = dfs_tree::DfsTelemetry {
+            total_branches: 1,
+            abundance_pruned: 0,
+            raycast_pruned: 0,
+            search_space_density: 0.0,
+            math_interruptions: 0,
+            boundary_pruned: 0,
+        };
+        assert_eq!(telemetry.math_interruptions, 0);
+
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let (summary_opt, sidecar_hash) = resolve_merged_sidecar_and_hash(
+            &sidecar_path.to_string_lossy(),
+            tiny_budget,
+            None,
+            &mut telemetry,
+        );
+
+        let summary = summary_opt.expect("Sidecar post-pass should return a summary");
+        assert_eq!(summary.total_candidates, 1);
+        assert_eq!(summary.unresolved_count, 1);
+        assert_eq!(telemetry.math_interruptions, 1);
+        assert!(!sidecar_hash.is_empty());
+
+        let readiness = validate_certificate_readiness(
+            telemetry.math_interruptions,
+            telemetry.math_interruptions > 0,
+        );
+        assert!(
+            readiness.is_err(),
+            "validate_certificate_readiness must reject signing when sidecar post-pass leaves unresolved candidates"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

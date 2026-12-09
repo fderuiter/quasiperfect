@@ -1303,12 +1303,49 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
     if bound < 0:
         return False, f"root: negative bound {bound}"
 
+    def _next_odd(n: int) -> int:
+        return n if n % 2 == 1 else n + 1
+
+    def _advance_min_prime(
+        cur_min: int,
+        p: int,
+        exact_primes: set[int],
+        higher_primes: set[int],
+    ) -> int:
+        if p < cur_min:
+            return cur_min
+        for q in range(cur_min, p):
+            if (
+                q % 2 == 1
+                and is_prime_deterministic(q)
+                and q not in exact_primes
+                and q not in higher_primes
+                and q not in excluded
+            ):
+                return cur_min
+        return p + 2
+
+    def _odd_sq_prod(m: int, k: int) -> int:
+        acc = 1
+        for j in range(k):
+            v = m + 2 * j
+            acc *= v * v
+        return acc
+
+    def _odd_tail_ratio(m: int, k: int) -> tuple[int, int]:
+        num, den = 1, 1
+        for j in range(k):
+            v = m + 2 * j
+            num *= v
+            den *= v - 1
+        return num, den
+
     excluded: set[int] = set()
     # Stack items are either ("undo_excl", p) or
     # ("node", node, exact_vals, prefix_prod, sigma_prefix, higher_divs,
-    #  fixed_suffix, path, exclude_on_enter)
+    #  min_prime, fixed_suffix, path, exclude_on_enter)
     stack: list[tuple[Any, ...]] = [
-        ("node", cert["tree"], (), 1, 1, (), None, "root", None)
+        ("node", cert["tree"], (), 1, 1, (), 3, None, "root", None)
     ]
 
     while stack:
@@ -1324,6 +1361,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             prefix_prod,
             sigma_prefix,
             higher_divs,
+            min_prime,
             fixed_suffix,
             path,
             exclude_on_enter,
@@ -1446,11 +1484,85 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             elif kind == "mod8_exp_bound":
                 p = int(reason["p"])
                 e = int(reason["e"])
+                two_e = 2 * e
                 if not (
                     (p, e) in exact_vals
-                    and ((p % 8 == 3 and e % 2 == 1) or (p % 8 == 5 and e % 3 != 0))
+                    and (
+                        (p % 8 == 3 and two_e % 4 != 0)
+                        or (p % 8 == 5 and two_e % 8 not in (0, 6))
+                    )
                 ):
                     return False, f"{path}: mod8_exp_bound(p={p}, e={e}) invalid"
+            elif kind == "abundancy_overflow":
+                if not (sigma_prefix >= 2 * prefix_prod + 2):
+                    return False, f"{path}: abundancy_overflow failed"
+            elif kind == "abundancy_tail_bound":
+                k_max = int(reason["k_max"])
+                m = _next_odd(min_prime)
+                fdiv = prefix_prod
+                h_num, h_den = 1, 1
+                for hp, hk in higher_divs:
+                    fdiv *= hp**hk
+                    h_num *= hp
+                    h_den *= hp - 1
+                t_num, t_den = _odd_tail_ratio(m, k_max)
+                if not (
+                    m >= 3
+                    and fdiv * _odd_sq_prod(m, k_max + 1) > bound
+                    and sigma_prefix * h_num * t_num <= 2 * prefix_prod * h_den * t_den
+                ):
+                    return False, f"{path}: abundancy_tail_bound(k_max={k_max}) failed"
+            elif kind == "single_prime_quadratic":
+                m = _next_odd(min_prime)
+                exact_primes_fs = frozenset(ep for ep, _ in exact_vals)
+                if not (
+                    not higher_divs
+                    and m >= 3
+                    and prefix_prod * (m**4) > bound
+                    and sigma_prefix != 2 * prefix_prod + 1
+                    and (
+                        sigma_prefix >= 2 * prefix_prod
+                        or solve_last_prime_quadratic(
+                            prefix_prod,
+                            sigma_prefix,
+                            bound,
+                            excluded=frozenset(excluded),
+                            exact_primes=exact_primes_fs,
+                        )
+                        is None
+                    )
+                ):
+                    return False, f"{path}: single_prime_quadratic failed"
+            elif kind == "two_prime_terminal":
+                p_max = int(reason["p_max"])
+                m = _next_odd(min_prime)
+                exact_primes_fs = frozenset(ep for ep, _ in exact_vals)
+                if not (
+                    not higher_divs
+                    and m >= 3
+                    and prefix_prod * (m**6) > bound
+                    and sigma_prefix != 2 * prefix_prod + 1
+                    and (
+                        sigma_prefix >= 2 * prefix_prod
+                        or solve_last_prime_quadratic(
+                            prefix_prod,
+                            sigma_prefix,
+                            bound,
+                            excluded=frozenset(excluded),
+                            exact_primes=exact_primes_fs,
+                        )
+                        is None
+                    )
+                ):
+                    return False, f"{path}: two_prime_terminal preconditions failed"
+                # Check tail beyond p_max has abundancy <= 2 with at most 2 primes
+                p_tail = _next_odd(p_max + 1)
+                if (
+                    sigma_prefix * p_tail * (p_tail + 2)
+                    > 2 * prefix_prod * (p_tail - 1) * (p_tail + 1)
+                    and prefix_prod * (p_tail**4) <= bound
+                ):
+                    return False, f"{path}: two_prime_terminal tail bound failed"
             elif kind == "suffix_congruence":
                 if fixed_suffix is None:
                     return False, f"{path}: suffix_congruence requires fixed suffix"
@@ -1481,6 +1593,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             p = int(node["p"])
             e = int(node["e"])
             exact_primes = {ep for ep, _ in exact_vals}
+            higher_primes = {hp for hp, _ in higher_divs}
             if not (
                 is_prime_deterministic(p)
                 and p % 2 == 1
@@ -1490,6 +1603,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
             ):
                 return False, f"{path}: invalid split_prime_power(p={p}, e={e})"
             here = f"{path} -> splitPrimePower(p={p},e={e})"
+            next_min = _advance_min_prime(min_prime, p, exact_primes, higher_primes)
             if e == 1:
                 if any(hp == p for hp, _ in higher_divs):
                     return False, f"{here}: prime {p} already has higher constraint"
@@ -1505,6 +1619,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod,
                         sigma_prefix,
                         next_higher,
+                        next_min,
                         fixed_suffix,
                         f"{here}.higher",
                         None,
@@ -1518,6 +1633,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod * p * p,
                         sigma_prefix * sigma_prime_power(p, 2),
                         clean_higher,
+                        next_min,
                         None,
                         f"{here}.exact",
                         None,
@@ -1531,6 +1647,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod,
                         sigma_prefix,
                         higher_divs,
+                        next_min,
                         fixed_suffix,
                         f"{here}.not_div",
                         p,
@@ -1549,6 +1666,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod,
                         sigma_prefix,
                         next_higher,
+                        next_min,
                         fixed_suffix,
                         f"{here}.higher",
                         None,
@@ -1562,11 +1680,72 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod * (p ** (2 * e)),
                         sigma_prefix * sigma_prime_power(p, 2 * e),
                         clean_higher,
+                        next_min,
                         None,
                         f"{here}.exact",
                         None,
                     )
                 )
+        elif node_kind == "split_min_prime":
+            p_max = int(node["p_max"])
+            m = _next_odd(min_prime)
+            if higher_divs or prefix_prod <= 0 or m < 3:
+                return False, f"{path}: invalid split_min_prime preconditions"
+            children = node["children"]
+            present_ps = {int(ch["p"]) for ch in children}
+            exact_primes = {ep for ep, _ in exact_vals}
+            for q in range(m, p_max + 1, 2):
+                if (
+                    is_prime_deterministic(q)
+                    and q not in exact_primes
+                    and q not in excluded
+                    and q not in present_ps
+                ):
+                    return False, f"{path}: split_min_prime missing odd prime {q}"
+            stack.append(
+                (
+                    "node",
+                    node["tail"],
+                    exact_vals,
+                    prefix_prod,
+                    sigma_prefix,
+                    higher_divs,
+                    max(min_prime, p_max + 1),
+                    fixed_suffix,
+                    f"{path}.tail",
+                    None,
+                )
+            )
+            for ch in children:
+                cp = int(ch["p"])
+                stack.append(
+                    (
+                        "node",
+                        ch["tree"],
+                        exact_vals,
+                        prefix_prod,
+                        sigma_prefix,
+                        ((cp, 2),),
+                        max(min_prime, cp + 2),
+                        fixed_suffix,
+                        f"{path}[p={cp}]",
+                        None,
+                    )
+                )
+            stack.append(
+                (
+                    "node",
+                    node["no_more"],
+                    exact_vals,
+                    prefix_prod,
+                    sigma_prefix,
+                    higher_divs,
+                    min_prime,
+                    1,
+                    f"{path}.no_more",
+                    None,
+                )
+            )
         elif node_kind == "split_bipartition":
             z_max = int(node["z_max"])
             if prefix_prod <= 0 or (z_max + 1) * (z_max + 1) <= bound // prefix_prod:
@@ -1591,6 +1770,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         prefix_prod,
                         sigma_prefix,
                         higher_divs,
+                        min_prime,
                         z,
                         f"{path}[z={z}]",
                         None,

@@ -116,6 +116,8 @@ struct SerializableTraceEvent<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     max_allowed: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    k_tail: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     static_best_remaining: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     lhs: Option<String>,
@@ -271,6 +273,7 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         event_kind: event.reason.event_kind(),
         verification_status: event.verification_status,
         max_allowed: None,
+        k_tail: None,
         static_best_remaining: None,
         lhs: None,
         rhs: None,
@@ -399,6 +402,7 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         } => {
             ser_event.reason = "omitted_tail_starvation";
             ser_event.max_allowed = Some(*k_tail);
+            ser_event.k_tail = Some(*k_tail);
             ser_event.dynamic_best_achievable_fp = Some(tail_best_achievable_fp.to_string());
             ser_event.lhs = Some(lhs.to_string());
             ser_event.rhs = Some(rhs.to_string());
@@ -586,6 +590,14 @@ pub enum CertLeafReason {
     },
     SuffixCongruence,
     DirectCheck,
+    AbundancyOverflow,
+    AbundancyTailBound {
+        k_max: u32,
+    },
+    SinglePrimeQuadratic,
+    TwoPrimeTerminal {
+        p_max: u64,
+    },
 }
 
 /// Child entry for a `split_bipartition` node associating odd suffix root `z`
@@ -593,6 +605,14 @@ pub enum CertLeafReason {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CertBipartitionChild {
     pub z: u64,
+    pub tree: CertTreeNode,
+}
+
+/// Child entry for a `split_min_prime` node associating the smallest unassigned
+/// odd prime factor `p` (`p^2 | N`) with its refutation subtree.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertMinPrimeChild {
+    pub p: u64,
     pub tree: CertTreeNode,
 }
 
@@ -609,6 +629,12 @@ pub enum CertTreeNode {
         not_div: Box<CertTreeNode>,
         exact: Box<CertTreeNode>,
         higher: Box<CertTreeNode>,
+    },
+    SplitMinPrime {
+        p_max: u64,
+        no_more: Box<CertTreeNode>,
+        children: Vec<CertMinPrimeChild>,
+        tail: Box<CertTreeNode>,
     },
     SplitBipartition {
         z_max: u64,
