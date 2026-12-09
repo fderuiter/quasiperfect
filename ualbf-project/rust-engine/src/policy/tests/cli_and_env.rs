@@ -405,6 +405,73 @@ fn test_enable_trace_flag_and_env_parsing() {
 }
 
 #[test]
+fn test_export_components_flag_and_env_parsing() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+
+    let default_cfg = parse_config_from(vec!["engine".to_string()], vec![]).unwrap();
+    assert!(!default_cfg.export_components);
+
+    let cli_flag_cfg = parse_config_from(
+        vec!["engine".to_string(), "--export-components".to_string()],
+        vec![],
+    )
+    .unwrap();
+    assert!(cli_flag_cfg.export_components);
+
+    let cli_eq_true_cfg = parse_config_from(
+        vec!["engine".to_string(), "--export-components=true".to_string()],
+        vec![],
+    )
+    .unwrap();
+    assert!(cli_eq_true_cfg.export_components);
+
+    let cli_eq_one_cfg = parse_config_from(
+        vec!["engine".to_string(), "--export-components=1".to_string()],
+        vec![],
+    )
+    .unwrap();
+    assert!(cli_eq_one_cfg.export_components);
+
+    let env_one_cfg = parse_config_from(
+        vec!["engine".to_string()],
+        vec![("UALBF_EXPORT_COMPONENTS".to_string(), "1".to_string())],
+    )
+    .unwrap();
+    assert!(env_one_cfg.export_components);
+
+    let env_true_cfg = parse_config_from(
+        vec!["engine".to_string()],
+        vec![("UALBF_EXPORT_COMPONENTS".to_string(), "true".to_string())],
+    )
+    .unwrap();
+    assert!(env_true_cfg.export_components);
+
+    let env_zero_cfg = parse_config_from(
+        vec!["engine".to_string()],
+        vec![("UALBF_EXPORT_COMPONENTS".to_string(), "0".to_string())],
+    )
+    .unwrap();
+    assert!(!env_zero_cfg.export_components);
+
+    let cli_overrides_env_false = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--export-components=false".to_string(),
+        ],
+        vec![("UALBF_EXPORT_COMPONENTS".to_string(), "1".to_string())],
+    )
+    .unwrap();
+    assert!(!cli_overrides_env_false.export_components);
+
+    let cli_overrides_env_true = parse_config_from(
+        vec!["engine".to_string(), "--export-components".to_string()],
+        vec![("UALBF_EXPORT_COMPONENTS".to_string(), "0".to_string())],
+    )
+    .unwrap();
+    assert!(cli_overrides_env_true.export_components);
+}
+
+#[test]
 fn test_standalone_checkpoint_flags_and_env_parsing() {
     let _guard = TEST_MUTEX.lock().unwrap();
 
