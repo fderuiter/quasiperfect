@@ -197,6 +197,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/tests/framing.rs`
 - `src/distributed/tests/handshake_and_trace.rs`
 - `src/distributed/tests/mod.rs`
+- `src/distributed/tests/multi_slot_and_wait.rs`
 - `src/distributed/tests/sidecar.rs`
 - `src/distributed/tests/status_http.rs`
 - `src/distributed/tests/work_units.rs`

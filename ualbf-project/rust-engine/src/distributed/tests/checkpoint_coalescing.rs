@@ -322,6 +322,9 @@ fn test_concurrent_multi_worker_checkpoint_coalescing() {
                             }),
                         );
                     }
+                    Message::WaitForWork { retry_after_ms } => {
+                        thread::sleep(Duration::from_millis(retry_after_ms.min(20)));
+                    }
                     Message::WorkUnit(None) => break,
                     _ => {}
                 }
