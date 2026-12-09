@@ -1,6 +1,5 @@
 use crate::schema_generated::Prefix;
-use crate::types::Uint;
-use smallvec::SmallVec;
+use crate::types::{Uint, UintExt};
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BitSet {
@@ -74,24 +73,25 @@ impl BitSet {
         }
     }
 
-    /// Performs in-place bitwise AND with `mask`, recording cleared bits (diff) in `undo_diff`.
+    /// Performs in-place bitwise AND with `mask` on words `start_word..len`,
+    /// recording cleared bits into `undo_buf[start_word..len]`.
     #[inline(always)]
-    pub fn intersect_with_undo(&mut self, mask: &[u64], undo_diff: &mut SmallVec<[u64; 16]>) {
-        undo_diff.clear();
-        let len = self.blocks.len().min(mask.len());
-        for k in 0..len {
+    pub fn intersect_with_undo(&mut self, mask: &[u64], start_word: usize, undo_buf: &mut [u64]) {
+        let len = self.blocks.len().min(mask.len()).min(undo_buf.len());
+        for k in start_word..len {
             let cleared = self.blocks[k] & !mask[k];
-            undo_diff.push(cleared);
+            undo_buf[k] = cleared;
             self.blocks[k] &= mask[k];
         }
     }
 
-    /// Reverts a previous `intersect_with_undo` operation by ORing back cleared bits.
+    /// Reverts a previous `intersect_with_undo` operation on words `start_word..len`
+    /// by ORing back cleared bits from `undo_buf[start_word..len]`.
     #[inline(always)]
-    pub fn undo_intersect(&mut self, undo_diff: &[u64]) {
-        let len = self.blocks.len().min(undo_diff.len());
-        for k in 0..len {
-            self.blocks[k] |= undo_diff[k];
+    pub fn undo_intersect(&mut self, start_word: usize, undo_buf: &[u64]) {
+        let len = self.blocks.len().min(undo_buf.len());
+        for k in start_word..len {
+            self.blocks[k] |= undo_buf[k];
         }
     }
 }
@@ -130,20 +130,79 @@ pub struct PrefixStateSnapshot {
     pub factors_len: usize,
     pub sigma_factors_len: usize,
     pub sigma_factors_u64_len: usize,
-    pub active_mask_diff: SmallVec<[u64; 16]>,
     pub sigma_mod24: u32,
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
     pub special_factor_parity: u8,
+    pub euler_num: Uint,
+    pub euler_den: Uint,
+    pub euler_overflowed: bool,
+}
+
+impl Default for Prefix {
+    fn default() -> Self {
+        Self {
+            n_l: Uint::one(),
+            s_l: Uint::one(),
+            last_idx: 0,
+            factors: Vec::new(),
+            sigma_factors: Vec::new(),
+            sigma_factors_u64: Vec::new(),
+            active_mask: BitSet::new(),
+            sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
+        }
+    }
 }
 
 impl Prefix {
+    /// Constructs a root `Prefix` with an all-ones active mask of `mask_len` words.
+    pub fn root(mask_len: usize) -> Self {
+        Self {
+            active_mask: vec![u64::MAX; mask_len].into(),
+            ..Self::default()
+        }
+    }
+    /// Computes the incremental Euler product `(prod p, prod (p - 1), overflowed)` for `factors`.
+    #[cfg(test)]
+    pub fn compute_euler_product(factors: &[u64]) -> (Uint, Uint, bool) {
+        let mut num = Uint::one();
+        let mut den = Uint::one();
+        let mut overflowed = false;
+        for &p in factors {
+            match (
+                num.checked_mul(Uint::from_u64(p)),
+                den.checked_mul(Uint::from_u64(p - 1)),
+            ) {
+                (Some(next_num), Some(next_den)) => {
+                    num = next_num;
+                    den = next_den;
+                }
+                _ => {
+                    overflowed = true;
+                    break;
+                }
+            }
+        }
+        (num, den, overflowed)
+    }
+
     /// Captures the current state into a lightweight snapshot and intersects `active_mask` in-place
-    /// with `mask_to_apply`, recording the cleared bits for zero-allocation undo.
-    pub fn capture_state_and_intersect(&mut self, mask_to_apply: &[u64]) -> PrefixStateSnapshot {
-        let mut active_mask_diff = SmallVec::new();
+    /// with `mask_to_apply` on words starting at `self.last_idx / 64`, recording the cleared bits
+    /// into the caller-provided preallocated `undo_buf` for zero-allocation undo.
+    pub fn capture_state_and_intersect(
+        &mut self,
+        mask_to_apply: &[u64],
+        undo_buf: &mut [u64],
+    ) -> PrefixStateSnapshot {
+        let start_word = self.last_idx / 64;
         self.active_mask
-            .intersect_with_undo(mask_to_apply, &mut active_mask_diff);
+            .intersect_with_undo(mask_to_apply, start_word, undo_buf);
         PrefixStateSnapshot {
             n_l: self.n_l,
             s_l: self.s_l,
@@ -151,11 +210,13 @@ impl Prefix {
             factors_len: self.factors.len(),
             sigma_factors_len: self.sigma_factors.len(),
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
-            active_mask_diff,
             sigma_mod24: self.sigma_mod24,
             sigma_mod72: self.sigma_mod72,
             sigma_mod5: self.sigma_mod5,
             special_factor_parity: self.special_factor_parity,
+            euler_num: self.euler_num,
+            euler_den: self.euler_den,
+            euler_overflowed: self.euler_overflowed,
         }
     }
 
@@ -169,27 +230,34 @@ impl Prefix {
             factors_len: self.factors.len(),
             sigma_factors_len: self.sigma_factors.len(),
             sigma_factors_u64_len: self.sigma_factors_u64.len(),
-            active_mask_diff: SmallVec::new(),
             sigma_mod24: self.sigma_mod24,
             sigma_mod72: self.sigma_mod72,
             sigma_mod5: self.sigma_mod5,
             special_factor_parity: self.special_factor_parity,
+            euler_num: self.euler_num,
+            euler_den: self.euler_den,
+            euler_overflowed: self.euler_overflowed,
         }
     }
 
-    /// Restores the prefix state from a snapshot, truncating vectors and reverting bitset mutations in-place.
-    pub fn restore_state(&mut self, snap: &PrefixStateSnapshot) {
+    /// Restores the prefix state from a snapshot, truncating vectors and reverting bitset mutations
+    /// in-place on words starting at `snap.last_idx / 64`.
+    pub fn restore_state(&mut self, snap: &PrefixStateSnapshot, undo_buf: &[u64]) {
         self.n_l = snap.n_l;
         self.s_l = snap.s_l;
         self.last_idx = snap.last_idx;
         self.factors.truncate(snap.factors_len);
         self.sigma_factors.truncate(snap.sigma_factors_len);
         self.sigma_factors_u64.truncate(snap.sigma_factors_u64_len);
-        self.active_mask.undo_intersect(&snap.active_mask_diff);
+        let start_word = snap.last_idx / 64;
+        self.active_mask.undo_intersect(start_word, undo_buf);
         self.sigma_mod24 = snap.sigma_mod24;
         self.sigma_mod72 = snap.sigma_mod72;
         self.sigma_mod5 = snap.sigma_mod5;
         self.special_factor_parity = snap.special_factor_parity;
+        self.euler_num = snap.euler_num;
+        self.euler_den = snap.euler_den;
+        self.euler_overflowed = snap.euler_overflowed;
     }
 }
 
@@ -200,6 +268,7 @@ mod tests {
 
     #[test]
     fn test_prefix_capture_and_restore_state() {
+        let (euler_num, euler_den, euler_overflowed) = Prefix::compute_euler_product(&[3, 5, 7]);
         let mut prefix = Prefix {
             n_l: Uint::from_u64(100),
             s_l: Uint::from_u64(200),
@@ -212,9 +281,13 @@ mod tests {
             sigma_mod72: 49,
             sigma_mod5: 3,
             special_factor_parity: 1,
+            euler_num,
+            euler_den,
+            euler_overflowed,
         };
 
-        let snap = prefix.capture_state_and_intersect(&[0b001, 0b010]);
+        let mut undo_buf = vec![0u64; 2];
+        let snap = prefix.capture_state_and_intersect(&[0b001, 0b010], &mut undo_buf);
 
         // Check captured snapshot metadata
         assert_eq!(snap.n_l, Uint::from_u64(100));
@@ -223,12 +296,15 @@ mod tests {
         assert_eq!(snap.factors_len, 3);
         assert_eq!(snap.sigma_factors_len, 2);
         assert_eq!(snap.sigma_factors_u64_len, 2);
-        assert_eq!(snap.active_mask_diff.as_slice(), &[0b100, 0b000]);
+        assert_eq!(undo_buf.as_slice(), &[0b100, 0b000]);
         assert_eq!(prefix.active_mask.blocks, vec![0b001, 0b010]);
         assert_eq!(snap.sigma_mod24, 1);
         assert_eq!(snap.sigma_mod72, 49);
         assert_eq!(snap.sigma_mod5, 3);
         assert_eq!(snap.special_factor_parity, 1);
+        assert_eq!(snap.euler_num, Uint::from_u64(105));
+        assert_eq!(snap.euler_den, Uint::from_u64(48));
+        assert!(!snap.euler_overflowed);
 
         // Mutate prefix state
         prefix.n_l = Uint::from_u64(999);
@@ -242,9 +318,12 @@ mod tests {
         prefix.sigma_mod72 = 65;
         prefix.sigma_mod5 = 4;
         prefix.special_factor_parity = 0;
+        prefix.euler_num = Uint::from_u64(105 * 11 * 13);
+        prefix.euler_den = Uint::from_u64(48 * 10 * 12);
+        prefix.euler_overflowed = true;
 
         // Restore state
-        prefix.restore_state(&snap);
+        prefix.restore_state(&snap, &undo_buf);
 
         // Assert restored values
         assert_eq!(prefix.n_l, Uint::from_u64(100));
@@ -261,6 +340,24 @@ mod tests {
         assert_eq!(prefix.sigma_mod72, 49);
         assert_eq!(prefix.sigma_mod5, 3);
         assert_eq!(prefix.special_factor_parity, 1);
+        assert_eq!(prefix.euler_num, Uint::from_u64(105));
+        assert_eq!(prefix.euler_den, Uint::from_u64(48));
+        assert!(!prefix.euler_overflowed);
+    }
+
+    #[test]
+    fn test_bitset_intersect_and_undo_respects_start_word() {
+        let mut bs = BitSet::from_blocks(vec![0b1111, 0b1011, 0b0110]);
+        let mut undo_buf = vec![0xDEAD_BEEF_u64; 3];
+        // start_word = 1 should leave word 0 and undo_buf[0] completely untouched.
+        bs.intersect_with_undo(&[0b0000, 0b0011, 0b0010], 1, &mut undo_buf);
+        assert_eq!(bs.blocks, vec![0b1111, 0b0011, 0b0010]);
+        assert_eq!(undo_buf[0], 0xDEAD_BEEF_u64);
+        assert_eq!(undo_buf[1], 0b1000);
+        assert_eq!(undo_buf[2], 0b0100);
+
+        bs.undo_intersect(1, &undo_buf);
+        assert_eq!(bs.blocks, vec![0b1111, 0b1011, 0b0110]);
     }
 
     #[test]
@@ -277,6 +374,9 @@ mod tests {
             sigma_mod72: 0,
             sigma_mod5: 0,
             special_factor_parity: 0,
+            euler_num: Uint::one(),
+            euler_den: Uint::one(),
+            euler_overflowed: false,
         };
         let transport_empty = prefix_empty.to_transport();
         assert!(!transport_empty.sigma_factors.is_null());
@@ -294,6 +394,9 @@ mod tests {
             sigma_mod72: 1,
             sigma_mod5: 1,
             special_factor_parity: 0,
+            euler_num: Uint::from_u64(3),
+            euler_den: Uint::from_u64(2),
+            euler_overflowed: false,
         };
         let transport_nonempty = prefix_nonempty.to_transport();
         assert!(!transport_nonempty.sigma_factors.is_null());
@@ -342,10 +445,15 @@ mod tests {
             sigma_mod72: 0,
             sigma_mod5: 0,
             special_factor_parity: 0,
+            euler_num: Uint::from_u64(3),
+            euler_den: Uint::from_u64(2),
+            euler_overflowed: false,
         };
         let snap = prefix.capture_state();
         assert_eq!(snap.n_l, Uint::from_u64(10));
-        assert!(snap.active_mask_diff.is_empty());
+        assert_eq!(snap.euler_num, Uint::from_u64(3));
+        assert_eq!(snap.euler_den, Uint::from_u64(2));
+        assert!(!snap.euler_overflowed);
     }
 
     #[test]

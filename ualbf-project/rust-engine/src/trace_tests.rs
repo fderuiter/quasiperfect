@@ -1,5 +1,10 @@
 use super::*;
+use crate::proof_tree_io::{
+    preflight_proof_tree_output_path, write_proof_tree_certificate, CertLeafReason, CertTreeNode,
+    ProofTreeCertificate, TEMP_FILE_SEQ,
+};
 use crate::types::UintExt;
+use std::sync::atomic::Ordering;
 
 #[test]
 fn test_trace_canonicalization_determinism() {
@@ -487,10 +492,20 @@ fn test_single_pass_canonicalize_and_merge_parity_with_reference_and_python_veri
     assert_eq!(single_digest, ref_digest);
 
     let merged_file = dir.join("merged.jsonl");
-    let merged_digest = crate::distributed::merge_committed_traces_with_hash(
+    let missing_err = crate::distributed::merge_committed_traces_with_hash(
         &[
             (1, u1_path.to_str().unwrap().to_string()),
             (2, missing_path.to_str().unwrap().to_string()),
+            (0, u0_path.to_str().unwrap().to_string()),
+        ],
+        merged_file.to_str().unwrap(),
+    )
+    .expect_err("missing committed trace artifact must fail closed");
+    assert_eq!(missing_err.kind(), std::io::ErrorKind::NotFound);
+
+    let merged_digest = crate::distributed::merge_committed_traces_with_hash(
+        &[
+            (1, u1_path.to_str().unwrap().to_string()),
             (0, u0_path.to_str().unwrap().to_string()),
         ],
         merged_file.to_str().unwrap(),

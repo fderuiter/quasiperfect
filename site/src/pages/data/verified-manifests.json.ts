@@ -26,6 +26,7 @@ export const GET: APIRoute = () => {
       miller_rabin_20_base_sufficiency: bounds.miller_rabin_20_base_sufficiency,
       conjectural_bounds: bounds.conjectural_bounds,
       prime_factor_list: bounds.prime_factor_list,
+      verified_bounds: bounds.verified_bounds,
     },
     theorems: proofs.theorems.map((t) => ({
       name: t.name,
@@ -33,6 +34,10 @@ export const GET: APIRoute = () => {
       status: t.status,
       checksum: t.checksum,
       ...(t.hypothesis_dependency ? { hypothesis_dependency: t.hypothesis_dependency } : {}),
+    })),
+    tcb_files: proofs.tcb_files.map((entry) => ({
+      file: entry.file,
+      checksum: entry.checksum,
     })),
     proof_files_count: proofs.proof_files.length,
     cross_language_bindings_count: proofs.cross_language_bindings.length,

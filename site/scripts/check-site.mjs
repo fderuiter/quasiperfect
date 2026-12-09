@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import ts from 'typescript';
+import { loadDfsModules, verifyDfsTree } from './checks/dfs-tree.mjs';
+import { checkLeanGraph } from './checks/lean-graph.mjs';
+import { checkRaycastPresets } from './checks/raycast-presets.mjs';
+import { validateJsonSchema } from './validate-json-schema.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
 const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
+const LEAN_PROOFS_DIR = process.env.UALBF_LEAN_PROOFS_DIR || path.join(UALBF_DIR, 'lean4-proofs');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
@@ -41,55 +44,101 @@ for (const rel of requiredPages) {
 // 2. Load authoritative manifests and verify traceability
 const proofManifestPath = process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
 const boundsManifestPath = process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
+if (!fs.existsSync(proofManifestPath)) {
+  fail(`Missing authoritative proof manifest: ${proofManifestPath}`);
+  console.error(`Error: ${proofManifestPath} does not exist.`);
+  process.exit(1);
+}
+if (!fs.existsSync(boundsManifestPath)) {
+  fail(`Missing authoritative bounds manifest: ${boundsManifestPath}`);
+  console.error(`Error: ${boundsManifestPath} does not exist.`);
+  process.exit(1);
+}
 
 const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
 const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
 
 if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
+if (!proofManifest.tcb_files?.length) fail('proof_manifest.json missing tcb_files');
 if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
+if (!boundsManifest.euler_ceiling?.div_3) fail('bounds_manifest.json missing euler_ceiling.div_3');
+if (!boundsManifest.verified_bounds?.milestones?.length) {
+  fail('bounds_manifest.json missing verified_bounds.milestones');
+}
 
-// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
+// 2b. Verify build-time generated JSON manifest bundle against its formal schema and authoritative manifests
 const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
+const verifiedManifestsSchemaPath = path.join(SITE_DIR, 'schemas', 'verified-manifests.schema.json');
+if (!fs.existsSync(verifiedManifestsSchemaPath)) {
+  fail('Missing formal JSON Schema: schemas/verified-manifests.schema.json');
+}
 if (!fs.existsSync(generatedDataPath)) {
   fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
 } else {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
+  if (fs.existsSync(verifiedManifestsSchemaPath)) {
+    const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaErrors = validateJsonSchema(generated, schema);
+    for (const err of schemaErrors) {
+      fail(`verified-manifests.json schema violation: ${err}`);
+    }
+  }
   if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
     fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
   }
+  if (generated.hashes?.verified_extension_hash !== proofManifest.verified_extension_hash) {
+    fail('verified-manifests.json verified_extension_hash does not match proof_manifest.json');
+  }
   if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
     fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
+  }
+  if (generated.proof_files_count !== proofManifest.proof_files.length) {
+    fail(
+      `verified-manifests.json proof_files_count (${generated.proof_files_count}) != proof_manifest.json (${proofManifest.proof_files.length})`,
+    );
+  }
+  if (generated.cross_language_bindings_count !== proofManifest.cross_language_bindings.length) {
+    fail(
+      `verified-manifests.json cross_language_bindings_count (${generated.cross_language_bindings_count}) != proof_manifest.json (${proofManifest.cross_language_bindings.length})`,
+    );
   }
   if (generated.theorems?.length !== proofManifest.theorems.length) {
     fail(
       `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
     );
-  } else {
-    const genMap = new Map(generated.theorems.map((t) => [t.name, t]));
-    for (const thm of proofManifest.theorems) {
-      const g = genMap.get(thm.name);
-      if (!g || g.status !== thm.status || g.checksum !== thm.checksum) {
-        fail(`Theorem mismatch in verified-manifests.json for ${thm.name}`);
-      }
-    }
   }
-  if (
-    generated.bounds?.omega_bounds?.prasad_sunitha?.proof_bound !==
-      boundsManifest.omega_bounds.prasad_sunitha.proof_bound ||
-    generated.bounds?.omega_bounds?.hagis1982?.proof_bound !== boundsManifest.omega_bounds.hagis1982.proof_bound ||
-    generated.bounds?.euler_ceiling?.num !== boundsManifest.euler_ceiling.num ||
-    generated.bounds?.euler_ceiling?.den !== boundsManifest.euler_ceiling.den ||
-    generated.bounds?.miller_rabin_20_base_sufficiency?.is_axiomatic !==
-      boundsManifest.miller_rabin_20_base_sufficiency.is_axiomatic
-  ) {
-    fail('verified-manifests.json bounds constants do not match bounds_manifest.json');
+  if (generated.tcb_files?.length !== proofManifest.tcb_files.length) {
+    fail(
+      `verified-manifests.json tcb_files count (${generated.tcb_files?.length}) != proof_manifest.json (${proofManifest.tcb_files.length})`,
+    );
+  }
+  if (generated.bounds?.verified_bounds?.milestones?.length !== boundsManifest.verified_bounds.milestones.length) {
+    fail(
+      `verified-manifests.json milestones count (${generated.bounds?.verified_bounds?.milestones?.length}) != bounds_manifest.json (${boundsManifest.verified_bounds.milestones.length})`,
+    );
   }
 }
 
+const theoremSlug = (name) => `thm-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
 const proofsHtml = pageContents.get('proofs/index.html') || '';
 for (const thm of proofManifest.theorems) {
+  const slug = theoremSlug(thm.name);
   if (!proofsHtml.includes(thm.name)) {
     fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`id="${slug}"`)) {
+    fail(`Theorem row anchor id="${slug}" missing from proofs page: ${thm.name}`);
+  }
+  if (!proofsHtml.includes(`href="#${slug}"`)) {
+    fail(`Theorem permalink href="#${slug}" missing from proofs page: ${thm.name}`);
+  }
+}
+for (const tcbEntry of proofManifest.tcb_files || []) {
+  if (!proofsHtml.includes(tcbEntry.file)) {
+    fail(`TCB file from proof_manifest.json missing from proofs/index.html: ${tcbEntry.file}`);
+  }
+  if (!proofsHtml.includes(tcbEntry.checksum)) {
+    fail(`TCB checksum from proof_manifest.json missing from proofs/index.html for ${tcbEntry.file}`);
   }
 }
 
@@ -98,15 +147,31 @@ const expectedBoundTokens = [
   String(boundsManifest.omega_bounds.prasad_sunitha.proof_bound),
   String(boundsManifest.omega_bounds.hagis1982.proof_bound),
   String(boundsManifest.euler_ceiling.num),
+  String(boundsManifest.euler_ceiling.den),
+  `${boundsManifest.euler_ceiling.div_3.num} / ${boundsManifest.euler_ceiling.div_3.den}`,
   String(boundsManifest.overflow_threshold.num),
   String(boundsManifest.crt_obstruction.modulus_product),
   String(boundsManifest.touchard_mod_24.modulus),
   'prasad_sunitha',
   'hagis1982',
+  'euler_ceiling.div_3',
 ];
 for (const token of expectedBoundTokens) {
   if (!boundsHtml.includes(token)) {
     fail(`Expected bounds_manifest.json value "${token}" missing from bounds/index.html`);
+  }
+}
+const escapeHtml = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+for (const milestone of boundsManifest.verified_bounds.milestones || []) {
+  if (!boundsHtml.includes(escapeHtml(milestone.label))) {
+    fail(`Expected verified_bounds.milestones label "${milestone.label}" missing from bounds/index.html`);
+  }
+  if (!boundsHtml.includes(escapeHtml(milestone.id))) {
+    fail(`Expected verified_bounds.milestones id "${milestone.id}" missing from bounds/index.html`);
+  }
+  if (!boundsHtml.includes(escapeHtml(milestone.reference))) {
+    fail(`Expected verified_bounds.milestones reference "${milestone.reference}" missing from bounds/index.html`);
   }
 }
 
@@ -156,12 +221,13 @@ if (fs.existsSync(astroAssetsDir)) {
 }
 
 // 6. Verify prototype caveats appear on overview, foundations, and bounds views
+const expectedDynamicBoundsClause = `sieve_limit = ${boundsManifest.search_bounds.sieve_limit.value} and max_exponent = ${boundsManifest.search_bounds.max_exponent.value}`;
 for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']) {
   const html = pageContents.get(page) || '';
   if (!html.includes('does not establish any lower bound on N')) {
     fail(`Prototype caveat summary missing from ${page}`);
   }
-  if (!html.includes('sieve_limit = 0 and max_exponent = 0')) {
+  if (!html.includes(expectedDynamicBoundsClause)) {
     fail(`Prototype dynamic bounds caveat missing from ${page}`);
   }
 }
@@ -210,7 +276,7 @@ for (const [page, html] of pageContents.entries()) {
 
     // Strip configured BASE_PATH if present
     let relPath = cleanTarget;
-    if (BASE_PATH && relPath.startsWith(BASE_PATH + '/')) {
+    if (BASE_PATH && relPath.startsWith(`${BASE_PATH}/`)) {
       relPath = relPath.slice(BASE_PATH.length);
     } else if (BASE_PATH && relPath === BASE_PATH) {
       relPath = '/';
@@ -230,191 +296,33 @@ for (const [page, html] of pageContents.entries()) {
   }
 }
 
-// 9. Validate Phase 2 DFS concrete nodes for Phase 1 mod-8 admissibility, exact BigInt abundancy, and threshold inequalities
-async function loadDfsModules() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ualbf-dfs-check-'));
-  try {
-    const transpile = (srcPath) => {
-      const source = fs.readFileSync(srcPath, 'utf-8');
-      return ts.transpileModule(source, {
-        compilerOptions: {
-          module: ts.ModuleKind.ESNext,
-          target: ts.ScriptTarget.ES2022,
-        },
-        fileName: path.basename(srcPath),
-      }).outputText;
-    };
-
-    const bigintMathJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'bigintMath.ts'));
-    const dfsTreeJs = transpile(path.join(SITE_DIR, 'src', 'lib', 'dfsTree.ts')).replace(
-      /from\s+['"]\.\/bigintMath['"]/g,
-      "from './bigintMath.mjs'",
-    );
-
-    const bigintMathTmp = path.join(tmpDir, 'bigintMath.mjs');
-    const dfsTreeTmp = path.join(tmpDir, 'dfsTree.mjs');
-    fs.writeFileSync(bigintMathTmp, bigintMathJs, 'utf-8');
-    fs.writeFileSync(dfsTreeTmp, dfsTreeJs, 'utf-8');
-
-    const bigintMath = await import(pathToFileURL(bigintMathTmp).href);
-    const dfsTree = await import(pathToFileURL(dfsTreeTmp).href);
-    return { bigintMath, dfsTree };
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-}
-
-const { bigintMath, dfsTree } = await loadDfsModules();
-const bipartitionThm = proofManifest.theorems.find((t) => t.name === 'UALBF.Engine.Bipartition.no_solution_no_qpn');
-const dfsNodes = dfsTree.buildDfsTreeNodes({
-  prefixStopThreshold: boundsManifest.search_bounds.prefix_stop_threshold.value,
-  eulerCeilingNum: boundsManifest.euler_ceiling.num,
-  eulerCeilingDen: boundsManifest.euler_ceiling.den,
-  overflowNum: boundsManifest.overflow_threshold.num,
-  overflowDen: boundsManifest.overflow_threshold.den,
-  prasadSunithaBound: boundsManifest.omega_bounds.prasad_sunitha.proof_bound,
-  div5Coprime3Bound: boundsManifest.omega_bounds.div_5_coprime_3.proof_bound,
-  hagis1982Bound: boundsManifest.omega_bounds.hagis1982.proof_bound,
-  conjecturalCeilingLog10: boundsManifest.conjectural_bounds.target_max_log10_ceiling,
-  conjecturalActive: boundsManifest.conjectural_bounds.active,
-  bipartitionTheorem: bipartitionThm ? bipartitionThm.name : 'UALBF.Engine.Bipartition.no_solution_no_qpn',
+// 9. Modular domain checks (site/scripts/checks/ prevents monolithic merge conflicts)
+const { bigintMath, dfsTree } = await loadDfsModules(SITE_DIR);
+const { concreteCount, schematicCount } = verifyDfsTree({
+  bigintMath,
+  dfsTree,
+  proofManifest,
+  boundsManifest,
+  foundationsHtml,
+  fail,
 });
 
-const overflowThreshold = bigintMath.makeRational(
-  BigInt(boundsManifest.overflow_threshold.num),
-  BigInt(boundsManifest.overflow_threshold.den),
-);
-const eulerCeiling = bigintMath.makeRational(
-  BigInt(boundsManifest.euler_ceiling.num),
-  BigInt(boundsManifest.euler_ceiling.den),
-);
+const { presetCount } = checkRaycastPresets({
+  siteDir: SITE_DIR,
+  ualbfDir: UALBF_DIR,
+  foundationsHtml,
+  bigintMath,
+  fail,
+});
 
-const concreteNodes = dfsNodes.filter((n) => n.kind === 'concrete');
-const schematicNodes = dfsNodes.filter((n) => n.kind === 'schematic');
-
-if (concreteNodes.length === 0) {
-  fail('No concrete DFS nodes found in site/src/lib/dfsTree.ts');
-}
-if (schematicNodes.length === 0) {
-  fail('No schematic DFS nodes found in site/src/lib/dfsTree.ts');
-}
-
-const operatorMatches = (cmp, op) => {
-  if (op === '<') return cmp < 0;
-  if (op === '=') return cmp === 0;
-  if (op === '>') return cmp > 0;
-  return false;
-};
-
-for (const node of concreteNodes) {
-  const seenPrimes = new Set();
-  let expectedNL = 1n;
-  let expectedSigmaNL = 1n;
-  let expectedAbundancy = bigintMath.makeRational(1n, 1n);
-
-  for (const { prime, exp } of node.primePowers) {
-    if (prime < 3n || !bigintMath.isProbablePrimeBigInt(prime)) {
-      fail(`Concrete DFS node "${node.id}" contains non-odd-prime factor ${prime}`);
-    }
-    if (!Number.isInteger(exp) || exp < 2 || exp % 2 !== 0) {
-      fail(`Concrete DFS node "${node.id}" prime ${prime} has non-positive-even exponent ${exp}`);
-    }
-    if (seenPrimes.has(prime)) {
-      fail(`Concrete DFS node "${node.id}" repeats prime factor ${prime}`);
-    }
-    seenPrimes.add(prime);
-
-    const value = prime ** BigInt(exp);
-    const sigma = bigintMath.computeSigmaPrimePower(prime, exp);
-    const sigmaFactors = bigintMath.factorizeExact(sigma);
-    const invalidFactors = sigmaFactors.filter((f) => !f.validMod8);
-    if (invalidFactors.length > 0) {
-      const detail = invalidFactors.map((f) => `${f.prime} (mod 8 = ${f.mod8})`).join(', ');
-      fail(`Concrete DFS node "${node.id}" fails Phase 1 mod-8 sieve at ${prime}^${exp}: invalid factor(s) ${detail}`);
-    }
-
-    expectedNL *= value;
-    expectedSigmaNL *= sigma;
-    expectedAbundancy = bigintMath.multiplyRational(expectedAbundancy, bigintMath.makeRational(sigma, value));
-  }
-
-  if (!node.evaluation.allAdmissibleMod8) {
-    fail(`Concrete DFS node "${node.id}" reports allAdmissibleMod8 === false`);
-  }
-  if (node.evaluation.nL !== expectedNL) {
-    fail(`Concrete DFS node "${node.id}" N_L mismatch: got ${node.evaluation.nL}, expected ${expectedNL}`);
-  }
-  if (node.evaluation.sigmaNL !== expectedSigmaNL) {
-    fail(
-      `Concrete DFS node "${node.id}" sigma(N_L) mismatch: got ${node.evaluation.sigmaNL}, expected ${expectedSigmaNL}`,
-    );
-  }
-  if (node.abundancy.num !== expectedAbundancy.num || node.abundancy.den !== expectedAbundancy.den) {
-    fail(
-      `Concrete DFS node "${node.id}" abundancy mismatch: got ${node.abundancy.num}/${node.abundancy.den}, expected ${expectedAbundancy.num}/${expectedAbundancy.den}`,
-    );
-  }
-  if (bigintMath.gcdBigInt(node.abundancy.num, node.abundancy.den) !== 1n) {
-    fail(`Concrete DFS node "${node.id}" abundancy ${node.abundancy.num}/${node.abundancy.den} is not reduced`);
-  }
-
-  for (const expectation of node.expectedComparisons) {
-    const threshold = expectation.target === 'overflow' ? overflowThreshold : eulerCeiling;
-    const cmp = bigintMath.compareRational(node.abundancy, threshold);
-    if (!operatorMatches(cmp, expectation.operator)) {
-      fail(
-        `Concrete DFS node "${node.id}" failed threshold check: expected abundancy ${node.abundancy.num}/${node.abundancy.den} ${expectation.operator} ${expectation.target} (${threshold.num}/${threshold.den})`,
-      );
-    }
-  }
-
-  const expectedRatioToken = `${expectedAbundancy.num}/${expectedAbundancy.den}`;
-  const expectedDecimalToken = bigintMath.formatRationalDecimal(expectedAbundancy, 6);
-  if (!foundationsHtml.includes(expectedRatioToken)) {
-    fail(
-      `Built foundations/index.html is missing exact abundancy "${expectedRatioToken}" for concrete DFS node "${node.id}"`,
-    );
-  }
-  if (!foundationsHtml.includes(expectedDecimalToken)) {
-    fail(
-      `Built foundations/index.html is missing 6-decimal abundancy "${expectedDecimalToken}" for concrete DFS node "${node.id}"`,
-    );
-  }
-}
-
-const overflowNode = concreteNodes.find((n) => n.id === 'overflow_kill');
-if (!overflowNode) {
-  fail('Required concrete DFS node "overflow_kill" is missing');
-} else {
-  const hasOverflowPruneExpectation = overflowNode.expectedComparisons.some(
-    (e) => e.target === 'overflow' && e.operator === '>',
-  );
-  if (!hasOverflowPruneExpectation) {
-    fail('Concrete DFS node "overflow_kill" must declare an "> overflow" threshold expectation');
-  }
-  const overflowRatio = `${overflowNode.abundancy.num}/${overflowNode.abundancy.den}`;
-  if (!overflowNode.explanation.includes(overflowRatio)) {
-    fail(`Concrete DFS node "overflow_kill" explanation does not include computed ratio ${overflowRatio}`);
-  }
-}
-
-for (const node of schematicNodes) {
-  if (!node.illustrativeLabel) {
-    fail(`Schematic DFS node "${node.id}" is missing illustrativeLabel`);
-  }
-  if ('primePowers' in node || 'abundancy' in node) {
-    fail(`Schematic DFS node "${node.id}" must not define concrete primePowers or abundancy`);
-  }
-}
-
-if (!foundationsHtml.includes('Schematic / Illustrative')) {
-  fail('Built foundations/index.html is missing "Schematic / Illustrative" label for schematic DFS nodes');
-}
-for (const forbidden of ['725209561/300125025', '19/10 (', '199/100 (']) {
-  if (foundationsHtml.includes(forbidden)) {
-    fail(`Built foundations/index.html still contains forbidden legacy DFS ratio "${forbidden}"`);
-  }
-}
+const { nodeCount, theoremCount } = await checkLeanGraph({
+  siteDir: SITE_DIR,
+  leanProofsDir: LEAN_PROOFS_DIR,
+  proofManifestPath,
+  proofManifest,
+  proofsHtml,
+  fail,
+});
 
 if (errors.length > 0) {
   console.error(`Site check failed with ${errors.length} error(s):`);
@@ -424,6 +332,16 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
-);
+const summaryParts = [
+  `${requiredPages.length} pages`,
+  '4 declarative SVG islands',
+  `${nodeCount} Lean proof graph nodes (${theoremCount} theorems)`,
+  `${concreteCount} concrete + ${schematicCount} schematic DFS nodes verified`,
+  `${presetCount} raycast prefix presets verified`,
+  `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${proofManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
+  'all JS chunks < 30 KB gzipped',
+  'zero broken links',
+  'zero JS on index.html',
+];
+
+console.log(`Site check passed: ${summaryParts.join(', ')}.`);

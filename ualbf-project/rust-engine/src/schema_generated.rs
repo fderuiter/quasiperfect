@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "4356990b4ddf37c8639a9fa8143d1a2aa8938124779eb718075e7c873a8bfbc7";
+    "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -21,6 +21,9 @@ pub struct Prefix {
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
     pub special_factor_parity: u8,
+    pub euler_num: Uint,
+    pub euler_den: Uint,
+    pub euler_overflowed: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -36,6 +39,9 @@ pub struct SerializedPrefix {
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
     pub special_factor_parity: u8,
+    pub euler_num: String,
+    pub euler_den: String,
+    pub euler_overflowed: bool,
 }
 
 impl SerializedPrefix {
@@ -52,6 +58,9 @@ impl SerializedPrefix {
             sigma_mod72: p.sigma_mod72.clone(),
             sigma_mod5: p.sigma_mod5.clone(),
             special_factor_parity: p.special_factor_parity.clone(),
+            euler_num: p.euler_num.to_string(),
+            euler_den: p.euler_den.to_string(),
+            euler_overflowed: p.euler_overflowed.clone(),
         }
     }
 
@@ -72,6 +81,9 @@ impl SerializedPrefix {
             sigma_mod72: self.sigma_mod72.clone(),
             sigma_mod5: self.sigma_mod5.clone(),
             special_factor_parity: self.special_factor_parity.clone(),
+            euler_num: Uint::from_str_radix(&self.euler_num, 10).unwrap(),
+            euler_den: Uint::from_str_radix(&self.euler_den, 10).unwrap(),
+            euler_overflowed: self.euler_overflowed.clone(),
         }
     }
 }

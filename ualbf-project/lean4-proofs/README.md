@@ -102,8 +102,14 @@ lean4-proofs/
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
+- **`UALBF/QPN/Div3Omega8Core.lean`**, **`UALBF/QPN/Div3Omega8Verifier.lean`**
+  Pure-kernel 7-prime reflective verifier for the 3-divisible 7-factor partition problem ($3 \mid N$ and $\omega(N) = 7$). `Div3Omega8Core.lean` has zero Mathlib imports (pure Lean 4 Init primitives) and supports sharded tree verification, `val_3_ge_4`, `qpn_exp_ge_four_of_mod`, Cattaneo mod-8, Touchard mod-24, odd special factors, coprimality, and abundancy starvation leaves so shard modules verify deterministically via kernel decide. `Div3Omega8Verifier.lean` proves `checkDiv3Omega8_sound` (zero custom axioms, zero sorry, zero native_decide).
+
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
+
+- **`UALBF/QPN/SmoothnessBound.lean`**
+  Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
 
 ---
 
@@ -160,6 +166,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/ABCConjecture.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
+- `UALBF/QPN/Div3Omega8Core.lean`
+- `UALBF/QPN/Div3Omega8Verifier.lean`
 - `UALBF/QPN/HagisCohen.lean`
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`
@@ -177,6 +185,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
+- `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/SieveSoundness.lean`
 - `UALBF/Engine/Mod3Bridge.lean`

@@ -31,6 +31,7 @@ packages = [
     "docs_validation_lib",
     "spec_export_lib",
     "metadata_lib",
+    "reference_search_lib",
 ]
 
 [tool.ruff]
@@ -99,6 +100,27 @@ module = [
     "export_lean_specs",
     "verify_metadata",
     "verify_paper_sync",
+    "cert_lib",
+    "cert_lib.*",
+    "hash_util",
+    "lean_util",
+    "manifest_util",
+    "cli_util",
+    "env_util",
+    "verify_cert",
+    "reference_search",
+    "reference_search_lib",
+    "reference_search_lib.*",
+    "cert_util",
+    "time_utils",
+    "matrix_utils",
+    "verifier_lib",
+    "verifier_lib.*",
+    "auditor",
+    "auditor_lib",
+    "auditor_lib.*",
+    "dashboard",
+    "dashboard.*",
 ]
 disallow_untyped_defs = true
 

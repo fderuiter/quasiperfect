@@ -40,7 +40,7 @@ The commit hooks run fast static checks:
 - **Hardcoded literals** (`check-literals`): runs `ualbf-project/scripts/check_literals.py` on staged Rust, Lean, or `bounds_manifest.json` files.
 - **Python formatting and linting** (`python-lint`): runs `ruff format --check` and `ruff check` on staged Python files (using the anchored exclusion pattern in `.pre-commit-config.yaml`, which mirrors `pyproject.toml`).
 - **Python static type checking** (`python-mypy`): runs `mypy` inside `ualbf-project/` using `pyproject.toml`.
-- **Metadata, docs, tuning guide, and site data** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`, `export-site-data`): run fast manifest, spec, tuning-guide, and site-data integrity checks on `pre-commit`.
+- **Metadata, docs, and tuning guide** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`): run fast manifest, spec, and tuning-guide integrity checks on `pre-commit`.
 - **Rust Clippy** (`rust-clippy`, `pre-push` stage): runs the workspace and feature-gated `cargo clippy ... -- -D warnings` checks before pushing.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
 - **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
@@ -90,10 +90,6 @@ make check-core
 # `--cov-config=../pyproject.toml`.
 make check-python
 
-# Site data bundle consistency check (ci.yml: verify-python)
-# Runs: python3 scripts/export_site_data.py --check
-make verify-site-data
-
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
 make check-paper
 
@@ -111,16 +107,18 @@ Local invocations should always omit skip flags so every target remains standalo
 # - SKIP_LEAN_FMT=1 skips ./scripts/check_lean_fmt.sh (already checked by checks.formatting)
 # - SKIP_LITERALS_CHECK=1 passes --skip-literals to scripts/check_python_quality.py
 #   (already checked by checks.rust-literals)
+# - SKIP_STATIC_LINTERS=1 passes --skip-static-linters to scripts/check_python_quality.py
+#   (already checked by Stage 1 verify-static-linters)
 # - SKIP_VERIFICATION_LIB=1 skips rebuilding verification-lib in check-python,
 #   check-paper, and verify-sync when verification_lib.so is already staged
 #   (via make verification-lib or a CI artifact)
 make check-core SKIP_LEAN_FMT=1
-make check-python SKIP_LITERALS_CHECK=1 SKIP_VERIFICATION_LIB=1
+make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1 SKIP_VERIFICATION_LIB=1
 make check-paper SKIP_VERIFICATION_LIB=1
 make verify-sync SKIP_VERIFICATION_LIB=1
 ```
 
-### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-python`)
+### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-static-linters`)
 
 Run from the repository root to verify GitHub Actions SHA pins (40-character commit SHAs in `.github/workflows/` and `.github/actions/`), shell scripts, workflow syntax, and YAML formatting:
 
@@ -212,7 +210,7 @@ make site-build
 make site-check
 ```
 
-For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-python` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix` and re-running `python3 ualbf-project/scripts/export_site_data.py`:
+For full CI parity, run the Nix static frontend check and site check build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell. Note that `verify-static-linters` also guards against Nix siteNpmDepsHash drift whenever `site/package-lock.json` is modified without updating siteNpmDepsHash in `flake.nix`:
 
 ```bash
 NIX_ARCH="${NIX_ARCH:-x86_64-linux}"

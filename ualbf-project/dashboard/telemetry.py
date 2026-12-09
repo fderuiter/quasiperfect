@@ -48,7 +48,9 @@ class TelemetryMixin:
         ) -> str: ...
         def _format_scope_summary(self) -> str: ...
 
-    def _parse_line_for_ui(self: "TelemetryMixin | None", line):
+    def _parse_line_for_ui(
+        self: "TelemetryMixin | None", line: str
+    ) -> dict[str, Any] | None:
         if line.startswith("DATA|"):
             return None
 
@@ -208,11 +210,10 @@ class TelemetryMixin:
             elif t == "lean_log":
                 text_log = msg.get("text", "")
                 self.status_text = text_log[:120]
-                if (
-                    "error" in text_log.lower()
-                    or "warning" in text_log.lower()
-                    or "Building" in text_log
-                ):
+                lower_log = text_log.lower()
+                if "error" in lower_log:
+                    self._log(f"  {text_log[:100]}", "error")
+                elif "warning" in lower_log or "Building" in text_log:
                     self._log(f"  {text_log[:100]}", "phase")
             elif t == "lean_scan":
                 scan_ok = msg.get("scan_ok", True)
@@ -270,7 +271,9 @@ class TelemetryMixin:
         return processed
 
     @staticmethod
-    def _normalize_json_event(event):
+    def _normalize_json_event(
+        event: Any,
+    ) -> tuple[str | None, dict[str, Any] | None]:
         """Normalize snake_case tagged SearchEvent JSON and legacy externally-tagged dicts."""
         if not isinstance(event, dict):
             return None, None
@@ -302,13 +305,13 @@ class TelemetryMixin:
                 return key, event[key]
         return None, None
 
-    def _record_throughput(self, rate: float):
+    def _record_throughput(self, rate: float) -> None:
         if rate >= 0:
             self.throughput_hist.append(rate)
             if len(self.throughput_hist) > MAX_THROUGHPUT_HIST:
                 del self.throughput_hist[:-MAX_THROUGHPUT_HIST]
 
-    def _handle_json_progress(self, event):
+    def _handle_json_progress(self, event: Any) -> None:
         event_type, data = self._normalize_json_event(event)
         if not event_type or not isinstance(data, dict):
             return
@@ -490,7 +493,7 @@ class TelemetryMixin:
         elif event_type == "Overflow":
             self.overflow_count += 1
 
-    def _export_telemetry(self):
+    def _export_telemetry(self) -> None:
         sieve_limit = getattr(self, "scope_sieve_limit", self.sieve_limit)
         effective_sieve_limit = getattr(self, "scope_effective_sieve_limit", None)
         max_exponent = getattr(self, "scope_max_exponent", self.max_exponent)

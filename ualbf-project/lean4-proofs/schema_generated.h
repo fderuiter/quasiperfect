@@ -20,7 +20,7 @@
 #  endif
 #endif
 
-#define EXPORTED_SCHEMA_MANIFEST_HASH "4356990b4ddf37c8639a9fa8143d1a2aa8938124779eb718075e7c873a8bfbc7"
+#define EXPORTED_SCHEMA_MANIFEST_HASH "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1"
 
 typedef struct U512Data {
     uint64_t limbs[8];

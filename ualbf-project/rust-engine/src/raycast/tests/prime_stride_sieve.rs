@@ -261,6 +261,9 @@ fn test_phase4_exact_ray_casting_differential_above_and_below_threshold_and_abov
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
     let illegal = generate_illegal_z_valuations(60, 2);
     let sigma_cache = std::collections::HashMap::new();
@@ -387,6 +390,9 @@ fn test_thread_local_stride_sieve_pools_stable_capacity() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(105),
+        euler_den: Uint::from_u64(48),
+        euler_overflowed: false,
     };
     let target_min = Uint::from_u32(1);
     let target_max = Uint::from_u64(41 * 4_000 * 4_000);
@@ -469,6 +475,9 @@ fn test_phase4_odd_only_stride_sieve_throughput_sub_and_above_u128() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(1155),
+        euler_den: Uint::from_u64(480),
+        euler_overflowed: false,
     };
     let illegal = generate_illegal_z_valuations(200, 3);
     let sigma_cache = std::collections::HashMap::new();

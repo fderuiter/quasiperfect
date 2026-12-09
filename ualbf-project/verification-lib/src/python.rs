@@ -125,6 +125,14 @@ pub fn check_path_continuity(path_ranges_json: &str) -> PyResult<String> {
     compute_path_continuity(path_ranges_json).map_err(PyValueError::new_err)
 }
 
+#[pyfunction]
+pub fn required_ghost_functions() -> Vec<String> {
+    crate::manifest::REQUIRED_GHOST_FUNCTIONS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
 #[pymodule]
 fn verification_lib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validate_certificate, m)?)?;
@@ -132,5 +140,6 @@ fn verification_lib(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_tcb_files, m)?)?;
     m.add_function(wrap_pyfunction!(hash_extension_tcb, m)?)?;
     m.add_function(wrap_pyfunction!(check_path_continuity, m)?)?;
+    m.add_function(wrap_pyfunction!(required_ghost_functions, m)?)?;
     Ok(())
 }

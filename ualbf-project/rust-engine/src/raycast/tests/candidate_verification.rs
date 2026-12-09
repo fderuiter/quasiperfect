@@ -93,6 +93,9 @@ fn test_thread_local_raycast_vector_pooling() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(6),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let target_min = Uint::from_u32(1);
@@ -256,6 +259,9 @@ fn test_uint_chunk_iteration_above_usize_max_no_clamping() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let base_c = Uint::from_u128(u64::MAX as u128) + Uint::from_u32(100);

@@ -65,7 +65,8 @@ fn reference_expand_work_units_with_backbone(
         let comp = &components[i];
         if !curr.factors.contains(&comp.p) {
             let row = &backbone.compatibility_matrix[i];
-            let saved_state = curr.capture_state_and_intersect(row);
+            let mut undo_buf = vec![0u64; curr.active_mask.len()];
+            let saved_state = curr.capture_state_and_intersect(row, &mut undo_buf);
             if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
                 if next_n_l <= *target_bound {
                     if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
@@ -92,7 +93,7 @@ fn reference_expand_work_units_with_backbone(
                     }
                 }
             }
-            curr.restore_state(&saved_state);
+            curr.restore_state(&saved_state, &undo_buf);
         }
     }
 }
@@ -138,6 +139,9 @@ fn reference_generate_work_units_with_backbone(
             sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
             sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
             special_factor_parity: 0,
+            euler_num: Uint::from_u64(comp.p),
+            euler_den: Uint::from_u64(comp.p - 1),
+            euler_overflowed: false,
         };
         reference_expand_work_units_with_backbone(
             &mut curr,
@@ -336,8 +340,8 @@ fn test_work_unit_generation_avoids_backbone_and_standalone_builds_once_per_part
         .expect("standalone.rs must contain #[cfg(test)] mod tests");
     assert_eq!(
         standalone_prod.matches("SearchBackbone::new").count(),
-        2,
-        "standalone.rs must construct SearchBackbone::new once per mod-3 partition (2 total)"
+        1,
+        "standalone.rs must construct SearchBackbone::new via a single sequential per-partition slot"
     );
 }
 

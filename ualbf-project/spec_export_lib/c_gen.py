@@ -54,7 +54,11 @@ def generate_c_schema_header(
         for struct_name, struct_def in schema.items():
             if "fields" not in struct_def:
                 continue
-            fields = struct_def["fields"]
+            fields = [
+                field
+                for field in struct_def["fields"]
+                if not field.get("rust_only", False)
+            ]
             has_transport = any("ffi_transport_type" in field for field in fields)
             if not has_transport:
                 continue

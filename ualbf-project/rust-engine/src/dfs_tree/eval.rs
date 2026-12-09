@@ -10,7 +10,8 @@ use std::sync::Arc;
 #[cfg(test)]
 use super::bounds::DfsTelemetry;
 use super::bounds::{
-    compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
+    compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_euler_ceiling,
+    get_euler_ceiling_div_3, get_euler_ceiling_div_5_coprime_3, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
     get_target_abundance_num, is_axiomatic_proof_mode, LAST_TELEMETRY, TELEMETRY_UNINITIALIZED,
 };
@@ -156,7 +157,7 @@ pub(super) fn phase2_and_4_fused_with_trace(
                         su.push(sf.as_u64());
                     }
                 }
-                for sf in &extra_factors {
+                for sf in extra_factors {
                     if *sf <= Uint::from_u128((u64::MAX) as u128) {
                         su.push(sf.as_u64());
                     }
@@ -165,14 +166,17 @@ pub(super) fn phase2_and_4_fused_with_trace(
             },
             sigma_factors: {
                 let mut sf = comp.sigma_factors.clone();
-                sf.extend_from_slice(&extra_factors);
+                sf.extend_from_slice(extra_factors);
                 sf
             },
             active_mask: backbone.compatibility_matrix[i].clone().into(),
-            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
+            sigma_mod24: backbone.sigma_mod24[i] as u32,
             sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
             sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
             special_factor_parity: u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2),
+            euler_num: Uint::from_u64(comp.p),
+            euler_den: Uint::from_u64(comp.p - 1),
+            euler_overflowed: false,
         };
 
         explore_prefix(
@@ -283,32 +287,26 @@ pub(super) fn read_active_primes(slots: &[AtomicU64]) -> Vec<u64> {
     primes
 }
 
-/// Checks whether any remaining active component `j >= start_idx` in `mask` has `3 | σ(p^(2e))`.
+/// Checks whether any remaining active component `j >= start_idx` in `mask` has `3 | σ(p^(2e))`
+/// using a word-wise bitwise AND against the precomputed `sigma_div_by_3_mask` starting at `start_idx / 64`.
 /// Used in the `CoprimeTo3` (`3 ∤ N`) partition where `σ(N) = 2N + 1 ≡ 0 (mod 3)` requires
 /// at least one component with `3 | σ(p^(2e))` (`coprime_3_reachability_soundness`).
 pub(super) fn can_reach_sigma_div_by_3(
     mask: &[u64],
     start_idx: usize,
-    components: &[PrimePower],
+    sigma_div_by_3_mask: &[u64],
 ) -> bool {
-    let three = Uint::from_u64(3);
-    let mut block_idx = start_idx / 64;
-    if block_idx < mask.len() {
-        let mut block = mask[block_idx] & (!0u64 << (start_idx % 64));
-        loop {
-            while block != 0 {
-                let tz = block.trailing_zeros();
-                let j = block_idx * 64 + tz as usize;
-                if j < components.len() && components[j].sigma % three == Uint::zero() {
-                    return true;
-                }
-                block &= block - 1;
-            }
-            block_idx += 1;
-            if block_idx >= mask.len() {
-                break;
-            }
-            block = mask[block_idx];
+    let len = mask.len().min(sigma_div_by_3_mask.len());
+    let start_word = start_idx / 64;
+    if start_word >= len {
+        return false;
+    }
+    if ((mask[start_word] & (!0u64 << (start_idx % 64))) & sigma_div_by_3_mask[start_word]) != 0 {
+        return true;
+    }
+    for k in (start_word + 1)..len {
+        if (mask[k] & sigma_div_by_3_mask[k]) != 0 {
+            return true;
         }
     }
     false
@@ -446,10 +444,14 @@ fn stage_touchard_and_mod3_reachability(
     // so if 3 ∤ σ(n_l), no omitted prime q > max_prime_in_sieve can fit within target_bound,
     // and no remaining active component satisfies 3 | σ(p^(2e)), prune.
     if partition == crate::obstruction::Mod3Partition::CoprimeTo3 {
-        let s_l_mod3 = (curr.s_l % Uint::from_u64(3)).as_u32() as u8;
+        let s_l_mod3 = (curr.sigma_mod24 % 3) as u8;
         if s_l_mod3 != 0
             && !omitted_prime_fits
-            && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
+            && !can_reach_sigma_div_by_3(
+                &curr.active_mask,
+                curr.last_idx,
+                &backbone.sigma_div_by_3_mask,
+            )
         {
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
             emit_node_trace_event(
@@ -675,7 +677,7 @@ fn stage_euler_ceiling_prune(
     // - 3 ∤ N (5 undecided): UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3
     let (euler_num, euler_den, euler_status) =
         if partition == crate::obstruction::Mod3Partition::DivisibleBy3 {
-            let (n, d) = crate::lean_ffi::get_euler_ceiling_div_3();
+            let (n, d) = get_euler_ceiling_div_3();
             (
                 n,
                 d,
@@ -685,17 +687,17 @@ fn stage_euler_ceiling_prune(
             let has_5 = curr.factors.contains(&5);
             let starved_5 = !has_5 && curr.last_idx > max_idx_5;
             if starved_5 {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling();
+                let (n, d) = get_euler_ceiling();
                 (n, d, "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound")
             } else if has_5 {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                let (n, d) = get_euler_ceiling_div_5_coprime_3();
                 (
                     n,
                     d,
                     "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
                 )
             } else {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                let (n, d) = get_euler_ceiling_div_5_coprime_3();
                 (
                     n,
                     d,
@@ -703,25 +705,9 @@ fn stage_euler_ceiling_prune(
                 )
             }
         };
-    let mut num = Uint::one();
-    let mut den = Uint::one();
-    let mut overflowed = false;
-    for &p in &curr.factors {
-        match (
-            num.checked_mul(Uint::from_u64(p)),
-            den.checked_mul(Uint::from_u64(p - 1)),
-        ) {
-            (Some(next_num), Some(next_den)) => {
-                num = next_num;
-                den = next_den;
-            }
-            _ => {
-                overflowed = true;
-                break;
-            }
-        }
-    }
-    if !overflowed
+    let num = curr.euler_num;
+    let den = curr.euler_den;
+    if !curr.euler_overflowed
         && !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den)
     {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
@@ -1302,6 +1288,7 @@ pub(super) fn explore_prefix_sequential(
     partition: crate::obstruction::Mod3Partition,
     shutdown_flag: Option<&std::sync::atomic::AtomicBool>,
 ) {
+    let undo_stride = curr.active_mask.len();
     let mut ctx = DfsContext {
         curr,
         components,
@@ -1325,6 +1312,8 @@ pub(super) fn explore_prefix_sequential(
         lazy_cache,
         backbone,
         saved_states: Vec::with_capacity(64),
+        undo_slab: vec![0u64; 64 * undo_stride],
+        undo_stride,
         dyn_min_factors: 0,
         should_explore_memo: false,
         trace_tx: None,
@@ -1350,8 +1339,8 @@ pub(super) fn explore_prefix_sequential(
             .shutdown_flag
             .is_some_and(|flag| flag.load(Ordering::Relaxed))
         {
-            while let Some(parent) = ctx.saved_states.pop() {
-                ctx.curr.restore_state(&parent);
+            while !ctx.saved_states.is_empty() {
+                ctx.pop_state();
             }
             break;
         }
@@ -1397,8 +1386,8 @@ pub(super) fn explore_prefix_sequential(
                     stack.push(i);
                     pushed = true;
                     break;
-                } else if let Some(parent) = ctx.saved_states.pop() {
-                    ctx.curr.restore_state(&parent);
+                } else {
+                    ctx.pop_state();
                 }
             }
         }
@@ -1408,9 +1397,7 @@ pub(super) fn explore_prefix_sequential(
         // This preserves the post-order backtracking invariant from UALBF/FFI.lean.
         if !pushed && !stack.is_empty() {
             super::lean_callbacks::evaluate_omitted_tail(&mut ctx);
-            if let Some(parent) = ctx.saved_states.pop() {
-                ctx.curr.restore_state(&parent);
-            }
+            ctx.pop_state();
         }
     }
 
@@ -1464,64 +1451,65 @@ pub enum LazyFactorError {
 /// let extra = resolve_lazy_factors(&comp, &slot).unwrap();
 /// assert!(extra.is_empty());
 /// ```
-pub fn resolve_lazy_factors(
+pub fn resolve_lazy_factors<'a>(
     comp: &PrimePower,
-    cache_slot: &std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>,
-) -> Result<Vec<Uint>, LazyFactorError> {
-    cache_slot
-        .get_or_init(|| {
-            if comp.needs_rho.is_empty() {
-                return Ok(Vec::new());
-            }
-            let mut extra = Vec::new();
-            for &rem in &comp.needs_rho {
-                let fact_res = crate::math_utils::rho_factor_u256(rem);
+    cache_slot: &'a std::sync::OnceLock<Result<Vec<Uint>, LazyFactorError>>,
+) -> Result<&'a [Uint], LazyFactorError> {
+    match cache_slot.get_or_init(|| {
+        if comp.needs_rho.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut extra = Vec::new();
+        for &rem in &comp.needs_rho {
+            let fact_res = crate::math_utils::rho_factor_u256(rem);
 
-                // Validate known prime factors
-                let factors = fact_res.factors();
-                for &q in factors {
+            // Validate known prime factors
+            let factors = fact_res.factors();
+            for &q in factors {
+                use crate::residue::IsValidMod8;
+                if !q.is_valid_mod_8() {
+                    return Err(LazyFactorError::Mod8Obstruction);
+                }
+            }
+            extra.extend_from_slice(factors);
+
+            // Handle unresolved cofactors for incomplete factorizations
+            match fact_res {
+                crate::math_utils::FactorizationResult::Complete(_) => {
+                    // All factors were found and validated above.
+                }
+                crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
+                    // Verify cofactor primality
+                    if !crate::math_utils::verified_is_prime(remaining) {
+                        return Err(LazyFactorError::FactorizationIncomplete);
+                    }
+                    // Validate modulo-8 congruence
                     use crate::residue::IsValidMod8;
-                    if !q.is_valid_mod_8() {
+                    if !remaining.is_valid_mod_8() {
                         return Err(LazyFactorError::Mod8Obstruction);
                     }
+                    // Integrate prime cofactor
+                    extra.push(remaining);
                 }
-                extra.extend_from_slice(factors);
-
-                // Handle unresolved cofactors for incomplete factorizations
-                match fact_res {
-                    crate::math_utils::FactorizationResult::Complete(_) => {
-                        // All factors were found and validated above.
+                crate::math_utils::FactorizationResult::Failure(u) => {
+                    // Verify cofactor primality
+                    if !crate::math_utils::verified_is_prime(u) {
+                        return Err(LazyFactorError::FactorizationIncomplete);
                     }
-                    crate::math_utils::FactorizationResult::Partial { remaining, .. } => {
-                        // Verify cofactor primality
-                        if !crate::math_utils::verified_is_prime(remaining) {
-                            return Err(LazyFactorError::FactorizationIncomplete);
-                        }
-                        // Validate modulo-8 congruence
-                        use crate::residue::IsValidMod8;
-                        if !remaining.is_valid_mod_8() {
-                            return Err(LazyFactorError::Mod8Obstruction);
-                        }
-                        // Integrate prime cofactor
-                        extra.push(remaining);
+                    // Validate modulo-8 congruence
+                    use crate::residue::IsValidMod8;
+                    if !u.is_valid_mod_8() {
+                        return Err(LazyFactorError::Mod8Obstruction);
                     }
-                    crate::math_utils::FactorizationResult::Failure(u) => {
-                        // Verify cofactor primality
-                        if !crate::math_utils::verified_is_prime(u) {
-                            return Err(LazyFactorError::FactorizationIncomplete);
-                        }
-                        // Validate modulo-8 congruence
-                        use crate::residue::IsValidMod8;
-                        if !u.is_valid_mod_8() {
-                            return Err(LazyFactorError::Mod8Obstruction);
-                        }
-                        // Integrate prime cofactor
-                        extra.push(u);
-                    }
+                    // Integrate prime cofactor
+                    extra.push(u);
                 }
             }
-            extra.sort_unstable();
-            Ok(extra)
-        })
-        .clone()
+        }
+        extra.sort_unstable();
+        Ok(extra)
+    }) {
+        Ok(factors) => Ok(factors.as_slice()),
+        Err(err) => Err(*err),
+    }
 }

@@ -52,7 +52,11 @@ into independently verified theorems.
 
 These lemmas are used by a parallel Rust search engine, which we
 describe as an engineering prototype. Its coverage is incomplete:
-it only considers primes below 250{,}000 with exponents $2e \le 8$,
+its Phase~1 prefix table is configured in \ManifestSieveLimitMode\ mode
+from \texttt{bounds\_\allowbreak{}manifest.json} (prefix stop threshold
+\ManifestPrefixStopThreshold, deriving an effective prime limit of
+\ManifestEffectiveSieveLimit\ with per-prime exponents bounded by the
+target bound),
 one pruning rule treats primes that a Lean theorem shows divide
 $\sigma(N)$ as if they had to divide~$N$, several pruning bounds only account for
 components in its finite list, and its exact ray-casting stage did

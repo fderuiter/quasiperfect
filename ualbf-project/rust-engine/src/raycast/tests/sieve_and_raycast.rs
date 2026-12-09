@@ -184,6 +184,9 @@ fn test_phase4_exact_ray_casting_matches_reference_pruned_count() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let target_min = Uint::from_u32(1);
@@ -271,6 +274,9 @@ fn test_phase4_exact_ray_casting_defers_unresolved_candidate_to_sidecar() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
 
     let m89 = (Uint::one() << 89u32) - Uint::one();
@@ -361,6 +367,9 @@ fn test_phase4_exact_ray_casting_512_bit_overflow_cold_path() {
         sigma_mod72: 13,
         sigma_mod5: 3,
         special_factor_parity: 0,
+        euler_num: Uint::from_u64(5),
+        euler_den: Uint::from_u64(4),
+        euler_overflowed: false,
     };
 
     let target_min = total_n;
@@ -408,6 +417,9 @@ fn test_phase4_exact_ray_casting_rejects_high_bit_s_l() {
             sigma_mod72: 1,
             sigma_mod5: 1,
             special_factor_parity: 0,
+            euler_num: Uint::from_u64(3),
+            euler_den: Uint::from_u64(2),
+            euler_overflowed: false,
         };
         let pruned_count = AtomicUsize::new(0);
         let math_interruptions = AtomicUsize::new(0);
@@ -549,6 +561,9 @@ fn test_phase4_exact_ray_casting_min_suffix_prime_filters_small_and_verifies_lar
         sigma_mod72: 39,
         sigma_mod5: 1,
         special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let target_min = Uint::from_u64(1);
     let target_max = Uint::from_u64(20_000);
@@ -653,6 +668,9 @@ fn test_phase4_exact_ray_casting_handles_empty_root_prefix_s_l_eq_1() {
         sigma_mod72: 1,
         sigma_mod5: 1,
         special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let target_min = Uint::from_u64(1);
     let target_max = Uint::from_u64(25_000);

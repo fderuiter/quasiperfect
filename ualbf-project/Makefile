@@ -14,8 +14,10 @@ REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 SKIP_LEAN_FMT ?= 0
 SKIP_LEAN_CACHE ?= 0
 SKIP_LITERALS_CHECK ?= 0
+SKIP_STATIC_LINTERS ?= 0
 SKIP_VERIFICATION_LIB ?= 0
 VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebuilt-verification-lib,verification-lib)
+PYTHON_QUALITY_ARGS := $(strip $(if $(filter 1,$(SKIP_LITERALS_CHECK)),--skip-literals,) $(if $(filter 1,$(SKIP_STATIC_LINTERS)),--skip-static-linters,))
 
 # UALBF Project — Monorepo Build Script
 #
@@ -33,8 +35,6 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make check-core — Runs Rust formatting and Clippy, and Lean formatting
 #   make check-python — Runs Python style checks, type-checking, doc validation, and unit tests
 #   make check-paper — Verifies paper unit tests and LaTeX macro synchronization
-#   make export-site-data — Export deterministic site-data/verified_claims.json bundle
-#   make verify-site-data — Verify site-data/verified_claims.json matches authoritative manifests
 #   make verify-sync — Verify generated specifications alignment and workspace cleanliness
 #   make site-build — Build the Astro Islands static research site in ../site
 #   make site-dev   — Run the Astro local development server for ../site
@@ -149,29 +149,16 @@ verify-prebuilt-verification-lib:
 
 .PHONY: check-python
 check-python: $(VERIFICATION_LIB_DEPS) ## Runs Python style checks, type-checking, doc validation, and unit tests
-ifeq ($(SKIP_LITERALS_CHECK),1)
-	python3 scripts/check_python_quality.py --skip-literals
-else
-	python3 scripts/check_python_quality.py
-endif
+	python3 scripts/check_python_quality.py$(if $(PYTHON_QUALITY_ARGS), $(PYTHON_QUALITY_ARGS),)
 
 .PHONY: check-paper
 check-paper: $(VERIFICATION_LIB_DEPS) ## Verifies paper unit tests and LaTeX macro synchronization
 	python3 scripts/verify_paper_sync.py
 
-.PHONY: export-site-data
-export-site-data: ## Export deterministic site-data/verified_claims.json bundle
-	python3 scripts/export_site_data.py
-
-.PHONY: verify-site-data
-verify-site-data: ## Verify site-data/verified_claims.json matches authoritative manifests
-	python3 scripts/export_site_data.py --check
-
 .PHONY: refresh-tcb-hashes
-refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/verified_claims.json
+refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes
 	cargo build --release --features signing,cli -p verification-lib --bin verification_cli
 	python3 scripts/refresh_tcb_hashes.py
-	python3 scripts/export_site_data.py
 
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
@@ -206,7 +193,6 @@ site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links
 verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignment and workspace cleanliness
 	./scripts/export_lean_specs.py
 	python3 auditor.py
-	python3 scripts/export_site_data.py
 	@if [ -n "$$(git status --porcelain --untracked-files=no)" ]; then \
 		echo "Error: Workspace is dirty after regenerating specifications!"; \
 		echo "Out of sync files:"; \

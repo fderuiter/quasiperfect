@@ -384,6 +384,106 @@ pub struct StagedAttemptWitnesses {
     pub compositeness_witnesses: Vec<CompositenessWitness>,
 }
 
+/// Controls how `aggregate_committed_unit_artifacts` handles missing or corrupt
+/// committed witness JSON files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WitnessLoadPolicy {
+    FailClosed,
+    BestEffort,
+}
+
+/// Aggregated telemetry, ranges, artifact paths, and witnesses collected from
+/// committed work units in canonical `work_unit_id` order.
+pub struct AggregatedUnitArtifacts {
+    pub telemetry: crate::dfs_tree::DfsTelemetry,
+    pub completed_ranges: Vec<RangeWorkUnit>,
+    pub committed_trace_paths: Vec<(usize, String)>,
+    pub committed_sidecar_paths: Vec<(usize, String)>,
+    pub lattice_witnesses: Vec<serde_json::Value>,
+    pub compositeness_witnesses: Vec<CompositenessWitness>,
+}
+
+/// Aggregates committed work-unit artifacts in canonical `work_unit_id` order:
+/// sums `DfsTelemetry` counters, collects trace and sidecar paths, and loads
+/// `StagedAttemptWitnesses` JSON files according to `witness_policy`.
+pub fn aggregate_committed_unit_artifacts(
+    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+    unrecovered_math_interruptions: usize,
+    witness_policy: WitnessLoadPolicy,
+) -> Result<AggregatedUnitArtifacts, String> {
+    let mut committed_list: Vec<CommittedUnitArtifact> =
+        committed_units.values().cloned().collect();
+    committed_list.sort_by_key(|a| a.work_unit_id);
+
+    let mut total_branches = 0usize;
+    let mut abundance_pruned = 0usize;
+    let mut raycast_pruned = 0usize;
+    let mut boundary_pruned = 0usize;
+    let mut completed_ranges = Vec::with_capacity(committed_list.len());
+    let mut committed_trace_paths = Vec::new();
+    let mut committed_sidecar_paths = Vec::new();
+    let mut lattice_witnesses = Vec::new();
+    let mut compositeness_witnesses = Vec::new();
+
+    for art in &committed_list {
+        total_branches += art.telemetry.total_branches;
+        abundance_pruned += art.telemetry.abundance_pruned;
+        raycast_pruned += art.telemetry.raycast_pruned;
+        boundary_pruned += art.telemetry.boundary_pruned;
+        completed_ranges.push(art.range.clone());
+        if let Some(ref tp) = art.trace_path {
+            committed_trace_paths.push((art.work_unit_id, tp.clone()));
+        }
+        if let Some(ref sp) = art.sidecar_path {
+            committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
+        }
+        if let Some(ref wp) = art.witnesses_path {
+            let bytes = match std::fs::read(wp) {
+                Ok(b) => b,
+                Err(e) => match witness_policy {
+                    WitnessLoadPolicy::FailClosed => {
+                        return Err(format!(
+                            "Failed to read committed witness artifact '{}' for work unit {}: {}",
+                            wp, art.work_unit_id, e
+                        ));
+                    }
+                    WitnessLoadPolicy::BestEffort => continue,
+                },
+            };
+            let w = match serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
+                Ok(parsed) => parsed,
+                Err(e) => match witness_policy {
+                    WitnessLoadPolicy::FailClosed => {
+                        return Err(format!(
+                            "Failed to parse committed witness artifact '{}' for work unit {}: {}",
+                            wp, art.work_unit_id, e
+                        ));
+                    }
+                    WitnessLoadPolicy::BestEffort => continue,
+                },
+            };
+            lattice_witnesses.extend(w.lattice_witnesses);
+            compositeness_witnesses.extend(w.compositeness_witnesses);
+        }
+    }
+
+    Ok(AggregatedUnitArtifacts {
+        telemetry: crate::dfs_tree::DfsTelemetry {
+            total_branches,
+            abundance_pruned,
+            raycast_pruned,
+            search_space_density: 0.0,
+            math_interruptions: unrecovered_math_interruptions,
+            boundary_pruned,
+        },
+        completed_ranges,
+        committed_trace_paths,
+        committed_sidecar_paths,
+        lattice_witnesses,
+        compositeness_witnesses,
+    })
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CheckpointSchema {
     pub active: Vec<RangeWorkUnit>,

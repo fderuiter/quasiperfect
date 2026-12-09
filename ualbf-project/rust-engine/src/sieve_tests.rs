@@ -740,3 +740,102 @@ fn test_dual_partition_sieve_emits_search_events() {
         "Dual-partition Phase 1 must emit at least one SearchEvent::SieveProgress event"
     );
 }
+
+#[test]
+fn test_sieve_telemetry_clock_gated_by_mod_128() {
+    let last = AtomicU64::new(TELEMETRY_UNINITIALIZED);
+    let clock_calls = AtomicUsize::new(0);
+
+    // Non-multiples of 128 must never invoke the clock closure
+    for count in 1..128 {
+        let emitted = should_emit_sieve_telemetry_with(count, &last, 100, || {
+            clock_calls.fetch_add(1, Ordering::Relaxed);
+            500
+        });
+        assert!(!emitted);
+    }
+    assert_eq!(
+        clock_calls.load(Ordering::Relaxed),
+        0,
+        "Clock helper must not be called when current_count is not a multiple of 128"
+    );
+
+    // First multiple of 128 emits even at t=0ms when uninitialized
+    assert!(should_emit_sieve_telemetry_with(128, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        0
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 1);
+
+    // Next multiple of 128 within interval_ms reads clock once but does not emit
+    assert!(!should_emit_sieve_telemetry_with(256, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        50
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 2);
+
+    // Next multiple of 128 at or beyond interval_ms emits
+    assert!(should_emit_sieve_telemetry_with(384, &last, 100, || {
+        clock_calls.fetch_add(1, Ordering::Relaxed);
+        100
+    }));
+    assert_eq!(clock_calls.load(Ordering::Relaxed), 3);
+}
+
+#[test]
+fn test_component_export_disabled_by_default_and_buffered_when_enabled() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let target_bound = Uint::from_u32(10).pow(10);
+    let (div3, cop3) = phase1_dual_partition_sieve_with_trace(80, 4, target_bound, None, None);
+
+    // Default config must have export_components disabled
+    assert!(!crate::policy::get_safe_config().export_components);
+
+    // Disabled mode emits zero bytes
+    let mut disabled_buf = Vec::new();
+    maybe_export_components_to(
+        false,
+        &mut disabled_buf,
+        div3.components.iter().chain(cop3.components.iter()),
+    )
+    .unwrap();
+    assert!(
+        disabled_buf.is_empty(),
+        "Disabled component export must emit zero DATA|COMP| bytes"
+    );
+
+    // Enabled mode matches legacy formatting byte-for-byte (including empty, 1, and >1 factors)
+    let mut enabled_buf = Vec::new();
+    let synthetic_empty = PrimePower {
+        p: 3,
+        two_e: 2,
+        val: Uint::from_u64(9),
+        sigma: Uint::from_u64(13),
+        sigma_factors: vec![],
+        needs_rho: vec![],
+        abundance_fp: 123456,
+    };
+    let all_components: Vec<&PrimePower> = std::iter::once(&synthetic_empty)
+        .chain(div3.components.iter())
+        .chain(cop3.components.iter())
+        .collect();
+
+    maybe_export_components_to(true, &mut enabled_buf, all_components.iter().copied()).unwrap();
+    let actual = String::from_utf8(enabled_buf).unwrap();
+
+    let mut expected = String::new();
+    for comp in &all_components {
+        let factors_str = comp
+            .sigma_factors
+            .iter()
+            .map(|f| f.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        expected.push_str(&format!(
+            "DATA|COMP|{}|{}|{:.6}|{}\n",
+            comp.p, comp.two_e, comp.abundance_fp, factors_str
+        ));
+    }
+    assert_eq!(actual, expected);
+    assert!(actual.starts_with("DATA|COMP|3|2|123456|\n"));
+}
