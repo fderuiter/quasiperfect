@@ -142,6 +142,9 @@ In addition to user-tunable performance configurations, the engine depends on ve
 - **lattice_target_penalty_base**
   - **Description**: Base scaling penalty factor for target matrix columns in dynamic lattice reduction.
 
+- **verified_bounds.milestones**
+  - **Description**: Staged sharded proof-tree verification milestones (e.g., Hagis and Cohen 1982 and Alekseyev 2026) recording target log10 bounds, verification status, and bundle/root SHA-256 digests once verified.
+
 ## Auto-Instantiation & Fallback Defaults
 
 When `load_profile()` executes, configuration files are managed automatically:

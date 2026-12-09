@@ -255,6 +255,18 @@ jobs:
             cargo test -p ualbf_engine --features lattice --release lattice
           "
 
+      - name: Run Sharded Proof-Tree Bundle Smoke Test
+        run: |
+          nix develop --command bash -euo pipefail -c "
+            cd ualbf-project
+            cargo build --release --bin ualbf_engine
+            TMP_BUNDLE=\$(mktemp -d)
+            trap 'rm -rf \"\$TMP_BUNDLE\"' EXIT
+            ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 \"\$TMP_BUNDLE/bundle\" --shard-depth 2 --threads 2
+            python3 verify_cert.py --proof-tree-bundle \"\$TMP_BUNDLE/bundle\" --workers 2 --checkpoint \"\$TMP_BUNDLE/ckpt.json\"
+            python3 verify_cert.py --proof-tree-bundle \"\$TMP_BUNDLE/bundle\" --workers 2 --checkpoint \"\$TMP_BUNDLE/ckpt.json\" --json
+          "
+
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest

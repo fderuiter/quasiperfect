@@ -111,6 +111,18 @@ In this paper, we present the following core contributions:
     progression are then enumerated.  This stage did not run in the
     search reported here (\cref{sec:computational_methodology}).
 
+  \item \textbf{Sharded Proof-Tree Certificate Verification:}
+    We formalize a compositional proof-tree certificate checker in Lean~4
+    (\texttt{UALBF.Certificate.Soundness.checkShardedCert\_\allowbreak{}sound},
+    zero axioms, zero \texttt{sorry}) that validates SHA-256-indexed
+    skeleton and shard bundles independently of the Rust search engine.
+    Under this certificate model, the untrusted Rust producer and FFI
+    bridge lie outside the Trusted Computing Base; large-scale
+    verification milestones ($10^{\VerifiedMilestoneOneLog}$:
+    \VerifiedMilestoneOneStatus; $10^{\VerifiedMilestoneTwoLog}$:
+    \VerifiedMilestoneTwoStatus) are staged in the bounds manifest
+    (\cref{subsec:bounds_achieved,app:tcb}).
+
   \item \textbf{Prototype Search Engine:}
     We describe a prototype Lean/Rust search engine and list the
     reasons its coverage is incomplete (\cref{sec:results}).  The search

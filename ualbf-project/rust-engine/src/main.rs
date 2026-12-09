@@ -98,6 +98,9 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
 const PROOF_TREE_USAGE_HINT: &str =
     "Usage: ualbf_engine --emit-proof-tree <BOUND> <OUT_PATH> (example: ualbf_engine --emit-proof-tree 1000 target/proof_tree_1000.json)";
 
+const PROOF_TREE_BUNDLE_USAGE_HINT: &str =
+    "Usage: ualbf_engine --emit-proof-tree-bundle <BOUND> <OUT_DIR> [--shard-depth <DEPTH>] (example: ualbf_engine --emit-proof-tree-bundle 10000 target/bundle_10000 --shard-depth 2)";
+
 fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
@@ -116,6 +119,35 @@ fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
         return Err(format!(
             "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^18).\n{}",
             raw, max_bound, PROOF_TREE_USAGE_HINT
+        ));
+    }
+    Ok(bound)
+}
+
+pub(crate) fn parse_proof_tree_bundle_bound(raw: &str) -> Result<types::Uint, String> {
+    let max_bound = dfs_tree::proof_tree_bundle_max_bound();
+    if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': BOUND must be a non-negative base-10 integer in 0..=10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
+        ));
+    }
+    let bound = types::Uint::from_str_radix(raw, 10).map_err(|_| {
+        format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
+        )
+    })?;
+    if bound > max_bound {
+        return Err(format!(
+            "Invalid --emit-proof-tree-bundle bound '{}': exceeds the maximum supported sharded bound of 10^{}.\n{}",
+            raw,
+            dfs_tree::PROOF_TREE_BUNDLE_MAX_LOG10,
+            PROOF_TREE_BUNDLE_USAGE_HINT
         ));
     }
     Ok(bound)

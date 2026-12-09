@@ -32,6 +32,7 @@ from verifier_lib.meta import (
 from verifier_lib.proof_tree import (
     _build_validator_env,
     find_lean_validator,
+    verify_proof_tree_bundle,
     verify_proof_tree_file,
 )
 from verifier_lib.trace import (
@@ -89,6 +90,7 @@ __all__ = [
     "verify_meta_certificate",
     "verify_meta_certificate_sidecars",
     "verify_meta_certificate_traces",
+    "verify_proof_tree_bundle",
     "verify_proof_tree_file",
     "verify_sidecar_file",
     "verify_telemetry_paths",

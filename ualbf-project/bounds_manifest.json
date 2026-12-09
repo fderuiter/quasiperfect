@@ -393,5 +393,32 @@
     }
   },
   "lattice_target_penalty_base": 1000000000.0,
-  "lattice_precision_tolerance": 1e-09
+  "lattice_precision_tolerance": 1e-09,
+  "verified_bounds": {
+    "highest_verified_log10": null,
+    "milestones": [
+      {
+        "id": "hagis_cohen_1982_10e35",
+        "label": "Milestone 1: Reproduce Hagis & Cohen (1982)",
+        "target_log10": 35,
+        "reference": "Hagis & Cohen (1982), N > 10^35",
+        "status": "pending",
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "root_sha256": null,
+        "shard_count": null
+      },
+      {
+        "id": "alekseyev_2026_10e45",
+        "label": "Milestone 2: Reproduce Alekseyev (2026)",
+        "target_log10": 45,
+        "reference": "Alekseyev (2026), N > 10^45",
+        "status": "pending",
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "root_sha256": null,
+        "shard_count": null
+      }
+    ]
+  }
 }

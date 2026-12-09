@@ -11,6 +11,7 @@
     "omega_bounds",
     "search_bounds",
     "conjectural_bounds",
+    "verified_bounds",
     "arithmetic",
     "nix_checks",
     "environment"
@@ -361,6 +362,93 @@
         "target_max_log10_ceiling": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "verified_bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "highest_verified_log10",
+        "milestones"
+      ],
+      "properties": {
+        "highest_verified_log10": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "milestones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "target_log10",
+              "reference",
+              "status",
+              "artifact_url",
+              "bundle_sha256",
+              "root_sha256",
+              "shard_count"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "target_log10": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reference": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "verified"
+                ]
+              },
+              "artifact_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bundle_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "root_sha256": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "shard_count": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
         }
       }
     },

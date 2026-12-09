@@ -393,6 +393,18 @@ cd ualbf-project
 python3 verify_cert.py --proof-tree target/proof_tree_1000.json
 ```
 
+**Sharded proof-tree bundles (large bounds and parallel resumable verification):**
+
+For large bounds (up to 10^45 using 512-bit arithmetic in the untrusted Rust producer), emit a SHA-256-indexed sharded certificate bundle and verify the root skeleton and shards in parallel with optional checkpointing:
+
+```bash
+cd ualbf-project
+make proof-tree-bundle
+# Or invoke the producer and parallel resumable verifier directly:
+./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 target/bundle_10e10 --shard-depth 2
+python3 verify_cert.py --proof-tree-bundle target/bundle_10e10 --workers 4 --checkpoint target/bundle_10e10.ckpt.json
+```
+
 ---
 
 ## Running

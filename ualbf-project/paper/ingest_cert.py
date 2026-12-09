@@ -506,6 +506,26 @@ def write_telemetry_tex(
             f"\\newcommand{{\\TelemetryPrasadSunithaBound}}{{{ps_bound}}}\n",
         ]
 
+        verified_bounds = bounds.get("verified_bounds", {})
+        highest_verified_log10 = verified_bounds.get("highest_verified_log10")
+        highest_verified_str = (
+            str(highest_verified_log10)
+            if highest_verified_log10 is not None
+            else "pending"
+        )
+        milestones = verified_bounds.get("milestones", [])
+        m1 = milestones[0] if len(milestones) > 0 else {}
+        m2 = milestones[1] if len(milestones) > 1 else {}
+        telemetry_lines.extend(
+            [
+                f"\\newcommand{{\\VerifiedBoundHighestLog}}{{{highest_verified_str}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneOneLog}}{{{m1.get('target_log10', 35)}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneOneStatus}}{{{m1.get('status', 'pending')}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneTwoLog}}{{{m2.get('target_log10', 45)}}}\n",
+                f"\\newcommand{{\\VerifiedMilestoneTwoStatus}}{{{m2.get('status', 'pending')}}}\n",
+            ]
+        )
+
         all_thms = manifest_data_macros.get("theorems", [])
         for thm in all_thms:
             name = thm["name"]

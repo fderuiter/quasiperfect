@@ -432,8 +432,8 @@
     "sources": {
       "env_manifest.json": "9158ee085db1ec44a4e0a2d21c303377eb448dadae2d743cbe5c5139aaabd087",
       "flake.nix": "157f94a3078e106688ebc6ddcc20ac48c05457d51250c412fd4aa7cca34659a5",
-      "ualbf-project/bounds_manifest.json": "399c9cb0183b7b7a799725e80f08c966b1cd3c67056d55780e88bec2e92e9115",
-      "ualbf-project/proof_manifest.json": "705efd59c51782ac5dbdd0cb4605e0385417de7664db79280bc7c1ff84110bd3",
+      "ualbf-project/bounds_manifest.json": "9e22a66a41a865ebbcdf242dcbada29c25a14af3a1821596986cf2e889f8d098",
+      "ualbf-project/proof_manifest.json": "e33c57d02fd0541ea766bfb1f006f3675e645a73cd093d5292e32be41c77bac2",
       "ualbf-project/rust-engine/src/types.rs": "1b6acd7a5bbb037a0fc52d0894266809de3daec4942de97d624c224abde93008"
     }
   },
@@ -479,9 +479,15 @@
     ],
     "proven": [
       {
-        "checksum": "976ab9c27304bc6bb38584e51e6b8721fe20af8195ddb45c8dbe470d2a5ec6ff",
+        "checksum": "90593719c9751cf115b80a9018420f0e6cde7af6bea4c5c56b0733a45b59b041",
         "file": "UALBF/Certificate/Soundness.lean",
         "name": "UALBF.Certificate.Soundness.checkCert_sound",
+        "status": "proven"
+      },
+      {
+        "checksum": "90593719c9751cf115b80a9018420f0e6cde7af6bea4c5c56b0733a45b59b041",
+        "file": "UALBF/Certificate/Soundness.lean",
+        "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
         "status": "proven"
       },
       {
@@ -1147,9 +1153,36 @@
     ],
     "summary": {
       "conjectural_count": 2,
-      "proven_count": 111,
-      "total_count": 113,
-      "verified_count": 111
+      "proven_count": 112,
+      "total_count": 114,
+      "verified_count": 112
     }
+  },
+  "verified_bounds": {
+    "highest_verified_log10": null,
+    "milestones": [
+      {
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "id": "hagis_cohen_1982_10e35",
+        "label": "Milestone 1: Reproduce Hagis & Cohen (1982)",
+        "reference": "Hagis & Cohen (1982), N > 10^35",
+        "root_sha256": null,
+        "shard_count": null,
+        "status": "pending",
+        "target_log10": 35
+      },
+      {
+        "artifact_url": null,
+        "bundle_sha256": null,
+        "id": "alekseyev_2026_10e45",
+        "label": "Milestone 2: Reproduce Alekseyev (2026)",
+        "reference": "Alekseyev (2026), N > 10^45",
+        "root_sha256": null,
+        "shard_count": null,
+        "status": "pending",
+        "target_log10": 45
+      }
+    ]
   }
 }

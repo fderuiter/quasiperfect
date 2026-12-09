@@ -2,6 +2,10 @@ export PYTHONUNBUFFERED=1
 
 PROOF_TREE_BOUND ?= 1000
 PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
+PROOF_TREE_BUNDLE_BOUND ?= 10000000000
+PROOF_TREE_BUNDLE_DIR ?= target/proof_tree_bundle_$(PROOF_TREE_BUNDLE_BOUND)
+PROOF_TREE_SHARD_DEPTH ?= 2
+PROOF_TREE_WORKERS ?= 2
 REF_PROOF_TREE_BOUND ?= 1000000
 REF_PROOF_TREE_OUT ?= target/ref_proof_tree_$(REF_PROOF_TREE_BOUND).json
 
@@ -21,6 +25,7 @@ VERIFICATION_LIB_DEPS := $(if $(filter 1,$(SKIP_VERIFICATION_LIB)),verify-prebui
 #   make lean     — Build only Lean (fetches Mathlib cache on first build; set SKIP_LEAN_CACHE=1 to skip)
 #   make rust     — Build only Rust (requires prior `make lean`)
 #   make proof-tree — Build engine & validator, emit a proof-tree certificate, and verify it with Lean
+#   make proof-tree-bundle — Emit a sharded proof-tree bundle and verify it in parallel with Lean
 #   make reference-proof-tree — Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean
 #   make verification-lib — Build and stage the native verification_lib Python extension
 #   make clean    — Clean Lean, Rust, and verification_lib build artifacts
@@ -62,6 +67,27 @@ proof-tree: all ## Emit a bounded proof-tree certificate and verify it with the 
 	mkdir -p "$$(dirname "$(PROOF_TREE_OUT)")"; \
 	"$$engine" --emit-proof-tree "$(PROOF_TREE_BOUND)" "$(PROOF_TREE_OUT)"; \
 	python3 verify_cert.py --proof-tree "$(PROOF_TREE_OUT)"
+
+.PHONY: proof-tree-bundle
+proof-tree-bundle: all ## Emit a sharded proof-tree bundle and verify it in parallel with the Lean 4 validator
+	@set -eu; \
+	engine=""; \
+	for candidate in \
+		"$${CARGO_TARGET_DIR:+$${CARGO_TARGET_DIR}/release/ualbf_engine}" \
+		"target/release/ualbf_engine" \
+		"rust-engine/target/release/ualbf_engine" \
+		"../target/release/ualbf_engine"; do \
+		if [ -n "$$candidate" ] && [ -x "$$candidate" ]; then \
+			engine="$$candidate"; \
+			break; \
+		fi; \
+	done; \
+	if [ -z "$$engine" ]; then \
+		echo "Error: compiled ualbf_engine binary not found after build (checked CARGO_TARGET_DIR and target/release/ualbf_engine)." >&2; \
+		exit 1; \
+	fi; \
+	"$$engine" --emit-proof-tree-bundle "$(PROOF_TREE_BUNDLE_BOUND)" "$(PROOF_TREE_BUNDLE_DIR)" --shard-depth "$(PROOF_TREE_SHARD_DEPTH)"; \
+	python3 verify_cert.py --proof-tree-bundle "$(PROOF_TREE_BUNDLE_DIR)" --workers "$(PROOF_TREE_WORKERS)"
 
 .PHONY: reference-proof-tree
 reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python reference search and verify it with Lean

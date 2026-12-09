@@ -332,6 +332,9 @@ partial def certTreeFromJson (j : Json) : Except String CertTree := do
     let rJson ← j.getObjVal? "reason"
     let reason ← fromJson? rJson
     pure (.leaf reason)
+  | "shard_ref" =>
+    let shardId ← j.getObjValAs? String "shard_id"
+    pure (.shardRef shardId)
   | "split_prime_power" =>
     let p ← getNatField j "p"
     let e ← getNatField j "e"
@@ -372,17 +375,253 @@ instance : FromJson CertFile where
     let tree ← certTreeFromJson tJson
     pure { bound := bound, tree := tree }
 
+private def natPairFromJson (j : Json) : Except String (Nat × Nat) := do
+  match j with
+  | Json.arr arr =>
+    if arr.size == 2 then
+      let a ← natFromJson arr[0]!
+      let b ← natFromJson arr[1]!
+      pure (a, b)
+    else
+      Except.error s!"Expected 2-element array for (Nat, Nat), got {j}"
+  | _ => Except.error s!"Expected JSON array for (Nat, Nat), got {j}"
+
+private def getNatPairListField (j : Json) (field : String) : Except String (List (Nat × Nat)) := do
+  let v ← j.getObjVal? field
+  match v with
+  | Json.arr arr => arr.toList.mapM natPairFromJson
+  | _ => Except.error s!"Expected JSON array for field '{field}'"
+
+instance : FromJson BranchCtx where
+  fromJson? j := do
+    let exactVals ← getNatPairListField j "exact_vals"
+    let prefixProd ← getNatField j "prefix_prod"
+    let sigmaPrefix ← getNatField j "sigma_prefix"
+    let excluded ← getNatListField j "excluded"
+    let higherDivs ← getNatPairListField j "higher_divs"
+    let minPrime ← match j.getObjVal? "min_prime" with
+      | Except.ok v => natFromJson v
+      | Except.error _ => pure 3
+    let fixedSuffix ← match j.getObjVal? "fixed_suffix" with
+      | Except.ok Json.null => pure none
+      | Except.ok v => do
+        let z ← natFromJson v
+        pure (some z)
+      | Except.error _ => pure none
+    pure
+      { exactVals := exactVals
+        prefixProd := prefixProd
+        sigmaPrefix := sigmaPrefix
+        excluded := excluded
+        higherDivs := higherDivs
+        minPrime := minPrime
+        fixedSuffix := fixedSuffix }
+
+instance : FromJson ShardSpec where
+  fromJson? j := do
+    let shardId ← j.getObjValAs? String "shard_id"
+    let file ← j.getObjValAs? String "file"
+    let sha256Hex ← j.getObjValAs? String "sha256"
+    let expectedCtxJson ← j.getObjVal? "expected_ctx"
+    let expectedCtx ← (fromJson? expectedCtxJson : Except String BranchCtx)
+    pure { shardId := shardId, file := file, sha256 := sha256Hex, expectedCtx := expectedCtx }
+
+instance : FromJson BundleManifest where
+  fromJson? j := do
+    let bound ← getNatField j "bound"
+    let rootFile ← j.getObjValAs? String "root_file"
+    let rootSha256 ← j.getObjValAs? String "root_sha256"
+    let shardsJson ← j.getObjVal? "shards"
+    let shards ← match shardsJson with
+      | Json.arr arr => arr.toList.mapM (fun item => (fromJson? item : Except String ShardSpec))
+      | _ => Except.error "Expected JSON array for field 'shards'"
+    pure { bound := bound, rootFile := rootFile, rootSha256 := rootSha256, shards := shards }
+
+instance : FromJson ShardFile where
+  fromJson? j := do
+    let shardId ← j.getObjValAs? String "shard_id"
+    let bound ← getNatField j "bound"
+    let ctxJson ← j.getObjVal? "ctx"
+    let ctx ← (fromJson? ctxJson : Except String BranchCtx)
+    let tJson ← j.getObjVal? "tree"
+    let tree ← certTreeFromJson tJson
+    pure { shardId := shardId, bound := bound, ctx := ctx, tree := tree }
+
 def validatorVersion : String :=
   "validator 0.1.0"
 
 def usageText : String :=
   String.intercalate "\n" [
     "Usage:",
-    "  validator --proof-tree <path>   Verify a standalone proof-tree certificate JSON file",
-    "  validator <certificate-json>    Verify a signed certificate JSON string against proof_manifest.json",
-    "  validator --help | -h           Show this help message and exit",
-    "  validator --version             Show validator version and exit"
+    "  validator --proof-tree <path>                           Verify a standalone proof-tree certificate JSON file",
+    "  validator --proof-tree-bundle <manifest-path>           Verify a complete sharded proof-tree bundle (SHA-256 + skeleton + all shards)",
+    "  validator --proof-tree-skeleton <manifest-path>         Verify only the root skeleton and root SHA-256 of a sharded bundle",
+    "  validator --proof-tree-shard <manifest-path> <shard-id> Verify a single shard (SHA-256 + expected_ctx + subtree) of a sharded bundle",
+    "  validator <certificate-json>                            Verify a signed certificate JSON string against proof_manifest.json",
+    "  validator --help | -h                                   Show this help message and exit",
+    "  validator --version                                     Show validator version and exit"
   ]
+
+/-- Reject absolute paths, empty paths, and parent-directory traversal (`..`) in bundle manifest file references. -/
+private def isSafeRelativeBundlePath (relPath : String) : Bool :=
+  if relPath.isEmpty || relPath.startsWith "/" || relPath.startsWith "\\" then
+    false
+  else
+    let parts := relPath.splitOn "/"
+    parts.all fun seg => seg != ".." && !seg.isEmpty
+
+/-- Check that all shard IDs in `specs` are unique. -/
+private def hasUniqueShardIds (specs : List ShardSpec) : Bool :=
+  let rec go (seen : List String) : List ShardSpec → Bool
+    | [] => true
+    | s :: rest =>
+      if seen.any (fun x => x == s.shardId) then false
+      else go (s.shardId :: seen) rest
+  go [] specs
+
+private def resolveBundleMemberPath (manifestPath : String) (relFile : String) :
+    Except String System.FilePath :=
+  if !isSafeRelativeBundlePath relFile then
+    Except.error s!"ERROR: Unsafe relative path '{relFile}' in bundle manifest '{manifestPath}'."
+  else
+    let mPath : System.FilePath := manifestPath
+    match mPath.parent with
+    | some dir => Except.ok (dir / relFile)
+    | none => Except.ok relFile
+
+private def loadBundleManifest (manifestPath : String) : IO (Except String BundleManifest) := do
+  let path : System.FilePath := manifestPath
+  if !(← path.pathExists) then
+    return Except.error s!"ERROR: Bundle manifest file not found: {manifestPath}"
+  if ← path.isDir then
+    return Except.error s!"ERROR: Bundle manifest path is a directory, not a file: {manifestPath}"
+  let content ←
+    try
+      IO.FS.readFile path
+    catch e =>
+      return Except.error s!"ERROR: Failed to read bundle manifest '{manifestPath}': {e}"
+  match Json.parse content with
+  | Except.error err =>
+    return Except.error s!"ERROR: Failed to parse bundle manifest JSON in {manifestPath}: {err}"
+  | Except.ok json =>
+    match (fromJson? json : Except String BundleManifest) with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to decode bundle manifest schema in {manifestPath}: {err}"
+    | Except.ok manifest =>
+      if !hasUniqueShardIds manifest.shards then
+        return Except.error s!"ERROR: Bundle manifest '{manifestPath}' contains duplicate shard_id entries."
+      return Except.ok manifest
+
+/-- Verify the root skeleton file and its SHA-256 digest against a `BundleManifest`. -/
+def verifyProofTreeSkeleton (manifestPath : String) : IO (Except String String) := do
+  match ← loadBundleManifest manifestPath with
+  | Except.error err => return Except.error err
+  | Except.ok manifest =>
+    match resolveBundleMemberPath manifestPath manifest.rootFile with
+    | Except.error err => return Except.error err
+    | Except.ok rootPath =>
+      if !(← rootPath.pathExists) then
+        return Except.error s!"ERROR: Bundle root skeleton file not found: {rootPath}"
+      let rootBytes ←
+        try
+          IO.FS.readBinFile rootPath
+        catch e =>
+          return Except.error s!"ERROR: Failed to read root skeleton '{rootPath}': {e}"
+      let computedSha := sha256 rootBytes
+      if computedSha != manifest.rootSha256 then
+        return Except.error s!"ERROR: Root skeleton SHA-256 mismatch for '{rootPath}'. Expected: {manifest.rootSha256}, Computed: {computedSha}"
+      let rootContent ←
+        try
+          IO.FS.readFile rootPath
+        catch e =>
+          return Except.error s!"ERROR: Failed to read root skeleton text '{rootPath}': {e}"
+      match Json.parse rootContent with
+      | Except.error err =>
+        return Except.error s!"ERROR: Failed to parse root skeleton JSON in {rootPath}: {err}"
+      | Except.ok json =>
+        match (fromJson? json : Except String CertFile) with
+        | Except.error err =>
+          return Except.error s!"ERROR: Failed to decode root skeleton schema in {rootPath}: {err}"
+        | Except.ok rootCert =>
+          if rootCert.bound != manifest.bound then
+            return Except.error s!"ERROR: Root skeleton bound ({rootCert.bound}) does not match manifest bound ({manifest.bound})."
+          if checkSkeletonNode rootCert.tree BranchCtx.root manifest.bound manifest.shards then
+            return Except.ok s!"✓ Root skeleton verified for N ≤ {manifest.bound} ({manifest.shards.length} shard(s), sha256={computedSha})."
+          else
+            match checkSkeletonDetailed rootCert.tree manifest.bound manifest.shards with
+            | Except.error diag =>
+              return Except.error s!"ERROR: Root skeleton rejected at {diag}"
+            | Except.ok () =>
+              return Except.error "ERROR: Root skeleton rejected by checkSkeletonNode."
+
+/-- Verify a single shard file, its SHA-256 digest, `expected_ctx`, and subtree. -/
+private def verifyShardSpecIO (manifestPath : String) (manifest : BundleManifest)
+    (spec : ShardSpec) : IO (Except String String) := do
+  match resolveBundleMemberPath manifestPath spec.file with
+  | Except.error err => return Except.error err
+  | Except.ok shardPath =>
+    if !(← shardPath.pathExists) then
+      return Except.error s!"ERROR: Shard file not found for '{spec.shardId}': {shardPath}"
+    let shardBytes ←
+      try
+        IO.FS.readBinFile shardPath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read shard '{shardPath}': {e}"
+    let computedSha := sha256 shardBytes
+    if computedSha != spec.sha256 then
+      return Except.error s!"ERROR: Shard '{spec.shardId}' SHA-256 mismatch. Expected: {spec.sha256}, Computed: {computedSha}"
+    let shardContent ←
+      try
+        IO.FS.readFile shardPath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read shard text '{shardPath}': {e}"
+    match Json.parse shardContent with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to parse shard JSON in {shardPath}: {err}"
+    | Except.ok json =>
+      match (fromJson? json : Except String ShardFile) with
+      | Except.error err =>
+        return Except.error s!"ERROR: Failed to decode shard schema in {shardPath}: {err}"
+      | Except.ok shardFile =>
+        if shardFile.shardId != spec.shardId then
+          return Except.error s!"ERROR: Shard file shard_id '{shardFile.shardId}' does not match manifest shard_id '{spec.shardId}'."
+        if shardFile.bound != manifest.bound then
+          return Except.error s!"ERROR: Shard '{spec.shardId}' bound ({shardFile.bound}) does not match manifest bound ({manifest.bound})."
+        if shardFile.ctx != spec.expectedCtx then
+          return Except.error s!"ERROR: Shard '{spec.shardId}' branch context does not match manifest expected_ctx."
+        if checkShardTree shardFile.tree spec.expectedCtx manifest.bound then
+          return Except.ok s!"✓ Shard '{spec.shardId}' verified for N ≤ {manifest.bound} (sha256={computedSha})."
+        else
+          match checkShardTreeDetailed shardFile.tree spec.expectedCtx manifest.bound spec.shardId with
+          | Except.error diag =>
+            return Except.error s!"ERROR: Shard '{spec.shardId}' rejected at {diag}"
+          | Except.ok () =>
+            return Except.error s!"ERROR: Shard '{spec.shardId}' rejected by checkShardTree."
+
+/-- Load a `BundleManifest` and verify a single shard by `shardId`. -/
+def verifyProofTreeShard (manifestPath : String) (shardId : String) : IO (Except String String) := do
+  match ← loadBundleManifest manifestPath with
+  | Except.error err => return Except.error err
+  | Except.ok manifest =>
+    match findShardSpec manifest.shards shardId with
+    | none =>
+      return Except.error s!"ERROR: Shard '{shardId}' not found in bundle manifest '{manifestPath}'."
+    | some spec =>
+      verifyShardSpecIO manifestPath manifest spec
+
+/-- Verify an entire sharded proof-tree bundle (root skeleton + all shards + all SHA-256 digests). -/
+def verifyProofTreeBundle (manifestPath : String) : IO (Except String String) := do
+  match ← verifyProofTreeSkeleton manifestPath with
+  | Except.error err => return Except.error err
+  | Except.ok _ =>
+    match ← loadBundleManifest manifestPath with
+    | Except.error err => return Except.error err
+    | Except.ok manifest =>
+      for spec in manifest.shards do
+        match ← verifyShardSpecIO manifestPath manifest spec with
+        | Except.error err => return Except.error err
+        | Except.ok _ => pure ()
+      return Except.ok s!"✓ Sharded proof-tree bundle verified: no quasiperfect number exists for N ≤ {manifest.bound} ({manifest.shards.length} shard(s))."
 
 /-- Load and verify a standalone JSON proof-tree certificate file using `checkCert`
     and `checkCertDetailed` (printing the exact failing node path on rejection). -/
@@ -461,6 +700,56 @@ def main (args : List String) : IO UInt32 := do
     return 1
   | "--proof-tree" :: _ :: _ :: _ =>
     IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree <path>'."
+    IO.eprintln usageText
+    return 1
+  | ["--proof-tree-bundle", manifestPath] =>
+    IO.println "--- Formally Verified Lean 4 Sharded Proof-Tree Bundle Checker ---"
+    match ← verifyProofTreeBundle manifestPath with
+    | Except.ok msg =>
+      IO.println msg
+      return 0
+    | Except.error err =>
+      IO.eprintln err
+      return 1
+  | ["--proof-tree-bundle"] =>
+    IO.eprintln "ERROR: Missing manifest path after '--proof-tree-bundle'."
+    IO.eprintln usageText
+    return 1
+  | "--proof-tree-bundle" :: _ :: _ :: _ =>
+    IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree-bundle <manifest-path>'."
+    IO.eprintln usageText
+    return 1
+  | ["--proof-tree-skeleton", manifestPath] =>
+    IO.println "--- Formally Verified Lean 4 Sharded Proof-Tree Skeleton Checker ---"
+    match ← verifyProofTreeSkeleton manifestPath with
+    | Except.ok msg =>
+      IO.println msg
+      return 0
+    | Except.error err =>
+      IO.eprintln err
+      return 1
+  | ["--proof-tree-skeleton"] =>
+    IO.eprintln "ERROR: Missing manifest path after '--proof-tree-skeleton'."
+    IO.eprintln usageText
+    return 1
+  | "--proof-tree-skeleton" :: _ :: _ :: _ =>
+    IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree-skeleton <manifest-path>'."
+    IO.eprintln usageText
+    return 1
+  | ["--proof-tree-shard", manifestPath, shardId] =>
+    match ← verifyProofTreeShard manifestPath shardId with
+    | Except.ok msg =>
+      IO.println msg
+      return 0
+    | Except.error err =>
+      IO.eprintln err
+      return 1
+  | ["--proof-tree-shard"] | ["--proof-tree-shard", _] =>
+    IO.eprintln "ERROR: Missing arguments after '--proof-tree-shard <manifest-path> <shard-id>'."
+    IO.eprintln usageText
+    return 1
+  | "--proof-tree-shard" :: _ :: _ :: _ :: _ =>
+    IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree-shard <manifest-path> <shard-id>'."
     IO.eprintln usageText
     return 1
   | flag :: _ =>

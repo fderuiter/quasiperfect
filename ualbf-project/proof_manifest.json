@@ -664,7 +664,13 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "976ab9c27304bc6bb38584e51e6b8721fe20af8195ddb45c8dbe470d2a5ec6ff"
+      "checksum": "90593719c9751cf115b80a9018420f0e6cde7af6bea4c5c56b0733a45b59b041"
+    },
+    {
+      "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
+      "file": "UALBF/Certificate/Soundness.lean",
+      "status": "proven",
+      "checksum": "90593719c9751cf115b80a9018420f0e6cde7af6bea4c5c56b0733a45b59b041"
     },
     {
       "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
@@ -696,15 +702,15 @@
     },
     {
       "file": "UALBF/Certificate/Checker.lean",
-      "checksum": "40acef3c47930aec4b114884742fb2a98f6598b2dfbbcbb7fe14715d39d41c82"
+      "checksum": "5b7581651dc325c7f43076af3d48338e798cabea8fa2dc4a1fd3a3bca1180240"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
-      "checksum": "b5cfb106d8205c1f87dd46b39ecfbaafacb8dee89023148ff3c073142dd16963"
+      "checksum": "893c0176389a605b446efbbb15358c6fc7cd870cea1a1180222ce3d7a0a20d78"
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "976ab9c27304bc6bb38584e51e6b8721fe20af8195ddb45c8dbe470d2a5ec6ff"
+      "checksum": "90593719c9751cf115b80a9018420f0e6cde7af6bea4c5c56b0733a45b59b041"
     },
     {
       "file": "UALBF/Engine/Bipartition.lean",
@@ -756,7 +762,7 @@
     },
     {
       "file": "UALBF/ManifestConstants.lean",
-      "checksum": "84447ec5607ea8f7e13bcecb70b0d7cfa1efbabee94c9e458374d2ce2f998733"
+      "checksum": "b44811609960e58a80b2529fdd812a3e22ec005ac1f752f6720044a97407d8e2"
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
@@ -867,7 +873,7 @@
       "checksum": "934026a1c64fc33cb0b3e462d019672f86ce18c96ca5b1e3c02e3f3e90f27f25"
     }
   ],
-  "bounds_manifest_hash": "399c9cb0183b7b7a799725e80f08c966b1cd3c67056d55780e88bec2e92e9115",
+  "bounds_manifest_hash": "9e22a66a41a865ebbcdf242dcbada29c25a14af3a1821596986cf2e889f8d098",
   "ghost_pruning_bindings": {
     "ruleA_safe": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
@@ -1192,7 +1198,7 @@
   "tcb_files": [
     {
       "file": "bounds_manifest.json",
-      "checksum": "399c9cb0183b7b7a799725e80f08c966b1cd3c67056d55780e88bec2e92e9115"
+      "checksum": "9e22a66a41a865ebbcdf242dcbada29c25a14af3a1821596986cf2e889f8d098"
     },
     {
       "file": "rust-engine/Cargo.toml",
@@ -1224,7 +1230,7 @@
     },
     {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "f2e3e84b9de7291d9bd695691c7958665066068bc66a3e4bc068c36cf2c0e238"
+      "checksum": "c9df495f50a340a41bbd50de3bcc6afe7f8138b93384f6c94d76643500c8ebb6"
     },
     {
       "file": "rust-engine/src/dfs_tree/bounds.rs",
@@ -1244,7 +1250,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree.rs",
-      "checksum": "239509c90a5f1b1d5f0c979d06428be989b306475afc7a151258bd437bf9e31c"
+      "checksum": "0568597d9392b97e1eb008a3cc75cdef158c2fb61413957e786e8d63e13bed41"
     },
     {
       "file": "rust-engine/src/distributed/checkpoint.rs",
@@ -1288,7 +1294,7 @@
     },
     {
       "file": "rust-engine/src/lean_export.rs",
-      "checksum": "0b5c96234725160ba5e52ed95ec1f3e37960f596dbc69daed8e3cc9999dfe238"
+      "checksum": "2b41eaea9de559a745db1c51d26f362d855ca68b32ca771c8c3114aadc558fc7"
     },
     {
       "file": "rust-engine/src/lean_ffi.rs",
@@ -1296,11 +1302,11 @@
     },
     {
       "file": "rust-engine/src/main.rs",
-      "checksum": "c5bdd197baa0f0367a33f320b46aa1f20a9a4277de14509c138b0747c97fdc09"
+      "checksum": "13bfbe9d8eb3a10f7074e0ee940350dca3aa5346d0d3b7b29e3d9db4c21d714e"
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
-      "checksum": "4c5e6a42e333716f7f143b408040ec9916cea450c218bb4c02adf4f2b4673ab4"
+      "checksum": "5cd005a2dcd10286bd83a29181dae0bbb0a47598c8c0eafae136eb1b7724cdb4"
     },
     {
       "file": "rust-engine/src/math/factorization.rs",
@@ -1332,7 +1338,7 @@
     },
     {
       "file": "rust-engine/src/orchestration.rs",
-      "checksum": "f86aca765b49d90eae1579e585a9a18cdaab2809ca96f7b10a4a5ec02ecb47a6"
+      "checksum": "92ffbccf4489062ea0286edc310d5152cf85a4470969000fe890fcd324f0a3b5"
     },
     {
       "file": "rust-engine/src/policy/mod.rs",
@@ -1396,7 +1402,7 @@
     },
     {
       "file": "rust-engine/src/trace.rs",
-      "checksum": "7a65d41d01644773fff2021e3c74c162d76ece72839051d86ad0bb8542d93139"
+      "checksum": "dd2fccd1174bf44e10ed25388cdd4782ef3c655c0442fc307d35d9e136b18478"
     },
     {
       "file": "rust-engine/src/types.rs",
@@ -1415,6 +1421,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "7f487098e23d18a4d5537736897bf0d8a214477221c9ad10221ed6cb96d8b488",
+  "verified_logic_hash": "ff14e26092c5541c489193c42e3b725dad178c587cb010137bd77a86eacdf03f",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
