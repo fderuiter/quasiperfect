@@ -57,6 +57,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/distributed/tests/framing.rs`
     - `rust-engine/src/distributed/tests/handshake_and_trace.rs`
     - `rust-engine/src/distributed/tests/mod.rs`
+    - `rust-engine/src/distributed/tests/multi_slot_and_wait.rs`
     - `rust-engine/src/distributed/tests/sidecar.rs`
     - `rust-engine/src/distributed/tests/status_http.rs`
     - `rust-engine/src/distributed/tests/work_units.rs`

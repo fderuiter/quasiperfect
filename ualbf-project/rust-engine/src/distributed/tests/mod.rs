@@ -83,6 +83,14 @@ fn test_temp_test_dir_cleans_up_on_panic() {
     );
 }
 
+pub(super) fn run_in_rayon_pool<R: Send>(num_threads: usize, f: impl FnOnce() -> R + Send) -> R {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(num_threads)
+        .build()
+        .expect("failed to build test rayon pool");
+    pool.install(f)
+}
+
 pub(super) fn test_handshake_config() -> HandshakeConfig {
     HandshakeConfig::default_from_policy()
 }
@@ -228,6 +236,7 @@ mod controller_dispatch;
 mod drain_shutdown;
 mod framing;
 mod handshake_and_trace;
+mod multi_slot_and_wait;
 mod sidecar;
 mod status_http;
 mod work_units;
