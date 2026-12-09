@@ -2,12 +2,16 @@ use crate::biguint_verify::CandidateCheckOutcome;
 use crate::math_utils::{composite_tonelli_shanks, sigma_cached_checked, SigmaCache};
 use crate::schema_generated::Prefix;
 use crate::types::{Int, IntExt, Uint, UintExt};
+use num_integer::Integer;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::isqrt_uint;
 use super::stride_sieve::{
-    is_rejected_direct, prepare_stride_sieve, sieve_chunk_with_strides, CANDIDATES_TO_FACTOR_POOL,
+    is_rejected_direct, prepare_prime_stride_sieve, prepare_prime_stride_sieve_le,
+    prepare_stride_sieve, sieve_chunk_with_primes, sieve_chunk_with_strides,
+    CANDIDATES_TO_FACTOR_POOL, COPRIME_PRIME_ENTRIES_POOL, COPRIME_SKIP_BITSET_POOL,
     FALLBACK_VALUATIONS_POOL, REJECTED_BITSET_POOL, STRIDE_ENTRIES_POOL, STRIDE_SIEVE_THRESHOLD,
+    SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
 };
 
 /// Searches residue classes z = r + c*s_l derived from `prefix` for quasiperfect numbers and reports any discoveries.
@@ -59,9 +63,60 @@ const SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER: &[u64] = &[
 ];
 
 #[inline]
+fn has_prime_factor_in_slice(z: Uint, primes: &[u64]) -> bool {
+    if primes.is_empty() {
+        return false;
+    }
+    if let Some(z64) = z.try_as_u64() {
+        for &p in primes {
+            if p != 0 && z64 % p == 0 {
+                return true;
+            }
+        }
+        return false;
+    }
+    if let Some(z128) = z.try_as_u128() {
+        for &p in primes {
+            if p != 0 && z128 % (p as u128) == 0 {
+                return true;
+            }
+        }
+        return false;
+    }
+    for &p in primes {
+        if p != 0 && z % Uint::from_u64(p) == Uint::zero() {
+            return true;
+        }
+    }
+    false
+}
+
+#[inline]
 fn has_small_prime_factor_le(z: Uint, min_suffix_prime: u64) -> bool {
     if z <= Uint::from_u64(min_suffix_prime) {
         return true;
+    }
+    if let Some(z64) = z.try_as_u64() {
+        for &p in SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER {
+            if p > min_suffix_prime {
+                break;
+            }
+            if z64 % p == 0 {
+                return true;
+            }
+        }
+        return false;
+    }
+    if let Some(z128) = z.try_as_u128() {
+        for &p in SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER {
+            if p > min_suffix_prime {
+                break;
+            }
+            if z128 % (p as u128) == 0 {
+                return true;
+            }
+        }
+        return false;
     }
     for &p in SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER {
         if p > min_suffix_prime {
@@ -323,282 +378,413 @@ pub fn phase4_exact_ray_casting(
     let s_l_is_multiple_1155 = s_l_int % Int::from_u32(1155) == Int::zero();
     let max_chunk_size = crate::lean_ffi::get_raycast_chunk_size().max(1);
     let max_chunk_minus_1 = Uint::from_usize(max_chunk_size - 1);
+    let s_l_is_odd = s_l_uint.bit(0);
+    let can_double_s_l = s_l_is_odd && s_l_uint <= (Int::MAX.as_uint() >> 1);
+    let step_z = if can_double_s_l {
+        (s_l_uint + s_l_uint).as_int()
+    } else {
+        s_l_int
+    };
+    let min_suffix_prime_uint = min_suffix_prime.map(Uint::from_u64);
 
     STRIDE_ENTRIES_POOL.with(|stride_cell| {
         FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
-            let mut stride_entries = stride_cell.borrow_mut();
-            let mut fallback_valuations = fallback_cell.borrow_mut();
-            let mut stride_table_ready = false;
+            COPRIME_PRIME_ENTRIES_POOL.with(|coprime_entries_cell| {
+                SUFFIX_PRIME_ENTRIES_POOL.with(|suffix_entries_cell| {
+                    let mut stride_entries = stride_cell.borrow_mut();
+                    let mut fallback_valuations = fallback_cell.borrow_mut();
+                    let mut coprime_prime_entries = coprime_entries_cell.borrow_mut();
+                    let mut suffix_prime_entries = suffix_entries_cell.borrow_mut();
+                    let mut valuation_table_ready = false;
+                    let mut coprime_table_ready = false;
+                    let mut suffix_table_ready = false;
 
-            for r_i in single_root
-                .into_iter()
-                .chain(roots_opt.iter_mut().flat_map(|r| r.by_ref()))
-            {
-                if z_max < r_i {
-                    continue;
-                }
+                    for r_i in single_root
+                        .into_iter()
+                        .chain(roots_opt.iter_mut().flat_map(|r| r.by_ref()))
+                    {
+                        if z_max < r_i {
+                            continue;
+                        }
 
-                let r_i_uint = r_i.as_uint();
-                let c_hi = ((z_max_big - r_i_uint) / s_l_uint).min(c_max);
+                        let r_i_uint = r_i.as_uint();
+                        let c_hi = ((z_max_big - r_i_uint) / s_l_uint).min(c_max);
 
-                let c_min = if z_min_big > r_i_uint {
-                    ((z_min_big - r_i_uint - Uint::one()) / s_l_uint) + Uint::one()
-                } else {
-                    Uint::zero()
-                };
+                        let c_min = if z_min_big > r_i_uint {
+                            ((z_min_big - r_i_uint - Uint::one()) / s_l_uint) + Uint::one()
+                        } else {
+                            Uint::zero()
+                        };
 
-                if c_min > c_hi {
-                    continue;
-                }
+                        if c_min > c_hi {
+                            continue;
+                        }
 
-                let mut c_current = c_min;
+                        let (c_start_odd, k_hi) = if s_l_is_odd {
+                            let z_at_c_min = r_i_uint + c_min * s_l_uint;
+                            let c_odd = if !z_at_c_min.bit(0) {
+                                c_min + Uint::one()
+                            } else {
+                                c_min
+                            };
+                            if c_odd > c_hi {
+                                continue;
+                            }
+                            (c_odd, (c_hi - c_odd) >> 1)
+                        } else {
+                            // Even s_l preserves the parity of r_i for every c.
+                            if !r_i_uint.bit(0) {
+                                continue;
+                            }
+                            (c_min, c_hi - c_min)
+                        };
 
-                while c_current <= c_hi {
-                    let diff = c_hi - c_current;
-                    let chunk_size = if diff >= max_chunk_minus_1 {
-                        max_chunk_size
-                    } else {
-                        diff.as_usize() + 1
-                    };
-                    let c_end = c_current + Uint::from_usize(chunk_size - 1);
-                    let z_start = (r_i_uint + c_current * s_l_uint).as_int();
+                        let mut k_current = Uint::zero();
 
-                    let use_strided_sieve =
-                        !illegal_z_valuations.is_empty() && chunk_size >= STRIDE_SIEVE_THRESHOLD;
-                    if use_strided_sieve && !stride_table_ready {
-                        prepare_stride_sieve(
-                            s_l_int,
-                            illegal_z_valuations,
-                            &mut stride_entries,
-                            &mut fallback_valuations,
-                        );
-                        stride_table_ready = true;
-                    }
+                        while k_current <= k_hi {
+                            let diff = k_hi - k_current;
+                            let chunk_size = if diff >= max_chunk_minus_1 {
+                                max_chunk_size
+                            } else {
+                                diff.as_usize() + 1
+                            };
+                            let k_end = k_current + Uint::from_usize(chunk_size - 1);
+                            let c_chunk_start = if s_l_is_odd {
+                                c_start_odd + (k_current << 1)
+                            } else {
+                                c_start_odd + k_current
+                            };
+                            let z_start = (r_i_uint + c_chunk_start * s_l_uint).as_int();
 
-                    CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
-                        REJECTED_BITSET_POOL.with(|bitset_cell| {
-                            let mut candidates_to_factor = factor_cell.borrow_mut();
-                            candidates_to_factor.clear();
+                            let use_chunk_sieve = chunk_size >= STRIDE_SIEVE_THRESHOLD;
+                            let use_valuation_sieve =
+                                use_chunk_sieve && !illegal_z_valuations.is_empty();
+                            let use_coprime_sieve = use_chunk_sieve && !prefix.factors.is_empty();
+                            let use_suffix_sieve = use_chunk_sieve && min_suffix_prime.is_some();
 
-                            let mut rejected_bits = bitset_cell.borrow_mut();
-                            if use_strided_sieve {
-                                sieve_chunk_with_strides(
-                                    z_start,
-                                    chunk_size,
-                                    &stride_entries,
-                                    &mut rejected_bits,
+                            if use_valuation_sieve && !valuation_table_ready {
+                                prepare_stride_sieve(
+                                    step_z,
+                                    illegal_z_valuations,
+                                    &mut stride_entries,
+                                    &mut fallback_valuations,
                                 );
+                                valuation_table_ready = true;
                             }
-
-                            let mut local_pruned: usize = 0;
-                            let mut z = z_start;
-
-                            for offset in 0..chunk_size {
-                                if offset > 0 {
-                                    z += s_l_int;
-                                }
-
-                                if z > z_max {
-                                    continue;
-                                }
-
-                                if (z.to_le_bytes()[0] & 1) == 0 {
-                                    continue;
-                                }
-
-                                let rejected_by_valuations = if use_strided_sieve {
-                                    let bit_rejected =
-                                        (rejected_bits[offset >> 6] & (1u64 << (offset & 63))) != 0;
-                                    bit_rejected
-                                        || (!fallback_valuations.is_empty()
-                                            && is_rejected_direct(z, &fallback_valuations))
-                                } else {
-                                    !illegal_z_valuations.is_empty()
-                                        && is_rejected_direct(z, illegal_z_valuations)
-                                };
-
-                                if rejected_by_valuations {
-                                    local_pruned += 1;
-                                    continue;
-                                }
-
-                                if s_l_is_multiple_1155 {
-                                    let z_uint = z.as_uint();
-                                    if !crate::lean_ffi::check_crt_1155(&z_uint, &x_l_uint) {
-                                        local_pruned += 1;
-                                        continue;
-                                    }
-                                }
-
-                                let mut is_coprime = true;
-                                for &p in &prefix.factors {
-                                    if z % Int::from_u64(p) == Int::zero() {
-                                        is_coprime = false;
-                                        break;
-                                    }
-                                }
-                                if !is_coprime {
-                                    continue;
-                                }
-
-                                let z_tiered = z.as_uint();
+                            if use_coprime_sieve && !coprime_table_ready {
+                                prepare_prime_stride_sieve(
+                                    step_z,
+                                    &prefix.factors,
+                                    &mut coprime_prime_entries,
+                                );
+                                coprime_table_ready = true;
+                            }
+                            if use_suffix_sieve && !suffix_table_ready {
                                 if let Some(min_p) = min_suffix_prime {
-                                    if has_small_prime_factor_le(z_tiered, min_p) {
-                                        local_pruned += 1;
-                                        continue;
-                                    }
+                                    prepare_prime_stride_sieve_le(
+                                        step_z,
+                                        SMALL_ODD_PRIMES_FOR_SUFFIX_FILTER,
+                                        min_p,
+                                        &mut suffix_prime_entries,
+                                    );
                                 }
-                                let n_l_tiered = prefix.n_l;
-                                let s_l_tiered = prefix.s_l;
-
-                                let n_r_opt = z_tiered.checked_mul(z_tiered);
-                                let total_n_opt = n_r_opt.and_then(|nr| n_l_tiered.checked_mul(nr));
-                                let two_n_plus_one_opt = total_n_opt
-                                    .and_then(|tn| tn.checked_mul(Uint::from_u32(2)))
-                                    .and_then(|v| v.checked_add(Uint::one()));
-
-                                if let (Some(n_r), Some(two_n_plus_one)) =
-                                    (n_r_opt, two_n_plus_one_opt)
-                                {
-                                    if two_n_plus_one % s_l_tiered != Uint::from_u128(0_u128) {
-                                        continue;
-                                    }
-                                    let required_s_r = two_n_plus_one / s_l_tiered;
-
-                                    if required_s_r <= n_r {
-                                        continue;
-                                    }
-
-                                    if let Some(upper) = n_r.checked_mul(Uint::from_u32(3)) {
-                                        if required_s_r > upper {
-                                            continue;
-                                        }
-                                    }
-
-                                    if required_s_r % Uint::from_u32(2) == Uint::zero() {
-                                        continue;
-                                    }
-
-                                    candidates_to_factor.push((z_tiered, required_s_r));
-                                } else {
-                                    // Cold-path BigUint evaluation: resolves >512-bit
-                                    // intermediates without silently dropping candidates.
-                                    let n_l_big =
-                                        crate::biguint_verify::uint_to_biguint(n_l_tiered);
-                                    let s_l_big =
-                                        crate::biguint_verify::uint_to_biguint(s_l_tiered);
-                                    let z_big = crate::biguint_verify::uint_to_biguint(z_tiered);
-                                    if let Some(min_p) = min_suffix_prime {
-                                        if biguint_has_prime_factor_le(&z_big, min_p) {
-                                            local_pruned += 1;
-                                            continue;
-                                        }
-                                    }
-                                    match crate::biguint_verify::evaluate_raycast_candidate_biguint(
-                                        &n_l_big, &s_l_big, &z_big,
-                                    ) {
-                                        CandidateCheckOutcome::Match => {
-                                            let total_n_big = &n_l_big * &z_big * &z_big;
-                                            let event = crate::events::SearchEvent::Candidate {
-                                                len: 0,
-                                                factors_str: total_n_big.to_string(),
-                                                rem_str: String::new(),
-                                            };
-                                            if let Some(r) = reporter {
-                                                let _ = r.send(event);
-                                            }
-                                        }
-                                        CandidateCheckOutcome::ProvenNonMatch => {}
-                                        CandidateCheckOutcome::Unresolved {
-                                            z,
-                                            required_s_r,
-                                            reason,
-                                        } => {
-                                            crate::sidecar_resolver::record_unresolved_candidate(
-                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
-                                                    n_l: n_l_tiered.to_string(),
-                                                    z,
-                                                    required_s_r,
-                                                    reason,
-                                                },
-                                            );
-                                        }
-                                    }
-                                }
+                                suffix_table_ready = true;
                             }
 
-                            if !candidates_to_factor.is_empty() {
-                                for &(z_tiered, required_s_r) in candidates_to_factor.iter() {
-                                    let (outcome, skipped_by_min_prime) =
-                                        verify_candidate_cpu_only_filtered(
-                                            z_tiered,
-                                            required_s_r,
-                                            sigma_cache,
-                                            min_suffix_prime,
-                                        );
-                                    if skipped_by_min_prime {
-                                        local_pruned += 1;
-                                        continue;
-                                    }
-                                    match outcome {
-                                        CandidateCheckOutcome::Match => {
-                                            let total_n_str = match z_tiered
-                                                .checked_mul(z_tiered)
-                                                .and_then(|nr| prefix.n_l.checked_mul(nr))
-                                            {
-                                                Some(tn) => tn.to_string(),
-                                                None => {
+                            CANDIDATES_TO_FACTOR_POOL.with(|factor_cell| {
+                                REJECTED_BITSET_POOL.with(|bitset_cell| {
+                                    COPRIME_SKIP_BITSET_POOL.with(|coprime_bitset_cell| {
+                                        SUFFIX_REJECTED_BITSET_POOL.with(|suffix_bitset_cell| {
+                                            let mut candidates_to_factor = factor_cell.borrow_mut();
+                                            candidates_to_factor.clear();
+
+                                            let mut rejected_bits = bitset_cell.borrow_mut();
+                                            if use_valuation_sieve {
+                                                sieve_chunk_with_strides(
+                                                    z_start,
+                                                    chunk_size,
+                                                    &stride_entries,
+                                                    &mut rejected_bits,
+                                                );
+                                            }
+
+                                            let mut coprime_skip_bits =
+                                                coprime_bitset_cell.borrow_mut();
+                                            if use_coprime_sieve {
+                                                sieve_chunk_with_primes(
+                                                    z_start,
+                                                    chunk_size,
+                                                    &coprime_prime_entries,
+                                                    &mut coprime_skip_bits,
+                                                );
+                                            }
+
+                                            let mut suffix_rejected_bits =
+                                                suffix_bitset_cell.borrow_mut();
+                                            if use_suffix_sieve {
+                                                sieve_chunk_with_primes(
+                                                    z_start,
+                                                    chunk_size,
+                                                    &suffix_prime_entries,
+                                                    &mut suffix_rejected_bits,
+                                                );
+                                            }
+
+                                            let mut local_pruned: usize = 0;
+                                            let mut z = z_start;
+
+                                            for offset in 0..chunk_size {
+                                                if offset > 0 {
+                                                    z += step_z;
+                                                }
+
+                                                debug_assert!(
+                                                    (z.to_le_bytes()[0] & 1) == 1 && z <= z_max,
+                                                    "Odd-only progression invariant violated: z={}, z_max={}",
+                                                    z,
+                                                    z_max
+                                                );
+
+                                                let rejected_by_valuations = if use_valuation_sieve {
+                                                    let bit_rejected = (rejected_bits[offset >> 6]
+                                                        & (1u64 << (offset & 63)))
+                                                        != 0;
+                                                    bit_rejected
+                                                        || (!fallback_valuations.is_empty()
+                                                            && is_rejected_direct(
+                                                                z,
+                                                                &fallback_valuations,
+                                                            ))
+                                                } else {
+                                                    !illegal_z_valuations.is_empty()
+                                                        && is_rejected_direct(
+                                                            z,
+                                                            illegal_z_valuations,
+                                                        )
+                                                };
+
+                                                if rejected_by_valuations {
+                                                    local_pruned += 1;
+                                                    continue;
+                                                }
+
+                                                let z_tiered = z.as_uint();
+
+                                                if s_l_is_multiple_1155
+                                                    && !crate::lean_ffi::check_crt_1155(
+                                                        &z_tiered, &x_l_uint,
+                                                    )
+                                                {
+                                                    local_pruned += 1;
+                                                    continue;
+                                                }
+
+                                                let not_coprime = if use_coprime_sieve {
+                                                    (coprime_skip_bits[offset >> 6]
+                                                        & (1u64 << (offset & 63)))
+                                                        != 0
+                                                } else {
+                                                    has_prime_factor_in_slice(
+                                                        z_tiered,
+                                                        &prefix.factors,
+                                                    )
+                                                };
+                                                if not_coprime {
+                                                    continue;
+                                                }
+
+                                                if let Some(min_p) = min_suffix_prime {
+                                                    let rejected_by_suffix = if use_suffix_sieve {
+                                                        z_tiered <= min_suffix_prime_uint.unwrap()
+                                                            || (suffix_rejected_bits[offset >> 6]
+                                                                & (1u64 << (offset & 63)))
+                                                                != 0
+                                                    } else {
+                                                        has_small_prime_factor_le(z_tiered, min_p)
+                                                    };
+                                                    if rejected_by_suffix {
+                                                        local_pruned += 1;
+                                                        continue;
+                                                    }
+                                                }
+                                                let n_l_tiered = prefix.n_l;
+                                                let s_l_tiered = prefix.s_l;
+
+                                                let n_r_opt = z_tiered.checked_mul(z_tiered);
+                                                let total_n_opt = n_r_opt
+                                                    .and_then(|nr| n_l_tiered.checked_mul(nr));
+                                                let two_n_plus_one_opt = total_n_opt
+                                                    .and_then(|tn| tn.checked_mul(Uint::from_u32(2)))
+                                                    .and_then(|v| v.checked_add(Uint::one()));
+
+                                                if let (Some(n_r), Some(two_n_plus_one)) =
+                                                    (n_r_opt, two_n_plus_one_opt)
+                                                {
+                                                    let (required_s_r, rem) =
+                                                        two_n_plus_one.div_rem(&s_l_tiered);
+                                                    if !rem.is_zero() {
+                                                        continue;
+                                                    }
+
+                                                    if required_s_r <= n_r {
+                                                        continue;
+                                                    }
+
+                                                    if let Some(upper) =
+                                                        n_r.checked_mul(Uint::from_u32(3))
+                                                    {
+                                                        if required_s_r > upper {
+                                                            continue;
+                                                        }
+                                                    }
+
+                                                    if !required_s_r.bit(0) {
+                                                        continue;
+                                                    }
+
+                                                    candidates_to_factor
+                                                        .push((z_tiered, required_s_r));
+                                                } else {
+                                                    // Cold-path BigUint evaluation: resolves >512-bit
+                                                    // intermediates without silently dropping candidates.
                                                     let n_l_big =
                                                         crate::biguint_verify::uint_to_biguint(
-                                                            prefix.n_l,
+                                                            n_l_tiered,
+                                                        );
+                                                    let s_l_big =
+                                                        crate::biguint_verify::uint_to_biguint(
+                                                            s_l_tiered,
                                                         );
                                                     let z_big =
                                                         crate::biguint_verify::uint_to_biguint(
                                                             z_tiered,
                                                         );
-                                                    (&n_l_big * &z_big * &z_big).to_string()
+                                                    if let Some(min_p) = min_suffix_prime {
+                                                        if biguint_has_prime_factor_le(
+                                                            &z_big, min_p,
+                                                        ) {
+                                                            local_pruned += 1;
+                                                            continue;
+                                                        }
+                                                    }
+                                                    match crate::biguint_verify::evaluate_raycast_candidate_biguint(
+                                                        &n_l_big, &s_l_big, &z_big,
+                                                    ) {
+                                                        CandidateCheckOutcome::Match => {
+                                                            let total_n_big =
+                                                                &n_l_big * &z_big * &z_big;
+                                                            let event =
+                                                                crate::events::SearchEvent::Candidate {
+                                                                    len: 0,
+                                                                    factors_str: total_n_big
+                                                                        .to_string(),
+                                                                    rem_str: String::new(),
+                                                                };
+                                                            if let Some(r) = reporter {
+                                                                let _ = r.send(event);
+                                                            }
+                                                        }
+                                                        CandidateCheckOutcome::ProvenNonMatch => {}
+                                                        CandidateCheckOutcome::Unresolved {
+                                                            z,
+                                                            required_s_r,
+                                                            reason,
+                                                        } => {
+                                                            crate::sidecar_resolver::record_unresolved_candidate(
+                                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
+                                                                    n_l: n_l_tiered.to_string(),
+                                                                    z,
+                                                                    required_s_r,
+                                                                    reason,
+                                                                },
+                                                            );
+                                                        }
+                                                    }
                                                 }
-                                            };
-                                            let event = crate::events::SearchEvent::Candidate {
-                                                len: 0,
-                                                factors_str: total_n_str,
-                                                rem_str: "".to_string(),
-                                            };
-                                            if let Some(r) = reporter {
-                                                let _ = r.send(event);
                                             }
-                                        }
-                                        CandidateCheckOutcome::ProvenNonMatch => {}
-                                        CandidateCheckOutcome::Unresolved {
-                                            z,
-                                            required_s_r,
-                                            reason,
-                                        } => {
-                                            crate::sidecar_resolver::record_unresolved_candidate(
-                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
-                                                    n_l: prefix.n_l.to_string(),
-                                                    z,
-                                                    required_s_r,
-                                                    reason,
-                                                },
-                                            );
-                                        }
-                                    }
-                                }
-                            }
 
-                            if local_pruned > 0 {
-                                pruned_count.fetch_add(local_pruned, Ordering::Relaxed);
-                            }
-                        });
-                    });
+                                            if !candidates_to_factor.is_empty() {
+                                                for &(z_tiered, required_s_r) in
+                                                    candidates_to_factor.iter()
+                                                {
+                                                    let (outcome, skipped_by_min_prime) =
+                                                        verify_candidate_cpu_only_filtered(
+                                                            z_tiered,
+                                                            required_s_r,
+                                                            sigma_cache,
+                                                            min_suffix_prime,
+                                                        );
+                                                    if skipped_by_min_prime {
+                                                        local_pruned += 1;
+                                                        continue;
+                                                    }
+                                                    match outcome {
+                                                        CandidateCheckOutcome::Match => {
+                                                            let total_n_str = match z_tiered
+                                                                .checked_mul(z_tiered)
+                                                                .and_then(|nr| {
+                                                                    prefix.n_l.checked_mul(nr)
+                                                                }) {
+                                                                Some(tn) => tn.to_string(),
+                                                                None => {
+                                                                    let n_l_big =
+                                                                        crate::biguint_verify::uint_to_biguint(
+                                                                            prefix.n_l,
+                                                                        );
+                                                                    let z_big =
+                                                                        crate::biguint_verify::uint_to_biguint(
+                                                                            z_tiered,
+                                                                        );
+                                                                    (&n_l_big * &z_big * &z_big)
+                                                                        .to_string()
+                                                                }
+                                                            };
+                                                            let event =
+                                                                crate::events::SearchEvent::Candidate {
+                                                                    len: 0,
+                                                                    factors_str: total_n_str,
+                                                                    rem_str: "".to_string(),
+                                                                };
+                                                            if let Some(r) = reporter {
+                                                                let _ = r.send(event);
+                                                            }
+                                                        }
+                                                        CandidateCheckOutcome::ProvenNonMatch => {}
+                                                        CandidateCheckOutcome::Unresolved {
+                                                            z,
+                                                            required_s_r,
+                                                            reason,
+                                                        } => {
+                                                            crate::sidecar_resolver::record_unresolved_candidate(
+                                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
+                                                                    n_l: prefix.n_l.to_string(),
+                                                                    z,
+                                                                    required_s_r,
+                                                                    reason,
+                                                                },
+                                                            );
+                                                        }
+                                                    }
+                                                }
+                                            }
 
-                    if c_end == c_hi {
-                        break;
+                                            if local_pruned > 0 {
+                                                pruned_count
+                                                    .fetch_add(local_pruned, Ordering::Relaxed);
+                                            }
+                                        });
+                                    });
+                                });
+                            });
+
+                            if k_end == k_hi {
+                                break;
+                            }
+                            k_current = k_end + Uint::one();
+                        }
                     }
-                    c_current = c_end + Uint::one();
-                }
-            }
+                });
+            });
         });
     });
 

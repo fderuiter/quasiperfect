@@ -1160,6 +1160,7 @@ dependencies = [
  "hex",
  "lll-rs",
  "num-bigint",
+ "num-integer",
  "num-traits",
  "primal",
  "prime_factorization",

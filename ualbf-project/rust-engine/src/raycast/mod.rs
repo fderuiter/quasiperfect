@@ -1,4 +1,4 @@
-use crate::types::{Uint, UintExt};
+use crate::types::Uint;
 
 pub mod exact;
 pub mod stride_sieve;
@@ -22,17 +22,7 @@ mod tests;
 /// // floor(sqrt(15)) == 3
 /// assert_eq!(isqrt_uint(Uint::from_u32(15)), Uint::from_u32(3));
 /// ```
+#[inline]
 pub(crate) fn isqrt_uint(n: Uint) -> Uint {
-    if n == Uint::zero() {
-        return Uint::zero();
-    }
-    let two = Uint::from_u32(2);
-    let mut x = n;
-    let mut y = (x / two) + (x % two);
-    while y < x {
-        x = y;
-        let nx = n / x;
-        y = (x / two) + (nx / two) + ((x % two + nx % two) / two);
-    }
-    x
+    n.isqrt()
 }

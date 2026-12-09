@@ -4,7 +4,7 @@ use crate::types::UintExt;
 #[test]
 fn test_uint_biguint_roundtrip() {
     let vals = [
-        Uint::zero(),
+        <Uint as UintExt>::zero(),
         Uint::from_u32(1),
         Uint::from_u128(u128::MAX),
         Uint::MAX,
