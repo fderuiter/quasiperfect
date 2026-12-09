@@ -178,8 +178,15 @@ fn run_omega_cert_emission_mode(
     {
         Ok(summary) => summary,
         Err(dfs_tree::OmegaCertError::Interrupted) => {
-            eprintln!("Omega certificate emission interrupted by signal.");
+            eprintln!(
+                "Omega certificate emission interrupted by signal; completed frontier checkpoints are preserved in '{}'. Re-run with the same arguments to resume.",
+                out_dir.join(dfs_tree::OMEGA_CHECKPOINT_DIR_NAME).display()
+            );
             std::process::exit(130);
+        }
+        Err(dfs_tree::OmegaCertError::InvalidConfig(msg)) => {
+            eprintln!("ERROR: Omega certificate configuration error: {}", msg);
+            std::process::exit(EXIT_CONFIG_ERROR);
         }
         Err(err) => {
             eprintln!("ERROR: Omega certificate emission failed: {}", err);
