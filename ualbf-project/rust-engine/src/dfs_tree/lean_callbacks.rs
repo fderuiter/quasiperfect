@@ -103,6 +103,58 @@ pub extern "C" fn _rust_dfs_check_evaluate(
     unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_bool(res)) }
 }
 
+/// Pure-Rust DFS loop driver mirroring `UALBF/FFI.lean::ualbf_dfs_loop_impl` for
+/// `allow-unverified-stub-fallback` builds where the compiled Lean FFI archive is absent.
+#[cfg(feature = "allow-unverified-stub-fallback")]
+#[cfg_attr(not(unverified_build), allow(dead_code))]
+pub(crate) fn run_rust_dfs_loop(ctx: u64) {
+    let curr = __rust_dfs_get_curr_last_idx(ctx);
+    let mut stack: Vec<u32> = Vec::with_capacity(64);
+    stack.push(curr);
+
+    while let Some(mut i) = stack.pop() {
+        let mut pushed = false;
+        let comp_len = __rust_dfs_get_components_len(ctx);
+        while i < comp_len {
+            let current_i = i;
+            i += 1;
+            if __rust_dfs_try_push(ctx, current_i) {
+                let info = __rust_dfs_get_prasad_sunitha_info(ctx);
+                let c3 = (info & 1) as u8;
+                let c5 = ((info >> 1) & 1) as u8;
+                let s3 = ((info >> 2) & 1) as u8;
+                let s5 = ((info >> 3) & 1) as u8;
+                let baseline_min =
+                    unsafe { crate::lean_ffi::ualbf_evaluate_baseline_min_ffi(c3, c5, s3, s5) };
+                if __rust_dfs_check_evaluate(ctx, baseline_min) {
+                    stack.push(i);
+                    let new_curr = __rust_dfs_get_curr_last_idx(ctx);
+                    stack.push(new_curr);
+                    pushed = true;
+                    break;
+                } else {
+                    __rust_dfs_pop(ctx);
+                }
+            }
+        }
+
+        if !pushed && !stack.is_empty() {
+            __rust_dfs_evaluate_omitted_tail(ctx);
+            __rust_dfs_pop(ctx);
+        }
+    }
+}
+
+#[cfg(all(feature = "allow-unverified-stub-fallback", unverified_build))]
+#[no_mangle]
+pub extern "C" fn ualbf_dfs_loop(
+    ctx: u64,
+    _w: *mut crate::lean_ffi::lean_object,
+) -> *mut crate::lean_ffi::lean_object {
+    crate::ffi_boundary::catch_ffi_panic((), || run_rust_dfs_loop(ctx));
+    unsafe { crate::lean_ffi::rs_lean_io_result_mk_ok(crate::lean_ffi::rs_lean_box_unit()) }
+}
+
 // ---- LEAN ORCHESTRATION ----
 
 pub struct DfsContext<'a> {

@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+from typing import Any
 
 import cert_util
 import cli_util
@@ -149,7 +150,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return build_arg_parser().parse_args(argv)
 
 
-def _resolve_cert_inputs(cert_arg):
+def _resolve_cert_inputs(cert_arg: str | list[str] | None) -> list[str]:
     """Resolve --cert arguments or auto-discover a candidate certificate."""
     if cert_arg is not None:
         return cert_arg if isinstance(cert_arg, list) else [cert_arg]
@@ -193,13 +194,13 @@ def _resolve_cert_inputs(cert_arg):
 
 
 def _try_handle_single_meta_cert(
-    cert_path,
-    args,
-    allow_missing_sources,
-    allow_logic_mismatch,
-    run_state,
-    min_rigor=0.0,
-):
+    cert_path: str,
+    args: argparse.Namespace,
+    allow_missing_sources: bool,
+    allow_logic_mismatch: bool,
+    run_state: dict[str, Any],
+    min_rigor: float = 0.0,
+) -> None:
     """If cert_path is a meta-certificate JSON, verify it and exit."""
     summary = run_state["summary"]
     try:

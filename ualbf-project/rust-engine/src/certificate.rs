@@ -99,6 +99,17 @@ pub(crate) struct Certificate {
     pub compositeness_witnesses: Option<serde_json::Value>,
 }
 
+#[cfg_attr(not(feature = "signing"), allow(dead_code))]
+pub(crate) fn ensure_certificate_signing_allowed() -> Result<(), String> {
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        return Err(
+            "Refusing to sign or emit exhaustion certificate: engine was built with unverified stub fallback (`allow-unverified-stub-fallback`)."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 pub fn validate_certificate_readiness(
     math_interruptions: usize,
     bounds_exceeded: bool,
@@ -322,5 +333,26 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ensure_certificate_signing_allowed_blocks_unverified_stub_fallback() {
+        let res = ensure_certificate_signing_allowed();
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            let err = res.expect_err(
+                "Certificate signing must be refused when allow-unverified-stub-fallback is enabled",
+            );
+            assert!(
+                err.contains("allow-unverified-stub-fallback"),
+                "Expected error to mention allow-unverified-stub-fallback, got: {}",
+                err
+            );
+        } else {
+            assert!(
+                res.is_ok(),
+                "Certificate signing should be allowed in verified builds, got: {:?}",
+                res
+            );
+        }
     }
 }
