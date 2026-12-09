@@ -1,5 +1,6 @@
 """Lean 4 compiled proof-tree validator discovery and execution."""
 
+import argparse
 import contextlib
 import hashlib
 import json
@@ -340,6 +341,7 @@ def _resolve_validator_binary(validator_bin: str | None = None) -> tuple[str, st
                 "Build it with: cd ualbf-project && make lean "
                 "(or ./scripts/setup_lean_validator.sh), or set UALBF_VALIDATOR_BIN"
             ),
+            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
         )
     return base_dir, validator_path
 
@@ -384,6 +386,11 @@ def verify_proof_tree_file(
     `UALBF.Certificate.Soundness.checkCert_sound`).
     """
     print("\n--- Verifying Proof-Tree Certificate (Lean 4 Checker) ---")
+    if timeout is not None and (isinstance(timeout, bool) or not (timeout > 0)):
+        raise cli_util.CLIInputError(
+            f"ERROR: --proof-tree-timeout must be > 0, got {timeout}.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
     if not os.path.exists(proof_tree_path):
         raise cli_util.CLIInputError(
             f"ERROR: Proof-tree certificate file '{proof_tree_path}' not found."
@@ -780,3 +787,60 @@ def verify_proof_tree_bundle(
         "workers": effective_workers,
         "checkpoint_path": checkpoint_path,
     }
+
+
+def _verify_combined_proof_tree(
+    args: argparse.Namespace,
+    summary: dict[str, Any],
+    *,
+    embedded_proof_tree_path: str | None = None,
+) -> None:
+    """Run optional proof-tree or proof-tree-bundle verification for combined --cert runs."""
+    cli_proof_tree = getattr(args, "proof_tree", None)
+    cli_bundle = getattr(args, "proof_tree_bundle", None)
+    timeout = getattr(args, "proof_tree_timeout", None)
+    validator_bin = getattr(args, "validator_bin", None)
+    workers = getattr(args, "workers", None)
+    checkpoint = getattr(args, "checkpoint", None)
+
+    if cli_proof_tree and cli_bundle:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree and --proof-tree-bundle are mutually exclusive.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+    if cli_bundle and embedded_proof_tree_path:
+        raise cli_util.CLIInputError(
+            "ERROR: --proof-tree-bundle cannot be combined with a certificate that embeds 'proof_tree_path'.",
+            exit_code=cli_util.EXIT_CONFIG_ERROR,
+        )
+
+    if cli_bundle:
+        verify_proof_tree_bundle_fn = resolve_verify_cert_attr(
+            "verify_proof_tree_bundle", verify_proof_tree_bundle
+        )
+        summary["proof_tree_bundle_path"] = cli_bundle
+        bundle_summary = verify_proof_tree_bundle_fn(
+            cli_bundle,
+            validator_bin=validator_bin,
+            workers=workers,
+            checkpoint_path=checkpoint,
+            timeout=timeout,
+        )
+        if isinstance(bundle_summary, dict):
+            summary["bundle"] = bundle_summary
+        return
+
+    proof_tree_path = cli_proof_tree or embedded_proof_tree_path
+    if proof_tree_path:
+        verify_proof_tree_fn = resolve_verify_cert_attr(
+            "verify_proof_tree_file", verify_proof_tree_file
+        )
+        summary["proof_tree_path"] = proof_tree_path
+        if timeout is not None:
+            verify_proof_tree_fn(
+                proof_tree_path,
+                validator_bin=validator_bin,
+                timeout=timeout,
+            )
+        else:
+            verify_proof_tree_fn(proof_tree_path, validator_bin=validator_bin)

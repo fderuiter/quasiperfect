@@ -153,9 +153,9 @@ export default function ProofGraphIsland({
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
     >
       <div class="island-header">
-        <h3 id="proof-graph-heading" style={{ margin: 0 }}>
+        <h2 id="proof-graph-heading" style={{ margin: 0 }}>
           Module 4: Lean 4 Four-Layer Architecture &amp; <code>checkCert</code> TCB Boundary
-        </h3>
+        </h2>
         <span class={mode === 'proof-tree' ? 'pill pill-proven' : 'pill pill-unverified'}>
           {mode === 'proof-tree'
             ? '✓ Proof-Tree Mode · Rust & FFI OUTSIDE TCB'

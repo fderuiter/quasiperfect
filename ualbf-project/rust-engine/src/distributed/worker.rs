@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::batching::{build_sidecar_batches, build_witness_batches};
 use super::protocol::{
     perform_worker_handshake, recv_message, send_message, HandshakeConfig, Message,
     ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
@@ -24,62 +25,15 @@ pub(super) fn stream_witnesses_in_batches(
     lattice_witnesses: Vec<serde_json::Value>,
     compositeness_witnesses: Vec<CompositenessWitness>,
 ) -> std::io::Result<()> {
-    if lattice_witnesses.is_empty() && compositeness_witnesses.is_empty() {
-        return Ok(());
+    for msg in build_witness_batches(
+        work_unit_id,
+        attempt_id,
+        lattice_witnesses,
+        compositeness_witnesses,
+        STREAM_CHUNK_TARGET_BYTES,
+    ) {
+        send_message(stream_mutex, &msg)?;
     }
-
-    let mut cur_lattice = Vec::new();
-    let mut cur_comp = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for lw in lattice_witnesses {
-        let sz = serde_json::to_vec(&lw).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_lattice.push(lw);
-        cur_bytes += sz;
-    }
-
-    for cw in compositeness_witnesses {
-        let sz = serde_json::to_vec(&cw).map(|v| v.len()).unwrap_or(64);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_comp.push(cw);
-        cur_bytes += sz;
-    }
-
-    if !cur_lattice.is_empty() || !cur_comp.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::WitnessBatch {
-                work_unit_id,
-                attempt_id,
-                lattice_witnesses: cur_lattice,
-                compositeness_witnesses: cur_comp,
-            },
-        )?;
-    }
-
     Ok(())
 }
 
@@ -89,41 +43,14 @@ pub(super) fn stream_sidecar_candidates_in_batches(
     attempt_id: u64,
     candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
 ) -> std::io::Result<()> {
-    if candidates.is_empty() {
-        return Ok(());
+    for msg in build_sidecar_batches(
+        work_unit_id,
+        attempt_id,
+        candidates,
+        STREAM_CHUNK_TARGET_BYTES,
+    ) {
+        send_message(stream_mutex, &msg)?;
     }
-
-    let mut cur_batch = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for rec in candidates {
-        let sz = serde_json::to_vec(&rec).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::SidecarBatch {
-                    work_unit_id,
-                    attempt_id,
-                    candidates: std::mem::take(&mut cur_batch),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_batch.push(rec);
-        cur_bytes += sz;
-    }
-
-    if !cur_batch.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::SidecarBatch {
-                work_unit_id,
-                attempt_id,
-                candidates: cur_batch,
-            },
-        )?;
-    }
-
     Ok(())
 }
 
