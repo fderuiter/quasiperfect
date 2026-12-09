@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "807c63d60a70625875777c7904d6da3730c51b60ff8fe54bb56fd3d1d37ac4ea";
+    "44776276df7ac710105d4063aedec7044563f82054e2785c1ea3652ce28f9530";
 
 use vstd::prelude::*;
 

@@ -16,7 +16,7 @@ use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipt
 use crate::{
     checkpoint, dfs_tree, distributed, lean_ffi, parse_proof_tree_bound,
     parse_proof_tree_bundle_bound, policy, raycast, sidecar_resolver, sieve, standalone, trace,
-    validate_suffix_bounds_sequence,
+    validate_suffix_bounds_offset_table, validate_suffix_bounds_sequence,
 };
 #[cfg(feature = "signing")]
 use ed25519_dalek::Signer;
@@ -703,6 +703,24 @@ pub(crate) fn run_engine(cli: EngineCli) {
     {
         println!("Executing Startup Invariant Validation checks on FFI bounds sequence...");
         if let Err(err_msg) = validate_suffix_bounds_sequence(&suffix_abundance) {
+            eprintln!("{}", err_msg);
+            sieve::finalize_sidecar_logger();
+            std::process::exit(1);
+        }
+        let offset_row_len = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_LEN;
+        let offset_count = crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT;
+        let mut suffix_abundance_offset = Vec::with_capacity(offset_count);
+        for offset in 0..offset_count {
+            let mut row = Vec::with_capacity(offset_row_len);
+            for k in 0..offset_row_len {
+                row.push(lean_ffi::get_static_suffix_bound_from(
+                    offset as u32,
+                    k as u32,
+                ));
+            }
+            suffix_abundance_offset.push(row);
+        }
+        if let Err(err_msg) = validate_suffix_bounds_offset_table(&suffix_abundance_offset) {
             eprintln!("{}", err_msg);
             sieve::finalize_sidecar_logger();
             std::process::exit(1);

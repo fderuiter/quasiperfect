@@ -37,6 +37,7 @@ def _sample_bounds(prime_split: int = 61) -> dict:
         "lattice_target_penalty_base": 1e10,
         "prime_factor_list": [3, 5, 7],
         "static_suffix_bounds": [10, 20],
+        "static_suffix_bounds_offset": [[10, 20], [10, 15]],
     }
 
 

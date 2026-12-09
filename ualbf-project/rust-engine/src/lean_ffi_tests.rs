@@ -273,6 +273,38 @@ fn test_static_suffix_bound_strictly_increasing_for_k_gt_0() {
     }
 }
 
+#[test]
+fn test_static_suffix_bound_from_matches_offset_primes_and_is_monotone() {
+    setup();
+    // Offset 0 matches get_static_suffix_bound for k = 0..8
+    for k in 0..=8u32 {
+        assert_eq!(
+            get_static_suffix_bound_from(0, k),
+            get_static_suffix_bound(k)
+        );
+    }
+    // Offset 1 starts at p = 5: k=1 -> ceil(2^64 * 5/4) = 23058430092136939520
+    assert_eq!(get_static_suffix_bound_from(1, 0), 1u128 << 64);
+    assert_eq!(
+        get_static_suffix_bound_from(1, 1),
+        ((1u128 << 64) * 5).div_ceil(4)
+    );
+    // Offset 1 at k=3 is strictly below 2.0 (unlike offset 0 at k=3 which exceeds 2.0)
+    assert!(get_static_suffix_bound_from(1, 3) < (2u128 << 64));
+    assert!(get_static_suffix_bound_from(0, 3) > (2u128 << 64));
+    // Larger offsets give tighter (smaller or equal) bounds for the same k
+    for off in 1..crate::manifest_constants::STATIC_SUFFIX_BOUNDS_OFFSET_COUNT as u32 {
+        for k in 1..=8u32 {
+            assert!(
+                get_static_suffix_bound_from(off, k) <= get_static_suffix_bound_from(off - 1, k)
+            );
+            assert!(
+                get_static_suffix_bound_from(off, k) >= get_static_suffix_bound_from(off, k - 1)
+            );
+        }
+    }
+}
+
 /// check_mod_8 edge cases covering mod-8 residues 5 and 7 (the "difficult" cases).
 #[test]
 fn test_check_mod_8_returns_true_for_1_mod_8() {

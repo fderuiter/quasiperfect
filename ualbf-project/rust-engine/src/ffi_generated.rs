@@ -84,6 +84,8 @@ extern "C" {
     ) -> *mut crate::lean_ffi::lean_object;
     pub fn ualbf_static_suffix_bound_w0(k: u32) -> u64;
     pub fn ualbf_static_suffix_bound_w1(k: u32) -> u64;
+    pub fn ualbf_static_suffix_bound_from_w0(offset: u32, k: u32) -> u64;
+    pub fn ualbf_static_suffix_bound_from_w1(offset: u32, k: u32) -> u64;
     pub fn ualbf_dfs_loop(
         ctx: u64,
         w: *mut crate::lean_ffi::lean_object,
