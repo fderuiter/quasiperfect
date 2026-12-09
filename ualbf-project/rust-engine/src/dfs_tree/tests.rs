@@ -3999,8 +3999,18 @@ fn test_pure_tail_abundance_pruning_rejects_small_prefix_without_raycast() {
         "Expected OmittedTailStarvation trace event, got {:?}",
         events[0].reason
     );
+    assert_eq!(
+        events[0].verification_status,
+        "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional"
+    );
     let json = crate::trace::serialize_trace_event_to_json_line(&events[0]).unwrap();
     assert!(json.contains("\"reason\":\"omitted_tail_starvation\""));
+    assert!(json.contains(
+        "\"verification_status\":\"lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional\""
+    ));
+    assert!(json.contains("\"k_tail\":2"));
+    assert!(json.contains("\"lhs\":"));
+    assert!(json.contains("\"rhs\":"));
 }
 
 #[test]

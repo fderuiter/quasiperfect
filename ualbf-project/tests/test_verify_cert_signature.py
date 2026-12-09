@@ -346,6 +346,8 @@ class TestConditionalCertificates:
             map_obj["path_ranges"] = tel["path_ranges"]
         elif "inner_paths" in tel:
             map_obj["path_ranges"] = tel["inner_paths"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -429,6 +431,8 @@ class TestConditionalCertificates:
             map_obj["path_ranges"] = tel["path_ranges"]
         elif "inner_paths" in tel:
             map_obj["path_ranges"] = tel["inner_paths"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex

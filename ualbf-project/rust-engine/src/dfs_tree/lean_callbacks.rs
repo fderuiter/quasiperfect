@@ -506,7 +506,7 @@ pub(crate) fn evaluate_omitted_tail(dfs_ctx: &mut DfsContext<'_>) {
                     rhs,
                     k_tail,
                 },
-                verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (omitted-tail suffix bound assumed)",
+                verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
             });
         }
         return;

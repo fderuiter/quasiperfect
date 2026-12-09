@@ -165,6 +165,14 @@ def _validate_trace_record(
         print(f"ERROR: Trace record missing hypothesis variables: {line}")
         sys.exit(1)
 
+    if reason == "omitted_tail_starvation" and (
+        "lhs" not in record or "rhs" not in record or "k_tail" not in record
+    ):
+        print(
+            f"ERROR: Trace record missing omitted_tail_starvation witness fields: {line}"
+        )
+        sys.exit(1)
+
     if reason == "cdg_forced_cascade":
         # The CDG forced-cascade prune was unsound and has been removed
         # from the engine (#566): it treated primes dividing sigma(N)

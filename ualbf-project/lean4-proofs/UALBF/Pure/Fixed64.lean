@@ -40,4 +40,67 @@ def getStaticSuffixBound (k : UInt32) : Nat :=
   else
     UALBF.Manifest.STATIC_SUFFIX_BOUNDS.back!
 
+/-- Q64.64 fixed-point upper bound on `1 + 1 / max(max_p, 2)`, matching
+    `SearchBackbone::new` in `rust-engine/src/backbone.rs`:
+    `2^64 + ceil(2^64 / max(max_p, 2))`. -/
+def omittedTailMultiplierFP (max_p : Nat) : Nat :=
+  let p_sieve := max max_p 2
+  let one_fp := 2 ^ 64
+  one_fp + (one_fp + p_sieve - 1) / p_sieve
+
+/-- Conservative ceiling guarantee for `omittedTailMultiplierFP`:
+    `2^64 * (max max_p 2 + 1) ≤ max max_p 2 * omittedTailMultiplierFP max_p`. -/
+theorem omittedTailMultiplierFP_conservative (max_p : Nat) :
+    2 ^ 64 * (max max_p 2 + 1) ≤ max max_p 2 * omittedTailMultiplierFP max_p := by
+  unfold omittedTailMultiplierFP
+  let p := max max_p 2
+  have hp : p ≥ 2 := Nat.le_max_right max_p 2
+  have hp_pos : p > 0 := by omega
+  let X := 2 ^ 64 + p - 1
+  let Q := X / p
+  let R := X % p
+  have h_div : X = p * Q + R := (Nat.div_add_mod X p).symm
+  have h_mod : R ≤ p - 1 := by
+    have := Nat.mod_lt X hp_pos
+    omega
+  have h_frac : 2 ^ 64 ≤ p * Q := by omega
+  have h_mul : p * (2 ^ 64 + Q) = p * 2 ^ 64 + p * Q := Nat.mul_add p (2 ^ 64) Q
+  have h_lhs : 2 ^ 64 * (p + 1) = p * 2 ^ 64 + 2 ^ 64 := by
+    rw [Nat.mul_add, Nat.mul_one, Nat.mul_comm]
+  change 2 ^ 64 * (p + 1) ≤ p * (2 ^ 64 + Q)
+  omega
+
+/-- Q64.64 ceiling multiplication `ceil((a * b) / 2^64)`, matching the inner loop
+    step of `compute_pure_tail_best_achievable_fp` in `lean_callbacks.rs`. -/
+def mulFP64Ceil (a b : Nat) : Nat :=
+  (a * b + (2 ^ 64 - 1)) / 2 ^ 64
+
+/-- Conservative ceiling guarantee for `mulFP64Ceil`:
+    `a * b ≤ 2^64 * mulFP64Ceil a b`. -/
+theorem mulFP64Ceil_conservative (a b : Nat) :
+    a * b ≤ 2 ^ 64 * mulFP64Ceil a b := by
+  unfold mulFP64Ceil
+  let Y := 2 ^ 64
+  have hY : Y > 0 := by decide
+  let X := a * b + (Y - 1)
+  let Q := X / Y
+  let R := X % Y
+  have h_div : X = Y * Q + R := (Nat.div_add_mod X Y).symm
+  have h_mod : R ≤ Y - 1 := by
+    have := Nat.mod_lt X hY
+    omega
+  change a * b ≤ Y * Q
+  omega
+
+/-- Unbounded Q64.64 fixed-point upper bound obtained by iterating `mulFP64Ceil`
+    `k` times starting from `1.0` (`2^64`). -/
+def omittedTailBoundFP (max_p : Nat) : Nat → Nat
+  | 0 => 2 ^ 64
+  | k + 1 => mulFP64Ceil (omittedTailBoundFP max_p k) (omittedTailMultiplierFP max_p)
+
+/-- Saturated Q64.64 fixed-point upper bound matching `compute_pure_tail_best_achievable_fp`
+    in `rust-engine/src/dfs_tree/lean_callbacks.rs`, clamping at `u128::MAX = 2^128 - 1`. -/
+def omittedTailBoundFPSat (max_p k : Nat) : Nat :=
+  min (omittedTailBoundFP max_p k) (2 ^ 128 - 1)
+
 end UALBF.Fixed64
