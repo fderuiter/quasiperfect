@@ -7,6 +7,7 @@ pub mod sidecar_resolver;
 
 use clap::Parser;
 
+mod cert_modes;
 mod certificate;
 mod checkpoint;
 mod cli;
