@@ -35,7 +35,7 @@ function extractRaycastPrefixPresets(sourceFile) {
 
 /**
  * Validate RaycastPocklingtonIsland prefix presets (mod-8 admissibility + coprime invertibility)
- * and verify factorization.rs / TCB.md line citations against repository sources when available.
+ * and verify factorization.rs / TCB.md symbol and section citations against repository sources when available.
  */
 export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigintMath, fail }) {
   const raycastIslandPath = path.join(siteDir, 'src', 'components', 'islands', 'RaycastPocklingtonIsland.tsx');
@@ -109,22 +109,26 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     fail('RaycastPocklingtonIsland.tsx must surface congruence.gcdTwoNLSigma in non-invertible fallback strings');
   }
 
-  for (const staleCitation of ['factorization.rs:L851', 'factorization.rs:L709', 'TCB.md:L31-L32']) {
-    if (raycastIslandSrc.includes(staleCitation)) {
-      fail(`RaycastPocklingtonIsland.tsx still contains stale citation "${staleCitation}"`);
-    }
-    if (foundationsHtml.includes(staleCitation)) {
-      fail(`Built foundations/index.html still contains stale citation "${staleCitation}"`);
-    }
+  const hardcodedLineCitationPattern = /\b(?:factorization\.rs|TCB\.md):L\d+(?:-L\d+)?\b/g;
+  for (const match of new Set([...raycastIslandSrc.matchAll(hardcodedLineCitationPattern)].map((m) => m[0]))) {
+    fail(
+      `RaycastPocklingtonIsland.tsx contains hardcoded line citation "${match}" (use symbol or section citations instead)`,
+    );
+  }
+  for (const match of new Set([...foundationsHtml.matchAll(hardcodedLineCitationPattern)].map((m) => m[0]))) {
+    fail(
+      `Built foundations/index.html contains hardcoded line citation "${match}" (use symbol or section citations instead)`,
+    );
   }
 
-  const factorizationCitations = [...raycastIslandSrc.matchAll(/factorization\.rs:L(\d+)/g)];
-  if (factorizationCitations.length === 0) {
-    fail('RaycastPocklingtonIsland.tsx has no factorization.rs line citations to verify');
-  }
-  const tcbCitations = [...raycastIslandSrc.matchAll(/TCB\.md:L(\d+)(?:-L(\d+))?/g)];
-  if (tcbCitations.length === 0) {
-    fail('RaycastPocklingtonIsland.tsx has no TCB.md line citations to verify');
+  const requiredCitations = ['verified_is_prime', 'generate_and_verify_pocklington', 'factorization.rs', 'TCB.md §3'];
+  for (const citation of requiredCitations) {
+    if (!raycastIslandSrc.includes(citation)) {
+      fail(`RaycastPocklingtonIsland.tsx is missing required citation "${citation}"`);
+    }
+    if (!foundationsHtml.includes(citation)) {
+      fail(`Built foundations/index.html is missing required citation "${citation}"`);
+    }
   }
 
   const ualbfDirAvailable = fs.existsSync(ualbfDir);
@@ -136,42 +140,10 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     if (!fs.existsSync(factorizationRsPath)) {
       fail(`Missing factorization.rs at ${factorizationRsPath} for citation verification`);
     } else {
-      const factorizationLines = fs.readFileSync(factorizationRsPath, 'utf-8').split(/\r?\n/);
-      const raycastLines = raycastIslandSrc.split(/\r?\n/);
-      for (const match of factorizationCitations) {
-        const citedLine = Number(match[1]);
-        const actualLine = factorizationLines[citedLine - 1] ?? '';
-        const srcLineIndex = raycastIslandSrc.slice(0, match.index).split(/\r?\n/).length - 1;
-        const currentLine = raycastLines[srcLineIndex] ?? '';
-        const contextWindow = raycastLines.slice(Math.max(0, srcLineIndex - 3), srcLineIndex + 1).join('\n');
-        const scope =
-          currentLine.includes('verified_is_prime') || currentLine.includes('generate_and_verify_pocklington')
-            ? currentLine
-            : contextWindow;
-
-        const expectsVerifiedIsPrime =
-          scope.includes('verified_is_prime') && !scope.includes('generate_and_verify_pocklington');
-        const expectsPocklington = scope.includes('generate_and_verify_pocklington') || scope.includes('Pocklington');
-
-        if (expectsVerifiedIsPrime) {
-          if (!actualLine.includes('pub fn verified_is_prime(')) {
-            fail(
-              `Stale citation factorization.rs:L${citedLine}: expected "pub fn verified_is_prime(" at line ${citedLine}, found "${actualLine.trim()}"`,
-            );
-          }
-        } else if (expectsPocklington) {
-          if (!actualLine.includes('pub fn generate_and_verify_pocklington(')) {
-            fail(
-              `Stale citation factorization.rs:L${citedLine}: expected "pub fn generate_and_verify_pocklington(" at line ${citedLine}, found "${actualLine.trim()}"`,
-            );
-          }
-        } else if (
-          !actualLine.includes('pub fn verified_is_prime(') &&
-          !actualLine.includes('pub fn generate_and_verify_pocklington(')
-        ) {
-          fail(
-            `Stale citation factorization.rs:L${citedLine}: line ${citedLine} does not define a cited primality function ("${actualLine.trim()}")`,
-          );
+      const factorizationSrc = fs.readFileSync(factorizationRsPath, 'utf-8');
+      for (const requiredSymbol of ['pub fn verified_is_prime(', 'pub fn generate_and_verify_pocklington(']) {
+        if (!factorizationSrc.includes(requiredSymbol)) {
+          fail(`Missing expected symbol "${requiredSymbol}" in ${factorizationRsPath}`);
         }
       }
     }
@@ -181,15 +153,14 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     if (!fs.existsSync(tcbMdPath)) {
       fail(`Missing TCB.md at ${tcbMdPath} for citation verification`);
     } else {
-      const tcbLines = fs.readFileSync(tcbMdPath, 'utf-8').split(/\r?\n/);
-      for (const match of tcbCitations) {
-        const startLine = Number(match[1]);
-        const endLine = match[2] ? Number(match[2]) : startLine;
-        const excerpt = tcbLines.slice(startLine - 1, endLine).join('\n');
-        if (!excerpt.includes('Inputs Below 2^64') || !excerpt.includes('12-base screening assumption')) {
-          fail(
-            `Stale citation ${match[0]}: lines ${startLine}-${endLine} of TCB.md do not cover the Inputs Below 2^64 / 12-base screening assumption boundary`,
-          );
+      const tcbSrc = fs.readFileSync(tcbMdPath, 'utf-8');
+      for (const requiredMarker of [
+        '## 3. Miller-Rabin Verification Boundaries',
+        'Inputs Below 2^64',
+        '12-base screening assumption',
+      ]) {
+        if (!tcbSrc.includes(requiredMarker)) {
+          fail(`Missing expected TCB.md §3 marker "${requiredMarker}" in ${tcbMdPath}`);
         }
       }
     }

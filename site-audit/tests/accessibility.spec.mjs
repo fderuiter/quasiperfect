@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 
 const ROUTES = [
   { name: 'overview', path: '/quasiperfect/' },
+  { name: 'explainer', path: '/quasiperfect/explainer/' },
   { name: 'foundations', path: '/quasiperfect/foundations/' },
   { name: 'proofs', path: '/quasiperfect/proofs/' },
   { name: 'bounds', path: '/quasiperfect/bounds/' },

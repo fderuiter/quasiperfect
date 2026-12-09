@@ -338,7 +338,9 @@ theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
 private def W_cop15_list : List ℕ :=
   [7, 11, 17, 23, 31, 41, 47, 71, 73, 79, 89, 97, 103, 113, 127]
 
-private lemma W_cop15_card : W_cop15_list.toFinset.card = 15 := by decide
+private lemma W_cop15_card :
+    W_cop15_list.toFinset.card = UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND := by
+  decide
 private lemma W_cop15_le : ∀ p ∈ W_cop15_list.toFinset, minPrimePower false p ≤ 16129 := by decide
 private lemma small_cop15_ge : checkSmallBelow false 7 16129 W_cop15_list 131 = true := by decide
 private lemma prod_W_cop15 :
@@ -351,12 +353,9 @@ private lemma prod_W_cop15 :
 theorem qpn_lower_bound_coprime_15 {N : ℕ} (h_qpn : IsQuasiperfect N)
     (h_cop15 : N.gcd 15 = 1) :
     10685282602669324523155836166608201329511475446500449 ≤ N := by
-  have h_omega : 15 ≤ N.primeFactors.card := by
-    have h := qpn_coprime_15_omega_bound h_qpn h_cop15
-    simp only [UALBF.Manifest.PRASAD_SUNITHA_PROOF_BOUND] at h
-    exact h
   have hS_card : W_cop15_list.toFinset.card ≤ N.primeFactors.card := by
-    rw [W_cop15_card]; exact h_omega
+    rw [W_cop15_card]
+    exact qpn_coprime_15_omega_bound h_qpn h_cop15
   have h_ge7 := qpn_coprime_15_primes_ge_7 h_qpn h_cop15
   have hS_prime : ∀ p ∈ N.primeFactors, p.Prime ∧ 7 ≤ p := fun p hp =>
     ⟨(Nat.mem_primeFactors.mp hp).1, h_ge7 p hp⟩

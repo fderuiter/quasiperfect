@@ -324,7 +324,12 @@ pub fn run_standalone_with_checkpoint(
                 })
             });
 
-            let comp_guard = ScopedCompositenessWitnessGuard::begin();
+            let comp_guard =
+                if crate::math::factorization::is_compositeness_witness_recording_enabled() {
+                    Some(ScopedCompositenessWitnessGuard::begin())
+                } else {
+                    None
+                };
             let sidecar_guard = ScopedUnresolvedCandidateGuard::begin();
             #[cfg(feature = "lattice")]
             let lattice_guard = crate::lattice::ScopedLatticeWitnessGuard::begin();
@@ -375,7 +380,7 @@ pub fn run_standalone_with_checkpoint(
                 let _ = sink.finish();
             }
 
-            let compositeness_witnesses = comp_guard.take();
+            let compositeness_witnesses = comp_guard.map_or_else(Vec::new, |g| g.take());
             let unresolved_candidates = sidecar_guard.take();
             #[cfg(feature = "lattice")]
             let lattice_witnesses: Vec<serde_json::Value> = lattice_guard
