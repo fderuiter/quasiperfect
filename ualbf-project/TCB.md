@@ -42,6 +42,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/dfs_tree/tests/context_stack.rs`
     - `rust-engine/src/dfs_tree/tests/evaluation_e2e.rs`
     - `rust-engine/src/dfs_tree/tests/mod.rs`
+    - `rust-engine/src/dfs_tree/tests/offset_suffix_bounds.rs`
     - `rust-engine/src/dfs_tree/tests/proof_tree.rs`
     - `rust-engine/src/dfs_tree/tests/pruning_and_reachability.rs`
     - `rust-engine/src/dfs_tree/tests/pruning_rules_euler.rs`

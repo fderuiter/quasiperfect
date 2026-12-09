@@ -865,6 +865,12 @@ noncomputable def oddPrime (i : ℕ) : ℕ :=
 noncomputable def static_suffix_bound (k : ℕ) : ℚ :=
   ∏ i ∈ Finset.range k, ((oddPrime i : ℚ) / ((oddPrime i : ℚ) - 1))
 
+/-- Offset-indexed static upper bound for the abundancy index of any odd integer
+    whose prime factors are all at least `oddPrime offset` and has at most `k`
+    distinct prime factors: `∏_{i < k} p_{offset + i} / (p_{offset + i} - 1)`. -/
+noncomputable def static_suffix_bound_from (offset k : ℕ) : ℚ :=
+  ∏ i ∈ Finset.range k, ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1))
+
 private lemma oddPrime_prime (i : ℕ) : (oddPrime i).Prime :=
   Nat.nth_mem_of_infinite Nat.infinite_setOf_prime (i + 1)
 
@@ -1116,6 +1122,153 @@ theorem static_suffix_bound_sound (N_R : ℕ) (k : ℕ)
     _ ≤ ∏ i ∈ Finset.range ps.length,
           ((oddPrime i : ℚ) / ((oddPrime i : ℚ) - 1)) := h_le_len
     _ ≤ ∏ i ∈ Finset.range k, ((oddPrime i : ℚ) / ((oddPrime i : ℚ) - 1)) := h_ext
+
+/-- For any strictly increasing list `ps` of primes all at least `oddPrime offset`,
+    the `i`-th element is at least `oddPrime (offset + i)`. -/
+private lemma oddPrime_from_le_getElem_of_strictly_sorted (offset : ℕ) (ps : List ℕ)
+    (h_sorted : ps.Pairwise (· < ·))
+    (h_prime : ∀ p ∈ ps, p.Prime)
+    (h_ge_offset : ∀ p ∈ ps, oddPrime offset ≤ p) :
+    ∀ i (hi : i < ps.length), oddPrime (offset + i) ≤ ps[i] := by
+  intro i
+  induction i with
+  | zero =>
+    intro hi
+    have h_mem : ps[0] ∈ ps := List.getElem_mem hi
+    simpa using h_ge_offset _ h_mem
+  | succ j ih =>
+    intro hi
+    have hj : j < ps.length := Nat.lt_of_succ_lt hi
+    have h_prev : oddPrime (offset + j) ≤ ps[j] := ih hj
+    have h_lt : ps[j] < ps[j + 1] :=
+      List.pairwise_iff_getElem.mp h_sorted j (j + 1) hj hi (Nat.lt_succ_self j)
+    have h_gt : Nat.nth Nat.Prime (offset + j + 1) < ps[j + 1] := lt_of_le_of_lt h_prev h_lt
+    have h_p : (ps[j + 1]).Prime := h_prime _ (List.getElem_mem hi)
+    have h_eq : Nat.nth Nat.Prime (Nat.count Nat.Prime ps[j + 1]) = ps[j + 1] :=
+      Nat.nth_count h_p
+    rw [← h_eq] at h_gt
+    have h_idx_lt : offset + j + 1 < Nat.count Nat.Prime ps[j + 1] :=
+      (Nat.nth_strictMono Nat.infinite_setOf_prime).lt_iff_lt.mp h_gt
+    have h_idx_le : offset + (j + 1) + 1 ≤ Nat.count Nat.Prime ps[j + 1] := by omega
+    unfold oddPrime
+    calc Nat.nth Nat.Prime (offset + (j + 1) + 1)
+        ≤ Nat.nth Nat.Prime (Nat.count Nat.Prime ps[j + 1]) :=
+          (Nat.nth_strictMono Nat.infinite_setOf_prime).monotone h_idx_le
+      _ = ps[j + 1] := h_eq
+
+/-- Soundness of the offset-indexed static suffix abundancy bound:
+    for every positive odd integer `N_R` whose prime factors are all at least `oddPrime offset`
+    and with at most `k` distinct prime factors, `abundancy_index N_R ≤ static_suffix_bound_from offset k`. -/
+theorem static_suffix_bound_from_sound (N_R offset k : ℕ)
+    (h_pos : N_R > 0)
+    (_h_odd : Odd N_R)
+    (h_ge : ∀ q ∈ N_R.primeFactors, oddPrime offset ≤ q)
+    (h_card : N_R.primeFactors.card ≤ k) :
+    abundancy_index N_R ≤ static_suffix_bound_from offset k := by
+  let ps := N_R.primeFactors.sort (· ≤ ·)
+  have h_len : ps.length = N_R.primeFactors.card := Finset.length_sort (· ≤ ·)
+  have h_nodup : ps.Nodup := Finset.sort_nodup N_R.primeFactors (· ≤ ·)
+  have h_le_sorted : ps.Pairwise (· ≤ ·) := Finset.pairwise_sort N_R.primeFactors (· ≤ ·)
+  have h_lt_sorted : ps.Pairwise (· < ·) := by
+    rw [List.pairwise_iff_getElem] at h_le_sorted ⊢
+    intro i j hi hj hij
+    have hle := h_le_sorted i j hi hj hij
+    have hne : ps[i] ≠ ps[j] := by
+      intro heq
+      have hfin : (⟨i, hi⟩ : Fin ps.length) = ⟨j, hj⟩ :=
+        List.nodup_iff_injective_getElem.mp h_nodup heq
+      have : i = j := congrArg Fin.val hfin
+      omega
+    omega
+  have h_prime_ps : ∀ p ∈ ps, p.Prime := by
+    intro p hp
+    have hp_mem : p ∈ N_R.primeFactors := (Finset.mem_sort (· ≤ ·)).mp hp
+    exact (Nat.mem_primeFactors.mp hp_mem).1
+  have h_ge_ps : ∀ p ∈ ps, oddPrime offset ≤ p := by
+    intro p hp
+    have hp_mem : p ∈ N_R.primeFactors := (Finset.mem_sort (· ≤ ·)).mp hp
+    exact h_ge p hp_mem
+  have h_dom :=
+    oddPrime_from_le_getElem_of_strictly_sorted offset ps h_lt_sorted h_prime_ps h_ge_ps
+  have h_prod_eq : ∏ p ∈ N_R.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) =
+      ∏ i ∈ Finset.range ps.length,
+        ((ps.getD i 3 : ℚ) / ((ps.getD i 3 : ℚ) - 1)) := by
+    symm
+    refine Finset.prod_bij (fun i hi => ps[i]'(Finset.mem_range.mp hi)) ?_ ?_ ?_ ?_
+    · intro i hi
+      exact (Finset.mem_sort (· ≤ ·)).mp (List.getElem_mem (Finset.mem_range.mp hi))
+    · intro i hi j hj hij
+      have hfin : (⟨i, Finset.mem_range.mp hi⟩ : Fin ps.length) =
+          ⟨j, Finset.mem_range.mp hj⟩ :=
+        List.nodup_iff_injective_getElem.mp h_nodup hij
+      exact congrArg Fin.val hfin
+    · intro p hp
+      have hp_ps : p ∈ ps := (Finset.mem_sort (· ≤ ·)).mpr hp
+      obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hp_ps
+      exact ⟨i, Finset.mem_range.mpr hi, rfl⟩
+    · intro i hi
+      have hi' : i < ps.length := Finset.mem_range.mp hi
+      rw [List.getD_eq_getElem _ _ hi']
+  have h_le_len : ∏ i ∈ Finset.range ps.length,
+        ((ps.getD i 3 : ℚ) / ((ps.getD i 3 : ℚ) - 1)) ≤
+      ∏ i ∈ Finset.range ps.length,
+        ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := by
+    apply Finset.prod_le_prod
+    · intro i hi
+      have hi' : i < ps.length := Finset.mem_range.mp hi
+      rw [List.getD_eq_getElem _ _ hi']
+      exact le_of_lt (euler_factor_pos (h_prime_ps _ (List.getElem_mem hi')))
+    · intro i hi
+      have hi' : i < ps.length := Finset.mem_range.mp hi
+      rw [List.getD_eq_getElem _ _ hi']
+      have h_op3 : (1 : ℚ) < (oddPrime (offset + i) : ℚ) := by
+        have := oddPrime_ge_three (offset + i)
+        exact_mod_cast (show 1 < oddPrime (offset + i) by omega)
+      have h_le : (oddPrime (offset + i) : ℚ) ≤ (ps[i] : ℚ) := by exact_mod_cast h_dom i hi'
+      exact div_pred_antitone h_op3 h_le
+  have h_sub : Finset.range ps.length ⊆ Finset.range k := by
+    intro i hi
+    rw [Finset.mem_range] at hi ⊢
+    omega
+  have h_ext : ∏ i ∈ Finset.range ps.length,
+        ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) ≤
+      ∏ i ∈ Finset.range k,
+        ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := by
+    have h_split := (Finset.prod_sdiff h_sub
+      (f := fun i => (oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1))).symm
+    have h_sdiff_ge1 : (1 : ℚ) ≤ ∏ i ∈ Finset.range k \ Finset.range ps.length,
+        ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := by
+      have h1 : (1 : ℚ) = ∏ _i ∈ Finset.range k \ Finset.range ps.length, (1 : ℚ) :=
+        Finset.prod_const_one.symm
+      conv_lhs => rw [h1]
+      apply Finset.prod_le_prod
+      · intro _ _; norm_num
+      · intro i _; exact euler_factor_ge_one (oddPrime_prime (offset + i))
+    have h_pos_prod : (0 : ℚ) ≤ ∏ i ∈ Finset.range ps.length,
+        ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := by
+      apply Finset.prod_nonneg
+      intro i _
+      exact le_of_lt (euler_factor_pos (oddPrime_prime (offset + i)))
+    calc ∏ i ∈ Finset.range ps.length,
+            ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1))
+        = 1 * ∏ i ∈ Finset.range ps.length,
+            ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := by ring
+      _ ≤ (∏ i ∈ Finset.range k \ Finset.range ps.length,
+            ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1))) *
+          ∏ i ∈ Finset.range ps.length,
+            ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) :=
+          mul_le_mul_of_nonneg_right h_sdiff_ge1 h_pos_prod
+      _ = ∏ i ∈ Finset.range k,
+            ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := h_split.symm
+  unfold static_suffix_bound_from
+  calc abundancy_index N_R
+      ≤ ∏ p ∈ N_R.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := abundancy_index_le_euler_prod h_pos
+    _ = ∏ i ∈ Finset.range ps.length,
+          ((ps.getD i 3 : ℚ) / ((ps.getD i 3 : ℚ) - 1)) := h_prod_eq
+    _ ≤ ∏ i ∈ Finset.range ps.length,
+          ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := h_le_len
+    _ ≤ ∏ i ∈ Finset.range k,
+          ((oddPrime (offset + i) : ℚ) / ((oddPrime (offset + i) : ℚ) - 1)) := h_ext
 
 /-! ### Fixed-Point Ceiling Soundness for `getStaticSuffixBound` -/
 
@@ -1394,6 +1547,165 @@ theorem getStaticSuffixBound_sound (k : UInt32)
             mul_le_mul_of_nonneg_left h_anti h_bound_nonneg
         _ ≤ (UALBF.Fixed64.scaleBoundCeil prev_b pm : ℚ) / (2 ^ 64 : ℚ) := h_scale_q
 
+/-- Linear-time check that a single offset row `row` in `STATIC_SUFFIX_BOUNDS_OFFSET`
+    starts at `2^64` and follows the `scaleBoundCeil` recurrence over
+    `PRIME_FACTOR_LIST[offset .. offset + row.length - 1]`. -/
+private def checkStaticBoundsOffsetRow (offset : ℕ) (row : List ℕ) : Bool :=
+  match row with
+  | [] => false
+  | b0 :: bs =>
+    decide (b0 = 2 ^ 64) &&
+    decide (offset + bs.length ≤ UALBF.Manifest.PRIME_FACTOR_LIST.toList.length) &&
+    checkBoundsRecurrence b0 bs
+      ((UALBF.Manifest.PRIME_FACTOR_LIST.toList.drop offset).take bs.length)
+
+private def checkStaticBoundsOffsetRows : ℕ → List (Array ℕ) → Bool
+  | _, [] => true
+  | offset, row :: rest =>
+    checkStaticBoundsOffsetRow offset row.toList &&
+    checkStaticBoundsOffsetRows (offset + 1) rest
+
+private def checkStaticBoundsOffsetFull : Bool :=
+  checkStaticBoundsOffsetRows 0 UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.toList
+
+private lemma checkStaticBoundsOffsetFull_true : checkStaticBoundsOffsetFull = true := by
+  decide +kernel
+
+private lemma checkStaticBoundsOffsetRows_getElem {start : ℕ} {rows : List (Array ℕ)}
+    (h : checkStaticBoundsOffsetRows start rows = true) :
+    ∀ i (hi : i < rows.length),
+      checkStaticBoundsOffsetRow (start + i) rows[i].toList = true := by
+  induction rows generalizing start with
+  | nil => intro i hi; simp at hi
+  | cons r rest ih =>
+    unfold checkStaticBoundsOffsetRows at h
+    rw [Bool.and_eq_true] at h
+    intro i hi
+    cases i with
+    | zero => simpa using h.1
+    | succ i' =>
+      have hi' : i' < rest.length := Nat.lt_of_succ_lt_succ hi
+      have h_ih := ih h.2 i' hi'
+      have h_add : start + 1 + i' = start + (i' + 1) := by omega
+      rw [h_add] at h_ih
+      simpa using h_ih
+
+/-- Fixed-point ceiling soundness for `UALBF.Fixed64.getStaticSuffixBoundFrom`:
+    for every `(offset, k)` within `STATIC_SUFFIX_BOUNDS_OFFSET`, the Q64.64 fixed-point
+    value divided by `2^64` is a conservative upper bound on `static_suffix_bound_from offset k`. -/
+theorem getStaticSuffixBoundFrom_sound (offset k : UInt32)
+    (hoff : offset.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.size)
+    (hk : k.toNat < (UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET[offset.toNat]'hoff).size) :
+    static_suffix_bound_from offset.toNat k.toNat ≤
+      (UALBF.Fixed64.getStaticSuffixBoundFrom offset k : ℚ) / (2 ^ 64 : ℚ) := by
+  have hfull := checkStaticBoundsOffsetFull_true
+  unfold checkStaticBoundsOffsetFull at hfull
+  have hoff_list : offset.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.toList.length := by
+    simpa using hoff
+  have hrow_check := checkStaticBoundsOffsetRows_getElem hfull offset.toNat hoff_list
+  simp only [Nat.zero_add] at hrow_check
+  unfold UALBF.Fixed64.getStaticSuffixBoundFrom
+  rw [dif_pos hoff]
+  dsimp only
+  rw [dif_pos hk]
+  set row := UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET[offset.toNat]'hoff
+  have hrow_eq : UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.toList[offset.toNat]'hoff_list = row :=
+    rfl
+  rw [hrow_eq] at hrow_check
+  unfold checkStaticBoundsOffsetRow at hrow_check
+  cases h_list : row.toList with
+  | nil => rw [h_list] at hrow_check; simp at hrow_check
+  | cons b0 bs =>
+    rw [h_list] at hrow_check
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hrow_check
+    obtain ⟨⟨hb0, h_off_len⟩, hrec⟩ := hrow_check
+    obtain ⟨_, h_steps⟩ := checkBoundsRecurrence_step hrec
+    obtain ⟨h_ge3, _, _⟩ := checkOddPrimeListFrom_sound primeFactorList_check_true
+    have h_elem_eq : ∀ n (hn : n < row.size),
+        row[n] = (b0 :: bs)[n]'(by
+          have : (b0 :: bs).length = row.size := by
+            rw [← h_list]; exact Array.length_toList
+          omega) := by
+      intro n hn
+      have h1 : row[n] = row.toList[n]'(by simpa using hn) := rfl
+      rw [h1]
+      congr 1
+    rw [h_elem_eq k.toNat hk]
+    have hk_len : k.toNat < (b0 :: bs).length := by
+      have : (b0 :: bs).length = row.size := by
+        rw [← h_list]; exact Array.length_toList
+      omega
+    suffices h_nat : ∀ n (hn : n < (b0 :: bs).length),
+        static_suffix_bound_from offset.toNat n ≤ ((b0 :: bs)[n] : ℚ) / (2 ^ 64 : ℚ) by
+      exact h_nat k.toNat hk_len
+    intro n
+    induction n with
+    | zero =>
+      intro _
+      unfold static_suffix_bound_from
+      rw [Finset.range_zero, Finset.prod_empty]
+      simp [hb0]
+      norm_num
+    | succ m ih =>
+      intro hn
+      have hm_bs : m < bs.length := Nat.lt_of_succ_lt_succ hn
+      have hm_ps : offset.toNat + m < UALBF.Manifest.PRIME_FACTOR_LIST.toList.length := by omega
+      have h_ih := ih (Nat.lt_of_succ_lt hn)
+      let pm := UALBF.Manifest.PRIME_FACTOR_LIST.toList[offset.toNat + m]
+      let prev_b := (b0 :: bs)[m]'(Nat.lt_of_succ_lt hn)
+      have h_pm_ge3 : 3 ≤ pm := h_ge3 (offset.toNat + m) hm_ps
+      have h_pm_le : pm ≤ oddPrime (offset.toNat + m) :=
+        primeFactorList_le_oddPrime (offset.toNat + m) hm_ps
+      have h_pm_gt1 : pm > 1 := by omega
+      have h_slice_elem :
+          ((UALBF.Manifest.PRIME_FACTOR_LIST.toList.drop offset.toNat).take bs.length)[m]'(by
+            have hlen_p : UALBF.Manifest.PRIME_FACTOR_LIST.toList.length =
+                UALBF.Manifest.PRIME_FACTOR_LIST.size := Array.length_toList
+            simp only [List.length_take, List.length_drop]
+            omega) = pm := by
+        simp [pm, List.getElem_take, List.getElem_drop]
+      have h_next_eq : (b0 :: bs)[m + 1] = UALBF.Fixed64.scaleBoundCeil prev_b pm := by
+        have hs := h_steps m hm_bs
+        rw [h_slice_elem] at hs
+        cases m with
+        | zero => simpa [prev_b, pm] using hs
+        | succ m' => simpa [prev_b, pm] using hs
+      rw [h_next_eq]
+      have h_cons := UALBF.Fixed64.scaleBoundCeil_conservative prev_b pm h_pm_gt1
+      have h_pm_q_gt1 : (1 : ℚ) < (pm : ℚ) := by exact_mod_cast (show 1 < pm by omega)
+      have h_pm_q_sub : (0 : ℚ) < (pm : ℚ) - 1 := by linarith
+      have h_anti : (oddPrime (offset.toNat + m) : ℚ) / ((oddPrime (offset.toNat + m) : ℚ) - 1) ≤
+          (pm : ℚ) / ((pm : ℚ) - 1) :=
+        div_pred_antitone h_pm_q_gt1 (by exact_mod_cast h_pm_le)
+      have h_cons_q : (prev_b : ℚ) * (pm : ℚ) ≤
+          ((pm : ℚ) - 1) * (UALBF.Fixed64.scaleBoundCeil prev_b pm : ℚ) := by
+        have h_cast : ((prev_b * pm : ℕ) : ℚ) ≤
+            (((pm - 1) * UALBF.Fixed64.scaleBoundCeil prev_b pm : ℕ) : ℚ) := by
+          exact_mod_cast h_cons
+        rw [Nat.cast_mul, Nat.cast_mul, Nat.cast_sub (by omega : 1 ≤ pm), Nat.cast_one] at h_cast
+        exact h_cast
+      have h_scale_q : (prev_b : ℚ) / (2 ^ 64 : ℚ) * ((pm : ℚ) / ((pm : ℚ) - 1)) ≤
+          (UALBF.Fixed64.scaleBoundCeil prev_b pm : ℚ) / (2 ^ 64 : ℚ) := by
+        have h_264 : (0 : ℚ) < (2 ^ 64 : ℚ) := by norm_num
+        rw [_root_.div_mul_div_comm, div_le_div_iff₀ (mul_pos h_264 h_pm_q_sub) h_264]
+        have h_mul := mul_le_mul_of_nonneg_right h_cons_q (le_of_lt h_264)
+        linarith
+      unfold static_suffix_bound_from at h_ih ⊢
+      rw [Finset.prod_range_succ]
+      have h_fac_pos :
+          (0 : ℚ) ≤ (oddPrime (offset.toNat + m) : ℚ) / ((oddPrime (offset.toNat + m) : ℚ) - 1) :=
+        le_of_lt (euler_factor_pos (oddPrime_prime (offset.toNat + m)))
+      have h_bound_nonneg : (0 : ℚ) ≤ (prev_b : ℚ) / (2 ^ 64 : ℚ) := by positivity
+      calc (∏ i ∈ Finset.range m,
+              ((oddPrime (offset.toNat + i) : ℚ) / ((oddPrime (offset.toNat + i) : ℚ) - 1))) *
+              ((oddPrime (offset.toNat + m) : ℚ) / ((oddPrime (offset.toNat + m) : ℚ) - 1))
+          ≤ (prev_b : ℚ) / (2 ^ 64 : ℚ) *
+              ((oddPrime (offset.toNat + m) : ℚ) / ((oddPrime (offset.toNat + m) : ℚ) - 1)) :=
+            mul_le_mul_of_nonneg_right h_ih h_fac_pos
+        _ ≤ (prev_b : ℚ) / (2 ^ 64 : ℚ) * ((pm : ℚ) / ((pm : ℚ) - 1)) :=
+            mul_le_mul_of_nonneg_left h_anti h_bound_nonneg
+        _ ≤ (UALBF.Fixed64.scaleBoundCeil prev_b pm : ℚ) / (2 ^ 64 : ℚ) := h_scale_q
+
 /-- A quasiperfect number must have an abundancy index strictly greater than 2.
     Consequently, any candidate whose abundancy cannot exceed 2.0 (or is ≤ 2.0)
     cannot satisfy the quasiperfect condition. -/
@@ -1475,6 +1787,32 @@ theorem abundancy_starvation_fixed64_unconditional (b : UALBF.Bipartition) (k : 
           mul_le_mul_of_nonneg_left h_fp h_pos_L
       _ ≤ 2 := h_bound
   exact abundancy_starvation_unconditional b k.toNat h_odd h_card h_rat h_target
+
+/-- Unconditional offset-indexed fixed-point static starvation theorem directly justifying
+    the Q64.64 fixed-point bound returned by `UALBF.Fixed64.getStaticSuffixBoundFrom`
+    for odd suffixes whose prime factors are all at least `oddPrime offset`. -/
+theorem abundancy_starvation_offset_fixed64_unconditional (b : UALBF.Bipartition)
+    (offset k : UInt32)
+    (hoff : offset.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.size)
+    (hk : k.toNat < (UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET[offset.toNat]'hoff).size)
+    (h_odd : Odd b.N_R)
+    (h_ge : ∀ q ∈ b.N_R.primeFactors, oddPrime offset.toNat ≤ q)
+    (h_card : b.N_R.primeFactors.card ≤ k.toNat)
+    (h_bound : abundancy_index b.N_L *
+      ((UALBF.Fixed64.getStaticSuffixBoundFrom offset k : ℚ) / (2 ^ 64 : ℚ)) ≤ 2)
+    (h_target : abundancy_index b.N > 2) : False := by
+  have h_fp := getStaticSuffixBoundFrom_sound offset k hoff hk
+  have h_pos_L : (0 : ℚ) ≤ abundancy_index b.N_L := by
+    unfold abundancy_index
+    exact div_nonneg (Nat.cast_nonneg _) (Nat.cast_nonneg _)
+  have h_rat : abundancy_index b.N_L * static_suffix_bound_from offset.toNat k.toNat ≤ 2 := by
+    calc abundancy_index b.N_L * static_suffix_bound_from offset.toNat k.toNat
+        ≤ abundancy_index b.N_L *
+          ((UALBF.Fixed64.getStaticSuffixBoundFrom offset k : ℚ) / (2 ^ 64 : ℚ)) :=
+          mul_le_mul_of_nonneg_left h_fp h_pos_L
+      _ ≤ 2 := h_bound
+  exact abundancy_starvation_of_bound b (static_suffix_bound_from offset.toNat k.toNat)
+    h_rat h_target (static_suffix_bound_from_sound b.N_R offset.toNat k.toNat b.h_pos.2 h_odd h_ge h_card)
 
 /-! ### Omitted-Tail Starvation Pruning -/
 

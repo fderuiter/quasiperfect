@@ -161,6 +161,25 @@ def _run_export(repo_root: str) -> None:
 
         _format_rust_file(rust_constants_path, repo_root, strict=False)
 
+        offset_count = len(cfg.static_suffix_bounds_offset)
+        offset_len = (
+            len(cfg.static_suffix_bounds_offset[0])
+            if cfg.static_suffix_bounds_offset
+            else 0
+        )
+        offset_w0_rows = ", ".join(
+            "{ " + ", ".join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in row) + " }"
+            for row in cfg.static_suffix_bounds_offset
+        )
+        offset_w1_rows = ", ".join(
+            "{ " + ", ".join(f"0x{(b >> 64):x}ULL" for b in row) + " }"
+            for row in cfg.static_suffix_bounds_offset
+        )
+        offset_lean_rows = ", ".join(
+            "#[" + ", ".join(map(str, row)) + "]"
+            for row in cfg.static_suffix_bounds_offset
+        )
+
         c_code = f"""// AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 #define PRIME_SPLIT_THRESHOLD {cfg.prime_split_threshold}
 #define PRASAD_SUNITHA_PROOF_BOUND {cfg.prasad_proof}
@@ -199,6 +218,10 @@ def _run_export(repo_root: str) -> None:
 #define STATIC_SUFFIX_BOUNDS_LEN {len(cfg.static_suffix_bounds)}
 #define STATIC_SUFFIX_BOUNDS_W0 {{ {", ".join(f"0x{(b & 0xFFFFFFFFFFFFFFFF):x}ULL" for b in cfg.static_suffix_bounds)} }}
 #define STATIC_SUFFIX_BOUNDS_W1 {{ {", ".join(f"0x{(b >> 64):x}ULL" for b in cfg.static_suffix_bounds)} }}
+#define STATIC_SUFFIX_BOUNDS_OFFSET_COUNT {offset_count}
+#define STATIC_SUFFIX_BOUNDS_OFFSET_LEN {offset_len}
+#define STATIC_SUFFIX_BOUNDS_OFFSET_W0 {{ {offset_w0_rows} }}
+#define STATIC_SUFFIX_BOUNDS_OFFSET_W1 {{ {offset_w1_rows} }}
 """
         with open(
             os.path.join(repo_root, "rust-engine", "src", "manifest_constants.h"),
@@ -251,6 +274,7 @@ def LATTICE_TARGET_PENALTY_BASE : Float := {cfg.lattice_target_penalty_base}
 
 def PRIME_FACTOR_LIST : Array Nat := #[{", ".join(map(str, cfg.prime_factor_list))}]
 def STATIC_SUFFIX_BOUNDS : Array Nat := #[{", ".join(map(str, cfg.static_suffix_bounds))}]
+def STATIC_SUFFIX_BOUNDS_OFFSET : Array (Array Nat) := #[{offset_lean_rows}]
 
 def LOGIC_HASH : String := "{bounds_hash}"
 
