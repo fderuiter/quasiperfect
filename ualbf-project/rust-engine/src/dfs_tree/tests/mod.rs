@@ -321,12 +321,12 @@ impl Drop for TempTestDir {
 }
 
 pub(super) fn collect_tree_stats(
-    node: &crate::trace::CertTreeNode,
+    node: &crate::proof_tree_io::CertTreeNode,
     max_exp_by_prime: &mut std::collections::HashMap<u64, u32>,
     saw_abundancy_tail: &mut bool,
     saw_split_min_prime: &mut bool,
 ) {
-    use crate::trace::{CertLeafReason, CertTreeNode};
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
     match node {
         CertTreeNode::Leaf { reason } => {
             if matches!(reason, CertLeafReason::AbundancyTailBound { .. }) {

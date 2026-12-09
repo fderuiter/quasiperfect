@@ -609,3 +609,88 @@ fn test_controller_rejects_corrupt_checkpoint_and_mismatched_handshake_config() 
 
     crate::checkpoint::cleanup_completed_checkpoint(&checkpoint_str, &staging);
 }
+
+#[test]
+fn test_aggregate_committed_unit_artifacts_orders_sums_and_respects_witness_policy() {
+    let tmp = TempTestDir::new("aggregate_shared_helper");
+    let u0 = RangeWorkUnit {
+        partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+        start_bound: vec![3],
+        end_bound: vec![5],
+    };
+    let u1 = RangeWorkUnit {
+        partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+        start_bound: vec![5],
+        end_bound: vec![7],
+    };
+
+    let valid_wp = tmp.path().join("u0_witnesses.json");
+    let staged_w = StagedAttemptWitnesses {
+        lattice_witnesses: vec![serde_json::json!({"n": "123"})],
+        compositeness_witnesses: vec![],
+    };
+    fs::write(&valid_wp, serde_json::to_vec(&staged_w).unwrap()).unwrap();
+    let missing_wp = tmp.path().join("u1_missing_witnesses.json");
+
+    let mut committed = HashMap::new();
+    committed.insert(
+        u1.clone(),
+        CommittedUnitArtifact {
+            work_unit_id: 1,
+            range: u1.clone(),
+            telemetry: CommittedUnitTelemetry {
+                total_branches: 20,
+                abundance_pruned: 5,
+                raycast_pruned: 3,
+                boundary_pruned: 2,
+            },
+            trace_path: Some("trace_1.jsonl".to_string()),
+            witnesses_path: Some(missing_wp.to_string_lossy().to_string()),
+            sidecar_path: Some("sidecar_1.jsonl".to_string()),
+        },
+    );
+    committed.insert(
+        u0.clone(),
+        CommittedUnitArtifact {
+            work_unit_id: 0,
+            range: u0.clone(),
+            telemetry: CommittedUnitTelemetry {
+                total_branches: 10,
+                abundance_pruned: 2,
+                raycast_pruned: 1,
+                boundary_pruned: 4,
+            },
+            trace_path: Some("trace_0.jsonl".to_string()),
+            witnesses_path: Some(valid_wp.to_string_lossy().to_string()),
+            sidecar_path: None,
+        },
+    );
+
+    // FailClosed rejects the missing witness file on unit 1.
+    let err = aggregate_committed_unit_artifacts(&committed, 2, WitnessLoadPolicy::FailClosed)
+        .err()
+        .expect("FailClosed must error on missing witness file");
+    assert!(err.contains("work unit 1"));
+
+    // BestEffort succeeds, orders by work_unit_id, sums telemetry, and loads valid witnesses.
+    let agg = aggregate_committed_unit_artifacts(&committed, 2, WitnessLoadPolicy::BestEffort)
+        .expect("BestEffort must skip missing witness files");
+    assert_eq!(agg.telemetry.total_branches, 30);
+    assert_eq!(agg.telemetry.abundance_pruned, 7);
+    assert_eq!(agg.telemetry.raycast_pruned, 4);
+    assert_eq!(agg.telemetry.boundary_pruned, 6);
+    assert_eq!(agg.telemetry.math_interruptions, 2);
+    assert_eq!(agg.completed_ranges, vec![u0, u1]);
+    assert_eq!(
+        agg.committed_trace_paths,
+        vec![
+            (0, "trace_0.jsonl".to_string()),
+            (1, "trace_1.jsonl".to_string())
+        ]
+    );
+    assert_eq!(
+        agg.committed_sidecar_paths,
+        vec![(1, "sidecar_1.jsonl".to_string())]
+    );
+    assert_eq!(agg.lattice_witnesses.len(), 1);
+}

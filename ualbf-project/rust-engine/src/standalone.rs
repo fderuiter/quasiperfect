@@ -1,11 +1,11 @@
 use crate::checkpoint::prepare_checkpoint_state;
 use crate::dfs_tree::DfsTelemetry;
 use crate::distributed::{
-    assign_canonical_work_unit_ids, committed_sidecar_path, committed_trace_path,
-    committed_witnesses_path, generate_work_units, staged_trace_path, write_checkpoint_atomic,
-    write_sidecar_records_atomic, CheckpointNotifier, CheckpointSchema, CommittedUnitArtifact,
-    CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit, StagedAttemptWitnesses,
-    DEFAULT_MAX_RETRIES,
+    aggregate_committed_unit_artifacts, assign_canonical_work_unit_ids, committed_sidecar_path,
+    committed_trace_path, committed_witnesses_path, generate_work_units, staged_trace_path,
+    write_checkpoint_atomic, write_sidecar_records_atomic, CheckpointNotifier, CheckpointSchema,
+    CommittedUnitArtifact, CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit,
+    StagedAttemptWitnesses, WitnessLoadPolicy, DEFAULT_MAX_RETRIES,
 };
 use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnessGuard};
 use crate::math_utils::SigmaCache;
@@ -712,43 +712,14 @@ fn aggregate_standalone_output(
         && !interrupted_by_signal
         && !retry_exhausted;
 
-    let mut committed_list: Vec<CommittedUnitArtifact> =
-        st.committed_units.values().cloned().collect();
-    committed_list.sort_by_key(|a| a.work_unit_id);
+    let mut aggregated = aggregate_committed_unit_artifacts(
+        &st.committed_units,
+        unrecovered_math_interruptions,
+        WitnessLoadPolicy::BestEffort,
+    )
+    .expect("best-effort committed unit aggregation is infallible");
 
-    let mut total_branches = 0usize;
-    let mut abundance_pruned = 0usize;
-    let mut raycast_pruned = 0usize;
-    let mut boundary_pruned = 0usize;
-    let mut completed_ranges = Vec::with_capacity(committed_list.len());
-    let mut committed_trace_paths = Vec::new();
-    let mut committed_sidecar_paths = Vec::new();
-    let mut all_lattice_witnesses = Vec::new();
-    let mut all_compositeness_witnesses = Vec::new();
-
-    for art in &committed_list {
-        total_branches += art.telemetry.total_branches;
-        abundance_pruned += art.telemetry.abundance_pruned;
-        raycast_pruned += art.telemetry.raycast_pruned;
-        boundary_pruned += art.telemetry.boundary_pruned;
-        completed_ranges.push(art.range.clone());
-        if let Some(ref tp) = art.trace_path {
-            committed_trace_paths.push((art.work_unit_id, tp.clone()));
-        }
-        if let Some(ref sp) = art.sidecar_path {
-            committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
-        }
-        if let Some(ref wp) = art.witnesses_path {
-            if let Ok(bytes) = std::fs::read(wp) {
-                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
-                    all_lattice_witnesses.extend(w.lattice_witnesses);
-                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
-                }
-            }
-        }
-    }
-
-    completed_ranges.sort_by(|a, b| {
+    aggregated.completed_ranges.sort_by(|a, b| {
         a.partition
             .cmp(&b.partition)
             .then_with(|| a.start_bound.cmp(&b.start_bound))
@@ -756,21 +727,14 @@ fn aggregate_standalone_output(
     });
 
     StandaloneRunOutput {
-        telemetry: DfsTelemetry {
-            total_branches,
-            abundance_pruned,
-            raycast_pruned,
-            search_space_density: 0.0,
-            math_interruptions: unrecovered_math_interruptions,
-            boundary_pruned,
-        },
-        completed_ranges,
+        telemetry: aggregated.telemetry,
+        completed_ranges: aggregated.completed_ranges,
         is_complete,
         interrupted_by_signal,
-        committed_trace_paths,
-        committed_sidecar_paths,
-        lattice_witnesses: all_lattice_witnesses,
-        compositeness_witnesses: all_compositeness_witnesses,
+        committed_trace_paths: aggregated.committed_trace_paths,
+        committed_sidecar_paths: aggregated.committed_sidecar_paths,
+        lattice_witnesses: aggregated.lattice_witnesses,
+        compositeness_witnesses: aggregated.compositeness_witnesses,
         staging_dir,
         total_work_units: total_units,
         completed_work_units,

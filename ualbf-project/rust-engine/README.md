@@ -204,6 +204,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/residue.rs`
 - `src/schema_generated.rs`
 - `src/events.rs`
+- `src/proof_tree_io.rs`
 - `src/trace.rs`
 - `src/trace_tests.rs`
 - `src/distributed/mod.rs`
