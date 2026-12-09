@@ -13,9 +13,9 @@ use std::time::{Duration, Instant};
 use super::checkpoint::{
     assign_canonical_work_unit_ids, capture_raw_checkpoint_snapshot, committed_trace_path,
     committed_witnesses_path, discard_staged_attempt, staged_trace_path, write_checkpoint_schema,
-    ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact, CommittedUnitTelemetry,
-    ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses, StagedSidecarMap,
-    DEFAULT_MAX_RETRIES,
+    write_witnesses_atomic, ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact,
+    CommittedUnitTelemetry, ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses,
+    StagedSidecarMap, StagedTraceMap, StagedTraceState, DEFAULT_MAX_RETRIES,
 };
 use super::protocol::{
     compute_handshake_hmac, constant_time_eq, generate_controller_nonce, recv_message,
@@ -492,6 +492,102 @@ pub fn run_controller_with_options(
 #[cfg(test)]
 pub(super) type StatusEmitHook = Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync>;
 
+pub(super) fn promote_unit_artifacts(
+    staging_dir: &std::path::Path,
+    work_unit_id: usize,
+    attempt_id: u64,
+    staged_traces: &Mutex<StagedTraceMap>,
+    staged_witnesses: &Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>,
+    staged_sidecars: &Mutex<StagedSidecarMap>,
+) -> std::io::Result<PromotedUnitPaths> {
+    let mut promoted_trace: Option<PathBuf> = None;
+    let mut promoted_witnesses: Option<PathBuf> = None;
+
+    let result = (|| -> std::io::Result<PromotedUnitPaths> {
+        let staged_trace = staged_trace_path(staging_dir, work_unit_id, attempt_id);
+        let trace_state = staged_traces
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(work_unit_id, attempt_id));
+
+        let mut has_staged_trace = false;
+        if let Some(state_mutex) = trace_state {
+            let mut st = state_mutex.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(reason) = st.failure.clone() {
+                st.writer.take();
+                return Err(std::io::Error::other(reason));
+            }
+            if let Some(mut writer) = st.writer.take() {
+                writer.flush()?;
+                writer.get_ref().sync_all()?;
+                drop(writer);
+            }
+            has_staged_trace = st.has_written;
+        } else if staged_trace.exists() {
+            let file = std::fs::File::open(&staged_trace)?;
+            file.sync_all()?;
+            has_staged_trace = true;
+        }
+
+        let tp = if has_staged_trace || staged_trace.exists() {
+            let dst = committed_trace_path(staging_dir, work_unit_id);
+            std::fs::rename(&staged_trace, &dst)?;
+            promoted_trace = Some(dst.clone());
+            Some(dst.to_string_lossy().to_string())
+        } else {
+            None
+        };
+
+        let staged_w = staged_witnesses
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(work_unit_id, attempt_id));
+        let wp = if let Some(w) = staged_w {
+            if !w.lattice_witnesses.is_empty() || !w.compositeness_witnesses.is_empty() {
+                std::fs::create_dir_all(staging_dir)?;
+                let dst = committed_witnesses_path(staging_dir, work_unit_id);
+                write_witnesses_atomic(&dst, attempt_id, &w)?;
+                promoted_witnesses = Some(dst.clone());
+                Some(dst.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let staged_s = staged_sidecars
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&(work_unit_id, attempt_id));
+        let sp = if let Some(recs) = staged_s {
+            if !recs.is_empty() {
+                std::fs::create_dir_all(staging_dir)?;
+                let dst = committed_sidecar_path(staging_dir, work_unit_id);
+                write_sidecar_records_atomic(&dst, attempt_id, &recs)?;
+                Some(dst.to_string_lossy().to_string())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok((tp, wp, sp))
+    })();
+
+    if result.is_err() {
+        if let Some(p) = promoted_trace {
+            let _ = std::fs::remove_file(p);
+        }
+        if let Some(p) = promoted_witnesses {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    result
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn aggregate_controller_output(
     committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
@@ -502,7 +598,7 @@ pub(super) fn aggregate_controller_output(
     interruption_diagnostics: Vec<String>,
     staging_dir: PathBuf,
     total_work_units: usize,
-) -> ControllerRunOutput {
+) -> Result<ControllerRunOutput, ControllerError> {
     let completed_count = completed_set.len();
     let mut committed_list: Vec<CommittedUnitArtifact> =
         committed_units.values().cloned().collect();
@@ -531,12 +627,20 @@ pub(super) fn aggregate_controller_output(
             committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
         }
         if let Some(ref wp) = art.witnesses_path {
-            if let Ok(bytes) = std::fs::read(wp) {
-                if let Ok(w) = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes) {
-                    all_lattice_witnesses.extend(w.lattice_witnesses);
-                    all_compositeness_witnesses.extend(w.compositeness_witnesses);
-                }
-            }
+            let bytes = std::fs::read(wp).map_err(|e| {
+                ControllerError::ArtifactAggregationError(format!(
+                    "Failed to read committed witness artifact '{}' for work unit {}: {}",
+                    wp, art.work_unit_id, e
+                ))
+            })?;
+            let w = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes).map_err(|e| {
+                ControllerError::ArtifactAggregationError(format!(
+                    "Failed to parse committed witness artifact '{}' for work unit {}: {}",
+                    wp, art.work_unit_id, e
+                ))
+            })?;
+            all_lattice_witnesses.extend(w.lattice_witnesses);
+            all_compositeness_witnesses.extend(w.compositeness_witnesses);
         }
     }
 
@@ -559,7 +663,7 @@ pub(super) fn aggregate_controller_output(
         boundary_pruned,
     };
 
-    ControllerRunOutput {
+    Ok(ControllerRunOutput {
         telemetry: tel,
         completed_ranges: ranges,
         is_complete,
@@ -572,7 +676,7 @@ pub(super) fn aggregate_controller_output(
         staging_dir,
         total_work_units,
         completed_work_units: completed_count,
-    }
+    })
 }
 
 #[derive(Clone)]
@@ -585,8 +689,10 @@ struct ControllerRuntime {
     retry_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>>,
     unit_id_map: Arc<HashMap<RangeWorkUnit, usize>>,
     attempt_id_counter: Arc<AtomicU64>,
+    staged_traces: Arc<Mutex<StagedTraceMap>>,
     staged_witnesses: Arc<Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>>,
     staged_sidecars: Arc<Mutex<StagedSidecarMap>>,
+    unit_commit_locks: Arc<Mutex<HashMap<usize, Arc<Mutex<()>>>>>,
     interruption_diagnostics: Arc<Mutex<Vec<String>>>,
     unit_interruption_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>>,
     is_failed: Arc<AtomicBool>,
@@ -794,6 +900,7 @@ fn spawn_heartbeat_timeout_monitor(runtime: ControllerRuntime, heartbeat_timeout
                         );
                         discard_staged_attempt(
                             &runtime.staging_dir,
+                            &runtime.staged_traces,
                             &runtime.staged_witnesses,
                             &runtime.staged_sidecars,
                             state.work_unit_id,
@@ -953,6 +1060,7 @@ fn handle_worker_request_work(
         );
         discard_staged_attempt(
             &runtime.staging_dir,
+            &runtime.staged_traces,
             &runtime.staged_witnesses,
             &runtime.staged_sidecars,
             old.work_unit_id,
@@ -1012,6 +1120,7 @@ fn handle_worker_release_work(
             .remove(&worker_id);
         discard_staged_attempt(
             &runtime.staging_dir,
+            &runtime.staged_traces,
             &runtime.staged_witnesses,
             &runtime.staged_sidecars,
             state.work_unit_id,
@@ -1054,6 +1163,7 @@ fn handle_worker_trace_chunk(
     worker_id: usize,
     work_unit_id: usize,
     attempt_id: u64,
+    seq: u64,
     lines: Vec<String>,
     runtime: &ControllerRuntime,
 ) {
@@ -1061,20 +1171,62 @@ fn handle_worker_trace_chunk(
         return;
     }
     touch_worker_heartbeat(runtime, worker_id);
-    if !lines.is_empty() {
-        let _ = std::fs::create_dir_all(&runtime.staging_dir);
+    let trace_state = {
+        let mut map = runtime
+            .staged_traces
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(
+            map.entry((work_unit_id, attempt_id))
+                .or_insert_with(|| Arc::new(Mutex::new(StagedTraceState::default()))),
+        )
+    };
+    let mut st = trace_state.lock().unwrap_or_else(|e| e.into_inner());
+    if st.failure.is_none() {
         let path = staged_trace_path(&runtime.staging_dir, work_unit_id, attempt_id);
-        if let Ok(file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let mut writer = BufWriter::new(file);
-            for line in lines {
-                let _ = writer.write_all(line.as_bytes());
-                let _ = writer.write_all(b"\n");
+        if seq != st.expected_seq {
+            let reason = format!(
+                "TraceChunk sequence gap for unit {} attempt {}: expected seq {}, got {}",
+                work_unit_id, attempt_id, st.expected_seq, seq
+            );
+            eprintln!("ERROR: {}", reason);
+            st.failure = Some(reason);
+            st.writer.take();
+            let _ = std::fs::remove_file(&path);
+        } else {
+            st.expected_seq = st.expected_seq.saturating_add(1);
+            if !lines.is_empty() {
+                let write_res: std::io::Result<()> = (|| {
+                    if st.writer.is_none() {
+                        std::fs::create_dir_all(&runtime.staging_dir)?;
+                        let file = std::fs::OpenOptions::new()
+                            .create(true)
+                            .write(true)
+                            .truncate(true)
+                            .open(&path)?;
+                        st.writer = Some(BufWriter::new(file));
+                    }
+                    let writer = st.writer.as_mut().unwrap();
+                    for line in lines {
+                        writer.write_all(line.as_bytes())?;
+                        writer.write_all(b"\n")?;
+                    }
+                    writer.flush()?;
+                    Ok(())
+                })();
+                if let Err(e) = write_res {
+                    let reason = format!(
+                        "Failed to stage trace chunk seq {} for unit {} attempt {}: {}",
+                        seq, work_unit_id, attempt_id, e
+                    );
+                    eprintln!("ERROR: {}", reason);
+                    st.failure = Some(reason);
+                    st.writer.take();
+                    let _ = std::fs::remove_file(&path);
+                } else {
+                    st.has_written = true;
+                }
             }
-            let _ = writer.flush();
         }
     }
 }
@@ -1133,64 +1285,14 @@ fn promote_staged_unit_artifacts(
     if already_completed {
         return Ok((None, None, None));
     }
-
-    let staged_trace = staged_trace_path(&runtime.staging_dir, work_unit_id, attempt_id);
-    let tp = if staged_trace.exists() {
-        let dst = committed_trace_path(&runtime.staging_dir, work_unit_id);
-        if std::fs::rename(&staged_trace, &dst).is_ok() {
-            Some(dst.to_string_lossy().to_string())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let staged_w = runtime
-        .staged_witnesses
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&(work_unit_id, attempt_id));
-    let wp = if let Some(w) = staged_w {
-        if !w.lattice_witnesses.is_empty() || !w.compositeness_witnesses.is_empty() {
-            let _ = std::fs::create_dir_all(&runtime.staging_dir);
-            let dst = committed_witnesses_path(&runtime.staging_dir, work_unit_id);
-            if let Ok(json) = serde_json::to_vec(&w) {
-                if std::fs::write(&dst, json).is_ok() {
-                    Some(dst.to_string_lossy().to_string())
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let staged_s = runtime
-        .staged_sidecars
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&(work_unit_id, attempt_id));
-    let sp = if let Some(recs) = staged_s {
-        if !recs.is_empty() {
-            std::fs::create_dir_all(&runtime.staging_dir).and_then(|_| {
-                let dst = committed_sidecar_path(&runtime.staging_dir, work_unit_id);
-                write_sidecar_records_atomic(&dst, &recs)
-                    .map(|_| Some(dst.to_string_lossy().to_string()))
-            })
-        } else {
-            Ok(None)
-        }
-    } else {
-        Ok(None)
-    };
-
-    sp.map(|sidecar_path| (tp, wp, sidecar_path))
+    promote_unit_artifacts(
+        &runtime.staging_dir,
+        work_unit_id,
+        attempt_id,
+        &runtime.staged_traces,
+        &runtime.staged_witnesses,
+        &runtime.staged_sidecars,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1225,56 +1327,67 @@ fn handle_worker_dfs_complete(
         return;
     };
 
+    let unit_lock = {
+        let mut locks = runtime
+            .unit_commit_locks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        Arc::clone(
+            locks
+                .entry(work_unit_id)
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
+    };
+    let _unit_commit_guard = unit_lock.lock().unwrap_or_else(|e| e.into_inner());
+
     let already_completed = runtime
         .completed_set
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .contains(&range);
 
-    // Promote staged trace, witnesses, and sidecar records outside all state locks.
-    let (trace_path, witnesses_path, sidecar_path) = match promote_staged_unit_artifacts(
-        runtime,
-        work_unit_id,
-        attempt_id,
-        already_completed,
-    ) {
-        Ok(paths) => paths,
-        Err(e) => {
-            eprintln!(
-                    "ERROR: Failed to commit sidecar artifact for unit {} attempt {}: {}. Re-queueing unit.",
-                    work_unit_id, attempt_id, e
-                );
-            {
-                let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
-                let mut workers = runtime
-                    .active_workers
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                if workers
-                    .get(&worker_id)
-                    .map(|s| s.active_task == range && s.attempt_id == attempt_id)
-                    .unwrap_or(false)
-                {
-                    workers.remove(&worker_id);
-                    queue.push(range.clone());
-                }
-            }
-            runtime
-                .worker_heartbeats
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&worker_id);
-            discard_staged_attempt(
-                &runtime.staging_dir,
-                &runtime.staged_witnesses,
-                &runtime.staged_sidecars,
-                work_unit_id,
-                attempt_id,
+    // Promote staged trace, witnesses, and sidecar records outside all global state locks,
+    // serialized per work_unit_id by _unit_commit_guard.
+    let (trace_path, witnesses_path, sidecar_path) =
+        match promote_staged_unit_artifacts(runtime, work_unit_id, attempt_id, already_completed) {
+            Ok(paths) => paths,
+            Err(e) => {
+                eprintln!(
+                "ERROR: Failed to promote artifacts for unit {} attempt {}: {}. Re-queueing unit.",
+                work_unit_id, attempt_id, e
             );
-            runtime.checkpoint_notifier.mark_dirty();
-            return;
-        }
-    };
+                {
+                    let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut workers = runtime
+                        .active_workers
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    if workers
+                        .get(&worker_id)
+                        .map(|s| s.active_task == range && s.attempt_id == attempt_id)
+                        .unwrap_or(false)
+                    {
+                        workers.remove(&worker_id);
+                        queue.push(range.clone());
+                    }
+                }
+                runtime
+                    .worker_heartbeats
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&worker_id);
+                discard_staged_attempt(
+                    &runtime.staging_dir,
+                    &runtime.staged_traces,
+                    &runtime.staged_witnesses,
+                    &runtime.staged_sidecars,
+                    work_unit_id,
+                    attempt_id,
+                );
+                runtime.checkpoint_notifier.mark_dirty();
+                return;
+            }
+        };
 
     let commit_result = {
         let mut workers = runtime
@@ -1315,9 +1428,9 @@ fn handle_worker_dfs_complete(
                             raycast_pruned: rp,
                             boundary_pruned: bp,
                         },
-                        trace_path,
-                        witnesses_path,
-                        sidecar_path,
+                        trace_path: trace_path.clone(),
+                        witnesses_path: witnesses_path.clone(),
+                        sidecar_path: sidecar_path.clone(),
                     },
                 );
             }
@@ -1342,6 +1455,7 @@ fn handle_worker_dfs_complete(
         if !is_new {
             discard_staged_attempt(
                 &runtime.staging_dir,
+                &runtime.staged_traces,
                 &runtime.staged_witnesses,
                 &runtime.staged_sidecars,
                 work_unit_id,
@@ -1358,6 +1472,26 @@ fn handle_worker_dfs_complete(
             }
             runtime.is_finished.store(true, Ordering::SeqCst);
         }
+    } else {
+        if !already_completed {
+            if let Some(ref p) = trace_path {
+                let _ = std::fs::remove_file(p);
+            }
+            if let Some(ref p) = witnesses_path {
+                let _ = std::fs::remove_file(p);
+            }
+            if let Some(ref p) = sidecar_path {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+        discard_staged_attempt(
+            &runtime.staging_dir,
+            &runtime.staged_traces,
+            &runtime.staged_witnesses,
+            &runtime.staged_sidecars,
+            work_unit_id,
+            attempt_id,
+        );
     }
 }
 
@@ -1411,6 +1545,7 @@ fn handle_worker_dfs_interruption(
         .remove(&worker_id);
     discard_staged_attempt(
         &runtime.staging_dir,
+        &runtime.staged_traces,
         &runtime.staged_witnesses,
         &runtime.staged_sidecars,
         active_state.work_unit_id,
@@ -1530,6 +1665,7 @@ fn handle_worker_disconnect(worker_id: usize, runtime: &ControllerRuntime) {
         );
         discard_staged_attempt(
             &runtime.staging_dir,
+            &runtime.staged_traces,
             &runtime.staged_witnesses,
             &runtime.staged_sidecars,
             state.work_unit_id,
@@ -1585,9 +1721,11 @@ fn handle_worker_connection(
             Message::TraceChunk {
                 work_unit_id,
                 attempt_id,
-                seq: _,
+                seq,
                 lines,
-            } => handle_worker_trace_chunk(worker_id, work_unit_id, attempt_id, lines, &runtime),
+            } => {
+                handle_worker_trace_chunk(worker_id, work_unit_id, attempt_id, seq, lines, &runtime)
+            }
             Message::WitnessBatch {
                 work_unit_id,
                 attempt_id,
@@ -1629,7 +1767,7 @@ fn finalize_controller_run(
     status_log_handle: thread::JoinHandle<()>,
     status_http_handle: Option<thread::JoinHandle<()>>,
     checkpoint_writer_handle: thread::JoinHandle<()>,
-) -> ControllerRunOutput {
+) -> Result<ControllerRunOutput, ControllerError> {
     // Re-queue any remaining active units and discard their staged attempts before final flush.
     let remaining_active: Vec<(usize, ActiveWorkerState)> = {
         let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
@@ -1656,6 +1794,7 @@ fn finalize_controller_run(
         for (_, state) in &remaining_active {
             discard_staged_attempt(
                 &runtime.staging_dir,
+                &runtime.staged_traces,
                 &runtime.staged_witnesses,
                 &runtime.staged_sidecars,
                 state.work_unit_id,
@@ -1907,7 +2046,7 @@ pub(super) fn run_controller_with_config_impl(
         );
         let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
         let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
-        return Ok(aggregate_controller_output(
+        return aggregate_controller_output(
             &committed_map,
             &completed_guard,
             true,
@@ -1916,7 +2055,7 @@ pub(super) fn run_controller_with_config_impl(
             Vec::new(),
             staging_dir,
             total_units,
-        ));
+        );
     }
 
     let _ = std::fs::create_dir_all(&staging_dir);
@@ -1930,8 +2069,10 @@ pub(super) fn run_controller_with_config_impl(
         retry_counts,
         unit_id_map,
         attempt_id_counter,
+        staged_traces: Arc::new(Mutex::new(HashMap::new())),
         staged_witnesses: Arc::new(Mutex::new(HashMap::new())),
         staged_sidecars: Arc::new(Mutex::new(HashMap::new())),
+        unit_commit_locks: Arc::new(Mutex::new(HashMap::new())),
         interruption_diagnostics: Arc::new(Mutex::new(Vec::new())),
         unit_interruption_counts: Arc::new(Mutex::new(HashMap::new())),
         is_failed,
@@ -1987,7 +2128,7 @@ pub(super) fn run_controller_with_config_impl(
     let interrupted_by_signal =
         run_controller_accept_loop(&listener, &runtime, shutdown_flag, drain_timeout);
 
-    Ok(finalize_controller_run(
+    finalize_controller_run(
         &runtime,
         shutdown_flag,
         interrupted_by_signal,
@@ -1995,5 +2136,5 @@ pub(super) fn run_controller_with_config_impl(
         status_log_handle,
         status_http_handle,
         checkpoint_writer_handle,
-    ))
+    )
 }
