@@ -1464,11 +1464,13 @@ pub fn emit_sharded_proof_tree_bundle(
                     tree: subtree,
                 };
                 let shard_path = dir.join(&pending.rel_file);
-                let sha256 =
-                    crate::proof_tree_io::write_json_atomic_with_sha256(&shard_path, &shard_file)
-                        .map_err(|e| ProofTreeError::IoError {
-                        message: format!("failed to write '{}': {}", shard_path.display(), e),
-                    })?;
+                let sha256 = crate::proof_tree_io::write_shard_json_atomic_with_sha256(
+                    &shard_path,
+                    &shard_file,
+                )
+                .map_err(|e| ProofTreeError::IoError {
+                    message: format!("failed to write '{}': {}", shard_path.display(), e),
+                })?;
                 Ok((
                     crate::proof_tree_io::ProofTreeShardSpec {
                         shard_id: pending.shard_id.clone(),
@@ -1482,6 +1484,11 @@ pub fn emit_sharded_proof_tree_bundle(
                 ))
             })
             .collect::<Result<Vec<_>, ProofTreeError>>()?;
+
+    let shards_dir = dir.join("shards");
+    crate::proof_tree_io::sync_directory(&shards_dir).map_err(|e| ProofTreeError::IoError {
+        message: format!("failed to sync '{}': {}", shards_dir.display(), e),
+    })?;
 
     let mut total_nodes = skeleton_ctx.nodes_visited;
     let mut total_leaves = skeleton_ctx.leaves_pruned;
@@ -1507,6 +1514,9 @@ pub fn emit_sharded_proof_tree_bundle(
                 message: format!("failed to write '{}': {}", manifest_path.display(), e),
             },
         )?;
+    crate::proof_tree_io::sync_directory(&dir).map_err(|e| ProofTreeError::IoError {
+        message: format!("failed to sync '{}': {}", dir.display(), e),
+    })?;
 
     Ok(ShardedBundleSummary {
         bound: bound_str,

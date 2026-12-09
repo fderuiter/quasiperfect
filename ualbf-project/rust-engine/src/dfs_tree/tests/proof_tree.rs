@@ -390,6 +390,11 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
     for spec in &manifest.shards {
         let shard_bytes = std::fs::read(dir1.join(&spec.file)).unwrap();
         assert_eq!(hex::encode(Sha256::digest(&shard_bytes)), spec.sha256);
+        assert!(
+            shard_bytes.ends_with(b"\n") && !shard_bytes[..shard_bytes.len() - 1].contains(&b'\n'),
+            "shard JSON '{}' must be compact single-line JSON",
+            spec.file
+        );
         let shard: crate::proof_tree_io::ProofTreeShardFile =
             serde_json::from_slice(&shard_bytes).unwrap();
         assert_eq!(shard.shard_id, spec.shard_id);

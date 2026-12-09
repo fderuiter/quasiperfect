@@ -336,11 +336,11 @@ pub fn preflight_proof_tree_bundle_dir(out_dir: &Path) -> std::io::Result<PathBu
     Ok(out_dir.to_path_buf())
 }
 
-/// Atomically writes `value` as pretty-printed JSON with a trailing newline to `file_path`
-/// and returns the lowercase hex SHA-256 digest of the exact bytes written to disk.
-pub fn write_json_atomic_with_sha256<T: Serialize>(
+fn write_json_atomic_with_sha256_impl<T: Serialize>(
     file_path: &Path,
     value: &T,
+    pretty: bool,
+    sync: bool,
 ) -> std::io::Result<String> {
     let path_str = file_path.to_str().ok_or_else(|| {
         std::io::Error::new(
@@ -349,9 +349,14 @@ pub fn write_json_atomic_with_sha256<T: Serialize>(
         )
     })?;
     let (path, parent, filename) = resolve_proof_tree_output_target(path_str)?;
-    let mut bytes = serde_json::to_string_pretty(value)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
-        .into_bytes();
+    let mut bytes = if pretty {
+        serde_json::to_string_pretty(value)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
+            .into_bytes()
+    } else {
+        serde_json::to_vec(value)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
+    };
     bytes.push(b'\n');
 
     let digest_hex = hex::encode(Sha256::digest(&bytes));
@@ -368,10 +373,46 @@ pub fn write_json_atomic_with_sha256<T: Serialize>(
             .create_new(true)
             .open(&temp_path)?;
         file.write_all(&bytes)?;
-        file.sync_all()?;
+        if sync {
+            file.sync_all()?;
+        }
     }
 
     std::fs::rename(&temp_path, path)?;
     guard.committed = true;
     Ok(digest_hex)
+}
+
+/// Atomically writes `value` as pretty-printed JSON with a trailing newline to `file_path`,
+/// syncing the file before rename, and returns the lowercase hex SHA-256 digest of the exact
+/// bytes written to disk.
+pub fn write_json_atomic_with_sha256<T: Serialize>(
+    file_path: &Path,
+    value: &T,
+) -> std::io::Result<String> {
+    write_json_atomic_with_sha256_impl(file_path, value, true, true)
+}
+
+/// Atomically writes a shard `value` as compact JSON (`serde_json::to_vec`) with a trailing
+/// newline to `file_path`, skipping per-shard `sync_all()` so callers can perform a single
+/// batched directory sync via `sync_directory` after parallel shard emission completes.
+pub fn write_shard_json_atomic_with_sha256<T: Serialize>(
+    file_path: &Path,
+    value: &T,
+) -> std::io::Result<String> {
+    write_json_atomic_with_sha256_impl(file_path, value, false, false)
+}
+
+/// Flushes directory metadata to disk after batched file writes.
+pub fn sync_directory(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        let dir_file = std::fs::File::open(dir)?;
+        dir_file.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+    }
+    Ok(())
 }
