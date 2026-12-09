@@ -27,14 +27,9 @@ for (const route of ROUTES) {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(250);
 
-      const results = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze();
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 
-      const reportFile = path.join(
-        AXE_REPORT_DIR,
-        `${testInfo.project.name}-${route.name}-axe.json`,
-      );
+      const reportFile = path.join(AXE_REPORT_DIR, `${testInfo.project.name}-${route.name}-axe.json`);
       fs.writeFileSync(reportFile, JSON.stringify(results, null, 2), 'utf-8');
 
       expect(
@@ -93,9 +88,7 @@ for (const route of ROUTES) {
       expect(uniqueCount).toBeGreaterThanOrEqual(5);
     });
 
-    test('suppresses animations and transitions under prefers-reduced-motion: reduce', async ({
-      page,
-    }) => {
+    test('suppresses animations and transitions under prefers-reduced-motion: reduce', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto(route.path, { waitUntil: 'networkidle' });
 

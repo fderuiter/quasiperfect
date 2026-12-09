@@ -334,7 +334,16 @@
               !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
         };
 
-        siteNpmDepsHash = "sha256-7acsosmeexaTVyaDmPb3zEQPTSbdiE4M7KtRdv7rmCI=";
+        siteAuditSrc = pkgs.lib.cleanSourceWith {
+          src = ./site-audit;
+          filter = path: type:
+            let
+              base = baseNameOf path;
+            in
+              !(builtins.elem base [ "node_modules" "reports" ]);
+        };
+
+        siteNpmDepsHash = "sha256-XKrPh47pqxhViHe5jYvpK7kEkIsTWOjPbCOVSICUIt4=";
 
         sitePkg = pkgs.buildNpmPackage {
           pname = "ualbf-quasiperfect-site";
@@ -370,6 +379,8 @@
           npmDepsHash = siteNpmDepsHash;
           dontNpmBuild = true;
 
+          ASTRO_TELEMETRY_DISABLED = "1";
+
           nativeBuildInputs = [
             pkgs.biome
             pkgs.typescript
@@ -377,10 +388,16 @@
 
           buildPhase = ''
             runHook preBuild
-            echo "Running Biome formatting and linting checks..."
+            echo "Running Biome formatting and linting checks on site/..."
             biome check .
-            echo "Running TypeScript strict typecheck..."
-            tsc --noEmit
+            echo "Running Biome formatting and linting checks on site-audit/..."
+            mkdir -p "$TMPDIR/biome-workspace/site" "$TMPDIR/biome-workspace/site-audit"
+            cp biome.json "$TMPDIR/biome-workspace/site/biome.json"
+            cp -r ${siteAuditSrc}/. "$TMPDIR/biome-workspace/site-audit/"
+            chmod -R u+w "$TMPDIR/biome-workspace/site-audit"
+            (cd "$TMPDIR/biome-workspace/site-audit" && biome check .)
+            echo "Running Astro template and TypeScript strict typecheck..."
+            npm run typecheck
             echo "Running reduced-motion CSS and static asset budget checks..."
             SITE_DIST_DIR="${sitePkg}" node scripts/check-frontend-static.mjs
             runHook postBuild

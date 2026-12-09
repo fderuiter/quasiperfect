@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Playwright WCAG 2.1 AA, keyboard traversal, reduced-motion, and Lighthouse CI audits for the UALBF static research site",
   "scripts": {
+    "lint": "biome check .",
+    "format": "biome format --write .",
     "test:a11y": "playwright test",
     "test:lighthouse": "node scripts/run-lighthouse.mjs"
   },
