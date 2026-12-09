@@ -1,9 +1,6 @@
 pub type Uint = bnum::types::U512;
 pub type Int = bnum::types::I512;
-// No longer using ethnum types.
 
-// Complete numeric conversion trait surface for U512.
-#[allow(dead_code)]
 pub trait UintExt {
     fn from_u64(v: u64) -> Self;
     fn from_u32(v: u32) -> Self;
@@ -17,10 +14,10 @@ pub trait UintExt {
     fn as_usize(&self) -> usize;
     fn try_as_u128(&self) -> Option<u128>;
     fn try_as_u64(&self) -> Option<u64>;
+    #[cfg(test)]
     fn try_as_u32(&self) -> Option<u32>;
     fn try_as_usize(&self) -> Option<usize>;
     fn as_int(&self) -> Int;
-    fn as_uint(&self) -> Uint;
 }
 
 impl UintExt for Uint {
@@ -60,6 +57,7 @@ impl UintExt for Uint {
     fn try_as_u64(&self) -> Option<u64> {
         (*self).try_into().ok()
     }
+    #[cfg(test)]
     fn try_as_u32(&self) -> Option<u32> {
         (*self).try_into().ok()
     }
@@ -69,13 +67,8 @@ impl UintExt for Uint {
     fn as_int(&self) -> Int {
         Int::from_le_bytes(self.to_le_bytes())
     }
-    fn as_uint(&self) -> Uint {
-        *self
-    }
 }
 
-// Complete numeric conversion trait surface for I512.
-#[allow(dead_code)]
 pub trait IntExt {
     fn from_u64(v: u64) -> Self;
     fn from_u32(v: u32) -> Self;
@@ -84,11 +77,13 @@ pub trait IntExt {
     fn one() -> Self;
     fn as_u128(&self) -> u128;
     fn as_u64(&self) -> u64;
-    fn as_u32(&self) -> u32;
+    #[cfg(test)]
     fn as_usize(&self) -> usize;
     fn try_as_u128(&self) -> Option<u128>;
     fn try_as_u64(&self) -> Option<u64>;
+    #[cfg(test)]
     fn try_as_u32(&self) -> Option<u32>;
+    #[cfg(test)]
     fn try_as_usize(&self) -> Option<usize>;
     fn as_int(&self) -> Int;
     fn as_uint(&self) -> Uint;
@@ -116,9 +111,7 @@ impl IntExt for Int {
     fn as_u64(&self) -> u64 {
         (*self).try_into().unwrap()
     }
-    fn as_u32(&self) -> u32 {
-        (*self).try_into().unwrap()
-    }
+    #[cfg(test)]
     fn as_usize(&self) -> usize {
         (*self).try_into().unwrap()
     }
@@ -128,9 +121,11 @@ impl IntExt for Int {
     fn try_as_u64(&self) -> Option<u64> {
         (*self).try_into().ok()
     }
+    #[cfg(test)]
     fn try_as_u32(&self) -> Option<u32> {
         (*self).try_into().ok()
     }
+    #[cfg(test)]
     fn try_as_usize(&self) -> Option<usize> {
         (*self).try_into().ok()
     }

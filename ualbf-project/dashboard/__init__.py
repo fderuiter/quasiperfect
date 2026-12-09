@@ -44,6 +44,21 @@ from dashboard.lifecycle import (
     ProcessGroupRunner,
     RunState,
 )
+from dashboard.log_filter import (
+    IMPORTANT_LEVELS,
+    LEVEL_PRESETS,
+    filter_log_entries,
+    find_match_spans,
+    find_search_matches,
+    format_log_entry,
+    matches_level_preset,
+    matches_log_entry,
+    matches_query,
+    next_level_preset,
+    parse_query_terms,
+    select_nearest_match,
+    select_next_match,
+)
 from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
@@ -63,8 +78,10 @@ __all__ = [
     "FooterLayout",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
     "HEADER_ART",
+    "IMPORTANT_LEVELS",
     "InputMixin",
     "LEAN_THEOREMS",
+    "LEVEL_PRESETS",
     "LOG_THROTTLE_SEC",
     "LeanOverlayLayout",
     "LeanProofStatus",
@@ -101,9 +118,20 @@ __all__ = [
     "compute_footer_layout",
     "compute_footer_text",
     "compute_lean_overlay_bounds",
+    "filter_log_entries",
+    "find_match_spans",
+    "find_search_matches",
+    "format_log_entry",
     "get_dashboard_telemetry_interval",
+    "matches_level_preset",
+    "matches_log_entry",
+    "matches_query",
+    "next_level_preset",
     "parse_args",
+    "parse_query_terms",
     "safe_addstr",
+    "select_nearest_match",
+    "select_next_match",
     "validate_bounds_against_manifest",
     "validate_preflight",
 ]

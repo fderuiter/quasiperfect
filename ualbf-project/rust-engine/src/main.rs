@@ -1,6 +1,5 @@
 pub mod backbone;
 pub mod biguint_verify;
-pub mod cdg;
 pub mod events;
 pub mod ffi_boundary;
 pub mod obstruction;

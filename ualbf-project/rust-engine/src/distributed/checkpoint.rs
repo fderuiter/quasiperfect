@@ -280,7 +280,6 @@ pub(super) struct ActiveWorkerState {
     pub(super) work_unit_id: usize,
     pub(super) attempt_id: u64,
     pub(super) active_task: RangeWorkUnit,
-    #[allow(dead_code)]
     pub(super) last_heartbeat: Instant,
 }
 
@@ -620,7 +619,7 @@ pub fn merge_committed_traces_with_hash(
     crate::trace::canonicalize_trace_content_to_file(&buffer, output_path)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn merge_committed_traces(
     trace_paths: &[(usize, String)],
     output_path: &str,
@@ -712,7 +711,7 @@ pub fn load_checkpoint_state(
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn load_checkpoint_or_fallback(
     checkpoint_path: &str,
     default_units: Vec<RangeWorkUnit>,

@@ -4,7 +4,9 @@ import contextlib
 import os
 import shutil
 import uuid
+from collections.abc import Sequence
 
+import cli_util
 import env_util
 
 from auditor_lib import resolve_auditor_attr
@@ -150,8 +152,42 @@ def generate_manifest(
     check: bool = False,
     json_mode: bool = False,
     repo_root: str | None = None,
+    theorems: Sequence[str] | None = None,
+    files: Sequence[str] | None = None,
 ):
     impl_fn = resolve_auditor_attr("_generate_manifest_impl", _default_manifest_impl)
+    is_targeted = bool(theorems) or bool(files)
+    if is_targeted:
+        if check:
+            raise cli_util.CLIInputError(
+                "ERROR: '--check' cannot be combined with '--theorem' or '--file'.",
+                hint=(
+                    "Targeted audit mode is always read-only and never modifies proof_manifest.json; "
+                    "omit '--check' for targeted runs or omit filters for full manifest drift checks."
+                ),
+                error_code="config_error",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
+
+        if repo_root is not None:
+            host_dir = os.path.abspath(repo_root)
+        else:
+            host_dir = resolve_auditor_attr("get_repo_root", get_repo_root)()
+            if not (
+                os.path.exists(os.path.join(host_dir, "proof_manifest.json"))
+                or os.path.exists(os.path.join(host_dir, "bounds_manifest.json"))
+                or os.path.exists(os.path.join(host_dir, "lean4-proofs"))
+            ) and os.path.exists(os.path.join(_PROJECT_ROOT, "proof_manifest.json")):
+                host_dir = _PROJECT_ROOT
+
+        return impl_fn(
+            check_mode=False,
+            json_mode=json_mode,
+            repo_root=host_dir,
+            theorems=list(theorems or []),
+            files=list(files or []),
+        )
+
     if env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE"):
         if repo_root is not None:
             return impl_fn(check_mode=check, json_mode=json_mode, repo_root=repo_root)

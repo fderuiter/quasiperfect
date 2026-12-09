@@ -100,9 +100,15 @@ reference-proof-tree: lean ## Emit a proof-tree certificate via the pure-Python 
 help: ## Display available targets and descriptions
 	@grep -E '^[a-zA-Z0-9_-]+:.*##' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*##[ ]*"}; {printf "%-18s %s\n", $$1, $$2}'
 
+THEOREM ?=
+FILE ?=
+AUDIT_IS_TARGETED := $(strip $(THEOREM)$(FILE))
+AUDIT_DEPS := $(if $(AUDIT_IS_TARGETED),,verification-lib)
+AUDIT_ARGS := $(strip $(foreach t,$(THEOREM),--theorem "$(t)") $(foreach f,$(FILE),--file "$(f)"))
+
 .PHONY: audit
-audit: verification-lib ## Run safety and proof audit checks
-	python3 auditor.py
+audit: $(AUDIT_DEPS) ## Run safety and proof audit checks (supports optional THEOREM=... and FILE=... filters)
+	python3 auditor.py$(if $(AUDIT_ARGS), $(AUDIT_ARGS),)
 
 .PHONY: check
 check: check-core check-python check-paper site-check ## Runs check-core, check-python, check-paper, and site-check targets
@@ -163,7 +169,7 @@ verify-site-data: ## Verify site-data/verified_claims.json matches authoritative
 
 .PHONY: refresh-tcb-hashes
 refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/verified_claims.json
-	python3 -c 'import json; from auditor_lib.manifest import _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
+	python3 -c 'import json; from auditor_lib.bindings import parse_semantic_verification_report; from auditor_lib.manifest import _populate_tcb_files, _compute_tcb_hashes; p="proof_manifest.json"; m=json.load(open(p, encoding="utf-8")); m["cross_language_bindings"]=parse_semantic_verification_report("semantic_verification_report.md", m, "."); _populate_tcb_files(m, "."); m["verified_logic_hash"]="0"*64; f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close(); _compute_tcb_hashes(m, "."); f=open(p, "w", encoding="utf-8"); json.dump(m, f, indent=2); f.write("\n"); f.close()'
 	python3 scripts/export_site_data.py
 
 .PHONY: site-build
