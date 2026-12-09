@@ -995,14 +995,15 @@ mod additional_tests {
     }
 
     #[test]
-    fn test_phase4_exact_ray_casting_propagates_unresolved_interruption() {
+    fn test_phase4_exact_ray_casting_defers_unresolved_candidate_to_sidecar() {
         crate::lean_ffi::initialize_lean_runtime();
         // Use known Mersenne primes M_89 = 2^89 - 1 (≡ 5 mod 13) and M_107 = 2^107 - 1 (≡ 6 mod 13).
         // Their product z = M_89 * M_107 is a 196-bit odd semiprime with z ≡ 4 (mod 13), z^2 ≡ 3 (mod 13).
         // With n_l = 15, s_l = 13: 2 * 15 * z^2 + 1 ≡ 90 + 1 = 91 ≡ 0 (mod 13), and
         // (30 * z^2 + 1) / 13 is odd and strictly in (z^2, 3 * z^2).
         // Since both prime factors exceed the Pollard-rho iteration budget, verify_candidate_cpu_only
-        // returns Unresolved, which must increment math_interruptions and return Inconclusive.
+        // returns Unresolved, which must record an UnresolvedCandidateRecord for the sidecar post-pass,
+        // leave math_interruptions at 0, and return Handled.
         let n_l = Uint::from_u32(15);
         let s_l = Uint::from_u32(13);
         let prefix = Prefix {
@@ -1028,6 +1029,7 @@ mod additional_tests {
         let math_interruptions = AtomicUsize::new(0);
         let sigma_cache = std::collections::HashMap::new();
 
+        let sidecar_guard = crate::sidecar_resolver::ScopedUnresolvedCandidateGuard::begin();
         let outcome = phase4_exact_ray_casting(
             &prefix,
             &target_min,
@@ -1042,15 +1044,28 @@ mod additional_tests {
             1,
             None,
         );
+        let recorded = sidecar_guard.take();
 
         assert_eq!(
             outcome,
-            RaycastOutcome::Inconclusive,
-            "Unfactored composite candidate must cause phase4_exact_ray_casting to return Inconclusive"
+            RaycastOutcome::Handled,
+            "Deferred unresolved composite candidate must return Handled instead of Inconclusive"
         );
+        assert_eq!(
+            math_interruptions.load(Ordering::Relaxed),
+            0,
+            "Deferred unresolved composite candidate must leave math_interruptions at 0"
+        );
+        let expected_z = z_unresolved.to_string();
+        let expected_s_r = ((Uint::from_u32(2) * n_l * z_unresolved * z_unresolved + Uint::one())
+            / s_l)
+            .to_string();
         assert!(
-            math_interruptions.load(Ordering::Relaxed) >= 1,
-            "Unfactored composite candidate must increment math_interruptions"
+            recorded.iter().any(|rec| {
+                rec.n_l == "15" && rec.z == expected_z && rec.required_s_r == expected_s_r
+            }),
+            "Expected UnresolvedCandidateRecord for M_89 * M_107, got {:?}",
+            recorded
         );
     }
 

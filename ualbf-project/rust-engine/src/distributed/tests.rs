@@ -4850,3 +4850,149 @@ fn test_inspect_checkpoint_controller_standalone_and_errors() {
     std::fs::write(&corrupt, "{ not valid json").unwrap();
     assert!(inspect_checkpoint(corrupt.to_str().unwrap()).is_err());
 }
+
+#[test]
+fn test_distributed_e2e_real_worker_and_controller_raycast_sidecar_resolution() {
+    use crate::sidecar_resolver::SidecarResolutionBudget;
+
+    crate::lean_ffi::initialize_lean_runtime();
+
+    let tmp = TempTestDir::new("dist_e2e_real_raycast_sidecar");
+    let ckpt_path = tmp.path().join("dist_e2e_raycast_ckpt.json");
+    let sidecar_path = tmp.path().join("dist_e2e_raycast_sidecar.log");
+
+    // z = M_61^3 is a 183-bit odd composite that exceeds fast-path Pollard-rho in
+    // phase4_exact_ray_casting (deferred to sidecar with math_interruptions == 0) and
+    // is cleanly resolved via perfect-power splitting + Pocklington in resolve_merged_sidecar_and_hash.
+    let m61 = (Uint::one() << 61u32) - Uint::one();
+    let z_unresolved = m61 * m61 * m61;
+    let target_min = z_unresolved * z_unresolved;
+    let target_bound = (z_unresolved + Uint::one()) * (z_unresolved + Uint::one());
+    let stop_threshold = Uint::from_u32(9);
+
+    let unit = RangeWorkUnit {
+        partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+        start_bound: vec![],
+        end_bound: vec![],
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let cfg = test_handshake_config();
+    let token = "dist-e2e-raycast-sidecar-token";
+
+    let ctrl_addr = addr.clone();
+    let ctrl_ckpt = ckpt_path.to_string_lossy().to_string();
+    let ctrl_cfg = cfg.clone();
+    let ctrl_handle = thread::spawn(move || {
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: ctrl_ckpt,
+            no_resume: true,
+        };
+        let shutdown = AtomicBool::new(false);
+        run_controller_with_config(
+            &ctrl_addr,
+            vec![unit],
+            &ckpt_cfg,
+            &ctrl_cfg,
+            token,
+            &shutdown,
+        )
+    });
+
+    thread::sleep(Duration::from_millis(40));
+
+    let w_addr = addr.clone();
+    let w_cfg = cfg.clone();
+    let worker_handle = thread::spawn(move || {
+        let div3_components = vec![PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u32(9),
+            sigma: Uint::from_u32(13),
+            sigma_factors: vec![Uint::from_u32(13)],
+            needs_rho: vec![],
+            abundance_fp: 1_444_444_444_444,
+        }];
+        let empty_components: Vec<PrimePower> = vec![];
+        let suffix_abundance = vec![2_000_000_000_000u128; 4];
+        let sigma_cache = SigmaCache::new();
+        let div3_ctx = PartitionWorkerContext {
+            components: &div3_components,
+            suffix_abundance: &suffix_abundance,
+            total_weight_scaled: 1,
+            sigma_cache: &sigma_cache,
+            max_idx_3: 0,
+            max_idx_5: 0,
+        };
+        let cop3_ctx = PartitionWorkerContext {
+            components: &empty_components,
+            suffix_abundance: &suffix_abundance,
+            total_weight_scaled: 1,
+            sigma_cache: &sigma_cache,
+            max_idx_3: 0,
+            max_idx_5: 0,
+        };
+        let shutdown = AtomicBool::new(false);
+        run_worker(
+            &w_addr,
+            &div3_ctx,
+            &cop3_ctx,
+            &stop_threshold,
+            &target_min,
+            &target_bound,
+            &[],
+            &w_cfg,
+            token,
+            &shutdown,
+        )
+    });
+
+    let worker_out = worker_handle
+        .join()
+        .unwrap()
+        .expect("real worker should complete cleanly");
+    assert_eq!(worker_out.telemetry.math_interruptions, 0);
+
+    let mut ctrl_out = ctrl_handle.join().unwrap().unwrap();
+    assert!(
+        ctrl_out.is_complete,
+        "Controller must commit unit with deferred raycast candidate"
+    );
+    assert_eq!(ctrl_out.telemetry.math_interruptions, 0);
+    assert_eq!(ctrl_out.committed_sidecar_paths.len(), 1);
+
+    merge_committed_sidecars(
+        &ctrl_out.committed_sidecar_paths,
+        &sidecar_path.to_string_lossy(),
+    )
+    .unwrap();
+    let merged_content = fs::read_to_string(&sidecar_path).unwrap();
+    assert!(
+        merged_content.contains(&z_unresolved.to_string()),
+        "Merged distributed sidecar must contain streamed candidate z = M_61^3"
+    );
+
+    crate::sidecar_resolver::clear_pending_unresolved_candidates();
+    let (summary_opt, sidecar_hash) = crate::certificate::resolve_merged_sidecar_and_hash(
+        &sidecar_path.to_string_lossy(),
+        SidecarResolutionBudget::default(),
+        None,
+        &mut ctrl_out.telemetry,
+    );
+    let summary = summary_opt.expect("Sidecar post-pass summary must be present");
+    assert_eq!(summary.total_candidates, 1);
+    assert_eq!(summary.resolved_non_matches, 1);
+    assert_eq!(summary.unresolved_count, 0);
+    assert_eq!(ctrl_out.telemetry.math_interruptions, 0);
+    assert!(!sidecar_hash.is_empty());
+    assert!(crate::validate_certificate_readiness(
+        ctrl_out.telemetry.math_interruptions,
+        ctrl_out.telemetry.math_interruptions > 0,
+    )
+    .is_ok());
+
+    cleanup_staging_dir(&ctrl_out.staging_dir);
+}
