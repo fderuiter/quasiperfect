@@ -1,0 +1,75 @@
+name: Populate Pre-built Lean Objects
+description: Extract pre-built Lean .lake objects and normalize timestamps with fail-fast error handling
+
+inputs:
+  archive-path:
+    description: Path to the pre-built Lean .lake tar.gz archive
+    required: true
+  proofs-dir:
+    description: Path to the Lean 4 proofs directory
+    required: false
+    default: ualbf-project/lean4-proofs
+
+runs:
+  using: composite
+  steps:
+    - name: Populate Pre-built Lean Objects
+      shell: bash
+      env:
+        ARCHIVE_PATH: ${{ inputs.archive-path }}
+        PROOFS_DIR: ${{ inputs.proofs-dir }}
+      run: |
+        set -euo pipefail
+
+        if [ ! -d "${PROOFS_DIR}" ]; then
+          echo "Error: Lean proofs directory not found: ${PROOFS_DIR}" >&2
+          exit 1
+        fi
+        if [ ! -f "${ARCHIVE_PATH}" ]; then
+          echo "Error: Lean objects archive not found: ${ARCHIVE_PATH}" >&2
+          exit 1
+        fi
+
+        chmod -R +w "${PROOFS_DIR}"
+        if [ -e "${PROOFS_DIR}/.lake" ] || [ -L "${PROOFS_DIR}/.lake" ]; then
+          rm -rf "${PROOFS_DIR}/.lake"
+        fi
+
+        tar -xzf "${ARCHIVE_PATH}" -C "${PROOFS_DIR}"
+
+        if [ ! -d "${PROOFS_DIR}/.lake" ]; then
+          echo "Error: Archive ${ARCHIVE_PATH} did not populate ${PROOFS_DIR}/.lake" >&2
+          exit 1
+        fi
+
+        chmod -R +w "${PROOFS_DIR}/.lake"
+
+        python3 - "${PROOFS_DIR}" <<'PY'
+        import os
+        import sys
+
+        proofs = sys.argv[1]
+        build_exts = (
+            ".olean",
+            ".ilean",
+            ".trace",
+            ".hash",
+            ".o",
+            ".ot",
+            ".a",
+            ".so",
+            ".dylib",
+            ".dll",
+            ".rsp",
+            ".c",
+        )
+        for root, _, files in os.walk(proofs):
+            is_build_dir = "build" in root.split(os.sep)
+            for filename in files:
+                path = os.path.join(root, filename)
+                is_build_artifact = (
+                    is_build_dir or filename.endswith(build_exts)
+                ) and not filename.endswith(".lean")
+                ts = (1767225600, 1767225600) if is_build_artifact else (1577836800, 1577836800)
+                os.utime(path, ts)
+        PY

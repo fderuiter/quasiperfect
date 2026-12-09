@@ -50,7 +50,6 @@ def test_ghost_pruning_bindings_present_in_manifest():
                             "is_axiomatic": False,
                         },
                         "raycast": {
-                            "gpu_threshold": 100,
                             "chunk_size": 10,
                             "is_axiomatic": False,
                         },

@@ -1741,47 +1741,406 @@ fn test_expand_work_units_skips_sigma_overflow_and_restores_state() {
         abundance_fp: 0,
     };
     let components = vec![comp_overflow, comp_safe];
-    let lazy_cache: crate::backbone::LazyFactorCache =
-        Arc::new(vec![std::sync::OnceLock::new(), std::sync::OnceLock::new()]);
-    let backbone = crate::backbone::SearchBackbone::new(&components, &lazy_cache);
 
     let initial_s_l = Uint::MAX;
-    let mut curr = Prefix {
+    let mut curr = WorkUnitExpansionState {
         n_l: Uint::from_u64(9),
         s_l: initial_s_l,
         last_idx: 0,
         factors: vec![3],
-        sigma_factors_u64: vec![13],
-        sigma_factors: vec![Uint::from_u64(13)],
-        active_mask: vec![!0u64].into(),
-        sigma_mod24: 13,
     };
     let target_bound = Uint::from_u128(u128::MAX);
-    let mut units = Vec::new();
+    let mut paths = Vec::new();
 
-    expand_work_units(
-        &mut curr,
-        &components,
-        &target_bound,
-        1,
-        0,
-        &mut units,
-        &backbone,
-    );
+    expand_work_units(&mut curr, &components, &target_bound, 1, 0, &mut paths);
 
     // Overflowing branch (p=5, sigma=31) must be skipped; safe branch (p=7, sigma=1) succeeds.
-    assert_eq!(units.len(), 1);
-    assert_eq!(units[0].factors, vec![3, 7]);
-    assert_eq!(units[0].n_l, Uint::from_u64(9 * 49));
-    assert_eq!(units[0].s_l, initial_s_l);
+    assert_eq!(paths, vec![vec![3, 7]]);
 
-    // Parent Prefix state must be restored cleanly after expand_work_units returns.
+    // Parent WorkUnitExpansionState must be restored cleanly after expand_work_units returns.
     assert_eq!(curr.n_l, Uint::from_u64(9));
     assert_eq!(curr.s_l, initial_s_l);
     assert_eq!(curr.last_idx, 0);
     assert_eq!(curr.factors, vec![3]);
-    assert_eq!(curr.sigma_factors, vec![Uint::from_u64(13)]);
-    assert_eq!(curr.sigma_factors_u64, vec![13]);
+}
+
+fn reference_expand_work_units_with_backbone(
+    curr: &mut Prefix,
+    components: &[PrimePower],
+    target_bound: &Uint,
+    depth_limit: usize,
+    depth: usize,
+    units: &mut Vec<Prefix>,
+    backbone: &crate::backbone::SearchBackbone,
+) {
+    if curr.n_l > *target_bound {
+        return;
+    }
+    if depth >= depth_limit {
+        units.push(curr.clone());
+        return;
+    }
+
+    for i in curr.last_idx..components.len() {
+        let comp = &components[i];
+        if !curr.factors.contains(&comp.p) {
+            let row = &backbone.compatibility_matrix[i];
+            let saved_state = curr.capture_state_and_intersect(row);
+            if let Some(next_n_l) = saved_state.n_l.checked_mul(comp.val) {
+                if next_n_l <= *target_bound {
+                    if let Some(next_s_l) = saved_state.s_l.checked_mul(comp.sigma) {
+                        curr.n_l = next_n_l;
+                        curr.s_l = next_s_l;
+                        curr.last_idx = i + 1;
+                        curr.factors.push(comp.p);
+                        curr.sigma_factors.extend_from_slice(&comp.sigma_factors);
+                        for sf in &comp.sigma_factors {
+                            if *sf <= Uint::from_u128(u64::MAX as u128) {
+                                curr.sigma_factors_u64.push(sf.as_u64());
+                            }
+                        }
+
+                        reference_expand_work_units_with_backbone(
+                            curr,
+                            components,
+                            target_bound,
+                            depth_limit,
+                            depth + 1,
+                            units,
+                            backbone,
+                        );
+                    }
+                }
+            }
+            curr.restore_state(&saved_state);
+        }
+    }
+}
+
+fn reference_generate_work_units_with_backbone(
+    components: &[PrimePower],
+    target_bound: &Uint,
+    depth_limit: usize,
+    partition: crate::obstruction::Mod3Partition,
+) -> Vec<RangeWorkUnit> {
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(components.len())
+            .collect(),
+    );
+    let backbone = crate::backbone::SearchBackbone::new(components, &lazy_cache);
+
+    let mut units = Vec::new();
+    for (i, comp) in components.iter().enumerate() {
+        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 && comp.p != 3 {
+            continue;
+        }
+        if partition == crate::obstruction::Mod3Partition::CoprimeTo3 && comp.p == 3 {
+            continue;
+        }
+        let mut curr = Prefix {
+            n_l: comp.val,
+            s_l: comp.sigma,
+            last_idx: i + 1,
+            factors: vec![comp.p],
+            sigma_factors_u64: {
+                let mut su = Vec::new();
+                for sf in &comp.sigma_factors {
+                    if *sf <= Uint::from_u128(u64::MAX as u128) {
+                        su.push(sf.as_u64());
+                    }
+                }
+                su
+            },
+            sigma_factors: comp.sigma_factors.clone(),
+            active_mask: backbone.compatibility_matrix[i].clone().into(),
+            sigma_mod24: (comp.sigma % Uint::from_u64(24)).as_u32(),
+        };
+        reference_expand_work_units_with_backbone(
+            &mut curr,
+            components,
+            target_bound,
+            depth_limit,
+            0,
+            &mut units,
+            &backbone,
+        );
+    }
+
+    let mut paths: Vec<Vec<u64>> = units.into_iter().map(|u| u.factors).collect();
+    paths.sort();
+    paths.dedup();
+
+    let mut ranges = Vec::new();
+    if paths.is_empty() {
+        ranges.push(RangeWorkUnit {
+            partition,
+            start_bound: vec![],
+            end_bound: vec![],
+        });
+    } else {
+        ranges.push(RangeWorkUnit {
+            partition,
+            start_bound: vec![],
+            end_bound: paths[0].clone(),
+        });
+        for i in 0..paths.len() - 1 {
+            ranges.push(RangeWorkUnit {
+                partition,
+                start_bound: paths[i].clone(),
+                end_bound: paths[i + 1].clone(),
+            });
+        }
+        ranges.push(RangeWorkUnit {
+            partition,
+            start_bound: paths.last().unwrap().clone(),
+            end_bound: vec![],
+        });
+    }
+    ranges
+}
+
+#[test]
+fn test_generate_work_units_matches_backbone_reference_across_partitions_and_edge_cases() {
+    let partitions = [
+        crate::obstruction::Mod3Partition::DivisibleBy3,
+        crate::obstruction::Mod3Partition::CoprimeTo3,
+    ];
+
+    // 1. Empty component slice
+    let empty: Vec<PrimePower> = Vec::new();
+    let default_bound = Uint::from_u128(10u128.pow(12));
+    for &partition in &partitions {
+        for depth_limit in 0..=2 {
+            assert_eq!(
+                generate_work_units(&empty, &default_bound, depth_limit, partition),
+                reference_generate_work_units_with_backbone(
+                    &empty,
+                    &default_bound,
+                    depth_limit,
+                    partition
+                ),
+            );
+        }
+    }
+
+    // 2. Synthetic edge cases: duplicate primes, n_l overflow, n_l > target_bound,
+    //    sigma overflow, and needs_rho cofactors.
+    let synthetic = vec![
+        PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u64(9),
+            sigma: Uint::from_u64(13),
+            sigma_factors: vec![Uint::from_u64(13)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 3,
+            two_e: 4,
+            val: Uint::from_u64(81),
+            sigma: Uint::MAX,
+            sigma_factors: vec![Uint::from_u64(11)],
+            needs_rho: vec![Uint::from_u128(1_000_000_007u128 * 1_000_000_009u128)],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 5,
+            two_e: 2,
+            val: Uint::from_u64(25),
+            sigma: Uint::from_u64(31),
+            sigma_factors: vec![Uint::from_u64(31)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 5,
+            two_e: 4,
+            val: Uint::MAX,
+            sigma: Uint::from_u64(781),
+            sigma_factors: vec![Uint::from_u64(11), Uint::from_u64(71)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 7,
+            two_e: 2,
+            val: Uint::from_u64(49),
+            sigma: Uint::from_u64(1),
+            sigma_factors: vec![],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 11,
+            two_e: 2,
+            val: Uint::from_u64(121),
+            sigma: Uint::from_u64(133),
+            sigma_factors: vec![Uint::from_u64(7), Uint::from_u64(19)],
+            needs_rho: vec![Uint::from_u128(1_000_000_033u128 * 1_000_000_087u128)],
+            abundance_fp: 0,
+        },
+        PrimePower {
+            p: 13,
+            two_e: 2,
+            val: Uint::from_u64(169),
+            sigma: Uint::from_u64(183),
+            sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(61)],
+            needs_rho: vec![],
+            abundance_fp: 0,
+        },
+    ];
+
+    for bound in [Uint::from_u64(50), Uint::from_u64(5_000), Uint::MAX] {
+        for &partition in &partitions {
+            for depth_limit in 0..=2 {
+                assert_eq!(
+                    generate_work_units(&synthetic, &bound, depth_limit, partition),
+                    reference_generate_work_units_with_backbone(
+                        &synthetic,
+                        &bound,
+                        depth_limit,
+                        partition,
+                    ),
+                    "mismatch for partition={:?} depth_limit={} bound={}",
+                    partition,
+                    depth_limit,
+                    bound,
+                );
+            }
+        }
+    }
+
+    // 3. Realistic Phase 1 sieved components for both partitions
+    let sieve_bound = Uint::from_u128(10u128.pow(20));
+    for &partition in &partitions {
+        let sieve_res =
+            crate::sieve::phase1_global_annihilation_sieve(60, 4, sieve_bound, partition);
+        for depth_limit in 0..=2 {
+            assert_eq!(
+                generate_work_units(&sieve_res.components, &sieve_bound, depth_limit, partition),
+                reference_generate_work_units_with_backbone(
+                    &sieve_res.components,
+                    &sieve_bound,
+                    depth_limit,
+                    partition,
+                ),
+                "sieve mismatch for partition={:?} depth_limit={}",
+                partition,
+                depth_limit,
+            );
+        }
+    }
+}
+
+#[test]
+fn test_work_unit_generation_avoids_backbone_and_standalone_builds_once_per_partition() {
+    let checkpoint_src = include_str!("checkpoint.rs");
+    assert!(
+        !checkpoint_src.contains("SearchBackbone::new"),
+        "distributed/checkpoint.rs must not construct SearchBackbone during work-unit generation"
+    );
+    assert!(
+        !checkpoint_src.contains("LazyFactorCache"),
+        "distributed/checkpoint.rs must not allocate LazyFactorCache during work-unit generation"
+    );
+
+    let standalone_src = include_str!("../standalone.rs");
+    let standalone_prod = standalone_src
+        .split("#[cfg(test)]\nmod tests")
+        .next()
+        .expect("standalone.rs must contain #[cfg(test)] mod tests");
+    assert_eq!(
+        standalone_prod.matches("SearchBackbone::new").count(),
+        2,
+        "standalone.rs must construct SearchBackbone::new once per mod-3 partition (2 total)"
+    );
+}
+
+#[test]
+fn test_phase2_init_benchmark_with_needs_rho_cofactors() {
+    // Build a component list with 64-bit+ composite needs_rho cofactors so SearchBackbone::new
+    // executes Pollard's rho factorization and verified primality proofs.
+    let rho_cofactors: Vec<Uint> = [
+        (1_000_000_007u128, 1_000_000_009u128),
+        (1_000_000_021u128, 1_000_000_033u128),
+        (1_000_000_087u128, 1_000_000_093u128),
+        (1_000_000_097u128, 1_000_000_103u128),
+        (1_000_000_123u128, 1_000_000_181u128),
+        (1_000_000_207u128, 1_000_000_223u128),
+        (1_000_000_241u128, 1_000_000_271u128),
+        (1_000_000_289u128, 1_000_000_297u128),
+        (1_000_000_321u128, 1_000_000_349u128),
+        (1_000_000_363u128, 1_000_000_403u128),
+        (1_000_000_409u128, 1_000_000_411u128),
+        (1_000_000_427u128, 1_000_000_433u128),
+    ]
+    .into_iter()
+    .map(|(a, b)| Uint::from_u128(a * b))
+    .collect();
+
+    let mut components: Vec<PrimePower> = primal::Primes::all()
+        .skip(1)
+        .take(rho_cofactors.len())
+        .zip(rho_cofactors)
+        .map(|(p, cofactor)| {
+            let p_u64 = p as u64;
+            let p_u = Uint::from_u64(p_u64);
+            let val = p_u * p_u;
+            let sigma = val + p_u + Uint::one();
+            PrimePower {
+                p: p_u64,
+                two_e: 2,
+                val,
+                sigma,
+                sigma_factors: vec![],
+                needs_rho: vec![cofactor],
+                abundance_fp: 0,
+            }
+        })
+        .collect();
+    // Ensure both partitions have components
+    assert_eq!(components[0].p, 3);
+    assert!(components.len() >= 12);
+
+    let target_bound = Uint::from_u128(10u128.pow(24));
+    let partition = crate::obstruction::Mod3Partition::DivisibleBy3;
+
+    // Before: controller/work-unit generation with SearchBackbone::new
+    let before_ctrl_start = Instant::now();
+    let before_units =
+        reference_generate_work_units_with_backbone(&components, &target_bound, 1, partition);
+    let before_ctrl_elapsed = before_ctrl_start.elapsed();
+
+    // Standalone Phase 2 backbone build (always required once for DFS)
+    let standalone_bb_start = Instant::now();
+    let lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+        std::iter::repeat_with(std::sync::OnceLock::new)
+            .take(components.len())
+            .collect(),
+    );
+    let _backbone = crate::backbone::SearchBackbone::new(&components, &lazy_cache);
+    let standalone_bb_elapsed = standalone_bb_start.elapsed();
+
+    // After: lightweight work-unit generation without SearchBackbone::new
+    let after_ctrl_start = Instant::now();
+    let after_units = generate_work_units(&components, &target_bound, 1, partition);
+    let after_ctrl_elapsed = after_ctrl_start.elapsed();
+
+    assert_eq!(after_units, before_units);
+    let before_standalone_total = before_ctrl_elapsed + standalone_bb_elapsed;
+    let after_standalone_total = after_ctrl_elapsed + standalone_bb_elapsed;
+    println!(
+        "Phase 2 init benchmark ({} needs_rho components): controller_before={:?} controller_after={:?} standalone_before={:?} standalone_after={:?}",
+        components.len(),
+        before_ctrl_elapsed,
+        after_ctrl_elapsed,
+        before_standalone_total,
+        after_standalone_total,
+    );
+    // Keep components alive across timing scope
+    components.clear();
 }
 
 #[test]
@@ -1839,6 +2198,7 @@ fn test_heartbeat_and_request_work_nonblocking_during_checkpoint_io() {
             token,
             ControllerRunOptions {
                 shutdown_flag: Some(&shutdown),
+                checkpoint_interval_sec: 0,
                 ..ControllerRunOptions::default()
             },
             Some(hook),
@@ -4995,4 +5355,798 @@ fn test_distributed_e2e_real_worker_and_controller_raycast_sidecar_resolution() 
     .is_ok());
 
     cleanup_staging_dir(&ctrl_out.staging_dir);
+}
+
+fn read_vm_hwm_kib() -> Option<u64> {
+    let status = fs::read_to_string("/proc/self/status").ok()?;
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            return rest.split_whitespace().next()?.parse::<u64>().ok();
+        }
+    }
+    None
+}
+
+#[test]
+#[ignore = "Manual multi-unit worker throughput and peak RSS benchmark"]
+fn bench_multi_unit_worker_throughput_and_memory() {
+    const NUM_UNITS: usize = 500;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let cfg = test_handshake_config();
+    let token = "bench-worker-token";
+    let server_cfg = cfg.clone();
+
+    let server_handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+        let mut trace_chunks = 0usize;
+        let mut trace_lines = 0usize;
+        for unit_id in 0..NUM_UNITS {
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            let range = RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            };
+            write_framed_msg(
+                &mut stream,
+                &Message::WorkUnit(Some(WorkAssignment {
+                    work_unit_id: unit_id,
+                    attempt_id: (unit_id + 1) as u64,
+                    range,
+                })),
+            )
+            .unwrap();
+
+            loop {
+                match recv_message::<_, Message>(&mut stream).unwrap() {
+                    Message::TraceChunk { lines, .. } => {
+                        trace_chunks += 1;
+                        trace_lines += lines.len();
+                    }
+                    Message::Event(crate::events::SearchEvent::DFSComplete { .. }) => break,
+                    _ => {}
+                }
+            }
+        }
+
+        let req_end: Message = recv_message(&mut stream).unwrap();
+        assert!(matches!(req_end, Message::RequestWork));
+        write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+        (trace_chunks, trace_lines)
+    });
+
+    let fixture = minimal_worker_fixture();
+    let ctx = fixture.partition_ctx();
+    let shutdown = AtomicBool::new(false);
+    let hwm_before = read_vm_hwm_kib().unwrap_or(0);
+    let start = Instant::now();
+    let out = run_worker_with_policy(
+        &addr,
+        &ctx,
+        &ctx,
+        &fixture.threshold,
+        &fixture.target_min,
+        &fixture.target_bound,
+        &fixture.illegal_valuations,
+        &cfg,
+        token,
+        ReconnectPolicy::default(),
+        &shutdown,
+    )
+    .expect("benchmark worker should complete cleanly");
+    let elapsed = start.elapsed();
+    let hwm_after = read_vm_hwm_kib().unwrap_or(0);
+    let (trace_chunks, trace_lines) = server_handle.join().unwrap();
+
+    assert_eq!(out.explored_ranges.len(), NUM_UNITS);
+    let units_per_sec = NUM_UNITS as f64 / elapsed.as_secs_f64();
+    println!(
+        "BENCH_RESULT units={} elapsed_ms={:.2} throughput_units_per_sec={:.1} trace_chunks={} trace_lines={} vm_hwm_before_kib={} vm_hwm_after_kib={}",
+        NUM_UNITS,
+        elapsed.as_secs_f64() * 1000.0,
+        units_per_sec,
+        trace_chunks,
+        trace_lines,
+        hwm_before,
+        hwm_after,
+    );
+}
+
+#[test]
+fn test_inline_trace_buffer_chunks_reuses_capacity_and_latches_transport_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut received = Vec::new();
+        loop {
+            match recv_message::<_, Message>(&mut stream) {
+                Ok(Message::TraceChunk {
+                    work_unit_id,
+                    attempt_id,
+                    seq,
+                    lines,
+                }) => {
+                    received.push((work_unit_id, attempt_id, seq, lines));
+                }
+                Ok(Message::ReleaseWork { .. }) => break,
+                Ok(other) => panic!("Unexpected message: {:?}", other),
+                Err(e) => panic!("Unexpected read error: {}", e),
+            }
+        }
+        received
+    });
+
+    let client = TcpStream::connect(addr).unwrap();
+    let stream_mutex = Arc::new(Mutex::new(client));
+
+    let mut buf = InlineTraceBuffer::new();
+    // Unit 1: push enough data to trigger multiple chunks (> STREAM_CHUNK_TARGET_BYTES)
+    buf.begin_unit(10, 1, Arc::clone(&stream_mutex));
+    let big_line = "x".repeat(STREAM_CHUNK_TARGET_BYTES / 2 + 128);
+    buf.push_line(big_line.clone());
+    buf.push_line(big_line.clone());
+    buf.push_line("tail_unit_1".to_string());
+    buf.finish_unit(true);
+
+    let cap_after_unit1 = buf.capacity();
+    assert!(
+        cap_after_unit1 > 0,
+        "InlineTraceBuffer must retain Vec capacity after finish_unit"
+    );
+    assert!(buf.is_stream_ok());
+
+    // Unit 2: verify seq resets to 0 and capacity is preserved
+    buf.begin_unit(11, 2, Arc::clone(&stream_mutex));
+    buf.push_line("unit_2_line_a".to_string());
+    buf.push_line("unit_2_line_b".to_string());
+    buf.finish_unit(true);
+    assert!(
+        buf.capacity() >= cap_after_unit1,
+        "InlineTraceBuffer must reuse capacity across work units"
+    );
+
+    // Signal end of stream to server
+    send_message(
+        &stream_mutex,
+        &Message::ReleaseWork {
+            work_unit_id: 0,
+            attempt_id: 0,
+        },
+    )
+    .unwrap();
+
+    let chunks = server_handle.join().unwrap();
+    assert_eq!(
+        chunks.len(),
+        3,
+        "Expected 2 chunks for unit 10 + 1 chunk for unit 11"
+    );
+    assert_eq!((chunks[0].0, chunks[0].1, chunks[0].2), (10, 1, 0));
+    assert_eq!(chunks[0].3.len(), 1);
+    assert_eq!((chunks[1].0, chunks[1].1, chunks[1].2), (10, 1, 1));
+    assert_eq!(chunks[1].3.len(), 2);
+    assert_eq!(chunks[1].3[1], "tail_unit_1");
+    assert_eq!((chunks[2].0, chunks[2].1, chunks[2].2), (11, 2, 0));
+    assert_eq!(chunks[2].3, vec!["unit_2_line_a", "unit_2_line_b"]);
+
+    // Transport error latching: shut down write half and verify stream_ok flips to false
+    // without panicking or blocking further writes.
+    let _ = stream_mutex
+        .lock()
+        .unwrap()
+        .shutdown(std::net::Shutdown::Both);
+    buf.begin_unit(12, 3, Arc::clone(&stream_mutex));
+    buf.push_line(big_line.clone());
+    buf.push_line(big_line);
+    assert!(
+        !buf.is_stream_ok(),
+        "InlineTraceBuffer must latch stream_ok=false on transport error"
+    );
+    buf.push_line("ignored_after_error".to_string());
+    buf.finish_unit(true);
+}
+
+#[test]
+fn test_worker_connection_session_heartbeats_flush_ordering_and_raii_drop() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    let server_handle = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+
+        let mut msgs = Vec::new();
+        while let Ok(msg) = recv_message::<_, Message>(&mut stream) {
+            msgs.push(msg);
+        }
+        msgs
+    });
+
+    let client = TcpStream::connect(addr).unwrap();
+    let stream_mutex = Arc::new(Mutex::new(client));
+
+    {
+        let session =
+            WorkerConnectionSession::spawn(Arc::clone(&stream_mutex), Duration::from_millis(50));
+
+        // Idle period before any unit starts: no heartbeats should be emitted.
+        thread::sleep(Duration::from_millis(130));
+        send_message(
+            &stream_mutex,
+            &Message::ReleaseWork {
+                work_unit_id: 1,
+                attempt_id: 1,
+            },
+        )
+        .unwrap();
+
+        // Active unit period: heartbeats should be emitted and events forwarded before flush ack.
+        session.begin_unit();
+        thread::sleep(Duration::from_millis(140));
+        for phase in 1..=3 {
+            session
+                .event_sender()
+                .send(crate::events::SearchEvent::Phase {
+                    phase,
+                    name: format!("phase_{}", phase),
+                })
+                .unwrap();
+        }
+        session.flush_unit();
+
+        // Sentinel sent immediately after flush_unit() must arrive AFTER all 3 SearchEvents.
+        send_message(
+            &stream_mutex,
+            &Message::ReleaseWork {
+                work_unit_id: 2,
+                attempt_id: 2,
+            },
+        )
+        .unwrap();
+
+        // Idle period after flush_unit(): no more heartbeats should be emitted.
+        thread::sleep(Duration::from_millis(130));
+        // RAII Drop joins the persistent thread here.
+    }
+
+    let _ = stream_mutex
+        .lock()
+        .unwrap()
+        .shutdown(std::net::Shutdown::Both);
+    drop(stream_mutex);
+
+    let msgs = server_handle.join().unwrap();
+
+    let sentinel1_pos = msgs
+        .iter()
+        .position(|m| {
+            matches!(
+                m,
+                Message::ReleaseWork {
+                    work_unit_id: 1,
+                    ..
+                }
+            )
+        })
+        .expect("sentinel 1 must be received");
+    let sentinel2_pos = msgs
+        .iter()
+        .position(|m| {
+            matches!(
+                m,
+                Message::ReleaseWork {
+                    work_unit_id: 2,
+                    ..
+                }
+            )
+        })
+        .expect("sentinel 2 must be received");
+
+    // 1. No heartbeats before begin_unit()
+    assert!(
+        !msgs[..sentinel1_pos]
+            .iter()
+            .any(|m| matches!(m, Message::Heartbeat)),
+        "Must not emit Heartbeat while idle before unit starts"
+    );
+
+    // 2. At least one Heartbeat during active unit
+    let active_slice = &msgs[sentinel1_pos + 1..sentinel2_pos];
+    assert!(
+        active_slice.iter().any(|m| matches!(m, Message::Heartbeat)),
+        "Must emit Heartbeat while unit is active"
+    );
+
+    // 3. All 3 SearchEvents arrived before sentinel 2 (i.e. before flush_unit returned)
+    let event_phases: Vec<u32> = active_slice
+        .iter()
+        .filter_map(|m| match m {
+            Message::Event(crate::events::SearchEvent::Phase { phase, .. }) => Some(*phase),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        event_phases,
+        vec![1, 2, 3],
+        "All in-flight SearchEvents must arrive in order before flush_unit() returns"
+    );
+
+    // 4. No heartbeats after flush_unit()
+    assert!(
+        !msgs[sentinel2_pos + 1..]
+            .iter()
+            .any(|m| matches!(m, Message::Heartbeat)),
+        "Must not emit Heartbeat while idle after flush_unit()"
+    );
+}
+
+#[test]
+fn test_worker_multi_unit_trace_assembly_and_reconnect_recovery() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let cfg = test_handshake_config();
+    let token = "multi-unit-trace-reconnect-token";
+    let server_cfg = cfg.clone();
+
+    let server_handle = thread::spawn(move || {
+        // Connection 1: serve units 0 and 1, then drop connection on next RequestWork.
+        let mut unit_traces: std::collections::HashMap<usize, Vec<(u64, Vec<String>)>> =
+            std::collections::HashMap::new();
+        {
+            let (mut stream, _) = listener.accept().unwrap();
+            mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+            for (unit_id, attempt_id) in [(0usize, 1u64), (1usize, 2u64)] {
+                let req: Message = recv_message(&mut stream).unwrap();
+                assert!(matches!(req, Message::RequestWork));
+                let range = RangeWorkUnit {
+                    partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                };
+                write_framed_msg(
+                    &mut stream,
+                    &Message::WorkUnit(Some(WorkAssignment {
+                        work_unit_id: unit_id,
+                        attempt_id,
+                        range,
+                    })),
+                )
+                .unwrap();
+
+                let mut expected_seq = 0u64;
+                loop {
+                    match recv_message::<_, Message>(&mut stream).unwrap() {
+                        Message::TraceChunk {
+                            work_unit_id,
+                            attempt_id: got_attempt,
+                            seq,
+                            lines,
+                        } => {
+                            assert_eq!(work_unit_id, unit_id);
+                            assert_eq!(got_attempt, attempt_id);
+                            assert_eq!(seq, expected_seq);
+                            expected_seq += 1;
+                            unit_traces.entry(unit_id).or_default().push((seq, lines));
+                        }
+                        Message::Event(crate::events::SearchEvent::DFSComplete { .. }) => break,
+                        _ => {}
+                    }
+                }
+            }
+
+            // Read next RequestWork and abruptly drop connection to trigger reconnect.
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            drop(stream);
+        }
+
+        // Connection 2: accept reconnected worker, serve unit 2, then send WorkUnit(None).
+        {
+            let (mut stream, _) = listener.accept().unwrap();
+            mock_controller_handshake(&mut stream, token, &server_cfg).unwrap();
+
+            let req: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req, Message::RequestWork));
+            let range = RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![],
+            };
+            write_framed_msg(
+                &mut stream,
+                &Message::WorkUnit(Some(WorkAssignment {
+                    work_unit_id: 2,
+                    attempt_id: 3,
+                    range,
+                })),
+            )
+            .unwrap();
+
+            let mut expected_seq = 0u64;
+            loop {
+                match recv_message::<_, Message>(&mut stream).unwrap() {
+                    Message::TraceChunk {
+                        work_unit_id,
+                        attempt_id: got_attempt,
+                        seq,
+                        lines,
+                    } => {
+                        assert_eq!(work_unit_id, 2);
+                        assert_eq!(got_attempt, 3);
+                        assert_eq!(seq, expected_seq);
+                        expected_seq += 1;
+                        unit_traces.entry(2).or_default().push((seq, lines));
+                    }
+                    Message::Event(crate::events::SearchEvent::DFSComplete { .. }) => break,
+                    _ => {}
+                }
+            }
+
+            let req_end: Message = recv_message(&mut stream).unwrap();
+            assert!(matches!(req_end, Message::RequestWork));
+            write_framed_msg(&mut stream, &Message::WorkUnit(None)).unwrap();
+        }
+
+        unit_traces
+    });
+
+    // Use threshold=5 so 3^2=9 >= threshold triggers a trace event on every unit.
+    let mut fixture = minimal_worker_fixture();
+    fixture.threshold = Uint::from_u64(5);
+    fixture.target_min = Uint::from_u64(5);
+    let ctx = fixture.partition_ctx();
+    let policy = ReconnectPolicy {
+        initial_backoff: Duration::from_millis(15),
+        max_backoff: Duration::from_millis(60),
+        max_consecutive_failures: 5,
+    };
+    let shutdown = AtomicBool::new(false);
+
+    let out = run_worker_with_policy(
+        &addr,
+        &ctx,
+        &ctx,
+        &fixture.threshold,
+        &fixture.target_min,
+        &fixture.target_bound,
+        &fixture.illegal_valuations,
+        &cfg,
+        token,
+        policy,
+        &shutdown,
+    )
+    .expect("worker must recover across reconnect and complete all 3 units");
+
+    let unit_traces = server_handle.join().unwrap();
+    assert_eq!(out.explored_ranges.len(), 3);
+    assert_eq!(out.telemetry.math_interruptions, 0);
+    assert!(!out.interrupted_by_signal);
+
+    if !cfg!(feature = "allow-unverified-stub-fallback")
+        && should_worker_enable_trace(crate::policy::get_safe_config().enable_trace)
+    {
+        for unit_id in 0..3usize {
+            let chunks = unit_traces
+                .get(&unit_id)
+                .unwrap_or_else(|| panic!("Expected trace chunks for unit {}", unit_id));
+            assert!(!chunks.is_empty());
+            assert_eq!(chunks[0].0, 0, "seq must start at 0 for unit {}", unit_id);
+            for (_, lines) in chunks {
+                assert!(!lines.is_empty());
+                for line in lines {
+                    let parsed: serde_json::Value =
+                        serde_json::from_str(line).expect("trace line must be valid JSON");
+                    assert_eq!(
+                        parsed["work_unit_id"].as_u64(),
+                        Some(unit_id as u64),
+                        "trace line work_unit_id must match assigned unit"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_raw_controller_snapshot_sorts_committed_units_off_lock() {
+    let units: Vec<RangeWorkUnit> = (0..4)
+        .map(|i| RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![i as u64],
+            end_bound: vec![(i + 1) as u64],
+        })
+        .collect();
+
+    let mut committed_map = HashMap::new();
+    for (idx, range) in units.iter().enumerate().rev() {
+        committed_map.insert(
+            range.clone(),
+            CommittedUnitArtifact {
+                work_unit_id: idx,
+                range: range.clone(),
+                telemetry: CommittedUnitTelemetry {
+                    total_branches: 10 + idx,
+                    abundance_pruned: 1,
+                    raycast_pruned: 0,
+                    boundary_pruned: 0,
+                },
+                trace_path: None,
+                witnesses_path: None,
+                sidecar_path: None,
+            },
+        );
+    }
+
+    let queue = vec![units[0].clone()];
+    let active_workers = HashMap::new();
+    let completed_set: HashSet<RangeWorkUnit> = units.iter().cloned().collect();
+    let retry_counts = HashMap::new();
+    let cfg = test_handshake_config();
+
+    let raw = capture_raw_checkpoint_snapshot(
+        &queue,
+        &active_workers,
+        &completed_set,
+        &retry_counts,
+        &committed_map,
+        7,
+    );
+    assert_eq!(raw.committed_units.len(), 4);
+    assert_eq!(raw.next_attempt_id, 7);
+
+    let schema = raw.into_checkpoint_schema(Some(cfg.clone()));
+    let ids: Vec<usize> = schema
+        .committed_units
+        .iter()
+        .map(|u| u.work_unit_id)
+        .collect();
+    assert_eq!(ids, vec![0, 1, 2, 3]);
+    assert_eq!(schema.next_attempt_id, 7);
+    assert_eq!(schema.handshake_config, Some(cfg));
+}
+
+#[test]
+fn test_controller_checkpoint_interval_throttling_shutdown_flush_and_resume() {
+    let tmp = TempTestDir::new("controller_interval_throttle");
+    let checkpoint = tmp.path_str("controller_throttled_checkpoint.json");
+
+    let num_units = 8usize;
+    let units: Vec<RangeWorkUnit> = (0..num_units)
+        .map(|i| RangeWorkUnit {
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            start_bound: vec![i as u64],
+            end_bound: vec![(i + 1) as u64],
+        })
+        .collect();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let cfg = test_handshake_config();
+    let token = "throttle-test-token";
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+    let flush_times: Arc<Mutex<Vec<Instant>>> = Arc::new(Mutex::new(Vec::new()));
+    let flush_times_hook = Arc::clone(&flush_times);
+    let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        flush_times_hook.lock().unwrap().push(Instant::now());
+    });
+
+    let addr_clone = addr.clone();
+    let ctrl_cfg = cfg.clone();
+    let ctrl_units = units.clone();
+    let checkpoint_clone = checkpoint.clone();
+    let shutdown_ctrl = Arc::clone(&shutdown_flag);
+    let ctrl_handle = thread::spawn(move || {
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_clone,
+            no_resume: false,
+        };
+        run_controller_with_config_impl(
+            &addr_clone,
+            ctrl_units,
+            &ckpt_cfg,
+            &ctrl_cfg,
+            token,
+            ControllerRunOptions {
+                shutdown_flag: Some(shutdown_ctrl.as_ref()),
+                drain_timeout: Duration::from_secs(2),
+                checkpoint_interval_sec: 1,
+                ..ControllerRunOptions::default()
+            },
+            Some(hook),
+            None,
+        )
+    });
+    thread::sleep(Duration::from_millis(50));
+
+    let (mut reader, writer) = connect_and_handshake(&addr, token, &cfg);
+    reader
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+
+    // Helper closure to request and complete one unit.
+    let mut complete_one = || {
+        send_message(&writer, &Message::RequestWork).unwrap();
+        let a = match recv_message(&mut reader).unwrap() {
+            Message::WorkUnit(Some(a)) => a,
+            other => panic!("Expected WorkUnit, got {:?}", other),
+        };
+        send_message(
+            &writer,
+            &Message::Event(crate::events::SearchEvent::DFSComplete {
+                total_branches: 10,
+                ap: 1,
+                rp: 0,
+                bp: 0,
+                math_interruptions: 0,
+                range: a.range,
+            }),
+        )
+        .unwrap();
+    };
+
+    // Burst 1: complete 2 units quickly. Because checkpoint_interval_sec == 1, no flush should have run yet.
+    complete_one();
+    complete_one();
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        0,
+        "Checkpoint writer must throttle flushes before the 1s interval elapses"
+    );
+
+    // Wait for the first 1s interval to elapse and observe exactly 1 coalesced flush.
+    let deadline1 = Instant::now() + Duration::from_secs(3);
+    while flush_times.lock().unwrap().is_empty() && Instant::now() < deadline1 {
+        thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        1,
+        "Expected first throttled checkpoint flush after 1s interval"
+    );
+
+    // Burst 2: complete 2 more units immediately after flush 1. No second flush should fire yet.
+    complete_one();
+    complete_one();
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(
+        flush_times.lock().unwrap().len(),
+        1,
+        "Second flush must be throttled until at least 1s after first flush"
+    );
+
+    // Wait for the second 1s interval to elapse and verify spacing between intermediate flushes.
+    let deadline2 = Instant::now() + Duration::from_secs(3);
+    while flush_times.lock().unwrap().len() < 2 && Instant::now() < deadline2 {
+        thread::sleep(Duration::from_millis(25));
+    }
+    {
+        let times = flush_times.lock().unwrap();
+        assert_eq!(times.len(), 2, "Expected second throttled checkpoint flush");
+        let spacing = times[1].duration_since(times[0]);
+        assert!(
+            spacing >= Duration::from_millis(950),
+            "Intermediate flushes must be spaced by at least ~1s, got {:?}",
+            spacing
+        );
+    }
+
+    // Burst 3: complete 1 more unit (5 completed total, 3 remaining) and immediately trigger shutdown_flag.
+    // Shutdown must bypass the remaining 1s interval and flush the final dirty state before returning.
+    complete_one();
+    thread::sleep(Duration::from_millis(50));
+    let shutdown_triggered_at = Instant::now();
+    shutdown_flag.store(true, Ordering::Release);
+
+    let first_out = ctrl_handle.join().unwrap().unwrap();
+    let shutdown_elapsed = shutdown_triggered_at.elapsed();
+    assert!(
+        shutdown_elapsed < Duration::from_millis(900),
+        "Shutdown flush should bypass remaining flush interval, took {:?}",
+        shutdown_elapsed
+    );
+    assert!(first_out.interrupted_by_signal);
+    assert!(!first_out.is_complete);
+    assert_eq!(first_out.completed_work_units, 5);
+
+    // Confirm final flush occurred during shutdown and checkpoint on disk reflects all 5 completed units.
+    assert!(
+        flush_times.lock().unwrap().len() >= 3,
+        "Expected immediate final flush on shutdown"
+    );
+    let saved_json = fs::read_to_string(&checkpoint).unwrap();
+    let saved_schema: CheckpointSchema = serde_json::from_str(&saved_json).unwrap();
+    assert_eq!(saved_schema.completed.len(), 5);
+    assert_eq!(saved_schema.pending.len(), 3);
+    assert!(saved_schema.active.is_empty());
+    assert_eq!(saved_schema.committed_units.len(), 5);
+    assert_eq!(saved_schema.handshake_config, Some(cfg.clone()));
+
+    // Resume a second controller from the saved checkpoint and finish the remaining 3 units.
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr2 = listener2.local_addr().unwrap().to_string();
+    drop(listener2);
+
+    let addr2_clone = addr2.clone();
+    let ctrl_cfg2 = cfg.clone();
+    let ctrl_units2 = units.clone();
+    let checkpoint_clone2 = checkpoint.clone();
+    let ctrl_handle2 = thread::spawn(move || {
+        let ckpt_cfg = ControllerCheckpointConfig {
+            checkpoint_path: checkpoint_clone2,
+            no_resume: false,
+        };
+        let shutdown2 = AtomicBool::new(false);
+        run_controller_with_options(
+            &addr2_clone,
+            ctrl_units2,
+            &ckpt_cfg,
+            &ctrl_cfg2,
+            token,
+            ControllerRunOptions {
+                shutdown_flag: Some(&shutdown2),
+                checkpoint_interval_sec: 1,
+                ..ControllerRunOptions::default()
+            },
+        )
+    });
+    thread::sleep(Duration::from_millis(50));
+
+    let (mut reader2, writer2) = connect_and_handshake(&addr2, token, &cfg);
+    reader2
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    let mut resumed_completed = 0usize;
+    loop {
+        send_message(&writer2, &Message::RequestWork).unwrap();
+        match recv_message(&mut reader2).unwrap() {
+            Message::WorkUnit(Some(a)) => {
+                send_message(
+                    &writer2,
+                    &Message::Event(crate::events::SearchEvent::DFSComplete {
+                        total_branches: 10,
+                        ap: 1,
+                        rp: 0,
+                        bp: 0,
+                        math_interruptions: 0,
+                        range: a.range,
+                    }),
+                )
+                .unwrap();
+                resumed_completed += 1;
+            }
+            Message::WorkUnit(None) => break,
+            other => panic!("Unexpected reply on resume: {:?}", other),
+        }
+    }
+    assert_eq!(resumed_completed, 3);
+
+    let resumed_out = ctrl_handle2.join().unwrap().unwrap();
+    assert!(resumed_out.is_complete);
+    assert!(!resumed_out.interrupted_by_signal);
+    assert_eq!(resumed_out.completed_work_units, num_units);
+    assert_eq!(resumed_out.completed_ranges.len(), num_units);
+    assert_eq!(resumed_out.telemetry.total_branches, num_units * 10);
+    assert_eq!(resumed_out.telemetry.abundance_pruned, num_units);
+
+    let final_json = fs::read_to_string(&checkpoint).unwrap();
+    let final_schema: CheckpointSchema = serde_json::from_str(&final_json).unwrap();
+    assert_eq!(final_schema.completed.len(), num_units);
+    assert!(final_schema.pending.is_empty());
+    assert!(final_schema.active.is_empty());
+    assert_eq!(final_schema.committed_units.len(), num_units);
+    assert_eq!(final_schema.handshake_config, Some(cfg));
+
+    cleanup_staging_dir(&resumed_out.staging_dir);
 }

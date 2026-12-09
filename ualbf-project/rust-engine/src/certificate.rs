@@ -94,8 +94,6 @@ pub(crate) struct Certificate {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lattice_witnesses: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gpu_witnesses: Option<serde_json::Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub compositeness_witnesses: Option<serde_json::Value>,
 }
 
@@ -207,22 +205,12 @@ pub(crate) fn compute_required_trace_hash(trace_path: &str) -> Result<String, St
         ));
     }
 
-    crate::trace::canonicalize_trace_file(trace_path).map_err(|e| {
+    crate::trace::canonicalize_trace_file_with_hash(trace_path).map_err(|e| {
         format!(
             "Refusing to generate formal certificate: failed to canonicalize trace file '{}': {}",
             trace_path, e
         )
-    })?;
-
-    let bytes = fs::read(trace_path).map_err(|e| {
-        format!(
-            "Refusing to generate formal certificate: failed to read trace file '{}': {}",
-            trace_path, e
-        )
-    })?;
-    let mut hasher = Sha256::new();
-    hasher.update(&bytes);
-    Ok(hex::encode(hasher.finalize()))
+    })
 }
 
 pub(crate) fn compute_sidecar_hash(sidecar_path: &str) -> String {
