@@ -334,7 +334,7 @@
               !(builtins.elem base [ "node_modules" "dist" ".astro" ]);
         };
 
-        siteNpmDepsHash = "sha256-zoKXXeLeZI6AbKf5KA5am6aNlZU0z4j5rN6TRPb+QQI=";
+        siteNpmDepsHash = "sha256-7acsosmeexaTVyaDmPb3zEQPTSbdiE4M7KtRdv7rmCI=";
 
         sitePkg = pkgs.buildNpmPackage {
           pname = "ualbf-quasiperfect-site";
