@@ -7,15 +7,34 @@ open UALBF.Certificate
 
 namespace Validator
 
+structure ProofFileEntry where
+  file : String
+  checksum : String
+  deriving Repr, Inhabited, BEq, FromJson, ToJson
+
 structure TheoremEntry where
   name : String
   file : String
   status : String
   checksum : String
-  deriving Repr, Inhabited, BEq, FromJson, ToJson
+  hypothesis_dependency : Option String := none
+  deriving Repr, Inhabited, BEq, ToJson
+
+instance : FromJson TheoremEntry where
+  fromJson? j := do
+    let name ← j.getObjValAs? String "name"
+    let file ← j.getObjValAs? String "file"
+    let status ← j.getObjValAs? String "status"
+    let checksum ← j.getObjValAs? String "checksum"
+    let hyp := match j.getObjVal? "hypothesis_dependency" with
+      | Except.ok Json.null => none
+      | Except.ok (Json.str s) => some s
+      | _ => none
+    pure { name, file, status, checksum, hypothesis_dependency := hyp }
 
 structure Manifest where
   theorems : List TheoremEntry
+  proof_files : List ProofFileEntry
   deriving Repr, Inhabited, BEq, FromJson, ToJson
 
 opaque OpaqueCertificate : NonemptyType.{0}
@@ -180,42 +199,248 @@ theorem valid_theorem_checksum_matches (t : TheoremEntry) (content : ByteArray) 
     exact (Bool.and_eq_true _ _ |>.mp h).right
   exact of_decide_eq_true h2
 
+-- Pure Lean comment stripping and tactic scanning
+
+private def isBlank (s : String) : Bool :=
+  s.toList.all Char.isWhitespace
+
+/-- Check whether a conjectural theorem entry has a non-empty hypothesis dependency
+    and a matching checksum, matching `verifier_lib/manifest.py`. -/
+def isConjecturalValid (t : TheoremEntry) (content : ByteArray) : Bool :=
+  let computed := sha256 (computeTheoremPayload t.name t.file t.status content)
+  match t.hypothesis_dependency with
+  | some hyp => t.status == "conjectural" && !(isBlank hyp) && computed == t.checksum
+  | none => false
+
+/-- Check whether a manifest theorem entry is valid (`proven`, or `conjectural` with
+    non-empty `hypothesis_dependency`) and matches its file checksum. -/
+def isManifestTheoremValid (t : TheoremEntry) (content : ByteArray) : Bool :=
+  isTheoremValid t content || isConjecturalValid t content
+
+/-- Check whether a manifest theorem entry has an allowed status (`proven`, or
+    `conjectural` with a non-empty `hypothesis_dependency`). -/
+def isManifestTheoremStatusValid (t : TheoremEntry) : Bool :=
+  if t.status == "proven" then
+    true
+  else if t.status == "conjectural" then
+    match t.hypothesis_dependency with
+    | some hyp => !(isBlank hyp)
+    | none => false
+  else
+    false
+
+/-- Strip Lean 4 line (`--`) and nested block (`/- ... -/`) comments while preserving
+    string literals, matching `verifier_lib/trace.py:_strip_lean_comments`. -/
+def stripLeanComments (source : String) : String := Id.run do
+  let chars := source.toList.toArray
+  let n := chars.size
+  let mut out : Array Char := Array.emptyWithCapacity n
+  let mut i := 0
+  let mut blockDepth := 0
+  let mut inString := false
+  while i < n do
+    if blockDepth > 0 then
+      if i + 1 < n && chars[i]! == '/' && chars[i + 1]! == '-' then
+        blockDepth := blockDepth + 1
+        i := i + 2
+      else if i + 1 < n && chars[i]! == '-' && chars[i + 1]! == '/' then
+        blockDepth := blockDepth - 1
+        i := i + 2
+      else
+        if chars[i]! == '\n' then
+          out := out.push '\n'
+        i := i + 1
+    else if inString then
+      if chars[i]! == '\\' && i + 1 < n then
+        out := out.push chars[i]!
+        out := out.push chars[i + 1]!
+        i := i + 2
+      else if chars[i]! == '"' then
+        inString := false
+        out := out.push '"'
+        i := i + 1
+      else
+        out := out.push chars[i]!
+        i := i + 1
+    else
+      if i + 1 < n && chars[i]! == '-' && chars[i + 1]! == '-' then
+        while i < n && chars[i]! != '\n' do
+          i := i + 1
+      else if i + 1 < n && chars[i]! == '/' && chars[i + 1]! == '-' then
+        blockDepth := 1
+        i := i + 2
+      else if chars[i]! == '"' then
+        inString := true
+        out := out.push '"'
+        i := i + 1
+      else
+        out := out.push chars[i]!
+        i := i + 1
+  return String.ofList out.toList
+
+private def isWordChar (c : Char) : Bool :=
+  c.isAlphanum || c == '_'
+
+/-- Scan comment-stripped Lean source for whole-word `sorry` or `admit` tokens,
+    matching `verifier_lib/manifest.py`. -/
+def hasUnverifiedTactic (source : String) : Bool := Id.run do
+  let stripped := stripLeanComments source
+  let chars := stripped.toList.toArray
+  let n := chars.size
+  let mut i := 0
+  while i < n do
+    if isWordChar chars[i]! then
+      let start := i
+      while i < n && isWordChar chars[i]! do
+        i := i + 1
+      let mut tokenChars : List Char := []
+      let mut j := i
+      while j > start do
+        j := j - 1
+        tokenChars := chars[j]! :: tokenChars
+      let token := String.ofList tokenChars
+      if token == "sorry" || token == "admit" then
+        return true
+    else
+      i := i + 1
+  return false
+
+/-- Infrastructure Lean files excluded from proof_files manifest discovery,
+    matching `lean_util.EXCLUDED_LEAN_FILES`. -/
+def excludedLeanFiles : List String :=
+  ["lakefile.lean", "find_axioms.lean", "Validator.lean"]
+
+/-- Recursively walk `baseDir` for `.lean` proof files, skipping `.lake`
+    directories and `excludedLeanFiles`. Returns relative paths with `/` separators. -/
+partial def collectLeanProofFiles (baseDir : System.FilePath) (relPrefix : String := "") : IO (List String) := do
+  let currentDir := if relPrefix == "" then baseDir else baseDir / relPrefix
+  if !(← currentDir.pathExists) then
+    return []
+  let entries ← currentDir.readDir
+  let mut results : List String := []
+  for entry in entries do
+    let name := entry.fileName
+    if name == ".lake" then
+      continue
+    let relPath := if relPrefix == "" then name else relPrefix ++ "/" ++ name
+    if ← entry.path.isDir then
+      let subFiles ← collectLeanProofFiles baseDir relPath
+      results := results ++ subFiles
+    else if name.endsWith ".lean" && !(excludedLeanFiles.contains name) then
+      results := results ++ [relPath]
+  return results
+
+/-- Resolve the `lean4-proofs` directory relative to `manifestPath`,
+    matching `verifier_lib/manifest.py`. -/
+def resolveProofDir (manifestPath : String) (proofFiles : List ProofFileEntry) : IO System.FilePath := do
+  let mPath : System.FilePath := manifestPath
+  let manifestDir : System.FilePath := match mPath.parent with
+    | some dir => if dir.toString == "" then "." else dir
+    | none => "."
+  let directLeanDir := manifestDir / "lean4-proofs"
+  if (← directLeanDir.pathExists) && (← directLeanDir.isDir) then
+    return directLeanDir
+  for pf in proofFiles do
+    if ← (manifestDir / pf.file).pathExists then
+      return manifestDir
+  let fallbacks : List System.FilePath := ["lean4-proofs", "../lean4-proofs", "../../lean4-proofs", "."]
+  for cand in fallbacks do
+    if (← cand.pathExists) && (← cand.isDir) then
+      return cand
+  return directLeanDir
+
 -- Dynamic Runtime Verification
 
-def checkTheoremRuntime (t : TheoremEntry) : IO Bool := do
-  let pathsToTry := [
-    t.file,
-    "lean4-proofs/" ++ t.file,
-    "../lean4-proofs/" ++ t.file,
-    "../../lean4-proofs/" ++ t.file
-  ]
-  let mut foundPath := ""
-  for p in pathsToTry do
-    if ← System.FilePath.pathExists p then
-      foundPath := p
-      break
-  if foundPath == "" then
-    IO.eprintln s!"ERROR: Theorem file not found: {t.file}"
+def verifyProofFilesIO (proofFiles : List ProofFileEntry) (proofDir : System.FilePath) : IO (Option (List (String × String))) := do
+  if proofFiles.isEmpty then
+    IO.eprintln "ERROR: Manifest missing proof_files list."
+    return none
+
+  let mut missingFiles : List String := []
+  for pf in proofFiles do
+    let filePath := proofDir / pf.file
+    if !(← filePath.pathExists) || (← filePath.isDir) then
+      missingFiles := missingFiles ++ [pf.file]
+  if !missingFiles.isEmpty then
+    IO.eprintln s!"ERROR: Missing required proof source file(s): {String.intercalate ", " missingFiles}"
+    return none
+
+  let diskFiles := (← collectLeanProofFiles proofDir).mergeSort (· ≤ ·)
+  let registeredFiles := proofFiles.map (·.file)
+  for df in diskFiles do
+    if !(registeredFiles.contains df) then
+      IO.eprintln s!"ERROR: Unmanifested proof source file found on disk: {df}"
+      return none
+
+  let mut fileHashes : List (String × String) := []
+  for pf in proofFiles do
+    let filePath := proofDir / pf.file
+    let contentStr ← IO.FS.readFile filePath
+    if hasUnverifiedTactic contentStr then
+      IO.eprintln s!"ERROR: Unverified tactic ('sorry' or 'admit') detected in {pf.file}"
+      return none
+    let contentBytes ← IO.FS.readBinFile filePath
+    let computed := sha256 contentBytes
+    if computed != pf.checksum then
+      IO.eprintln s!"ERROR: Checksum mismatch for proof file '{pf.file}'. Expected: {pf.checksum}, Computed: {computed}"
+      return none
+    fileHashes := (pf.file, computed) :: fileHashes
+
+  IO.println s!"✓ All {proofFiles.length} proof file checksums verified."
+  return some fileHashes
+
+def checkTheoremRuntime (t : TheoremEntry) (proofDir : System.FilePath := ".") (fileHashes : List (String × String) := []) : IO Bool := do
+  if !(isManifestTheoremStatusValid t) then
+    if t.status == "conjectural" then
+      IO.eprintln s!"ERROR: Conjectural theorem '{t.name}' in {t.file} lacks non-empty hypothesis_dependency."
+    else
+      IO.eprintln s!"ERROR: Theorem '{t.name}' in {t.file} has invalid status '{t.status}'."
     return false
 
-  let contentStr ← IO.FS.readFile foundPath
-  if contentStr.contains "sorry" || contentStr.contains "admit" then
-    IO.eprintln s!"ERROR: Unverified tactic ('sorry' or 'admit') detected in theorem file: {t.file}"
-    return false
+  match fileHashes.lookup t.file with
+  | some computed =>
+    if computed != t.checksum then
+      IO.eprintln s!"ERROR: Checksum mismatch for theorem '{t.name}' in {t.file}. Expected: {t.checksum}, Computed: {computed}"
+      return false
+    return true
+  | none =>
+    let pathsToTry : List System.FilePath := [
+      proofDir / t.file,
+      t.file,
+      "lean4-proofs/" ++ t.file,
+      "../lean4-proofs/" ++ t.file,
+      "../../lean4-proofs/" ++ t.file
+    ]
+    let mut foundPath : Option System.FilePath := none
+    for p in pathsToTry do
+      if (← p.pathExists) && !(← p.isDir) then
+        foundPath := some p
+        break
+    match foundPath with
+    | none =>
+      IO.eprintln s!"ERROR: Theorem file not found: {t.file}"
+      return false
+    | some p =>
+      let contentStr ← IO.FS.readFile p
+      if hasUnverifiedTactic contentStr then
+        IO.eprintln s!"ERROR: Unverified tactic ('sorry' or 'admit') detected in theorem file: {t.file}"
+        return false
 
-  let contentBytes ← IO.FS.readBinFile foundPath
-  let computed := sha256 (computeTheoremPayload t.name t.file t.status contentBytes)
-  if computed != t.checksum then
-    IO.eprintln s!"ERROR: Checksum mismatch for {t.file}. Expected: {t.checksum}, Computed: {computed}"
-    return false
+      let contentBytes ← IO.FS.readBinFile p
+      let computed := sha256 (computeTheoremPayload t.name t.file t.status contentBytes)
+      if computed != t.checksum then
+        IO.eprintln s!"ERROR: Checksum mismatch for {t.file}. Expected: {t.checksum}, Computed: {computed}"
+        return false
 
-  return isTheoremValid t contentBytes
+      return isManifestTheoremValid t contentBytes
 
-def areAllTheoremsValidIO (theorems : List TheoremEntry) : IO Bool := do
+def areAllTheoremsValidIO (theorems : List TheoremEntry) (proofDir : System.FilePath := ".") (fileHashes : List (String × String) := []) : IO Bool := do
   let mut allValid := true
   for t in theorems do
-    if not (← checkTheoremRuntime t) then
+    if not (← checkTheoremRuntime t proofDir fileHashes) then
       allValid := false
+  if allValid then
+    IO.println s!"✓ All {theorems.length} theorem entries verified."
   return allValid
 
 def verifyCertificate (certJson : String) (manifest : Manifest) (manifestPath : String) (trustedPubKey : Option String) : IO (Except String String) := do
@@ -229,10 +454,16 @@ def verifyCertificate (certJson : String) (manifest : Manifest) (manifestPath : 
       let computedManifestHash := sha256 manifestBytes
       if computedManifestHash != manifestHash then
         return Except.error s!"ERROR: Manifest root hash mismatch! Expected: {manifestHash}, Computed: {computedManifestHash}"
-      else if not (← areAllTheoremsValidIO manifest.theorems) then
-        return Except.error "ERROR: Manifest contains invalid or modified theorems."
       else
-        return Except.ok "✓ Certificate successfully verified. Seal of Approval granted."
+        let proofDir ← resolveProofDir manifestPath manifest.proof_files
+        match ← verifyProofFilesIO manifest.proof_files proofDir with
+        | none =>
+          return Except.error "ERROR: Proof file integrity verification failed."
+        | some fileHashes =>
+          if not (← areAllTheoremsValidIO manifest.theorems proofDir fileHashes) then
+            return Except.error "ERROR: Manifest contains invalid or modified theorems."
+          else
+            return Except.ok "✓ Certificate successfully verified. Seal of Approval granted."
 
 end Validator
 

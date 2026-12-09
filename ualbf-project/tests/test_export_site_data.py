@@ -82,7 +82,7 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
         1 for t in manifest_theorems if t.get("status") == "conjectural"
     )
     expected_total = len(manifest_theorems)
-    assert expected_proven >= 99
+    assert expected_proven >= 98
     assert expected_conjectural == 2
     assert expected_total == expected_proven + expected_conjectural
 

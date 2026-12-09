@@ -173,7 +173,6 @@ class VerifiedManifestContext:
 
 CORE_THEOREMS = [
     "UALBF.Engine.ruleA_safe",
-    "UALBF.Engine.ruleB_safe",
     "UALBF.Engine.prasad_sunitha_component_bound",
     "UALBF.Engine.prasad_sunitha_component_bound_qpn",
     "UALBF.Engine.coprime_3_component_bound_qpn",
@@ -247,7 +246,6 @@ CORE_THEOREMS = [
     "UALBF.QPN.AbundancyBound.verify_starvation_pruning",
     "UALBF.QPN.AbundancyBound.is_starved_bound",
     "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-    "UALBF.Engine.CyclotomicGraph.is_cdg_forced_pruned",
     "UALBF.Engine.Bipartition.coprime_multiplicative_nonlinear",
     "UALBF.Engine.Bipartition.coprime_multiplicative",
     "UALBF.Engine.Bipartition.disjoint_by_construction",

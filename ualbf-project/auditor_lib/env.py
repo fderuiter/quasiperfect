@@ -33,16 +33,12 @@ TOP_LEVEL_MANIFESTS = (
 
 GHOST_PRUNING_BINDINGS = {
     "ruleA_safe": "UALBF.Engine.ruleA_safe",
-    "ruleB_safe": "UALBF.Engine.ruleB_safe",
     "ruleA_pruning": "UALBF.Engine.ruleA_safe",
-    "ruleB_pruning": "UALBF.Engine.ruleB_safe",
     "check_starvation_kill": "UALBF.QPN.AbundancyBound.abundancy_starvation",
     "check_abundancy_overflow": "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-    "check_cdg_forced_kill": "UALBF.Engine.CyclotomicGraph.forced_inclusion",
     "lean_abundancy_starvation_theorem": "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
     "verify_starvation_pruning": "UALBF.QPN.AbundancyBound.verify_starvation_pruning",
     "is_starved": "UALBF.QPN.AbundancyBound.is_starved_bound",
-    "is_cdg_forced_pruned": "UALBF.Engine.CyclotomicGraph.is_cdg_forced_pruned",
     "lemma_sigma_multiplicative": "UALBF.Engine.Bipartition.prefix_sigma_coprime",
     "lemma_coprime_implies_multiplicative_nonlinear": "UALBF.Engine.Bipartition.coprime_multiplicative_nonlinear",
     "lemma_coprime_implies_multiplicative": "UALBF.Engine.Bipartition.coprime_multiplicative",

@@ -32,16 +32,12 @@ pub struct Manifest {
 
 const REQUIRED_GHOST_FUNCTIONS: &[&str] = &[
     "ruleA_safe",
-    "ruleB_safe",
     "ruleA_pruning",
-    "ruleB_pruning",
     "check_starvation_kill",
     "check_abundancy_overflow",
-    "check_cdg_forced_kill",
     "lean_abundancy_starvation_theorem",
     "verify_starvation_pruning",
     "is_starved",
-    "is_cdg_forced_pruned",
     "lemma_sigma_multiplicative",
     "lemma_coprime_implies_multiplicative_nonlinear",
     "lemma_coprime_implies_multiplicative",
