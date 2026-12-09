@@ -5,6 +5,7 @@ use crate::distributed::{
     committed_witnesses_path, generate_work_units, staged_trace_path, write_checkpoint_atomic,
     write_sidecar_records_atomic, CheckpointNotifier, CheckpointSchema, CommittedUnitArtifact,
     CommittedUnitTelemetry, HandshakeConfig, RangeWorkUnit, StagedAttemptWitnesses,
+    DEFAULT_MAX_RETRIES,
 };
 use crate::math::factorization::{CompositenessWitness, ScopedCompositenessWitnessGuard};
 use crate::math_utils::SigmaCache;
@@ -54,10 +55,11 @@ struct StandaloneState {
     pending: Vec<RangeWorkUnit>,
     active: HashMap<usize, RangeWorkUnit>,
     completed: HashSet<RangeWorkUnit>,
+    retries: HashMap<RangeWorkUnit, usize>,
     committed_units: HashMap<RangeWorkUnit, CommittedUnitArtifact>,
     pending_witnesses: Vec<(PathBuf, StagedAttemptWitnesses)>,
     next_attempt_id: u64,
-    unrecovered_math_interruptions: usize,
+    unit_interruption_counts: HashMap<RangeWorkUnit, usize>,
     dirty: bool,
 }
 
@@ -65,6 +67,7 @@ struct RawStandaloneSnapshot {
     active: Vec<RangeWorkUnit>,
     pending: Vec<RangeWorkUnit>,
     completed: Vec<RangeWorkUnit>,
+    retries: Vec<(RangeWorkUnit, usize)>,
     committed_units: Vec<CommittedUnitArtifact>,
     next_attempt_id: u64,
     pending_witnesses: Vec<(PathBuf, StagedAttemptWitnesses)>,
@@ -79,6 +82,7 @@ impl StandaloneState {
             active: self.active.values().cloned().collect(),
             pending: self.pending.clone(),
             completed: self.completed.iter().cloned().collect(),
+            retries: self.retries.iter().map(|(k, v)| (k.clone(), *v)).collect(),
             committed_units: self.committed_units.values().cloned().collect(),
             next_attempt_id: self.next_attempt_id,
             pending_witnesses: std::mem::take(&mut self.pending_witnesses),
@@ -100,13 +104,19 @@ impl RawStandaloneSnapshot {
                 .then_with(|| a.start_bound.cmp(&b.start_bound))
                 .then_with(|| a.end_bound.cmp(&b.end_bound))
         });
+        self.retries.sort_by(|(a, _), (b, _)| {
+            a.partition
+                .cmp(&b.partition)
+                .then_with(|| a.start_bound.cmp(&b.start_bound))
+                .then_with(|| a.end_bound.cmp(&b.end_bound))
+        });
         self.committed_units.sort_by_key(|a| a.work_unit_id);
 
         CheckpointSchema {
             active: self.active,
             pending: self.pending,
             completed: self.completed,
-            retries: Vec::new(),
+            retries: self.retries,
             committed_units: self.committed_units,
             next_attempt_id: self.next_attempt_id,
             handshake_config: Some(handshake_config.clone()),
@@ -416,6 +426,7 @@ where
     let staging_dir = prepared.staging_dir;
     let initial_queue = prepared.initial_queue;
     let completed_vec = prepared.completed;
+    let initial_retries = prepared.retries;
     let committed_units = prepared.committed_units;
     let next_attempt_id = prepared.next_attempt_id;
 
@@ -440,10 +451,11 @@ where
         pending: initial_queue,
         active: HashMap::new(),
         completed: completed_set,
+        retries: initial_retries,
         committed_units,
         pending_witnesses: Vec::new(),
         next_attempt_id,
-        unrecovered_math_interruptions: 0,
+        unit_interruption_counts: HashMap::new(),
         dirty: false,
     }));
 
@@ -451,6 +463,7 @@ where
     let checkpoint_notifier = CheckpointNotifier::new(false);
     let persist_error: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let persist_abort = Arc::new(AtomicBool::new(false));
+    let retry_exhausted = Arc::new(AtomicBool::new(false));
 
     let writer_handle = {
         let notifier = checkpoint_notifier.clone();
@@ -558,7 +571,10 @@ where
     rayon::scope(|s| {
         for _ in 0..num_workers {
             s.spawn(|_| loop {
-                if shutdown_flag.load(Ordering::Acquire) || persist_abort.load(Ordering::Acquire) {
+                if shutdown_flag.load(Ordering::Acquire)
+                    || persist_abort.load(Ordering::Acquire)
+                    || retry_exhausted.load(Ordering::Acquire)
+                {
                     break;
                 }
 
@@ -566,6 +582,7 @@ where
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     if shutdown_flag.load(Ordering::Acquire)
                         || persist_abort.load(Ordering::Acquire)
+                        || retry_exhausted.load(Ordering::Acquire)
                     {
                         None
                     } else if let Some(unit) = st.pending.pop() {
@@ -603,19 +620,45 @@ where
                             let _ = std::fs::remove_file(tp);
                         }
                     }
-                    {
+                    let exceeded_retries = {
                         let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                         st.active.remove(&work_unit_id);
+                        let exceeded = if !interrupted_by_signal && !aborted_by_persist {
+                            *st.unit_interruption_counts
+                                .entry(unit.clone())
+                                .or_insert(0) += outcome.math_interruptions;
+                            let current_retries = st.retries.entry(unit.clone()).or_insert(0);
+                            *current_retries += 1;
+                            let attempt_count = *current_retries;
+                            if attempt_count > DEFAULT_MAX_RETRIES {
+                                eprintln!(
+                                    "FATAL: Standalone work unit {:?} exceeded maximum retry limit ({}/{}). Stopping search execution.",
+                                    unit, attempt_count, DEFAULT_MAX_RETRIES
+                                );
+                                retry_exhausted.store(true, Ordering::Release);
+                                true
+                            } else {
+                                eprintln!(
+                                    "Standalone work unit {:?} interrupted due to {} math error(s); attempt {}/{}. Re-queueing task.",
+                                    unit, outcome.math_interruptions, attempt_count, DEFAULT_MAX_RETRIES
+                                );
+                                false
+                            }
+                        } else {
+                            false
+                        };
                         st.pending.push(unit);
-                        if !interrupted_by_signal && !aborted_by_persist {
-                            st.unrecovered_math_interruptions += outcome.math_interruptions;
-                        }
                         st.dirty = true;
-                    }
+                        exceeded
+                    };
                     if !aborted_by_persist {
                         checkpoint_notifier.mark_dirty();
                     }
-                    if interrupted_by_signal || aborted_by_persist {
+                    if interrupted_by_signal
+                        || aborted_by_persist
+                        || exceeded_retries
+                        || retry_exhausted.load(Ordering::Acquire)
+                    {
                         break;
                     }
                     continue;
@@ -693,6 +736,8 @@ where
                 {
                     let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                     st.active.remove(&work_unit_id);
+                    st.retries.remove(&unit);
+                    st.unit_interruption_counts.remove(&unit);
                     let is_new = st.completed.insert(unit.clone());
                     if is_new {
                         let witnesses_path = if let Some((dst, dst_str, payload)) = pending_witness
@@ -730,12 +775,14 @@ where
         let needs_final_flush = {
             let st = state.lock().unwrap_or_else(|e| e.into_inner());
             let completed_work_units = st.completed.len();
+            let unrecovered_math_interruptions: usize = st.unit_interruption_counts.values().sum();
             let is_complete = total_units > 0
                 && completed_work_units >= total_units
                 && st.pending.is_empty()
                 && st.active.is_empty()
-                && st.unrecovered_math_interruptions == 0
-                && !interrupted_by_signal;
+                && unrecovered_math_interruptions == 0
+                && !interrupted_by_signal
+                && !retry_exhausted.load(Ordering::Acquire);
             !is_complete || st.dirty || !st.pending_witnesses.is_empty()
         };
         if needs_final_flush {
@@ -759,12 +806,14 @@ where
         .into_inner()
         .unwrap_or_else(|e| e.into_inner());
     let completed_work_units = st.completed.len();
+    let unrecovered_math_interruptions: usize = st.unit_interruption_counts.values().sum();
     let is_complete = total_units > 0
         && completed_work_units >= total_units
         && st.pending.is_empty()
         && st.active.is_empty()
-        && st.unrecovered_math_interruptions == 0
-        && !interrupted_by_signal;
+        && unrecovered_math_interruptions == 0
+        && !interrupted_by_signal
+        && !retry_exhausted.load(Ordering::Acquire);
 
     // Aggregate telemetry, ranges, trace paths, and witnesses deterministically by work_unit_id.
     let mut committed_list: Vec<CommittedUnitArtifact> =
@@ -816,7 +865,7 @@ where
             abundance_pruned,
             raycast_pruned,
             search_space_density: 0.0,
-            math_interruptions: st.unrecovered_math_interruptions,
+            math_interruptions: unrecovered_math_interruptions,
             boundary_pruned,
         },
         completed_ranges,
@@ -1897,5 +1946,198 @@ mod tests {
                 unit_id
             );
         }
+    }
+
+    #[test]
+    fn test_standalone_math_interruption_terminates_after_max_retries() {
+        let tmp = TempTestDir::new("math_interruption_retry_cap");
+        let ckpt = tmp.path().join("retry_cap_ckpt.json");
+        let units = sample_units(1);
+        let handshake = sample_handshake();
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+
+        // 1. Persistent math_interruptions > 0 must terminate after DEFAULT_MAX_RETRIES (3) retries
+        //    (initial attempt + 3 retries = 4 total attempts), set is_complete = false, and preserve checkpoint.
+        let attempts = AtomicUsize::new(0);
+        let flag = AtomicBool::new(false);
+        let out = run_standalone_with_executor(
+            units.clone(),
+            &cfg,
+            &handshake,
+            &flag,
+            |_, _, _, _, _| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                UnitExecutionOutcome {
+                    telemetry: CommittedUnitTelemetry::default(),
+                    math_interruptions: 1,
+                    lattice_witnesses: vec![],
+                    compositeness_witnesses: vec![],
+                    unresolved_candidates: vec![],
+                }
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            DEFAULT_MAX_RETRIES + 1,
+            "Standalone runner must attempt initial execution plus DEFAULT_MAX_RETRIES retries"
+        );
+        assert!(!out.is_complete);
+        assert!(!out.interrupted_by_signal);
+        assert_eq!(out.telemetry.math_interruptions, DEFAULT_MAX_RETRIES + 1);
+        assert!(out.completed_ranges.is_empty());
+        assert!(
+            ckpt.exists(),
+            "Checkpoint must be preserved on retry exhaustion"
+        );
+
+        let saved: CheckpointSchema =
+            serde_json::from_str(&std::fs::read_to_string(&ckpt).unwrap()).unwrap();
+        assert_eq!(saved.pending, units);
+        assert!(saved.active.is_empty());
+        assert!(saved.completed.is_empty());
+        assert_eq!(
+            saved.retries,
+            vec![(units[0].clone(), DEFAULT_MAX_RETRIES + 1)]
+        );
+
+        // 2. Transient math_interruptions > 0 that succeeds within DEFAULT_MAX_RETRIES must recover cleanly.
+        let transient_ckpt = tmp.path().join("transient_retry_ckpt.json");
+        let transient_cfg = StandaloneCheckpointConfig {
+            checkpoint_path: transient_ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+        let transient_attempts = AtomicUsize::new(0);
+        let out_recovered = run_standalone_with_executor(
+            units.clone(),
+            &transient_cfg,
+            &handshake,
+            &flag,
+            |_, _, _, _, _| {
+                let n = transient_attempts.fetch_add(1, Ordering::SeqCst);
+                UnitExecutionOutcome {
+                    telemetry: CommittedUnitTelemetry {
+                        total_branches: 10,
+                        abundance_pruned: 1,
+                        raycast_pruned: 0,
+                        boundary_pruned: 0,
+                    },
+                    math_interruptions: if n < 2 { 1 } else { 0 },
+                    lattice_witnesses: vec![],
+                    compositeness_witnesses: vec![],
+                    unresolved_candidates: vec![],
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(transient_attempts.load(Ordering::SeqCst), 3);
+        assert!(out_recovered.is_complete);
+        assert_eq!(out_recovered.telemetry.math_interruptions, 0);
+        assert_eq!(out_recovered.completed_ranges.len(), 1);
+    }
+
+    #[test]
+    fn test_standalone_e2e_real_raycast_defers_and_resolves_sidecar_candidate() {
+        use crate::distributed::merge_committed_sidecars;
+        use crate::sidecar_resolver::{run_sidecar_post_pass, SidecarResolutionBudget};
+
+        crate::lean_ffi::initialize_lean_runtime();
+
+        let tmp = TempTestDir::new("e2e_real_raycast_sidecar");
+        let ckpt = tmp.path().join("e2e_raycast_ckpt.json");
+        let merged_sidecar = tmp.path().join("e2e_raycast_sidecar.log");
+
+        // z = M_61^3 = (2^61 - 1)^3 is a 183-bit odd composite (> 2^128, < 2^256).
+        // Fast-path Pollard-rho in phase4_exact_ray_casting cannot factor M_61^3 within its budget,
+        // so it records an UnresolvedCandidateRecord and returns Handled with math_interruptions = 0.
+        // In run_sidecar_post_pass, BigUint perfect-power splitting (nth_root(3)) + Pocklington
+        // primality proof on M_61 (where M_61 - 1 = 2 * (2^60 - 1) is 1321-smooth) resolves it cleanly.
+        let m61 = (Uint::one() << 61u32) - Uint::one();
+        let z_unresolved = m61 * m61 * m61;
+        let target_min = z_unresolved * z_unresolved;
+        let target_max = (z_unresolved + Uint::one()) * (z_unresolved + Uint::one());
+
+        // div3 partition has a single component p=3 (n_l=9, s_l=13) where 2*9*z^2 + 1 ≡ 0 (mod 13)
+        // has no quadratic residue solutions (instant Handled), while empty coprime3 partition
+        // enters phase4_exact_ray_casting directly on root prefix (n_l=1, s_l=1) over [z, z+1].
+        let div3_components = vec![PrimePower {
+            p: 3,
+            two_e: 2,
+            val: Uint::from_u32(9),
+            sigma: Uint::from_u32(13),
+            sigma_factors: vec![Uint::from_u32(13)],
+            needs_rho: vec![],
+            abundance_fp: 1_444_444_444_444,
+        }];
+        let coprime3_components: Vec<PrimePower> = vec![];
+        let sigma_cache = SigmaCache::new();
+        let stop_threshold = Uint::from_u32(9);
+        let suffix_abundance = vec![2_000_000_000_000u128; 4];
+
+        let cfg = StandaloneCheckpointConfig {
+            checkpoint_path: ckpt.to_string_lossy().to_string(),
+            checkpoint_interval_sec: 0,
+            no_resume: true,
+            trace_enabled: false,
+        };
+        let handshake = sample_handshake();
+        let shutdown = AtomicBool::new(false);
+
+        let out = run_standalone_with_checkpoint(
+            &div3_components,
+            &sigma_cache,
+            &coprime3_components,
+            &sigma_cache,
+            &stop_threshold,
+            &target_min,
+            &target_max,
+            &[],
+            &suffix_abundance,
+            None,
+            &cfg,
+            &handshake,
+            &shutdown,
+        )
+        .unwrap();
+
+        assert!(
+            out.is_complete,
+            "Standalone run with deferred raycast candidate must complete without deadlocking"
+        );
+        assert_eq!(out.telemetry.math_interruptions, 0);
+        assert!(
+            !out.committed_sidecar_paths.is_empty(),
+            "Expected committed sidecar artifact for deferred raycast candidate"
+        );
+
+        merge_committed_sidecars(
+            &out.committed_sidecar_paths,
+            &merged_sidecar.to_string_lossy(),
+        )
+        .unwrap();
+        let merged_content = std::fs::read_to_string(&merged_sidecar).unwrap();
+        assert!(
+            merged_content.contains(&z_unresolved.to_string()),
+            "Merged sidecar must contain deferred candidate z = M_61^3"
+        );
+
+        crate::sidecar_resolver::clear_pending_unresolved_candidates();
+        let summary = run_sidecar_post_pass(
+            &merged_sidecar.to_string_lossy(),
+            SidecarResolutionBudget::default(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(summary.total_candidates, 1);
+        assert_eq!(summary.resolved_non_matches, 1);
+        assert_eq!(summary.unresolved_count, 0);
     }
 }

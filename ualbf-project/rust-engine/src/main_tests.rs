@@ -404,7 +404,7 @@ fn test_engine_cli_emit_proof_tree_validation() {
     let help = <EngineCli as clap::CommandFactory>::command()
         .render_long_help()
         .to_string();
-    assert!(help.contains("1000000000000"));
+    assert!(help.contains("1000000000000000000"));
     assert!(help.contains("base-10"));
 }
 

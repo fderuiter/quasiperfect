@@ -40,6 +40,14 @@ fn spawn_stdout_reporter() -> (
     (tx, handle)
 }
 
+fn proof_tree_bound_log10(bound: u128) -> u32 {
+    if bound == 0 {
+        0
+    } else {
+        bound.ilog10()
+    }
+}
+
 pub(crate) fn run_engine(cli: EngineCli) {
     if let Some(proof_tree_args) = cli.emit_proof_tree {
         let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
@@ -54,6 +62,21 @@ pub(crate) fn run_engine(cli: EngineCli) {
             );
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
+
+        let bound_log10 = proof_tree_bound_log10(bound);
+        let proof_tree_start = std::time::Instant::now();
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::SearchScope {
+                target_min_log10: 0,
+                target_max_log10: bound_log10,
+                sieve_limit: 0,
+                max_exponent: 0,
+                exhaustive: true,
+                omitted_tail_coverage: None,
+            })
+            .unwrap()
+        );
 
         let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         #[cfg(unix)]
@@ -102,6 +125,18 @@ pub(crate) fn run_engine(cli: EngineCli) {
             );
             std::process::exit(EXIT_RUNTIME_IO_ERROR);
         }
+        println!(
+            "{}",
+            serde_json::to_string(&crate::events::SearchEvent::Done {
+                target_min_log10: 0,
+                target_max_log10: bound_log10,
+                elapsed_ms: proof_tree_start.elapsed().as_millis() as u64,
+                exhaustive: true,
+                sieve_limit: 0,
+                max_exponent: 0,
+            })
+            .unwrap()
+        );
         println!(
             "Emitted proof-tree certificate for N <= {} to {}",
             bound, out_path
@@ -525,18 +560,33 @@ pub(crate) fn run_engine(cli: EngineCli) {
             let _ = handle.join();
         }
         let depth_limit = 1; // shallow DFS depths
-        let mut work_units = distributed::generate_work_units(
-            &div3_components,
-            &target_bound,
-            depth_limit,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-        );
-        work_units.extend(distributed::generate_work_units(
-            &coprime3_components,
-            &target_bound,
-            depth_limit,
-            crate::obstruction::Mod3Partition::CoprimeTo3,
-        ));
+        let work_units = if sieve_limit == 0 && max_exponent == 0 {
+            let mut units = distributed::generate_recursive_work_units(
+                &target_bound,
+                depth_limit,
+                crate::obstruction::Mod3Partition::DivisibleBy3,
+            );
+            units.extend(distributed::generate_recursive_work_units(
+                &target_bound,
+                depth_limit,
+                crate::obstruction::Mod3Partition::CoprimeTo3,
+            ));
+            units
+        } else {
+            let mut units = distributed::generate_work_units(
+                &div3_components,
+                &target_bound,
+                depth_limit,
+                crate::obstruction::Mod3Partition::DivisibleBy3,
+            );
+            units.extend(distributed::generate_work_units(
+                &coprime3_components,
+                &target_bound,
+                depth_limit,
+                crate::obstruction::Mod3Partition::CoprimeTo3,
+            ));
+            units
+        };
         let total_work_units = work_units.len();
         let addr = config.controller_addr.clone();
         let controller_ckpt_cfg = distributed::ControllerCheckpointConfig {

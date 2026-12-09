@@ -159,6 +159,51 @@ def _validate_envelope_telemetry(
                 f"Got:                          {actual_val}"
             )
 
+    for bound_field in ("sieve_limit", "max_exponent"):
+        first_val = leaf_tels[0].get(bound_field)
+        for idx, t in enumerate(leaf_tels[1:], start=1):
+            curr_val = t.get(bound_field)
+            if curr_val != first_val or type(curr_val) is not type(first_val):
+                raise CertificateValidationError(
+                    f"Leaf certificate telemetry has mismatched '{bound_field}' values "
+                    f"(leaf 0: {first_val!r}, leaf {idx}: {curr_val!r})."
+                )
+        if bound_field in top_telemetry:
+            top_val = top_telemetry[bound_field]
+            if top_val != first_val or type(top_val) is not type(first_val):
+                raise CertificateValidationError(
+                    f"Top-level telemetry field '{bound_field}' mismatch! "
+                    f"Expected homogeneous leaf value: {first_val!r}, got: {top_val!r}."
+                )
+
+    top_profile = top_telemetry.get("verification_profile")
+    if isinstance(top_profile, dict) and "sampling_rate" in top_profile:
+        top_rate = top_profile["sampling_rate"]
+        if not isinstance(top_rate, (int, float)) or isinstance(top_rate, bool):
+            raise CertificateValidationError(
+                f"Top-level telemetry verification_profile.sampling_rate must be numeric, got {top_rate!r}."
+            )
+        leaf_rates: list[float] = []
+        for idx, t in enumerate(leaf_tels):
+            leaf_profile = t.get("verification_profile")
+            if (
+                not isinstance(leaf_profile, dict)
+                or "sampling_rate" not in leaf_profile
+                or not isinstance(leaf_profile["sampling_rate"], (int, float))
+                or isinstance(leaf_profile["sampling_rate"], bool)
+            ):
+                raise CertificateValidationError(
+                    f"Top-level telemetry declares sampling_rate={top_rate}, "
+                    f"but leaf certificate #{idx} lacks a valid verification_profile.sampling_rate."
+                )
+            leaf_rates.append(float(leaf_profile["sampling_rate"]))
+        min_leaf_rate = min(leaf_rates)
+        if float(top_rate) > min_leaf_rate:
+            raise CertificateValidationError(
+                f"Top-level telemetry verification_profile.sampling_rate ({top_rate}) "
+                f"exceeds minimum leaf sampling_rate ({min_leaf_rate})."
+            )
+
 
 def verify_meta_certificate_envelope(
     meta_cert_data: dict,

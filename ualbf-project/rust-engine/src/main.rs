@@ -102,19 +102,19 @@ fn parse_proof_tree_bound(raw: &str) -> Result<u128, String> {
     let max_bound = dfs_tree::PROOF_TREE_MAX_BOUND;
     if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
         return Err(format!(
-            "Invalid --emit-proof-tree bound '{}': BOUND must be a non-negative base-10 integer in 0..={} (10^12).\n{}",
+            "Invalid --emit-proof-tree bound '{}': BOUND must be a non-negative base-10 integer in 0..={} (10^18).\n{}",
             raw, max_bound, PROOF_TREE_USAGE_HINT
         ));
     }
     let bound = raw.parse::<u128>().map_err(|_| {
         format!(
-            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^12).\n{}",
+            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^18).\n{}",
             raw, max_bound, PROOF_TREE_USAGE_HINT
         )
     })?;
     if bound > max_bound {
         return Err(format!(
-            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^12).\n{}",
+            "Invalid --emit-proof-tree bound '{}': exceeds the maximum supported safe bound of {} (10^18).\n{}",
             raw, max_bound, PROOF_TREE_USAGE_HINT
         ));
     }
