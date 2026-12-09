@@ -7,10 +7,10 @@ import os
 import sys
 
 import manifest_util
-
 from docs_validation_lib import resolve_validate_docs_attr
 from docs_validation_lib.alignment import (
     validate_active_file_indices,
+    validate_agents_guide_parity,
     validate_auditor_doc_checks,
     validate_dashboard_cli_flags,
     validate_doc_drift,
@@ -330,6 +330,7 @@ def main(argv: list[str] | None = None) -> None:
         ("validate_doc_drift", validate_doc_drift),
         ("validate_removed_identifiers", validate_removed_identifiers),
         ("validate_nix_checks_alignment", validate_nix_checks_alignment),
+        ("validate_agents_guide_parity", validate_agents_guide_parity),
         ("validate_dashboard_cli_flags", validate_dashboard_cli_flags),
         ("validate_active_file_indices", validate_active_file_indices),
     ]

@@ -7,8 +7,9 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-import auditor
 import pytest
+
+import auditor
 
 
 def test_proof_audit_staging_workspace_immutability(isolated_workspace):

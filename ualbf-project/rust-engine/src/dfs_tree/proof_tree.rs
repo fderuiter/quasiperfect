@@ -742,8 +742,9 @@ fn try_close_as_leaf(
         return Ok(Some(CertLeafReason::AbundancyOverflow));
     }
 
-    // 3. Direct mod-8 exponent bounds (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`) and
-    //    modular sieve obstructions on assigned exact prime-power valuations.
+    // 3. Direct mod-8 exponent bounds (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`,
+    //    `qpn_exp_mod8_1`) and modular sieve obstructions on assigned exact
+    //    prime-power valuations.
     let div_by_3 = state.prime_divides(3);
     for &(p, e) in &state.exact_vals {
         let two_e = e.checked_mul(2).ok_or(ProofTreeError::ArithmeticOverflow {
@@ -751,6 +752,7 @@ fn try_close_as_leaf(
         })?;
         if (p % 8 == 3 && !two_e.is_multiple_of(4))
             || (p % 8 == 5 && two_e % 8 != 0 && two_e % 8 != 6)
+            || (p % 8 == 1 && two_e % 8 != 0 && two_e % 8 != 2)
         {
             return Ok(Some(CertLeafReason::Mod8ExpBound { p, e }));
         }

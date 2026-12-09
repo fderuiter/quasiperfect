@@ -1,6 +1,7 @@
 from fractions import Fraction
 
 import pytest
+
 from matrix_utils import (
     compute_target_penalty,
     exact_det,

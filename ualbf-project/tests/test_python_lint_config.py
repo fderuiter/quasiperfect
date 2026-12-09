@@ -54,19 +54,35 @@ def test_flake8_config_removed_and_black_replaced_by_ruff():
     assert "ruff" in config.get("tool", {})
 
 
+EXPECTED_RUFF_SRC = [
+    "ualbf-project",
+    "ualbf-project/scripts",
+    "ualbf-project/paper",
+]
+
+EXPECTED_E402_PER_FILE_IGNORES = {
+    "ualbf-project/paper/ingest_cert.py": ["E402"],
+    "ualbf-project/scripts/export_lean_specs.py": ["E402"],
+    "ualbf-project/scripts/validate_docs.py": ["E402"],
+    "ualbf-project/scripts/validate_paper.py": ["E402"],
+    "ualbf-project/scripts/verify_paper_sync.py": ["E402"],
+}
+
+
 def test_ruff_rules_and_excludes_match_requirements():
     config = _load_pyproject()
     ruff_cfg = config["tool"]["ruff"]
+    assert ruff_cfg["src"] == EXPECTED_RUFF_SRC
     assert ruff_cfg["extend-exclude"] == EXPECTED_EXCLUDED_DIRS
 
     lint_cfg = ruff_cfg["lint"]
-    assert lint_cfg["select"] == ["E", "F", "W", "B", "UP", "SIM", "I"]
+    assert lint_cfg["select"] == ["E", "F", "W", "B", "UP", "SIM", "I", "RUF100"]
     assert lint_cfg["ignore"] == ["E501", "E203"]
     assert "E402" not in lint_cfg["ignore"]
 
     per_file = lint_cfg["per-file-ignores"]
-    assert per_file, (
-        "Expected explicit E402 per-file ignores for path-bootstrapping scripts/tests"
+    assert per_file == EXPECTED_E402_PER_FILE_IGNORES, (
+        "Expected explicit E402 per-file ignores only for path-bootstrapping CLI scripts"
     )
     for path_key, codes in per_file.items():
         assert codes == ["E402"], f"Unexpected per-file ignore for {path_key}: {codes}"

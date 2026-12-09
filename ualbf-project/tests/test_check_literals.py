@@ -16,8 +16,9 @@ import os
 import re
 import sys
 
-import check_literals
 import pytest
+
+import check_literals
 from check_literals import FORBIDDEN_PATTERNS, strip_comments
 
 project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

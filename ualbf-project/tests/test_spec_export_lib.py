@@ -6,8 +6,9 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-import export_lean_specs
 import pytest
+
+import export_lean_specs
 from spec_export_lib import (
     SPEC_FILES,
     c_gen,

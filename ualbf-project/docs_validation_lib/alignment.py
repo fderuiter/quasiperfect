@@ -66,6 +66,20 @@ REMOVED_IDENTIFIER_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         re.compile(r"\bcdg_forced_cascade\b", re.IGNORECASE),
         "Removed pruning identifier `cdg_forced_cascade` detected outside a historical note.",
     ),
+    (
+        "removed-test-verify-cert",
+        re.compile(r"\btest_verify_cert\.py\b", re.IGNORECASE),
+        "Removed monolithic test module `test_verify_cert.py` detected outside a historical note; use `test_verify_cert_*.py`.",
+    ),
+)
+
+AGENTS_CI_CHECK_TOKENS: tuple[tuple[str, str], ...] = (
+    ("verify-rust-release-tests", "--emit-proof-tree-bundle"),
+    ("verify-rust-release-tests", "--proof-tree-bundle"),
+    ("verify-rust-release-tests", "UALBF.Certificate.Bound10Cert"),
+    ("verify-frontend", "checks.${NIX_ARCH}.site"),
+    ("verify-frontend", "checks.${NIX_ARCH}.frontend-static"),
+    ("verify-frontend", "siteNpmDepsHash"),
 )
 
 HISTORICAL_NOTE_PATTERN: re.Pattern[str] = re.compile(
@@ -149,6 +163,7 @@ def validate_doc_drift(repo_root: str) -> bool:
     monorepo_root = _resolve_monorepo_root(repo_root)
     candidate_docs = [
         os.path.join(monorepo_root, "README.md"),
+        os.path.join(monorepo_root, "AGENTS.md"),
         os.path.join(monorepo_root, "ualbf-project", "TODO.md"),
         os.path.join(monorepo_root, "ualbf-project", "lean4-proofs", "README.md"),
         os.path.join(monorepo_root, "ualbf-project", "rust-engine", "README.md"),
@@ -613,6 +628,128 @@ def validate_removed_identifiers(repo_root: str) -> bool:
             )
         print(
             "\nRemedy: Remove the obsolete identifier or mark the line as an explicit historical note.",
+            file=sys.stderr,
+        )
+        return False
+
+    return True
+
+
+def _extract_make_check_targets(makefile_content: str) -> list[str]:
+    """Extract prerequisite target names from the `check:` rule in ualbf-project/Makefile."""
+    for line in makefile_content.splitlines():
+        match = re.match(r"^check\s*:\s*([^#\n]+)", line)
+        if match:
+            prereqs = match.group(1).strip().split()
+            return [t for t in prereqs if not t.startswith("$")]
+    return []
+
+
+def _extract_pre_commit_hook_ids(pre_commit_content: str) -> list[str]:
+    """Extract hook IDs from `.pre-commit-config.yaml`."""
+    return re.findall(
+        r"^\s*-\s*id:\s*([A-Za-z0-9_-]+)\s*$", pre_commit_content, re.MULTILINE
+    )
+
+
+def _extract_ci_job_block(ci_content: str, job_name: str) -> str:
+    """Extract the indented YAML block for a top-level job under `jobs:` in ci.yml."""
+    lines = ci_content.splitlines()
+    start_idx: int | None = None
+    job_header_re = re.compile(rf"^  {re.escape(job_name)}:\s*$")
+    next_job_re = re.compile(r"^  [A-Za-z0-9_-]+:\s*$")
+    for idx, line in enumerate(lines):
+        if start_idx is None:
+            if job_header_re.match(line):
+                start_idx = idx + 1
+        elif next_job_re.match(line):
+            return "\n".join(lines[start_idx:idx])
+    if start_idx is not None:
+        return "\n".join(lines[start_idx:])
+    return ""
+
+
+def _has_token(text: str, token: str) -> bool:
+    """Return True if `token` appears in `text` as a standalone identifier token."""
+    return (
+        re.search(rf"(?<![A-Za-z0-9_-]){re.escape(token)}(?![A-Za-z0-9_-])", text)
+        is not None
+    )
+
+
+def validate_agents_guide_parity(repo_root: str) -> bool:
+    """Verify AGENTS.md stays in parity with Makefile `check` targets, pre-commit hook IDs, and key CI gates."""
+    monorepo_root = _resolve_monorepo_root(repo_root)
+    agents_path = os.path.join(monorepo_root, "AGENTS.md")
+    if not os.path.isfile(agents_path):
+        return True
+
+    try:
+        with open(agents_path, encoding="utf-8") as fh:
+            agents_content = fh.read()
+    except OSError as exc:
+        print(f"Error reading AGENTS.md: {exc}", file=sys.stderr)
+        return False
+
+    findings: list[str] = []
+
+    makefile_path = os.path.join(monorepo_root, "ualbf-project", "Makefile")
+    if os.path.isfile(makefile_path):
+        try:
+            with open(makefile_path, encoding="utf-8") as fh:
+                makefile_content = fh.read()
+        except OSError as exc:
+            print(f"Error reading ualbf-project/Makefile: {exc}", file=sys.stderr)
+            return False
+
+        for target in _extract_make_check_targets(makefile_content):
+            if not _has_token(agents_content, target):
+                findings.append(
+                    f"Makefile `check` target `{target}` is not documented in AGENTS.md."
+                )
+
+    pre_commit_path = os.path.join(monorepo_root, ".pre-commit-config.yaml")
+    if os.path.isfile(pre_commit_path):
+        try:
+            with open(pre_commit_path, encoding="utf-8") as fh:
+                pre_commit_content = fh.read()
+        except OSError as exc:
+            print(f"Error reading .pre-commit-config.yaml: {exc}", file=sys.stderr)
+            return False
+
+        for hook_id in _extract_pre_commit_hook_ids(pre_commit_content):
+            if not _has_token(agents_content, hook_id):
+                findings.append(
+                    f"Pre-commit hook `{hook_id}` from .pre-commit-config.yaml is not documented in AGENTS.md."
+                )
+
+    ci_path = os.path.join(monorepo_root, ".github", "workflows", "ci.yml")
+    if os.path.isfile(ci_path):
+        try:
+            with open(ci_path, encoding="utf-8") as fh:
+                ci_content = fh.read()
+        except OSError as exc:
+            print(f"Error reading .github/workflows/ci.yml: {exc}", file=sys.stderr)
+            return False
+
+        job_blocks: dict[str, str] = {}
+        for job_name, token in AGENTS_CI_CHECK_TOKENS:
+            if job_name not in job_blocks:
+                job_blocks[job_name] = _extract_ci_job_block(ci_content, job_name)
+            if token in job_blocks[job_name] and token not in agents_content:
+                findings.append(
+                    f"CI job `{job_name}` check `{token}` from .github/workflows/ci.yml is not documented in AGENTS.md."
+                )
+
+    if findings:
+        print(
+            "Error: AGENTS.md guide parity check failed! The following gates are missing from AGENTS.md:",
+            file=sys.stderr,
+        )
+        for finding in findings:
+            print(f"  - {finding}", file=sys.stderr)
+        print(
+            "\nRemedy: Sync AGENTS.md with ualbf-project/Makefile, .pre-commit-config.yaml, and .github/workflows/ci.yml.",
             file=sys.stderr,
         )
         return False
