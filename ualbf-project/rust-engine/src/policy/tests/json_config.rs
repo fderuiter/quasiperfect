@@ -255,14 +255,47 @@ fn test_json_config_mode_compatibility_and_conflicts() {
     ));
     fs::create_dir_all(&dir).unwrap();
 
-    // 1. no_resume in JSON with controller mode -> IncompatibleModeOption naming config.no_resume
-    let ctrl_bad = dir.join("ctrl_bad.json");
-    fs::write(&ctrl_bad, r#"{"mode": "controller", "no_resume": true}"#).unwrap();
+    // 1. no_resume and checkpoint_interval_sec in JSON with controller mode -> accepted,
+    //    and --no-resume=false on CLI overrides config.no_resume; worker mode still rejects config.no_resume
+    let ctrl_ckpt = dir.join("ctrl_ckpt.json");
+    fs::write(
+        &ctrl_ckpt,
+        r#"{"mode": "controller", "no_resume": true, "checkpoint_interval_sec": 15}"#,
+    )
+    .unwrap();
+    let cfg = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--config".to_string(),
+            ctrl_ckpt.to_str().unwrap().to_string(),
+        ],
+        vec![],
+    )
+    .expect("controller JSON config should accept no_resume and checkpoint_interval_sec");
+    assert_eq!(cfg.mode, "controller");
+    assert!(cfg.no_resume);
+    assert_eq!(cfg.checkpoint_interval_sec, 15);
+
+    let cfg_override = parse_config_from(
+        vec![
+            "engine".to_string(),
+            "--config".to_string(),
+            ctrl_ckpt.to_str().unwrap().to_string(),
+            "--no-resume=false".to_string(),
+        ],
+        vec![],
+    )
+    .expect("CLI --no-resume=false should override controller JSON config no_resume");
+    assert!(!cfg_override.no_resume);
+    assert_eq!(cfg_override.checkpoint_interval_sec, 15);
+
+    let worker_bad = dir.join("worker_bad.json");
+    fs::write(&worker_bad, r#"{"mode": "worker", "no_resume": true}"#).unwrap();
     let res = parse_config_from(
         vec![
             "engine".to_string(),
             "--config".to_string(),
-            ctrl_bad.to_str().unwrap().to_string(),
+            worker_bad.to_str().unwrap().to_string(),
         ],
         vec![],
     );
@@ -270,9 +303,9 @@ fn test_json_config_mode_compatibility_and_conflicts() {
         matches!(
             res,
             Err(ConfigError::IncompatibleModeOption { ref mode, ref option, .. })
-            if mode == "controller" && option == "config.no_resume"
+            if mode == "worker" && option == "config.no_resume"
         ),
-        "Expected IncompatibleModeOption for config.no_resume, got {:?}",
+        "Expected IncompatibleModeOption for worker config.no_resume, got {:?}",
         res
     );
 
@@ -659,8 +692,8 @@ fn test_starter_config_roundtrip_all_modes() {
                 assert_eq!(val["cluster_token"], "");
                 assert_eq!(val["status_interval_sec"], 30);
                 assert_eq!(val["drain_timeout_sec"], 30);
-                assert!(val.get("checkpoint_interval_sec").is_none());
-                assert!(val.get("no_resume").is_none());
+                assert_eq!(val["checkpoint_interval_sec"], 30);
+                assert_eq!(val["no_resume"], false);
             }
             "worker" => {
                 assert_eq!(val["controller_addr"], "127.0.0.1:8080");
@@ -769,6 +802,9 @@ fn test_dry_run_redacted_json_roundtrip_all_modes() {
                 "127.0.0.1:9002",
                 "--cluster-token",
                 "secret-ctrl-token",
+                "--checkpoint-interval-sec",
+                "45",
+                "--no-resume",
             ],
         ),
         (
@@ -816,9 +852,16 @@ fn test_dry_run_redacted_json_roundtrip_all_modes() {
         if mode == "standalone" {
             assert_eq!(reloaded.checkpoint_interval_sec, 45);
             assert!(reloaded.no_resume);
+        } else if mode == "controller" {
+            assert_eq!(reloaded.controller_addr, "127.0.0.1:9001");
+            assert_eq!(reloaded.cluster_token, "<REDACTED>");
+            assert_eq!(reloaded.checkpoint_interval_sec, 45);
+            assert!(reloaded.no_resume);
         } else {
             assert_eq!(reloaded.controller_addr, "127.0.0.1:9001");
             assert_eq!(reloaded.cluster_token, "<REDACTED>");
+            assert!(val.get("checkpoint_interval_sec").is_none());
+            assert!(val.get("no_resume").is_none());
         }
     }
 

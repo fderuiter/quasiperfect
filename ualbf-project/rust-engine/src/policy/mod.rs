@@ -293,8 +293,8 @@ impl ConfigFile {
             enable_trace: Some(false),
             export_components: Some(false),
             checkpoint_path: uses_checkpoints_and_certs.then(|| "checkpoint.json".to_string()),
-            checkpoint_interval_sec: is_standalone.then_some(30),
-            no_resume: is_standalone.then_some(false),
+            checkpoint_interval_sec: uses_checkpoints_and_certs.then_some(30),
+            no_resume: uses_checkpoints_and_certs.then_some(false),
             threads: None,
         }
     }
@@ -483,7 +483,6 @@ impl EngineConfig {
         } else {
             "<REDACTED>"
         };
-        let is_standalone = self.mode == "standalone";
         let is_controller = self.mode == "controller";
         let is_worker = self.mode == "worker";
         let is_distributed = is_controller || is_worker;
@@ -526,8 +525,9 @@ impl EngineConfig {
             enable_trace: self.enable_trace,
             export_components: self.export_components,
             checkpoint_path: uses_checkpoints_and_certs.then_some(self.checkpoint_path.as_str()),
-            checkpoint_interval_sec: is_standalone.then_some(self.checkpoint_interval_sec),
-            no_resume: is_standalone.then_some(self.no_resume),
+            checkpoint_interval_sec: uses_checkpoints_and_certs
+                .then_some(self.checkpoint_interval_sec),
+            no_resume: uses_checkpoints_and_certs.then_some(self.no_resume),
             threads: self.threads,
         };
         serde_json::to_string_pretty(&view)

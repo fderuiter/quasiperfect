@@ -89,7 +89,7 @@
       "UALBF_CHECKPOINT_INTERVAL_SEC": {
         "allowed_values": null,
         "default": 30,
-        "description": "Periodic checkpoint flush interval in seconds during standalone execution.",
+        "description": "Periodic checkpoint flush interval in seconds during standalone and controller execution.",
         "status": "active",
         "type": "integer"
       },
@@ -249,7 +249,7 @@
           "false"
         ],
         "default": false,
-        "description": "Disables automatic resume from an existing standalone checkpoint file and starts a fresh search.",
+        "description": "Disables automatic resume from an existing standalone or controller checkpoint file and starts a fresh search.",
         "status": "active",
         "type": "boolean"
       },
@@ -449,7 +449,7 @@
   "provenance": {
     "hash_algorithm": "sha256",
     "sources": {
-      "env_manifest.json": "02c1868b4450e101d646e50d3d518520a327a73f691a9b319cfd18d4706e8cc8",
+      "env_manifest.json": "70fb7e4e69f6d517920102d32a08e5dc721596cbfe9239a65f87345f07eca577",
       "flake.nix": "3d1b8d3d89a266be1628c7cf7f4c33289319396588381bebdb233100f7f77bb4",
       "ualbf-project/bounds_manifest.json": "807c63d60a70625875777c7904d6da3730c51b60ff8fe54bb56fd3d1d37ac4ea",
       "ualbf-project/proof_manifest.json": "2ef878e0c905a2edec0e5ef0a3ecfdf4f958f93673406cc8e3e8cc6107b81871",
