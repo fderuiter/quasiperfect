@@ -357,8 +357,9 @@ def compute_footer_text(
     max_exp: int = 43,
     input_mode: str = "none",
     input_query: str = "",
+    toast_text: str = "",
 ) -> str:
-    """Return state-specific footer keybinding hints or modal search/filter prompt."""
+    """Return state-specific footer keybinding hints, toast, or modal search/filter prompt."""
     narrow = width < NARROW_FOOTER_WIDTH_THRESHOLD
     if run_state == RunState.SHUTTING_DOWN:
         if narrow:
@@ -374,10 +375,12 @@ def compute_footer_text(
         if narrow:
             return f" Filter: {input_query}_ [Enter/Esc] "
         return f" Filter (|): {input_query}_  (Enter=Apply  Esc=Clear) "
+    if toast_text:
+        return toast_text if toast_text.startswith(" ") else f" {toast_text} "
     if show_lean_overlay:
         if narrow:
-            return " q=Quit  l=Close Lean  ↑/↓/j/k=Scroll "
-        return " q=Quit  l=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
+            return " q=Quit  l/Esc=Close Lean  ↑/↓/j/k=Scroll "
+        return " q=Quit  l/Esc=Close Lean  ↑/↓/j/k/PgUp/PgDn=Scroll "
     if run_state == RunState.COMPLETED:
         if can_raise_bounds:
             if narrow:
@@ -388,20 +391,34 @@ def compute_footer_text(
         return f" Search complete (10^{max_exp} ceiling reached).  e=Export  q=Quit "
     if run_state == RunState.FAILED_LEAN:
         if can_raise_bounds:
-            if narrow:
-                return " Lean failed. r=Retry  s=Skip  e=Export  q=Quit "
-            return " Lean build failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            if width < 100:
+                scroll = " j/k" if log_visible_rows > 0 else ""
+                return f" Lean failed. r=Retry s=Skip e=Export q=Quit l=Lean{scroll} "
+            if width < 112:
+                scroll = " ↑/↓" if log_visible_rows > 0 else ""
+                return f" Lean build failed r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll}"
+            scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            return f" Lean build failed. r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll}"
         if narrow:
-            return " Lean failed. r=Retry  e=Export  q=Quit "
-        return " Lean build failed. r=Retry same bounds  e=Export  q=Quit "
+            scroll = " ↑/↓/j/k" if log_visible_rows > 0 else ""
+            return f" Lean failed. r=Retry e=Export q=Quit l=Lean{scroll} "
+        scroll = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+        return f" Lean build failed. r=Retry same bounds  e=Export  q=Quit  l=Lean{scroll} "
     if run_state == RunState.FAILED_ENGINE:
         if can_raise_bounds:
-            if narrow:
-                return " Engine failed. r=Retry  s=Skip  e=Export  q=Quit "
-            return " Engine failed. r=Retry same bounds  s=Skip & raise bounds  e=Export  q=Quit "
+            if width < 100:
+                scroll = " j/k" if log_visible_rows > 0 else ""
+                return f" Engine failed. r=Retry s=Skip e=Export q=Quit l=Lean{scroll}"
+            if width < 112:
+                scroll = " ↑/↓" if log_visible_rows > 0 else ""
+                return f" Engine failed r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll} "
+            scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            return f" Engine failed. r=Retry same bounds s=Skip & raise bounds e=Export q=Quit l=Lean{scroll} "
         if narrow:
-            return " Engine failed. r=Retry  e=Export  q=Quit "
-        return " Engine failed. r=Retry same bounds  e=Export  q=Quit "
+            scroll = " ↑/↓/j/k" if log_visible_rows > 0 else ""
+            return f" Engine failed. r=Retry e=Export q=Quit l=Lean{scroll} "
+        scroll = "  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+        return f" Engine failed. r=Retry same bounds  e=Export  q=Quit  l=Lean{scroll} "
     if run_state == RunState.RUNNING_LEAN:
         return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
 
@@ -450,6 +467,7 @@ def compute_footer_layout(
     max_exp: int = 43,
     input_mode: str = "none",
     input_query: str = "",
+    toast_text: str = "",
 ) -> FooterLayout:
     """Compute non-overlapping footer text and timestamp coordinates."""
     footer_y = max(0, height - 1)
@@ -466,6 +484,7 @@ def compute_footer_layout(
         max_exp=max_exp,
         input_mode=input_mode,
         input_query=input_query,
+        toast_text=toast_text,
     )
     if input_mode in ("search", "filter") and run_state != RunState.SHUTTING_DOWN:
         fitted_text = _fit_modal_footer_text(
