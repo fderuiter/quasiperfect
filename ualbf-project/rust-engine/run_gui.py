@@ -221,6 +221,11 @@ class CursesGUI(
         ) = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
+        self.input_mode = "none"
+        self.search_query = ""
+        self.filter_query = getattr(args, "filter", "") or ""
+        self.level_filter = "all"
+        self.search_match_index: int | None = None
         self.script_dir = _SCRIPT_DIR
 
         # ── Bounds ──────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import argparse
 import os
 import shutil  # noqa: F401
 import subprocess
+import sys
 
 import cli_util
 from auditor_lib.bindings import (  # noqa: F401
@@ -77,6 +78,28 @@ def build_arg_parser():
         ),
     )
     parser.add_argument(
+        "--theorem",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=(
+            "Audit only the specified Lean theorem (exact fully qualified name or "
+            "unambiguous short name from CORE_THEOREMS) in read-only mode without "
+            "staging copies, TCB hashing, or modifying proof_manifest.json. Repeatable."
+        ),
+    )
+    parser.add_argument(
+        "--file",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help=(
+            "Audit only CORE_THEOREMS declared in the specified .lean file under "
+            "lean4-proofs/ in read-only mode without staging copies, TCB hashing, "
+            "or modifying proof_manifest.json. Repeatable."
+        ),
+    )
+    parser.add_argument(
         "--repo-root",
         default=None,
         help="Optional workspace root directory (defaults to current directory or script directory).",
@@ -113,6 +136,7 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
         and os.path.exists(os.path.join(script_dir, "proof_manifest.json"))
     ):
         effective_repo_root = script_dir
+    is_targeted = bool(args.theorem or args.file)
     cli_exc: cli_util.CLIInputError | None = None
     try:
         if args.repo_root is not None and not os.path.isdir(args.repo_root):
@@ -122,7 +146,33 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
                 error_code="config_error",
                 exit_code=cli_util.EXIT_CONFIG_ERROR,
             )
-        if effective_repo_root is not None:
+        if is_targeted and args.check:
+            raise cli_util.CLIInputError(
+                "ERROR: '--check' cannot be combined with '--theorem' or '--file'.",
+                hint=(
+                    "Targeted audit mode is always read-only and never modifies proof_manifest.json; "
+                    "omit '--check' for targeted runs or omit filters for full manifest drift checks."
+                ),
+                error_code="config_error",
+                exit_code=cli_util.EXIT_CONFIG_ERROR,
+            )
+        if is_targeted:
+            if effective_repo_root is not None:
+                generate_manifest(
+                    check=args.check,
+                    json_mode=args.json,
+                    repo_root=effective_repo_root,
+                    theorems=args.theorem,
+                    files=args.file,
+                )
+            else:
+                generate_manifest(
+                    check=args.check,
+                    json_mode=args.json,
+                    theorems=args.theorem,
+                    files=args.file,
+                )
+        elif effective_repo_root is not None:
             generate_manifest(
                 check=args.check,
                 json_mode=args.json,
@@ -185,8 +235,14 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
                 error_code=cli_exc.error_code,
                 message=cli_exc.message,
                 hint=cli_exc.hint,
+                targeted_mode=is_targeted,
+                selected_theorems=[] if is_targeted else None,
+                selected_files=[] if is_targeted else None,
             )
             cli_util.emit_json_result(payload)
+            return cli_exc.exit_code
+        if is_targeted and cli_exc.exit_code == cli_util.EXIT_CONFIG_ERROR:
+            print(str(cli_exc), file=sys.stderr)
             return cli_exc.exit_code
         raise cli_exc
 
@@ -195,10 +251,16 @@ def _run_audit_cli(argv=None, parsed_args=None) -> int:
 
 def main(argv=None):
     args = parse_args(argv)
+    mode = (
+        "targeted"
+        if (args.theorem or args.file)
+        else ("check" if args.check else "generate")
+    )
     cli_util.run_cli(
         lambda: _run_audit_cli(argv, parsed_args=args),
         json_mode=args.json,
         tool="auditor",
+        mode=mode,
     )
 
 

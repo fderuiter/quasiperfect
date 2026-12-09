@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LeanModuleNode } from '../../lib/leanGraph';
+import { theoremSlug } from '../../lib/theoremUtils';
 import StepControls, { useReducedMotionPreference } from './StepControls';
 
 export type ArchitectureMode = 'proof-tree' | 'legacy-ffi';
@@ -500,7 +501,9 @@ export default function ProofGraphIsland({
           <ul style={{ margin: 0, paddingLeft: '1.2rem', fontSize: '0.88rem' }}>
             {selected.theorems.map((t) => (
               <li key={t.name} style={{ marginBottom: '0.3rem' }}>
-                <code>{t.name}</code>{' '}
+                <a href={`#${theoremSlug(t.name)}`}>
+                  <code>{t.name}</code>
+                </a>{' '}
                 <span class={t.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
                   {t.status === 'proven' ? '✓ proven' : '◆ conjectural'}
                 </span>
