@@ -89,10 +89,22 @@ In addition to user-tunable performance configurations, the engine depends on ve
   - **Description**: Trial division search limit used when attempting small prime factor discovery during search branch expansion.
 
 - **euler_ceiling.num**
-  - **Description**: Numerator of the Euler ceiling quotient bound.
+  - **Description**: Numerator of the Euler ceiling quotient bound for the gcd(N, 15) = 1 partition.
 
 - **euler_ceiling.den**
-  - **Description**: Denominator of the Euler ceiling quotient bound.
+  - **Description**: Denominator of the Euler ceiling quotient bound for the gcd(N, 15) = 1 partition.
+
+- **euler_ceiling.div_5_coprime_3.num**
+  - **Description**: Numerator of the Euler ceiling quotient bound for the 3 ∤ N and 5 | N partition.
+
+- **euler_ceiling.div_5_coprime_3.den**
+  - **Description**: Denominator of the Euler ceiling quotient bound for the 3 ∤ N and 5 | N partition.
+
+- **euler_ceiling.div_3.num**
+  - **Description**: Numerator of the Euler ceiling quotient bound for the 3 | N partition.
+
+- **euler_ceiling.div_3.den**
+  - **Description**: Denominator of the Euler ceiling quotient bound for the 3 | N partition.
 
 - **overflow_threshold.num**
   - **Description**: Numerator of the overflow safety threshold ratio.

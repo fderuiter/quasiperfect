@@ -232,9 +232,7 @@ impl PruneReason {
 
     pub fn event_kind(&self) -> &'static str {
         match self {
-            PruneReason::EulerCeiling { .. }
-            | PruneReason::Raycast
-            | PruneReason::OmittedTailRaycast { .. } => "diagnostic",
+            PruneReason::Raycast | PruneReason::OmittedTailRaycast { .. } => "diagnostic",
             _ => "prune",
         }
     }
@@ -574,6 +572,21 @@ pub enum CertLeafReason {
     PrasadSunitha {
         prime_limit: u64,
         components: Vec<u64>,
+    },
+    EulerCeiling,
+    #[serde(rename = "coprime3_omega8")]
+    Coprime3Omega8 {
+        prime_limit: u64,
+        components: Vec<u64>,
+    },
+    #[serde(rename = "div3_omega7")]
+    Div3Omega7 {
+        prime_limit: u64,
+        components: Vec<u64>,
+    },
+    Mod8ExpBound {
+        p: u64,
+        e: u32,
     },
     SuffixCongruence,
     DirectCheck,
@@ -1003,7 +1016,7 @@ mod tests {
         let euler_event = TraceEvent {
             work_unit_id: 0,
             step_index: 1,
-            partition: None,
+            partition: Some(crate::obstruction::Mod3Partition::DivisibleBy3),
             factors: SmallVec::new(),
             n_l: Uint::from_u64(9),
             s_l: Uint::from_u64(13),
@@ -1013,13 +1026,13 @@ mod tests {
                 euler_num: Uint::from_u64(2),
                 euler_den: Uint::from_u64(1),
             },
-            verification_status: "diagnostic: Euler ceiling telemetry (non-pruning)",
+            verification_status: "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
         };
         assert!(!euler_event.is_critical());
         let euler_json: serde_json::Value =
             serde_json::from_str(&serialize_trace_event_to_json_line(&euler_event).unwrap())
                 .unwrap();
-        assert_eq!(euler_json["event_kind"], "diagnostic");
+        assert_eq!(euler_json["event_kind"], "prune");
 
         let raycast_event = TraceEvent {
             work_unit_id: 0,

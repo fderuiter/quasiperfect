@@ -530,6 +530,44 @@ pub fn get_euler_ceiling() -> (Uint, Uint) {
     }
 }
 
+pub fn get_euler_ceiling_div_5_coprime_3() -> (Uint, Uint) {
+    initialize_lean_runtime();
+    unsafe {
+        use crate::types::UintExt;
+        let num = ualbf_euler_ceiling_div_5_coprime_3_num;
+        let den = ualbf_euler_ceiling_div_5_coprime_3_den;
+        if let Err(e) = check_verified_bit(num, 63, "euler_ceiling_div_5_coprime_3_num") {
+            handle_verified_bit_err(e);
+        }
+        if let Err(e) = check_verified_bit(den, 63, "euler_ceiling_div_5_coprime_3_den") {
+            handle_verified_bit_err(e);
+        }
+        (
+            Uint::from_u64(num & !(1 << 63)),
+            Uint::from_u64(den & !(1 << 63)),
+        )
+    }
+}
+
+pub fn get_euler_ceiling_div_3() -> (Uint, Uint) {
+    initialize_lean_runtime();
+    unsafe {
+        use crate::types::UintExt;
+        let num = ualbf_euler_ceiling_div_3_num;
+        let den = ualbf_euler_ceiling_div_3_den;
+        if let Err(e) = check_verified_bit(num, 63, "euler_ceiling_div_3_num") {
+            handle_verified_bit_err(e);
+        }
+        if let Err(e) = check_verified_bit(den, 63, "euler_ceiling_div_3_den") {
+            handle_verified_bit_err(e);
+        }
+        (
+            Uint::from_u64(num & !(1 << 63)),
+            Uint::from_u64(den & !(1 << 63)),
+        )
+    }
+}
+
 pub fn verify_identity_lean(n_l: &Uint, x_l_abs: &Uint, x_l_neg: bool, s_l: &Uint) -> bool {
     initialize_lean_runtime();
     let n_l_obj = n_l.to_lean();

@@ -26,6 +26,10 @@ inductive LeafReason where
   | sieveMod5 (p e : Nat)
   | touchardMod24
   | prasadSunitha (primeLimit : Nat) (components : List Nat)
+  | eulerCeiling
+  | coprime3Omega8 (primeLimit : Nat) (components : List Nat)
+  | div3Omega7 (primeLimit : Nat) (components : List Nat)
+  | mod8ExpBound (p e : Nat)
   | suffixCongruence
   | directCheck
   | abundancyOverflow

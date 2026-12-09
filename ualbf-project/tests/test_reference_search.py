@@ -401,7 +401,11 @@ class TestCrossCheckWithRustEmitterAndBruteForce:
         assert ok_rust, msg_rust
         assert ok_py, msg_py
         assert rust_cert["bound"] == py_cert["bound"] == str(bound)
-        assert rust_cert["tree"]["p"] == py_cert["tree"]["p"] == 3
+        assert py_cert["tree"]["p"] == 3
+        if rust_cert["tree"]["node"] == "split_prime_power":
+            assert rust_cert["tree"]["p"] == 3
+        else:
+            assert rust_cert["tree"]["node"] == "leaf"
 
 
 class TestCLIAndPackagingIntegration:

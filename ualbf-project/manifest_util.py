@@ -340,6 +340,10 @@ class BoundsConfig:
 
     euler_num: int
     euler_den: int
+    euler_div_5_coprime_3_num: int
+    euler_div_5_coprime_3_den: int
+    euler_div_3_num: int
+    euler_div_3_den: int
     hagis1982_proof: int
     hagis1982_gap: int
     baseline_min: int
@@ -402,9 +406,19 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
     touchard = bounds.get("touchard_mod_24", {})
     crt = bounds["crt_obstruction"]
 
+    euler_cfg = bounds["euler_ceiling"]
+    euler_num = euler_cfg["num"]
+    euler_den = euler_cfg["den"]
+    euler_div_5_cfg = euler_cfg.get("div_5_coprime_3", {})
+    euler_div_3_cfg = euler_cfg.get("div_3", {})
+
     return BoundsConfig(
-        euler_num=bounds["euler_ceiling"]["num"],
-        euler_den=bounds["euler_ceiling"]["den"],
+        euler_num=euler_num,
+        euler_den=euler_den,
+        euler_div_5_coprime_3_num=euler_div_5_cfg.get("num", euler_num),
+        euler_div_5_coprime_3_den=euler_div_5_cfg.get("den", euler_den),
+        euler_div_3_num=euler_div_3_cfg.get("num", euler_num),
+        euler_div_3_den=euler_div_3_cfg.get("den", euler_den),
         hagis1982_proof=hagis1982_proof,
         hagis1982_gap=hagis1982_gap,
         baseline_min=hagis1982_proof + hagis1982_gap,
@@ -478,6 +492,22 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
         ("BASELINE_MIN_PRIME_FACTORS", "u64", str(cfg.baseline_min), True, None),
         ("EULER_CEILING_NUM", "u64", str(cfg.euler_num), True, None),
         ("EULER_CEILING_DEN", "u64", str(cfg.euler_den), True, None),
+        (
+            "EULER_CEILING_DIV_5_COPRIME_3_NUM",
+            "u64",
+            str(cfg.euler_div_5_coprime_3_num),
+            True,
+            None,
+        ),
+        (
+            "EULER_CEILING_DIV_5_COPRIME_3_DEN",
+            "u64",
+            str(cfg.euler_div_5_coprime_3_den),
+            True,
+            None,
+        ),
+        ("EULER_CEILING_DIV_3_NUM", "u64", str(cfg.euler_div_3_num), True, None),
+        ("EULER_CEILING_DIV_3_DEN", "u64", str(cfg.euler_div_3_den), True, None),
         ("TARGET_MIN_LOG10", "u32", str(cfg.target_min_log10), True, None),
         ("TARGET_MAX_LOG10", "u32", str(cfg.target_max_log10), True, None),
         ("SIEVE_LIMIT", "usize", str(cfg.sieve_limit), True, None),

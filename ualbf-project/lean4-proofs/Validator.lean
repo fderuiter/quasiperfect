@@ -300,6 +300,19 @@ instance : FromJson LeafReason where
       let primeLimit ← getNatField j "prime_limit"
       let components ← getNatListField j "components"
       pure (.prasadSunitha primeLimit components)
+    | "euler_ceiling" => pure .eulerCeiling
+    | "coprime3_omega8" =>
+      let primeLimit ← getNatField j "prime_limit"
+      let components ← getNatListField j "components"
+      pure (.coprime3Omega8 primeLimit components)
+    | "div3_omega7" =>
+      let primeLimit ← getNatField j "prime_limit"
+      let components ← getNatListField j "components"
+      pure (.div3Omega7 primeLimit components)
+    | "mod8_exp_bound" =>
+      let p ← getNatField j "p"
+      let e ← getNatField j "e"
+      pure (.mod8ExpBound p e)
     | "suffix_congruence" => pure .suffixCongruence
     | "direct_check" => pure .directCheck
     | "abundancy_overflow" => pure .abundancyOverflow
