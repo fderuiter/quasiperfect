@@ -10,7 +10,7 @@ Enter the pinned Nix development shell from the repository root:
 nix develop
 ```
 
-`nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), `ruff`, Python 3 with `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit/pre-push hooks are not yet installed, the shell hook in `flake.nix` automatically installs them.
+`nix develop` provides the pinned Rust toolchain, `cargo-llvm-cov`, Lean 4, Z3 (`pkgs.z3` and `pkgs.z3.dev`), `ruff`, `shellcheck`, `actionlint`, `yamllint`, `nodejs`, `biome`, `typescript`, Python 3 with `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, and cryptography, and `pre-commit`. When `.git` is present and the pre-commit/pre-push hooks are not yet installed, the shell hook in `flake.nix` automatically installs them.
 
 For frontend-only work (`site/` and `site-audit/`), enter the lightweight frontend shell instead to avoid realizing Rust, Lean 4, and Z3:
 
@@ -43,6 +43,12 @@ The commit hooks run fast static checks:
 - **Metadata, docs, tuning guide, and site data** (`verify-metadata`, `validate-docs`, `validate-tuning-guide`, `export-site-data`): run fast manifest, spec, tuning-guide, and site-data integrity checks on `pre-commit`.
 - **Rust Clippy** (`rust-clippy`, `pre-push` stage): runs the workspace and feature-gated `cargo clippy ... -- -D warnings` checks before pushing.
 - **GitHub Actions SHA pins** (`check-action-pins`): runs `ualbf-project/scripts/check_action_pins.py` on staged workflow and composite action YAML files under `.github/`.
+- **Shell script linting** (`shellcheck`): runs `shellcheck` on staged shell scripts under `ualbf-project/scripts/`.
+- **GitHub Actions workflow linting** (`actionlint`): runs `actionlint` on staged workflow YAML files under `.github/workflows/`.
+- **YAML linting** (`yamllint`): runs `yamllint` on staged GitHub workflow, composite action, and Dependabot YAML files, `.pre-commit-config.yaml`, and `.yamllint.yml`.
+- **Frontend formatting and linting** (`frontend-biome`): runs `biome check .` inside `site/` on staged frontend configuration, script, TypeScript, and CSS files.
+- **Frontend TypeScript check** (`frontend-typecheck`): runs `tsc --noEmit` inside `site/` on staged TypeScript files and `site/tsconfig.json`.
+- **Frontend reduced-motion CSS check** (`frontend-reduced-motion`): runs `site/scripts/check-frontend-static.mjs` with `--css-only` via Node.js on staged CSS and Astro files under `site/src/`.
 
 Heavier gates (full Lean builds, LaTeX builds, and `cargo llvm-cov`) are intentionally excluded from pre-commit to keep commits fast. Run them before pushing using the commands below.
 
@@ -57,11 +63,20 @@ Run from the ualbf-project directory:
 ```bash
 cd ualbf-project
 
-# Core Rust & Lean quality checks (ci.yml: verify-and-build)
-# Runs: cargo fmt --check, cargo clippy --workspace -- -D warnings,
+# Native Python verification extension (ci.yml: build-verification-lib)
+# Builds and stages ualbf-project/verification_lib.so consumed by Stage 2 jobs
+# (verify-rust-quality, verify-rust-release-tests, verify-python, verify-paper-sync)
+make verification-lib
+
+# Core Rust & Lean quality checks (ci.yml: verify-rust-quality)
+# Runs: cargo fmt --check,
+#       cargo clippy --workspace --all-targets -- -D warnings,
 #       cargo clippy -p verification-lib --features cli,signing --all-targets -- -D warnings,
+#       cargo clippy -p verification-lib --features python,signing --all-targets -- -D warnings,
+#       cargo clippy -p ualbf_engine --no-default-features --all-targets -- -D warnings,
 #       cargo clippy -p ualbf_engine --features lattice --all-targets -- -D warnings,
-#       cargo llvm-cov --workspace --fail-under-functions 80,
+#       cargo llvm-cov (--workspace and -p verification-lib --features cli,signing),
+#       python3 scripts/check_coverage_gates.py --rust-summary target/rust-coverage-summary.json,
 #       ./scripts/check_lean_fmt.sh, and ./scripts/check-code-quality.sh
 make check-core
 
@@ -75,10 +90,14 @@ make check-core
 # `--cov-config=../pyproject.toml`.
 make check-python
 
+# Site data bundle consistency check (ci.yml: verify-python)
+# Runs: python3 scripts/export_site_data.py --check
+make verify-site-data
+
 # Paper unit tests and LaTeX macro synchronization (ci.yml: verify-paper-sync)
 make check-paper
 
-# Regenerate specs, run auditor, and verify clean git status (ci.yml: verify-and-build)
+# Regenerate specs, run auditor, and verify clean git status (ci.yml: verify-rust-quality)
 make verify-sync
 
 # Combined convenience target: runs check-core, check-python, and check-paper
@@ -99,12 +118,15 @@ make check-python SKIP_LITERALS_CHECK=1
 make verify-sync SKIP_VERIFICATION_LIB=1
 ```
 
-### GitHub Actions SHA Pin Verification (`ci.yml: verify-python`)
+### Shell, Action, YAML Linters & Action SHA Pins (`ci.yml: verify-python`)
 
-Run from the repository root to verify all external action references in `.github/workflows/` and `.github/actions/` are pinned to 40-character commit SHAs:
+Run from the repository root to verify GitHub Actions SHA pins (40-character commit SHAs in `.github/workflows/` and `.github/actions/`), shell scripts, workflow syntax, and YAML formatting:
 
 ```bash
 python3 ualbf-project/scripts/check_action_pins.py
+shellcheck ualbf-project/scripts/*.sh
+actionlint
+yamllint .github/workflows/*.yml .github/actions/*/action.yml .github/dependabot.yml .pre-commit-config.yaml .yamllint.yml
 ```
 
 ### Targeted Certificate Verification Tests
@@ -117,7 +139,7 @@ make verification-lib
 pytest tests/test_verify_cert_*.py --no-cov
 ```
 
-### Rust Workspace Release Tests (`ci.yml: verify-and-build`)
+### Rust Workspace Release Tests (`ci.yml: verify-rust-release-tests`)
 
 ```bash
 cd ualbf-project
@@ -139,7 +161,7 @@ nix build .#checks.${NIX_ARCH}.rust-literals
 nix build .#checks.${NIX_ARCH}.latex-paper
 ```
 
-In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-and-build`.
+In `flake.nix`, the Lean flake package builds the Lean 4 proof library with warnings treated as fatal errors (`lakefile.lean` warnings-as-errors mode), and `checks.warnings` directly aliases it so both resolve to the same unified derivation without duplicate compilation. In CI, `core-gating` compiles Lean 4 once via `checks.warnings` and uploads `.lake` as a short-lived artifact consumed by `verify-rust-quality` and `verify-rust-release-tests`.
 
 For local paper build parity with `checks.${NIX_ARCH}.latex-paper` (producing `ualbf-project/paper/main.pdf`):
 
@@ -160,7 +182,15 @@ nix eval .#checks.aarch64-darwin --apply "builtins.mapAttrs (n: v: v.drvPath)"
 
 ### Frontend Verification (`ci.yml: verify-frontend`)
 
-Run the Nix static frontend check and site build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell:
+For fast local static site builds and link/manifest/accessibility checks without Nix, run the Makefile targets from `ualbf-project/`:
+
+```bash
+cd ualbf-project
+make site-build
+make site-check
+```
+
+For full CI parity, run the Nix static frontend check and site build from the repository root, then run the Playwright accessibility and Lighthouse CI audits inside the lightweight frontend shell:
 
 ```bash
 NIX_ARCH="${NIX_ARCH:-x86_64-linux}"

@@ -104,13 +104,19 @@ lean4-proofs/
 *Standalone, TCB-minimizing proof-tree certificate verification.*
 
 - **`UALBF/Certificate/Schema.lean`**
-  Defines the inductive proof-tree certificate types (`LeafReason`, `CertTree`, `CertFile`) encoding exhaustive prime-power and bipartition case splits together with verified leaf refutations.
+  Defines the inductive proof-tree certificate types (`LeafReason`, `CertTree`, `CertFile`, `ShardSpec`, `BundleManifest`) encoding exhaustive prime-power, next-prime, and bipartition case splits together with verified leaf refutations.
+
+- **`UALBF/Certificate/Core.lean`**
+  Zero-Mathlib executable reflective certificate checker built strictly on Lean 4 Init primitives (binary-tree `noDivRange` and pure `natSqrt`) so shards reduce directly in the Lean 4 kernel via decide.
 
 - **`UALBF/Certificate/Checker.lean`**
-  Implements the executable proof-tree checker (`checkCert`) invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
+  Re-exports `UALBF/Certificate/Core.lean` and provides diagnostic failure-reporting checkers invoked by `Validator.lean` to validate emitted JSON proof trees and unconditionally reject unsound leaves.
 
 - **`UALBF/Certificate/Soundness.lean`**
-  Proves kernel-checked soundness of `checkCert`: whenever `checkCert` accepts a certificate for bound $B$, no quasiperfect number $N \le B$ exists (zero new axioms, zero sorry).
+  Proves kernel-checked soundness of `checkCert` and `checkShardedCert`: whenever accepted for bound $B$, no quasiperfect number $N \le B$ exists (zero custom axioms, zero Lean.ofReduceBool, zero sorry).
+
+- **`UALBF/Certificate/Bound10Cert.lean`**, **`UALBF/Certificate/Bound10CertShard0.lean`**..**`UALBF/Certificate/Bound10CertShard2.lean`**
+  Pure-kernel sharded Lean 4 certificate proving `no_qpn_lt_10_10` ($\forall N < 10^{10}, \neg \text{IsQuasiperfect } N$) using only kernel decide (zero Mathlib imports in shards, zero native_decide, zero sorry).
 
 ---
 
@@ -164,6 +170,11 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Engine/SearchState.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`
 - `UALBF/Certificate/Schema.lean`
+- `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Checker.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/Bound10Cert.lean`
+- `UALBF/Certificate/Bound10CertShard0.lean`
+- `UALBF/Certificate/Bound10CertShard1.lean`
+- `UALBF/Certificate/Bound10CertShard2.lean`
 

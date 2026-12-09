@@ -392,6 +392,33 @@ pub(super) fn collect_tree_stats(
                 );
             }
         }
+        CertTreeNode::BranchNextPrime {
+            no_more,
+            children,
+            tail,
+            ..
+        } => {
+            collect_tree_stats(
+                no_more,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+            for child in children {
+                collect_tree_stats(
+                    &child.tree,
+                    max_exp_by_prime,
+                    saw_abundancy_tail,
+                    saw_split_min_prime,
+                );
+            }
+            collect_tree_stats(
+                tail,
+                max_exp_by_prime,
+                saw_abundancy_tail,
+                saw_split_min_prime,
+            );
+        }
         CertTreeNode::ShardRef { .. } => {}
     }
 }

@@ -37,7 +37,6 @@ def _minimal_bounds_manifest() -> dict:
                 "is_axiomatic": False,
             },
             "raycast": {
-                "gpu_threshold": 100,
                 "chunk_size": 10,
                 "is_axiomatic": False,
             },

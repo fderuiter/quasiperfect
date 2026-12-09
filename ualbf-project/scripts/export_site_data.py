@@ -303,7 +303,6 @@ def extract_bounds(
             "is_axiomatic": raw_search["pollard_rho"]["is_axiomatic"],
         },
         "raycast": {
-            "gpu_threshold": raw_search["raycast"]["gpu_threshold"],
             "chunk_size": raw_search["raycast"]["chunk_size"],
             "is_axiomatic": raw_search["raycast"]["is_axiomatic"],
         },

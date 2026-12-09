@@ -40,5 +40,7 @@ import UALBF.Engine.Mod1155Bridge
 
 -- Layer 4: Standalone Proof-Tree Certificate Verifier
 import UALBF.Certificate.Schema
+import UALBF.Certificate.Core
 import UALBF.Certificate.Checker
 import UALBF.Certificate.Soundness
+import UALBF.Certificate.Bound10Cert

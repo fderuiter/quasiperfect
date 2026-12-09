@@ -30,7 +30,7 @@ def _sample_bounds(prime_split: int = 61) -> dict:
             "prefix_stop_threshold": {"value": 12},
             "prime_split_threshold": {"value": prime_split},
             "pollard_rho": {"iteration_limit": 1000, "batch_size": 32},
-            "raycast": {"gpu_threshold": 4096, "chunk_size": 256},
+            "raycast": {"chunk_size": 256},
         },
         "overflow_threshold": {"num": 2, "den": 1},
         "lattice_precision_tolerance": 1e-8,

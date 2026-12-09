@@ -50,7 +50,6 @@ from verifier_lib.trace import (
 )
 from verifier_lib.witnesses import (
     verify_compositeness_witnesses,
-    verify_gpu_witnesses,
     verify_lattice_witnesses,
 )
 
@@ -85,7 +84,6 @@ __all__ = [
     "subprocess",
     "verify_certificate",
     "verify_compositeness_witnesses",
-    "verify_gpu_witnesses",
     "verify_lattice_witnesses",
     "verify_meta_certificate",
     "verify_meta_certificate_sidecars",

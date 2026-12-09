@@ -236,6 +236,18 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
                     collect_reasons(&ch.tree, out);
                 }
             }
+            crate::trace::CertTreeNode::BranchNextPrime {
+                no_more,
+                children,
+                tail,
+                ..
+            } => {
+                collect_reasons(no_more, out);
+                for ch in children {
+                    collect_reasons(&ch.tree, out);
+                }
+                collect_reasons(tail, out);
+            }
             crate::trace::CertTreeNode::ShardRef { .. } => {}
         }
     }

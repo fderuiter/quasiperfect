@@ -159,6 +159,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/bounds.rs`
 - `src/dfs_tree/eval.rs`
 - `src/dfs_tree/lean_callbacks.rs`
+- `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/proof_tree.rs`
 - `src/dfs_tree/tests/mod.rs`
 - `src/dfs_tree/tests/bounds_ffi.rs`
@@ -221,6 +222,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/distributed/tests/work_units.rs`
 - `src/distributed/tests/worker_reconnect.rs`
 - `src/distributed/tests/worker_shutdown.rs`
+- `src/distributed/tests/worker_streaming.rs`
 - `src/distributed_sidecar.rs`
 - `src/lean_export.rs`
 - `src/biguint_verify.rs`

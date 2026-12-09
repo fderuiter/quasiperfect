@@ -361,6 +361,32 @@ fn test_direct_trace_sink_matches_trace_writer_byte_for_byte() {
         "Direct TraceSink output must match TraceWriter byte-for-byte"
     );
 
+    let captured = std::rc::Rc::new(RefCell::new(Vec::<String>::new()));
+    let captured_cb = std::rc::Rc::clone(&captured);
+    let callback_sink = TraceSink::from_line_callback(move |line| {
+        captured_cb.borrow_mut().push(line);
+        Ok(())
+    });
+    for ev in make_events() {
+        callback_sink.emit(ev).unwrap();
+    }
+    callback_sink.finish().unwrap();
+
+    let callback_bytes: Vec<u8> = captured
+        .borrow()
+        .iter()
+        .flat_map(|line| {
+            let mut b = line.as_bytes().to_vec();
+            b.push(b'\n');
+            b
+        })
+        .collect();
+    assert_eq!(
+        std::fs::read(&writer_path).unwrap(),
+        callback_bytes,
+        "LineCallback TraceSink output must match TraceWriter byte-for-byte"
+    );
+
     let _ = std::fs::remove_dir_all(&dir);
 }
 

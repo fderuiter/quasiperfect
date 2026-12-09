@@ -29,7 +29,7 @@ fn sample_valid_bounds_manifest_json() -> &'static str {
             "max_exponent": { "value": 4, "is_axiomatic": false, "citation": null },
             "prefix_stop_threshold": { "value": 10000, "is_axiomatic": false, "citation": null },
             "pollard_rho": { "iteration_limit": 1000, "batch_size": 100, "is_axiomatic": false, "citation": null },
-            "raycast": { "gpu_threshold": 1000, "chunk_size": 10000, "is_axiomatic": false },
+            "raycast": { "chunk_size": 10000, "is_axiomatic": false },
             "prime_split_threshold": { "value": 61, "is_axiomatic": false, "citation": null }
         },
         "euler_ceiling": { "num": 20442, "den": 10000, "is_axiomatic": false, "citation": null },
@@ -379,77 +379,227 @@ fn test_count_non_literal_braces() {
 }
 
 // =========================================================================
-// Constant & Spec Equivalence and Hash Synchronization Tests
+// Hash Synchronization & Lean Artifact Reuse Tests
 // =========================================================================
 
-#[test]
-fn test_validate_constant_spec_equivalence_success() {
-    let constants = r#"
-        pub const PRIME_SPLIT_THRESHOLD: u64 = 61;
-        pub const PRASAD_SUNITHA_PROOF_BOUND: u64 = 15;
-        pub const PRASAD_SUNITHA_BOUND_NO_3_5: u64 = 15;
-        pub const DIV_5_COPRIME_3_PROOF_BOUND: u64 = 11;
-        pub const DIV_5_COPRIME_3_BOUND: u64 = 11;
-        pub const BASELINE_MIN_PRIME_FACTORS: u64 = 7;
-        pub const EULER_CEILING_NUM: u64 = 20442;
-        pub const EULER_CEILING_DEN: u64 = 10000;
-        pub const TARGET_MIN_LOG10: u32 = 35;
-        pub const TARGET_MAX_LOG10: u32 = 37;
-        pub const SIEVE_LIMIT: usize = 250000;
-        pub const TRIAL_DIVISION_LIMIT: usize = 10000000;
-        pub const MAX_EXPONENT: u32 = 4;
-        pub const PREFIX_STOP_THRESHOLD: u64 = 10000;
-        pub const POLLARD_RHO_ITERATION_LIMIT: u32 = 1000;
-        pub const POLLARD_RHO_BATCH_SIZE: u32 = 100;
-        pub const OVERFLOW_THRESHOLD_NUM: u64 = 2;
-        pub const OVERFLOW_THRESHOLD_DEN: u64 = 1;
-        pub const RAYCAST_GPU_THRESHOLD: usize = 1000;
-        pub const RAYCAST_CHUNK_SIZE: usize = 10000;
-        pub const CONJECTURAL_ACTIVE: bool = false;
-        pub const CONJECTURAL_MAX_LOG10_CEILING: u32 = 37;
-    "#;
+struct TempTestDir(std::path::PathBuf);
 
-    let specs = r#"
-        pub open spec fn lean_prime_split_threshold() -> u64 { 61 }
-        pub open spec fn lean_prasad_sunitha_bound() -> u64 { 15 }
-        pub open spec fn lean_prasad_sunitha_combined() -> u64 { 15 }
-        pub open spec fn lean_div_5_coprime_3_bound() -> u64 { 11 }
-        pub open spec fn lean_div_5_coprime_3_combined() -> u64 { 11 }
-        pub open spec fn lean_hagis1982_combined() -> u64 { 7 }
-        pub open spec fn lean_qpn_totient_bound_num() -> u64 { 20442 }
-        pub open spec fn lean_qpn_totient_bound_den() -> u64 { 10000 }
-        pub open spec fn lean_target_min_log10() -> u32 { 35 }
-        pub open spec fn lean_target_max_log10() -> u32 { 37 }
-        pub open spec fn lean_sieve_limit() -> usize { 250000 }
-        pub open spec fn lean_trial_division_limit() -> usize { 10000000 }
-        pub open spec fn lean_max_exponent() -> u32 { 4 }
-        pub open spec fn lean_prefix_stop_threshold() -> u64 { 10000 }
-        pub open spec fn lean_pollard_rho_iteration_limit() -> u32 { 1000 }
-        pub open spec fn lean_pollard_rho_batch_size() -> u32 { 100 }
-        pub open spec fn lean_overflow_threshold_num() -> u64 { 2 }
-        pub open spec fn lean_overflow_threshold_den() -> u64 { 1 }
-        pub open spec fn lean_raycast_gpu_threshold() -> usize { 1000 }
-        pub open spec fn lean_raycast_chunk_size() -> usize { 10000 }
-        pub open spec fn lean_conjectural_active() -> bool { false }
-        pub open spec fn lean_conjectural_max_log10_ceiling() -> u32 { 37 }
-    "#;
+impl TempTestDir {
+    fn new(prefix: &str) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let id = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_build_script_test_{}_{}_{}",
+            prefix,
+            std::process::id(),
+            id
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("Failed to create temp test directory");
+        Self(dir)
+    }
 
-    assert!(validate_constant_spec_equivalence(constants, specs).is_ok());
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for TempTestDir {
+    fn drop(&mut self) {
+        ensure_lake_build_writable(&self.0);
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn populate_sample_lean_project(root: &std::path::Path) {
+    std::fs::create_dir_all(root.join("include")).unwrap();
+    std::fs::create_dir_all(root.join("UALBF/Pure")).unwrap();
+    std::fs::create_dir_all(root.join(".lake/build/ir/UALBF")).unwrap();
+    std::fs::create_dir_all(root.join(".lake/build/lib")).unwrap();
+
+    std::fs::write(root.join("UALBF.lean"), "import UALBF.FFI\n").unwrap();
+    std::fs::write(root.join("lakefile.lean"), "package ualbf\n").unwrap();
+    std::fs::write(root.join("lake-manifest.json"), "{}\n").unwrap();
+    std::fs::write(root.join("lean-toolchain"), "leanprover/lean4:v4.30.0\n").unwrap();
+    std::fs::write(root.join("ffi.c"), "int ualbf_ffi(void) { return 0; }\n").unwrap();
+    std::fs::write(root.join("include/verification_lib.h"), "#pragma once\n").unwrap();
+    std::fs::write(root.join("UALBF/FFI.lean"), "def x := 1\n").unwrap();
+    std::fs::write(root.join("UALBF/Pure/Arithmetic.lean"), "def y := 2\n").unwrap();
+    std::fs::write(root.join(".lake/build/ir/UALBF/FFI.c"), "/* ir */\n").unwrap();
+    std::fs::write(root.join(".lake/build/lib/libualbf_UALBF.a"), "!<arch>\n").unwrap();
 }
 
 #[test]
-fn test_validate_constant_spec_equivalence_mismatch() {
-    let constants = r#"
-        pub const PRIME_SPLIT_THRESHOLD: u64 = 60;
-    "#;
-    let specs = r#"
-        pub open spec fn lean_prime_split_threshold() -> u64 { 61 }
-    "#;
-    let err = validate_constant_spec_equivalence(constants, specs)
-        .expect_err("Should fail when split threshold constant != spec");
-    assert!(err.contains(
-        "PRIME_SPLIT_THRESHOLD' (60) does not equal the baseline Lean split threshold (61)"
+fn test_validate_bounds_and_schema_hash_sync() {
+    use sha2::{Digest, Sha256};
+
+    let bounds_manifest = r#"{"version": 1}"#;
+    let bounds_hash = hex::encode(Sha256::digest(bounds_manifest.as_bytes()));
+    let valid_export = format!(
+        "pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = \"{}\";\n",
+        bounds_hash
+    );
+    assert!(validate_bounds_hash_sync(bounds_manifest, &valid_export).is_ok());
+
+    let stale_export = "pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str = \"deadbeef\";\n";
+    let err = validate_bounds_hash_sync(bounds_manifest, stale_export)
+        .expect_err("Should fail on stale bounds manifest hash");
+    assert!(err.contains("Mathematical Bound Synchronization Guardrail Triggered"));
+
+    let schema_manifest = r#"{"schema": 1}"#;
+    let schema_hash = hex::encode(Sha256::digest(schema_manifest.as_bytes()));
+    let valid_schema_rs = format!(
+        "pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str = \"{}\";\n",
+        schema_hash
+    );
+    assert!(
+        validate_schema_hash_sync(schema_manifest, &valid_schema_rs, "schema mismatch").is_ok()
+    );
+
+    let stale_schema_rs = "pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str = \"0000\";\n";
+    let err = validate_schema_hash_sync(schema_manifest, stale_schema_rs, "schema mismatch")
+        .expect_err("Should fail on stale schema manifest hash");
+    assert!(err.contains("schema mismatch"));
+}
+
+#[test]
+fn test_compute_lean_input_fingerprint_deterministic_and_sensitive() {
+    let tmp = TempTestDir::new("fingerprint");
+    populate_sample_lean_project(tmp.path());
+
+    let fp1 = compute_lean_input_fingerprint(tmp.path(), "Lean (version 4.30.0)").unwrap();
+    let fp2 = compute_lean_input_fingerprint(tmp.path(), "Lean (version 4.30.0)").unwrap();
+    assert_eq!(fp1.len(), 64);
+    assert_eq!(fp1, fp2);
+
+    // Changing lean --version must change the fingerprint.
+    let fp_ver = compute_lean_input_fingerprint(tmp.path(), "Lean (version 4.31.0)").unwrap();
+    assert_ne!(fp1, fp_ver);
+
+    // Editing any tracked Lean/FFI input must change the fingerprint.
+    for rel in [
+        "UALBF.lean",
+        "lakefile.lean",
+        "lake-manifest.json",
+        "lean-toolchain",
+        "ffi.c",
+        "include/verification_lib.h",
+        "UALBF/Pure/Arithmetic.lean",
+    ] {
+        let p = tmp.path().join(rel);
+        let orig = std::fs::read(&p).unwrap();
+        let mut modified = orig.clone();
+        modified.extend_from_slice(b"\n// edited\n");
+        std::fs::write(&p, &modified).unwrap();
+
+        let fp_mod = compute_lean_input_fingerprint(tmp.path(), "Lean (version 4.30.0)").unwrap();
+        assert_ne!(fp1, fp_mod, "Editing {} must invalidate fingerprint", rel);
+
+        std::fs::write(&p, &orig).unwrap();
+        let fp_restored =
+            compute_lean_input_fingerprint(tmp.path(), "Lean (version 4.30.0)").unwrap();
+        assert_eq!(fp1, fp_restored);
+    }
+}
+
+#[test]
+fn test_can_reuse_prebuilt_lean_artifacts_cases() {
+    let tmp = TempTestDir::new("reuse");
+    let lean_proj = tmp.path().join("lean4-proofs");
+    populate_sample_lean_project(&lean_proj);
+    let stamp = tmp.path().join(LEAN_FINGERPRINT_STAMP_FILE);
+    let fp = compute_lean_input_fingerprint(&lean_proj, "Lean (version 4.30.0)").unwrap();
+
+    // Without a stamp: local build must NOT reuse, CI/Nix sandbox MAY reuse.
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, false, false
     ));
+    assert!(can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, false, true
+    ));
+
+    // With matching stamp: local build reuses.
+    std::fs::write(&stamp, &fp).unwrap();
+    assert!(can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, false, false
+    ));
+
+    // Mock builds never reuse.
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, true, true
+    ));
+
+    // With mismatched stamp: neither local nor CI reuses.
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj,
+        &stamp,
+        "different_fingerprint",
+        false,
+        false
+    ));
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj,
+        &stamp,
+        "different_fingerprint",
+        false,
+        true
+    ));
+
+    // Missing archive disables reuse.
+    let archive = lean_proj.join(".lake/build/lib/libualbf_UALBF.a");
+    std::fs::remove_file(&archive).unwrap();
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, false, true
+    ));
+    std::fs::write(&archive, "!<arch>\n").unwrap();
+
+    // Empty IR directory disables reuse.
+    std::fs::remove_file(lean_proj.join(".lake/build/ir/UALBF/FFI.c")).unwrap();
+    assert!(!can_reuse_prebuilt_lean_artifacts(
+        &lean_proj, &stamp, &fp, false, true
+    ));
+}
+
+#[test]
+fn test_ensure_lake_build_writable_restores_permissions_without_mutating_mtime() {
+    let tmp = TempTestDir::new("readonly");
+    let build_dir = tmp.path().join(".lake/build");
+    let artifact = build_dir.join("ir/UALBF/FFI.c");
+    std::fs::create_dir_all(artifact.parent().unwrap()).unwrap();
+    std::fs::write(&artifact, "/* ir */\n").unwrap();
+
+    let fixed_time =
+        std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&artifact)
+        .unwrap();
+    file.set_times(std::fs::FileTimes::new().set_modified(fixed_time))
+        .unwrap();
+    drop(file);
+
+    // Mark file and build directory read-only.
+    let mut f_perms = std::fs::metadata(&artifact).unwrap().permissions();
+    f_perms.set_readonly(true);
+    std::fs::set_permissions(&artifact, f_perms).unwrap();
+
+    let mut d_perms = std::fs::metadata(&build_dir).unwrap().permissions();
+    d_perms.set_readonly(true);
+    std::fs::set_permissions(&build_dir, d_perms).unwrap();
+
+    ensure_lake_build_writable(&build_dir);
+
+    assert!(!std::fs::metadata(&build_dir)
+        .unwrap()
+        .permissions()
+        .readonly());
+    assert!(!std::fs::metadata(&artifact)
+        .unwrap()
+        .permissions()
+        .readonly());
+    let mtime_after = std::fs::metadata(&artifact).unwrap().modified().unwrap();
+    assert_eq!(mtime_after, fixed_time);
 }
 
 #[test]

@@ -174,9 +174,12 @@ impl TraceEmitter for Sender<TraceEvent> {
     }
 }
 
+pub type TraceLineCallback = Box<dyn FnMut(String) -> std::io::Result<()>>;
+
 pub enum TraceSink {
     Channel(Sender<TraceEvent>),
     Direct(RefCell<BufWriter<File>>),
+    LineCallback(RefCell<TraceLineCallback>),
 }
 
 impl TraceSink {
@@ -192,6 +195,13 @@ impl TraceSink {
         ))))
     }
 
+    pub fn from_line_callback<F>(callback: F) -> Self
+    where
+        F: FnMut(String) -> std::io::Result<()> + 'static,
+    {
+        Self::LineCallback(RefCell::new(Box::new(callback)))
+    }
+
     pub fn emit(&self, event: TraceEvent) -> std::io::Result<()> {
         match self {
             Self::Channel(tx) => send_trace_event(tx, event)
@@ -204,6 +214,11 @@ impl TraceSink {
                 w.write_all(b"\n")?;
                 Ok(())
             }
+            Self::LineCallback(callback) => {
+                let line = serialize_trace_event_to_json_line(&event)
+                    .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+                (callback.borrow_mut())(line)
+            }
         }
     }
 
@@ -215,6 +230,7 @@ impl TraceSink {
                 w.flush()?;
                 Ok(())
             }
+            Self::LineCallback(_) => Ok(()),
         }
     }
 }
@@ -909,9 +925,16 @@ pub enum CertLeafReason {
     SuffixCongruence,
     DirectCheck,
     AbundancyOverflow,
+    AbundancyStarvation {
+        k_max: u32,
+    },
     AbundancyTailBound {
         k_max: u32,
     },
+    PrefixSigmaCoprime {
+        d: u64,
+    },
+    LastPrimeDiscriminant,
     SinglePrimeQuadratic,
     TwoPrimeTerminal {
         p_max: u64,
@@ -949,6 +972,12 @@ pub enum CertTreeNode {
         higher: Box<CertTreeNode>,
     },
     SplitMinPrime {
+        p_max: u64,
+        no_more: Box<CertTreeNode>,
+        children: Vec<CertMinPrimeChild>,
+        tail: Box<CertTreeNode>,
+    },
+    BranchNextPrime {
         p_max: u64,
         no_more: Box<CertTreeNode>,
         children: Vec<CertMinPrimeChild>,

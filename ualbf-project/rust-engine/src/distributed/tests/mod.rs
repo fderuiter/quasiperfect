@@ -93,10 +93,10 @@ pub(super) fn connect_and_handshake(
 
 pub(super) struct MinimalWorkerFixture {
     pub(super) components: Vec<PrimePower>,
-    threshold: Uint,
-    target_min: Uint,
+    pub(super) threshold: Uint,
+    pub(super) target_min: Uint,
     pub(super) target_bound: Uint,
-    illegal_valuations: Vec<(Int, Int)>,
+    pub(super) illegal_valuations: Vec<(Int, Int)>,
     suffix_abundance: Vec<u128>,
     sigma_cache: SigmaCache,
 }
@@ -224,3 +224,4 @@ mod status_http;
 mod work_units;
 mod worker_reconnect;
 mod worker_shutdown;
+mod worker_streaming;

@@ -34,6 +34,7 @@ pub const CORE_TCB_EXCLUDED_FILES: &[&str] = &[
     "rust-engine/src/distributed/tests/work_units.rs",
     "rust-engine/src/distributed/tests/worker_reconnect.rs",
     "rust-engine/src/distributed/tests/worker_shutdown.rs",
+    "rust-engine/src/distributed/tests/worker_streaming.rs",
     "rust-engine/src/lean_ffi_tests.rs",
     "rust-engine/src/main_tests.rs",
     "rust-engine/src/math/tests/crt_and_tonelli.rs",
