@@ -317,19 +317,26 @@ instance : FromJson LeafReason where
     | "direct_check" => pure .directCheck
     | "abundancy_overflow" => pure .abundancyOverflow
     | "abundancy_starvation" =>
-      let kMax ← getNatField j "k_max"
-      pure (.abundancyStarvation kMax)
+      let qs ← getNatListField j "qs"
+      let threshold ← getNatField j "threshold"
+      pure (.abundancyStarvation qs threshold)
     | "abundancy_tail_bound" =>
-      let kMax ← getNatField j "k_max"
-      pure (.abundancyTailBound kMax)
+      let qs ← getNatListField j "qs"
+      let threshold ← getNatField j "threshold"
+      pure (.abundancyTailBound qs threshold)
     | "prefix_sigma_coprime" =>
       let d ← getNatField j "d"
       pure (.prefixSigmaCoprime d)
     | "last_prime_discriminant" => pure .lastPrimeDiscriminant
     | "single_prime_quadratic" => pure .singlePrimeQuadratic
     | "two_prime_terminal" =>
-      let pMax ← getNatField j "p_max"
-      pure (.twoPrimeTerminal pMax)
+      let pLo ← getNatField j "p_lo"
+      let pHi ← getNatField j "p_hi"
+      pure (.twoPrimeTerminal pLo pHi)
+    | "three_prime_terminal" =>
+      let pLo ← getNatField j "p_lo"
+      let pHi ← getNatField j "p_hi"
+      pure (.threePrimeTerminal pLo pHi)
     | other => pure (.unsound other)
 
 partial def certTreeFromJson (j : Json) : Except String CertTree := do

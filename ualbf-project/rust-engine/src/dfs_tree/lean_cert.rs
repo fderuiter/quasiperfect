@@ -147,19 +147,26 @@ fn write_leaf_reason(out: &mut String, reason: &CertLeafReason) {
         CertLeafReason::SuffixCongruence => out.push_str(".suffixCongruence"),
         CertLeafReason::DirectCheck => out.push_str(".directCheck"),
         CertLeafReason::AbundancyOverflow => out.push_str(".abundancyOverflow"),
-        CertLeafReason::AbundancyStarvation { k_max } => {
-            let _ = write!(out, "(.abundancyStarvation {})", k_max);
+        CertLeafReason::AbundancyStarvation { qs, threshold } => {
+            out.push_str("(.abundancyStarvation ");
+            write_nat_list(out, qs);
+            let _ = write!(out, " {})", threshold);
         }
-        CertLeafReason::AbundancyTailBound { k_max } => {
-            let _ = write!(out, "(.abundancyTailBound {})", k_max);
+        CertLeafReason::AbundancyTailBound { qs, threshold } => {
+            out.push_str("(.abundancyTailBound ");
+            write_nat_list(out, qs);
+            let _ = write!(out, " {})", threshold);
         }
         CertLeafReason::PrefixSigmaCoprime { d } => {
             let _ = write!(out, "(.prefixSigmaCoprime {})", d);
         }
         CertLeafReason::LastPrimeDiscriminant => out.push_str(".lastPrimeDiscriminant"),
         CertLeafReason::SinglePrimeQuadratic => out.push_str(".singlePrimeQuadratic"),
-        CertLeafReason::TwoPrimeTerminal { p_max } => {
-            let _ = write!(out, "(.twoPrimeTerminal {})", p_max);
+        CertLeafReason::TwoPrimeTerminal { p_lo, p_hi } => {
+            let _ = write!(out, "(.twoPrimeTerminal {} {})", p_lo, p_hi);
+        }
+        CertLeafReason::ThreePrimeTerminal { p_lo, p_hi } => {
+            let _ = write!(out, "(.threePrimeTerminal {} {})", p_lo, p_hi);
         }
     }
 }

@@ -8,22 +8,31 @@ namespace UALBF.Certificate.Bound10CertShard1
 open UALBF.Certificate
 
 def shardCtx : BranchCtx :=
-  { exactVals := [(3, 2)]
-    prefixProd := 81
-    sigmaPrefix := 121
+  { exactVals := []
+    prefixProd := 1
+    sigmaPrefix := 1
     excluded := []
-    higherDivs := [(7, 2)]
-    minPrime := 9
+    higherDivs := [(3, 6)]
+    minPrime := 5
     fixedSuffix := none }
 
 def shardTree : CertTree :=
-  (.splitPrimePower 7 1
+  (.splitPrimePower 3 3
     (.leaf .targetBound)
-    (.leaf (.sieveMod3 7 1))
-    (.splitPrimePower 7 2
+    (.leaf (.mod8ExpBound 3 3))
+    (.splitPrimePower 3 4
       (.leaf .targetBound)
-      (.leaf (.twoPrimeTerminal 15))
-      (.leaf (.abundancyTailBound 1))))
+      (.leaf (.sieveMod8 3 4 13))
+      (.splitPrimePower 3 5
+        (.leaf .targetBound)
+        (.leaf (.mod8ExpBound 3 5))
+        (.splitPrimePower 3 6
+          (.leaf .targetBound)
+          (.leaf (.threePrimeTerminal 5 10))
+          (.splitPrimePower 3 7
+            (.leaf .targetBound)
+            (.leaf (.mod8ExpBound 3 7))
+            (.leaf (.abundancyTailBound [5] 6)))))))
 
 theorem shard_ok : checkShardTree shardTree shardCtx 10000000000 = true := by
   decide

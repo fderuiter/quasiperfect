@@ -926,10 +926,12 @@ pub enum CertLeafReason {
     DirectCheck,
     AbundancyOverflow,
     AbundancyStarvation {
-        k_max: u32,
+        qs: Vec<u64>,
+        threshold: u64,
     },
     AbundancyTailBound {
-        k_max: u32,
+        qs: Vec<u64>,
+        threshold: u64,
     },
     PrefixSigmaCoprime {
         d: u64,
@@ -937,7 +939,12 @@ pub enum CertLeafReason {
     LastPrimeDiscriminant,
     SinglePrimeQuadratic,
     TwoPrimeTerminal {
-        p_max: u64,
+        p_lo: u64,
+        p_hi: u64,
+    },
+    ThreePrimeTerminal {
+        p_lo: u64,
+        p_hi: u64,
     },
 }
 

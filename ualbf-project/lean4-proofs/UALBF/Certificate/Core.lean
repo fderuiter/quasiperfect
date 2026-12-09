@@ -87,6 +87,63 @@ def natSqrt (n : Nat) : Nat :=
     (let p := sqrtUpperAux n 256 2 1
      natSqrtStep n 1 p.1 p.2)
 
+/-- Check divisibility of `n` by `d` and `d + 2` (6k ± 1 wheel step).
+    Modeled on `UALBF.QPN.HagisCohen.checkDiv6`. -/
+def checkDiv6 (n d : Nat) : Bool :=
+  cond (Nat.blt n (Nat.mul d d)) false
+    (cond (Nat.beq (Nat.mod n d) 0) (Nat.blt d n)
+      (cond (Nat.beq (Nat.mod n (Nat.add d 2)) 0) (Nat.blt (Nat.add d 2) n) false))
+
+/-- Binary-tree 6k ± 1 divisor search for compositeness.
+    Modeled on `UALBF.QPN.HagisCohen.hasDivTree`. -/
+def hasDivTree (n : Nat) : Nat → Nat → Bool
+  | 0, d => checkDiv6 n d
+  | k + 1, d =>
+    cond (Nat.blt n (Nat.mul d d)) false
+      (cond (hasDivTree n k d) true
+        (hasDivTree n k (Nat.add d (Nat.mul 6 (Nat.shiftLeft 1 k)))))
+
+/-- Pure-kernel compositeness check modeled on `UALBF.QPN.HagisCohen.isComposite`,
+    with a fallback to `!(isPrimeBool n)` for large semiprimes `n ≥ 773^2`. -/
+def isComposite (n : Nat) : Bool :=
+  cond (Nat.ble n 1) true
+    (cond (Nat.beq n 2) false
+      (cond (Nat.beq (Nat.mod n 2) 0) true
+        (cond (Nat.beq n 3) false
+          (cond (Nat.beq (Nat.mod n 3) 0) true
+            (cond (hasDivTree n 7 5) true
+              (cond (Nat.blt n (Nat.mul 773 773)) false
+                (!(isPrimeBool n))))))))
+
+/-- Fast small-composite precheck for mod-30 wheel survivors (`7, 11, 13`).
+    Modeled on `UALBF.QPN.HagisCohen.isSmallCompWheel`. -/
+def isSmallCompWheel (n : Nat) : Bool :=
+  cond (Nat.ble n 13) false
+    (cond (Nat.beq (Nat.mod n 7) 0) true
+      (cond (Nat.beq (Nat.mod n 11) 0) true
+        (Nat.beq (Nat.mod n 13) 0)))
+
+/-- Pure-kernel list membership check for `Nat`. -/
+def memNat (x : Nat) : List Nat → Bool
+  | [] => false
+  | y :: ys => cond (Nat.beq x y) true (memNat x ys)
+
+/-- Verify every integer in `[start, start + steps)` outside `allowed` is composite.
+    Modeled on `UALBF.QPN.HagisCohen.checkCompOutside`. -/
+def checkCompOutside (allowed : List Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | steps + 1, x =>
+    cond (cond (memNat x allowed) true (isComposite x))
+      (checkCompOutside allowed steps (Nat.add x 1))
+      false
+
+/-- Strict abundancy overflow check: `lNum / lDen > 2 + 1 / pMin`.
+    Modeled on `UALBF.QPN.HagisCohen.isAbundantNat`. -/
+def isAbundantNat (lNum lDen pMin : Nat) : Bool :=
+  cond (Nat.blt (Nat.mul 2 lDen) lNum)
+    (Nat.blt lDen (Nat.mul (Nat.sub lNum (Nat.mul 2 lDen)) pMin))
+    false
+
 /-- Smallest odd integer `≥ n`. -/
 def nextOdd (n : Nat) : Nat :=
   cond (Nat.beq (Nat.mod n 2) 1) n (Nat.add n 1)
@@ -105,22 +162,26 @@ def higherDivNum (hs : List (Nat × Nat)) : Nat :=
 def higherDivDen (hs : List (Nat × Nat)) : Nat :=
   hs.foldl (fun acc pk => Nat.mul acc (Nat.sub pk.1 1)) 1
 
-/-- Product `∏_{j=0}^{k-1} (m + 2*j)^2` for distinct odd integers starting at `m`. -/
-def oddSqProd (m : Nat) : Nat → Nat
-  | 0 => 1
-  | k' + 1 =>
-    let t := Nat.add m (Nat.mul 2 k')
-    Nat.mul (oddSqProd m k') (Nat.mul t t)
+/-- Product `∏_{q ∈ qs} q^2` for prime-filtered starvation magnitude bounds. -/
+def prodSqList : List Nat → Nat
+  | [] => 1
+  | q :: qs => Nat.mul (Nat.mul q q) (prodSqList qs)
 
-/-- Numerator `∏_{j=0}^{k-1} (m + 2*j)` for asymptotic tail abundancy bound. -/
-def oddTailNum (m : Nat) : Nat → Nat
-  | 0 => 1
-  | k' + 1 => Nat.mul (oddTailNum m k') (Nat.add m (Nat.mul 2 k'))
+/-- Numerator `∏_{q ∈ qs} q` for prime-filtered starvation abundancy bounds. -/
+def prodList : List Nat → Nat
+  | [] => 1
+  | q :: qs => Nat.mul q (prodList qs)
 
-/-- Denominator `∏_{j=0}^{k-1} (m + 2*j - 1)` for asymptotic tail abundancy bound. -/
-def oddTailDen (m : Nat) : Nat → Nat
-  | 0 => 1
-  | k' + 1 => Nat.mul (oddTailDen m k') (Nat.sub (Nat.add m (Nat.mul 2 k')) 1)
+/-- Denominator `∏_{q ∈ qs} (q - 1)` for prime-filtered starvation abundancy bounds. -/
+def prodPredList : List Nat → Nat
+  | [] => 1
+  | q :: qs => Nat.mul (Nat.sub q 1) (prodPredList qs)
+
+/-- Verify `qs` is strictly increasing with every element in `[lo, hi)`. -/
+def strictlyIncreasingInRange (lo hi : Nat) : List Nat → Bool
+  | [] => true
+  | q :: qs =>
+    Nat.ble lo q && Nat.blt q hi && strictlyIncreasingInRange (Nat.add q 1) hi qs
 
 /-- Total forced divisor `N_L * ∏_{(p,k) ∈ higherDivs} p^k` guaranteed to divide `N`. -/
 def BranchCtx.forcedDiv (ctx : BranchCtx) : Nat :=
@@ -224,25 +285,203 @@ def noSinglePrimeSquareSolution (ctx : BranchCtx) (bound m : Nat) : Bool :=
             ctx.hasExactPrime q ||
             ctx.excluded.any (fun p => Nat.beq p q)))))
 
-/-- Check all odd primes `p` in `[pStart, pStart + 2 * fuel)` for the 2-prime terminal rule:
-    rules out both `N = N_L * p^2 * q^2` (`q ≥ p + 2`) and `N = N_L * p^4`. -/
-def checkTwoPrimeLoop (ctx : BranchCtx) (bound p pMax : Nat) : Nat → Bool
-  | 0 => true
-  | fuel' + 1 =>
-    cond (Nat.blt pMax p) true
-      (let okThis :=
-         cond (isPrimeBool p && Nat.beq (Nat.mod p 2) 1 && !ctx.hasExactPrime p &&
-             !(ctx.excluded.any (fun r => Nat.beq r p)))
-           (let p2 := Nat.mul p p
-            let p4 := Nat.mul p2 p2
-            let okP2Q2 := noSinglePrimeSquareSolution (ctx.withExact p 1) bound (Nat.add p 2)
-            let okP4 :=
-              Nat.blt bound (Nat.mul ctx.prefixProd p4) ||
-              !(Nat.beq (Nat.mul ctx.sigmaPrefix (sigmaPrimePow p 4))
-                  (Nat.add (Nat.mul 2 (Nat.mul ctx.prefixProd p4)) 1))
-            okP2Q2 && okP4)
-           true
-       okThis && checkTwoPrimeLoop ctx bound (Nat.add p 2) pMax fuel')
+/-- Check a single candidate `p` for the 2-prime terminal rule using small-composite
+    prechecking before `isPrimeBool`: rules out `N = N_L * p^2 * q^2` (`q ≥ p + 2`)
+    and `N = N_L * p^4`. -/
+def checkTwoPrimeCand (ctx : BranchCtx) (bound p : Nat) : Bool :=
+  cond (ctx.hasExactPrime p || ctx.excluded.any (fun r => Nat.beq r p)) true
+    (cond (isSmallCompWheel p) true
+      (cond (isPrimeBool p)
+        (let p2 := Nat.mul p p
+         let p4 := Nat.mul p2 p2
+         let okP2Q2 := noSinglePrimeSquareSolution (ctx.withExact p 1) bound (Nat.add p 2)
+         let okP4 :=
+           Nat.blt bound (Nat.mul ctx.prefixProd p4) ||
+           !(Nat.beq (Nat.mul ctx.sigmaPrefix (sigmaPrimePow p 4))
+               (Nat.add (Nat.mul 2 (Nat.mul ctx.prefixProd p4)) 1))
+         okP2Q2 && okP4)
+        true))
+
+/-- Check a single mod-30 wheel survivor `x` if it falls within `[lo, hi]`. -/
+def checkTwoPrimeWheelCand (ctx : BranchCtx) (bound lo hi x : Nat) : Bool :=
+  cond (Nat.blt x lo) true
+    (cond (Nat.blt hi x) true
+      (checkTwoPrimeCand ctx bound x))
+
+/-- Check the 8 residues coprime to 30 in `[base, base + 30)`.
+    Modeled on `UALBF.QPN.HagisCohen.checkWheelBlock`. -/
+def checkTwoPrimeWheelBlock (ctx : BranchCtx) (bound lo hi base : Nat) : Bool :=
+  cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 1))
+    (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 7))
+      (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 11))
+        (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 13))
+          (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 17))
+            (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 19))
+              (cond (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 23))
+                (checkTwoPrimeWheelCand ctx bound lo hi (Nat.add base 29))
+                false) false) false) false) false) false) false
+
+/-- Sweep `blocks` consecutive mod-30 wheel blocks starting at `base`. -/
+def sweepTwoPrimeWheelBlocks (ctx : BranchCtx) (bound lo hi : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | blocks + 1, base =>
+    cond (Nat.blt hi base) true
+      (cond (checkTwoPrimeWheelBlock ctx bound lo hi base)
+        (sweepTwoPrimeWheelBlocks ctx bound lo hi blocks (Nat.add base 30))
+        false)
+
+/-- Check all unassigned odd primes in `[lo, hi]` for the 2-prime terminal rule
+    using mod-30 wheel filtering and small-composite prechecks. -/
+def checkTwoPrimeRange (ctx : BranchCtx) (bound lo hi : Nat) : Bool :=
+  cond (Nat.blt hi lo) true
+    (let ok3 := cond (Nat.ble lo 3 && Nat.ble 3 hi) (checkTwoPrimeCand ctx bound 3) true
+     let ok5 := cond (Nat.ble lo 5 && Nat.ble 5 hi) (checkTwoPrimeCand ctx bound 5) true
+     let base0 := Nat.mul 30 (Nat.div lo 30)
+     let blocks := Nat.add (Nat.div (Nat.sub hi base0) 30) 1
+     ok3 && ok5 && sweepTwoPrimeWheelBlocks ctx bound lo hi blocks base0)
+
+/-- Core windowed 2-prime terminal check with explicit lower prime bound `m` and
+    abundancy-clamped interval `[pLo, pHi]`. -/
+def checkTwoPrimeCore (ctx : BranchCtx) (bound m pLo pHi : Nat) : Bool :=
+  let m2 := Nat.mul m m
+  let m4 := Nat.mul m2 m2
+  let lm := Nat.sub pLo 1
+  let lm2 := Nat.mul lm lm
+  let pNext := Nat.add pHi 1
+  let pNext2 := Nat.mul pNext pNext
+  ctx.higherDivs.isEmpty &&
+  Nat.ble 3 m &&
+  Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul m4 m2)) &&
+  !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
+  noSinglePrimeSquareSolution ctx bound m &&
+  (Nat.ble pLo m ||
+    isAbundantNat
+      (Nat.mul ctx.sigmaPrefix (Nat.add (Nat.add lm2 lm) 1))
+      (Nat.mul ctx.prefixProd lm2)
+      (Nat.mul ctx.prefixProd m4)) &&
+  (Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul pNext2 pNext2)) ||
+    (Nat.ble 1 pHi &&
+     Nat.ble (Nat.mul ctx.sigmaPrefix pNext2)
+       (Nat.mul (Nat.mul 2 ctx.prefixProd) (Nat.mul pHi pHi)))) &&
+  checkTwoPrimeRange ctx bound pLo pHi
+
+/-- Auto-windowed 2-prime check for a child context `ctx1` with all remaining primes `≥ m1`
+    and `N = ctx1.prefixProd * R'` (`R' > 1`). Used inside `threePrimeTerminal`. -/
+def checkTwoPrimeWindowAuto (ctx1 : BranchCtx) (bound m1 : Nat) : Bool :=
+  cond (Nat.ble (Nat.mul 2 ctx1.prefixProd) ctx1.sigmaPrefix) true
+    (let n1 := ctx1.prefixProd
+     let s1 := ctx1.sigmaPrefix
+     let d := Nat.sub (Nat.mul 2 n1) s1
+     let qHiMag := natSqrt (natSqrt (Nat.div bound n1))
+     let qHiAbund :=
+       Nat.add (Nat.div (Nat.add s1 (natSqrt (Nat.mul (Nat.mul 2 n1) s1))) d) 1
+     let qHi := cond (Nat.blt qHiAbund qHiMag) qHiAbund qHiMag
+     let lmCand :=
+       Nat.div
+         (Nat.add s1 (natSqrt (Nat.add (Nat.mul s1 s1) (Nat.mul (Nat.mul 4 d) s1))))
+         (Nat.mul 2 d)
+     let m1_2 := Nat.mul m1 m1
+     let m1_4 := Nat.mul m1_2 m1_2
+     let lm2 := Nat.mul lmCand lmCand
+     let qLo :=
+       cond (Nat.ble m1 lmCand &&
+           isAbundantNat
+             (Nat.mul s1 (Nat.add (Nat.add lm2 lmCand) 1))
+             (Nat.mul n1 lm2)
+             (Nat.mul n1 m1_4))
+         (Nat.add lmCand 1)
+         m1
+     checkTwoPrimeCore ctx1 bound m1 qLo qHi)
+
+/-- Check a single candidate `p` for the 3-prime terminal rule:
+    rules out `N_L * p^2 * q^2`, `N_L * p^2 * q^2 * r^2`, `N_L * p^4`,
+    `N_L * p^4 * r^2`, and `N_L * p^6`. -/
+def checkThreePrimeCand (ctx : BranchCtx) (bound p : Nat) : Bool :=
+  cond (ctx.hasExactPrime p || ctx.excluded.any (fun r => Nat.beq r p)) true
+    (cond (isSmallCompWheel p) true
+      (cond (isPrimeBool p)
+        (let p2 := Nat.mul p p
+         let p4 := Nat.mul p2 p2
+         let p6 := Nat.mul p4 p2
+         let pNext := Nat.add p 2
+         let okTwoPrime := checkTwoPrimeWindowAuto (ctx.withExact p 1) bound pNext
+         let okP4 :=
+           Nat.blt bound (Nat.mul ctx.prefixProd p4) ||
+           !(Nat.beq (Nat.mul ctx.sigmaPrefix (sigmaPrimePow p 4))
+               (Nat.add (Nat.mul 2 (Nat.mul ctx.prefixProd p4)) 1))
+         let okP4R2 :=
+           Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul p4 (Nat.mul pNext pNext))) ||
+           noSinglePrimeSquareSolution (ctx.withExact p 2) bound pNext
+         let okP6 :=
+           Nat.blt bound (Nat.mul ctx.prefixProd p6) ||
+           !(Nat.beq (Nat.mul ctx.sigmaPrefix (sigmaPrimePow p 6))
+               (Nat.add (Nat.mul 2 (Nat.mul ctx.prefixProd p6)) 1))
+         okTwoPrime && okP4 && okP4R2 && okP6)
+        true))
+
+/-- Check a single mod-30 wheel survivor `x` for the 3-prime terminal rule if `x ∈ [lo, hi]`. -/
+def checkThreePrimeWheelCand (ctx : BranchCtx) (bound lo hi x : Nat) : Bool :=
+  cond (Nat.blt x lo) true
+    (cond (Nat.blt hi x) true
+      (checkThreePrimeCand ctx bound x))
+
+/-- Check the 8 residues coprime to 30 in `[base, base + 30)` for the 3-prime terminal rule. -/
+def checkThreePrimeWheelBlock (ctx : BranchCtx) (bound lo hi base : Nat) : Bool :=
+  cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 1))
+    (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 7))
+      (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 11))
+        (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 13))
+          (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 17))
+            (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 19))
+              (cond (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 23))
+                (checkThreePrimeWheelCand ctx bound lo hi (Nat.add base 29))
+                false) false) false) false) false) false) false
+
+/-- Sweep `blocks` consecutive mod-30 wheel blocks starting at `base` for the 3-prime rule. -/
+def sweepThreePrimeWheelBlocks (ctx : BranchCtx) (bound lo hi : Nat) : Nat → Nat → Bool
+  | 0, _ => true
+  | blocks + 1, base =>
+    cond (Nat.blt hi base) true
+      (cond (checkThreePrimeWheelBlock ctx bound lo hi base)
+        (sweepThreePrimeWheelBlocks ctx bound lo hi blocks (Nat.add base 30))
+        false)
+
+/-- Check all unassigned odd primes in `[lo, hi]` for the 3-prime terminal rule
+    using mod-30 wheel filtering and small-composite prechecks. -/
+def checkThreePrimeRange (ctx : BranchCtx) (bound lo hi : Nat) : Bool :=
+  cond (Nat.blt hi lo) true
+    (let ok3 := cond (Nat.ble lo 3 && Nat.ble 3 hi) (checkThreePrimeCand ctx bound 3) true
+     let ok5 := cond (Nat.ble lo 5 && Nat.ble 5 hi) (checkThreePrimeCand ctx bound 5) true
+     let base0 := Nat.mul 30 (Nat.div lo 30)
+     let blocks := Nat.add (Nat.div (Nat.sub hi base0) 30) 1
+     ok3 && ok5 && sweepThreePrimeWheelBlocks ctx bound lo hi blocks base0)
+
+/-- Core windowed 3-prime terminal check discharging branches with `prefixProd * m^8 > bound`. -/
+def checkThreePrimeCore (ctx : BranchCtx) (bound m pLo pHi : Nat) : Bool :=
+  let m2 := Nat.mul m m
+  let m4 := Nat.mul m2 m2
+  let m8 := Nat.mul m4 m4
+  let lm := Nat.sub pLo 1
+  let lm2 := Nat.mul lm lm
+  let pNext := Nat.add pHi 1
+  let pNext2 := Nat.mul pNext pNext
+  let pNext3 := Nat.mul pNext2 pNext
+  let pHi3 := Nat.mul (Nat.mul pHi pHi) pHi
+  ctx.higherDivs.isEmpty &&
+  Nat.ble 3 m &&
+  Nat.blt bound (Nat.mul ctx.prefixProd m8) &&
+  !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
+  noSinglePrimeSquareSolution ctx bound m &&
+  (Nat.ble pLo m ||
+    isAbundantNat
+      (Nat.mul ctx.sigmaPrefix (Nat.add (Nat.add lm2 lm) 1))
+      (Nat.mul ctx.prefixProd lm2)
+      (Nat.mul ctx.prefixProd m4)) &&
+  (Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul pNext2 pNext2)) ||
+    (Nat.ble 1 pHi &&
+     Nat.ble (Nat.mul ctx.sigmaPrefix pNext3)
+       (Nat.mul (Nat.mul 2 ctx.prefixProd) pHi3))) &&
+  checkThreePrimeRange ctx bound pLo pHi
 
 /-- Check that every odd prime `p` in `[m, pMax]` not in `exactVals` or `excluded` appears in `ps`. -/
 def allUnassignedPrimesPresentLoop (ps : List Nat) (ctx : BranchCtx) (p pMax : Nat) : Nat → Bool
@@ -299,13 +538,20 @@ def BranchCtx.eulerCeilingRat (ctx : BranchCtx) : Nat × Nat :=
 
 /-! ### Part 4: Pure-Kernel Leaf & Tree Verifiers -/
 
-/-- Shared abundancy-starvation / tail-bound cross-multiplication check. -/
-def checkAbundancyStarvation (ctx : BranchCtx) (bound kMax : Nat) : Bool :=
+/-- Shared prime-filtered abundancy-starvation / tail-bound witness check.
+    Verifies that every integer in `[m, T)` outside `qs`, `ctx.exactVals`,
+    `ctx.higherDivs`, and `ctx.excluded` is composite, that `forcedDiv * ∏ q^2 * T^2 > bound`,
+    and that the asymptotic abundancy product over `qs` is `≤ 2`. -/
+def checkAbundancyStarvation (ctx : BranchCtx) (bound : Nat) (qs : List Nat) (T : Nat) : Bool :=
   let m := nextOdd ctx.minPrime
   Nat.ble 3 m &&
-  Nat.blt bound (Nat.mul ctx.forcedDiv (oddSqProd m (Nat.add kMax 1))) &&
-  let aNum := Nat.mul (Nat.mul ctx.sigmaPrefix (higherDivNum ctx.higherDivs)) (oddTailNum m kMax)
-  let aDen := Nat.mul (Nat.mul ctx.prefixProd (higherDivDen ctx.higherDivs)) (oddTailDen m kMax)
+  Nat.ble m T &&
+  strictlyIncreasingInRange m T qs &&
+  let allowed := qs ++ ctx.exactVals.map Prod.fst ++ ctx.higherDivs.map Prod.fst ++ ctx.excluded
+  checkCompOutside allowed (Nat.sub T m) m &&
+  Nat.blt bound (Nat.mul (Nat.mul ctx.forcedDiv (prodSqList qs)) (Nat.mul T T)) &&
+  let aNum := Nat.mul (Nat.mul ctx.sigmaPrefix (higherDivNum ctx.higherDivs)) (prodList qs)
+  let aDen := Nat.mul (Nat.mul ctx.prefixProd (higherDivDen ctx.higherDivs)) (prodPredList qs)
   Nat.ble aNum (Nat.mul 2 aDen)
 
 /-- Shared single-prime quadratic discriminant check. -/
@@ -399,10 +645,10 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   | .abundancyOverflow =>
     Nat.blt (Nat.add (Nat.mul 2 ctx.prefixProd) 1) ctx.sigmaPrefix ||
     (!ctx.higherDivs.isEmpty && Nat.blt (Nat.mul 2 ctx.prefixProd) ctx.sigmaPrefix)
-  | .abundancyStarvation kMax =>
-    checkAbundancyStarvation ctx bound kMax
-  | .abundancyTailBound kMax =>
-    checkAbundancyStarvation ctx bound kMax
+  | .abundancyStarvation qs T =>
+    checkAbundancyStarvation ctx bound qs T
+  | .abundancyTailBound qs T =>
+    checkAbundancyStarvation ctx bound qs T
   | .prefixSigmaCoprime d =>
     Nat.blt 1 d &&
     Nat.beq (Nat.mod ctx.prefixProd d) 0 &&
@@ -411,19 +657,10 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
     checkLastPrimeDiscriminant ctx bound
   | .singlePrimeQuadratic =>
     checkLastPrimeDiscriminant ctx bound
-  | .twoPrimeTerminal pMax =>
-    let m := nextOdd ctx.minPrime
-    let m2 := Nat.mul m m
-    let pNext := Nat.add pMax 1
-    let pNext2 := Nat.mul pNext pNext
-    ctx.higherDivs.isEmpty &&
-    Nat.ble 3 m &&
-    Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul (Nat.mul m2 m2) m2)) &&
-    Nat.blt bound (Nat.mul ctx.prefixProd (Nat.mul pNext2 pNext2)) &&
-    !(Nat.beq ctx.sigmaPrefix (Nat.add (Nat.mul 2 ctx.prefixProd) 1)) &&
-    noSinglePrimeSquareSolution ctx bound m &&
-    cond (Nat.blt pMax m) true
-      (checkTwoPrimeLoop ctx bound m pMax (Nat.add (Nat.div (Nat.sub pMax m) 2) 1))
+  | .twoPrimeTerminal pLo pHi =>
+    checkTwoPrimeCore ctx bound (nextOdd ctx.minPrime) pLo pHi
+  | .threePrimeTerminal pLo pHi =>
+    checkThreePrimeCore ctx bound (nextOdd ctx.minPrime) pLo pHi
   | .unsound _ => false
 
 /-- Check that every admissible suffix root `z ≤ zMax` appears in `zs`. -/

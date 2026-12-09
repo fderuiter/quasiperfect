@@ -1574,8 +1574,9 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         False,
                         f"{_format_verify_path(path_node)}: abundancy_overflow failed",
                     )
-            elif kind == "abundancy_tail_bound":
-                k_max = int(reason["k_max"])
+            elif kind in ("abundancy_tail_bound", "abundancy_starvation"):
+                qs = [int(q) for q in reason["qs"]]
+                threshold = int(reason["threshold"])
                 m = _next_odd(min_prime)
                 fdiv = prefix_prod
                 h_num, h_den = 1, 1
@@ -1583,15 +1584,37 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     fdiv *= hp**hk
                     h_num *= hp
                     h_den *= hp - 1
-                t_num, t_den = _odd_tail_ratio(m, k_max)
+                allowed = (
+                    set(qs)
+                    | {ep for ep, _ in exact_vals}
+                    | {hp for hp, _ in higher_divs}
+                    | set(excluded)
+                )
+                qs_strict = all(
+                    (m if idx == 0 else qs[idx - 1] + 1) <= q < threshold
+                    for idx, q in enumerate(qs)
+                )
+                comp_ok = all(
+                    (x in allowed) or (not is_prime_deterministic(x))
+                    for x in range(m, threshold)
+                )
+                prod_sq = 1
+                t_num, t_den = 1, 1
+                for q in qs:
+                    prod_sq *= q * q
+                    t_num *= q
+                    t_den *= q - 1
                 if not (
                     m >= 3
-                    and fdiv * _odd_sq_prod(m, k_max + 1) > bound
+                    and m <= threshold
+                    and qs_strict
+                    and comp_ok
+                    and fdiv * prod_sq * (threshold * threshold) > bound
                     and sigma_prefix * h_num * t_num <= 2 * prefix_prod * h_den * t_den
                 ):
                     return (
                         False,
-                        f"{_format_verify_path(path_node)}: abundancy_tail_bound(k_max={k_max}) failed",
+                        f"{_format_verify_path(path_node)}: {kind}(qs={qs}, threshold={threshold}) failed",
                     )
             elif kind == "single_prime_quadratic":
                 m = _next_odd(min_prime)
@@ -1617,14 +1640,17 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                         False,
                         f"{_format_verify_path(path_node)}: single_prime_quadratic failed",
                     )
-            elif kind == "two_prime_terminal":
-                p_max = int(reason["p_max"])
+            elif kind in ("two_prime_terminal", "three_prime_terminal"):
+                p_lo = int(reason["p_lo"])
+                p_hi = int(reason["p_hi"])
                 m = _next_odd(min_prime)
                 exact_primes_fs = frozenset(ep for ep, _ in exact_vals)
+                min_pow = 6 if kind == "two_prime_terminal" else 8
+                abund_k = 2 if kind == "two_prime_terminal" else 3
                 if not (
                     not higher_divs
                     and m >= 3
-                    and prefix_prod * (m**6) > bound
+                    and prefix_prod * (m**min_pow) > bound
                     and sigma_prefix != 2 * prefix_prod + 1
                     and (
                         sigma_prefix >= 2 * prefix_prod
@@ -1640,18 +1666,32 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                 ):
                     return (
                         False,
-                        f"{_format_verify_path(path_node)}: two_prime_terminal preconditions failed",
+                        f"{_format_verify_path(path_node)}: {kind} preconditions failed",
                     )
-                # Check tail beyond p_max has abundancy <= 2 with at most 2 primes
-                p_tail = _next_odd(p_max + 1)
-                if (
-                    sigma_prefix * p_tail * (p_tail + 2)
-                    > 2 * prefix_prod * (p_tail - 1) * (p_tail + 1)
-                    and prefix_prod * (p_tail**4) <= bound
+                if p_lo > m:
+                    lm = p_lo - 1
+                    l_num = sigma_prefix * (lm * lm + lm + 1)
+                    l_den = prefix_prod * (lm * lm)
+                    p_min = prefix_prod * (m**4)
+                    if not (
+                        l_num > 2 * l_den and (l_num - 2 * l_den) * p_min > l_den
+                    ):
+                        return (
+                            False,
+                            f"{_format_verify_path(path_node)}: {kind} lower abundancy clamp failed",
+                        )
+                p_next = p_hi + 1
+                if not (
+                    prefix_prod * (p_next**4) > bound
+                    or (
+                        p_hi >= 1
+                        and sigma_prefix * (p_next**abund_k)
+                        <= 2 * prefix_prod * (p_hi**abund_k)
+                    )
                 ):
                     return (
                         False,
-                        f"{_format_verify_path(path_node)}: two_prime_terminal tail bound failed",
+                        f"{_format_verify_path(path_node)}: {kind} upper bound failed",
                     )
             elif kind == "suffix_congruence":
                 if fixed_suffix is None:

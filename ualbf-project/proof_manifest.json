@@ -1246,7 +1246,7 @@
     },
     {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "8feaf120d86ead396b107d4cda595d09c700999fd3cd5722dce34e7f8e408ed9"
+      "checksum": "3cc78c62aecedc01ca57443d19152638ab2b19a5da41d68c3e7050ba056a07eb"
     },
     {
       "file": "rust-engine/src/dfs_tree/bounds.rs",
@@ -1262,7 +1262,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/lean_cert.rs",
-      "checksum": "19b806dfd18e92fafbfc20ae6b3dbd6458e036a447151592cc350bf0d73c5ab0"
+      "checksum": "7097d3c9332e99cbbb05242281a5f2d9759bf5458f0fe523a5e73e856efd4d29"
     },
     {
       "file": "rust-engine/src/dfs_tree/mod.rs",
@@ -1270,7 +1270,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree.rs",
-      "checksum": "8d7a3ea1249ea3b260fa505978e6ff1cc46cf69710c585db6fd89145c14fe6e3"
+      "checksum": "9dab5bb9a2bc556103e8df909db225b92283817a4d50089f071b103d0b7645d1"
     },
     {
       "file": "rust-engine/src/distributed/checkpoint.rs",
@@ -1354,11 +1354,11 @@
     },
     {
       "file": "rust-engine/src/orchestration.rs",
-      "checksum": "e03f47ef7f246c857d56601c11e1143a3ac09b9fd4afe8d5577ec704670e10f6"
+      "checksum": "4d00b26e9a474b8b40cbe773d1fa3524ba44e0f19b93bdcdb83d4e1490b479e2"
     },
     {
       "file": "rust-engine/src/policy/mod.rs",
-      "checksum": "07b3ada5c5050360c8d4b7d8db5998bcbf65617a6091e71a6f7facc4524b0991"
+      "checksum": "2425cfc33cf73b4239564696546ea9e7ab42e663ceec19c092cbf6272b9d7bc5"
     },
     {
       "file": "rust-engine/src/policy/parse.rs",
@@ -1418,7 +1418,7 @@
     },
     {
       "file": "rust-engine/src/trace.rs",
-      "checksum": "49e97b2e48eef8a18059c41efbabbc373354c59e8e622319c6bebb595089d76f"
+      "checksum": "c844f1872afba6aa5a2f6e39078d4bc378dfcc053e98804e466b690cc0792ec8"
     },
     {
       "file": "rust-engine/src/types.rs",
@@ -1437,6 +1437,6 @@
       "checksum": "74b952fb8e319ef4765ba07a8491cd0a556333868f4ddfbe4b95a3866252eb2c"
     }
   ],
-  "verified_logic_hash": "60920699cff1f919be449dc7651b69678c45a52e7fd2467a460e19589eb87e1d",
+  "verified_logic_hash": "07e0d8015267152ecb31b130c601f94f33f1c384a03adc301851361f78743cc4",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

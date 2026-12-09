@@ -12,24 +12,38 @@ def shardCtx : BranchCtx :=
     prefixProd := 81
     sigmaPrefix := 121
     excluded := []
-    higherDivs := [(5, 2)]
-    minPrime := 7
+    higherDivs := []
+    minPrime := 5
     fixedSuffix := none }
 
 def shardTree : CertTree :=
-  (.splitPrimePower 5 1
-    (.leaf .targetBound)
-    (.leaf (.mod8ExpBound 5 1))
-    (.splitPrimePower 5 2
-      (.leaf .targetBound)
-      (.leaf (.mod8ExpBound 5 2))
-      (.splitPrimePower 5 3
-        (.leaf .targetBound)
-        (.leaf (.twoPrimeTerminal 9))
-        (.splitPrimePower 5 4
+  (.splitMinPrime 7
+    (.leaf .suffixCongruence)
+    [
+      (5,
+        (.splitPrimePower 5 1
           (.leaf .targetBound)
-          (.leaf (.sieveMod8 5 4 31))
-          (.leaf (.abundancyTailBound 0))))))
+          (.leaf (.mod8ExpBound 5 1))
+          (.splitPrimePower 5 2
+            (.leaf .targetBound)
+            (.leaf (.mod8ExpBound 5 2))
+            (.splitPrimePower 5 3
+              (.leaf .targetBound)
+              (.leaf (.twoPrimeTerminal 10 9))
+              (.splitPrimePower 5 4
+                (.leaf .targetBound)
+                (.leaf (.sieveMod8 5 4 31))
+                (.leaf (.abundancyTailBound [] 7))))))),
+      (7,
+        (.splitPrimePower 7 1
+          (.leaf .targetBound)
+          (.leaf (.sieveMod3 7 1))
+          (.splitPrimePower 7 2
+            (.leaf .targetBound)
+            (.leaf (.twoPrimeTerminal 9 15))
+            (.leaf (.abundancyTailBound [11] 12)))))
+    ]
+    (.leaf (.abundancyTailBound [11, 13, 17] 18)))
 
 theorem shard_ok : checkShardTree shardTree shardCtx 10000000000 = true := by
   decide

@@ -51,18 +51,20 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
       Except.error s!"{path}: direct_check failed (prefix product N_L={ctx.prefixProd}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .abundancyOverflow =>
       Except.error s!"{path}: abundancy_overflow failed (σ(N_L)={ctx.sigmaPrefix} does not exceed overflow threshold for N_L={ctx.prefixProd})"
-    | .abundancyStarvation kMax =>
-      Except.error s!"{path}: abundancy_starvation(k_max={kMax}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
-    | .abundancyTailBound kMax =>
-      Except.error s!"{path}: abundancy_tail_bound(k_max={kMax}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
+    | .abundancyStarvation qs T =>
+      Except.error s!"{path}: abundancy_starvation(qs={qs}, T={T}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
+    | .abundancyTailBound qs T =>
+      Except.error s!"{path}: abundancy_tail_bound(qs={qs}, T={T}) failed at min_prime={ctx.minPrime}, forced_div={ctx.forcedDiv}, bound={bound}"
     | .prefixSigmaCoprime d =>
       Except.error s!"{path}: prefix_sigma_coprime(d={d}) failed (N_L={ctx.prefixProd}, σ(N_L)={ctx.sigmaPrefix})"
     | .lastPrimeDiscriminant =>
       Except.error s!"{path}: last_prime_discriminant failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
     | .singlePrimeQuadratic =>
       Except.error s!"{path}: single_prime_quadratic failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
-    | .twoPrimeTerminal pMax =>
-      Except.error s!"{path}: two_prime_terminal(p_max={pMax}) failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
+    | .twoPrimeTerminal pLo pHi =>
+      Except.error s!"{path}: two_prime_terminal(p_lo={pLo}, p_hi={pHi}) failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
+    | .threePrimeTerminal pLo pHi =>
+      Except.error s!"{path}: three_prime_terminal(p_lo={pLo}, p_hi={pHi}) failed at N_L={ctx.prefixProd}, min_prime={ctx.minPrime}, bound={bound}"
     | .unsound r =>
       Except.error s!"{path}: rejected unsound or unproven prune rule '{r}'"
 

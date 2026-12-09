@@ -625,3 +625,108 @@ fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
         );
     }
 }
+
+#[test]
+fn test_prime_filtered_starvation_skips_composites_and_excluded() {
+    // At root with 3 excluded (min_prime = 5) and bound = 10^10:
+    // odd integers 9, 15 are composite and must NOT appear in qs.
+    let state = CertBranchState::root().with_excluded(3);
+    let (qs, threshold) = cert_find_abundancy_tail_kmax(&state, Uint::from_u64(10_000_000_000))
+        .expect("prime-filtered starvation should close root with 3 excluded at 10^10");
+    assert_eq!(qs, vec![5, 7, 11, 13, 17]);
+    assert_eq!(threshold, 18);
+
+    // Excluding 7 as well must skip 7 from qs.
+    let state_excl_7 = state.with_excluded(7);
+    let (qs2, threshold2) =
+        cert_find_abundancy_tail_kmax(&state_excl_7, Uint::from_u64(10_000_000_000))
+            .expect("prime-filtered starvation should close with 3 and 7 excluded at 10^10");
+    assert!(
+        !qs2.contains(&7),
+        "excluded prime 7 must not appear in qs: {:?}",
+        qs2
+    );
+    assert!(
+        !qs2.contains(&9) && !qs2.contains(&15),
+        "composites must not appear in qs: {:?}",
+        qs2
+    );
+    assert!(
+        qs2.windows(2).all(|w| w[0] < w[1]),
+        "qs must be strictly increasing"
+    );
+    assert!(qs2.last().is_none_or(|&q| q < threshold2));
+}
+
+#[test]
+fn test_two_prime_terminal_abundancy_window_clamping() {
+    // Prefix 3^4 * 5^6 = 1,265,625, sigma = 121 * 19531 = 2,363,251 (~1.86726 * N_L).
+    // At min_prime = 7, bound = 10^10: 1,265,625 * 7^6 > 10^10,
+    // and abundancy clamping collapses [p_lo, p_hi] to an empty window (p_lo = 10 > p_hi = 9).
+    let state = CertBranchState::root()
+        .with_exact(3, 2)
+        .unwrap()
+        .with_exact(5, 3)
+        .unwrap()
+        .with_min_prime(7);
+    let (p_lo, p_hi) = cert_check_two_prime_terminal(&state, Uint::from_u64(10_000_000_000), 2000)
+        .expect("windowed TwoPrimeTerminal should refute 3^4 * 5^6 at 10^10");
+    assert!(
+        p_lo > p_hi,
+        "expected empty abundancy-clamped window (p_lo > p_hi), got [{}, {}]",
+        p_lo,
+        p_hi
+    );
+
+    // Prefix 3^4 * 7^4 = 194,481, min_prime = 9, bound = 10^10:
+    // p_mag = floor((10^10 / 194,481)^(1/4)) = 15, while abundancy clamps [9, 15].
+    let state_7 = CertBranchState::root()
+        .with_exact(3, 2)
+        .unwrap()
+        .with_exact(7, 2)
+        .unwrap()
+        .with_min_prime(9);
+    let (lo7, hi7) = cert_check_two_prime_terminal(&state_7, Uint::from_u64(10_000_000_000), 2000)
+        .expect("windowed TwoPrimeTerminal should refute 3^4 * 7^4 at 10^10");
+    assert!(
+        lo7 >= 9 && hi7 <= 15,
+        "expected window within [9, 15], got [{}, {}]",
+        lo7,
+        hi7
+    );
+}
+
+#[test]
+fn test_three_prime_terminal_helper_and_leaf_emission() {
+    use crate::trace::{CertLeafReason, CertTreeNode};
+
+    // Prefix 3^12 = 531,441, min_prime = 5, bound = 10^10:
+    // 3^12 * 5^6 = 8.3e9 <= 10^10 (so TwoPrimeTerminal cannot apply),
+    // but 3^12 * 5^8 = 2.076e11 > 10^10 (so ThreePrimeTerminal applies!).
+    let state = CertBranchState::root()
+        .with_exact(3, 6)
+        .unwrap()
+        .with_min_prime(5);
+    assert!(
+        cert_check_two_prime_terminal(&state, Uint::from_u64(10_000_000_000), 2000).is_none(),
+        "TwoPrimeTerminal must not fire when prefix * m^6 <= bound"
+    );
+    let (p_lo, p_hi) = cert_check_three_prime_terminal(&state, Uint::from_u64(10_000_000_000), 400)
+        .expect("ThreePrimeTerminal should refute 3^12 at 10^10");
+    assert!(
+        p_lo >= 5 && p_hi <= 15,
+        "unexpected 3-prime window [{}, {}]",
+        p_lo,
+        p_hi
+    );
+
+    let mut ctx = ProofTreeBuildCtx::new(None, false);
+    let node = build_proof_tree_node(&state, Uint::from_u64(10_000_000_000), &mut ctx)
+        .expect("build_proof_tree_node should succeed");
+    assert_eq!(
+        node,
+        CertTreeNode::Leaf {
+            reason: CertLeafReason::ThreePrimeTerminal { p_lo, p_hi }
+        }
+    );
+}

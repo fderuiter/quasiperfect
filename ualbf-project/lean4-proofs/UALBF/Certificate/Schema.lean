@@ -33,12 +33,13 @@ inductive LeafReason where
   | suffixCongruence
   | directCheck
   | abundancyOverflow
-  | abundancyStarvation (kMax : Nat)
-  | abundancyTailBound (kMax : Nat)
+  | abundancyStarvation (qs : List Nat) (T : Nat)
+  | abundancyTailBound (qs : List Nat) (T : Nat)
   | prefixSigmaCoprime (d : Nat)
   | lastPrimeDiscriminant
   | singlePrimeQuadratic
-  | twoPrimeTerminal (pMax : Nat)
+  | twoPrimeTerminal (pLo pHi : Nat)
+  | threePrimeTerminal (pLo pHi : Nat)
   | unsound (reason : String)
   deriving Repr, BEq, Inhabited
 
