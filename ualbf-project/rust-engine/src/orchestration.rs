@@ -1413,7 +1413,67 @@ fn emit_formal_certificate(
     println!("=== Certificate Generated: formal_certificate.json & certificate.json ===");
 }
 
+fn write_starter_config_file(path: &std::path::Path, json: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!(
+                    "Refusing to overwrite existing configuration file '{}'; remove it or choose a different path.",
+                    path.display()
+                )
+            } else {
+                format!(
+                    "Failed to create starter configuration file '{}': {}",
+                    path.display(),
+                    e
+                )
+            }
+        })?;
+    file.write_all(json.as_bytes())
+        .and_then(|_| file.write_all(b"\n"))
+        .map_err(|e| {
+            format!(
+                "Failed to write starter configuration file '{}': {}",
+                path.display(),
+                e
+            )
+        })
+}
+
+fn run_init_config_mode(target: &str, mode: Option<crate::cli::EngineModeArg>) -> ! {
+    let mode_str = mode.map_or("standalone", crate::cli::EngineModeArg::as_str);
+    let starter = policy::ConfigFile::starter_for_mode(mode_str);
+    let json = match starter.to_json_pretty() {
+        Ok(json) => json,
+        Err(e) => {
+            eprintln!("ERROR: Failed to serialize starter configuration: {}", e);
+            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+        }
+    };
+
+    if target == "-" {
+        println!("{}", json);
+        std::process::exit(EXIT_SUCCESS);
+    }
+
+    let path = std::path::Path::new(target);
+    if let Err(err) = write_starter_config_file(path, &json) {
+        eprintln!("ERROR: {}", err);
+        std::process::exit(EXIT_RUNTIME_IO_ERROR);
+    }
+    println!("Wrote starter {} configuration to {}", mode_str, target);
+    std::process::exit(EXIT_SUCCESS);
+}
+
 pub(crate) fn run_engine(cli: EngineCli) {
+    if let Some(init_target) = cli.init_config {
+        run_init_config_mode(&init_target, cli.mode);
+    }
+
     if let Some(lean_args) = cli.emit_lean_cert {
         run_lean_cert_emission_mode(lean_args, cli.shard_depth, cli.threads);
     }
@@ -1705,6 +1765,7 @@ mod tests {
                 target_min_log10: 37,
                 target_max_log10: 43,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
                 exhaustive: true,
                 omitted_tail_coverage: Some(true),
@@ -1759,6 +1820,7 @@ mod tests {
                 elapsed_ms: 42,
                 exhaustive: true,
                 sieve_limit: 0,
+                effective_sieve_limit: None,
                 max_exponent: 0,
             },
         ];
@@ -1809,5 +1871,40 @@ mod tests {
             .iter()
             .any(|e| matches!(e, SearchEvent::DFSComplete { .. })));
         assert!(parsed.iter().any(|e| matches!(e, SearchEvent::Done { .. })));
+    }
+
+    #[test]
+    fn test_write_starter_config_file_creates_new_and_refuses_overwrite() {
+        let dir = std::env::temp_dir().join(format!(
+            "ualbf_test_init_config_write_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("starter.json");
+        let starter_json = policy::ConfigFile::starter_for_mode("standalone")
+            .to_json_pretty()
+            .expect("starter config should serialize");
+
+        write_starter_config_file(&target, &starter_json)
+            .expect("writing starter config to new path should succeed");
+        let written = fs::read_to_string(&target).unwrap();
+        assert_eq!(written, format!("{}\n", starter_json));
+
+        let err = write_starter_config_file(&target, r#"{"mode": "worker"}"#)
+            .expect_err("writing to an existing path must fail");
+        assert!(
+            err.contains("Refusing to overwrite existing configuration file"),
+            "Unexpected error message: {}",
+            err
+        );
+        assert_eq!(
+            fs::read_to_string(&target).unwrap(),
+            format!("{}\n", starter_json),
+            "Existing configuration file must remain untouched"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
