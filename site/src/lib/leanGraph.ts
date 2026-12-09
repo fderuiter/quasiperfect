@@ -172,12 +172,23 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
   },
   {
+    id: 'SmallestPrimeBound',
+    label: 'QPN.SmallestPrimeBound',
+    file: 'UALBF/QPN/SmallestPrimeBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 7,
+    summary:
+      'Unconditional smallest-prime bounds: p1 = 3 and p2 <= 13 when omega = 7, p1 <= 5 when omega <= 14, and 385 | N when 3 ∤ N and omega = 8.',
+    imports: ['PrasadSunitha'],
+  },
+  {
     id: 'LargestPrimeFactor',
     label: 'QPN.LargestPrimeFactor',
     file: 'UALBF/QPN/LargestPrimeFactor.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 7,
+    row: 8,
     summary:
       'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
     imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
