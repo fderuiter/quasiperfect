@@ -7,6 +7,7 @@ pub mod sidecar_resolver;
 
 use clap::Parser;
 
+mod cert_modes;
 mod certificate;
 mod checkpoint;
 mod cli;
@@ -89,6 +90,87 @@ pub fn validate_suffix_bounds_sequence(suffix_abundance: &[u128]) -> Result<(), 
                 k - 1,
                 suffix_abundance[k - 1]
             ));
+        }
+    }
+
+    Ok(())
+}
+
+pub fn validate_suffix_bounds_offset_table(offset_rows: &[Vec<u128>]) -> Result<(), String> {
+    let expected_k0 = 1u128 << 64;
+    if offset_rows.is_empty() {
+        return Err(
+            "FATAL: Loaded offset suffix bounds table is empty! Boundary value verification cannot proceed."
+                .to_string(),
+        );
+    }
+
+    for (offset, row) in offset_rows.iter().enumerate() {
+        if row.is_empty() {
+            return Err(format!(
+                "FATAL: Offset suffix bounds row {} is empty!",
+                offset
+            ));
+        }
+
+        if row[0] != expected_k0 {
+            return Err(format!(
+                "FATAL: Offset row {} initial boundary value does not match 2^64!\n\
+                 Expected: {}\n\
+                 Actual: {}",
+                offset, expected_k0, row[0]
+            ));
+        }
+
+        if row.len() > 1 {
+            if let Some(&p) = crate::dfs_tree::bounds::OFFSET_TABLE_PRIMES.get(offset) {
+                let p_u = p as u128;
+                let expected_k1 = (expected_k0 * p_u + p_u - 2) / (p_u - 1);
+                if row[1] != expected_k1 {
+                    return Err(format!(
+                        "FATAL: Offset row {} (p={}) boundary value row[1] does not match expected Q64.64 scaleBoundCeil!\n\
+                         Expected: {}\n\
+                         Actual: {}",
+                        offset, p, expected_k1, row[1]
+                    ));
+                }
+            }
+        }
+
+        for k in 1..row.len() {
+            if row[k] < row[k - 1] {
+                return Err(format!(
+                    "FATAL: Monotonicity violation detected in offset suffix bounds row {}!\n\
+                     row[{}] ({}) is less than row[{}] ({})",
+                    offset,
+                    k,
+                    row[k],
+                    k - 1,
+                    row[k - 1]
+                ));
+            }
+        }
+
+        if offset > 0 {
+            let prev_row = &offset_rows[offset - 1];
+            let shared_len = row.len().min(prev_row.len());
+            for k in 0..shared_len {
+                if row[k] > prev_row[k] {
+                    return Err(format!(
+                        "FATAL: Cross-row ordering violation in offset suffix bounds between rows {} and {} at k={}!\n\
+                         row[{}][{}] ({}) exceeds row[{}][{}] ({})",
+                        offset - 1,
+                        offset,
+                        k,
+                        offset,
+                        k,
+                        row[k],
+                        offset - 1,
+                        k,
+                        prev_row[k]
+                    ));
+                }
+            }
         }
     }
 

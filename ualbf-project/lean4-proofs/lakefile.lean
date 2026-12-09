@@ -30,6 +30,7 @@ target libleanffi pkg : FilePath := do
   let ffiO ← ffi.o.fetch
   buildStaticLib (pkg.staticLibDir / name) #[ffiO]
 
+@[default_target]
 lean_lib UALBF where
   moreLinkObjs := #[libleanffi]
 

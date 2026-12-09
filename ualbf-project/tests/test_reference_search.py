@@ -913,3 +913,134 @@ class TestCLIAndPackagingIntegration:
         # mod8_exp_bound closes (3, 1) and (5, 1) before get_sigma_and_bad_mod8.
         assert rs.sigma_prime_power(3, 2) not in factored_values
         assert rs.sigma_prime_power(5, 2) not in factored_values
+
+
+class TestVerifierLeafRuleDispatch:
+    """Direct tests for table-driven leaf checkers in `reference_search_lib.verifier`."""
+
+    def test_abundancy_overflow_and_tail_bound(self) -> None:
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "abundancy_overflow"}},
+            }
+        )
+        assert ok is False
+        assert "abundancy_overflow failed" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "8",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                },
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                },
+            }
+        )
+        assert ok is False
+        assert "abundancy_tail_bound(k_max=0) failed" in msg
+
+    def test_single_prime_quadratic_and_two_prime_terminal(self) -> None:
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "80",
+                "tree": {"node": "leaf", "reason": {"kind": "single_prime_quadratic"}},
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "single_prime_quadratic"}},
+            }
+        )
+        assert ok is False
+        assert "single_prime_quadratic failed" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "728",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "two_prime_terminal", "p_max": 11},
+                },
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "1000",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "two_prime_terminal", "p_max": 3},
+                },
+            }
+        )
+        assert ok is False
+        assert "two_prime_terminal preconditions failed" in msg
+
+    def test_omega_component_and_sieve_leaf_checkers(self) -> None:
+        # coprime3_omega8 and div3_omega7 preconditions fail at root (3 not excluded/assigned).
+        for kind in ("coprime3_omega8", "div3_omega7"):
+            ok, msg = rs.verify_tree_locally(
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "leaf",
+                        "reason": {
+                            "kind": kind,
+                            "prime_limit": 10,
+                            "components": [3, 5, 7],
+                        },
+                    },
+                }
+            )
+            assert ok is False
+            assert f"{kind} preconditions failed" in msg
+
+        # sieve_mod3, sieve_mod5, touchard_mod24 rejections at root.
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "sieve_mod3", "p": 3, "e": 1},
+                },
+            }
+        )
+        assert ok is False
+        assert "sieve_mod3(p=3, e=1) invalid" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "sieve_mod5", "p": 5, "e": 1},
+                },
+            }
+        )
+        assert ok is False
+        assert "sieve_mod5(p=5, e=1) invalid" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "touchard_mod24"}},
+            }
+        )
+        assert ok is False
+        assert "touchard_mod24 failed" in msg

@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "ce7d8946be98803db0a465b33948d0470229bbcd9c361a79b44319f2e01d7ab6";
+    "398483e31d7df87516191c7f3c79d45c399f0baed32eb312fe606c1315706257";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -18,6 +18,9 @@ pub struct Prefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: BitSet,
     pub sigma_mod24: u32,
+    pub euler_num: Uint,
+    pub euler_den: Uint,
+    pub euler_overflowed: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -30,6 +33,9 @@ pub struct SerializedPrefix {
     pub sigma_factors_u64: Vec<u64>,
     pub active_mask: Vec<u64>,
     pub sigma_mod24: u32,
+    pub euler_num: String,
+    pub euler_den: String,
+    pub euler_overflowed: bool,
 }
 
 impl SerializedPrefix {
@@ -43,6 +49,9 @@ impl SerializedPrefix {
             sigma_factors_u64: p.sigma_factors_u64.clone(),
             active_mask: p.active_mask.blocks.clone(),
             sigma_mod24: p.sigma_mod24.clone(),
+            euler_num: p.euler_num.to_string(),
+            euler_den: p.euler_den.to_string(),
+            euler_overflowed: p.euler_overflowed.clone(),
         }
     }
 
@@ -60,6 +69,9 @@ impl SerializedPrefix {
             sigma_factors_u64: self.sigma_factors_u64.clone(),
             active_mask: BitSet::from_blocks(self.active_mask.clone()),
             sigma_mod24: self.sigma_mod24.clone(),
+            euler_num: Uint::from_str_radix(&self.euler_num, 10).unwrap(),
+            euler_den: Uint::from_str_radix(&self.euler_den, 10).unwrap(),
+            euler_overflowed: self.euler_overflowed.clone(),
         }
     }
 }
