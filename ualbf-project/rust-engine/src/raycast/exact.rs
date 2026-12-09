@@ -10,9 +10,31 @@ use super::stride_sieve::{
     is_rejected_direct, prepare_prime_stride_sieve, prepare_prime_stride_sieve_le,
     prepare_stride_sieve, sieve_chunk_with_primes, sieve_chunk_with_strides,
     CANDIDATES_TO_FACTOR_POOL, COPRIME_PRIME_ENTRIES_POOL, COPRIME_SKIP_BITSET_POOL,
-    FALLBACK_VALUATIONS_POOL, REJECTED_BITSET_POOL, STRIDE_ENTRIES_POOL, STRIDE_SIEVE_THRESHOLD,
-    SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
+    FALLBACK_VALUATIONS_POOL, RAYCAST_TILE_SIZE, REJECTED_BITSET_POOL, STRIDE_ENTRIES_POOL,
+    STRIDE_SIEVE_THRESHOLD, SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
 };
+
+#[cfg(test)]
+thread_local! {
+    static INNER_SURVIVOR_DIV_REM_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CRT_1155_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_raycast_perf_counters() {
+    INNER_SURVIVOR_DIV_REM_CALLS.with(|c| c.set(0));
+    CRT_1155_CALLS.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn inner_survivor_div_rem_calls() -> usize {
+    INNER_SURVIVOR_DIV_REM_CALLS.with(|c| c.get())
+}
+
+#[cfg(test)]
+pub(crate) fn crt_1155_calls() -> usize {
+    CRT_1155_CALLS.with(|c| c.get())
+}
 
 /// Searches residue classes z = r + c*s_l derived from `prefix` for quasiperfect numbers and reports any discoveries.
 ///
@@ -152,7 +174,14 @@ pub(crate) fn verify_candidate_cpu_only(
     required_s_r: Uint,
     sigma_cache: &SigmaCache,
 ) -> CandidateCheckOutcome {
-    verify_candidate_cpu_only_filtered(z_tiered, required_s_r, sigma_cache, None).0
+    verify_candidate_cpu_only_filtered(
+        z_tiered,
+        required_s_r,
+        sigma_cache,
+        None,
+        crate::math::factorization::shared_trial_sieve(),
+    )
+    .0
 }
 
 pub(crate) fn verify_candidate_cpu_only_filtered(
@@ -160,6 +189,7 @@ pub(crate) fn verify_candidate_cpu_only_filtered(
     required_s_r: Uint,
     sigma_cache: &SigmaCache,
     min_suffix_prime: Option<u64>,
+    trial: &crate::math_utils::TrialSieve,
 ) -> (CandidateCheckOutcome, bool) {
     if z_tiered == Uint::zero() {
         return (CandidateCheckOutcome::ProvenNonMatch, false);
@@ -176,7 +206,32 @@ pub(crate) fn verify_candidate_cpu_only_filtered(
             (CandidateCheckOutcome::ProvenNonMatch, false)
         };
     }
-    let z_fact = crate::math_utils::quick_factor_u256(z_tiered);
+
+    // Soundness: UALBF.Pure.Arithmetic.sigma_sq_ge_sq_add_self_add_one &
+    // UALBF.Engine.SieveSoundness.raycast_prime_fast_path_sound.
+    // For z > 1, sigma(z^2) >= z^2 + z + 1 with equality iff z is prime.
+    if let Some(prime_sigma) = z_tiered
+        .checked_mul(z_tiered)
+        .and_then(|z2| z2.checked_add(z_tiered))
+        .and_then(|v| v.checked_add(Uint::one()))
+    {
+        if required_s_r < prime_sigma && min_suffix_prime.is_none() {
+            return (CandidateCheckOutcome::ProvenNonMatch, false);
+        }
+        if required_s_r == prime_sigma {
+            if crate::math_utils::verified_is_prime(z_tiered) {
+                return (CandidateCheckOutcome::Match, false);
+            }
+            // For z < 2^64, verified_is_prime is exact deterministic, so z is proven composite.
+            // When z >= 2^64 or min_suffix_prime is set, fall through to factorization to preserve
+            // Unresolved (uncertifiable huge prime) and skipped_by_min_prime semantics.
+            if min_suffix_prime.is_none() && z_tiered.try_as_u64().is_some() {
+                return (CandidateCheckOutcome::ProvenNonMatch, false);
+            }
+        }
+    }
+
+    let z_fact = crate::math_utils::quick_factor_u256_with_sieve(z_tiered, trial);
     let z_factors = z_fact.factors();
     // In debug builds, verify the pre-sorted invariant required for direct slice traversal and
     // sequential multiplicity grouping without dynamic heap memory allocation.
@@ -276,6 +331,202 @@ pub enum RaycastOutcome {
     Handled,
     /// Ray casting was interrupted by math bounds/verification, requiring conservative DFS search fallback.
     Inconclusive,
+}
+
+#[derive(Clone, Copy)]
+#[allow(clippy::large_enum_variant)]
+enum RootQuotientRecurrence {
+    /// `(2 * n_l * z_0^2 + 1) % s_l != 0`: by `UALBF.Engine.SieveSoundness.raycast_remainder_invariant_sound`,
+    /// no offset along this progression divides evenly by `s_l`.
+    NeverDivisible,
+    /// Exact 512-bit quadratic quotient state at the current base `z_base`:
+    /// `Q(k) = q_base + k * b_base + k^2 * a_step`, where `b_base = 4 * n_l * m * z_base`,
+    /// `a_step = 2 * n_l * m^2 * s_l`, and `two_a_step = 4 * n_l * m^2 * s_l`.
+    /// Soundness: `UALBF.Pure.Arithmetic.raycast_quotient_closed_form` &
+    /// `UALBF.Engine.SieveSoundness.raycast_quotient_recurrence_sound`.
+    Active {
+        q_base: Uint,
+        b_base: Uint,
+        a_step: Uint,
+        two_a_step: Uint,
+    },
+    /// Checked 512-bit arithmetic overflowed; route surviving candidates to `evaluate_raycast_candidate_biguint`.
+    OverflowFallback,
+}
+
+impl RootQuotientRecurrence {
+    #[inline]
+    fn advance(&mut self, step_len: usize) {
+        if step_len == 0 {
+            return;
+        }
+        if let RootQuotientRecurrence::Active {
+            q_base,
+            b_base,
+            a_step,
+            two_a_step,
+        } = *self
+        {
+            let k = Uint::from_usize(step_len);
+            let next_q = k.checked_mul(k).and_then(|k_sq| {
+                b_base
+                    .checked_mul(k)
+                    .and_then(|kb| q_base.checked_add(kb))
+                    .and_then(|q1| a_step.checked_mul(k_sq).and_then(|ka| q1.checked_add(ka)))
+            });
+            let next_b = two_a_step
+                .checked_mul(k)
+                .and_then(|tb| b_base.checked_add(tb));
+            if let (Some(nq), Some(nb)) = (next_q, next_b) {
+                *self = RootQuotientRecurrence::Active {
+                    q_base: nq,
+                    b_base: nb,
+                    a_step,
+                    two_a_step,
+                };
+            } else {
+                *self = RootQuotientRecurrence::OverflowFallback;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_overflow_candidate_biguint(
+    n_l_tiered: Uint,
+    s_l_tiered: Uint,
+    z_tiered: Uint,
+    min_suffix_prime: Option<u64>,
+    local_pruned: &mut usize,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+) {
+    let n_l_big = crate::biguint_verify::uint_to_biguint(n_l_tiered);
+    let s_l_big = crate::biguint_verify::uint_to_biguint(s_l_tiered);
+    let z_big = crate::biguint_verify::uint_to_biguint(z_tiered);
+    if let Some(min_p) = min_suffix_prime {
+        if biguint_has_prime_factor_le(&z_big, min_p) {
+            *local_pruned += 1;
+            return;
+        }
+    }
+    match crate::biguint_verify::evaluate_raycast_candidate_biguint(&n_l_big, &s_l_big, &z_big) {
+        CandidateCheckOutcome::Match => {
+            let total_n_big = &n_l_big * &z_big * &z_big;
+            let event = crate::events::SearchEvent::Candidate {
+                len: 0,
+                factors_str: total_n_big.to_string(),
+                rem_str: String::new(),
+            };
+            if let Some(r) = reporter {
+                crate::events::send_event(r, event);
+            }
+        }
+        CandidateCheckOutcome::ProvenNonMatch => {}
+        CandidateCheckOutcome::Unresolved {
+            z,
+            required_s_r,
+            reason,
+        } => {
+            crate::sidecar_resolver::record_unresolved_candidate(
+                crate::sidecar_resolver::UnresolvedCandidateRecord {
+                    n_l: n_l_tiered.to_string(),
+                    z,
+                    required_s_r,
+                    reason,
+                },
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn evaluate_survivor_candidate(
+    root_rec: RootQuotientRecurrence,
+    offset: usize,
+    z_tiered: Uint,
+    n_l_tiered: Uint,
+    s_l_tiered: Uint,
+    min_suffix_prime: Option<u64>,
+    local_pruned: &mut usize,
+    candidates_to_factor: &mut Vec<(Uint, Uint)>,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+) {
+    match root_rec {
+        RootQuotientRecurrence::NeverDivisible => {}
+        RootQuotientRecurrence::Active {
+            q_base,
+            b_base,
+            a_step,
+            ..
+        } => {
+            let k = offset as u64;
+            let k_sq = k * k;
+            let req_opt = b_base
+                .checked_mul(Uint::from_u64(k))
+                .and_then(|kb| q_base.checked_add(kb))
+                .and_then(|q1| {
+                    a_step
+                        .checked_mul(Uint::from_u64(k_sq))
+                        .and_then(|ka| q1.checked_add(ka))
+                });
+            let n_r_opt = z_tiered.checked_mul(z_tiered);
+
+            if let (Some(n_r), Some(required_s_r)) = (n_r_opt, req_opt) {
+                // Soundness: UALBF.Engine.SieveSoundness.raycast_sigma_sq_lower_bound_sound
+                // For z > 1, sigma(z^2) >= z^2 + z + 1.
+                if z_tiered > Uint::one() {
+                    match n_r
+                        .checked_add(z_tiered)
+                        .and_then(|v| v.checked_add(Uint::one()))
+                    {
+                        Some(min_sigma) => {
+                            if required_s_r < min_sigma {
+                                return;
+                            }
+                        }
+                        None => {
+                            // z^2 + z + 1 >= 2^512 > Uint::MAX >= required_s_r
+                            return;
+                        }
+                    }
+                } else if required_s_r <= n_r {
+                    return;
+                }
+
+                if let Some(upper) = n_r.checked_mul(Uint::from_u32(3)) {
+                    if required_s_r > upper {
+                        return;
+                    }
+                }
+
+                if !required_s_r.bit(0) {
+                    return;
+                }
+
+                candidates_to_factor.push((z_tiered, required_s_r));
+            } else {
+                evaluate_overflow_candidate_biguint(
+                    n_l_tiered,
+                    s_l_tiered,
+                    z_tiered,
+                    min_suffix_prime,
+                    local_pruned,
+                    reporter,
+                );
+            }
+        }
+        RootQuotientRecurrence::OverflowFallback => {
+            evaluate_overflow_candidate_biguint(
+                n_l_tiered,
+                s_l_tiered,
+                z_tiered,
+                min_suffix_prime,
+                local_pruned,
+                reporter,
+            );
+        }
+    }
 }
 
 /// Phase 4 Ray Casting (Exact Modular Check)
@@ -380,12 +631,24 @@ pub fn phase4_exact_ray_casting(
     let max_chunk_minus_1 = Uint::from_usize(max_chunk_size - 1);
     let s_l_is_odd = s_l_uint.bit(0);
     let can_double_s_l = s_l_is_odd && s_l_uint <= (Int::MAX.as_uint() >> 1);
+    let step_mult: u64 = if can_double_s_l { 2 } else { 1 };
     let step_z = if can_double_s_l {
         (s_l_uint + s_l_uint).as_int()
     } else {
         s_l_int
     };
     let min_suffix_prime_uint = min_suffix_prime.map(Uint::from_u64);
+    let trial_sieve = crate::math::factorization::shared_trial_sieve();
+
+    // Precompute prefix-level quadratic recurrence constants for Q(k) = (2 * n_l * (z_0 + k * m * s_l)^2 + 1) / s_l:
+    //   a_step     = 2 * n_l * m^2 * s_l
+    //   two_a_step = 4 * n_l * m^2 * s_l
+    //   four_n_l_m = 4 * n_l * m
+    let a_step_opt = n_l_big
+        .checked_mul(Uint::from_u64(2 * step_mult * step_mult))
+        .and_then(|v| v.checked_mul(s_l_uint));
+    let two_a_step_opt = a_step_opt.and_then(|a| a.checked_mul(Uint::from_u32(2)));
+    let four_n_l_m_opt = n_l_big.checked_mul(Uint::from_u64(4 * step_mult));
 
     STRIDE_ENTRIES_POOL.with(|stride_cell| {
         FALLBACK_VALUATIONS_POOL.with(|fallback_cell| {
@@ -437,6 +700,53 @@ pub fn phase4_exact_ray_casting(
                                 continue;
                             }
                             (c_min, c_hi - c_min)
+                        };
+
+                        // Soundness: UALBF.Engine.Mod1155Bridge.ualbf_check_crt_1155_root_sound.
+                        // When 1155 | s_l, (r_i + c * s_l)^2 % 1155 == r_i^2 % 1155 for every c,
+                        // so check_crt_1155 runs at most once per non-empty root progression.
+                        if s_l_is_multiple_1155 {
+                            #[cfg(test)]
+                            CRT_1155_CALLS.with(|c| c.set(c.get() + 1));
+                            if !crate::lean_ffi::check_crt_1155(&r_i_uint, &x_l_uint) {
+                                let total_in_root = k_hi
+                                    .try_as_u64()
+                                    .and_then(|v| usize::try_from(v).ok())
+                                    .map_or(usize::MAX, |v| v.saturating_add(1));
+                                pruned_count.fetch_add(total_in_root, Ordering::Relaxed);
+                                continue;
+                            }
+                        }
+
+                        // Compute one checked 512-bit div_rem at the root start z_root_start and
+                        // evaluate all subsequent surviving offsets via exact finite differences.
+                        let z_root_start = r_i_uint + c_start_odd * s_l_uint;
+                        let mut root_rec = match z_root_start
+                            .checked_mul(z_root_start)
+                            .and_then(|nr| n_l_big.checked_mul(nr))
+                            .and_then(|tn| tn.checked_mul(Uint::from_u32(2)))
+                            .and_then(|v| v.checked_add(Uint::one()))
+                        {
+                            Some(two_n0_plus_1) => {
+                                let (q0, rem0) = two_n0_plus_1.div_rem(&s_l_uint);
+                                if !rem0.is_zero() {
+                                    RootQuotientRecurrence::NeverDivisible
+                                } else if let (Some(a_step), Some(two_a_step), Some(b0)) = (
+                                    a_step_opt,
+                                    two_a_step_opt,
+                                    four_n_l_m_opt.and_then(|f| f.checked_mul(z_root_start)),
+                                ) {
+                                    RootQuotientRecurrence::Active {
+                                        q_base: q0,
+                                        b_base: b0,
+                                        a_step,
+                                        two_a_step,
+                                    }
+                                } else {
+                                    RootQuotientRecurrence::OverflowFallback
+                                }
+                            }
+                            None => RootQuotientRecurrence::OverflowFallback,
                         };
 
                         let mut k_current = Uint::zero();
@@ -499,208 +809,240 @@ pub fn phase4_exact_ray_casting(
                                             candidates_to_factor.clear();
 
                                             let mut rejected_bits = bitset_cell.borrow_mut();
-                                            if use_valuation_sieve {
-                                                sieve_chunk_with_strides(
-                                                    z_start,
-                                                    chunk_size,
-                                                    &stride_entries,
-                                                    &mut rejected_bits,
-                                                );
-                                            }
-
                                             let mut coprime_skip_bits =
                                                 coprime_bitset_cell.borrow_mut();
-                                            if use_coprime_sieve {
-                                                sieve_chunk_with_primes(
-                                                    z_start,
-                                                    chunk_size,
-                                                    &coprime_prime_entries,
-                                                    &mut coprime_skip_bits,
-                                                );
-                                            }
-
                                             let mut suffix_rejected_bits =
                                                 suffix_bitset_cell.borrow_mut();
-                                            if use_suffix_sieve {
-                                                sieve_chunk_with_primes(
-                                                    z_start,
-                                                    chunk_size,
-                                                    &suffix_prime_entries,
-                                                    &mut suffix_rejected_bits,
-                                                );
-                                            }
 
                                             let mut local_pruned: usize = 0;
-                                            let mut z = z_start;
 
-                                            for offset in 0..chunk_size {
-                                                if offset > 0 {
-                                                    z += step_z;
+                                            if use_chunk_sieve {
+                                                let mut tile_offset = 0usize;
+                                                while tile_offset < chunk_size {
+                                                    let tile_len = (chunk_size - tile_offset)
+                                                        .min(RAYCAST_TILE_SIZE);
+                                                    let z_tile_start = z_start
+                                                        + Int::from_u64(tile_offset as u64)
+                                                            * step_z;
+
+                                                    if use_valuation_sieve {
+                                                        sieve_chunk_with_strides(
+                                                            z_tile_start,
+                                                            tile_len,
+                                                            &stride_entries,
+                                                            &mut rejected_bits,
+                                                        );
+                                                    }
+                                                    if use_coprime_sieve {
+                                                        sieve_chunk_with_primes(
+                                                            z_tile_start,
+                                                            tile_len,
+                                                            &coprime_prime_entries,
+                                                            &mut coprime_skip_bits,
+                                                        );
+                                                    }
+                                                    if use_suffix_sieve {
+                                                        sieve_chunk_with_primes(
+                                                            z_tile_start,
+                                                            tile_len,
+                                                            &suffix_prime_entries,
+                                                            &mut suffix_rejected_bits,
+                                                        );
+                                                    }
+
+                                                    let num_words = tile_len.div_ceil(64);
+                                                    let rem_bits = tile_len & 63;
+                                                    let has_fallback_vals =
+                                                        !fallback_valuations.is_empty();
+
+                                                    for w_idx in 0..num_words {
+                                                        let valid_mask: u64 = if w_idx + 1
+                                                            == num_words
+                                                            && rem_bits != 0
+                                                        {
+                                                            (1u64 << rem_bits) - 1
+                                                        } else {
+                                                            !0u64
+                                                        };
+                                                        let val_word = if use_valuation_sieve {
+                                                            rejected_bits[w_idx]
+                                                        } else {
+                                                            0
+                                                        } & valid_mask;
+                                                        let cop_word = if use_coprime_sieve {
+                                                            coprime_skip_bits[w_idx]
+                                                        } else {
+                                                            0
+                                                        } & valid_mask;
+                                                        let suf_word = if use_suffix_sieve {
+                                                            suffix_rejected_bits[w_idx]
+                                                        } else {
+                                                            0
+                                                        } & valid_mask;
+
+                                                        local_pruned +=
+                                                            val_word.count_ones() as usize;
+
+                                                        if !has_fallback_vals {
+                                                            let after_val = valid_mask & !val_word;
+                                                            let after_cop = after_val & !cop_word;
+                                                            local_pruned += (after_cop & suf_word)
+                                                                .count_ones()
+                                                                as usize;
+                                                            let mut survivors =
+                                                                after_cop & !suf_word;
+
+                                                            while survivors != 0 {
+                                                                let bit = survivors.trailing_zeros()
+                                                                    as usize;
+                                                                survivors &= survivors - 1;
+                                                                let offset = (w_idx << 6) + bit;
+                                                                let z = z_tile_start
+                                                                    + Int::from_u64(offset as u64)
+                                                                        * step_z;
+                                                                debug_assert!(
+                                                                    (z.to_le_bytes()[0] & 1) == 1
+                                                                        && z <= z_max,
+                                                                    "Odd-only progression invariant violated: z={}, z_max={}",
+                                                                    z,
+                                                                    z_max
+                                                                );
+                                                                let z_tiered = z.as_uint();
+                                                                if let Some(min_p_u) =
+                                                                    min_suffix_prime_uint
+                                                                {
+                                                                    if z_tiered <= min_p_u {
+                                                                        local_pruned += 1;
+                                                                        continue;
+                                                                    }
+                                                                }
+                                                                evaluate_survivor_candidate(
+                                                                    root_rec,
+                                                                    offset,
+                                                                    z_tiered,
+                                                                    prefix.n_l,
+                                                                    prefix.s_l,
+                                                                    min_suffix_prime,
+                                                                    &mut local_pruned,
+                                                                    &mut candidates_to_factor,
+                                                                    reporter,
+                                                                );
+                                                            }
+                                                        } else {
+                                                            let mut remaining =
+                                                                valid_mask & !val_word;
+                                                            while remaining != 0 {
+                                                                let bit = remaining.trailing_zeros()
+                                                                    as usize;
+                                                                remaining &= remaining - 1;
+                                                                let offset = (w_idx << 6) + bit;
+                                                                let z = z_tile_start
+                                                                    + Int::from_u64(offset as u64)
+                                                                        * step_z;
+                                                                debug_assert!(
+                                                                    (z.to_le_bytes()[0] & 1) == 1
+                                                                        && z <= z_max,
+                                                                    "Odd-only progression invariant violated: z={}, z_max={}",
+                                                                    z,
+                                                                    z_max
+                                                                );
+                                                                if is_rejected_direct(
+                                                                    z,
+                                                                    &fallback_valuations,
+                                                                ) {
+                                                                    local_pruned += 1;
+                                                                    continue;
+                                                                }
+                                                                let bit_mask = 1u64 << bit;
+                                                                if (cop_word & bit_mask) != 0 {
+                                                                    continue;
+                                                                }
+                                                                let z_tiered = z.as_uint();
+                                                                if let Some(min_p_u) =
+                                                                    min_suffix_prime_uint
+                                                                {
+                                                                    if z_tiered <= min_p_u
+                                                                        || (suf_word & bit_mask)
+                                                                            != 0
+                                                                    {
+                                                                        local_pruned += 1;
+                                                                        continue;
+                                                                    }
+                                                                }
+                                                                evaluate_survivor_candidate(
+                                                                    root_rec,
+                                                                    offset,
+                                                                    z_tiered,
+                                                                    prefix.n_l,
+                                                                    prefix.s_l,
+                                                                    min_suffix_prime,
+                                                                    &mut local_pruned,
+                                                                    &mut candidates_to_factor,
+                                                                    reporter,
+                                                                );
+                                                            }
+                                                        }
+                                                    }
+
+                                                    root_rec.advance(tile_len);
+                                                    tile_offset += tile_len;
                                                 }
+                                            } else {
+                                                let mut z = z_start;
+                                                for offset in 0..chunk_size {
+                                                    if offset > 0 {
+                                                        z += step_z;
+                                                    }
 
-                                                debug_assert!(
-                                                    (z.to_le_bytes()[0] & 1) == 1 && z <= z_max,
-                                                    "Odd-only progression invariant violated: z={}, z_max={}",
-                                                    z,
-                                                    z_max
-                                                );
+                                                    debug_assert!(
+                                                        (z.to_le_bytes()[0] & 1) == 1
+                                                            && z <= z_max,
+                                                        "Odd-only progression invariant violated: z={}, z_max={}",
+                                                        z,
+                                                        z_max
+                                                    );
 
-                                                let rejected_by_valuations = if use_valuation_sieve {
-                                                    let bit_rejected = (rejected_bits[offset >> 6]
-                                                        & (1u64 << (offset & 63)))
-                                                        != 0;
-                                                    bit_rejected
-                                                        || (!fallback_valuations.is_empty()
-                                                            && is_rejected_direct(
-                                                                z,
-                                                                &fallback_valuations,
-                                                            ))
-                                                } else {
-                                                    !illegal_z_valuations.is_empty()
+                                                    if !illegal_z_valuations.is_empty()
                                                         && is_rejected_direct(
                                                             z,
                                                             illegal_z_valuations,
                                                         )
-                                                };
-
-                                                if rejected_by_valuations {
-                                                    local_pruned += 1;
-                                                    continue;
-                                                }
-
-                                                let z_tiered = z.as_uint();
-
-                                                if s_l_is_multiple_1155
-                                                    && !crate::lean_ffi::check_crt_1155(
-                                                        &z_tiered, &x_l_uint,
-                                                    )
-                                                {
-                                                    local_pruned += 1;
-                                                    continue;
-                                                }
-
-                                                let not_coprime = if use_coprime_sieve {
-                                                    (coprime_skip_bits[offset >> 6]
-                                                        & (1u64 << (offset & 63)))
-                                                        != 0
-                                                } else {
-                                                    has_prime_factor_in_slice(
-                                                        z_tiered,
-                                                        &prefix.factors,
-                                                    )
-                                                };
-                                                if not_coprime {
-                                                    continue;
-                                                }
-
-                                                if let Some(min_p) = min_suffix_prime {
-                                                    let rejected_by_suffix = if use_suffix_sieve {
-                                                        z_tiered <= min_suffix_prime_uint.unwrap()
-                                                            || (suffix_rejected_bits[offset >> 6]
-                                                                & (1u64 << (offset & 63)))
-                                                                != 0
-                                                    } else {
-                                                        has_small_prime_factor_le(z_tiered, min_p)
-                                                    };
-                                                    if rejected_by_suffix {
+                                                    {
                                                         local_pruned += 1;
                                                         continue;
                                                     }
-                                                }
-                                                let n_l_tiered = prefix.n_l;
-                                                let s_l_tiered = prefix.s_l;
 
-                                                let n_r_opt = z_tiered.checked_mul(z_tiered);
-                                                let total_n_opt = n_r_opt
-                                                    .and_then(|nr| n_l_tiered.checked_mul(nr));
-                                                let two_n_plus_one_opt = total_n_opt
-                                                    .and_then(|tn| tn.checked_mul(Uint::from_u32(2)))
-                                                    .and_then(|v| v.checked_add(Uint::one()));
+                                                    let z_tiered = z.as_uint();
 
-                                                if let (Some(n_r), Some(two_n_plus_one)) =
-                                                    (n_r_opt, two_n_plus_one_opt)
-                                                {
-                                                    let (required_s_r, rem) =
-                                                        two_n_plus_one.div_rem(&s_l_tiered);
-                                                    if !rem.is_zero() {
+                                                    if has_prime_factor_in_slice(
+                                                        z_tiered,
+                                                        &prefix.factors,
+                                                    ) {
                                                         continue;
                                                     }
 
-                                                    if required_s_r <= n_r {
-                                                        continue;
-                                                    }
-
-                                                    if let Some(upper) =
-                                                        n_r.checked_mul(Uint::from_u32(3))
-                                                    {
-                                                        if required_s_r > upper {
-                                                            continue;
-                                                        }
-                                                    }
-
-                                                    if !required_s_r.bit(0) {
-                                                        continue;
-                                                    }
-
-                                                    candidates_to_factor
-                                                        .push((z_tiered, required_s_r));
-                                                } else {
-                                                    // Cold-path BigUint evaluation: resolves >512-bit
-                                                    // intermediates without silently dropping candidates.
-                                                    let n_l_big =
-                                                        crate::biguint_verify::uint_to_biguint(
-                                                            n_l_tiered,
-                                                        );
-                                                    let s_l_big =
-                                                        crate::biguint_verify::uint_to_biguint(
-                                                            s_l_tiered,
-                                                        );
-                                                    let z_big =
-                                                        crate::biguint_verify::uint_to_biguint(
-                                                            z_tiered,
-                                                        );
                                                     if let Some(min_p) = min_suffix_prime {
-                                                        if biguint_has_prime_factor_le(
-                                                            &z_big, min_p,
+                                                        if has_small_prime_factor_le(
+                                                            z_tiered, min_p,
                                                         ) {
                                                             local_pruned += 1;
                                                             continue;
                                                         }
                                                     }
-                                                    match crate::biguint_verify::evaluate_raycast_candidate_biguint(
-                                                        &n_l_big, &s_l_big, &z_big,
-                                                    ) {
-                                                        CandidateCheckOutcome::Match => {
-                                                            let total_n_big =
-                                                                &n_l_big * &z_big * &z_big;
-                                                            let event =
-                                                                crate::events::SearchEvent::Candidate {
-                                                                    len: 0,
-                                                                    factors_str: total_n_big
-                                                                        .to_string(),
-                                                                    rem_str: String::new(),
-                                                                };
-                                                            if let Some(r) = reporter {
-                                                                crate::events::send_event(r, event);
-                                                            }
-                                                        }
-                                                        CandidateCheckOutcome::ProvenNonMatch => {}
-                                                        CandidateCheckOutcome::Unresolved {
-                                                            z,
-                                                            required_s_r,
-                                                            reason,
-                                                        } => {
-                                                            crate::sidecar_resolver::record_unresolved_candidate(
-                                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
-                                                                    n_l: n_l_tiered.to_string(),
-                                                                    z,
-                                                                    required_s_r,
-                                                                    reason,
-                                                                },
-                                                            );
-                                                        }
-                                                    }
+
+                                                    evaluate_survivor_candidate(
+                                                        root_rec,
+                                                        offset,
+                                                        z_tiered,
+                                                        prefix.n_l,
+                                                        prefix.s_l,
+                                                        min_suffix_prime,
+                                                        &mut local_pruned,
+                                                        &mut candidates_to_factor,
+                                                        reporter,
+                                                    );
                                                 }
+                                                root_rec.advance(chunk_size);
                                             }
 
                                             if !candidates_to_factor.is_empty() {
@@ -713,6 +1055,7 @@ pub fn phase4_exact_ray_casting(
                                                             required_s_r,
                                                             sigma_cache,
                                                             min_suffix_prime,
+                                                            trial_sieve,
                                                         );
                                                     if skipped_by_min_prime {
                                                         local_pruned += 1;
