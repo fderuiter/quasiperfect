@@ -34,6 +34,12 @@ jobs:
       frontend: ${{ steps.changes.outputs.frontend }}
       site_lockfile_without_flake: ${{ steps.changes.outputs.site_lockfile_without_flake }}
     steps:
+      - name: Checkout Base Branch Classifier
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+
       - name: Classify Changed Files
         id: changes
         env:
@@ -70,80 +76,15 @@ jobs:
             enable_full_verification "Empty PR file list; enabling full verification."
           fi
 
-          core=false
-          python=false
-          paper=false
-          frontend=false
-          site_lockfile_touched=false
-          flake_nix_touched=false
-
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-
-            if [ "$file" = "site/package-lock.json" ]; then
-              site_lockfile_touched=true
-            elif [ "$file" = "flake.nix" ]; then
-              flake_nix_touched=true
-            fi
-
-            case "$file" in
-              flake.nix|flake.lock|.github/workflows/ci.yml|.github/actions/*|ualbf-project/Makefile|*manifest*.json)
-                core=true
-                python=true
-                paper=true
-                frontend=true
-                ;;
-              site/*|site-audit/*|.lighthouserc.json)
-                frontend=true
-                ;;
-              ualbf-project/paper/*.py|ualbf-project/paper/*/*.py)
-                python=true
-                paper=true
-                ;;
-              ualbf-project/paper/*)
-                paper=true
-                ;;
-              .github/workflows/pages.yml|.github/workflows/auto-merge.yml)
-                python=true
-                ;;
-              ualbf-project/tests/*|ualbf-project/*.py|ualbf-project/dashboard/*|ualbf-project/docs_validation_lib/*|pyproject.toml)
-                python=true
-                ;;
-              ualbf-project/scripts/export_lean_specs.py|ualbf-project/scripts/check_literals.py|ualbf-project/scripts/*.sh)
-                core=true
-                python=true
-                paper=true
-                frontend=true
-                ;;
-              ualbf-project/scripts/*.py)
-                python=true
-                paper=true
-                ;;
-              *.md|.jules/*|ualbf-project/prototypes/*|.github/CODEOWNERS|.github/dependabot.yml|.pre-commit-config.yaml|.yamllint.yml|.gitignore|.gitattributes)
-                # Non-core documentation/config/scratch paths are validated by unconditional verify-static-linters.
-                ;;
-              *)
-                # Fail closed on any unrecognized or core Rust/Lean path.
-                core=true
-                python=true
-                paper=true
-                frontend=true
-                ;;
-            esac
-          done <<< "$PR_FILES"
-
-          site_lockfile_without_flake=false
-          if [ "$site_lockfile_touched" = "true" ] && [ "$flake_nix_touched" != "true" ]; then
-            site_lockfile_without_flake=true
+          if [ ! -f ualbf-project/scripts/classify_ci_paths.py ]; then
+            echo "::warning::Path classifier not found on base branch; failing closed."
+            enable_full_verification "Classifier script missing on base branch; enabling full verification."
           fi
 
-          echo "Detected changes: core=${core}, python=${python}, paper=${paper}, frontend=${frontend}"
-          echo "Detected site/package-lock.json without flake.nix: ${site_lockfile_without_flake}"
-          echo "core=${core}" >> "$GITHUB_OUTPUT"
-          echo "python=${python}" >> "$GITHUB_OUTPUT"
-          echo "paper=${paper}" >> "$GITHUB_OUTPUT"
-          echo "frontend=${frontend}" >> "$GITHUB_OUTPUT"
-          echo "site_lockfile_without_flake=${site_lockfile_without_flake}" >> "$GITHUB_OUTPUT"
+          if ! printf '%s\n' "$PR_FILES" | python3 ualbf-project/scripts/classify_ci_paths.py --github-output "$GITHUB_OUTPUT"; then
+            echo "::warning::Path classifier exited with an error; failing closed."
+            enable_full_verification "Path classifier error; enabling full verification."
+          fi
 
   # Stage 1: Fast Static Linters, Environment Gating & Native Extension Build
   verify-static-linters:
@@ -465,20 +406,7 @@ jobs:
           nix develop --command bash -euo pipefail -c '
             cd ualbf-project/lean4-proofs
             lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
-            AXIOM_OUT=$(lake env lean --stdin <<'\''LEAN'\''
-import UALBF.Certificate.Bound10Cert
-#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : ∀ N < 10 ^ 10, ¬ IsQuasiperfect N)
-#print axioms UALBF.Certificate.Soundness.checkCert_sound
-#print axioms UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10
-LEAN
-            )
-            echo "$AXIOM_OUT"
-            if echo "$AXIOM_OUT" | grep -qE "Lean\.ofReduceBool|sorryAx|native_decide"; then
-              echo "ERROR: Forbidden axiom detected in pure-kernel certificate!"
-              exit 1
-            fi
-            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Soundness.checkCert_sound.*\[propext, Classical.choice, Quot.sound\]"
-            echo "$AXIOM_OUT" | grep -q "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10.*\[propext, Classical.choice, Quot.sound\]"
+            python3 ../scripts/check_cert_axioms.py
           '
 
   verify-python:

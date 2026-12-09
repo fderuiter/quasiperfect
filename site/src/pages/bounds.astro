@@ -6,7 +6,7 @@ import { loadBoundsManifest, loadProofManifest } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 const bounds = loadBoundsManifest();
-const proofManifest = loadProofManifest();
+const proofs = loadProofManifest();
 
 const omegaRows = Object.entries(bounds.omega_bounds).map(([key, val]) => ({
   key,
@@ -14,6 +14,7 @@ const omegaRows = Object.entries(bounds.omega_bounds).map(([key, val]) => ({
 }));
 
 const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
 const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold.den).toFixed(6);
 ---
 
@@ -26,8 +27,8 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
     <p class="eyebrow">Authoritative Bounds &amp; Engine Scope</p>
     <h1 id="bounds-heading">Verified Bounds &amp; Prototype Search Status</h1>
     <p class="lead">
-      Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code>{' '}
-      (SHA-256: <span class="hash">{proofManifest.bounds_manifest_hash.slice(0, 16)}…</span>).
+      Every numerical constant below is ingested directly from <code>ualbf-project/bounds_manifest.json</code> (SHA-256:{' '}
+      <span class="hash">{proofs.bounds_manifest_hash.slice(0, 16)}…</span>).
     </p>
     <div class="cta-row">
       <a class="btn btn-primary" href={withBase('/main.pdf')}>Download Compiled Paper (main.pdf)</a>
@@ -93,7 +94,17 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td><code>euler_ceiling</code></td>
             <td><code>{bounds.euler_ceiling.num} / {bounds.euler_ceiling.den}</code> ({eulerRatio})</td>
             <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
-            <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for coprime-to-15 quasiperfect numbers.</td>
+            <td>
+              Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for coprime-to-3 quasiperfect numbers
+              (also used for <code>div_5_coprime_3</code>:{' '}
+              <code>{bounds.euler_ceiling.div_5_coprime_3.num} / {bounds.euler_ceiling.div_5_coprime_3.den}</code>).
+            </td>
+          </tr>
+          <tr>
+            <td><code>euler_ceiling.div_3</code></td>
+            <td><code>{bounds.euler_ceiling.div_3.num} / {bounds.euler_ceiling.div_3.den}</code> ({eulerDiv3Ratio})</td>
+            <td><span class="pill pill-proven">{bounds.euler_ceiling.is_axiomatic ? 'axiomatic' : 'verified'}</span></td>
+            <td>Upper bound on <MathFormula tex={String.raw`N / \varphi(N)`} /> for 3-divisible quasiperfect numbers (<MathFormula tex={String.raw`3 \mid N`} />).</td>
           </tr>
           <tr>
             <td><code>overflow_threshold</code></td>
@@ -132,6 +143,68 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             </td>
             <td>Disabled by default; never used for unconditional claims.</td>
           </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="milestones-heading">
+    <h2 id="milestones-heading">Verified Proof-Tree Milestones</h2>
+    <p>
+      Staged sharded proof-tree verification targets tracked in <code>verified_bounds.milestones</code>. Highest
+      independently verified bound:{' '}
+      {
+        bounds.verified_bounds.highest_verified_log10 !== null ? (
+          <strong><MathFormula tex={`10^{${bounds.verified_bounds.highest_verified_log10}}`} /></strong>
+        ) : (
+          <strong>None yet (all staged milestones pending)</strong>
+        )
+      }.
+    </p>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Milestone</th>
+            <th scope="col">Target Bound</th>
+            <th scope="col">Literature Reference</th>
+            <th scope="col">Status</th>
+            <th scope="col">Artifact &amp; Shards</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            bounds.verified_bounds.milestones.map((milestone) => (
+              <tr>
+                <td>
+                  <strong>{milestone.label}</strong>
+                  <div class="hash"><code>{milestone.id}</code></div>
+                </td>
+                <td><MathFormula tex={`10^{${milestone.target_log10}}`} /></td>
+                <td>{milestone.reference}</td>
+                <td>
+                  <span class={milestone.status === 'verified' ? 'pill pill-proven' : 'pill pill-neutral'}>
+                    {milestone.status}
+                  </span>
+                </td>
+                <td>
+                  {
+                    milestone.artifact_url ? (
+                      <div>
+                        <a href={milestone.artifact_url} rel="noopener noreferrer">Proof-tree bundle</a>
+                        {milestone.shard_count !== null && <span> ({milestone.shard_count} shards)</span>}
+                        {milestone.bundle_sha256 && (
+                          <div class="hash">SHA-256: {milestone.bundle_sha256.slice(0, 16)}…</div>
+                        )}
+                      </div>
+                    ) : (
+                      <span>Not yet published</span>
+                    )
+                  }
+                </td>
+              </tr>
+            ))
+          }
         </tbody>
       </table>
     </div>

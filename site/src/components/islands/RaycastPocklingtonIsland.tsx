@@ -107,7 +107,7 @@ const STEPS = [
     id: 'threshold',
     label: 'Check hybrid primality threshold at 2^64 (verified_is_prime)',
     summary:
-      'In factorization.rs:L978, candidates below 2^64 use explicit compositeness witness certificates; candidates ≥ 2^64 cannot rely on probabilistic Miller-Rabin alone.',
+      'In factorization.rs:L1012, candidates below 2^64 use explicit compositeness witness certificates; candidates ≥ 2^64 cannot rely on probabilistic Miller-Rabin alone.',
   },
   {
     id: 'prefilter',
@@ -117,7 +117,7 @@ const STEPS = [
   },
   {
     id: 'certificate',
-    label: 'Certify via generate_and_verify_pocklington (factorization.rs:L836)',
+    label: 'Certify via generate_and_verify_pocklington (factorization.rs:L870)',
     summary:
       'Verifies F | (n−1) with F^2 > n−1, a^(n−1) ≡ 1 (mod n), and gcd(a^((n−1)/q) − 1, n) = 1 for every prime q | F using exact BigInt arithmetic.',
   },
@@ -226,7 +226,7 @@ export default function RaycastPocklingtonIsland({
     {
       stepIdx: 1,
       stage: '2. 2^64 Hybrid Gate',
-      codeRef: 'verified_is_prime (factorization.rs:L978)',
+      codeRef: 'verified_is_prime (factorization.rs:L1012)',
       value: isAboveThreshold ? 'n ≥ 2^64 ⇒ Certificate pathway required' : 'n < 2^64 ⇒ Compositeness witness pathway',
       badge: isAboveThreshold ? '→ POCKLINGTON PATH' : '→ LOW-RANGE PATH',
       badgeClass: 'pill pill-tcb',
@@ -242,7 +242,7 @@ export default function RaycastPocklingtonIsland({
     {
       stepIdx: 3,
       stage: '4. Primality Certificate',
-      codeRef: 'generate_and_verify_pocklington (factorization.rs:L836)',
+      codeRef: 'generate_and_verify_pocklington (factorization.rs:L870)',
       value: isAboveThreshold
         ? pocklington?.certified
           ? `Certified prime (base a=${pocklington.base}, F^2 > n-1, all gcd=1)`
@@ -278,8 +278,8 @@ export default function RaycastPocklingtonIsland({
       <p style={{ marginTop: '0.4rem', color: 'var(--text-muted)' }}>
         Trace how surviving prefixes (<code>N_L &ge; {prefixStopThreshold.toLocaleString()}</code> in production) solve{' '}
         <code>N_R · 2N_L ≡ −1 (mod σ(N_L))</code> and route candidate primes through the hybrid <code>2^64</code>{' '}
-        primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L978</code>) and{' '}
-        <code>generate_and_verify_pocklington</code> (<code>factorization.rs:L836</code>).
+        primality gate in <code>verified_is_prime</code> (<code>factorization.rs:L1012</code>) and{' '}
+        <code>generate_and_verify_pocklington</code> (<code>factorization.rs:L870</code>).
       </p>
 
       <div class="island-controls">
@@ -471,7 +471,7 @@ export default function RaycastPocklingtonIsland({
               verified_is_prime
             </text>
             <text x="317" y="138" text-anchor="middle" font-size="11" fill="#334155">
-              factorization.rs:L978
+              factorization.rs:L1012
             </text>
             <text
               x="317"
@@ -536,7 +536,7 @@ export default function RaycastPocklingtonIsland({
                 : 'Emits divisor / MR base witness if composite'}
             </text>
             <text x="635" y="86" text-anchor="middle" font-size="10" fill="#475569">
-              No unverified 12-base assumption in TCB (TCB.md:L105-L106)
+              No unverified 12-base assumption in TCB (TCB.md:L106-L107)
             </text>
           </g>
 
@@ -624,7 +624,7 @@ export default function RaycastPocklingtonIsland({
               Pocklington
             </text>
             <text x="725" y="210" text-anchor="middle" font-size="10" font-family="monospace" fill="#14532d">
-              {isAboveThreshold && pocklington?.certified ? '✓ F^2 > n-1, gcd=1' : 'factorization.rs:L836'}
+              {isAboveThreshold && pocklington?.certified ? '✓ F^2 > n-1, gcd=1' : 'factorization.rs:L870'}
             </text>
             <text x="725" y="232" text-anchor="middle" font-size="10" fill="#14532d">
               Mandatory ≥ 2^64

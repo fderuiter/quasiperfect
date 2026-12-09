@@ -40,7 +40,7 @@ interface ModuleSpec {
   imports: string[];
 }
 
-const MODULE_SPECS: ModuleSpec[] = [
+export const MODULE_SPECS: ModuleSpec[] = [
   {
     id: 'Basic',
     label: 'Basic',
@@ -129,7 +129,7 @@ const MODULE_SPECS: ModuleSpec[] = [
     col: 2,
     row: 2,
     summary: 'Touchard-style congruence: sigma(N) = 3 or 19 (mod 24) and mod-8 screening.',
-    imports: ['BasicProperties', 'Obstruction'],
+    imports: ['Basic', 'BasicProperties'],
   },
   {
     id: 'PrasadSunitha',
@@ -152,6 +152,37 @@ const MODULE_SPECS: ModuleSpec[] = [
     imports: ['BasicProperties', 'PrasadSunitha'],
   },
   {
+    id: 'Valuation',
+    label: 'QPN.Valuation',
+    file: 'UALBF/QPN/Valuation.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 5,
+    summary: 'Cattaneo mod-8 and Hagis-Cohen mod-3 exponent valuation rules (val_3..val_13 >= 4).',
+    imports: ['BasicProperties', 'Obstruction', 'SieveSoundness'],
+  },
+  {
+    id: 'SmoothnessBound',
+    label: 'QPN.SmoothnessBound',
+    file: 'UALBF/QPN/SmoothnessBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 6,
+    summary: 'Unconditional lower bound P^+(2N+1) >= 19 via 18-smoothness exclusion, Zsigmondy, and Touchard mod-24.',
+    imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
+  },
+  {
+    id: 'ABCBridge',
+    label: 'QPN.ABCBridge',
+    file: 'UALBF/QPN/ABCBridge.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 7,
+    summary:
+      'Conditional ABC-to-QPN bridge proving radical(sigma(N)) lower bound and (alpha,beta)-powerful finiteness.',
+    imports: ['Basic', 'ABCConjecture', 'BasicProperties'],
+  },
+  {
     id: 'Bipartition',
     label: 'Engine.Bipartition',
     file: 'UALBF/Engine/Bipartition.lean',
@@ -169,7 +200,7 @@ const MODULE_SPECS: ModuleSpec[] = [
     col: 3,
     row: 1,
     summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 8, 9) and Phase 4 raycast valuation filter.',
-    imports: ['Basic', 'Bipartition', 'Obstruction'],
+    imports: ['Basic', 'Bipartition', 'Obstruction', 'EngineObstruction'],
   },
   {
     id: 'CyclotomicGraph',
@@ -192,6 +223,16 @@ const MODULE_SPECS: ModuleSpec[] = [
     imports: ['Basic', 'CyclotomicGraph', 'PrasadSunitha'],
   },
   {
+    id: 'EngineObstruction',
+    label: 'Engine.Obstruction',
+    file: 'UALBF/Engine/Obstruction.lean',
+    layer: 'Layer 3: Engine',
+    col: 3,
+    row: 4,
+    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 9) backing Phase 1 engine sieves.',
+    imports: ['BasicProperties', 'Obstruction', 'Zsigmondy'],
+  },
+  {
     id: 'FFI',
     label: 'FFI & Bridges',
     file: 'UALBF/FFI.lean',
@@ -209,18 +250,17 @@ const MODULE_SPECS: ModuleSpec[] = [
     col: 4,
     row: 3,
     summary: 'Standalone proof-tree certificate checker soundness (checkCert_sound), removing Rust from the TCB.',
-    imports: ['BasicProperties', 'SearchMonad', 'SieveSoundness', 'Bipartition', 'FFI'],
+    imports: ['BasicProperties', 'Valuation', 'AbundancyBound', 'SearchMonad', 'SieveSoundness', 'Bipartition'],
   },
 ];
 
-const EXTRA_FFI_FILES = new Set([
+export const EXTRA_FFI_FILES = new Set([
   'UALBF/FFI.lean',
   'UALBF/FFI_generated.lean',
   'UALBF/Engine/Mod3Bridge.lean',
   'UALBF/Engine/Mod5Bridge.lean',
   'UALBF/Engine/Mod1155Bridge.lean',
   'UALBF/Engine/TouchardBridge.lean',
-  'UALBF/Engine/Obstruction.lean',
 ]);
 
 const MODULE_SPEC_BY_FILE = new Map(MODULE_SPECS.map((spec) => [spec.file, spec]));

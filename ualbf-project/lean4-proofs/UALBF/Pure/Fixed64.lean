@@ -40,6 +40,18 @@ def getStaticSuffixBound (k : UInt32) : Nat :=
   else
     UALBF.Manifest.STATIC_SUFFIX_BOUNDS.back!
 
+/-- Computes the offset-indexed static suffix bound using 64.64 fixed point math
+    for odd suffixes whose prime factors are all `≥ oddPrime offset`. -/
+def getStaticSuffixBoundFrom (offset k : UInt32) : Nat :=
+  if h_off : offset.toNat < UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET.size then
+    let row := UALBF.Manifest.STATIC_SUFFIX_BOUNDS_OFFSET[offset.toNat]
+    if h_k : k.toNat < row.size then
+      row[k.toNat]
+    else
+      row.back!
+  else
+    getStaticSuffixBound k
+
 /-- Q64.64 fixed-point upper bound on `1 + 1 / max(max_p, 2)`, matching
     `SearchBackbone::new` in `rust-engine/src/backbone.rs`:
     `2^64 + ceil(2^64 / max(max_p, 2))`. -/

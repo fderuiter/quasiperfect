@@ -523,6 +523,13 @@ pub fn get_static_suffix_bound(k: u32) -> u128 {
     ((w1 as u128) << 64) | (w0 as u128)
 }
 
+pub fn get_static_suffix_bound_from(offset: u32, k: u32) -> u128 {
+    initialize_lean_runtime();
+    let w0 = unsafe { ualbf_static_suffix_bound_from_w0(offset, k) };
+    let w1 = unsafe { ualbf_static_suffix_bound_from_w1(offset, k) };
+    ((w1 as u128) << 64) | (w0 as u128)
+}
+
 pub fn get_euler_ceiling() -> (Uint, Uint) {
     initialize_lean_runtime();
     unsafe {
@@ -855,17 +862,83 @@ pub fn compute_mod_inverse(a_abs: &Uint, a_neg: bool, m: &Uint) -> Option<Uint> 
     }
 }
 
+fn eval_cyclotomic_divisor_table(n: u32, p: &Uint, max_div: u32) -> Option<Vec<(u32, Uint)>> {
+    if n == 0 {
+        return None;
+    }
+
+    let divisors = crate::math::factorization::small_divisors_pub(n);
+    let mut table: Vec<(u32, Uint)> = Vec::with_capacity(divisors.len());
+
+    for a in divisors {
+        if a > max_div {
+            break;
+        }
+        let val = if a == 1 {
+            if *p >= Uint::one() {
+                p.checked_sub(Uint::one())?
+            } else {
+                Uint::zero()
+            }
+        } else {
+            let num = match p.checked_pow(a) {
+                Some(v) => v,
+                None => {
+                    crate::sieve::log_overflow(*p, a);
+                    return None;
+                }
+            };
+            let num_sub = if num >= Uint::one() {
+                match num.checked_sub(Uint::one()) {
+                    Some(sub) => sub,
+                    None => {
+                        crate::sieve::log_overflow(*p, a);
+                        return None;
+                    }
+                }
+            } else {
+                Uint::zero()
+            };
+            let mut den = Uint::one();
+            for &(prev_d, prev_val) in &table {
+                if a.is_multiple_of(prev_d) {
+                    den = match den.checked_mul(prev_val) {
+                        Some(prod) => prod,
+                        None => {
+                            crate::sieve::log_overflow(*p, a);
+                            return None;
+                        }
+                    };
+                }
+            }
+            if den == Uint::zero() {
+                return None;
+            }
+            let (q, r) = num_integer::Integer::div_rem(&num_sub, &den);
+            if r != Uint::zero() {
+                return None;
+            }
+            q
+        };
+        table.push((a, val));
+    }
+
+    Some(table)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn native_cyclotomic_eval_aux(d: u32, p: &Uint, div: u32) -> Option<Uint> {
     if div >= d {
         Some(Uint::zero())
     } else if div == 0 {
         Some(Uint::one())
-    } else if d.is_multiple_of(div) {
-        let prev = native_cyclotomic_eval_aux(d, p, div - 1)?;
-        let term = native_cyclotomic_eval(div, p)?;
-        prev.checked_mul(term)
     } else {
-        native_cyclotomic_eval_aux(d, p, div - 1)
+        let table = eval_cyclotomic_divisor_table(d, p, div)?;
+        let mut prod = Uint::one();
+        for &(_, val) in &table {
+            prod = prod.checked_mul(val)?;
+        }
+        Some(prod)
     }
 }
 
@@ -879,37 +952,25 @@ pub fn native_cyclotomic_eval(d: u32, p: &Uint) -> Option<Uint> {
             Some(Uint::zero())
         }
     } else {
-        let num = match p.checked_pow(d) {
-            Some(n) => n,
-            None => {
-                crate::sieve::log_overflow(*p, d);
-                return None;
-            }
-        };
-        let num_sub = if num >= Uint::one() {
-            match num.checked_sub(Uint::one()) {
-                Some(sub) => sub,
-                None => {
-                    crate::sieve::log_overflow(*p, d);
-                    return None;
-                }
-            }
-        } else {
-            Uint::zero()
-        };
-        let den = match native_cyclotomic_eval_aux(d, p, d - 1) {
-            Some(dn) => dn,
-            None => {
-                crate::sieve::log_overflow(*p, d);
-                return None;
-            }
-        };
-        if den > Uint::zero() && num_sub % den == Uint::zero() {
-            Some(num_sub / den)
-        } else {
-            None
+        if p.checked_pow(d).is_none() {
+            crate::sieve::log_overflow(*p, d);
+            return None;
         }
+        let table = eval_cyclotomic_divisor_table(d, p, d)?;
+        table.last().map(|&(_, val)| val)
     }
+}
+
+/// Evaluates `Phi_d(p)` for every divisor `d | n` with `d > 1` in ascending order,
+/// sharing one local bottom-up divisor table across all divisors.
+pub fn native_cyclotomic_eval_all_divisors(n: u32, p: &Uint) -> Option<Vec<Uint>> {
+    let table = eval_cyclotomic_divisor_table(n, p, n)?;
+    Some(
+        table
+            .into_iter()
+            .filter_map(|(d, val)| (d > 1).then_some(val))
+            .collect(),
+    )
 }
 
 pub fn run_cyclotomic_differential_fuzzing() {
