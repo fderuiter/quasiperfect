@@ -1029,6 +1029,15 @@ def emit_proof_tree(
         sieve_killed = False
         branch_prefix = format_branch_prefix(exact_vals)
         for p, e in exact_vals:
+            two_e = 2 * e
+            if (
+                (p % 8 == 3 and two_e % 4 != 0)
+                or (p % 8 == 5 and two_e % 8 not in (0, 6))
+                or (p % 8 == 1 and two_e % 8 not in (0, 2))
+            ):
+                parent[slot] = _leaf_node({"kind": "mod8_exp_bound", "p": p, "e": e})
+                sieve_killed = True
+                break
             s_pe, q_bad = get_sigma_and_bad_mod8(p, e, branch_prefix)
             if s_pe % 5 == 0:
                 parent[slot] = _leaf_node({"kind": "sieve_mod5", "p": p, "e": e})
@@ -1552,6 +1561,7 @@ def verify_tree_locally(cert: dict[str, Any]) -> tuple[bool, str]:
                     and (
                         (p % 8 == 3 and two_e % 4 != 0)
                         or (p % 8 == 5 and two_e % 8 not in (0, 6))
+                        or (p % 8 == 1 and two_e % 8 not in (0, 2))
                     )
                 ):
                     return (

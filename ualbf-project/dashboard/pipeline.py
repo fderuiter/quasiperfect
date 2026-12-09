@@ -11,7 +11,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import time_utils
-
 from dashboard.config import _MAX_EXP
 from dashboard.lifecycle import (
     SHUTDOWN_GRACE_SEC,
@@ -269,7 +268,7 @@ class PipelineMixin:
             return code if code > 0 else 128 + abs(code)
         return 1
 
-    def _run_pipeline(self):
+    def _run_pipeline(self) -> None:
         """Orchestrate the full Lean+Rust pipeline."""
         try:
             while not self.stop_event.is_set():
@@ -404,13 +403,16 @@ class PipelineMixin:
 
     @staticmethod
     def _format_scope_notice(
-        sieve_limit, max_exponent, exhaustive, effective_sieve_limit=None
-    ):
+        sieve_limit: int,
+        max_exponent: int,
+        exhaustive: bool,
+        effective_sieve_limit: int | None = None,
+    ) -> str:
         return format_scope_notice(
             sieve_limit, max_exponent, exhaustive, effective_sieve_limit
         )
 
-    def _format_scope_summary(self):
+    def _format_scope_summary(self) -> str:
         return format_scope_summary(
             self.scope_sieve_limit,
             self.scope_max_exponent,
@@ -418,7 +420,7 @@ class PipelineMixin:
             getattr(self, "scope_effective_sieve_limit", None),
         )
 
-    def _reset_engine_stats(self):
+    def _reset_engine_stats(self) -> None:
         self.paused = False
         self.abundance_pruned = 0
         self.raycast_pruned = 0
@@ -446,7 +448,7 @@ class PipelineMixin:
     #  Engine subprocess + structured trace log writer
     # ═══════════════════════════════════════════════════════════════════
 
-    def _run_engine(self, release: bool):
+    def _run_engine(self, release: bool) -> bool:
         cmd = ["cargo", "run"]
         if release:
             cmd.append("--release")

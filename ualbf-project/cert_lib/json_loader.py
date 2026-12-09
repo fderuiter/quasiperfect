@@ -6,7 +6,6 @@ from typing import Any
 
 import env_util
 import hash_util
-
 from cert_lib import resolve_cert_util_attr
 
 CertificateError = hash_util.CertificateError

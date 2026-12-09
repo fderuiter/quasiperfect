@@ -15,9 +15,12 @@ Orchestrates Python code quality, style, typing, and verification passes:
 By default, missing linters (ruff, mypy) or missing pytest_cov fail
 closed with exit code 1 and remediation instructions on stderr. Outside CI,
 passing --allow-missing-tools skips missing linters or coverage enforcement
-with warnings while preserving test_verify_cert.py exclusions. Passing
---skip-literals skips scripts/check_literals.py when it has already been
-verified in an earlier CI stage (e.g., Nix checks.rust-literals).
+with warnings while still executing the unit test suite (including the 12
+test_verify_cert_*.py modules). Passing --skip-literals skips
+scripts/check_literals.py when it has already been verified in an earlier CI
+stage (e.g., Nix checks.rust-literals). Passing --skip-static-linters skips
+ruff, mypy, scripts/validate_docs.py, and scripts/validate_tuning_guide.py when
+they have already been verified in an earlier CI stage (e.g., verify-static-linters).
 """
 
 import argparse
@@ -57,6 +60,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Skip scripts/check_literals.py when it has already been verified "
             "in an earlier CI stage (e.g., Nix checks.rust-literals)."
+        ),
+    )
+    parser.add_argument(
+        "--skip-static-linters",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip ruff, mypy, scripts/validate_docs.py, and "
+            "scripts/validate_tuning_guide.py when they have already been "
+            "verified in an earlier CI stage (e.g., verify-static-linters)."
         ),
     )
     return parser.parse_args(argv)
@@ -182,14 +195,7 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
             "[WARNING] Coverage plugin 'pytest_cov' (pytest-cov) is not installed; "
             "skipping coverage enforcement because --allow-missing-tools was specified."
         )
-        cmd.extend(
-            [
-                "-o",
-                "addopts=",
-                "--ignore=ualbf-project/tests/test_verify_cert.py",
-                "--ignore=tests/test_verify_cert.py",
-            ]
-        )
+        cmd.extend(["-o", "addopts="])
     else:
         cov_config = (cwd.parent / "pyproject.toml").resolve()
         cmd.extend(
@@ -267,37 +273,44 @@ def main(argv: list[str] | None = None) -> int:
     ):
         failures += 1
 
-    # 3. Linters: ruff (format + check), mypy
-    linters = [
-        ("ruff", ["format", "--check", "."]),
-        ("ruff", ["check", "."]),
-        ("mypy", ["."]),
-    ]
+    # 3-5. Static linters & doc validators (opt-in skip when already verified in CI Stage 1)
+    if args.skip_static_linters:
+        print(
+            "==> [SKIPPED] Static Linters & Doc Validators "
+            "(--skip-static-linters specified; already verified in earlier CI stage)"
+        )
+    else:
+        # 3. Linters: ruff (format + check), mypy
+        linters = [
+            ("ruff", ["format", "--check", "."]),
+            ("ruff", ["check", "."]),
+            ("mypy", ["."]),
+        ]
 
-    for module_name, linter_args in linters:
-        if not run_optional_linter(
-            module_name,
-            linter_args,
+        for module_name, linter_args in linters:
+            if not run_optional_linter(
+                module_name,
+                linter_args,
+                project_root,
+                allow_missing_tools=args.allow_missing_tools,
+            ):
+                failures += 1
+
+        # 4. Mandatory: Validate docs & specs
+        if not run_mandatory_script(
+            [sys.executable, "scripts/validate_docs.py", "--check-specs"],
+            "Validate Docs Specs",
             project_root,
-            allow_missing_tools=args.allow_missing_tools,
         ):
             failures += 1
 
-    # 4. Mandatory: Validate docs & specs
-    if not run_mandatory_script(
-        [sys.executable, "scripts/validate_docs.py", "--check-specs"],
-        "Validate Docs Specs",
-        project_root,
-    ):
-        failures += 1
-
-    # 5. Mandatory: Validate tuning guide
-    if not run_mandatory_script(
-        [sys.executable, "scripts/validate_tuning_guide.py"],
-        "Validate Tuning Guide",
-        project_root,
-    ):
-        failures += 1
+        # 5. Mandatory: Validate tuning guide
+        if not run_mandatory_script(
+            [sys.executable, "scripts/validate_tuning_guide.py"],
+            "Validate Tuning Guide",
+            project_root,
+        ):
+            failures += 1
 
     # 6. Mandatory: Run unit tests
     if not run_unit_tests(project_root, allow_missing_tools=args.allow_missing_tools):

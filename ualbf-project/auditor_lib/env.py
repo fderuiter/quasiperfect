@@ -9,13 +9,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator, Mapping, Sequence
 
 import cert_util
 import cli_util
 import env_util
 import hash_util
 import lean_util
-
 from auditor_lib import resolve_auditor_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,7 +74,7 @@ GHOST_PRUNING_BINDINGS = {
 }
 
 
-def get_repo_root():
+def get_repo_root() -> str:
     if (
         env_util.get_env_var("UALBF_IN_STAGING_WORKSPACE")
         or os.path.exists("proof_manifest.json")
@@ -85,7 +85,9 @@ def get_repo_root():
     return _PROJECT_ROOT
 
 
-def theorem_checksum(name, rel_file, status, repo_root=None):
+def theorem_checksum(
+    name: str, rel_file: str, status: str, repo_root: str | None = None
+) -> str:
     if repo_root is not None:
         base_dir = os.path.abspath(repo_root)
     else:
@@ -97,7 +99,7 @@ def theorem_checksum(name, rel_file, status, repo_root=None):
     return hash_util.hash_theorem_metadata(name, rel_file, status)
 
 
-def walk_dir(top):
+def walk_dir(top: str) -> Iterator[tuple[str, list[str], list[str]]]:
     visited = set()
     for root, dirs, files in os.walk(top, followlinks=True):
         try:
@@ -113,7 +115,7 @@ def walk_dir(top):
 
 
 @contextlib.contextmanager
-def offline_lake_manifest(cwd):
+def offline_lake_manifest(cwd: str) -> Iterator[None]:
     manifest_path = os.path.join(cwd, "lake-manifest.json")
     lakefile_path = os.path.join(cwd, "lakefile.lean")
 
@@ -185,7 +187,7 @@ def offline_lake_manifest(cwd):
                 pass
 
 
-def check_lean_environment():
+def check_lean_environment() -> bool:
     if env_util.get_env_var("MOCK_LEAN"):
         raise cli_util.CLIInputError(
             "Fatal Error: MOCK_LEAN is forbidden. Real Lean 4 compiler verification is mandatory.",
@@ -322,7 +324,7 @@ def _compare_manifests(host_manifest_path: str, staging_manifest_path: str) -> b
     return False
 
 
-def _find_compiled_verification_lib(search_dirs):
+def _find_compiled_verification_lib(search_dirs: Sequence[str]) -> str | None:
     for d in search_dirs:
         for fname in ("libverification_lib.so", "libverification_lib.dylib"):
             candidate = os.path.join(d, fname)
@@ -331,7 +333,7 @@ def _find_compiled_verification_lib(search_dirs):
     return None
 
 
-def ensure_verification_lib(repo_root=None):
+def ensure_verification_lib(repo_root: str | None = None) -> None:
     if repo_root is not None:
         repo_root = os.path.abspath(repo_root)
     else:
@@ -406,7 +408,11 @@ def ensure_verification_lib(repo_root=None):
             cert_util.reload_verification_lib(repo_root)
 
 
-def fetch_proofwidgets_assets(cwd=None, env=None, repo_root=None):
+def fetch_proofwidgets_assets(
+    cwd: str | None = None,
+    env: Mapping[str, str] | None = None,
+    repo_root: str | None = None,
+) -> None:
     if repo_root is not None:
         repo_root = os.path.abspath(repo_root)
     else:
@@ -445,7 +451,7 @@ def fetch_proofwidgets_assets(cwd=None, env=None, repo_root=None):
             )
 
 
-def _find_root_file(host_dir, name):
+def _find_root_file(host_dir: str, name: str) -> str:
     """Locate a repo-root file next to or above host_dir, falling back to this
     script's own checkout when host_dir is outside the repository."""
     candidates = [

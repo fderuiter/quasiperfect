@@ -8,13 +8,14 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-from verify_cert import verify_certificate  # noqa: E402
-from verify_cert_helpers import (  # noqa: E402, F401
+from verify_cert_helpers import (  # noqa: F401
     build_cert,
     make_manifest,
     mock_hash_tcb,
     sign_payload,
 )
+
+from verify_cert import verify_certificate
 
 
 def _setup_lattice_fixture(tmp_path):

@@ -8,10 +8,10 @@ from unittest import mock
 
 import pytest
 
-project_dir = Path(__file__).resolve().parent.parent
-
 import auditor
 from verify_cert import verify_certificate
+
+project_dir = Path(__file__).resolve().parent.parent
 
 
 def test_auditor_rejects_legacy_axiom():

@@ -19,6 +19,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_DETERMINISTIC_SEED` | integer | `null` | Active | Optional deterministic RNG seed for reproducible trace sampling |
 | `UALBF_DRAIN_TIMEOUT_SEC` | integer | `30` | Active | Maximum time in seconds the distributed controller waits for active workers to finish draining after a stop signal |
 | `UALBF_ENABLE_TRACE` | boolean | `false` | Active | Enables pruning trace recording to trace.jsonl in unsigned standalone builds |
+| `UALBF_EXPORT_COMPONENTS` | boolean | `false` | Active | Enables buffered DATA|COMP| stdout telemetry export of retained Phase 1 sieve components (default off) |
 | `UALBF_HEARTBEAT_INTERVAL_SEC` | integer | `5` | Active | Interval in seconds between distributed worker heartbeat messages |
 | `UALBF_HEARTBEAT_TIMEOUT_SEC` | integer | `15` | Active | Timeout in seconds before a silent distributed worker is considered lost |
 | `UALBF_IN_STAGING_WORKSPACE` | boolean | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
@@ -43,6 +44,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | integer | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
 | `UALBF_TRUSTED_PUBLIC_KEY` | string | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
+| `UALBF_VALIDATOR_BIN` | path | `null` | Active | Path to a prebuilt Lean 4 proof-tree validator executable used when .lake/build/bin/validator is absent |
 | `UALBF_VERIFY_SIDECAR` | path | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |
 | `ALLOW_UNVERIFIED_BUILD` | boolean | `null` | Deprecated | Deprecated bypass flag for unverified builds; execution is halted if detected |
 | `UALBF_ALLOW_UNVERIFIED_GPU` | boolean | `false` | Deprecated | Deprecated legacy GPU sieve flag; unverified GPU paths have been removed and all calculations run on the CPU |

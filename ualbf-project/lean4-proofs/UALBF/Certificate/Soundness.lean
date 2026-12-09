@@ -35,7 +35,8 @@ Every leaf refutation is backed strictly by existing proven Lean theorems:
   `UALBF.QPN.AbundancyBound.qpn_totient_bound_unconditional`
 - `coprime3Omega8`: `UALBF.Engine.coprime_3_component_bound_qpn`
 - `div3Omega7`: `UALBF.Engine.baseline_component_bound_qpn`
-- `mod8ExpBound`: `UALBF.QPN.Valuation.qpn_exp_mod8_3`, `UALBF.QPN.Valuation.qpn_exp_mod8_5`
+- `mod8ExpBound`: `UALBF.QPN.Valuation.qpn_exp_mod8_3`, `UALBF.QPN.Valuation.qpn_exp_mod8_5`,
+  `UALBF.QPN.Valuation.qpn_exp_mod8_1`
 - `suffixCongruence`: `UALBF.Engine.Bipartition.no_solution_no_qpn`
 - `directCheck`: direct negation of `IsQuasiperfect` via `sigmaNat_eq_sigma`
 
@@ -1947,7 +1948,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         intro hle
         exact hexact.2 ((hp_prime.pow_dvd_iff_le_factorization (Nat.ne_of_gt h_qpn.1)).mpr hle)
       omega
-    rcases hcond with ⟨hmod3, hne4⟩ | ⟨⟨hmod5, hne0⟩, hne6⟩
+    rcases hcond with (⟨hmod3, hne4⟩ | ⟨⟨hmod5, hne0⟩, hne6⟩) | ⟨⟨hmod1, hne0⟩, hne2⟩
     · have h4 := qpn_exp_mod8_3 h_qpn hp_pf hmod3
       rw [hfac_eq] at h4
       exact hne4 h4
@@ -1956,6 +1957,11 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       rcases h8 with h0 | h6
       · exact hne0 h0
       · exact hne6 h6
+    · have h8 := qpn_exp_mod8_1 h_qpn hp_pf hmod1
+      rw [hfac_eq] at h8
+      rcases h8 with h0 | h2
+      · exact hne0 h0
+      · exact hne2 h2
   | suffixCongruence =>
     unfold checkLeaf at hleaf
     cases hfs : ctx.fixedSuffix with
@@ -3547,6 +3553,26 @@ theorem negative_eulerCeiling_rejected :
 /-- Negative kernel test: `mod8ExpBound` rejects valid exponent `e = 2` (`2e = 4`) for `p = 3`. -/
 theorem negative_mod8ExpBound_rejected :
     checkLeaf (.mod8ExpBound 3 2) { exactVals := [(3, 2)] } 1000 = false := by
+  decide
+
+/-- Positive kernel test: `mod8ExpBound` accepts invalid exponent `e = 2` (`2e = 4`) for `p = 17 ≡ 1 (mod 8)`. -/
+theorem positive_mod8ExpBound_p17_e2_accepted :
+    checkLeaf (.mod8ExpBound 17 2) { exactVals := [(17, 2)] } 1000 = true := by
+  decide
+
+/-- Positive kernel test: `mod8ExpBound` accepts invalid exponent `e = 3` (`2e = 6`) for `p = 17 ≡ 1 (mod 8)`. -/
+theorem positive_mod8ExpBound_p17_e3_accepted :
+    checkLeaf (.mod8ExpBound 17 3) { exactVals := [(17, 3)] } 1000 = true := by
+  decide
+
+/-- Negative kernel test: `mod8ExpBound` rejects valid exponent `e = 1` (`2e = 2`) for `p = 17 ≡ 1 (mod 8)`. -/
+theorem negative_mod8ExpBound_p17_e1_rejected :
+    checkLeaf (.mod8ExpBound 17 1) { exactVals := [(17, 1)] } 1000 = false := by
+  decide
+
+/-- Negative kernel test: `mod8ExpBound` rejects valid exponent `e = 4` (`2e = 8`) for `p = 17 ≡ 1 (mod 8)`. -/
+theorem negative_mod8ExpBound_p17_e4_rejected :
+    checkLeaf (.mod8ExpBound 17 4) { exactVals := [(17, 4)] } 1000 = false := by
   decide
 
 /-! ## Sharded Certificate Kernel Self-Tests (Positive & Negative) -/

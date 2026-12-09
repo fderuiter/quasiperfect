@@ -5,8 +5,7 @@ import json
 import os
 import re
 import sys
-
-from verify_metadata import extract_fqns_from_lean_content, strip_comments
+from typing import Any
 
 from auditor_lib import resolve_auditor_attr
 from auditor_lib.bindings import parse_semantic_verification_report
@@ -16,9 +15,10 @@ from auditor_lib.docs_constants import (
     _RUST_SYMBOL_REGEX,
 )
 from auditor_lib.env import CONJECTURAL_THEOREMS, CORE_THEOREMS, get_repo_root
+from verify_metadata import extract_fqns_from_lean_content, strip_comments
 
 
-def _resolve_docs_manifest_dir(repo_root):
+def _resolve_docs_manifest_dir(repo_root: str) -> tuple[str, str]:
     cand_staging = os.path.join(repo_root, "docs_manifest.json")
     cand_parent = os.path.abspath(os.path.join(repo_root, "..", "docs_manifest.json"))
     if os.path.exists(cand_staging):
@@ -26,7 +26,9 @@ def _resolve_docs_manifest_dir(repo_root):
     return cand_parent, os.path.dirname(cand_parent)
 
 
-def _build_repo_path_caches(manifest_dir):
+def _build_repo_path_caches(
+    manifest_dir: str,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     all_files_cache: dict[str, list[str]] = {}
     all_dirs_cache: dict[str, list[str]] = {}
     for root, dirs, files in os.walk(manifest_dir):
@@ -39,8 +41,12 @@ def _build_repo_path_caches(manifest_dir):
 
 
 def _resolve_target_path(
-    doc_path, target, manifest_dir, all_files_cache, all_dirs_cache
-):
+    doc_path: str,
+    target: str,
+    manifest_dir: str,
+    all_files_cache: dict[str, list[str]],
+    all_dirs_cache: dict[str, list[str]],
+) -> bool:
     target = target.rstrip("/")
     if not target:
         return True
@@ -75,7 +81,7 @@ def _resolve_target_path(
     return False
 
 
-def _load_docs_to_check(manifest_path, manifest_dir):
+def _load_docs_to_check(manifest_path: str, manifest_dir: str) -> list[tuple[str, str]]:
     docs_to_check = []
     try:
         with open(manifest_path, encoding="utf-8") as f:
@@ -115,7 +121,9 @@ def _load_docs_to_check(manifest_path, manifest_dir):
     return docs_to_check
 
 
-def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
+def _collect_manifest_and_repo_symbols(
+    manifest: dict[str, Any], manifest_dir: str
+) -> tuple[dict[str, str], set[str], set[str], set[str]]:
     core_theorems = resolve_auditor_attr("CORE_THEOREMS", CORE_THEOREMS)
     conjectural_theorems = resolve_auditor_attr(
         "CONJECTURAL_THEOREMS", CONJECTURAL_THEOREMS
@@ -217,14 +225,14 @@ def _collect_manifest_and_repo_symbols(manifest, manifest_dir):
 
 
 def _check_backtick_symbol(
-    bt,
-    doc_rel,
-    line_num,
-    manifest_thm_statuses,
-    manifest_symbols,
-    valid_symbols,
-    errors,
-):
+    bt: str,
+    doc_rel: str,
+    line_num: int,
+    manifest_thm_statuses: dict[str, str],
+    manifest_symbols: set[str],
+    valid_symbols: set[str],
+    errors: list[str],
+) -> None:
     clean_bt = bt.removesuffix("()")
     clean_bt_lower = clean_bt.lower()
     if clean_bt in _DOC_IGNORE_SYMBOLS or clean_bt_lower in _DOC_IGNORE_SYMBOLS:
@@ -275,17 +283,17 @@ def _check_backtick_symbol(
 
 
 def _check_single_doc_file(
-    doc_path,
-    classification,
-    manifest_dir,
-    all_files_cache,
-    all_dirs_cache,
-    manifest_thm_statuses,
-    manifest_symbols,
-    strict_manifest_symbols,
-    valid_symbols,
-    errors,
-):
+    doc_path: str,
+    classification: str,
+    manifest_dir: str,
+    all_files_cache: dict[str, list[str]],
+    all_dirs_cache: dict[str, list[str]],
+    manifest_thm_statuses: dict[str, str],
+    manifest_symbols: set[str],
+    strict_manifest_symbols: set[str],
+    valid_symbols: set[str],
+    errors: list[str],
+) -> None:
     if not os.path.exists(doc_path) or not doc_path.endswith(".md"):
         return
     try:
@@ -364,7 +372,12 @@ def _check_single_doc_file(
                 )
 
 
-def _check_semantic_report_sync(manifest, repo_root, manifest_dir, errors):
+def _check_semantic_report_sync(
+    manifest: dict[str, Any],
+    repo_root: str,
+    manifest_dir: str,
+    errors: list[str],
+) -> None:
     report_path = os.path.join(repo_root, "semantic_verification_report.md")
     if not os.path.exists(report_path):
         report_path = os.path.join(manifest_dir, "semantic_verification_report.md")
@@ -398,7 +411,7 @@ def _check_semantic_report_sync(manifest, repo_root, manifest_dir, errors):
         )
 
 
-def check_documentation(manifest, repo_root=None):
+def check_documentation(manifest: dict[str, Any], repo_root: str | None = None) -> bool:
     if repo_root is None:
         repo_root = resolve_auditor_attr("get_repo_root", get_repo_root)()
 
