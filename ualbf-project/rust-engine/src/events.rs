@@ -103,6 +103,13 @@ pub enum SearchEvent {
         units_per_sec: f64,
         eta_sec: Option<f64>,
     },
+    TelemetrySummary {
+        total_branches: usize,
+        abundance_pruned: usize,
+        raycast_pruned: usize,
+        boundary_pruned: usize,
+        math_interruptions: usize,
+    },
 }
 
 impl SearchEvent {
@@ -440,6 +447,25 @@ mod tests {
     }
 
     #[test]
+    fn test_search_event_telemetry_summary_roundtrip() {
+        let event = SearchEvent::TelemetrySummary {
+            total_branches: 123_456,
+            abundance_pruned: 98_765,
+            raycast_pruned: 12_345,
+            boundary_pruned: 678,
+            math_interruptions: 2,
+        };
+        let json = serde_json::to_string(&event).expect("Failed to serialize TelemetrySummary");
+        assert!(json.contains(r#""event":"telemetry_summary""#));
+        assert!(json.contains(r#""total_branches":123456"#));
+        assert!(json.contains(r#""abundance_pruned":98765"#));
+        assert!(json.contains(r#""raycast_pruned":12345"#));
+        assert!(json.contains(r#""boundary_pruned":678"#));
+        assert!(json.contains(r#""math_interruptions":2"#));
+        assert_roundtrip(event);
+    }
+
+    #[test]
     fn test_search_event_droppable_classification_and_send_policy() {
         let status = SearchEvent::StatusUpdate {
             c: 1,
@@ -521,6 +547,13 @@ mod tests {
             required_s_r: "19".to_string(),
             reason: "limit".to_string(),
         };
+        let telemetry_summary = SearchEvent::TelemetrySummary {
+            total_branches: 100,
+            abundance_pruned: 50,
+            raycast_pruned: 20,
+            boundary_pruned: 5,
+            math_interruptions: 0,
+        };
 
         assert!(status.is_droppable());
         assert!(sieve.is_droppable());
@@ -532,6 +565,7 @@ mod tests {
         assert!(!done.is_droppable());
         assert!(!overflow.is_droppable());
         assert!(!unresolved.is_droppable());
+        assert!(!telemetry_summary.is_droppable());
 
         // Droppable events must not block when bounded channel is full.
         let (tx, rx) = crossbeam_channel::bounded(2);

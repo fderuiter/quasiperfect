@@ -376,3 +376,171 @@ fn test_inspect_checkpoint_controller_standalone_and_errors() {
     std::fs::write(&corrupt, "{ not valid json").unwrap();
     assert!(inspect_checkpoint(corrupt.to_str().unwrap()).is_err());
 }
+
+#[test]
+fn test_status_http_pure_helpers_and_routing_without_sockets() {
+    // 1. Header delimiter detection
+    assert_eq!(
+        find_http_header_end(b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\nbody"),
+        Some(34)
+    );
+    assert_eq!(
+        find_http_header_end(b"GET /healthz HTTP/1.1\n\nbody"),
+        Some(23)
+    );
+    assert_eq!(find_http_header_end(b"GET /healthz HTTP/1.1\r\n"), None);
+
+    // 2. Bearer token extraction (case-insensitive header and scheme, ignores non-bearer)
+    assert_eq!(
+        extract_bearer_token("GET /status HTTP/1.1\r\nauthorization: bEaReR my-tok \r\n\r\n"),
+        Some("my-tok")
+    );
+    assert_eq!(
+        extract_bearer_token("GET /status HTTP/1.1\r\nAuthorization: Basic abc\r\n\r\n"),
+        None
+    );
+    assert_eq!(
+        extract_bearer_token("GET /status HTTP/1.1\r\nMalformedHeaderLine\r\n\r\n"),
+        None
+    );
+
+    // Build an in-memory ControllerStatusState with 2 workers to exercise deterministic worker sorting
+    let mut active_map = HashMap::new();
+    active_map.insert(
+        2,
+        ActiveWorkerState {
+            work_unit_id: 1,
+            attempt_id: 2,
+            active_task: RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![3],
+                end_bound: vec![5],
+            },
+            last_heartbeat: Instant::now() - Duration::from_secs(1),
+        },
+    );
+    active_map.insert(
+        1,
+        ActiveWorkerState {
+            work_unit_id: 0,
+            attempt_id: 1,
+            active_task: RangeWorkUnit {
+                partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+                start_bound: vec![],
+                end_bound: vec![3],
+            },
+            last_heartbeat: Instant::now() - Duration::from_secs(1),
+        },
+    );
+    let state = ControllerStatusState {
+        work_queue: Arc::new(Mutex::new(Vec::new())),
+        active_workers: Arc::new(Mutex::new(active_map)),
+        completed_set: Arc::new(Mutex::new(HashSet::new())),
+        retry_counts: Arc::new(Mutex::new(HashMap::new())),
+        worker_heartbeats: Arc::new(Mutex::new(HashMap::new())),
+        total_units: 2,
+        initial_completed: 0,
+        started_at: Instant::now() - Duration::from_secs(1),
+    };
+
+    // 3. Oversized headers -> 431
+    let oversized = vec![b'A'; STATUS_HTTP_MAX_HEADER_BYTES + 1];
+    let resp_431 = route_status_request(&oversized, &state, "tok");
+    assert_eq!(resp_431.status_line, "431 Request Header Fields Too Large");
+
+    // 4. Invalid UTF-8 -> 400
+    let resp_utf8 = route_status_request(&[0xff, 0xfe], &state, "tok");
+    assert_eq!(resp_utf8.status_line, "400 Bad Request");
+    assert!(std::str::from_utf8(&resp_utf8.body)
+        .unwrap()
+        .contains("invalid_utf8"));
+
+    // 5. Empty request -> 400
+    let resp_empty = route_status_request(b"", &state, "tok");
+    assert_eq!(resp_empty.status_line, "400 Bad Request");
+    assert!(std::str::from_utf8(&resp_empty.body)
+        .unwrap()
+        .contains("empty_request"));
+
+    // 6. Malformed request line -> 400
+    let resp_malformed = route_status_request(b"GET\r\n\r\n", &state, "tok");
+    assert_eq!(resp_malformed.status_line, "400 Bad Request");
+    assert!(std::str::from_utf8(&resp_malformed.body)
+        .unwrap()
+        .contains("malformed_request_line"));
+
+    // 7. Non-GET method -> 405
+    let resp_405 = route_status_request(b"DELETE /status HTTP/1.1\r\n\r\n", &state, "tok");
+    assert_eq!(resp_405.status_line, "405 Method Not Allowed");
+    assert_eq!(resp_405.extra_headers, "Allow: GET\r\n");
+
+    // 8. Query string stripping on /healthz -> 200
+    let resp_health =
+        route_status_request(b"GET /healthz?verbose=1 HTTP/1.1\r\n\r\n", &state, "tok");
+    assert_eq!(resp_health.status_line, "200 OK");
+    assert_eq!(resp_health.content_type, "text/plain");
+    assert_eq!(resp_health.body, b"ok\n");
+
+    // 9. /status with auth required vs empty cluster token
+    let resp_401 = route_status_request(b"GET /status HTTP/1.1\r\n\r\n", &state, "tok");
+    assert_eq!(resp_401.status_line, "401 Unauthorized");
+    assert_eq!(resp_401.extra_headers, "WWW-Authenticate: Bearer\r\n");
+
+    let resp_200_open = route_status_request(b"GET /status HTTP/1.1\r\n\r\n", &state, "");
+    assert_eq!(resp_200_open, resp_200_open.clone());
+    assert!(!format!("{:?}", resp_200_open).is_empty());
+    assert_eq!(resp_200_open.status_line, "200 OK");
+    let snap: ControllerStatusSnapshot = serde_json::from_slice(&resp_200_open.body).unwrap();
+    assert_eq!(snap, snap.clone());
+    assert!(!format!("{:?}", snap).is_empty());
+    assert_eq!(snap.workers.len(), 2);
+    assert_eq!(snap.workers[0], snap.workers[0].clone());
+    assert!(!format!("{:?}", snap.workers[0]).is_empty());
+    assert_eq!(snap.total_units, 2);
+    assert_eq!(snap.eta_sec, None);
+
+    // 10. to_search_event conversion
+    match snap.to_search_event() {
+        crate::events::SearchEvent::ControllerStatus {
+            total_units,
+            completed,
+            pending,
+            ..
+        } => {
+            assert_eq!((total_units, completed, pending), (2, 0, 0));
+        }
+        other => panic!("Expected ControllerStatus event, got {:?}", other),
+    }
+
+    // 11. Unknown route -> 404
+    let resp_404 = route_status_request(b"GET /nope HTTP/1.1\r\n\r\n", &state, "");
+    assert_eq!(resp_404.status_line, "404 Not Found");
+
+    // 12. write_status_http_response into an in-memory Vec<u8>
+    let mut wire = Vec::new();
+    write_status_http_response(&mut wire, "200 OK", "text/plain", "X-Test: 1\r\n", b"hi");
+    let wire_str = String::from_utf8(wire).unwrap();
+    assert_eq!(
+        wire_str,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\nX-Test: 1\r\n\r\nhi"
+    );
+
+    // 13. spawn_controller_status_http_server with None and invalid bind address
+    let state_arc = Arc::new(state);
+    let finished = Arc::new(AtomicBool::new(true));
+    let token = Arc::new(String::new());
+    assert!(
+        spawn_controller_status_http_server(None, &state_arc, &finished, &token)
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        spawn_controller_status_http_server(
+            Some("256.256.256.256:0"),
+            &state_arc,
+            &finished,
+            &token
+        ),
+        Err(ControllerError::BindError { .. })
+    ));
+}

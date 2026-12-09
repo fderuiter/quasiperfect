@@ -1,0 +1,430 @@
+---
+import MathFormula from '../components/Math.astro';
+import PrototypeCaveats from '../components/PrototypeCaveats.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import {
+  getTheoremByName,
+  loadBoundsManifest,
+  loadProofManifest,
+  theoremSlug,
+  theoremSourceUrl,
+} from '../lib/manifests';
+import { withBase } from '../lib/url';
+
+const proofs = loadProofManifest();
+const bounds = loadBoundsManifest();
+
+function requireTheorem(name: string) {
+  const entry = getTheoremByName(name);
+  if (!entry) {
+    throw new Error(`Required theorem ${name} missing from proof_manifest.json`);
+  }
+  return entry;
+}
+
+const oddSquareThm = requireTheorem('UALBF.QPN.BasicProperties.qpn_is_odd_square');
+const coprimeSigmaThm = requireTheorem('UALBF.QPN.BasicProperties.qpn_coprime_sigma');
+const mod8Thm = requireTheorem('UALBF.QPN.Obstruction.legendre_cattaneo_obstruction');
+const validMod8Thm = requireTheorem('UALBF.QPN.Obstruction.is_valid_mod_8');
+const bipartThm = requireTheorem('UALBF.Engine.Bipartition.no_solution_no_qpn');
+const coprimeMultThm = requireTheorem('UALBF.Engine.Bipartition.coprime_multiplicative');
+const pocklingtonThm = requireTheorem('UALBF.Pure.Arithmetic.lemma_pocklington_certificate');
+const hagisThm = requireTheorem('UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound');
+const prasadThm = requireTheorem('UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound');
+const totientThm = requireTheorem('UALBF.QPN.AbundancyBound.qpn_totient_bound');
+const checkCertThm = requireTheorem('UALBF.Certificate.Soundness.checkCert_sound');
+const checkShardedThm = requireTheorem('UALBF.Certificate.Soundness.checkShardedCert_sound');
+
+const provenCount = proofs.theorems.filter((t) => t.status === 'proven').length;
+const conjecturalCount = proofs.theorems.filter((t) => t.status === 'conjectural').length;
+const proofFileCount = proofs.proof_files.length;
+const tcbFileCount = proofs.tcb_files.length;
+
+const hagisBound = bounds.omega_bounds.hagis1982;
+const prasadBound = bounds.omega_bounds.prasad_sunitha;
+const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const prefixStopFormatted = bounds.search_bounds.prefix_stop_threshold.value.toLocaleString('en-US');
+const targetMinLog10 = bounds.search_bounds.target_min_log10.value;
+const targetMaxLog10 = bounds.search_bounds.target_max_log10.value;
+const mr20IsAxiomatic = bounds.miller_rabin_20_base_sufficiency.is_axiomatic;
+
+const proofAnchor = (name: string) => `${withBase('/proofs/')}#${theoremSlug(name)}`;
+
+const stepNav = [
+  { id: 'step-1', num: '1', label: 'Quasiperfect definition' },
+  { id: 'step-2', num: '2', label: 'Why odd squares only' },
+  { id: 'step-3', num: '3', label: 'The mod-8 filter' },
+  { id: 'step-4', num: '4', label: 'Prefix-suffix search' },
+  { id: 'step-5', num: '5', label: 'Lean 4 verification' },
+];
+---
+
+<BaseLayout
+  title="How the Math Works"
+  description="A plain-language, five-step walkthrough of the quasiperfect number problem, modular filtering, prefix-suffix bipartition, and Lean 4 formal verification."
+  currentPath="/explainer/"
+>
+  <section class="hero" aria-labelledby="explainer-heading">
+    <p class="eyebrow">Plain-Language Guide</p>
+    <h1 id="explainer-heading">How the Math Works</h1>
+    <p class="lead">
+      No number-theory background required. In five short steps, here is what a <strong>quasiperfect number</strong> is,
+      how simple arithmetic rules out almost every candidate, how UALBF splits the search into two pieces, and how Lean 4
+      checks every mathematical reduction without trusting heuristics.
+    </p>
+    <div class="explainer-pills">
+      <span class="pill pill-proven">{provenCount} proven Lean 4 theorems</span>
+      <span class="pill pill-neutral">{proofFileCount} tracked Lean files</span>
+      <span class="pill pill-neutral">{tcbFileCount} TCB files</span>
+      <span class="pill pill-conjectural">{conjecturalCount} conjectural (disabled)</span>
+    </div>
+    <nav class="step-nav" aria-label="Jump to explainer step">
+      {
+        stepNav.map((step) => (
+          <a class="step-nav-link" href={`#${step.id}`}>
+            <span class="step-nav-num">{step.num}</span>
+            <span>{step.label}</span>
+          </a>
+        ))
+      }
+    </nav>
+  </section>
+
+  <div class="explainer-steps">
+    <section id="step-1" class="step-card" aria-labelledby="step-1-heading">
+      <div class="step-header">
+        <span class="step-number" aria-hidden="true">Step 1</span>
+        <h2 id="step-1-heading">What is a quasiperfect number?</h2>
+      </div>
+      <p>
+        Take any positive whole number <MathFormula tex="N" /> and add up all of its positive divisors—including{' '}
+        <MathFormula tex="1" /> and <MathFormula tex="N" /> itself. Mathematicians write that total as{' '}
+        <MathFormula tex={String.raw`\sigma(N)`} /> (the <em>sum-of-divisors</em> function).
+      </p>
+      <p>
+        A famous <strong>perfect number</strong> like <MathFormula tex="6" /> has divisors{' '}
+        <MathFormula tex="1, 2, 3, 6" /> that add up to <MathFormula tex={String.raw`12 = 2 \times 6`} />. A{' '}
+        <strong>quasiperfect number</strong> misses perfection by exactly <MathFormula tex="+1" />:
+      </p>
+      <MathFormula
+        tex={String.raw`\sigma(N) = 2N + 1`}
+        display={true}
+        label="Sigma of N equals 2 times N plus 1"
+      />
+      <p>
+        Nobody has ever found a quasiperfect number, and nobody has proved that none exist. Small numbers illustrate how
+        the divisor sum compares against the target <MathFormula tex="2N + 1" />:
+      </p>
+      <div class="example-grid">
+        <article class="example-card">
+          <h3>Example: <MathFormula tex="N = 12" /></h3>
+          <p>
+            Divisors: <MathFormula tex="1, 2, 3, 4, 6, 12" />
+          </p>
+          <p>
+            Sum: <MathFormula tex={String.raw`\sigma(12) = 1 + 2 + 3 + 4 + 6 + 12 = 28`} />
+          </p>
+          <p>
+            Target: <MathFormula tex={String.raw`2(12) + 1 = 25`} /> &rarr; <span class="pill pill-pruned">Overshoots by 3</span>
+          </p>
+        </article>
+        <article class="example-card">
+          <h3>Example: <MathFormula tex="N = 15" /></h3>
+          <p>
+            Divisors: <MathFormula tex="1, 3, 5, 15" />
+          </p>
+          <p>
+            Sum: <MathFormula tex={String.raw`\sigma(15) = 1 + 3 + 5 + 15 = 24`} />
+          </p>
+          <p>
+            Target: <MathFormula tex={String.raw`2(15) + 1 = 31`} /> &rarr; <span class="pill pill-pruned">Falls short by 7</span>
+          </p>
+        </article>
+      </div>
+      <div class="step-links">
+        <span class="step-links-label">Verify in Lean 4:</span>
+        <a href={proofAnchor(coprimeSigmaThm.name)}>
+          <code>{coprimeSigmaThm.name}</code>
+        </a>
+        <a href={theoremSourceUrl(coprimeSigmaThm.file)} rel="noopener noreferrer" class="hash">
+          ({coprimeSigmaThm.file})
+        </a>
+        {' · '}
+        <a href={withBase('/bounds/')}>See historical bounds &amp; milestones</a>
+      </div>
+    </section>
+
+    <section id="step-2" class="step-card" aria-labelledby="step-2-heading">
+      <div class="step-header">
+        <span class="step-number" aria-hidden="true">Step 2</span>
+        <h2 id="step-2-heading">Why any quasiperfect number must be an odd square</h2>
+      </div>
+      <p>
+        Look at the right-hand side of <MathFormula tex={String.raw`\sigma(N) = 2N + 1`} />. Because{' '}
+        <MathFormula tex="2N" /> is always even, <MathFormula tex="2N + 1" /> is always <strong>odd</strong>. That
+        single parity observation immediately wipes out almost all integers.
+      </p>
+      <p>
+        Why? The divisor-sum function multiplies cleanly across distinct prime powers: if{' '}
+        <MathFormula tex={String.raw`N = p_1^{a_1} p_2^{a_2} \cdots p_k^{a_k}`} />, then{' '}
+        <MathFormula tex={String.raw`\sigma(N) = \sigma(p_1^{a_1}) \cdot \sigma(p_2^{a_2}) \cdots \sigma(p_k^{a_k})`} />.
+        For an odd prime <MathFormula tex="p" />,
+      </p>
+      <MathFormula
+        tex={String.raw`\sigma(p^a) = 1 + p + p^2 + \dots + p^a`}
+        display={true}
+        label="Sigma of p to the a equals 1 plus p plus p squared up to p to the a"
+      />
+      <p>
+        Every term in that sum is odd, and there are <MathFormula tex="a + 1" /> terms. A sum of odd numbers is odd
+        only when there are an <strong>odd</strong> number of terms—meaning the exponent <MathFormula tex="a" /> must
+        be <strong>even</strong>. Cattaneo (1951) further proved that <MathFormula tex="N" /> cannot be divisible by{' '}
+        <MathFormula tex="2" />, so every prime factor is odd and has an even exponent:
+      </p>
+      <MathFormula
+        tex={String.raw`N = m^2 \quad \text{with } m \text{ odd}`}
+        display={true}
+        label="N equals m squared with m odd"
+      />
+      <div class="example-grid">
+        <article class="example-card">
+          <h3>Odd exponents fail: <MathFormula tex={String.raw`N = 15 = 3^1 \cdot 5^1`} /></h3>
+          <p>
+            <MathFormula tex={String.raw`\sigma(3^1) = 1 + 3 = 4`} /> (even) and{' '}
+            <MathFormula tex={String.raw`\sigma(5^1) = 1 + 5 = 6`} /> (even), so{' '}
+            <MathFormula tex={String.raw`\sigma(15) = 24`} /> is even—impossible for <MathFormula tex="2N + 1" />.
+          </p>
+        </article>
+        <article class="example-card">
+          <h3>Even exponents give odd <MathFormula tex={String.raw`\sigma`} />: <MathFormula tex="N = 9 = 3^2" /></h3>
+          <p>
+            <MathFormula tex={String.raw`\sigma(3^2) = 1 + 3 + 9 = 13`} /> (odd). Odd squares pass the parity check,
+            though <MathFormula tex={String.raw`13 \neq 2(9) + 1 = 19`} />, so <MathFormula tex="9" /> itself is not quasiperfect.
+          </p>
+        </article>
+      </div>
+      <div class="step-links">
+        <span class="step-links-label">Verify in Lean 4:</span>
+        <a href={proofAnchor(oddSquareThm.name)}>
+          <code>{oddSquareThm.name}</code>
+        </a>
+        <a href={theoremSourceUrl(oddSquareThm.file)} rel="noopener noreferrer" class="hash">
+          ({oddSquareThm.file})
+        </a>
+      </div>
+    </section>
+
+    <section id="step-3" class="step-card" aria-labelledby="step-3-heading">
+      <div class="step-header">
+        <span class="step-number" aria-hidden="true">Step 3</span>
+        <h2 id="step-3-heading">How the mod-8 filter eliminates prime powers</h2>
+      </div>
+      <p>
+        Since <MathFormula tex="N = m^2" />, the quasiperfect equation becomes{' '}
+        <MathFormula tex={String.raw`\sigma(N) = 2m^2 + 1`} />. Now suppose an odd prime <MathFormula tex="q" />{' '}
+        divides <MathFormula tex={String.raw`\sigma(N)`} />. Then <MathFormula tex="2m^2 + 1" /> is a multiple of{' '}
+        <MathFormula tex="q" />, meaning <MathFormula tex={String.raw`2m^2 \equiv -1 \pmod{q}`} />.
+      </p>
+      <p>
+        In modular arithmetic, that equation is only solvable when <MathFormula tex="-2" /> is a square modulo{' '}
+        <MathFormula tex="q" />. By quadratic reciprocity (the Legendre-Cattaneo obstruction), this restricts the
+        remainder of <MathFormula tex="q" /> when divided by <MathFormula tex="8" />:
+      </p>
+      <MathFormula
+        tex={String.raw`q \mid \sigma(N) \text{ (odd prime } q\text{)} \implies q \equiv 1 \text{ or } 3 \pmod{8}`}
+        display={true}
+        label="Every odd prime q dividing sigma of N must be congruent to 1 or 3 modulo 8"
+      />
+      <p>
+        Because <MathFormula tex={String.raw`\sigma(N)`} /> is the product of <MathFormula tex={String.raw`\sigma(p^{2e})`} />{' '}
+        over each prime power <MathFormula tex="p^{2e}" /> in <MathFormula tex="N" />, we can test prime powers one at
+        a time. If <MathFormula tex={String.raw`\sigma(p^{2e})`} /> has <em>any</em> prime factor leaving remainder{' '}
+        <MathFormula tex="5" /> or <MathFormula tex="7" /> modulo <MathFormula tex="8" />, that prime power can never
+        appear in any quasiperfect number:
+      </p>
+      <div class="example-grid">
+        <article class="example-card">
+          <h3><MathFormula tex="3^2 = 9" /> <span class="pill pill-pruned">Eliminated</span></h3>
+          <p>
+            <MathFormula tex={String.raw`\sigma(3^2) = 1 + 3 + 9 = 13`} />. Since{' '}
+            <MathFormula tex={String.raw`13 \equiv 5 \pmod{8}`} />, <MathFormula tex="3^2" /> is forbidden.
+          </p>
+        </article>
+        <article class="example-card">
+          <h3><MathFormula tex="5^2 = 25" /> <span class="pill pill-pruned">Eliminated</span></h3>
+          <p>
+            <MathFormula tex={String.raw`\sigma(5^2) = 1 + 5 + 25 = 31`} />. Since{' '}
+            <MathFormula tex={String.raw`31 \equiv 7 \pmod{8}`} />, <MathFormula tex="5^2" /> is forbidden.
+          </p>
+        </article>
+        <article class="example-card">
+          <h3><MathFormula tex="7^2 = 49" /> <span class="pill pill-proven">Survives</span></h3>
+          <p>
+            <MathFormula tex={String.raw`\sigma(7^2) = 1 + 7 + 49 = 57 = 3 \times 19`} />. Both{' '}
+            <MathFormula tex="3" /> and <MathFormula tex="19" /> are <MathFormula tex={String.raw`\equiv 3 \pmod{8}`} />,
+            so <MathFormula tex="7^2" /> passes Phase 1.
+          </p>
+        </article>
+      </div>
+      <div class="step-links">
+        <span class="step-links-label">Verify &amp; explore:</span>
+        <a href={proofAnchor(mod8Thm.name)}>
+          <code>{mod8Thm.name}</code>
+        </a>
+        {' · '}
+        <a href={proofAnchor(validMod8Thm.name)}>
+          <code>{validMod8Thm.name}</code>
+        </a>
+        {' · '}
+        <a href={`${withBase('/foundations/')}#mod8-section-heading`}>Try the interactive Mod-8 Sieve diagram</a>
+      </div>
+    </section>
+
+    <section id="step-4" class="step-card" aria-labelledby="step-4-heading">
+      <div class="step-header">
+        <span class="step-number" aria-hidden="true">Step 4</span>
+        <h2 id="step-4-heading">Splitting candidates into prefix and suffix parts</h2>
+      </div>
+      <p>
+        Even after filtering prime powers, checking huge odd squares one by one is far too slow. Instead, UALBF splits
+        any candidate into two coprime odd-square pieces—a <strong>prefix</strong> <MathFormula tex="N_L" /> built from
+        small surviving prime powers and a <strong>suffix</strong> <MathFormula tex="N_R" />:
+      </p>
+      <MathFormula
+        tex={String.raw`N = N_L \cdot N_R \quad (\gcd(N_L, N_R) = 1) \implies \sigma(N_L)\cdot\sigma(N_R) = 2 N_L N_R + 1`}
+        display={true}
+        label="N equals N_L times N_R with gcd 1 implies sigma(N_L) times sigma(N_R) equals 2 N_L N_R plus 1"
+      />
+      <p>
+        Look at that equation modulo <MathFormula tex={String.raw`\sigma(N_L)`} />. The entire left side is a multiple
+        of <MathFormula tex={String.raw`\sigma(N_L)`} />, so it collapses to <MathFormula tex="0" />, pinning down the
+        exact remainder that <MathFormula tex="N_R" /> must satisfy:
+      </p>
+      <MathFormula
+        tex={String.raw`N_R \cdot 2 N_L \equiv -1 \pmod{\sigma(N_L)}`}
+        display={true}
+        label="N_R times 2 N_L is congruent to minus 1 modulo sigma(N_L)"
+      />
+      <p>
+        This bipartition congruence turns a blind search into exact arithmetic:
+      </p>
+      <ul>
+        <li>
+          <strong>Prefix tree &amp; verified bounds:</strong> Prefixes <MathFormula tex="N_L" /> are grown up to the
+          manifest threshold <MathFormula tex={prefixStopFormatted} /> (<code>prefix_stop_threshold</code>) while
+          enforcing Lean-verified prime-factor lower bounds—at least <strong>{hagisBound.proof_bound}</strong> distinct
+          prime factors unconditionally (<a href={proofAnchor(hagisThm.name)}>Hagis &amp; Cohen</a>) and at least{' '}
+          <strong>{prasadBound.proof_bound}</strong> when <MathFormula tex={String.raw`\gcd(N, 15) = 1`} /> (
+          <a href={proofAnchor(prasadThm.name)}>Prasad &amp; Sunitha</a>)—plus the exact rational abundancy ceiling{' '}
+          <MathFormula
+            tex={String.raw`N / \varphi(N) < ${bounds.euler_ceiling.num} / ${bounds.euler_ceiling.den} = ${eulerRatio}`}
+          />{' '}
+          (<a href={proofAnchor(totientThm.name)}><code>qpn_totient_bound</code></a>).
+        </li>
+        <li>
+          <strong>Exact suffix checking:</strong> Any suffix <MathFormula tex="N_R" /> failing{' '}
+          <MathFormula tex={String.raw`N_R \cdot 2 N_L \equiv -1 \pmod{\sigma(N_L)}`} /> is proved impossible by{' '}
+          <a href={proofAnchor(bipartThm.name)}><code>no_solution_no_qpn</code></a>. For prime candidates{' '}
+          <MathFormula tex={String.raw`n \ge 2^{64}`} />, UALBF does not treat probabilistic 20-base Miller-Rabin as an
+          axiom (<code>is_axiomatic = {String(mr20IsAxiomatic)}</code>) and requires a verified Pocklington primality
+          certificate (<a href={proofAnchor(pocklingtonThm.name)}><code>lemma_pocklington_certificate</code></a>).
+        </li>
+        <li>
+          <strong>Proven lemma vs. prototype engine:</strong> The congruence lemma and bounds above are formally proved
+          in Lean 4, whereas the Rust search engine (targeting{' '}
+          <MathFormula tex={String.raw`10^{${targetMinLog10}}\text{–}10^{${targetMaxLog10}}`} />) is an engineering
+          prototype whose ray-casting stage has not established exhaustive coverage.
+        </li>
+      </ul>
+      <div class="step-links">
+        <span class="step-links-label">Verify &amp; explore:</span>
+        <a href={proofAnchor(bipartThm.name)}>
+          <code>{bipartThm.name}</code>
+        </a>
+        {' · '}
+        <a href={proofAnchor(coprimeMultThm.name)}>
+          <code>{coprimeMultThm.name}</code>
+        </a>
+        {' · '}
+        <a href={`${withBase('/foundations/')}#dfs-section-heading`}>Prefix DFS diagram</a>
+        {' · '}
+        <a href={`${withBase('/foundations/')}#raycast-section-heading`}>Exact Ray-Casting diagram</a>
+      </div>
+    </section>
+
+    <section id="step-5" class="step-card" aria-labelledby="step-5-heading">
+      <div class="step-header">
+        <span class="step-number" aria-hidden="true">Step 5</span>
+        <h2 id="step-5-heading">How Lean 4 checks every reduction and proof tree</h2>
+      </div>
+      <p>
+        In computational number theory, a subtle bug in a fast search program can silently skip a real solution. UALBF
+        closes that trust gap with <strong>Lean 4</strong>, an interactive theorem prover whose small kernel
+        machine-checks every logical deduction.
+      </p>
+      <ul>
+        <li>
+          <strong>Manifest-tracked theorems:</strong> Every mathematical rule used by the framework is recorded in{' '}
+          <code>ualbf-project/proof_manifest.json</code>—currently <strong>{provenCount} proven theorems</strong> across{' '}
+          <strong>{proofFileCount} SHA-256-tracked Lean files</strong> (verified logic hash{' '}
+          <span class="hash">{proofs.verified_logic_hash.slice(0, 16)}…</span>). Conjectural statements (
+          <strong>{conjecturalCount}</strong> under {bounds.conjectural_bounds.conjecture_name}) are explicitly
+          isolated and disabled.
+        </li>
+        <li>
+          <strong>Untrusted producer, trusted proof-tree checker:</strong> Rather than trusting the Rust search engine,
+          the certificate workflow lets any untrusted producer emit a <em>proof tree</em> recording each case split and
+          pruning justification. Lean's checker <code>checkCert</code> verifies that tree directly against the soundness
+          theorems <a href={proofAnchor(checkCertThm.name)}><code>checkCert_sound</code></a> and{' '}
+          <a href={proofAnchor(checkShardedThm.name)}><code>checkShardedCert_sound</code></a>.
+        </li>
+        <li>
+          <strong>Zero unverified heuristics:</strong> Any pruning step lacking a Lean proof—such as prototype rules
+          like CDG forced-cascade or Rule B—is rejected outright by <code>checkCert</code>. Only the{' '}
+          <strong>{tcbFileCount} files</strong> in the Trusted Computing Base (TCB) need to be trusted.
+        </li>
+      </ul>
+      <div class="step-links">
+        <span class="step-links-label">Verify &amp; explore:</span>
+        <a href={proofAnchor(checkCertThm.name)}>
+          <code>{checkCertThm.name}</code>
+        </a>
+        {' · '}
+        <a href={proofAnchor(checkShardedThm.name)}>
+          <code>{checkShardedThm.name}</code>
+        </a>
+        {' · '}
+        <a href={`${withBase('/proofs/')}#tcb-files-heading`}>Inspect TCB file inventory</a>
+      </div>
+    </section>
+  </div>
+
+  <PrototypeCaveats />
+
+  <section aria-labelledby="next-steps-heading">
+    <h2 id="next-steps-heading">Where to Go Next</h2>
+    <div class="card-grid">
+      <article class="card">
+        <h3><a href={withBase('/foundations/')}>Interactive Foundations &amp; Diagrams</a></h3>
+        <p>
+          Test prime powers in the Phase 1 Mod-8 Sieve, inspect Phase 2 prefix DFS pruning, and step through Phase 4
+          exact ray-casting with client-side <code>BigInt</code> arithmetic.
+        </p>
+      </article>
+      <article class="card">
+        <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; TCB Map</a></h3>
+        <p>
+          Search all {proofs.theorems.length} manifest-tracked theorems, inspect the 4-layer module graph, and verify
+          every SHA-256 checksum in the Trusted Computing Base.
+        </p>
+      </article>
+      <article class="card">
+        <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
+        <p>
+          Review every authoritative constant from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling (
+          {eulerRatio}), Touchard mod {bounds.touchard_mod_24.modulus}, and historical milestones.
+        </p>
+      </article>
+    </div>
+  </section>
+</BaseLayout>
