@@ -353,8 +353,7 @@
           npmDepsHash = siteNpmDepsHash;
 
           ASTRO_TELEMETRY_DISABLED = "1";
-          UALBF_PROOF_MANIFEST_PATH = ./ualbf-project/proof_manifest.json;
-          UALBF_BOUNDS_MANIFEST_PATH = ./ualbf-project/bounds_manifest.json;
+          UALBF_SITE_DATA_PATH = ./site-data/verified_claims.json;
 
           doCheck = true;
           checkPhase = ''

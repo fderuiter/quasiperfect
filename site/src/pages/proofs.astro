@@ -6,25 +6,32 @@ import TheoremExplorerIsland, {
 } from '../components/islands/TheoremExplorerIsland';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import { buildLeanProofGraph, buildModuleFilterOptions, PROOF_LAYERS, resolveTheoremModule } from '../lib/leanGraph';
-import { getTheoremByName, loadProofManifest, theoremSourceUrl } from '../lib/manifests';
+import {
+  getAllTheorems,
+  getTheoremByName,
+  loadVerifiedClaims,
+  REPO_BASE_URL,
+  theoremSourceUrl,
+} from '../lib/manifests';
 
-const proofManifest = loadProofManifest();
+const claims = loadVerifiedClaims();
+const allTheorems = getAllTheorems(claims);
 const graphNodes = buildLeanProofGraph();
-const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
-const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
+const provenCount = claims.theorems.summary.proven_count;
+const conjecturalCount = claims.theorems.summary.conjectural_count;
 const checkCertThm = getTheoremByName('UALBF.Certificate.Soundness.checkCert_sound');
 if (!checkCertThm) {
-  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from proof_manifest.json');
+  throw new Error('Required theorem UALBF.Certificate.Soundness.checkCert_sound missing from verified_claims.json');
 }
 const schemaUrl = theoremSourceUrl('UALBF/Certificate/Schema.lean');
 const checkerUrl = theoremSourceUrl('UALBF/Certificate/Checker.lean');
 
-const moduleOptions = buildModuleFilterOptions(proofManifest.theorems);
+const moduleOptions = buildModuleFilterOptions(allTheorems);
 const fileIndexMap = new Map<string, number>();
 const explorerFiles: FileModuleInfo[] = [];
 const layerCounts = new Map<string, number>();
 
-const compactTheorems = proofManifest.theorems
+const compactTheorems = allTheorems
   .map((thm) => {
     let fileIdx = fileIndexMap.get(thm.file);
     if (fileIdx === undefined) {
@@ -36,12 +43,14 @@ const compactTheorems = proofManifest.theorems
         moduleId: mod.id,
         moduleLabel: mod.label,
         layer: mod.layer,
+        checksum: thm.checksum,
       });
     }
     const layer = explorerFiles[fileIdx].layer;
     layerCounts.set(layer, (layerCounts.get(layer) ?? 0) + 1);
     const statusCode = thm.status === 'conjectural' ? 'c' : 'p';
-    return `${thm.name}\t${fileIdx}\t${statusCode}\t${thm.checksum}\t${thm.hypothesis_dependency ?? ''}`;
+    const checksumOverride = thm.checksum === explorerFiles[fileIdx].checksum ? '' : thm.checksum;
+    return `${thm.name}\t${fileIdx}\t${statusCode}\t${checksumOverride}\t${thm.hypothesis_dependency ?? ''}`;
   })
   .join('\n');
 
@@ -50,7 +59,7 @@ const layerOptions = PROOF_LAYERS.map((layer) => ({
   count: layerCounts.get(layer) ?? 0,
 })).filter((opt) => opt.count > 0);
 
-const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map((b) => ({
+const ffiBindings: FfiBindingView[] = claims.cross_language_bindings.map((b) => ({
   section: b.section,
   lean_symbols: b.lean_symbols,
   rust_functions: b.rust_functions,
@@ -61,22 +70,23 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
 
 <BaseLayout
   title="Lean 4 Proofs"
-  description="Interactive Lean 4 module dependency graph and complete manifest-backed theorem registry from ualbf-project/proof_manifest.json."
+  description="Interactive Lean 4 module dependency graph, complete theorem registry, and TCB file inventory from site-data/verified_claims.json."
   currentPath="/proofs/"
 >
   <section class="hero" aria-labelledby="proofs-heading">
     <p class="eyebrow">Lean 4 Formal Verification Registry</p>
     <h1 id="proofs-heading">Machine-Checked Theorems &amp; Proof Architecture</h1>
     <p class="lead">
-      Generated directly at build time from <code>ualbf-project/proof_manifest.json</code>. Every theorem below is
-      pinned by its file path and SHA-256 checksum. Verified logic hash:{' '}
-      <span class="hash">{proofManifest.verified_logic_hash}</span>.
+      Generated directly at build time from <code>site-data/verified_claims.json</code>. Every theorem and trusted
+      computing base file below is pinned by its path and SHA-256 checksum. Verified logic hash:{' '}
+      <span class="hash">{claims.manifest_hashes.verified_logic_hash}</span>.
     </p>
     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
       <span class="pill pill-proven">{provenCount} proven theorems</span>
       <span class="pill pill-conjectural">{conjecturalCount} conjectural theorems (explicitly isolated)</span>
-      <span class="pill pill-neutral">{proofManifest.proof_files.length} tracked Lean files</span>
-      <span class="pill pill-neutral">{proofManifest.cross_language_bindings.length} FFI bridge sections</span>
+      <span class="pill pill-neutral">{claims.proof_files.length} tracked Lean files</span>
+      <span class="pill pill-neutral">{claims.cross_language_bindings.length} FFI bridge sections</span>
+      <span class="pill pill-neutral">{claims.tcb_files.length} TCB files</span>
     </div>
   </section>
 
@@ -98,4 +108,35 @@ const ffiBindings: FfiBindingView[] = proofManifest.cross_language_bindings.map(
     layerOptions={layerOptions}
     ffiBindings={ffiBindings}
   />
+
+  <section aria-labelledby="tcb-files-heading">
+    <h2 id="tcb-files-heading">Trusted Computing Base (TCB) File Inventory</h2>
+    <p>
+      Every file under <a href={`${REPO_BASE_URL}/tree/main/ualbf-project`} rel="noopener noreferrer"><code>ualbf-project/</code></a> below is hashed into the runtime TCB verification digest (<code>verified_logic_hash</code>:{' '}
+      <span class="hash">{claims.manifest_hashes.verified_logic_hash.slice(0, 16)}…</span>,{' '}
+      <code>verified_extension_hash</code>:{' '}
+      <span class="hash">{claims.manifest_hashes.verified_extension_hash.slice(0, 16)}…</span>) and exported in{' '}
+      <code>site-data/verified_claims.json</code>.
+    </p>
+    <div class="table-wrap" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">TCB File (<code>ualbf-project/</code>)</th>
+            <th scope="col">SHA-256 Checksum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            claims.tcb_files.map((entry) => (
+              <tr>
+                <td><code>{entry.file}</code></td>
+                <td class="hash">{entry.checksum}</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
 </BaseLayout>

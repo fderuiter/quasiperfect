@@ -277,6 +277,153 @@ def extract_theorems(proof_manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def extract_proof_artifacts(
+    proof_manifest: dict[str, Any],
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, Any],
+]:
+    """Extract proof_files, cross_language_bindings, tcb_files, and manifest_hashes."""
+    raw_proof_files = proof_manifest.get("proof_files")
+    if not isinstance(raw_proof_files, list):
+        raise ValueError("proof_manifest.json must contain a 'proof_files' list.")
+    proof_files = sorted(
+        (
+            {"file": entry["file"], "checksum": entry["checksum"]}
+            for entry in raw_proof_files
+        ),
+        key=lambda item: str(item["file"]),
+    )
+
+    raw_bindings = proof_manifest.get("cross_language_bindings")
+    if not isinstance(raw_bindings, list):
+        raise ValueError(
+            "proof_manifest.json must contain a 'cross_language_bindings' list."
+        )
+    cross_language_bindings = [
+        {
+            "section": entry["section"],
+            "lean_symbols": list(entry["lean_symbols"]),
+            "lean_files": list(entry["lean_files"]),
+            "rust_functions": list(entry["rust_functions"]),
+            "rust_files": list(entry["rust_files"]),
+            "component_hashes": dict(sorted(entry["component_hashes"].items())),
+            "file_checksums": dict(sorted(entry["file_checksums"].items())),
+        }
+        for entry in raw_bindings
+    ]
+
+    raw_tcb_files = proof_manifest.get("tcb_files")
+    if not isinstance(raw_tcb_files, list):
+        raise ValueError("proof_manifest.json must contain a 'tcb_files' list.")
+    tcb_files = sorted(
+        (
+            {"file": entry["file"], "checksum": entry["checksum"]}
+            for entry in raw_tcb_files
+        ),
+        key=lambda item: str(item["file"]),
+    )
+
+    manifest_hashes = {
+        "bounds_manifest_hash": proof_manifest["bounds_manifest_hash"],
+        "verified_logic_hash": proof_manifest["verified_logic_hash"],
+        "verified_extension_hash": proof_manifest["verified_extension_hash"],
+    }
+
+    return proof_files, cross_language_bindings, tcb_files, manifest_hashes
+
+
+def extract_bounds_details(bounds_manifest: dict[str, Any]) -> dict[str, Any]:
+    """Extract algebraic thresholds, modular obstructions, and prime/suffix tables."""
+    raw_euler = bounds_manifest.get("euler_ceiling")
+    if not isinstance(raw_euler, dict):
+        raise ValueError("bounds_manifest.json is missing 'euler_ceiling' object.")
+    raw_div_3 = raw_euler.get("div_3")
+    raw_div_5_coprime_3 = raw_euler.get("div_5_coprime_3")
+    if not isinstance(raw_div_3, dict) or not isinstance(raw_div_5_coprime_3, dict):
+        raise ValueError(
+            "bounds_manifest.json 'euler_ceiling' must include 'div_3' and 'div_5_coprime_3'."
+        )
+    euler_ceiling = {
+        "num": raw_euler["num"],
+        "den": raw_euler["den"],
+        "div_3": {"num": raw_div_3["num"], "den": raw_div_3["den"]},
+        "div_5_coprime_3": {
+            "num": raw_div_5_coprime_3["num"],
+            "den": raw_div_5_coprime_3["den"],
+        },
+        "is_axiomatic": raw_euler["is_axiomatic"],
+    }
+
+    raw_overflow = bounds_manifest.get("overflow_threshold")
+    if not isinstance(raw_overflow, dict):
+        raise ValueError("bounds_manifest.json is missing 'overflow_threshold' object.")
+    overflow_threshold = {
+        "num": raw_overflow["num"],
+        "den": raw_overflow["den"],
+        "is_axiomatic": raw_overflow["is_axiomatic"],
+    }
+
+    raw_crt = bounds_manifest.get("crt_obstruction")
+    if not isinstance(raw_crt, dict):
+        raise ValueError("bounds_manifest.json is missing 'crt_obstruction' object.")
+    crt_obstruction = {
+        "moduli": list(raw_crt["moduli"]),
+        "modulus_product": raw_crt["modulus_product"],
+        "is_axiomatic": raw_crt["is_axiomatic"],
+    }
+
+    raw_touchard = bounds_manifest.get("touchard_mod_24")
+    if not isinstance(raw_touchard, dict):
+        raise ValueError("bounds_manifest.json is missing 'touchard_mod_24' object.")
+    raw_citation = raw_touchard.get("citation")
+    if not isinstance(raw_citation, dict):
+        raise ValueError(
+            "bounds_manifest.json 'touchard_mod_24' is missing 'citation'."
+        )
+    touchard_mod_24 = {
+        "modulus": raw_touchard["modulus"],
+        "residues": list(raw_touchard["residues"]),
+        "is_axiomatic": raw_touchard["is_axiomatic"],
+        "justification": raw_touchard["justification"],
+        "citation": {
+            "author": raw_citation["author"],
+            "year": raw_citation["year"],
+            "title": raw_citation["title"],
+            "identifier": raw_citation["identifier"],
+        },
+    }
+
+    raw_mr = bounds_manifest.get("miller_rabin_20_base_sufficiency")
+    if not isinstance(raw_mr, dict):
+        raise ValueError(
+            "bounds_manifest.json is missing 'miller_rabin_20_base_sufficiency' object."
+        )
+    miller_rabin_20_base_sufficiency = {"is_axiomatic": raw_mr["is_axiomatic"]}
+
+    prime_factor_list = bounds_manifest.get("prime_factor_list")
+    if not isinstance(prime_factor_list, list):
+        raise ValueError("bounds_manifest.json is missing 'prime_factor_list' array.")
+
+    static_suffix_bounds = bounds_manifest.get("static_suffix_bounds")
+    if not isinstance(static_suffix_bounds, list):
+        raise ValueError(
+            "bounds_manifest.json is missing 'static_suffix_bounds' array."
+        )
+
+    return {
+        "euler_ceiling": euler_ceiling,
+        "overflow_threshold": overflow_threshold,
+        "crt_obstruction": crt_obstruction,
+        "touchard_mod_24": touchard_mod_24,
+        "miller_rabin_20_base_sufficiency": miller_rabin_20_base_sufficiency,
+        "prime_factor_list": list(prime_factor_list),
+        "static_suffix_bounds": list(static_suffix_bounds),
+    }
+
+
 def extract_bounds(
     bounds_manifest: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -567,6 +714,10 @@ def build_site_data_bundle(
     }
 
     omega_bounds, search_bounds, conjectural_bounds = extract_bounds(bounds_manifest)
+    bounds_details = extract_bounds_details(bounds_manifest)
+    proof_files, cross_language_bindings, tcb_files, manifest_hashes = (
+        extract_proof_artifacts(proof_manifest)
+    )
 
     bundle: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
@@ -574,9 +725,22 @@ def build_site_data_bundle(
             "hash_algorithm": "sha256",
             "sources": provenance_sources,
         },
+        "manifest_hashes": manifest_hashes,
         "theorems": extract_theorems(proof_manifest),
+        "proof_files": proof_files,
+        "cross_language_bindings": cross_language_bindings,
+        "tcb_files": tcb_files,
         "omega_bounds": omega_bounds,
         "search_bounds": search_bounds,
+        "euler_ceiling": bounds_details["euler_ceiling"],
+        "overflow_threshold": bounds_details["overflow_threshold"],
+        "crt_obstruction": bounds_details["crt_obstruction"],
+        "touchard_mod_24": bounds_details["touchard_mod_24"],
+        "miller_rabin_20_base_sufficiency": bounds_details[
+            "miller_rabin_20_base_sufficiency"
+        ],
+        "prime_factor_list": bounds_details["prime_factor_list"],
+        "static_suffix_bounds": bounds_details["static_suffix_bounds"],
         "conjectural_bounds": conjectural_bounds,
         "verified_bounds": extract_verified_bounds(bounds_manifest),
         "arithmetic": parse_rust_arithmetic_types(types_rs_path),

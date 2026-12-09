@@ -174,30 +174,27 @@ refresh-tcb-hashes: ## Refresh proof_manifest.json TCB hashes and site-data/veri
 .PHONY: site-build
 site-build: ## Build the Astro Islands static research site in ../site
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	site_data="$(CURDIR)/../site-data/verified_claims.json"; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run build
+	UALBF_SITE_DATA_PATH="$$site_data" npm run build
 
 .PHONY: site-dev
 site-dev: ## Run the Astro local development server for ../site
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	site_data="$(CURDIR)/../site-data/verified_claims.json"; \
 	cd ../site; \
 	if [ ! -d node_modules ]; then npm ci; fi; \
-	UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run dev
+	UALBF_SITE_DATA_PATH="$$site_data" npm run dev
 
 .PHONY: site-check
 site-check: site-build ## Validate static site (Biome, Astro/TS typecheck, links, manifests, static budgets)
 	@set -eu; \
-	proof_manifest="$(CURDIR)/proof_manifest.json"; \
-	bounds_manifest="$(CURDIR)/bounds_manifest.json"; \
+	site_data="$(CURDIR)/../site-data/verified_claims.json"; \
 	(cd ../site && npm run lint); \
 	(cd ../site-audit && npm run lint); \
 	(cd ../site && npm run typecheck); \
-	(cd ../site && UALBF_PROOF_MANIFEST_PATH="$$proof_manifest" UALBF_BOUNDS_MANIFEST_PATH="$$bounds_manifest" npm run check); \
+	(cd ../site && UALBF_SITE_DATA_PATH="$$site_data" npm run check); \
 	(cd ../site && npm run check:static)
 
 .PHONY: verify-sync

@@ -7,9 +7,20 @@
   "required": [
     "schema_version",
     "provenance",
+    "manifest_hashes",
     "theorems",
+    "proof_files",
+    "cross_language_bindings",
+    "tcb_files",
     "omega_bounds",
     "search_bounds",
+    "euler_ceiling",
+    "overflow_threshold",
+    "crt_obstruction",
+    "touchard_mod_24",
+    "miller_rabin_20_base_sufficiency",
+    "prime_factor_list",
+    "static_suffix_bounds",
     "conjectural_bounds",
     "verified_bounds",
     "arithmetic",
@@ -65,6 +76,29 @@
               "pattern": "^[0-9a-f]{64}$"
             }
           }
+        }
+      }
+    },
+    "manifest_hashes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bounds_manifest_hash",
+        "verified_logic_hash",
+        "verified_extension_hash"
+      ],
+      "properties": {
+        "bounds_manifest_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "verified_logic_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "verified_extension_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -170,6 +204,112 @@
                 "pattern": "^[0-9a-f]{64}$"
               }
             }
+          }
+        }
+      }
+    },
+    "proof_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "checksum"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    },
+    "cross_language_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section",
+          "lean_symbols",
+          "lean_files",
+          "rust_functions",
+          "rust_files",
+          "component_hashes",
+          "file_checksums"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lean_symbols": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "lean_files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "rust_functions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "rust_files": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "component_hashes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "file_checksums": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    },
+    "tcb_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "checksum"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "minLength": 1
+          },
+          "checksum": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
           }
         }
       }
@@ -336,6 +476,198 @@
             }
           }
         }
+      }
+    },
+    "euler_ceiling": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "num",
+        "den",
+        "div_3",
+        "div_5_coprime_3",
+        "is_axiomatic"
+      ],
+      "properties": {
+        "num": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "den": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "div_3": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "num",
+            "den"
+          ],
+          "properties": {
+            "num": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "den": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "div_5_coprime_3": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "num",
+            "den"
+          ],
+          "properties": {
+            "num": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "den": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "overflow_threshold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "num",
+        "den",
+        "is_axiomatic"
+      ],
+      "properties": {
+        "num": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "den": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "crt_obstruction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "moduli",
+        "modulus_product",
+        "is_axiomatic"
+      ],
+      "properties": {
+        "moduli": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2
+          }
+        },
+        "modulus_product": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "touchard_mod_24": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modulus",
+        "residues",
+        "is_axiomatic",
+        "justification",
+        "citation"
+      ],
+      "properties": {
+        "modulus": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "residues": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "is_axiomatic": {
+          "type": "boolean"
+        },
+        "justification": {
+          "type": "string",
+          "minLength": 1
+        },
+        "citation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "author",
+            "year",
+            "title",
+            "identifier"
+          ],
+          "properties": {
+            "author": {
+              "type": "string",
+              "minLength": 1
+            },
+            "year": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            },
+            "identifier": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "miller_rabin_20_base_sufficiency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "is_axiomatic"
+      ],
+      "properties": {
+        "is_axiomatic": {
+          "type": "boolean"
+        }
+      }
+    },
+    "prime_factor_list": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 2
+      }
+    },
+    "static_suffix_bounds": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
       }
     },
     "conjectural_bounds": {

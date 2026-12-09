@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITE_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(SITE_DIR, 'dist');
-const UALBF_DIR = path.resolve(SITE_DIR, '../ualbf-project');
+const DEFAULT_SITE_DATA_PATH = path.resolve(SITE_DIR, '../site-data/verified_claims.json');
 const BASE_PATH = (process.env.ASTRO_BASE || '/quasiperfect').replace(/\/$/, '');
 
 const MAX_ISLAND_GZIP_BYTES = 30 * 1024;
@@ -38,75 +38,82 @@ for (const rel of requiredPages) {
   }
 }
 
-// 2. Load authoritative manifests and verify traceability
-const proofManifestPath = process.env.UALBF_PROOF_MANIFEST_PATH || path.join(UALBF_DIR, 'proof_manifest.json');
-const boundsManifestPath = process.env.UALBF_BOUNDS_MANIFEST_PATH || path.join(UALBF_DIR, 'bounds_manifest.json');
+// 2. Load authoritative verified_claims.json bundle and verify traceability
+const siteDataPath = process.env.UALBF_SITE_DATA_PATH || DEFAULT_SITE_DATA_PATH;
+if (!fs.existsSync(siteDataPath)) {
+  fail(`Missing authoritative verified claims bundle: ${siteDataPath}`);
+  console.error(`Error: ${siteDataPath} does not exist.`);
+  process.exit(1);
+}
 
-const proofManifest = JSON.parse(fs.readFileSync(proofManifestPath, 'utf-8'));
-const boundsManifest = JSON.parse(fs.readFileSync(boundsManifestPath, 'utf-8'));
+const siteDataRaw = fs.readFileSync(siteDataPath, 'utf-8');
+const siteData = JSON.parse(siteDataRaw);
+const allTheorems = [...(siteData.theorems?.proven || []), ...(siteData.theorems?.conjectural || [])];
 
-if (!proofManifest.theorems?.length) fail('proof_manifest.json has no theorems');
-if (!boundsManifest.omega_bounds?.prasad_sunitha) fail('bounds_manifest.json missing prasad_sunitha');
+if (!allTheorems.length) fail('verified_claims.json has no theorems');
+if (!siteData.omega_bounds?.prasad_sunitha) fail('verified_claims.json missing prasad_sunitha');
+if (!siteData.euler_ceiling?.div_3) fail('verified_claims.json missing euler_ceiling.div_3');
+if (!siteData.verified_bounds?.milestones?.length) fail('verified_claims.json missing verified_bounds.milestones');
+if (!siteData.tcb_files?.length) fail('verified_claims.json missing tcb_files');
 
-// 2b. Verify build-time generated JSON manifest bundle matches authoritative manifests
-const generatedDataPath = path.join(DIST_DIR, 'data', 'verified-manifests.json');
-if (!fs.existsSync(generatedDataPath)) {
-  fail('Missing build-time generated JSON bundle: dist/data/verified-manifests.json');
-} else {
-  const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
-  if (generated.hashes?.verified_logic_hash !== proofManifest.verified_logic_hash) {
-    fail('verified-manifests.json verified_logic_hash does not match proof_manifest.json');
-  }
-  if (generated.hashes?.bounds_manifest_hash !== proofManifest.bounds_manifest_hash) {
-    fail('verified-manifests.json bounds_manifest_hash does not match proof_manifest.json');
-  }
-  if (generated.theorems?.length !== proofManifest.theorems.length) {
-    fail(
-      `verified-manifests.json theorem count (${generated.theorems?.length}) != proof_manifest.json (${proofManifest.theorems.length})`,
-    );
+// 2b. Verify build-time generated JSON endpoints match authoritative verified_claims.json identically
+for (const relEndpoint of ['data/verified-manifests.json', 'data/verified-claims.json']) {
+  const generatedDataPath = path.join(DIST_DIR, relEndpoint);
+  if (!fs.existsSync(generatedDataPath)) {
+    fail(`Missing build-time generated JSON bundle: dist/${relEndpoint}`);
   } else {
-    const genMap = new Map(generated.theorems.map((t) => [t.name, t]));
-    for (const thm of proofManifest.theorems) {
-      const g = genMap.get(thm.name);
-      if (!g || g.status !== thm.status || g.checksum !== thm.checksum) {
-        fail(`Theorem mismatch in verified-manifests.json for ${thm.name}`);
-      }
+    const generatedRaw = fs.readFileSync(generatedDataPath, 'utf-8');
+    if (generatedRaw !== siteDataRaw) {
+      fail(`dist/${relEndpoint} does not match authoritative site-data/verified_claims.json`);
     }
-  }
-  if (
-    generated.bounds?.omega_bounds?.prasad_sunitha?.proof_bound !==
-      boundsManifest.omega_bounds.prasad_sunitha.proof_bound ||
-    generated.bounds?.omega_bounds?.hagis1982?.proof_bound !== boundsManifest.omega_bounds.hagis1982.proof_bound ||
-    generated.bounds?.euler_ceiling?.num !== boundsManifest.euler_ceiling.num ||
-    generated.bounds?.euler_ceiling?.den !== boundsManifest.euler_ceiling.den ||
-    generated.bounds?.miller_rabin_20_base_sufficiency?.is_axiomatic !==
-      boundsManifest.miller_rabin_20_base_sufficiency.is_axiomatic
-  ) {
-    fail('verified-manifests.json bounds constants do not match bounds_manifest.json');
   }
 }
 
 const proofsHtml = pageContents.get('proofs/index.html') || '';
-for (const thm of proofManifest.theorems) {
+for (const thm of allTheorems) {
   if (!proofsHtml.includes(thm.name)) {
-    fail(`Theorem from proof_manifest.json missing from proofs page: ${thm.name}`);
+    fail(`Theorem from verified_claims.json missing from proofs page: ${thm.name}`);
+  }
+}
+for (const tcbEntry of siteData.tcb_files || []) {
+  if (!proofsHtml.includes(tcbEntry.file)) {
+    fail(`TCB file from verified_claims.json missing from proofs/index.html: ${tcbEntry.file}`);
+  }
+  if (!proofsHtml.includes(tcbEntry.checksum)) {
+    fail(`TCB checksum from verified_claims.json missing from proofs/index.html for ${tcbEntry.file}`);
   }
 }
 
 const boundsHtml = pageContents.get('bounds/index.html') || '';
 const expectedBoundTokens = [
-  String(boundsManifest.omega_bounds.prasad_sunitha.proof_bound),
-  String(boundsManifest.omega_bounds.hagis1982.proof_bound),
-  String(boundsManifest.euler_ceiling.num),
-  String(boundsManifest.overflow_threshold.num),
-  String(boundsManifest.crt_obstruction.modulus_product),
-  String(boundsManifest.touchard_mod_24.modulus),
+  String(siteData.omega_bounds.prasad_sunitha.proof_bound),
+  String(siteData.omega_bounds.hagis1982.proof_bound),
+  String(siteData.euler_ceiling.num),
+  String(siteData.euler_ceiling.den),
+  `${siteData.euler_ceiling.div_3.num} / ${siteData.euler_ceiling.div_3.den}`,
+  String(siteData.overflow_threshold.num),
+  String(siteData.crt_obstruction.modulus_product),
+  String(siteData.touchard_mod_24.modulus),
   'prasad_sunitha',
   'hagis1982',
+  'euler_ceiling.div_3',
 ];
 for (const token of expectedBoundTokens) {
   if (!boundsHtml.includes(token)) {
-    fail(`Expected bounds_manifest.json value "${token}" missing from bounds/index.html`);
+    fail(`Expected verified_claims.json value "${token}" missing from bounds/index.html`);
+  }
+}
+const escapeHtml = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+for (const milestone of siteData.verified_bounds.milestones || []) {
+  if (!boundsHtml.includes(escapeHtml(milestone.label))) {
+    fail(`Expected verified_bounds.milestones label "${milestone.label}" missing from bounds/index.html`);
+  }
+  if (!boundsHtml.includes(escapeHtml(milestone.id))) {
+    fail(`Expected verified_bounds.milestones id "${milestone.id}" missing from bounds/index.html`);
+  }
+  if (!boundsHtml.includes(escapeHtml(milestone.reference))) {
+    fail(`Expected verified_bounds.milestones reference "${milestone.reference}" missing from bounds/index.html`);
   }
 }
 
@@ -156,12 +163,13 @@ if (fs.existsSync(astroAssetsDir)) {
 }
 
 // 6. Verify prototype caveats appear on overview, foundations, and bounds views
+const expectedDynamicBoundsClause = `sieve_limit = ${siteData.search_bounds.sieve_limit} and max_exponent = ${siteData.search_bounds.max_exponent}`;
 for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']) {
   const html = pageContents.get(page) || '';
   if (!html.includes('does not establish any lower bound on N')) {
     fail(`Prototype caveat summary missing from ${page}`);
   }
-  if (!html.includes('sieve_limit = 0 and max_exponent = 0')) {
+  if (!html.includes(expectedDynamicBoundsClause)) {
     fail(`Prototype dynamic bounds caveat missing from ${page}`);
   }
 }
@@ -265,29 +273,26 @@ async function loadDfsModules() {
 }
 
 const { bigintMath, dfsTree } = await loadDfsModules();
-const bipartitionThm = proofManifest.theorems.find((t) => t.name === 'UALBF.Engine.Bipartition.no_solution_no_qpn');
+const bipartitionThm = allTheorems.find((t) => t.name === 'UALBF.Engine.Bipartition.no_solution_no_qpn');
 const dfsNodes = dfsTree.buildDfsTreeNodes({
-  prefixStopThreshold: boundsManifest.search_bounds.prefix_stop_threshold.value,
-  eulerCeilingNum: boundsManifest.euler_ceiling.num,
-  eulerCeilingDen: boundsManifest.euler_ceiling.den,
-  overflowNum: boundsManifest.overflow_threshold.num,
-  overflowDen: boundsManifest.overflow_threshold.den,
-  prasadSunithaBound: boundsManifest.omega_bounds.prasad_sunitha.proof_bound,
-  div5Coprime3Bound: boundsManifest.omega_bounds.div_5_coprime_3.proof_bound,
-  hagis1982Bound: boundsManifest.omega_bounds.hagis1982.proof_bound,
-  conjecturalCeilingLog10: boundsManifest.conjectural_bounds.target_max_log10_ceiling,
-  conjecturalActive: boundsManifest.conjectural_bounds.active,
+  prefixStopThreshold: siteData.search_bounds.prefix_stop_threshold,
+  eulerCeilingNum: siteData.euler_ceiling.num,
+  eulerCeilingDen: siteData.euler_ceiling.den,
+  overflowNum: siteData.overflow_threshold.num,
+  overflowDen: siteData.overflow_threshold.den,
+  prasadSunithaBound: siteData.omega_bounds.prasad_sunitha.proof_bound,
+  div5Coprime3Bound: siteData.omega_bounds.div_5_coprime_3.proof_bound,
+  hagis1982Bound: siteData.omega_bounds.hagis1982.proof_bound,
+  conjecturalCeilingLog10: siteData.conjectural_bounds.target_max_log10_ceiling,
+  conjecturalActive: siteData.conjectural_bounds.active,
   bipartitionTheorem: bipartitionThm ? bipartitionThm.name : 'UALBF.Engine.Bipartition.no_solution_no_qpn',
 });
 
 const overflowThreshold = bigintMath.makeRational(
-  BigInt(boundsManifest.overflow_threshold.num),
-  BigInt(boundsManifest.overflow_threshold.den),
+  BigInt(siteData.overflow_threshold.num),
+  BigInt(siteData.overflow_threshold.den),
 );
-const eulerCeiling = bigintMath.makeRational(
-  BigInt(boundsManifest.euler_ceiling.num),
-  BigInt(boundsManifest.euler_ceiling.den),
-);
+const eulerCeiling = bigintMath.makeRational(BigInt(siteData.euler_ceiling.num), BigInt(siteData.euler_ceiling.den));
 
 const concreteNodes = dfsNodes.filter((n) => n.kind === 'concrete');
 const schematicNodes = dfsNodes.filter((n) => n.kind === 'schematic');
@@ -425,5 +430,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json synced (${proofManifest.theorems.length} theorems), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
+  `Site check passed: ${requiredPages.length} pages, 4 declarative SVG islands, ${concreteNodes.length} concrete + ${schematicNodes.length} schematic DFS nodes verified, verified-manifests.json & verified-claims.json synced (${allTheorems.length} theorems, ${siteData.tcb_files.length} TCB files, ${siteData.verified_bounds.milestones.length} milestones), all JS chunks < 30 KB gzipped, zero broken links, zero JS on index.html.`,
 );

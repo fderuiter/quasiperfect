@@ -1,44 +1,12 @@
 import type { APIRoute } from 'astro';
-import { loadBoundsManifest, loadProofManifest } from '../../lib/manifests';
+import { loadVerifiedClaims, loadVerifiedClaimsRaw } from '../../lib/manifests';
 
 export const GET: APIRoute = () => {
-  const bounds = loadBoundsManifest();
-  const proofs = loadProofManifest();
+  // Validate structure via loadVerifiedClaims() before emitting the canonical JSON bundle
+  loadVerifiedClaims();
+  const payload = loadVerifiedClaimsRaw();
 
-  const payload = {
-    schema_version: '1.0',
-    source_manifests: {
-      bounds_manifest: 'ualbf-project/bounds_manifest.json',
-      proof_manifest: 'ualbf-project/proof_manifest.json',
-    },
-    hashes: {
-      verified_logic_hash: proofs.verified_logic_hash,
-      verified_extension_hash: proofs.verified_extension_hash,
-      bounds_manifest_hash: proofs.bounds_manifest_hash,
-    },
-    bounds: {
-      omega_bounds: bounds.omega_bounds,
-      euler_ceiling: bounds.euler_ceiling,
-      overflow_threshold: bounds.overflow_threshold,
-      search_bounds: bounds.search_bounds,
-      crt_obstruction: bounds.crt_obstruction,
-      touchard_mod_24: bounds.touchard_mod_24,
-      miller_rabin_20_base_sufficiency: bounds.miller_rabin_20_base_sufficiency,
-      conjectural_bounds: bounds.conjectural_bounds,
-      prime_factor_list: bounds.prime_factor_list,
-    },
-    theorems: proofs.theorems.map((t) => ({
-      name: t.name,
-      file: t.file,
-      status: t.status,
-      checksum: t.checksum,
-      ...(t.hypothesis_dependency ? { hypothesis_dependency: t.hypothesis_dependency } : {}),
-    })),
-    proof_files_count: proofs.proof_files.length,
-    cross_language_bindings_count: proofs.cross_language_bindings.length,
-  };
-
-  return new Response(JSON.stringify(payload, null, 2), {
+  return new Response(payload, {
     status: 200,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',

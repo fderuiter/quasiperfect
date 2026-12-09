@@ -11,6 +11,7 @@ export interface FileModuleInfo {
   moduleId: string;
   moduleLabel: string;
   layer: ProofLayer;
+  checksum?: string;
 }
 
 export interface FfiBindingView {
@@ -74,13 +75,14 @@ export default function TheoremExplorerIsland({
   const theorems = useMemo<ParsedTheorem[]>(() => {
     if (!compactTheorems) return [];
     return compactTheorems.split('\n').map((line) => {
-      const [name, fileIdxStr, statusCode, checksum, hyp = ''] = line.split('\t');
+      const [name, fileIdxStr, statusCode, checksumOverride, hyp = ''] = line.split('\t');
       const fileInfo = files[Number(fileIdxStr)] ?? {
         file: '',
         moduleId: '',
         moduleLabel: '',
         layer: 'Layer 0: Basic' as ProofLayer,
       };
+      const checksum = checksumOverride || fileInfo.checksum || '';
       const status: 'proven' | 'conjectural' = statusCode === 'c' ? 'conjectural' : 'proven';
       const searchText =
         `${name} ${fileInfo.file} ${hyp} ${fileInfo.moduleLabel} ${fileInfo.layer} ${status}`.toLowerCase();

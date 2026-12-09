@@ -1,7 +1,7 @@
 ---
 import 'katex/dist/katex.min.css';
 import '../styles/global.css';
-import { loadProofManifest, REPO_BASE_URL } from '../lib/manifests';
+import { loadVerifiedClaims, REPO_BASE_URL } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 interface Props {
@@ -11,7 +11,7 @@ interface Props {
 }
 
 const { title, description, currentPath } = Astro.props;
-const proofManifest = loadProofManifest();
+const claims = loadVerifiedClaims();
 
 const navItems = [
   { href: withBase('/'), label: 'Overview', key: '/' },
@@ -83,7 +83,7 @@ const searchHref = withBase('/proofs/#theorem-search');
           Built statically with Astro Islands &amp; Nix.
         </div>
         <div>
-          Manifest hash: <span class="hash">{proofManifest.verified_logic_hash.slice(0, 16)}…</span>
+          Manifest hash: <span class="hash">{claims.manifest_hashes.verified_logic_hash.slice(0, 16)}…</span>
           {' · '}
           <a href={REPO_BASE_URL} rel="noopener noreferrer">GitHub Repository</a>
           {' · '}

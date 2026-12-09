@@ -1,4 +1,4 @@
-import { loadProofManifest, type TheoremEntry, theoremSourceUrl } from './manifests';
+import { getAllTheorems, loadVerifiedClaims, type TheoremEntry, theoremSourceUrl } from './manifests';
 
 export type ProofLayer = 'Layer 0: Basic' | 'Layer 1: Pure' | 'Layer 2: QPN' | 'Layer 3: Engine' | 'FFI & Cert';
 
@@ -299,11 +299,12 @@ export function buildModuleFilterOptions(theorems: TheoremEntry[]): ModuleFilter
 }
 
 export function buildLeanProofGraph(): LeanModuleNode[] {
-  const manifest = loadProofManifest();
-  const checksumByFile = new Map(manifest.proof_files.map((pf) => [pf.file, pf.checksum]));
+  const claims = loadVerifiedClaims();
+  const allTheorems = getAllTheorems(claims);
+  const checksumByFile = new Map(claims.proof_files.map((pf) => [pf.file, pf.checksum]));
 
   return MODULE_SPECS.map((spec) => {
-    const theorems: TheoremSummary[] = manifest.theorems
+    const theorems: TheoremSummary[] = allTheorems
       .filter((t) => {
         if (spec.id === 'FFI') {
           return EXTRA_FFI_FILES.has(t.file);

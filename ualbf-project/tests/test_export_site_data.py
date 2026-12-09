@@ -115,6 +115,50 @@ def test_exported_bundle_matches_authoritative_manifests() -> None:
     assert bundle["conjectural_bounds"]["active"] is False
     assert bundle["conjectural_bounds"]["conjecture_name"] == "ABC Conjecture"
 
+    # Algebraic thresholds, modular obstructions, prime/suffix tables
+    assert bundle["euler_ceiling"]["num"] == 20442
+    assert bundle["euler_ceiling"]["den"] == 10000
+    assert bundle["euler_ceiling"]["div_3"] == {"num": 20522, "den": 10000}
+    assert bundle["euler_ceiling"]["div_5_coprime_3"] == {"num": 20442, "den": 10000}
+    assert bundle["euler_ceiling"]["is_axiomatic"] is False
+    assert bundle["overflow_threshold"] == {
+        "num": 2000001,
+        "den": 1000000,
+        "is_axiomatic": False,
+    }
+    assert bundle["crt_obstruction"] == {
+        "moduli": [3, 5, 7, 11],
+        "modulus_product": 1155,
+        "is_axiomatic": False,
+    }
+    assert bundle["touchard_mod_24"]["modulus"] == 24
+    assert bundle["touchard_mod_24"]["residues"] == [3, 19]
+    assert bundle["touchard_mod_24"]["is_axiomatic"] is False
+    assert bundle["miller_rabin_20_base_sufficiency"] == {"is_axiomatic": False}
+    assert len(bundle["prime_factor_list"]) > 0
+    assert bundle["prime_factor_list"][0] == 3
+    assert len(bundle["static_suffix_bounds"]) == len(bundle["prime_factor_list"]) + 1
+
+    # Proof artifacts, cross-language bindings, TCB inventory, and manifest hashes
+    assert len(bundle["proof_files"]) == len(manifest["proof_files"])
+    assert len(bundle["cross_language_bindings"]) == len(
+        manifest["cross_language_bindings"]
+    )
+    assert len(bundle["tcb_files"]) == len(manifest["tcb_files"])
+    assert len(bundle["tcb_files"]) > 0
+    assert (
+        bundle["manifest_hashes"]["bounds_manifest_hash"]
+        == manifest["bounds_manifest_hash"]
+    )
+    assert (
+        bundle["manifest_hashes"]["verified_logic_hash"]
+        == manifest["verified_logic_hash"]
+    )
+    assert (
+        bundle["manifest_hashes"]["verified_extension_hash"]
+        == manifest["verified_extension_hash"]
+    )
+
     # Verified bounds (staged sharded proof-tree milestones)
     verified_bounds = bundle["verified_bounds"]
     assert verified_bounds["highest_verified_log10"] is None
@@ -305,6 +349,104 @@ def test_parsers_reject_invalid_types_rs_and_flake_nix(tmp_path: Path) -> None:
     bad_flake.write_text("{ outputs = _: {}; }\n", encoding="utf-8")
     with pytest.raises(ValueError, match="checks"):
         export_site_data.parse_flake_checks(bad_flake)
+
+
+def test_extract_proof_artifacts_and_bounds_details_reject_missing_fields() -> None:
+    """extract_proof_artifacts and extract_bounds_details fail clearly on missing fields."""
+    with pytest.raises(ValueError, match="proof_files"):
+        export_site_data.extract_proof_artifacts({})
+    with pytest.raises(ValueError, match="cross_language_bindings"):
+        export_site_data.extract_proof_artifacts({"proof_files": []})
+    with pytest.raises(ValueError, match="tcb_files"):
+        export_site_data.extract_proof_artifacts(
+            {"proof_files": [], "cross_language_bindings": []}
+        )
+
+    with pytest.raises(ValueError, match="euler_ceiling"):
+        export_site_data.extract_bounds_details({})
+    with pytest.raises(ValueError, match="div_3"):
+        export_site_data.extract_bounds_details(
+            {"euler_ceiling": {"num": 1, "den": 1, "is_axiomatic": False}}
+        )
+    valid_euler = {
+        "num": 20442,
+        "den": 10000,
+        "div_3": {"num": 20522, "den": 10000},
+        "div_5_coprime_3": {"num": 20442, "den": 10000},
+        "is_axiomatic": False,
+    }
+    with pytest.raises(ValueError, match="overflow_threshold"):
+        export_site_data.extract_bounds_details({"euler_ceiling": valid_euler})
+    valid_overflow = {"num": 2000001, "den": 1000000, "is_axiomatic": False}
+    with pytest.raises(ValueError, match="crt_obstruction"):
+        export_site_data.extract_bounds_details(
+            {"euler_ceiling": valid_euler, "overflow_threshold": valid_overflow}
+        )
+    valid_crt = {"moduli": [3, 5], "modulus_product": 15, "is_axiomatic": False}
+    with pytest.raises(ValueError, match="touchard_mod_24"):
+        export_site_data.extract_bounds_details(
+            {
+                "euler_ceiling": valid_euler,
+                "overflow_threshold": valid_overflow,
+                "crt_obstruction": valid_crt,
+            }
+        )
+    with pytest.raises(ValueError, match="citation"):
+        export_site_data.extract_bounds_details(
+            {
+                "euler_ceiling": valid_euler,
+                "overflow_threshold": valid_overflow,
+                "crt_obstruction": valid_crt,
+                "touchard_mod_24": {
+                    "modulus": 24,
+                    "residues": [3, 19],
+                    "is_axiomatic": False,
+                    "justification": "test",
+                },
+            }
+        )
+    valid_touchard = {
+        "modulus": 24,
+        "residues": [3, 19],
+        "is_axiomatic": False,
+        "justification": "test",
+        "citation": {
+            "author": "Touchard",
+            "year": "1953",
+            "title": "Test",
+            "identifier": "id",
+        },
+    }
+    with pytest.raises(ValueError, match="miller_rabin_20_base_sufficiency"):
+        export_site_data.extract_bounds_details(
+            {
+                "euler_ceiling": valid_euler,
+                "overflow_threshold": valid_overflow,
+                "crt_obstruction": valid_crt,
+                "touchard_mod_24": valid_touchard,
+            }
+        )
+    with pytest.raises(ValueError, match="prime_factor_list"):
+        export_site_data.extract_bounds_details(
+            {
+                "euler_ceiling": valid_euler,
+                "overflow_threshold": valid_overflow,
+                "crt_obstruction": valid_crt,
+                "touchard_mod_24": valid_touchard,
+                "miller_rabin_20_base_sufficiency": {"is_axiomatic": False},
+            }
+        )
+    with pytest.raises(ValueError, match="static_suffix_bounds"):
+        export_site_data.extract_bounds_details(
+            {
+                "euler_ceiling": valid_euler,
+                "overflow_threshold": valid_overflow,
+                "crt_obstruction": valid_crt,
+                "touchard_mod_24": valid_touchard,
+                "miller_rabin_20_base_sufficiency": {"is_axiomatic": False},
+                "prime_factor_list": [3],
+            }
+        )
 
 
 def test_makefile_and_ci_wire_site_data_targets() -> None:

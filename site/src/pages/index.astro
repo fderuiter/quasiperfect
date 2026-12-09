@@ -2,16 +2,18 @@
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadBoundsManifest, loadProofManifest, theoremSlug, theoremSourceUrl } from '../lib/manifests';
+import { getAllTheorems, loadVerifiedClaims, theoremSlug, theoremSourceUrl } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
-const proofManifest = loadProofManifest();
-const boundsManifest = loadBoundsManifest();
+const claims = loadVerifiedClaims();
+const allTheorems = getAllTheorems(claims);
 
-const provenCount = proofManifest.theorems.filter((t) => t.status === 'proven').length;
-const conjecturalCount = proofManifest.theorems.filter((t) => t.status === 'conjectural').length;
-const proofFileCount = proofManifest.proof_files.length;
-const eulerRatio = (boundsManifest.euler_ceiling.num / boundsManifest.euler_ceiling.den).toFixed(4);
+const provenCount = claims.theorems.summary.proven_count;
+const conjecturalCount = claims.theorems.summary.conjectural_count;
+const proofFileCount = claims.proof_files.length;
+const eulerRatio = (claims.euler_ceiling.num / claims.euler_ceiling.den).toFixed(4);
+const hagisBound = claims.omega_bounds.hagis1982;
+const prasadBound = claims.omega_bounds.prasad_sunitha;
 
 const keyClaims = [
   {
@@ -25,24 +27,23 @@ const keyClaims = [
     theorem: 'UALBF.QPN.Obstruction.legendre_cattaneo_obstruction',
   },
   {
-    claim: `Unconditional factor bound (omega(N) >= ${boundsManifest.omega_bounds.hagis1982.proof_bound})`,
-    statement: 'Every quasiperfect number has at least 7 distinct prime factors (Hagis & Cohen, 1982).',
+    claim: `Unconditional factor bound (omega(N) >= ${hagisBound.proof_bound})`,
+    statement: `Every quasiperfect number has at least ${hagisBound.proof_bound} distinct prime factors (${hagisBound.citation.author}, ${hagisBound.citation.year}).`,
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
   },
   {
-    claim: `Coprime-to-15 factor bound (omega(N) >= ${boundsManifest.omega_bounds.prasad_sunitha.proof_bound})`,
-    statement:
-      'Any quasiperfect number with gcd(N, 15) = 1 has at least 15 distinct prime factors (Prasad & Sunitha, 2017).',
+    claim: `Coprime-to-15 factor bound (omega(N) >= ${prasadBound.proof_bound})`,
+    statement: `Any quasiperfect number with gcd(N, 15) = 1 has at least ${prasadBound.proof_bound} distinct prime factors (${prasadBound.citation.author}, ${prasadBound.citation.year}).`,
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
   },
   {
     claim: `Abundancy ceiling (N / phi(N) < ${eulerRatio})`,
-    statement: `Verified head-tail rational bound ${boundsManifest.euler_ceiling.num}/${boundsManifest.euler_ceiling.den} and starvation pruning.`,
+    statement: `Verified head-tail rational bound ${claims.euler_ceiling.num}/${claims.euler_ceiling.den} and starvation pruning.`,
     theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound',
   },
   {
     claim: 'Touchard-style mod-24 congruence',
-    statement: `sigma(N) is congruent to ${boundsManifest.touchard_mod_24.residues.join(' or ')} modulo ${boundsManifest.touchard_mod_24.modulus}.`,
+    statement: `sigma(N) is congruent to ${claims.touchard_mod_24.residues.join(' or ')} modulo ${claims.touchard_mod_24.modulus}.`,
     theorem: 'UALBF.QPN.TouchardQPN.qpn_sigma_mod_24',
   },
   {
@@ -52,7 +53,8 @@ const keyClaims = [
   },
 ];
 
-const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
+const theoremMap = new Map(allTheorems.map((t) => [t.name, t]));
+const milestoneReferences = claims.verified_bounds.milestones.map((m) => m.reference).join('; ');
 ---
 
 <BaseLayout
@@ -82,19 +84,19 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
     <div class="metrics-grid">
       <div class="metric-card">
         <div class="metric-value">{provenCount}</div>
-        <div class="metric-label">Proven Lean 4 theorems in <code>proof_manifest.json</code></div>
+        <div class="metric-label">Proven Lean 4 theorems in <code>verified_claims.json</code></div>
       </div>
       <div class="metric-card">
         <div class="metric-value">{conjecturalCount}</div>
-        <div class="metric-label">Conjectural theorems (ABC, disabled in engine)</div>
+        <div class="metric-label">Conjectural theorems ({claims.conjectural_bounds.conjecture_name}, disabled in engine)</div>
       </div>
       <div class="metric-card">
         <div class="metric-value">{proofFileCount}</div>
         <div class="metric-label">SHA-256 tracked Lean 4 proof modules</div>
       </div>
       <div class="metric-card">
-        <div class="metric-value">&omega;(N) &ge; {boundsManifest.omega_bounds.prasad_sunitha.proof_bound}</div>
-        <div class="metric-label">Verified bound for gcd(N, 15) = 1 (&ge; {boundsManifest.omega_bounds.hagis1982.proof_bound} unconditional)</div>
+        <div class="metric-value">&omega;(N) &ge; {prasadBound.proof_bound}</div>
+        <div class="metric-label">Verified bound for gcd(N, 15) = 1 (&ge; {hagisBound.proof_bound} unconditional)</div>
       </div>
     </div>
   </section>
@@ -115,14 +117,14 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
         <h3><a href={withBase('/proofs/')}>Lean 4 Proof Registry &amp; <code>checkCert</code> TCB Map</a></h3>
         <p>
           Interactive 4-layer Lean 4 architecture &amp; TCB boundary map (Proof-Tree <code>checkCert</code> vs. Legacy
-          FFI mode) plus the complete table of {proofManifest.theorems.length} manifest-tracked theorems.
+          FFI mode) plus the complete table of {allTheorems.length} manifest-tracked theorems.
         </p>
       </article>
       <article class="card">
         <h3><a href={withBase('/bounds/')}>Verified Bounds &amp; Search Status</a></h3>
         <p>
-          Authoritative bounds from <code>bounds_manifest.json</code>—omega bounds, Euler ceiling ({eulerRatio}),
-          CRT mod {boundsManifest.crt_obstruction.modulus_product}, Touchard mod {boundsManifest.touchard_mod_24.modulus}—alongside
+          Authoritative bounds from <code>verified_claims.json</code>—omega bounds, Euler ceiling ({eulerRatio}),
+          CRT mod {claims.crt_obstruction.modulus_product}, Touchard mod {claims.touchard_mod_24.modulus}—alongside
           prototype engine scope disclosures.
         </p>
       </article>
@@ -132,9 +134,8 @@ const theoremMap = new Map(proofManifest.theorems.map((t) => [t.name, t]));
   <section aria-labelledby="verified-claims-heading">
     <h2 id="verified-claims-heading">Verified Mathematical Claims Traceable to Lean 4</h2>
     <p>
-      Every mathematical claim below traces directly to a machine-checked entry in <code>ualbf-project/proof_manifest.json</code>.
-      Historical external bounds (Alekseyev 2026: no QPN below <MathFormula tex="10^{45}" />; Hagis &amp; Cohen 1982:
-      <MathFormula tex="N > 10^{35}" />) are cited for context and are distinct from the UALBF prototype engine.
+      Every mathematical claim below traces directly to a machine-checked entry in <code>site-data/verified_claims.json</code>.
+      Historical external bounds ({milestoneReferences}) are cited for context and are distinct from the UALBF prototype engine.
     </p>
 
     <div class="table-wrap" tabindex="0">
