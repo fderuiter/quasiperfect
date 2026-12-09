@@ -1,6 +1,8 @@
 """Contract tests for GitHub Actions workflow security, checksums, and provenance."""
 
 import re
+import subprocess
+import textwrap
 from pathlib import Path
 
 
@@ -340,3 +342,169 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
         r"uses: actions/attest-build-provenance@[0-9a-f]{40}", attest_block
     )
     assert "subject-path: main.pdf" in attest_block
+
+
+def _extract_ci_gate_script(ci_gate_block: str) -> str:
+    """Extract and dedent the bash `run: |` script from the ci-gate job block."""
+    match = re.search(r"        run: \|\n((?:          [^\n]*\n|\n)+)", ci_gate_block)
+    assert match is not None, "Expected `run: |` block inside ci-gate job"
+    return textwrap.dedent(match.group(1))
+
+
+def test_ci_workflow_merge_group_and_verification_gate() -> None:
+    """Verify ci.yml defines merge_group trigger and fail-closed unconditional ci-gate job."""
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
+    content = workflow_path.read_text(encoding="utf-8")
+
+    # on: trigger block must include merge_group so GitHub Merge Queue runs CI
+    on_match = re.search(r"^on:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE)
+    assert on_match is not None
+    on_block = on_match.group(1)
+    assert "\n  merge_group:\n" in f"\n{on_block}"
+
+    # detect-changes remains fail-closed on non-PR events (including merge_group)
+    detect_idx = content.index("\n  detect-changes:\n")
+    linters_idx = content.index("\n  verify-static-linters:\n")
+    detect_block = content[detect_idx:linters_idx]
+    assert 'if [ "${EVENT_NAME}" != "pull_request" ]; then' in detect_block
+    assert "enable_full_verification" in detect_block
+
+    # ci-gate job exists after verify-frontend, named Verification Gate, read-only, no checkout
+    fe_idx = content.index("\n  verify-frontend:\n")
+    gate_idx = content.index("\n  ci-gate:\n")
+    assert fe_idx < gate_idx
+    gate_block = content[gate_idx:]
+
+    assert "    name: Verification Gate\n" in gate_block
+    assert "    runs-on: ubuntu-latest\n" in gate_block
+    assert "    if: always()\n" in gate_block
+    assert "actions/checkout" not in gate_block
+    assert "permissions:" not in gate_block
+    assert "write" not in gate_block
+
+    # ci-gate must depend on all 9 upstream verification jobs
+    expected_needs = [
+        "detect-changes",
+        "verify-static-linters",
+        "core-gating",
+        "build-verification-lib",
+        "verify-rust-quality",
+        "verify-rust-release-tests",
+        "verify-python",
+        "verify-paper-sync",
+        "verify-frontend",
+    ]
+    needs_match = re.search(
+        r"^    needs:\n((?:      - [^\n]+\n)+)", gate_block, flags=re.MULTILINE
+    )
+    assert needs_match is not None
+    actual_needs = re.findall(r"^\s+- ([A-Za-z0-9_-]+)$", needs_match.group(1), re.M)
+    assert actual_needs == expected_needs
+
+    # All upstream job results and detect-changes outputs must be passed via env:
+    for job_name in expected_needs:
+        assert f"${{{{ needs.{job_name}.result }}}}" in gate_block
+    for output_name in ("core", "python", "paper", "frontend"):
+        assert f"${{{{ needs.detect-changes.outputs.{output_name} }}}}" in gate_block
+
+    # Behavioral verification of the embedded fail-closed bash script
+    script = _extract_ci_gate_script(gate_block)
+
+    def run_gate(overrides: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        base_env = {
+            "PATH": "/usr/bin:/bin",
+            "DETECT_CHANGES_RESULT": "success",
+            "VERIFY_STATIC_LINTERS_RESULT": "success",
+            "CORE_GATING_RESULT": "success",
+            "BUILD_VERIFICATION_LIB_RESULT": "success",
+            "VERIFY_RUST_QUALITY_RESULT": "success",
+            "VERIFY_RUST_RELEASE_TESTS_RESULT": "success",
+            "VERIFY_PYTHON_RESULT": "success",
+            "VERIFY_PAPER_SYNC_RESULT": "success",
+            "VERIFY_FRONTEND_RESULT": "success",
+            "OUT_CORE": "true",
+            "OUT_PYTHON": "true",
+            "OUT_PAPER": "true",
+            "OUT_FRONTEND": "true",
+        }
+        base_env.update(overrides)
+        return subprocess.run(
+            ["bash", "-c", script],
+            env=base_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # 1. Full pipeline pass (e.g. merge_group or core+frontend PR)
+    assert run_gate({}).returncode == 0
+
+    # 2. Docs-only PR: all 4 optional flags false, optional jobs skipped
+    docs_only = {
+        "OUT_CORE": "false",
+        "OUT_PYTHON": "false",
+        "OUT_PAPER": "false",
+        "OUT_FRONTEND": "false",
+        "CORE_GATING_RESULT": "skipped",
+        "BUILD_VERIFICATION_LIB_RESULT": "skipped",
+        "VERIFY_RUST_QUALITY_RESULT": "skipped",
+        "VERIFY_RUST_RELEASE_TESTS_RESULT": "skipped",
+        "VERIFY_PYTHON_RESULT": "skipped",
+        "VERIFY_PAPER_SYNC_RESULT": "skipped",
+        "VERIFY_FRONTEND_RESULT": "skipped",
+    }
+    assert run_gate(docs_only).returncode == 0
+
+    # 3. Fail if detect-changes fails
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "DETECT_CHANGES_RESULT": "failure",
+                "OUT_CORE": "",
+                "OUT_PYTHON": "",
+                "OUT_PAPER": "",
+                "OUT_FRONTEND": "",
+            }
+        ).returncode
+        != 0
+    )
+
+    # 4. Fail if verify-static-linters fails or is skipped
+    assert run_gate({"VERIFY_STATIC_LINTERS_RESULT": "failure"}).returncode != 0
+    assert run_gate({"VERIFY_STATIC_LINTERS_RESULT": "skipped"}).returncode != 0
+
+    # 5. Fail if any upstream job fails or is cancelled
+    assert run_gate({"VERIFY_RUST_QUALITY_RESULT": "failure"}).returncode != 0
+    assert run_gate({"VERIFY_FRONTEND_RESULT": "cancelled"}).returncode != 0
+    assert (
+        run_gate({**docs_only, "VERIFY_FRONTEND_RESULT": "cancelled"}).returncode != 0
+    )
+
+    # 6. Fail if an enabled pipeline job is unexpectedly skipped
+    assert run_gate({"VERIFY_RUST_QUALITY_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"VERIFY_PYTHON_RESULT": "skipped"}).returncode != 0
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PAPER": "true",
+                "VERIFY_PAPER_SYNC_RESULT": "success",
+                "BUILD_VERIFICATION_LIB_RESULT": "success",
+                "CORE_GATING_RESULT": "skipped",
+            }
+        ).returncode
+        != 0
+    )
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PYTHON": "true",
+                "VERIFY_PYTHON_RESULT": "success",
+                "BUILD_VERIFICATION_LIB_RESULT": "skipped",
+            }
+        ).returncode
+        != 0
+    )

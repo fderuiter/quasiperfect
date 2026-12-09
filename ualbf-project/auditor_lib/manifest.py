@@ -77,9 +77,16 @@ def _populate_manifest_theorems(
             else theorem_statuses.get(thm, "error")
         )
         checksum = _compute_checksum(thm, rel_file, status)
-        manifest["theorems"].append(
-            {"name": thm, "file": rel_file, "status": status, "checksum": checksum}
-        )
+        entry: dict[str, Any] = {
+            "name": thm,
+            "file": rel_file,
+            "status": status,
+            "checksum": checksum,
+        }
+        note = existing_entries.get(thm, {}).get("note")
+        if isinstance(note, str) and note.strip():
+            entry["note"] = note
+        manifest["theorems"].append(entry)
 
     for thm in conjectural_theorems:
         rel_file = lean_util.resolve_theorem_file(
