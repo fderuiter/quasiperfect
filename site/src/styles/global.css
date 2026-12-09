@@ -304,6 +304,137 @@ h3 {
   margin-top: 0;
 }
 
+/* Plain-Language Math Explainer */
+.explainer-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.step-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.step-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.step-nav-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.step-nav-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.explainer-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin: 1.5rem 0;
+}
+
+.step-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+  scroll-margin-top: 6rem;
+}
+
+.step-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.step-header h2 {
+  margin: 0;
+}
+
+.step-number {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+  border: 1px solid #93c5fd;
+}
+
+.example-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.85rem;
+  margin: 1rem 0;
+}
+
+.example-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.95rem 1.05rem;
+}
+
+.example-card h3 {
+  margin: 0 0 0.45rem;
+  font-size: 1rem;
+}
+
+.example-card p {
+  margin: 0.3rem 0;
+  font-size: 0.9375rem;
+}
+
+.step-links {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.step-links-label {
+  font-weight: 700;
+  color: var(--text);
+  margin-right: 0.35rem;
+}
+
 .caveat-banner {
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
@@ -361,6 +492,7 @@ h3 {
   border-radius: 0.5rem;
   padding: 0.9rem 1.1rem;
   margin: 1rem 0;
+  min-height: 4.5rem;
   overflow-x: auto;
   text-align: center;
 }
@@ -478,6 +610,12 @@ code {
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem 1rem;
+}
+
+.island-header > h2 {
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+  line-height: 1.35;
 }
 
 .island-controls {
@@ -813,6 +951,9 @@ tr[id^="thm-"] {
 @media (max-width: 640px) {
   .hero {
     padding: 1.35rem;
+  }
+  .step-card {
+    padding: 1.15rem;
   }
   .island-panel {
     padding: 1rem;
