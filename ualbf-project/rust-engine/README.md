@@ -52,7 +52,7 @@ The engine initiates by building a space of mathematically viable "Prime Powers"
 ### Phase 2: Dynamic Prefix DFS Construction (`src/dfs_tree/mod.rs`)
 Using the surviving components from Phase 1, we execute a lock-free Depth-First Search array to dynamically construct mathematical "Prefixes" ($n_l$). We halt recursion when our prefix combination surpasses a predefined upper bound target. Threads branch sub-trees autonomously, eliminating global stack contention and yielding `Prefix` objects containing $n_l$ and $\sigma$ values $s_l$.
 
-> **Complete Recursive Proof-Tree Search (#565).** For certified exhaustion runs (via the emit-proof-tree CLI flag, supporting bounds up to $10^{18}$), the engine uses a complete-by-construction recursive search in `src/dfs_tree/proof_tree.rs` that does **not** depend on `SIEVE_LIMIT`, `MAX_EXPONENT`, `phase1_global_annihilation_sieve_with_trace`, or `phase4_exact_ray_casting`. At every node it derives dynamic next-prime upper bounds from the abundancy deficit and remaining magnitude budget (via `CertTreeNode` min-prime splits and `CertLeafReason` asymptotic tail bounds), splits prime powers into unbounded even exponents ($p \nmid N$, $p^{2e} \parallel N$, and $p^{2e+2} \mid N$ bounded by $p/(p-1)$), and refutes 1-to-2-prime terminal branches via exact quadratic discriminant and divisor-sum checks. Every emitted proof tree is independently checked by the Lean 4 certificate checker (`verify_cert.py` in proof-tree mode) with zero sorrys and zero extra axioms, emitting exhaustive scope and completion metadata in `SearchEvent`. Truncated runs (configured with finite `sieve_limit` or `max_exponent`) remain non-exhaustive.
+> **Complete Recursive Proof-Tree Search (#565).** For certified exhaustion runs (via the emit-proof-tree CLI flag, supporting bounds up to $10^{18}$), the engine uses a complete-by-construction recursive search in `src/dfs_tree/proof_tree/mod.rs` that does **not** depend on `SIEVE_LIMIT`, `MAX_EXPONENT`, `phase1_global_annihilation_sieve_with_trace`, or `phase4_exact_ray_casting`. At every node it derives dynamic next-prime upper bounds from the abundancy deficit and remaining magnitude budget (via `CertTreeNode` min-prime splits and `CertLeafReason` asymptotic tail bounds), splits prime powers into unbounded even exponents ($p \nmid N$, $p^{2e} \parallel N$, and $p^{2e+2} \mid N$ bounded by $p/(p-1)$), and refutes 1-to-2-prime terminal branches via exact quadratic discriminant and divisor-sum checks. Every emitted proof tree is independently checked by the Lean 4 certificate checker (`verify_cert.py` in proof-tree mode) with zero sorrys and zero extra axioms, emitting exhaustive scope and completion metadata in `SearchEvent`. Truncated runs (configured with finite `sieve_limit` or `max_exponent`) remain non-exhaustive.
 
 ### Phase 3: Exact Valuation Sieve & Ray-Casting Preparations (`src/main.rs`)
 We take the generated Prefix structures and stream them across all available system cores using `rayon`, locking-in high-performance exact ray-casting bounds for each mathematical branch concurrently.
@@ -163,7 +163,12 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/eval.rs`
 - `src/dfs_tree/lean_callbacks.rs`
 - `src/dfs_tree/lean_cert.rs`
-- `src/dfs_tree/proof_tree.rs`
+- `src/dfs_tree/proof_tree/mod.rs`
+- `src/dfs_tree/proof_tree/builder.rs`
+- `src/dfs_tree/proof_tree/bundle.rs`
+- `src/dfs_tree/proof_tree/leaves.rs`
+- `src/dfs_tree/proof_tree/math.rs`
+- `src/dfs_tree/proof_tree/state.rs`
 - `src/dfs_tree/tests/mod.rs`
 - `src/dfs_tree/tests/active_mask_dfs.rs`
 - `src/dfs_tree/tests/bounds_ffi.rs`
