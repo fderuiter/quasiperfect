@@ -212,9 +212,13 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/trace.rs`
 - `src/trace_tests.rs`
 - `src/distributed/mod.rs`
+- `src/distributed/artifacts.rs`
+- `src/distributed/batching.rs`
 - `src/distributed/checkpoint.rs`
 - `src/distributed/controller.rs`
 - `src/distributed/protocol.rs`
+- `src/distributed/status_http.rs`
+- `src/distributed/work_units.rs`
 - `src/distributed/worker.rs`
 - `src/distributed/tests/mod.rs`
 - `src/distributed/tests/artifact_promotion.rs`
