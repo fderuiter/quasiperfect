@@ -39,6 +39,9 @@ pub(super) fn make_prefix(n_l: u64, s_l: u64, last_idx: usize) -> Prefix {
         sigma_factors_u64: vec![],
         active_mask: crate::state::BitSet::new(),
         sigma_mod24: (s_l % 24) as u32,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     }
 }
 
@@ -117,6 +120,7 @@ macro_rules! with_dfs_ctx {
         let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
         let illegal_valuations: Vec<(crate::types::Int, crate::types::Int)> = vec![];
 
+        let undo_stride = $curr.active_mask.len();
         let mut ctx = DfsContext {
             start_bound: None,
             end_bound: None,
@@ -142,6 +146,8 @@ macro_rules! with_dfs_ctx {
             lazy_cache: &lazy_cache,
             backbone: &backbone,
             saved_states: $ss,
+            undo_slab: vec![0u64; 64 * undo_stride],
+            undo_stride,
             dyn_min_factors: 7,
             should_explore_memo: false,
             trace_tx: None,
@@ -208,6 +214,7 @@ pub(super) fn run_try_push_with_fresh_lazy_cache(
     let suffix_abundance: Vec<u128> = vec![3u128 << 64; 129];
     let illegal_valuations: Vec<(crate::types::Int, crate::types::Int)> = vec![];
 
+    let undo_stride = curr.active_mask.len();
     let mut dfs_ctx = DfsContext {
         start_bound: None,
         end_bound: None,
@@ -234,6 +241,8 @@ pub(super) fn run_try_push_with_fresh_lazy_cache(
         backbone: &backbone,
         partition: crate::obstruction::Mod3Partition::CoprimeTo3,
         saved_states: vec![],
+        undo_slab: vec![0u64; 64 * undo_stride],
+        undo_stride,
         dyn_min_factors: 7,
         should_explore_memo: false,
         trace_tx: None,
@@ -312,12 +321,12 @@ impl Drop for TempTestDir {
 }
 
 pub(super) fn collect_tree_stats(
-    node: &crate::trace::CertTreeNode,
+    node: &crate::proof_tree_io::CertTreeNode,
     max_exp_by_prime: &mut std::collections::HashMap<u64, u32>,
     saw_abundancy_tail: &mut bool,
     saw_split_min_prime: &mut bool,
 ) {
-    use crate::trace::{CertLeafReason, CertTreeNode};
+    use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
     match node {
         CertTreeNode::Leaf { reason } => {
             if matches!(reason, CertLeafReason::AbundancyTailBound { .. }) {

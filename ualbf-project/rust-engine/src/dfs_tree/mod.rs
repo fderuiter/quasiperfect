@@ -14,7 +14,8 @@ pub use omega_cert::{
 };
 pub use proof_tree::{
     emit_bounded_proof_tree_checked, emit_sharded_proof_tree_bundle, proof_tree_bundle_max_bound,
-    ProofTreeError, DEFAULT_SHARD_DEPTH, PROOF_TREE_BUNDLE_MAX_LOG10, PROOF_TREE_MAX_BOUND,
+    ProofTreeError, ShardedBundleSummary, DEFAULT_SHARD_DEPTH, PROOF_TREE_BUNDLE_MAX_LOG10,
+    PROOF_TREE_MAX_BOUND,
 };
 
 #[cfg(test)]

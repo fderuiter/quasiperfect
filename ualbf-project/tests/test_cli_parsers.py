@@ -1,5 +1,6 @@
 """Tests for standard argparse CLI behavior across Python UALBF tools."""
 
+import json
 import os
 import subprocess
 import sys
@@ -91,11 +92,14 @@ def test_auditor_and_verify_metadata_parse_args_helpers():
 
 
 @pytest.mark.parametrize(
-    "script_name",
-    ["auditor.py", "verify_cert.py"],
+    "script_name,expected_tool",
+    [
+        ("auditor.py", "auditor"),
+        ("verify_cert.py", "verify_cert"),
+    ],
 )
 def test_python_cli_json_with_unknown_flag_exits_two_no_side_effects(
-    tmp_path, script_name
+    tmp_path, script_name, expected_tool
 ):
     script_path = os.path.join(PROJECT_DIR, script_name)
     proc = subprocess.run(
@@ -106,8 +110,80 @@ def test_python_cli_json_with_unknown_flag_exits_two_no_side_effects(
         check=False,
     )
     assert proc.returncode == 2
-    assert "unrecognized arguments" in proc.stderr.lower()
+    assert proc.stderr == ""
+    payload = json.loads(proc.stdout)
+    assert payload["status"] == "error"
+    assert payload["tool"] == expected_tool
+    assert payload["exit_code"] == 2
+    assert payload["error_code"] == "config_error"
+    assert "unrecognized arguments" in payload["message"].lower()
+    assert payload["hint"]
+    assert isinstance(payload["diagnostics"], list) and payload["diagnostics"]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "script_name,expected_desc_fragment",
+    [
+        ("auditor.py", "proof_manifest.json"),
+        ("verify_cert.py", "Certificate"),
+    ],
+)
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_python_cli_json_with_help_preserves_stdout_and_exits_zero(
+    tmp_path, script_name, expected_desc_fragment, flag
+):
+    script_path = os.path.join(PROJECT_DIR, script_name)
+    proc = subprocess.run(
+        [sys.executable, script_path, "--json", flag],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"{script_name} --json {flag} failed: {proc.stderr}"
+    assert "usage:" in proc.stdout.lower()
+    assert expected_desc_fragment.lower() in proc.stdout.lower()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "script_name",
+    ["auditor.py", "verify_cert.py"],
+)
+def test_python_cli_json_with_version_preserves_stdout_and_exits_zero(
+    tmp_path, script_name
+):
+    script_path = os.path.join(PROJECT_DIR, script_name)
+    proc = subprocess.run(
+        [sys.executable, script_path, "--json", "--version"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"{script_name} --json --version failed: {proc.stderr}"
+    assert script_name in proc.stdout
+    assert "0.1.0" in proc.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "script_name",
+    ["auditor.py", "verify_cert.py"],
+)
+def test_python_cli_json_after_double_dash_uses_text_mode_error(tmp_path, script_name):
+    script_path = os.path.join(PROJECT_DIR, script_name)
+    proc = subprocess.run(
+        [sys.executable, script_path, "--", "--json", "--nonexistent-cli-flag"],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 2
     assert proc.stdout == ""
+    assert "unrecognized arguments" in proc.stderr.lower()
     assert list(tmp_path.iterdir()) == []
 
 

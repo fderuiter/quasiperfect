@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+import cli_util
 import reference_search as rs
 from verify_cert import find_lean_validator, verify_proof_tree_file
 
@@ -715,6 +716,127 @@ class TestCLIAndPackagingIntegration:
 
         assert rs.main(["--bound", "0"]) != 0
 
+    def test_cli_verify_rejects_missing_output_fail_fast(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        def _unexpected_emit(*args: object, **kwargs: object) -> dict[str, object]:
+            raise AssertionError(
+                "emit_proof_tree should not run when --verify lacks --output"
+            )
+
+        monkeypatch.setattr(rs, "emit_proof_tree", _unexpected_emit)
+
+        rc = rs.main(["--bound", "10^4", "--verify"])
+        captured = capsys.readouterr()
+        assert rc == cli_util.EXIT_CONFIG_ERROR
+        assert "ERROR:" in captured.err
+        assert "--output" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_cli_verify_rejects_search_mode_fail_fast(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        def _unexpected_search(*args: object, **kwargs: object) -> object:
+            raise AssertionError("run_reference_search should not run with --verify")
+
+        monkeypatch.setattr(rs, "run_reference_search", _unexpected_search)
+
+        for argv in (
+            ["--bound", "10^4", "--mode", "search", "--verify"],
+            [
+                "--bound",
+                "10^4",
+                "--mode",
+                "search",
+                "--output",
+                str(tmp_path / "unused.json"),
+                "--verify",
+            ],
+        ):
+            rc = rs.main(argv)
+            captured = capsys.readouterr()
+            assert rc == cli_util.EXIT_CONFIG_ERROR
+            assert "ERROR:" in captured.err
+            assert "--mode proof-tree" in captured.err
+            assert "Traceback" not in captured.err
+
+    def test_cli_verify_handles_cli_input_error_cleanly(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        out_path = tmp_path / "verified_err.json"
+
+        def _fail_verify(path: str) -> None:
+            raise cli_util.CLIInputError(
+                "ERROR: Compiled Lean 4 validator binary not found.",
+                hint="Build it with: cd ualbf-project && make lean",
+            )
+
+        monkeypatch.setattr(rs.verify_cert, "verify_proof_tree_file", _fail_verify)
+
+        rc = rs.main(["--bound", "10^4", "--output", str(out_path), "--verify"])
+        captured = capsys.readouterr()
+        assert rc == cli_util.EXIT_RUNTIME_IO_ERROR
+        assert "ERROR: Compiled Lean 4 validator binary not found." in captured.err
+        assert "ERROR: ERROR:" not in captured.err
+        assert "Hint: Build it with: cd ualbf-project && make lean" in captured.err
+        assert "Traceback" not in captured.err
+
+    def test_cli_invalid_bipartition_threshold_returns_config_error_without_traceback(
+        self,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        rc = rs.main(["--bound", "10^4", "--bipartition-threshold", "0"])
+        captured = capsys.readouterr()
+        assert rc == cli_util.EXIT_CONFIG_ERROR
+        assert "ERROR: bipartition_threshold must be >= 1, got 0" in captured.err
+        assert "Traceback" not in captured.err
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(PROJECT_ROOT / "reference_search.py"),
+                "--bound",
+                "10^4",
+                "--bipartition-threshold",
+                "0",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == cli_util.EXIT_CONFIG_ERROR
+        assert "ERROR: bipartition_threshold must be >= 1, got 0" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
+    def test_cli_output_with_verify_succeeds(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        out_path = tmp_path / "verified_ok.json"
+        verified_paths: list[str] = []
+
+        def _ok_verify(path: str) -> None:
+            verified_paths.append(path)
+
+        monkeypatch.setattr(rs.verify_cert, "verify_proof_tree_file", _ok_verify)
+
+        rc = rs.main(["--bound", "10^4", "--output", str(out_path), "--verify"])
+        captured = capsys.readouterr()
+        assert rc == 0
+        assert captured.err == ""
+        assert out_path.is_file()
+        assert verified_paths == [str(out_path)]
+
     def test_pyproject_registers_reference_search_with_zero_new_dependencies(
         self,
     ) -> None:
@@ -791,3 +913,134 @@ class TestCLIAndPackagingIntegration:
         # mod8_exp_bound closes (3, 1) and (5, 1) before get_sigma_and_bad_mod8.
         assert rs.sigma_prime_power(3, 2) not in factored_values
         assert rs.sigma_prime_power(5, 2) not in factored_values
+
+
+class TestVerifierLeafRuleDispatch:
+    """Direct tests for table-driven leaf checkers in `reference_search_lib.verifier`."""
+
+    def test_abundancy_overflow_and_tail_bound(self) -> None:
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "abundancy_overflow"}},
+            }
+        )
+        assert ok is False
+        assert "abundancy_overflow failed" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "8",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                },
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "abundancy_tail_bound", "k_max": 0},
+                },
+            }
+        )
+        assert ok is False
+        assert "abundancy_tail_bound(k_max=0) failed" in msg
+
+    def test_single_prime_quadratic_and_two_prime_terminal(self) -> None:
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "80",
+                "tree": {"node": "leaf", "reason": {"kind": "single_prime_quadratic"}},
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "single_prime_quadratic"}},
+            }
+        )
+        assert ok is False
+        assert "single_prime_quadratic failed" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "728",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "two_prime_terminal", "p_max": 11},
+                },
+            }
+        )
+        assert ok is True, msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "1000",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "two_prime_terminal", "p_max": 3},
+                },
+            }
+        )
+        assert ok is False
+        assert "two_prime_terminal preconditions failed" in msg
+
+    def test_omega_component_and_sieve_leaf_checkers(self) -> None:
+        # coprime3_omega8 and div3_omega7 preconditions fail at root (3 not excluded/assigned).
+        for kind in ("coprime3_omega8", "div3_omega7"):
+            ok, msg = rs.verify_tree_locally(
+                {
+                    "bound": "100",
+                    "tree": {
+                        "node": "leaf",
+                        "reason": {
+                            "kind": kind,
+                            "prime_limit": 10,
+                            "components": [3, 5, 7],
+                        },
+                    },
+                }
+            )
+            assert ok is False
+            assert f"{kind} preconditions failed" in msg
+
+        # sieve_mod3, sieve_mod5, touchard_mod24 rejections at root.
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "sieve_mod3", "p": 3, "e": 1},
+                },
+            }
+        )
+        assert ok is False
+        assert "sieve_mod3(p=3, e=1) invalid" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {
+                    "node": "leaf",
+                    "reason": {"kind": "sieve_mod5", "p": 5, "e": 1},
+                },
+            }
+        )
+        assert ok is False
+        assert "sieve_mod5(p=5, e=1) invalid" in msg
+
+        ok, msg = rs.verify_tree_locally(
+            {
+                "bound": "100",
+                "tree": {"node": "leaf", "reason": {"kind": "touchard_mod24"}},
+            }
+        )
+        assert ok is False
+        assert "touchard_mod24 failed" in msg

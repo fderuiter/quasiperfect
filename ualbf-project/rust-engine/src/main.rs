@@ -7,6 +7,7 @@ pub mod sidecar_resolver;
 
 use clap::Parser;
 
+mod cert_modes;
 mod certificate;
 mod checkpoint;
 mod cli;
@@ -22,6 +23,7 @@ mod math_utils;
 mod orchestration;
 mod policy;
 mod profile;
+pub mod proof_tree_io;
 pub mod pruning_dispatch;
 mod raycast;
 pub mod residue;

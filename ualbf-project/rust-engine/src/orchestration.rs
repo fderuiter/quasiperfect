@@ -14,9 +14,8 @@ use crate::startup::{
 use crate::types::{Uint, UintExt};
 use crate::worker_receipt::{build_worker_task_receipt, write_worker_task_receipts};
 use crate::{
-    checkpoint, dfs_tree, distributed, lean_ffi, parse_proof_tree_bound,
-    parse_proof_tree_bundle_bound, policy, raycast, sidecar_resolver, sieve, standalone, trace,
-    validate_suffix_bounds_sequence,
+    checkpoint, dfs_tree, distributed, lean_ffi, policy, raycast, sidecar_resolver, sieve,
+    standalone, validate_suffix_bounds_sequence,
 };
 #[cfg(feature = "signing")]
 use ed25519_dalek::Signer;
@@ -80,7 +79,7 @@ fn join_stdout_reporter(stdout_reporter: &mut Option<StdoutReporter>) {
     }
 }
 
-fn register_shutdown_signals() -> Arc<AtomicBool> {
+pub(crate) fn register_shutdown_signals() -> Arc<AtomicBool> {
     let shutdown_flag = Arc::new(AtomicBool::new(false));
     #[cfg(unix)]
     {
@@ -92,22 +91,6 @@ fn register_shutdown_signals() -> Arc<AtomicBool> {
     shutdown_flag
 }
 
-fn proof_tree_bound_log10(bound: u128) -> u32 {
-    if bound == 0 {
-        0
-    } else {
-        bound.ilog10()
-    }
-}
-
-fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
-    if bound == Uint::zero() {
-        0
-    } else {
-        bound.to_string().len().saturating_sub(1) as u32
-    }
-}
-
 #[cfg(feature = "signing")]
 pub(crate) fn resolve_signing_trace_hash(
     trace_path: &str,
@@ -117,357 +100,6 @@ pub(crate) fn resolve_signing_trace_hash(
         Some(hash) => Ok(hash),
         None => compute_required_trace_hash(trace_path),
     }
-}
-
-fn run_lean_cert_emission_mode(
-    lean_args: Vec<String>,
-    shard_depth: Option<usize>,
-    threads: Option<usize>,
-) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&lean_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_dir = std::path::Path::new(&lean_args[1]);
-    let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
-
-    if let Some(num_threads) = threads {
-        if let Err(e) = rayon::ThreadPoolBuilder::new()
-            .num_threads(num_threads)
-            .build_global()
-        {
-            eprintln!(
-                "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
-                num_threads, e
-            );
-            std::process::exit(EXIT_CONFIG_ERROR);
-        }
-    }
-
-    let bound_log10 = proof_tree_uint_bound_log10(bound);
-    let lean_start = std::time::Instant::now();
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-            exhaustive: true,
-            omitted_tail_coverage: None,
-        })
-        .unwrap()
-    );
-
-    let shutdown_flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    #[cfg(unix)]
-    {
-        let _ = signal_hook::flag::register(
-            signal_hook::consts::SIGINT,
-            std::sync::Arc::clone(&shutdown_flag),
-        );
-        let _ = signal_hook::flag::register(
-            signal_hook::consts::SIGTERM,
-            std::sync::Arc::clone(&shutdown_flag),
-        );
-    }
-
-    let summary = match dfs_tree::emit_lean_sharded_cert(
-        bound,
-        out_dir,
-        shard_depth,
-        Some(&shutdown_flag),
-        true,
-    ) {
-        Ok(summary) => summary,
-        Err(dfs_tree::ProofTreeError::Interrupted {
-            nodes_visited,
-            leaves_pruned,
-        }) => {
-            eprintln!(
-                "Lean certificate emission interrupted by signal (nodes_visited={}, leaves_pruned={}).",
-                nodes_visited, leaves_pruned
-            );
-            std::process::exit(130);
-        }
-        Err(err) => {
-            eprintln!("ERROR: Lean certificate emission failed: {}", err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-    };
-
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::Done {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            elapsed_ms: lean_start.elapsed().as_millis() as u64,
-            exhaustive: true,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-        })
-        .unwrap()
-    );
-    println!(
-        "Emitted sharded Lean 4 certificate for N <= {} to {} (shards={}, module={}.{})",
-        summary.bound,
-        summary.assembly_path.display(),
-        summary.shard_count,
-        summary.namespace,
-        summary.module_prefix
-    );
-    std::process::exit(EXIT_SUCCESS);
-}
-
-fn run_omega_cert_emission_mode(
-    omega_args: Vec<String>,
-    coprime_3: bool,
-    shard_depth: Option<usize>,
-    max_shard_nodes: Option<usize>,
-    threads: Option<usize>,
-) -> ! {
-    let omega_max: usize = omega_args[0].parse().unwrap_or_else(|_| {
-        eprintln!(
-            "ERROR: Invalid --emit-omega-cert OMEGA_MAX '{}': expected integer in 1..={}.",
-            omega_args[0],
-            dfs_tree::MAX_SUPPORTED_OMEGA
-        );
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    if omega_max == 0 || omega_max > dfs_tree::MAX_SUPPORTED_OMEGA {
-        eprintln!(
-            "ERROR: Invalid --emit-omega-cert OMEGA_MAX '{}': must be in 1..={}.",
-            omega_max,
-            dfs_tree::MAX_SUPPORTED_OMEGA
-        );
-        std::process::exit(EXIT_CONFIG_ERROR);
-    }
-    let out_dir = std::path::Path::new(&omega_args[1]);
-    let cfg = dfs_tree::OmegaSearchConfig {
-        omega_max,
-        div3: !coprime_3,
-        shard_depth: shard_depth.unwrap_or(dfs_tree::DEFAULT_OMEGA_SHARD_DEPTH),
-        max_shard_nodes: max_shard_nodes.unwrap_or(dfs_tree::DEFAULT_OMEGA_MAX_SHARD_NODES),
-        ..dfs_tree::OmegaSearchConfig::default()
-    };
-
-    if let Some(num_threads) = threads {
-        if let Err(e) = rayon::ThreadPoolBuilder::new()
-            .num_threads(num_threads)
-            .build_global()
-        {
-            eprintln!(
-                "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
-                num_threads, e
-            );
-            std::process::exit(EXIT_CONFIG_ERROR);
-        }
-    }
-
-    let start = std::time::Instant::now();
-    let shutdown_flag = register_shutdown_signals();
-    let summary = match dfs_tree::emit_omega_sharded_cert(&cfg, out_dir, Some(&shutdown_flag), true)
-    {
-        Ok(summary) => summary,
-        Err(dfs_tree::OmegaCertError::Interrupted) => {
-            eprintln!("Omega certificate emission interrupted by signal.");
-            std::process::exit(130);
-        }
-        Err(err) => {
-            eprintln!("ERROR: Omega certificate emission failed: {}", err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-    };
-
-    println!(
-        "Emitted sharded {}omega(N) <= {} certificate to {} (shards={}, subcerts={}, nodes={}, fuel={}, module={}.{}, elapsed_ms={})",
-        if summary.div3 { "3 | N, " } else { "gcd(N, 3) = 1, " },
-        summary.omega_max,
-        summary.assembly_path.display(),
-        summary.shard_count,
-        summary.subcert_count,
-        summary.total_nodes,
-        summary.root_fuel,
-        summary.namespace,
-        summary.module_prefix,
-        start.elapsed().as_millis()
-    );
-    std::process::exit(EXIT_SUCCESS);
-}
-
-fn run_proof_tree_bundle_mode(
-    bundle_args: Vec<String>,
-    shard_depth: Option<usize>,
-    threads: Option<usize>,
-) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_dir = std::path::Path::new(&bundle_args[1]);
-    let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
-
-    if let Some(num_threads) = threads {
-        if let Err(e) = rayon::ThreadPoolBuilder::new()
-            .num_threads(num_threads)
-            .build_global()
-        {
-            eprintln!(
-                "ERROR: Failed to initialize Rayon worker thread pool with --threads={}: {}",
-                num_threads, e
-            );
-            std::process::exit(EXIT_CONFIG_ERROR);
-        }
-    }
-
-    let bound_log10 = proof_tree_uint_bound_log10(bound);
-    let bundle_start = std::time::Instant::now();
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-            exhaustive: true,
-            omitted_tail_coverage: None,
-        })
-        .unwrap()
-    );
-
-    let shutdown_flag = register_shutdown_signals();
-    let summary = match dfs_tree::emit_sharded_proof_tree_bundle(
-        bound,
-        out_dir,
-        shard_depth,
-        Some(&shutdown_flag),
-        true,
-    ) {
-        Ok(summary) => summary,
-        Err(dfs_tree::ProofTreeError::Interrupted {
-            nodes_visited,
-            leaves_pruned,
-        }) => {
-            eprintln!(
-                "Sharded proof-tree bundle emission interrupted by signal (nodes_visited={}, leaves_pruned={}).",
-                nodes_visited, leaves_pruned
-            );
-            std::process::exit(130);
-        }
-        Err(err) => {
-            eprintln!("ERROR: Sharded proof-tree bundle emission failed: {}", err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-    };
-
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::Done {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            elapsed_ms: bundle_start.elapsed().as_millis() as u64,
-            exhaustive: true,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-        })
-        .unwrap()
-    );
-    println!(
-        "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, root_sha256={}, manifest_sha256={})",
-        summary.bound,
-        summary.manifest_path.display(),
-        summary.shard_count,
-        summary.root_sha256,
-        summary.manifest_sha256
-    );
-    std::process::exit(EXIT_SUCCESS);
-}
-
-fn run_proof_tree_mode(proof_tree_args: Vec<String>) -> ! {
-    let bound = parse_proof_tree_bound(&proof_tree_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
-    let out_path = &proof_tree_args[1];
-    if let Err(e) = trace::preflight_proof_tree_output_path(out_path) {
-        eprintln!(
-            "ERROR: Cannot write proof-tree certificate to '{}': {}",
-            out_path, e
-        );
-        std::process::exit(EXIT_RUNTIME_IO_ERROR);
-    }
-
-    let bound_log10 = proof_tree_bound_log10(bound);
-    let proof_tree_start = std::time::Instant::now();
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::SearchScope {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-            exhaustive: true,
-            omitted_tail_coverage: None,
-        })
-        .unwrap()
-    );
-
-    let shutdown_flag = register_shutdown_signals();
-    let cert = match dfs_tree::emit_bounded_proof_tree_checked(bound, Some(&shutdown_flag), true) {
-        Ok(cert) => cert,
-        Err(dfs_tree::ProofTreeError::Interrupted {
-            nodes_visited,
-            leaves_pruned,
-        }) => {
-            eprintln!(
-                "Proof-tree emission interrupted by signal (nodes_visited={}, leaves_pruned={}); no output file was written.",
-                nodes_visited, leaves_pruned
-            );
-            std::process::exit(130);
-        }
-        Err(err) => {
-            eprintln!("ERROR: Proof-tree emission failed: {}", err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
-        }
-    };
-
-    if shutdown_flag.load(std::sync::atomic::Ordering::Relaxed) {
-        eprintln!(
-            "Proof-tree emission interrupted by signal before write; no output file was written."
-        );
-        std::process::exit(130);
-    }
-
-    if let Err(e) = trace::write_proof_tree_certificate(out_path, &cert) {
-        eprintln!(
-            "ERROR: Failed to write proof-tree certificate to '{}': {}",
-            out_path, e
-        );
-        std::process::exit(EXIT_RUNTIME_IO_ERROR);
-    }
-    println!(
-        "{}",
-        serde_json::to_string(&crate::events::SearchEvent::Done {
-            target_min_log10: 0,
-            target_max_log10: bound_log10,
-            elapsed_ms: proof_tree_start.elapsed().as_millis() as u64,
-            exhaustive: true,
-            sieve_limit: 0,
-            effective_sieve_limit: None,
-            max_exponent: 0,
-        })
-        .unwrap()
-    );
-    println!(
-        "Emitted proof-tree certificate for N <= {} to {}",
-        bound, out_path
-    );
-    std::process::exit(EXIT_SUCCESS);
 }
 
 struct RuntimeBootstrap {
@@ -495,12 +127,14 @@ fn initialize_runtime_and_bounds(config: &policy::EngineConfig) -> RuntimeBootst
         crate::lean_ffi::get_target_max_log10(),
     );
     let truncated_bounds = config.sieve_limit > 0 || config.max_exponent > 0;
-    let will_skip_cert = config.skip_cert || custom_bounds || truncated_bounds;
+    let unverified_stub_fallback = cfg!(feature = "allow-unverified-stub-fallback");
+    let will_skip_cert =
+        config.skip_cert || custom_bounds || truncated_bounds || unverified_stub_fallback;
 
     if let Err(err) = check_signing_preflight(
         cfg!(feature = "signing"),
         config.skip_cert,
-        custom_bounds || truncated_bounds,
+        custom_bounds || truncated_bounds || unverified_stub_fallback,
         &config.mode,
     ) {
         eprintln!("{}", err);
@@ -606,21 +240,41 @@ fn print_startup_banners_and_init_pools(
     manifest_hash: &str,
     verified_logic_hash: &str,
 ) {
-    #[cfg(feature = "signing")]
-    let is_verified_build = true;
-    #[cfg(not(feature = "signing"))]
-    let is_verified_build = false;
+    let is_verified_build =
+        cfg!(feature = "signing") && !cfg!(feature = "allow-unverified-stub-fallback");
 
     println!("=== Formal Certification Framework ===");
     println!(
         "Verification Status: {}",
-        if is_verified_build {
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            "UNVERIFIED (Stub Fallback Active - Certificate Signing Disabled)"
+        } else if is_verified_build {
             "VERIFIED (Signing Enabled)"
         } else {
             "UNVERIFIED (Signing Disabled)"
         }
     );
     println!("Ingested proof manifest: {}", manifest_hash);
+
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        println!();
+        println!(
+            "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        );
+        println!(
+            "! WARNING: UNVERIFIED STUB FALLBACK BUILD ACTIVE                               !"
+        );
+        println!(
+            "! Built with `--features allow-unverified-stub-fallback` (benchmark/dev only). !"
+        );
+        println!(
+            "! Exhaustion certificate signing and emission are strictly disabled.           !"
+        );
+        println!(
+            "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+        );
+        println!();
+    }
 
     if config.proof_mode == "pure" {
         println!();
@@ -744,6 +398,13 @@ fn log_search_scope_and_skip_cert(
     );
 
     let mut skip_cert = config.skip_cert;
+    if cfg!(feature = "allow-unverified-stub-fallback") {
+        println!(
+            "WARNING: Unverified stub fallback active (`allow-unverified-stub-fallback`). \
+             Exhaustion certificate signing and emission are disabled."
+        );
+        skip_cert = true;
+    }
     if config.skip_cert {
         println!(
             "Notice: Certificate generation explicitly disabled via --skip-cert / UALBF_SKIP_CERT."
@@ -1285,6 +946,11 @@ fn emit_formal_certificate(
     phase2_elapsed: std::time::Duration,
     total_start: std::time::Instant,
 ) {
+    if let Err(e) = crate::certificate::ensure_certificate_signing_allowed() {
+        eprintln!("ERROR: {}", e);
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
+
     if let Err(e) =
         crate::distributed::verify_both_partitions_complete(&outcome.explored_ranges_out)
     {
@@ -1545,32 +1211,12 @@ fn run_init_config_mode(target: &str, mode: Option<crate::cli::EngineModeArg>) -
     std::process::exit(EXIT_SUCCESS);
 }
 
-pub(crate) fn run_engine(cli: EngineCli) {
+pub(crate) fn run_engine(mut cli: EngineCli) {
     if let Some(init_target) = cli.init_config {
         run_init_config_mode(&init_target, cli.mode);
     }
 
-    if let Some(lean_args) = cli.emit_lean_cert {
-        run_lean_cert_emission_mode(lean_args, cli.shard_depth, cli.threads);
-    }
-
-    if let Some(omega_args) = cli.emit_omega_cert {
-        run_omega_cert_emission_mode(
-            omega_args,
-            cli.coprime_3,
-            cli.shard_depth,
-            cli.max_shard_nodes,
-            cli.threads,
-        );
-    }
-
-    if let Some(bundle_args) = cli.emit_proof_tree_bundle {
-        run_proof_tree_bundle_mode(bundle_args, cli.shard_depth, cli.threads);
-    }
-
-    if let Some(proof_tree_args) = cli.emit_proof_tree {
-        run_proof_tree_mode(proof_tree_args);
-    }
+    crate::cert_modes::try_run_certificate_emission_mode(&mut cli);
 
     let config = match policy::init_config_from_cli_map(cli.into_cli_map(), std::env::vars()) {
         Ok(cfg) => cfg,
@@ -1694,6 +1340,17 @@ pub(crate) fn run_engine(cli: EngineCli) {
     #[cfg(not(feature = "signing"))]
     let trace_hash = "unverified_trace_hash".to_string();
 
+    if mode != "worker" {
+        println!(
+            "=== Search Telemetry Summary: total_branches={}, abundance_pruned={}, raycast_pruned={}, boundary_pruned={}, math_interruptions={} ===",
+            outcome.telemetry_data.total_branches,
+            outcome.telemetry_data.abundance_pruned,
+            outcome.telemetry_data.raycast_pruned,
+            outcome.telemetry_data.boundary_pruned,
+            outcome.telemetry_data.math_interruptions
+        );
+    }
+
     println!(
         "{}",
         serde_json::to_string(&crate::events::SearchEvent::Done {
@@ -1734,7 +1391,9 @@ pub(crate) fn run_engine(cli: EngineCli) {
     }
 
     if bootstrap.skip_cert {
-        if config.skip_cert {
+        if cfg!(feature = "allow-unverified-stub-fallback") {
+            println!("=== Certificate Generation Skipped (unverified stub fallback active) ===");
+        } else if config.skip_cert {
             println!("=== Certificate Generation Skipped (--skip-cert / UALBF_SKIP_CERT) ===");
         } else {
             println!("=== Certificate Generation Skipped due to custom or truncated bounds ===");

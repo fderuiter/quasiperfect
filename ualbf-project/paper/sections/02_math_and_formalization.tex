@@ -19,26 +19,53 @@ reflecting the logical dependency structure of the proofs:
 
   \item \textbf{Pure (upstreamable) layer:}
     General-purpose number-theoretic results---such as the Zsigmondy
-    sub-lemmas, Lifting-the-Exponent, and Fermat congruences---that are
-    independent of the QPN problem and suitable for contribution to
-    Mathlib.
+    sub-lemmas (\texttt{Pure/Cyclotomic.lean}), Pocklington primality
+    certification (\texttt{Pure/Arithmetic.lean}), fixed-point arithmetic
+    (\texttt{Pure/Fixed64.lean}), pure-$\mathbb{Q}$ tail bounds
+    (\texttt{Pure/RationalBounds.lean}), and explicitly conditional
+    conjectural bounds (\texttt{Pure/ABCConjecture.lean}, parameterized
+    by \texttt{ABCConjectureStatement} and never treated as unconditional
+    proofs)---that are independent of the QPN problem and suitable for
+    contribution to Mathlib.
 
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
-    $\sigma(N) = 2N+1$, including the modulo-8 obstruction, the
-    Prasad--Sunitha bound, and the correction factor analysis.
+    $\sigma(N) = 2N+1$, including parity and basic properties
+    (\texttt{QPN/BasicProperties.lean}), exact prime-power valuations
+    (\texttt{QPN/Valuation.lean}), the modulo-8 obstruction
+    (\texttt{QPN/Obstruction.lean}), Touchard modulo-24 congruences
+    (\texttt{QPN/TouchardQPN.lean}), smoothness bounds
+    (\texttt{QPN/SmoothnessBound.lean}), abundancy and Euler-ceiling
+    bounds (\texttt{QPN/AbundancyBound.lean}), the Prasad--Sunitha bound
+    (\texttt{QPN/PrasadSunitha.lean}), and pure-kernel factor-count
+    certificates (\texttt{QPN/HagisCohenCert.lean} and
+    \texttt{QPN/Coprime3Omega8Cert.lean}, verified without
+    \texttt{sorry}, custom axioms, or \texttt{native\_decide}).
 
-  \item \textbf{Engine layer:}
-    Soundness proofs governing the computational search space (e.g.,
-    \texttt{Bipartition.lean} and \texttt{SieveSoundness.lean}) that
-    rigorously certify the Rust engine's execution logic.
+  \item \textbf{Engine and Certificate layers:}
+    Soundness proofs governing the computational search space---including
+    \texttt{Engine/Bipartition.lean}, \texttt{Engine/SieveSoundness.lean},
+    \texttt{Engine/Obstruction.lean}, \texttt{Engine/CyclotomicGraph.lean},
+    \texttt{Engine/SearchMonad.lean}, and the modular congruence bridges
+    (\texttt{Engine/Mod3Bridge.lean}, \texttt{Engine/Mod5Bridge.lean},
+    \texttt{Engine/Mod1155Bridge.lean}, and
+    \texttt{Engine/TouchardBridge.lean})---together with the compositional
+    sharded proof-tree certificate checker in
+    \texttt{Certificate/Soundness.lean}.
 \end{enumerate}
-Finally, a root-level \texttt{FFI.lean} module exposes the executable definitions
+Finally, root-level \texttt{FFI.lean} and \texttt{FFI\_\allowbreak{}generated.lean}
+modules expose the executable definitions
 directly through Lean's C-level FFI---such as
 \texttt{ualbf\_\allowbreak{}compute\_\allowbreak{}sigma} and
 \texttt{ualbf\_\allowbreak{}mod\_\allowbreak{}inverse}---that are
 called by the Rust search engine, ensuring the hot-path arithmetic is
-formally verified native code. This strict stratification guarantees that
+formally verified native code. Across all \ManifestModuleCount\ manifested
+Lean~4 theorem modules in \texttt{proof\_\allowbreak{}manifest.json}, the
+library records \ManifestProvenTheoremCount\ unconditionally proven
+theorems and \ManifestConjecturalTheoremCount\ explicitly conjectural
+theorems (see \cref{tab:module_manifest} in
+\cref{app:subsec:verification_manifest} for the complete module-by-module
+breakdown). This strict stratification guarantees that
 each layer depends only on the ones below it, enabling independent auditing
 and incremental verification.
 
@@ -782,7 +809,7 @@ i.e.\ $q \equiv 1 \pmod{2e+1}$.
 \end{proof}
 
 The entire seven-sub-lemma decomposition is formalised in
-\texttt{Cyclotomic.lean} ($\approx$2{,}450 lines).  The structural
+\texttt{Cyclotomic.lean} (1{,}618 lines).  The structural
 consequences---primitive prime existence, the congruence
 $q \equiv 1 \pmod{2e+1}$, and the sigma-divisibility
 $q \mid \sigma(p^{2e})$---are fully verified from first principles

@@ -509,6 +509,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b111].into(), // Indices 0, 1, 2 are active
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         let components = vec![
@@ -665,6 +668,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b11].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         let components = vec![
@@ -730,6 +736,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b11].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
         assert!(
             !lll_prune_decision(&exact_curr, &components),
@@ -746,6 +755,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b11].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
         assert!(
             lll_prune_decision(&overflow_curr, &components),
@@ -822,6 +834,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b1].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         // S_l == 2 * N_l must NOT trigger the S_l > 2 * N_l pruning rule
@@ -875,6 +890,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b111].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         let curr2 = Prefix {
@@ -886,6 +904,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: vec![0b11].into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         let components = vec![
@@ -966,6 +987,9 @@ mod tests {
             sigma_factors_u64: vec![],
             active_mask: mask.into(),
             sigma_mod24: 1,
+            euler_num: Uint::from_u64(15),
+            euler_den: Uint::from_u64(8),
+            euler_overflowed: false,
         };
 
         let decision = lll_prune_decision(&curr, &components);

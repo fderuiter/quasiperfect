@@ -11,11 +11,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::checkpoint::{
-    assign_canonical_work_unit_ids, capture_raw_checkpoint_snapshot, committed_trace_path,
-    committed_witnesses_path, discard_staged_attempt, staged_trace_path, write_checkpoint_schema,
-    write_witnesses_atomic, ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact,
-    CommittedUnitTelemetry, ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses,
-    StagedSidecarMap, StagedTraceMap, StagedTraceState, DEFAULT_MAX_RETRIES,
+    aggregate_committed_unit_artifacts, assign_canonical_work_unit_ids,
+    capture_raw_checkpoint_snapshot, committed_trace_path, committed_witnesses_path,
+    discard_staged_attempt, staged_trace_path, write_checkpoint_schema, write_witnesses_atomic,
+    ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact, CommittedUnitTelemetry,
+    ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses, StagedSidecarMap,
+    StagedTraceMap, StagedTraceState, WitnessLoadPolicy, DEFAULT_MAX_RETRIES,
 };
 use super::protocol::{
     compute_handshake_hmac, constant_time_eq, generate_controller_nonce, recv_message,
@@ -600,78 +601,33 @@ pub(super) fn aggregate_controller_output(
     total_work_units: usize,
 ) -> Result<ControllerRunOutput, ControllerError> {
     let completed_count = completed_set.len();
-    let mut committed_list: Vec<CommittedUnitArtifact> =
-        committed_units.values().cloned().collect();
-    committed_list.sort_by_key(|a| a.work_unit_id);
-
-    let mut total_branches = 0usize;
-    let mut abundance_pruned = 0usize;
-    let mut raycast_pruned = 0usize;
-    let mut boundary_pruned = 0usize;
-    let mut ranges = Vec::with_capacity(committed_list.len());
-    let mut committed_trace_paths = Vec::new();
-    let mut committed_sidecar_paths = Vec::new();
-    let mut all_lattice_witnesses = Vec::new();
-    let mut all_compositeness_witnesses = Vec::new();
-
-    for art in &committed_list {
-        total_branches += art.telemetry.total_branches;
-        abundance_pruned += art.telemetry.abundance_pruned;
-        raycast_pruned += art.telemetry.raycast_pruned;
-        boundary_pruned += art.telemetry.boundary_pruned;
-        ranges.push(art.range.clone());
-        if let Some(ref tp) = art.trace_path {
-            committed_trace_paths.push((art.work_unit_id, tp.clone()));
-        }
-        if let Some(ref sp) = art.sidecar_path {
-            committed_sidecar_paths.push((art.work_unit_id, sp.clone()));
-        }
-        if let Some(ref wp) = art.witnesses_path {
-            let bytes = std::fs::read(wp).map_err(|e| {
-                ControllerError::ArtifactAggregationError(format!(
-                    "Failed to read committed witness artifact '{}' for work unit {}: {}",
-                    wp, art.work_unit_id, e
-                ))
-            })?;
-            let w = serde_json::from_slice::<StagedAttemptWitnesses>(&bytes).map_err(|e| {
-                ControllerError::ArtifactAggregationError(format!(
-                    "Failed to parse committed witness artifact '{}' for work unit {}: {}",
-                    wp, art.work_unit_id, e
-                ))
-            })?;
-            all_lattice_witnesses.extend(w.lattice_witnesses);
-            all_compositeness_witnesses.extend(w.compositeness_witnesses);
-        }
-    }
+    let mut aggregated = aggregate_committed_unit_artifacts(
+        committed_units,
+        unrecovered_math_interruptions,
+        WitnessLoadPolicy::FailClosed,
+    )
+    .map_err(ControllerError::ArtifactAggregationError)?;
 
     // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
-    if ranges.len() < completed_count {
-        let existing: HashSet<RangeWorkUnit> = ranges.iter().cloned().collect();
+    if aggregated.completed_ranges.len() < completed_count {
+        let existing: HashSet<RangeWorkUnit> =
+            aggregated.completed_ranges.iter().cloned().collect();
         for r in completed_set.iter() {
             if !existing.contains(r) {
-                ranges.push(r.clone());
+                aggregated.completed_ranges.push(r.clone());
             }
         }
     }
 
-    let tel = crate::dfs_tree::DfsTelemetry {
-        total_branches,
-        abundance_pruned,
-        raycast_pruned,
-        search_space_density: 0.0,
-        math_interruptions: unrecovered_math_interruptions,
-        boundary_pruned,
-    };
-
     Ok(ControllerRunOutput {
-        telemetry: tel,
-        completed_ranges: ranges,
+        telemetry: aggregated.telemetry,
+        completed_ranges: aggregated.completed_ranges,
         is_complete,
         interrupted_by_signal,
-        committed_trace_paths,
-        committed_sidecar_paths,
-        lattice_witnesses: all_lattice_witnesses,
-        compositeness_witnesses: all_compositeness_witnesses,
+        committed_trace_paths: aggregated.committed_trace_paths,
+        committed_sidecar_paths: aggregated.committed_sidecar_paths,
+        lattice_witnesses: aggregated.lattice_witnesses,
+        compositeness_witnesses: aggregated.compositeness_witnesses,
         interruption_diagnostics,
         staging_dir,
         total_work_units,
