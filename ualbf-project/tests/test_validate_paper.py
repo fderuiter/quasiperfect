@@ -327,6 +327,29 @@ class TestValidatePaperUnit(unittest.TestCase):
                 f.write("Bogus `lemma_does_not_exist` reference.\n")
             self.assertFalse(validate_paper.validate_paper_sources(p_dir, tmp_dir))
 
+    def test_generated_verification_manifest_labels_when_absent_vs_present(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            p_dir = os.path.join(tmp_dir, "paper")
+            os.makedirs(p_dir, exist_ok=True)
+            tex_path = os.path.join(p_dir, "main.tex")
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "\\input{verification_manifest}\n"
+                    "See \\cref{tab:module_manifest} and \\cref{tab:verification_manifest}.\n"
+                )
+
+            # On a clean checkout without verification_lib, verification_manifest.tex is absent.
+            self.assertTrue(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
+            # If verification_manifest.tex IS present, it must actually define the label.
+            with open(
+                os.path.join(p_dir, "verification_manifest.tex"),
+                "w",
+                encoding="utf-8",
+            ) as f:
+                f.write("% intentionally missing labels\n")
+            self.assertFalse(validate_paper.validate_paper_sources(p_dir, tmp_dir))
+
 
 if __name__ == "__main__":
     unittest.main()

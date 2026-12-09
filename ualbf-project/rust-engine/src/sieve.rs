@@ -401,13 +401,12 @@ pub fn phase1_global_annihilation_sieve_with_trace(
     let total_primes = sieve.prime_pi(effective_limit);
     let count = AtomicUsize::new(0);
 
-    let num_blocks = (effective_limit / 64) + 1;
-    let mut stage1_bitset = vec![0u64; num_blocks];
     let min_prime = match partition {
         crate::obstruction::Mod3Partition::DivisibleBy3 => 3,
         crate::obstruction::Mod3Partition::CoprimeTo3 => 5,
     };
 
+    let mut primes: Vec<(usize, u32)> = Vec::new();
     for p in sieve.primes_from(min_prime) {
         let prime_max_e = if max_e == 0 {
             max_exponent_for_prime(p as u64, target_bound)
@@ -428,29 +427,25 @@ pub fn phase1_global_annihilation_sieve_with_trace(
             break;
         }
         if any_valid {
-            stage1_bitset[p / 64] |= 1 << (p % 64);
+            primes.push((p, prime_max_e));
         }
     }
-
-    let stage1_bitset = std::sync::Arc::new(stage1_bitset);
-
-    let primes: Vec<usize> = sieve
-        .primes_from(min_prime)
-        .filter(|&p| (stage1_bitset[p / 64] & (1 << (p % 64))) != 0)
-        .collect();
 
     let stage2_bitset = build_stage2_bitset(global_max_e);
 
     let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
-    println!(
-        "Sieve|DIAG|Building trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={})",
-        trial_limit, total_primes, effective_limit, global_max_e
-    );
-    let trial_sieve = TrialSieve::new(trial_limit);
-    println!(
-        "Sieve|DIAG|Trial sieve ready: {} small primes loaded",
-        trial_sieve.small_primes.len()
-    );
+    let (trial_sieve, built_trial_sieve) = TrialSieve::cached_with_status(trial_limit);
+    if built_trial_sieve {
+        println!(
+            "Sieve|DIAG|Built trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={}, {} small primes loaded)",
+            trial_limit, total_primes, effective_limit, global_max_e, trial_sieve.small_primes.len()
+        );
+    } else {
+        println!(
+            "Sieve|DIAG|Reusing cached trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={}, {} small primes loaded)",
+            trial_limit, total_primes, effective_limit, global_max_e, trial_sieve.small_primes.len()
+        );
+    }
 
     let total_factor_ns = AtomicU64::new(0);
 
@@ -464,7 +459,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
             |(mut local_components, mut local_cache), chunk| {
                 let mut tasks: Vec<(u64, u32, Uint, Uint, bool)> = Vec::new();
 
-                for &p in chunk {
+                for &(p, prime_max_e) in chunk {
                     let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
                     if let Some(r) = reporter {
                         if should_emit_sieve_telemetry_with(
@@ -497,11 +492,6 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                         }
                     }
                     let p_bu = Uint::from_usize(p);
-                    let prime_max_e = if max_e == 0 {
-                        max_exponent_for_prime(p as u64, max_bound)
-                    } else {
-                        max_e.min(max_exponent_for_prime(p as u64, max_bound))
-                    };
 
                     for e in 1..=prime_max_e {
                         // Stage 2 (Mod8) exponent filter in O(1).
@@ -623,7 +613,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
             crate::events::SearchEvent::SieveProgress {
                 current_count: final_count,
                 total_primes: total_eval_primes,
-                prime: primes.last().copied().unwrap_or(0),
+                prime: primes.last().map(|&(p, _)| p).unwrap_or(0),
                 rate,
                 trial_only: trial_n,
                 ecm_calls: ecm_n,
@@ -730,7 +720,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
 
     // Unified Stage 1 filter: track per-partition prime activity so primes rejected for all
     // exponents in DivisibleBy3 do not emit spurious DivisibleBy3 pruned counts or trace events.
-    let mut primes: Vec<(usize, bool, bool)> = Vec::new();
+    let mut primes: Vec<(usize, u32, bool, bool)> = Vec::new();
     for p in sieve.primes_from(3) {
         let prime_max_e = if max_e == 0 {
             max_exponent_for_prime(p as u64, target_bound)
@@ -753,7 +743,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                 }
             }
             if div3_any {
-                primes.push((3, true, false));
+                primes.push((3, prime_max_e, true, false));
             }
         } else {
             let mut div3_any = false;
@@ -776,7 +766,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                 }
             }
             if div3_any || coprime3_any {
-                primes.push((p, div3_any, coprime3_any));
+                primes.push((p, prime_max_e, div3_any, coprime3_any));
             }
         }
     }
@@ -784,19 +774,22 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
     let stage2_bitset = build_stage2_bitset(global_max_e);
 
     let trial_limit = crate::policy::get_safe_config().trial_division_limit as u64;
-    println!(
-        "Sieve|DIAG|Building trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={})",
-        trial_limit, total_primes, effective_limit, global_max_e
-    );
-    #[cfg(test)]
-    if let Some(m) = metrics {
-        m.trial_sieve_builds.fetch_add(1, Ordering::Relaxed);
+    let (trial_sieve, built_trial_sieve) = TrialSieve::cached_with_status(trial_limit);
+    if built_trial_sieve {
+        println!(
+            "Sieve|DIAG|Built trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={}, {} small primes loaded)",
+            trial_limit, total_primes, effective_limit, global_max_e, trial_sieve.small_primes.len()
+        );
+        #[cfg(test)]
+        if let Some(m) = metrics {
+            m.trial_sieve_builds.fetch_add(1, Ordering::Relaxed);
+        }
+    } else {
+        println!(
+            "Sieve|DIAG|Reusing cached trial sieve to {} ({} primes total to evaluate, effective_limit={}, global_max_e={}, {} small primes loaded)",
+            trial_limit, total_primes, effective_limit, global_max_e, trial_sieve.small_primes.len()
+        );
     }
-    let trial_sieve = TrialSieve::new(trial_limit);
-    println!(
-        "Sieve|DIAG|Trial sieve ready: {} small primes loaded",
-        trial_sieve.small_primes.len()
-    );
 
     let total_factor_ns = AtomicU64::new(0);
 
@@ -831,7 +824,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
         .fold(DualPartitionAcc::default, |mut acc, chunk| {
             let mut tasks: Vec<DualTask> = Vec::new();
 
-            for &(p, div3_active, coprime3_active) in chunk {
+            for &(p, prime_max_e, div3_active, coprime3_active) in chunk {
                 let current_count = count.fetch_add(1, Ordering::Relaxed) + 1;
                 if let Some(r) = reporter {
                     if should_emit_sieve_telemetry_with(
@@ -867,11 +860,6 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                 }
 
                 let p_bu = Uint::from_usize(p);
-                let prime_max_e = if max_e == 0 {
-                    max_exponent_for_prime(p as u64, max_bound)
-                } else {
-                    max_e.min(max_exponent_for_prime(p as u64, max_bound))
-                };
 
                 let mut div3_broken = !div3_active;
                 let mut coprime3_broken = !coprime3_active;
@@ -1126,7 +1114,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
             crate::events::SearchEvent::SieveProgress {
                 current_count: final_count,
                 total_primes: total_eval_primes,
-                prime: primes.last().map(|&(p, _, _)| p).unwrap_or(0),
+                prime: primes.last().map(|&(p, _, _, _)| p).unwrap_or(0),
                 rate,
                 trial_only: div3_trial_n + coprime3_trial_n,
                 ecm_calls: div3_ecm_n + coprime3_ecm_n,

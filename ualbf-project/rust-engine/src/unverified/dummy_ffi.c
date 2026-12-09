@@ -303,6 +303,30 @@ uint64_t ualbf_static_suffix_bound_w1(uint32_t k) {
     return w1[STATIC_SUFFIX_BOUNDS_LEN - 1];
 }
 
+uint64_t ualbf_static_suffix_bound_from_w0(uint32_t offset, uint32_t k) {
+    static const uint64_t w0[STATIC_SUFFIX_BOUNDS_OFFSET_COUNT][STATIC_SUFFIX_BOUNDS_OFFSET_LEN] =
+        STATIC_SUFFIX_BOUNDS_OFFSET_W0;
+    if (offset < STATIC_SUFFIX_BOUNDS_OFFSET_COUNT) {
+        if (k < STATIC_SUFFIX_BOUNDS_OFFSET_LEN) {
+            return w0[offset][k];
+        }
+        return w0[offset][STATIC_SUFFIX_BOUNDS_OFFSET_LEN - 1];
+    }
+    return ualbf_static_suffix_bound_w0(k);
+}
+
+uint64_t ualbf_static_suffix_bound_from_w1(uint32_t offset, uint32_t k) {
+    static const uint64_t w1[STATIC_SUFFIX_BOUNDS_OFFSET_COUNT][STATIC_SUFFIX_BOUNDS_OFFSET_LEN] =
+        STATIC_SUFFIX_BOUNDS_OFFSET_W1;
+    if (offset < STATIC_SUFFIX_BOUNDS_OFFSET_COUNT) {
+        if (k < STATIC_SUFFIX_BOUNDS_OFFSET_LEN) {
+            return w1[offset][k];
+        }
+        return w1[offset][STATIC_SUFFIX_BOUNDS_OFFSET_LEN - 1];
+    }
+    return ualbf_static_suffix_bound_w1(k);
+}
+
 uint64_t ualbf_euler_ceiling_num = (1ULL << 63) | EULER_CEILING_NUM;
 uint64_t ualbf_euler_ceiling_den = (1ULL << 63) | EULER_CEILING_DEN;
 uint64_t ualbf_euler_ceiling_div_5_coprime_3_num = (1ULL << 63) | EULER_CEILING_DIV_5_COPRIME_3_NUM;

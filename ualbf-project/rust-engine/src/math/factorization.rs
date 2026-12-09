@@ -5,9 +5,10 @@ use crate::types::Uint;
 use crate::types::UintExt;
 use prime_factorization::Factorization;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CompositenessWitness {
@@ -36,17 +37,21 @@ static COMPOSITENESS_WITNESSES: [WitnessShard; COMPOSITENESS_WITNESS_SHARDS] =
 
 static NEXT_WITNESS_SHARD_SLOT: AtomicUsize = AtomicUsize::new(0);
 static COMPOSITENESS_WITNESS_RECORDING_ENABLED: AtomicBool = AtomicBool::new(true);
+static COMPOSITENESS_WITNESS_DISABLE_DEPTH: AtomicUsize = AtomicUsize::new(0);
+
 #[cfg(test)]
-static WITNESS_SHARD_MUTEX_ACQUISITIONS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static WITNESS_SHARD_MUTEX_ACQUISITIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(test)]
 pub(crate) fn reset_witness_shard_mutex_acquisitions() {
-    WITNESS_SHARD_MUTEX_ACQUISITIONS.store(0, Ordering::SeqCst);
+    WITNESS_SHARD_MUTEX_ACQUISITIONS.with(|c| c.set(0));
 }
 
 #[cfg(test)]
 pub(crate) fn witness_shard_mutex_acquisitions() -> usize {
-    WITNESS_SHARD_MUTEX_ACQUISITIONS.load(Ordering::SeqCst)
+    WITNESS_SHARD_MUTEX_ACQUISITIONS.with(|c| c.get())
 }
 
 thread_local! {
@@ -66,26 +71,25 @@ fn is_scoped_witness_capture_active() -> bool {
 
 pub fn is_compositeness_witness_recording_enabled() -> bool {
     COMPOSITENESS_WITNESS_RECORDING_ENABLED.load(Ordering::Relaxed)
+        && COMPOSITENESS_WITNESS_DISABLE_DEPTH.load(Ordering::Acquire) == 0
 }
 
 pub fn set_compositeness_witness_recording_enabled(enabled: bool) -> bool {
     COMPOSITENESS_WITNESS_RECORDING_ENABLED.swap(enabled, Ordering::AcqRel)
 }
 
-pub struct CompositenessWitnessRecordingGuard {
-    prev: bool,
-}
+pub struct CompositenessWitnessRecordingGuard;
 
 impl CompositenessWitnessRecordingGuard {
     pub fn disable() -> Self {
-        let prev = set_compositeness_witness_recording_enabled(false);
-        Self { prev }
+        COMPOSITENESS_WITNESS_DISABLE_DEPTH.fetch_add(1, Ordering::AcqRel);
+        Self
     }
 }
 
 impl Drop for CompositenessWitnessRecordingGuard {
     fn drop(&mut self) {
-        COMPOSITENESS_WITNESS_RECORDING_ENABLED.store(self.prev, Ordering::Release);
+        COMPOSITENESS_WITNESS_DISABLE_DEPTH.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -146,7 +150,7 @@ pub fn add_compositeness_witness(witness: CompositenessWitness) {
     if !captured_locally && is_compositeness_witness_recording_enabled() {
         let shard = &COMPOSITENESS_WITNESSES[current_witness_shard_index()];
         #[cfg(test)]
-        WITNESS_SHARD_MUTEX_ACQUISITIONS.fetch_add(1, Ordering::SeqCst);
+        WITNESS_SHARD_MUTEX_ACQUISITIONS.with(|c| c.set(c.get() + 1));
         if let Ok(mut lock) = shard.bucket.lock() {
             lock.push(witness);
         }
@@ -177,27 +181,59 @@ impl FactorizationResult {
     }
 }
 
+const TRIAL_SIEVE_MAX_SPF_LIMIT: u64 = 10_000_000;
+
+static TRIAL_SIEVE_CACHE: OnceLock<RwLock<HashMap<u64, Arc<TrialSieve>>>> = OnceLock::new();
+
 pub struct TrialSieve {
     pub small_primes: Vec<u64>,
     pub spf: Vec<u32>,
 }
 
 impl TrialSieve {
+    /// Returns a process-wide cached `Arc<TrialSieve>` keyed by the effective trial limit
+    /// (`limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT)`), constructing it on first miss.
+    pub fn cached(limit: u64) -> Arc<Self> {
+        Self::cached_with_status(limit).0
+    }
+
+    /// Returns `(sieve, built)` from the process-wide `TrialSieve` cache, where `built` is
+    /// `true` iff this call experienced a cache miss and constructed a new `TrialSieve`.
+    pub fn cached_with_status(limit: u64) -> (Arc<Self>, bool) {
+        let effective_limit = limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT);
+        let cache = TRIAL_SIEVE_CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+
+        {
+            let guard = cache.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = guard.get(&effective_limit) {
+                return (Arc::clone(existing), false);
+            }
+        }
+
+        let mut guard = cache.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = guard.get(&effective_limit) {
+            return (Arc::clone(existing), false);
+        }
+
+        let sieve = Arc::new(Self::new(effective_limit));
+        guard.insert(effective_limit, Arc::clone(&sieve));
+        (sieve, true)
+    }
+
     pub fn new(limit: u64) -> Self {
         let prime_limit = limit.min(SIEVE_PRIME_GUARD_CUTOFF) as usize;
-        let small_primes: Vec<u64> = if prime_limit >= 2 {
-            let sieve = primal::Sieve::new(prime_limit);
-            sieve
-                .primes_from(2)
-                .take_while(|&p| p <= prime_limit)
-                .map(|p| p as u64)
-                .collect()
+        let small_primes: Vec<u64> = if prime_limit >= SIEVE_PRIME_GUARD_CUTOFF as usize {
+            cached_primes_under_10000().to_vec()
+        } else if prime_limit >= 2 {
+            let cached = cached_primes_under_10000();
+            let end = cached.partition_point(|&p| p <= prime_limit as u64);
+            cached[..end].to_vec()
         } else {
             Vec::new()
         };
 
         // SPF lookup table up to min(limit, 10_000_000)
-        let spf_limit = (limit as usize).min(10_000_000);
+        let spf_limit = limit.min(TRIAL_SIEVE_MAX_SPF_LIMIT) as usize;
         let mut spf = vec![0u32; spf_limit + 1];
         if spf_limit >= 2 {
             for (i, slot) in spf.iter_mut().enumerate().skip(2) {
@@ -1139,8 +1175,10 @@ fn trial_divide_u128(
 }
 
 pub fn shared_trial_sieve() -> &'static TrialSieve {
-    static SHARED_SIEVE: std::sync::OnceLock<TrialSieve> = std::sync::OnceLock::new();
-    SHARED_SIEVE.get_or_init(|| TrialSieve::new(1_000_000))
+    static SHARED_SIEVE: OnceLock<Arc<TrialSieve>> = OnceLock::new();
+    SHARED_SIEVE
+        .get_or_init(|| TrialSieve::cached(1_000_000))
+        .as_ref()
 }
 
 fn trial_divide_u512(
@@ -1411,30 +1449,16 @@ where
         }
     };
 
-    let divisors = small_divisors_pub(n);
-
-    let mut evals = Vec::new();
-    let mut fallback = false;
-
-    for &d in &divisors {
-        if d > 1 {
-            match crate::lean_ffi::native_cyclotomic_eval(d, &Uint::from_u64(p)) {
-                Some(v) => evals.push(v),
-                None => {
-                    fallback = true;
-                    break;
-                }
-            }
+    let evals = match crate::lean_ffi::native_cyclotomic_eval_all_divisors(n, &Uint::from_u64(p)) {
+        Some(v) => v,
+        None => {
+            let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
+                Some(s) => s,
+                None => return FactorizationResult::Failure(Uint::zero()),
+            };
+            return factor_fn(full_sigma);
         }
-    }
-
-    if fallback {
-        let full_sigma = match crate::lean_ffi::compute_sigma_checked(p, two_e) {
-            Some(s) => s,
-            None => return FactorizationResult::Failure(Uint::zero()),
-        };
-        return factor_fn(full_sigma);
-    }
+    };
 
     let mut all_known_factors = smallvec::SmallVec::<[Uint; 8]>::new();
     let mut remaining_product = Uint::one();

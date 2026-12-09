@@ -162,6 +162,16 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['BasicProperties', 'Obstruction', 'SieveSoundness'],
   },
   {
+    id: 'SmoothnessBound',
+    label: 'QPN.SmoothnessBound',
+    file: 'UALBF/QPN/SmoothnessBound.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 6,
+    summary: 'Unconditional lower bound P^+(2N+1) >= 19 via 18-smoothness exclusion, Zsigmondy, and Touchard mod-24.',
+    imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
+  },
+  {
     id: 'Bipartition',
     label: 'Engine.Bipartition',
     file: 'UALBF/Engine/Bipartition.lean',

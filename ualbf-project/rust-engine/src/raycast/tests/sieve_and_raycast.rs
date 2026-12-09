@@ -181,6 +181,12 @@ fn test_phase4_exact_ray_casting_matches_reference_pruned_count() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(3),
+        euler_den: Uint::from_u64(2),
+        euler_overflowed: false,
     };
 
     let target_min = Uint::from_u32(1);
@@ -265,6 +271,12 @@ fn test_phase4_exact_ray_casting_defers_unresolved_candidate_to_sidecar() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
     };
 
     let m89 = (Uint::one() << 89u32) - Uint::one();
@@ -352,6 +364,12 @@ fn test_phase4_exact_ray_casting_512_bit_overflow_cold_path() {
         sigma_factors_u64: vec![13],
         active_mask: vec![1].into(),
         sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(5),
+        euler_den: Uint::from_u64(4),
+        euler_overflowed: false,
     };
 
     let target_min = total_n;
@@ -396,6 +414,12 @@ fn test_phase4_exact_ray_casting_rejects_high_bit_s_l() {
             sigma_factors_u64: vec![],
             active_mask: vec![0u64].into(),
             sigma_mod24: 1,
+            sigma_mod72: 1,
+            sigma_mod5: 1,
+            special_factor_parity: 0,
+            euler_num: Uint::from_u64(3),
+            euler_den: Uint::from_u64(2),
+            euler_overflowed: false,
         };
         let pruned_count = AtomicUsize::new(0);
         let math_interruptions = AtomicUsize::new(0);
@@ -534,6 +558,12 @@ fn test_phase4_exact_ray_casting_min_suffix_prime_filters_small_and_verifies_lar
         sigma_factors_u64: vec![3, 37],
         active_mask: vec![1].into(),
         sigma_mod24: (111 % 24) as u32,
+        sigma_mod72: 39,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let target_min = Uint::from_u64(1);
     let target_max = Uint::from_u64(20_000);
@@ -636,6 +666,12 @@ fn test_phase4_exact_ray_casting_handles_empty_root_prefix_s_l_eq_1() {
         sigma_factors_u64: vec![],
         active_mask: vec![1].into(),
         sigma_mod24: 1,
+        sigma_mod72: 1,
+        sigma_mod5: 1,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
     };
     let target_min = Uint::from_u64(1);
     let target_max = Uint::from_u64(25_000);
@@ -783,6 +819,34 @@ fn reference_phase4_eval(
     (pruned, discoveries)
 }
 
+fn make_test_prefix(
+    n_l: u64,
+    s_l: u64,
+    last_idx: usize,
+    factors: Vec<u64>,
+    sigma_factors_u64: Vec<u64>,
+) -> Prefix {
+    Prefix {
+        n_l: Uint::from_u64(n_l),
+        s_l: Uint::from_u64(s_l),
+        last_idx,
+        factors,
+        sigma_factors: sigma_factors_u64
+            .iter()
+            .map(|&f| Uint::from_u64(f))
+            .collect(),
+        sigma_factors_u64,
+        active_mask: vec![1].into(),
+        sigma_mod24: (s_l % 24) as u32,
+        sigma_mod72: (s_l % 72) as u8,
+        sigma_mod5: (s_l % 5) as u8,
+        special_factor_parity: 0,
+        euler_num: Uint::one(),
+        euler_den: Uint::one(),
+        euler_overflowed: false,
+    }
+}
+
 #[test]
 fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
     crate::lean_ffi::initialize_lean_runtime();
@@ -800,16 +864,7 @@ fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
     let cases: Vec<DiffCase<'_>> = vec![
         (
             "odd_s_l_prime_match",
-            Prefix {
-                n_l: Uint::from_u64(61),
-                s_l: Uint::from_u64(111),
-                last_idx: 1,
-                factors: vec![],
-                sigma_factors: vec![Uint::from_u64(3), Uint::from_u64(37)],
-                sigma_factors_u64: vec![3, 37],
-                active_mask: vec![1].into(),
-                sigma_mod24: (111 % 24) as u32,
-            },
+            make_test_prefix(61, 111, 1, vec![], vec![3, 37]),
             Uint::from_u64(1),
             Uint::from_u64(61 * 500 * 500),
             &illegal,
@@ -817,16 +872,7 @@ fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
         ),
         (
             "odd_s_l_general",
-            Prefix {
-                n_l: Uint::from_u64(9),
-                s_l: Uint::from_u64(13),
-                last_idx: 1,
-                factors: vec![3],
-                sigma_factors: vec![Uint::from_u64(13)],
-                sigma_factors_u64: vec![13],
-                active_mask: vec![1].into(),
-                sigma_mod24: 13,
-            },
+            make_test_prefix(9, 13, 1, vec![3], vec![13]),
             Uint::from_u64(1),
             Uint::from_u64(9 * 3000 * 3000),
             &illegal,
@@ -834,16 +880,7 @@ fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
         ),
         (
             "even_s_l",
-            Prefix {
-                n_l: Uint::from_u64(5),
-                s_l: Uint::from_u64(6),
-                last_idx: 1,
-                factors: vec![5],
-                sigma_factors: vec![Uint::from_u64(2), Uint::from_u64(3)],
-                sigma_factors_u64: vec![2, 3],
-                active_mask: vec![1].into(),
-                sigma_mod24: 6,
-            },
+            make_test_prefix(5, 6, 1, vec![5], vec![2, 3]),
             Uint::from_u64(1),
             Uint::from_u64(5 * 1000 * 1000),
             &illegal,
@@ -851,16 +888,7 @@ fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
         ),
         (
             "unit_s_l_eq_1",
-            Prefix {
-                n_l: Uint::one(),
-                s_l: Uint::one(),
-                last_idx: 0,
-                factors: vec![],
-                sigma_factors: vec![],
-                sigma_factors_u64: vec![],
-                active_mask: vec![1].into(),
-                sigma_mod24: 1,
-            },
+            make_test_prefix(1, 1, 0, vec![], vec![]),
             Uint::from_u64(1),
             Uint::from_u64(2000 * 2000),
             &illegal,
@@ -868,21 +896,7 @@ fn test_phase4_differential_odd_even_unit_1155_prime_composite_and_overflow() {
         ),
         (
             "s_l_multiple_1155",
-            Prefix {
-                n_l: Uint::from_u64(17),
-                s_l: Uint::from_u64(1155),
-                last_idx: 1,
-                factors: vec![17],
-                sigma_factors: vec![
-                    Uint::from_u64(3),
-                    Uint::from_u64(5),
-                    Uint::from_u64(7),
-                    Uint::from_u64(11),
-                ],
-                sigma_factors_u64: vec![3, 5, 7, 11],
-                active_mask: vec![1].into(),
-                sigma_mod24: (1155 % 24) as u32,
-            },
+            make_test_prefix(17, 1155, 1, vec![17], vec![3, 5, 7, 11]),
             Uint::from_u64(1),
             Uint::from_u64(17 * 15000 * 15000),
             &illegal,
@@ -963,23 +977,7 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
     //    - <= root_count check_crt_1155 calls (at most 1 per root r_i)
     //    - per-thread tile bitset memory <= 32 KB
     //    - 0 witness shard mutex acquisitions during unsigned Phase 4 execution
-    let n_l = Uint::from_u64(17);
-    let s_l = Uint::from_u64(1155);
-    let prefix = Prefix {
-        n_l,
-        s_l,
-        last_idx: 1,
-        factors: vec![17],
-        sigma_factors: vec![
-            Uint::from_u64(3),
-            Uint::from_u64(5),
-            Uint::from_u64(7),
-            Uint::from_u64(11),
-        ],
-        sigma_factors_u64: vec![3, 5, 7, 11],
-        active_mask: vec![1].into(),
-        sigma_mod24: (1155 % 24) as u32,
-    };
+    let prefix = make_test_prefix(17, 1155, 1, vec![17], vec![3, 5, 7, 11]);
 
     // Choose z_max so each root spans ~150,000 odd offsets (> 2 full 65,536-offset tiles)
     let z_max_target = 150_000u64 * 2 * 1155;
@@ -993,9 +991,6 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
     super::exact::reset_raycast_perf_counters();
 
     {
-        let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
-        crate::math::factorization::reset_witness_shard_mutex_acquisitions();
-
         let outcome = phase4_exact_ray_casting(
             &prefix,
             &target_min,
@@ -1033,8 +1028,30 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
             bitset_bytes <= 32 * 1024,
             "Per-thread tile bitset memory must be <= 32 KB, got {bitset_bytes} bytes"
         );
+    }
 
-        // Zero witness shard mutex acquisitions during unsigned Phase 4 execution
+    // 2. Verify zero witness shard mutex acquisitions during unsigned Phase 4 execution
+    {
+        let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
+        crate::math::factorization::reset_witness_shard_mutex_acquisitions();
+
+        let small_prefix = make_test_prefix(9, 13, 1, vec![3], vec![13]);
+        let small_max = Uint::from_u64(9 * 2_000 * 2_000);
+        let outcome = phase4_exact_ray_casting(
+            &small_prefix,
+            &target_min,
+            &small_max,
+            &illegal,
+            &pruned_count,
+            &math_interruptions,
+            &sigma_cache,
+            None,
+            0,
+            0,
+            1,
+            None,
+        );
+        assert_eq!(outcome, RaycastOutcome::Handled);
         assert_eq!(
             crate::math::factorization::witness_shard_mutex_acquisitions(),
             0,
@@ -1042,7 +1059,7 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
         );
     }
 
-    // 2. Verify signed / witness-capturing runs still record witnesses via ScopedCompositenessWitnessGuard
+    // 3. Verify signed / witness-capturing runs still record witnesses via ScopedCompositenessWitnessGuard
     {
         let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
         let scoped = crate::math::factorization::ScopedCompositenessWitnessGuard::begin();
