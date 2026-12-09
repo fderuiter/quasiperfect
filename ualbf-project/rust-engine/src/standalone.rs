@@ -696,9 +696,11 @@ where
                 // Unit completed cleanly: atomically promote sidecar records before marking committed.
                 let committed_sidecar = if !outcome.unresolved_candidates.is_empty() {
                     let dst = committed_sidecar_path(&staging_dir, work_unit_id);
-                    if let Err(e) =
-                        write_sidecar_records_atomic(&dst, &outcome.unresolved_candidates)
-                    {
+                    if let Err(e) = write_sidecar_records_atomic(
+                        &dst,
+                        attempt_id,
+                        &outcome.unresolved_candidates,
+                    ) {
                         let mut err_slot = persist_error.lock().unwrap_or_else(|e| e.into_inner());
                         if err_slot.is_none() {
                             *err_slot = Some(format!(

@@ -254,6 +254,7 @@ pub(super) struct InlineTraceBuffer {
     batch_bytes: usize,
     seq: u64,
     stream_ok: bool,
+    last_error: Option<std::io::Error>,
     work_unit_id: usize,
     attempt_id: u64,
     stream_mutex: Option<Arc<Mutex<TcpStream>>>,
@@ -266,6 +267,7 @@ impl InlineTraceBuffer {
             batch_bytes: 0,
             seq: 0,
             stream_ok: true,
+            last_error: None,
             work_unit_id: 0,
             attempt_id: 0,
             stream_mutex: None,
@@ -282,6 +284,7 @@ impl InlineTraceBuffer {
         self.batch_bytes = 0;
         self.seq = 0;
         self.stream_ok = true;
+        self.last_error = None;
         self.work_unit_id = work_unit_id;
         self.attempt_id = attempt_id;
         self.stream_mutex = Some(stream_mutex);
@@ -297,6 +300,12 @@ impl InlineTraceBuffer {
             self.lines.clear();
             self.batch_bytes = 0;
             self.stream_ok = false;
+            if self.last_error.is_none() {
+                self.last_error = Some(std::io::Error::new(
+                    std::io::ErrorKind::NotConnected,
+                    "Trace stream not initialized for work unit",
+                ));
+            }
             return false;
         };
         let msg = Message::TraceChunk {
@@ -312,8 +321,11 @@ impl InlineTraceBuffer {
         }
         self.seq += 1;
         self.batch_bytes = 0;
-        if send_res.is_err() {
+        if let Err(e) = send_res {
             self.stream_ok = false;
+            if self.last_error.is_none() {
+                self.last_error = Some(e);
+            }
             return false;
         }
         true
@@ -334,13 +346,24 @@ impl InlineTraceBuffer {
         self.lines.push(line);
     }
 
-    pub(super) fn finish_unit(&mut self, flush_to_controller: bool) {
-        if flush_to_controller {
+    pub(super) fn finish_unit(&mut self, flush_to_controller: bool) -> std::io::Result<()> {
+        if flush_to_controller && self.stream_ok {
             let _ = self.send_current_batch();
         }
         self.lines.clear();
         self.batch_bytes = 0;
         self.stream_mutex = None;
+        if flush_to_controller && !self.stream_ok {
+            let err = self.last_error.take().unwrap_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "Trace stream transport failed during work unit",
+                )
+            });
+            return Err(err);
+        }
+        self.last_error = None;
+        Ok(())
     }
 
     #[cfg(test)]
@@ -992,9 +1015,11 @@ pub fn run_worker_with_policy(
                 );
                 let unit_sidecar_candidates = sidecar_guard.take();
                 let interrupted = shutdown_flag.load(Ordering::Acquire);
-                if trace_sink.is_some() {
-                    trace_buffer.borrow_mut().finish_unit(!interrupted);
-                }
+                let trace_flush_result = if trace_sink.is_some() {
+                    trace_buffer.borrow_mut().finish_unit(!interrupted)
+                } else {
+                    Ok(())
+                };
                 if let Some(s) = session.as_ref() {
                     s.flush_unit();
                 }
@@ -1027,6 +1052,70 @@ pub fn run_worker_with_policy(
                         explored_ranges,
                         interrupted_by_signal: true,
                     });
+                }
+
+                if let Err(e) = trace_flush_result {
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    session.take();
+                    match reconnect_after_transport_error(
+                        addr,
+                        cluster_token,
+                        handshake_config,
+                        &policy,
+                        &mut consecutive_failures,
+                        "Failed to stream trace chunks to controller",
+                        e,
+                        shutdown_flag,
+                    ) {
+                        ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
+                            reader = new_reader;
+                            stream_mutex = new_stream_mutex;
+                            session = Some(WorkerConnectionSession::spawn(
+                                Arc::clone(&stream_mutex),
+                                heartbeat_interval,
+                            ));
+                            continue;
+                        }
+                        ConnectOutcome::ControllerDraining => {
+                            return Ok(WorkerRunOutput {
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                                interrupted_by_signal: false,
+                            });
+                        }
+                        ConnectOutcome::Interrupted => {
+                            return Ok(WorkerRunOutput {
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                                interrupted_by_signal: true,
+                            });
+                        }
+                        ConnectOutcome::Failed(error) => {
+                            return Err(WorkerFailure {
+                                error,
+                                telemetry: make_telemetry(
+                                    total_branches,
+                                    total_abundance_pruned,
+                                    total_raycast_pruned,
+                                    total_math_interruptions,
+                                    total_boundary_pruned,
+                                ),
+                                explored_ranges,
+                            });
+                        }
+                    }
                 }
 
                 // Collect witnesses generated during this work unit

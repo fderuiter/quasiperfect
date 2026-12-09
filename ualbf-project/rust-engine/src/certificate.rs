@@ -275,7 +275,7 @@ mod tests {
             required_s_r: "123456789".to_string(),
             reason: "factorization_failure".to_string(),
         };
-        crate::distributed::write_sidecar_records_atomic(&sidecar_path, &[rec]).unwrap();
+        crate::distributed::write_sidecar_records_atomic(&sidecar_path, 1, &[rec]).unwrap();
 
         let tiny_budget = SidecarResolutionBudget {
             trial_division_limit: 100,

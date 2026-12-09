@@ -33,7 +33,7 @@ pub fn cleanup_stale_staged_traces(staging_dir: &Path) {
     }
 }
 
-/// Re-queues any committed work unit whose recorded committed trace file is missing on disk,
+/// Re-queues any committed work unit whose recorded committed trace file is missing or unreadable on disk,
 /// preventing a resumed run from merging a truncated `trace.jsonl`.
 pub fn requeue_missing_committed_traces(
     initial_queue: &mut Vec<RangeWorkUnit>,
@@ -43,7 +43,7 @@ pub fn requeue_missing_committed_traces(
     let mut missing_ranges = Vec::new();
     for (range, art) in committed_units.iter() {
         if let Some(ref tp) = art.trace_path {
-            if !Path::new(tp).exists() {
+            if std::fs::File::open(tp).is_err() {
                 missing_ranges.push(range.clone());
             }
         }
@@ -60,7 +60,47 @@ pub fn requeue_missing_committed_traces(
     missing_ranges.len()
 }
 
-/// Re-queues any committed work unit whose recorded committed sidecar file is missing on disk,
+/// Re-queues any committed work unit whose recorded committed witness file is missing, unreadable,
+/// or invalid JSON on disk, preventing a resumed run from dropping witnesses before certification.
+pub fn requeue_missing_or_corrupt_committed_witnesses(
+    initial_queue: &mut Vec<RangeWorkUnit>,
+    completed: &mut Vec<RangeWorkUnit>,
+    committed_units: &mut HashMap<RangeWorkUnit, CommittedUnitArtifact>,
+) -> usize {
+    let mut invalid_ranges = Vec::new();
+    for (range, art) in committed_units.iter() {
+        if let Some(ref wp) = art.witnesses_path {
+            let valid = std::fs::read(wp)
+                .ok()
+                .and_then(|bytes| {
+                    serde_json::from_slice::<crate::distributed::StagedAttemptWitnesses>(&bytes)
+                        .ok()
+                })
+                .is_some();
+            if !valid {
+                invalid_ranges.push(range.clone());
+            }
+        }
+    }
+    if invalid_ranges.is_empty() {
+        return 0;
+    }
+    invalid_ranges.sort_by(|a, b| {
+        a.partition
+            .cmp(&b.partition)
+            .then_with(|| a.start_bound.cmp(&b.start_bound))
+            .then_with(|| a.end_bound.cmp(&b.end_bound))
+    });
+    let invalid_set: HashSet<RangeWorkUnit> = invalid_ranges.iter().cloned().collect();
+    completed.retain(|r| !invalid_set.contains(r));
+    for r in &invalid_ranges {
+        committed_units.remove(r);
+        initial_queue.push(r.clone());
+    }
+    invalid_ranges.len()
+}
+
+/// Re-queues any committed work unit whose recorded committed sidecar file is missing or unreadable on disk,
 /// preventing a resumed run from dropping unresolved candidates before certification.
 pub fn requeue_missing_committed_sidecars(
     initial_queue: &mut Vec<RangeWorkUnit>,
@@ -70,7 +110,7 @@ pub fn requeue_missing_committed_sidecars(
     let mut missing_ranges = Vec::new();
     for (range, art) in committed_units.iter() {
         if let Some(ref sp) = art.sidecar_path {
-            if !Path::new(sp).exists() {
+            if std::fs::File::open(sp).is_err() {
                 missing_ranges.push(range.clone());
             }
         }
@@ -167,6 +207,11 @@ pub fn prepare_checkpoint_state(
     if verify_committed_traces {
         requeue_missing_committed_traces(&mut initial_queue, &mut completed, &mut committed_units);
     }
+    requeue_missing_or_corrupt_committed_witnesses(
+        &mut initial_queue,
+        &mut completed,
+        &mut committed_units,
+    );
     requeue_missing_committed_sidecars(&mut initial_queue, &mut completed, &mut committed_units);
 
     Ok(PreparedCheckpoint {
@@ -381,5 +426,94 @@ mod tests {
         cleanup_completed_checkpoint(&ckpt_str, &staging);
         assert!(!ckpt.exists());
         assert!(!staging.exists());
+    }
+
+    #[test]
+    fn test_prepare_requeues_missing_or_corrupt_witnesses_and_cleans_attempt_tmp_files() {
+        let ckpt = temp_checkpoint_path("witness_requeue");
+        let ckpt_str = ckpt.to_string_lossy().to_string();
+        let staging = staging_dir_for_checkpoint(&ckpt_str);
+        cleanup_completed_checkpoint(&ckpt_str, &staging);
+
+        std::fs::create_dir_all(&staging).unwrap();
+        let valid_witness = staging.join("committed_unit_0_witnesses.json");
+        let missing_witness = staging.join("committed_unit_1_witnesses.json");
+        let corrupt_witness = staging.join("committed_unit_2_witnesses.json");
+        let stale_witness_tmp = staging.join("committed_unit_0_witnesses.json.attempt_7.tmp");
+        let stale_sidecar_tmp = staging.join("committed_unit_0_sidecar.jsonl.attempt_7.tmp");
+
+        std::fs::write(
+            &valid_witness,
+            r#"{"lattice_witnesses":[],"compositeness_witnesses":[]}"#,
+        )
+        .unwrap();
+        std::fs::write(&corrupt_witness, "{not valid json").unwrap();
+        std::fs::write(&stale_witness_tmp, "partial").unwrap();
+        std::fs::write(&stale_sidecar_tmp, "partial").unwrap();
+
+        let u0 = sample_unit(1, 2);
+        let u1 = sample_unit(2, 3);
+        let u2 = sample_unit(3, 4);
+        let cfg = HandshakeConfig::default_from_policy();
+        let schema = CheckpointSchema {
+            active: vec![],
+            pending: vec![],
+            completed: vec![u0.clone(), u1.clone(), u2.clone()],
+            retries: vec![],
+            committed_units: vec![
+                CommittedUnitArtifact {
+                    work_unit_id: 0,
+                    range: u0.clone(),
+                    telemetry: CommittedUnitTelemetry::default(),
+                    trace_path: None,
+                    witnesses_path: Some(valid_witness.to_string_lossy().to_string()),
+                    sidecar_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 1,
+                    range: u1.clone(),
+                    telemetry: CommittedUnitTelemetry::default(),
+                    trace_path: None,
+                    witnesses_path: Some(missing_witness.to_string_lossy().to_string()),
+                    sidecar_path: None,
+                },
+                CommittedUnitArtifact {
+                    work_unit_id: 2,
+                    range: u2.clone(),
+                    telemetry: CommittedUnitTelemetry::default(),
+                    trace_path: None,
+                    witnesses_path: Some(corrupt_witness.to_string_lossy().to_string()),
+                    sidecar_path: None,
+                },
+            ],
+            next_attempt_id: 8,
+            handshake_config: Some(cfg.clone()),
+        };
+        write_checkpoint_atomic(&ckpt_str, &schema).unwrap();
+
+        let prepared = prepare_checkpoint_state(
+            &ckpt_str,
+            false,
+            true,
+            vec![u0.clone(), u1.clone(), u2.clone()],
+            &cfg,
+        )
+        .unwrap();
+
+        assert!(
+            !stale_witness_tmp.exists(),
+            "attempt-scoped witness .tmp file must be cleaned up on resume"
+        );
+        assert!(
+            !stale_sidecar_tmp.exists(),
+            "attempt-scoped sidecar .tmp file must be cleaned up on resume"
+        );
+        assert_eq!(prepared.completed, vec![u0.clone()]);
+        assert_eq!(prepared.initial_queue, vec![u1.clone(), u2.clone()]);
+        assert!(prepared.committed_units.contains_key(&u0));
+        assert!(!prepared.committed_units.contains_key(&u1));
+        assert!(!prepared.committed_units.contains_key(&u2));
+
+        cleanup_completed_checkpoint(&ckpt_str, &staging);
     }
 }
