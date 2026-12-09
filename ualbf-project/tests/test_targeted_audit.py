@@ -8,9 +8,10 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 import auditor
 import cli_util
-import pytest
 from auditor_lib.manifest_lean import _derive_lean_module_imports
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent

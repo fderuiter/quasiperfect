@@ -10,7 +10,6 @@ from typing import Any
 
 import hash_util
 import manifest_util
-
 from spec_export_lib import SPEC_FILES
 from spec_export_lib.c_gen import generate_c_headers, generate_c_schema_header
 from spec_export_lib.docs_sync import sync_env_docs, sync_toolchain_docs

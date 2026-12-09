@@ -2,8 +2,9 @@ import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import check_python_quality
 import pytest
+
+import check_python_quality
 
 project_root = Path(__file__).resolve().parent.parent
 

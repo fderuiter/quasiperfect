@@ -13,8 +13,9 @@ Covers:
 
 from pathlib import Path
 
-import check_action_pins
 import pytest
+
+import check_action_pins
 
 project_root = Path(__file__).resolve().parent.parent
 scripts_dir = project_root / "scripts"

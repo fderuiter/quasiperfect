@@ -15,8 +15,9 @@ import sys
 import types
 from pathlib import Path
 
-import cli_util
 import pytest
+
+import cli_util
 import verify_cert
 from verify_cert import (
     _build_validator_env,

@@ -15,9 +15,6 @@ import pytest
 
 pytest.importorskip("cryptography")
 
-import cert_util
-import hash_util
-import verify_cert
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
@@ -25,6 +22,10 @@ from cryptography.hazmat.primitives.serialization import (
     Encoding,
     PublicFormat,
 )
+
+import cert_util
+import hash_util
+import verify_cert
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REAL_MANIFEST_PATH = os.path.join(PROJECT_DIR, "proof_manifest.json")

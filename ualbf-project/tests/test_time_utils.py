@@ -17,7 +17,7 @@ from time_utils import (
     decompose_duration,
     format_hhmmss,
     get_current_timestamp,
-)  # noqa: E402
+)
 
 
 def test_decompose_duration_zero_and_negative():

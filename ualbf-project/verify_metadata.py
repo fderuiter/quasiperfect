@@ -36,7 +36,7 @@ from metadata_lib.lean_scan import (  # noqa: F401
     strip_comments,
     validate_axiomatic_bounds_manifest,
 )
-from metadata_lib.runner import run_verification  # noqa: F401
+from metadata_lib.runner import run_verification
 
 __version__ = "0.1.0"
 

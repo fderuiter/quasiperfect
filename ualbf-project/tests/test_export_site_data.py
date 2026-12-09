@@ -21,12 +21,12 @@ from pathlib import Path
 
 import pytest
 
+import export_site_data
+import hash_util
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MONOREPO_ROOT = PROJECT_ROOT.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
-
-import export_site_data
-import hash_util
 
 
 def _copy_minimal_repo(tmp_path: Path) -> Path:
