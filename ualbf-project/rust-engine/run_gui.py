@@ -82,11 +82,14 @@ from dashboard.lifecycle import (
 from dashboard.persistence import MAX_BOUND_HISTORY, PersistenceMixin
 from dashboard.pipeline import LOG_THROTTLE_SEC, PipelineMixin
 from dashboard.rendering import (
+    COMPACT_HEADER_TEXT,
     HEADER_ART,
     LEAN_THEOREMS,
     MAX_LOG_LINES,
     REFRESH_HZ,
     RenderMixin,
+    build_compact_header,
+    build_header_art,
     safe_addstr,
 )
 from dashboard.telemetry import TelemetryMixin
@@ -125,6 +128,7 @@ def validate_preflight(
 
 __all__ = [
     "ActionOutcome",
+    "COMPACT_HEADER_TEXT",
     "CursesGUI",
     "HAGIS_COHEN_LOWER_BOUND_EXP",
     "HEADER_ART",
@@ -155,6 +159,8 @@ __all__ = [
     "_ENGINE_NAME",
     "__version__",
     "_load_engine_metadata",
+    "build_compact_header",
+    "build_header_art",
     "get_dashboard_telemetry_interval",
     "main",
     "parse_args",
@@ -215,6 +221,11 @@ class CursesGUI(
         ) = collections.deque(maxlen=MAX_LOG_LINES)
         self.log_scroll_offset = 0
         self.auto_follow = True
+        self.input_mode = "none"
+        self.search_query = ""
+        self.filter_query = getattr(args, "filter", "") or ""
+        self.level_filter = "all"
+        self.search_match_index: int | None = None
         self.script_dir = _SCRIPT_DIR
 
         # ── Bounds ──────────────────────────────────────────────────────
@@ -253,9 +264,13 @@ class CursesGUI(
         self.target_bound_max = str(self.bound_max)
         self.search_exhaustive = False
         self.scope_sieve_limit = self.sieve_limit
+        self.scope_effective_sieve_limit: int | None = None
         self.scope_max_exponent = self.max_exponent
         self.scope_notice = self._format_scope_notice(
-            self.scope_sieve_limit, self.scope_max_exponent, self.search_exhaustive
+            self.scope_sieve_limit,
+            self.scope_max_exponent,
+            self.search_exhaustive,
+            self.scope_effective_sieve_limit,
         )
         self.search_scope_status = self._format_scope_summary()
         self.verified_floor = VERIFIED_BASELINE

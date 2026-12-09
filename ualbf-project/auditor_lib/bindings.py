@@ -21,10 +21,6 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
         lean_known_symbols.add(name)
         lean_known_symbols.add(name.split(".")[-1])
 
-    for k in manifest.get("verus_hashes", {}):
-        lean_known_symbols.add(k)
-        lean_known_symbols.add(k.split("::")[-1])
-
     lean_dir = os.path.join(repo_root, "lean4-proofs")
     if os.path.exists(lean_dir):
         for root, _, files in os.walk(lean_dir):
@@ -46,12 +42,7 @@ def verify_cross_language_bindings(bindings, manifest, repo_root):
                     except Exception:
                         pass
 
-    verus_known_symbols = set(manifest.get("verus_hashes", {}).keys())
-    for k in list(verus_known_symbols):
-        verus_known_symbols.add(k.split("::")[-1])
-
-    for s in lean_known_symbols:
-        verus_known_symbols.add(s)
+    verus_known_symbols = set(lean_known_symbols)
 
     rust_engine_src = os.path.join(repo_root, "rust-engine", "src")
     if os.path.exists(rust_engine_src):
@@ -123,8 +114,6 @@ def parse_semantic_verification_report(report_path, manifest=None, repo_root=Non
             short_name = t["name"].split(".")[-1]
             thm_checksum_map[short_name] = t.get("checksum", "")
 
-    verus_hashes = manifest.get("verus_hashes", {}) if manifest else {}
-
     for block in section_blocks:
         if not block.strip().startswith("##"):
             continue
@@ -194,30 +183,24 @@ def parse_semantic_verification_report(report_path, manifest=None, repo_root=Non
                     component_hashes[sym] = found_hash
 
         for v_id in verus_identifiers:
-            if v_id in verus_hashes:
-                component_hashes[v_id] = verus_hashes[v_id]
-            else:
-                found_hash = None
-                for v_file in verus_files:
-                    full_p = os.path.join(repo_root, v_file)
-                    if os.path.exists(full_p):
-                        found_hash = hash_util.hash_file_bounded(full_p)
-                        break
-                if found_hash:
-                    component_hashes[v_id] = found_hash
+            found_hash = None
+            for v_file in verus_files:
+                full_p = os.path.join(repo_root, v_file)
+                if os.path.exists(full_p):
+                    found_hash = hash_util.hash_file_bounded(full_p)
+                    break
+            if found_hash:
+                component_hashes[v_id] = found_hash
 
         for r_fn in rust_functions:
-            if r_fn in verus_hashes:
-                component_hashes[r_fn] = verus_hashes[r_fn]
-            else:
-                found_hash = None
-                for r_file in rust_files:
-                    full_p = os.path.join(repo_root, r_file)
-                    if os.path.exists(full_p):
-                        found_hash = hash_util.hash_file_bounded(full_p)
-                        break
-                if found_hash:
-                    component_hashes[r_fn] = found_hash
+            found_hash = None
+            for r_file in rust_files:
+                full_p = os.path.join(repo_root, r_file)
+                if os.path.exists(full_p):
+                    found_hash = hash_util.hash_file_bounded(full_p)
+                    break
+            if found_hash:
+                component_hashes[r_fn] = found_hash
 
         file_checksums = {}
         for f_path in sorted(list(set(lean_files + verus_files + rust_files))):

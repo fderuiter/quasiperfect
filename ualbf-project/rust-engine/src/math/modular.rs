@@ -491,7 +491,7 @@ impl RootIterator {
 
     /// Yield the next CRT root as an arbitrary-precision `BigUint`.
     /// Sets `self.math_interruption = true` and stops if CRT solving fails (fail-closed).
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn next_big(&mut self) -> Option<num_bigint::BigUint> {
         if self.done || self.prime_roots.is_empty() {
             return None;

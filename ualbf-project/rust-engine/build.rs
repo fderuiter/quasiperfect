@@ -446,33 +446,42 @@ pub fn validate_schema_hash_sync(
 
 pub fn validate_bounds_hash_sync(
     manifest_content: &str,
-    export_content: &str,
+    manifest_constants_content: &str,
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
     hasher.update(manifest_content.as_bytes());
     let current_manifest_hash = hex::encode(hasher.finalize());
 
-    if let Some(idx) = export_content.find("pub const EXPORTED_BOUNDS_MANIFEST_HASH") {
-        let rest = &export_content[idx..];
-        let start = rest.find('"').unwrap_or(0) + 1;
-        let end = rest[start..].find('"').unwrap_or(0) + start;
-        if start < end {
-            let recorded_hash = &rest[start..end];
-            if current_manifest_hash != recorded_hash {
-                return Err(format!(
-                    "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
-                     The contents of 'bounds_manifest.json' have changed, but the Lean specifications \
-                     have not been regenerated. This risks a silent desynchronization between \
-                     mathematical bounds and verified specifications.\n\
-                     Current hash : {}\n\
-                     Recorded hash: {}\n\
-                     Please run `scripts/export_lean_specs.py` (or `make rust`) to update the exported \
-                     specifications before building the engine.",
-                    current_manifest_hash, recorded_hash
-                ));
-            }
-        }
+    let idx = manifest_constants_content
+        .find("pub const MANIFEST_HASH")
+        .ok_or_else(|| {
+            "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+             `MANIFEST_HASH` constant not found in `src/manifest_constants.rs`.\n\
+             Please run `scripts/export_lean_specs.py` (or `make rust`) to regenerate \
+             `src/manifest_constants.rs` before building the engine."
+                .to_string()
+        })?;
+    let rest = &manifest_constants_content[idx..];
+    let start = rest.find('"').ok_or_else(|| {
+        "FATAL: Malformed `MANIFEST_HASH` in `src/manifest_constants.rs`.".to_string()
+    })? + 1;
+    let end = rest[start..].find('"').ok_or_else(|| {
+        "FATAL: Malformed `MANIFEST_HASH` in `src/manifest_constants.rs`.".to_string()
+    })? + start;
+    let recorded_hash = &rest[start..end];
+    if current_manifest_hash != recorded_hash {
+        return Err(format!(
+            "FATAL: Mathematical Bound Synchronization Guardrail Triggered!\n\
+             The contents of 'bounds_manifest.json' have changed, but the generated constants \
+             have not been regenerated. This risks a silent desynchronization between \
+             mathematical bounds and verified specifications.\n\
+             Current hash : {}\n\
+             Recorded hash: {}\n\
+             Please run `scripts/export_lean_specs.py` (or `make rust`) to update the exported \
+             specifications before building the engine.",
+            current_manifest_hash, recorded_hash
+        ));
     }
     Ok(())
 }
@@ -831,7 +840,7 @@ fn main() {
     hasher.update(manifest_content.as_bytes());
     let current_manifest_hash = hex::encode(hasher.finalize());
 
-    let lean_export_path = PathBuf::from(&manifest_dir).join("src/lean_export.rs");
+    let manifest_constants_path = PathBuf::from(&manifest_dir).join("src/manifest_constants.rs");
 
     // --- Schema Manifest Synchronization Guardrail ---
     let schema_manifest_path = PathBuf::from(&manifest_dir).join("../schema_manifest.json");
@@ -868,14 +877,14 @@ fn main() {
         }
     }
 
-    if lean_export_path.exists() {
-        let export_content =
-            fs::read_to_string(&lean_export_path).expect("Failed to read lean_export.rs");
-        if let Err(e) = validate_bounds_hash_sync(&manifest_content, &export_content) {
+    if manifest_constants_path.exists() {
+        let manifest_constants_content = fs::read_to_string(&manifest_constants_path)
+            .expect("Failed to read manifest_constants.rs");
+        if let Err(e) = validate_bounds_hash_sync(&manifest_content, &manifest_constants_content) {
             panic!("{}", e);
         }
     } else {
-        println!("cargo:warning=lean_export.rs not found, skipping manifest hash check. Please ensure specifications are exported.");
+        println!("cargo:warning=manifest_constants.rs not found, skipping manifest hash check. Please ensure specifications are exported.");
     }
 
     // --- Proof Manifest Check ---

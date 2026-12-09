@@ -6,23 +6,23 @@ edition = "2021"
 [dependencies]
 ualbf-macros = { path = "ualbf-macros" }
 clap = { version = "4", features = ["derive"] }
-num-bigint = "0.4"
+num-bigint = "0.5"
+num-integer = "0.1"
 num-traits = "0.2"
 rayon = "1.8"
 primal = "0.3"
 smallvec = { version = "1.13", features = ["serde"] }
 prime_factorization = "1.0.5"
 crossbeam-channel = "0.5"
-ethnum = "1.5.3"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["rand_core", "alloc", "zeroize"], optional = true }
-rand = { version = "0.8", optional = true }
+rand = { version = "0.9", optional = true }
 sha2 = { version = "0.11.0" }
 hex = { version = "0.4.3" }
 serde_json = "1.0.150"
 serde = { version = "1.0.228", features = ["derive"] }
-bnum = { version = "0.14.4", features = ["num-integer", "num-traits", "serde"] }
+bnum = { version = "0.14.4", features = ["numtraits", "serde"] }
 verification-lib = { version = "0.1.0", path = "../verification-lib" }
-signal-hook = "0.3"
+signal-hook = "0.4"
 lll-rs = { version = "0.2.0", optional = true }
 rug = { version = "1.30.0", optional = true }
 

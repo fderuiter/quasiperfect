@@ -23,7 +23,15 @@ py-modules = [
     "time_utils",
     "reference_search",
 ]
-packages = ["dashboard", "auditor_lib", "verifier_lib", "cert_lib"]
+packages = [
+    "dashboard",
+    "auditor_lib",
+    "verifier_lib",
+    "cert_lib",
+    "docs_validation_lib",
+    "spec_export_lib",
+    "metadata_lib",
+]
 
 [tool.ruff]
 # Exclude standard build directories, Lean packages, Nix outputs, and various local python virtual environments
@@ -50,6 +58,7 @@ ignore = ["E501", "E203"]
 [tool.ruff.lint.per-file-ignores]
 "ualbf-project/paper/ingest_cert.py" = ["E402"]
 "ualbf-project/scripts/export_lean_specs.py" = ["E402"]
+"ualbf-project/scripts/validate_docs.py" = ["E402"]
 "ualbf-project/scripts/validate_paper.py" = ["E402"]
 "ualbf-project/scripts/verify_paper_sync.py" = ["E402"]
 "ualbf-project/tests/test_env_manifest.py" = ["E402"]
@@ -80,6 +89,21 @@ exclude = [
 [[tool.mypy.overrides]]
 module = ["verification_lib", "cryptography", "cryptography.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+    "docs_validation_lib",
+    "docs_validation_lib.*",
+    "spec_export_lib",
+    "spec_export_lib.*",
+    "metadata_lib",
+    "metadata_lib.*",
+    "validate_docs",
+    "export_lean_specs",
+    "verify_metadata",
+    "verify_paper_sync",
+]
+disallow_untyped_defs = true
 
 [tool.coverage.run]
 source = [".", "paper"]

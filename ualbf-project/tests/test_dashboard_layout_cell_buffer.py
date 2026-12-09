@@ -268,3 +268,45 @@ def test_cell_buffer_footer_clock_separation_all_run_states(monkeypatch):
                         )
                         assert quit_idx + len("q=Quit") < clock_idx
                         assert " " in footer_row[quit_idx + len("q=Quit") : clock_idx]
+
+
+def test_cell_buffer_search_and_filter_modes_across_70x24_and_100x40(monkeypatch):
+    """Verify borders, Event Stream visibility, and footer clock separation in search/filter modes."""
+    monkeypatch.setattr(
+        "dashboard.rendering.time_utils.get_current_timestamp",
+        lambda fmt="%H:%M:%S": " 12:34:56 " if fmt.startswith(" ") else "12:34:56",
+    )
+
+    for height, width in ((24, 70), (40, 100)):
+        gui, buf = _make_gui_with_cell_buffer(monkeypatch, height=height, width=width)
+        gui._log("Sieve: p=5", "info")
+        gui._log("Started Phase 2: DFS", "phase")
+        gui._log("Engine error: test", "error")
+
+        # Active live filter + search highlight in modal prompt
+        gui.handle_key(ord("\\"))
+        for ch in "error|DFS":
+            gui.handle_key(ord(ch))
+        gui.handle_key(10)
+        gui.handle_key(ord("/"))
+        for ch in "DFS":
+            gui.handle_key(ord(ch))
+
+        gui._render()
+        layout = gui._compute_layout(height, width)
+        assert layout.log_panel is not None
+        assert layout.log_panel.h >= 3
+        assert layout.log_visible_rows >= 1
+        _assert_box_vertical_borders_intact(
+            buf,
+            layout.log_panel.y,
+            layout.log_panel.x,
+            layout.log_panel.w,
+            layout.log_panel.h,
+        )
+
+        footer_row = buf.row_text(height - 1)
+        clock_idx = footer_row.find("12:34:56")
+        assert clock_idx > 0
+        assert footer_row[clock_idx - 1] == " "
+        assert "Search: DFS_" in footer_row[:clock_idx]

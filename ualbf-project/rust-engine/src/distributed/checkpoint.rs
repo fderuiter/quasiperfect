@@ -2,7 +2,7 @@ use crate::math::factorization::CompositenessWitness;
 use crate::types::{PrimePower, Uint, UintExt};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -280,7 +280,6 @@ pub(super) struct ActiveWorkerState {
     pub(super) work_unit_id: usize,
     pub(super) attempt_id: u64,
     pub(super) active_task: RangeWorkUnit,
-    #[allow(dead_code)]
     pub(super) last_heartbeat: Instant,
 }
 
@@ -543,20 +542,83 @@ pub use crate::distributed_sidecar::{
     committed_sidecar_path, merge_committed_sidecars, write_sidecar_records_atomic,
 };
 
+#[derive(Default)]
+pub(super) struct StagedTraceState {
+    pub(super) writer: Option<BufWriter<std::fs::File>>,
+    pub(super) expected_seq: u64,
+    pub(super) has_written: bool,
+    pub(super) failure: Option<String>,
+}
+
+pub(super) type StagedTraceMap = HashMap<(usize, u64), Arc<Mutex<StagedTraceState>>>;
 pub(super) type StagedSidecarMap =
     HashMap<(usize, u64), Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>>;
 pub(super) type PromotedUnitPaths = (Option<String>, Option<String>, Option<String>);
 
+pub(super) fn write_witnesses_atomic(
+    dest: &Path,
+    attempt_id: u64,
+    witnesses: &StagedAttemptWitnesses,
+) -> std::io::Result<()> {
+    let json = serde_json::to_vec(witnesses)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let tmp_path = PathBuf::from(format!(
+        "{}.attempt_{}.tmp",
+        dest.to_string_lossy(),
+        attempt_id
+    ));
+    let write_res = (|| -> std::io::Result<()> {
+        {
+            let mut file = std::fs::File::create(&tmp_path)?;
+            file.write_all(&json)?;
+            file.flush()?;
+            file.sync_all()?;
+        }
+        std::fs::rename(&tmp_path, dest)?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_res
+}
+
 pub(super) fn discard_staged_attempt(
     staging_dir: &Path,
+    staged_traces: &Mutex<StagedTraceMap>,
     staged_witnesses: &Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>,
     staged_sidecars: &Mutex<StagedSidecarMap>,
     work_unit_id: usize,
     attempt_id: u64,
 ) {
+    let trace_state = staged_traces
+        .lock()
+        .ok()
+        .and_then(|mut map| map.remove(&(work_unit_id, attempt_id)));
+    if let Some(state_mutex) = trace_state {
+        if let Ok(mut st) = state_mutex.lock() {
+            st.writer.take();
+        }
+    }
     let trace_file = staged_trace_path(staging_dir, work_unit_id, attempt_id);
     if trace_file.exists() {
         let _ = std::fs::remove_file(&trace_file);
+    }
+    let witness_tmp = PathBuf::from(format!(
+        "{}.attempt_{}.tmp",
+        committed_witnesses_path(staging_dir, work_unit_id).to_string_lossy(),
+        attempt_id
+    ));
+    if witness_tmp.exists() {
+        let _ = std::fs::remove_file(&witness_tmp);
+    }
+    let sidecar_tmp = PathBuf::from(format!(
+        "{}.attempt_{}.tmp",
+        committed_sidecar_path(staging_dir, work_unit_id).to_string_lossy(),
+        attempt_id
+    ));
+    if sidecar_tmp.exists() {
+        let _ = std::fs::remove_file(&sidecar_tmp);
     }
     if let Ok(mut map) = staged_witnesses.lock() {
         map.remove(&(work_unit_id, attempt_id));
@@ -608,7 +670,10 @@ pub fn merge_committed_traces_with_hash(
     for (_, path_str) in &sorted {
         let p = Path::new(path_str);
         if !p.exists() {
-            continue;
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("Committed trace artifact missing: '{}'", path_str),
+            ));
         }
         let mut in_file = std::fs::File::open(p)?;
         in_file.read_to_string(&mut buffer)?;
@@ -620,7 +685,7 @@ pub fn merge_committed_traces_with_hash(
     crate::trace::canonicalize_trace_content_to_file(&buffer, output_path)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn merge_committed_traces(
     trace_paths: &[(usize, String)],
     output_path: &str,
@@ -712,7 +777,7 @@ pub fn load_checkpoint_state(
     }
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn load_checkpoint_or_fallback(
     checkpoint_path: &str,
     default_units: Vec<RangeWorkUnit>,

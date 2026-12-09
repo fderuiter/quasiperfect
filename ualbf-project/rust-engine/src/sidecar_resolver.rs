@@ -881,7 +881,7 @@ pub fn resolve_unresolved_candidates(
                     rem_str: String::new(),
                 };
                 if let Some(r) = reporter {
-                    let _ = r.send(event);
+                    crate::events::send_event(r, event);
                 } else if let Ok(json) = serde_json::to_string(&event) {
                     println!("{}", json);
                 }

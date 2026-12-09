@@ -87,13 +87,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--sieve-limit",
         type=int,
         default=_SIEVE_LIMIT,
-        help=f"Prime sieve upper limit (default: {_SIEVE_LIMIT})",
+        help=f"Prime sieve upper limit (0 = dynamic; default: {_SIEVE_LIMIT})",
     )
     p.add_argument(
         "--max-exponent",
         type=int,
         default=_MAX_EXPONENT,
-        help=f"Maximum even exponent for prime powers (default: {_MAX_EXPONENT})",
+        help=f"Maximum even exponent for prime powers (0 = dynamic/unbounded; default: {_MAX_EXPONENT})",
     )
     p.add_argument(
         "--prefix-stop",
@@ -158,6 +158,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--allow-ephemeral-signing-key",
         action="store_true",
         help="Allow generating an ephemeral Ed25519 signing key for local testing",
+    )
+    p.add_argument(
+        "-F",
+        "--filter",
+        type=str,
+        default="",
+        help="Initial case-insensitive '|'-separated live filter for Event Stream logs",
     )
     args = p.parse_args(argv)
     if args.threads is not None and args.threads < 1:

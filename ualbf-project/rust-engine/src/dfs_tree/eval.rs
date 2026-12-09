@@ -2,52 +2,57 @@ use crate::math_utils::SigmaCache;
 use crate::raycast::{phase4_exact_ray_casting, RaycastOutcome};
 use crate::schema_generated::Prefix;
 use crate::types::{Int, PrimePower, Uint, UintExt};
+#[cfg(test)]
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+#[cfg(test)]
+use super::bounds::DfsTelemetry;
 use super::bounds::{
     compute_dynamic_best_achievable_fp, get_div_5_coprime_3_bound, get_min_prime_factors,
     get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
-    get_target_abundance_num, is_axiomatic_proof_mode, DfsTelemetry, LAST_TELEMETRY,
+    get_target_abundance_num, is_axiomatic_proof_mode, LAST_TELEMETRY, TELEMETRY_UNINITIALIZED,
 };
 use super::lean_callbacks::DfsContext;
 
-#[allow(dead_code)]
+static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn telemetry_now_ms() -> u64 {
+    TELEMETRY_EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+pub(super) fn should_emit_leaf_telemetry_with<F>(
+    leaf_count: usize,
+    last_telemetry: &AtomicU64,
+    interval_ms: u64,
+    now_ms_fn: F,
+) -> bool
+where
+    F: FnOnce() -> u64,
+{
+    if !leaf_count.is_multiple_of(1024) {
+        return false;
+    }
+    let now_ms = now_ms_fn();
+    let last = last_telemetry.load(Ordering::Relaxed);
+    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
+    elapsed_ok
+        && last_telemetry
+            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+}
+
+#[cfg(test)]
 pub(super) fn should_enable_trace(enable_trace_flag: bool) -> bool {
     cfg!(feature = "signing") || enable_trace_flag
 }
 
-#[allow(dead_code)]
-pub fn phase2_and_4_fused(
-    components: &[PrimePower],
-    stop_threshold: &Uint,
-    target_min: &Uint,
-    target_bound: &Uint,
-    illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    sigma_cache: &SigmaCache,
-    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
-    partition: crate::obstruction::Mod3Partition,
-    trace_path: &str,
-) -> DfsTelemetry {
-    let trace_enabled = should_enable_trace(crate::policy::get_safe_config().enable_trace);
-    phase2_and_4_fused_with_trace(
-        components,
-        stop_threshold,
-        target_min,
-        target_bound,
-        illegal_valuations,
-        suffix_abundance,
-        sigma_cache,
-        reporter,
-        partition,
-        trace_enabled,
-        trace_path,
-    )
-}
-
-#[allow(dead_code, clippy::too_many_arguments)]
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(super) fn phase2_and_4_fused_with_trace(
     components: &[PrimePower],
     stop_threshold: &Uint,
@@ -62,13 +67,16 @@ pub(super) fn phase2_and_4_fused_with_trace(
     trace_path: &str,
 ) -> DfsTelemetry {
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::Phase {
-            phase: 2,
-            name: format!(
-                "Fused DFS Construction & Ray-Casting ({})",
-                partition.as_str()
-            ),
-        });
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::Phase {
+                phase: 2,
+                name: format!(
+                    "Fused DFS Construction & Ray-Casting ({})",
+                    partition.as_str()
+                ),
+            },
+        );
     }
 
     // Pre-compute the highest index where 3 and 5 appear in the sorted components
@@ -211,18 +219,21 @@ pub(super) fn phase2_and_4_fused_with_trace(
     }
     let density = (total_branches as f64) / (total_weight_scaled as f64 + 1.0); // simple proxy for density
     if let Some(r) = reporter {
-        let _ = r.send(crate::events::SearchEvent::DFSComplete {
-            total_branches,
-            ap,
-            rp,
-            bp,
-            math_interruptions: math_interruptions.load(Ordering::Relaxed),
-            range: crate::distributed::RangeWorkUnit {
-                partition,
-                start_bound: vec![],
-                end_bound: vec![],
+        crate::events::send_event(
+            r,
+            crate::events::SearchEvent::DFSComplete {
+                total_branches,
+                ap,
+                rp,
+                bp,
+                math_interruptions: math_interruptions.load(Ordering::Relaxed),
+                range: crate::distributed::RangeWorkUnit {
+                    partition,
+                    start_bound: vec![],
+                    end_bound: vec![],
+                },
             },
-        });
+        );
     }
     DfsTelemetry {
         total_branches,
@@ -236,7 +247,7 @@ pub(super) fn phase2_and_4_fused_with_trace(
 
 /// Claims the first available slot in the active-primes array.
 /// Returns the slot index.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
     for (idx, slot) in slots.iter().enumerate() {
         if slot
@@ -253,7 +264,7 @@ pub(super) fn claim_active_slot(slots: &[AtomicU64], prime: u64) -> usize {
 }
 
 /// Releases a slot in the active-primes array.
-#[allow(dead_code)]
+#[cfg(test)]
 pub(super) fn release_active_slot(slots: &[AtomicU64], idx: usize, prime: u64) {
     let _ = slots[idx].compare_exchange(prime, 0, Ordering::Relaxed, Ordering::Relaxed);
 }
@@ -300,47 +311,56 @@ pub(super) fn can_reach_sigma_div_by_3(
     false
 }
 
-pub fn check_and_evaluate_node(
-    curr: &mut Prefix,
-    components: &[PrimePower],
-    stop_threshold: &Uint,
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn emit_node_trace_event(
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    curr: &Prefix,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+    reason: crate::trace::PruneReason,
+    verification_status: &'static str,
+) {
+    if let Some(tx) = trace_tx {
+        let mut f_vec = smallvec::SmallVec::new();
+        f_vec.extend_from_slice(&curr.factors);
+        let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
+        tx.emit_trace_event(crate::trace::TraceEvent {
+            work_unit_id,
+            step_index,
+            partition: Some(partition),
+            factors: f_vec,
+            n_l: curr.n_l,
+            s_l: curr.s_l,
+            reason,
+            verification_status,
+        });
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_target_bound_and_direct_qpn(
+    curr: &Prefix,
     target_min: &Uint,
     target_bound: &Uint,
-    illegal_valuations: &[(Int, Int)],
-    suffix_abundance: &[u128],
-    count: &AtomicUsize,
-    pruned_count: &AtomicUsize,
-    abundance_pruned: &AtomicUsize,
-    completed_weight_scaled: &AtomicUsize,
-    math_interruptions: &AtomicUsize,
-    total_weight_scaled: usize,
-    active_primes: &Arc<[AtomicU64]>,
-    sigma_cache: &SigmaCache,
     reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
-    max_idx_3: usize,
-    max_idx_5: usize,
-    backbone: &crate::backbone::SearchBackbone,
     trace_tx: Option<&dyn crate::trace::TraceEmitter>,
     work_unit_id: usize,
     step_counter: &AtomicU64,
     partition: crate::obstruction::Mod3Partition,
 ) -> bool {
     if curr.n_l > *target_bound {
-        if let Some(tx) = trace_tx {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::TargetBound,
-                verification_status: "lean: UALBF.Engine.ruleA_safe",
-            });
-        }
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::TargetBound,
+            "lean: UALBF.Engine.ruleA_safe",
+        );
         return false;
     }
 
@@ -361,16 +381,35 @@ pub fn check_and_evaluate_node(
         };
         if is_qpn {
             if let Some(r) = reporter {
-                let _ = r.send(crate::events::SearchEvent::Candidate {
-                    len: curr.factors.len(),
-                    factors_str: curr.n_l.to_string(),
-                    rem_str: String::new(),
-                });
+                crate::events::send_event(
+                    r,
+                    crate::events::SearchEvent::Candidate {
+                        len: curr.factors.len(),
+                        factors_str: curr.n_l.to_string(),
+                        rem_str: String::new(),
+                    },
+                );
             }
             return false;
         }
     }
 
+    true
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_touchard_and_mod3_reachability(
+    curr: &Prefix,
+    components: &[PrimePower],
+    target_bound: &Uint,
+    abundance_pruned: &AtomicUsize,
+    backbone: &crate::backbone::SearchBackbone,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
     // Touchard mod-24 filter reachability check dispatched through proof mode guard
     if crate::pruning_dispatch::dispatch_touchard_reachability_check(
         curr.sigma_mod24,
@@ -379,23 +418,17 @@ pub fn check_and_evaluate_node(
         components,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
-        if let Some(tx) = trace_tx {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::Touchard {
-                    sigma_mod24: curr.sigma_mod24,
-                },
-                verification_status: "lean: UALBF.Engine.TouchardBridge.reachability_soundness",
-            });
-        }
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::Touchard {
+                sigma_mod24: curr.sigma_mod24,
+            },
+            "lean: UALBF.Engine.TouchardBridge.reachability_soundness",
+        );
         return false;
     }
 
@@ -414,47 +447,35 @@ pub fn check_and_evaluate_node(
             && !can_reach_sigma_div_by_3(&curr.active_mask, curr.last_idx, components)
         {
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
-            if let Some(tx) = trace_tx {
-                let mut f_vec = smallvec::SmallVec::new();
-                f_vec.extend_from_slice(&curr.factors);
-                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                tx.emit_trace_event(crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::Mod3Reachability { s_l_mod3 },
-                    verification_status:
-                        "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
-                });
-            }
+            emit_node_trace_event(
+                trace_tx,
+                curr,
+                work_unit_id,
+                step_counter,
+                partition,
+                crate::trace::PruneReason::Mod3Reachability { s_l_mod3 },
+                "lean: UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
+            );
             return false;
         }
     }
-    if curr.factors.len() >= 4 {
-        if let Some(r) = reporter {
-            let factors_str = curr
-                .factors
-                .iter()
-                .map(|f| f.to_string())
-                .collect::<Vec<_>>()
-                .join(",");
-            let _ = r.send(crate::events::SearchEvent::Prefix {
-                len: curr.factors.len(),
-                factors_str,
-            });
-        }
-    }
+    true
+}
 
-    // Unconditional Starvation Kill: Can we reach 2.0 if we add the mathematical
-    // maximum possible number of allowed factors?
-
-    // Calculate the maximum number of new prime factors we can possibly add
-    // without exceeding the target_bound over the full universe of odd prime powers.
-    let max_allowed_universe = backbone.max_allowed_factors(curr.last_idx, curr.n_l, *target_bound);
-
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_static_starvation_and_overflow(
+    curr: &Prefix,
+    suffix_abundance: &[u128],
+    max_allowed_universe: usize,
+    abundance_pruned: &AtomicUsize,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    backbone: &crate::backbone::SearchBackbone,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> Option<u128> {
     // Derive a sound lower bound on every odd prime factor remaining in the suffix
     // from the precomputed suffix minimum prime and the CoprimeTo3 partition rule.
     let mut min_suffix_p = backbone.min_suffix_prime(curr.last_idx).max(3);
@@ -523,38 +544,33 @@ pub fn check_and_evaluate_node(
 
         if pruned {
             abundance_pruned.fetch_add(1, Ordering::Relaxed);
-            if let Some(tx) = trace_tx {
+            if trace_tx.is_some() {
                 let static_best_u256 = Uint::from_u128(bound);
                 let target_num_u = Uint::from_u64(target_num);
                 let target_den_u = Uint::from_u64(target_den);
                 let lhs = curr.s_l * static_best_u256 * target_den_u;
                 let rhs = (curr.n_l * target_num_u) << 64;
-                let mut f_vec = smallvec::SmallVec::new();
-                f_vec.extend_from_slice(&curr.factors);
-                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                tx.emit_trace_event(crate::trace::TraceEvent {
+                emit_node_trace_event(
+                    trace_tx,
+                    curr,
                     work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::UnconditionalStarvation {
+                    step_counter,
+                    partition,
+                    crate::trace::PruneReason::UnconditionalStarvation {
                         max_allowed: max_allowed_universe,
                         static_best_remaining: bound,
                         lhs,
                         rhs,
                     },
-                    verification_status: starvation_status,
-                });
+                    starvation_status,
+                );
             }
-            return false;
+            return None;
         }
         bound
     } else {
         u128::MAX
     };
-    let max_allowed = max_allowed_universe;
 
     // Exact QPN Prefix Check: if N_L > 0 and sigma(N_L) == 2 * N_L + 1,
     // emit a Candidate event regardless of target_min and skip proper extensions (N_R > 1),
@@ -571,9 +587,9 @@ pub fn check_and_evaluate_node(
                     factors_str: curr.n_l.to_string(),
                     rem_str: "".to_string(),
                 };
-                let _ = r.send(event);
+                crate::events::send_event(r, event);
             }
-            return false;
+            return None;
         }
     }
 
@@ -586,177 +602,201 @@ pub fn check_and_evaluate_node(
         get_target_abundance_den(),
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
-        if let Some(tx) = trace_tx {
+        if trace_tx.is_some() {
             let overflow_den_u = Uint::from_u64(get_target_abundance_den());
             let overflow_num_u = Uint::from_u64(get_target_abundance_num());
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
+            emit_node_trace_event(
+                trace_tx,
+                curr,
                 work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::OverflowKill {
+                step_counter,
+                partition,
+                crate::trace::PruneReason::OverflowKill {
                     s_l_mul: curr.s_l * overflow_den_u,
                     n_l_mul: curr.n_l * overflow_num_u,
                 },
-                verification_status: "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-            });
+                "lean: UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
+            );
         }
-        return false;
+        return None;
     }
 
+    Some(static_best_remaining)
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_euler_ceiling_prune(
+    curr: &Prefix,
+    abundance_pruned: &AtomicUsize,
+    max_idx_5: usize,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
     // Partition-matched Euler Ceiling pruning backed by Lean 4 totient bounds:
     // - 3 | N:              UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3
     // - gcd(N, 15) = 1:     UALBF.QPN.AbundancyBound.qpn_totient_bound
     // - 3 ∤ N ∧ 5 | N:      UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3
     // - 3 ∤ N (5 undecided): UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3
-    {
-        let (euler_num, euler_den, euler_status) =
-            if partition == crate::obstruction::Mod3Partition::DivisibleBy3 {
-                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_3();
+    let (euler_num, euler_den, euler_status) =
+        if partition == crate::obstruction::Mod3Partition::DivisibleBy3 {
+            let (n, d) = crate::lean_ffi::get_euler_ceiling_div_3();
+            (
+                n,
+                d,
+                "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+            )
+        } else {
+            let has_5 = curr.factors.contains(&5);
+            let starved_5 = !has_5 && curr.last_idx > max_idx_5;
+            if starved_5 {
+                let (n, d) = crate::lean_ffi::get_euler_ceiling();
+                (n, d, "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound")
+            } else if has_5 {
+                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
                 (
                     n,
                     d,
-                    "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+                    "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
                 )
             } else {
-                let has_5 = curr.factors.contains(&5);
-                let starved_5 = !has_5 && curr.last_idx > max_idx_5;
-                if starved_5 {
-                    let (n, d) = crate::lean_ffi::get_euler_ceiling();
-                    (n, d, "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound")
-                } else if has_5 {
-                    let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
-                    (
-                        n,
-                        d,
-                        "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
-                    )
-                } else {
-                    let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
-                    (
-                        n,
-                        d,
-                        "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3",
-                    )
-                }
-            };
-        let mut num = Uint::one();
-        let mut den = Uint::one();
-        let mut overflowed = false;
-        for &p in &curr.factors {
-            match (
-                num.checked_mul(Uint::from_u64(p)),
-                den.checked_mul(Uint::from_u64(p - 1)),
-            ) {
-                (Some(next_num), Some(next_den)) => {
-                    num = next_num;
-                    den = next_den;
-                }
-                _ => {
-                    overflowed = true;
-                    break;
-                }
+                let (n, d) = crate::lean_ffi::get_euler_ceiling_div_5_coprime_3();
+                (
+                    n,
+                    d,
+                    "lean: UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3",
+                )
             }
-        }
-        if !overflowed
-            && !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den)
-        {
-            abundance_pruned.fetch_add(1, Ordering::Relaxed);
-            if let Some(tx) = trace_tx {
-                let mut f_vec = smallvec::SmallVec::new();
-                f_vec.extend_from_slice(&curr.factors);
-                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                tx.emit_trace_event(crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::EulerCeiling {
-                        num,
-                        den,
-                        euler_num,
-                        euler_den,
-                    },
-                    verification_status: euler_status,
-                });
+        };
+    let mut num = Uint::one();
+    let mut den = Uint::one();
+    let mut overflowed = false;
+    for &p in &curr.factors {
+        match (
+            num.checked_mul(Uint::from_u64(p)),
+            den.checked_mul(Uint::from_u64(p - 1)),
+        ) {
+            (Some(next_num), Some(next_den)) => {
+                num = next_num;
+                den = next_den;
             }
-            return false;
+            _ => {
+                overflowed = true;
+                break;
+            }
         }
     }
+    if !overflowed
+        && !crate::universal_bounds::cpu_check_euler_ceiling(&num, &den, &euler_num, &euler_den)
+    {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::EulerCeiling {
+                num,
+                den,
+                euler_num,
+                euler_den,
+            },
+            euler_status,
+        );
+        return false;
+    }
 
-    // The Component Dependency Graph (CDG) "forced cascade" prune was removed (#566).
-    // It multiplied the abundancies of every component with p ≡ 1 (mod d), d | 2e+1,
-    // into the prefix as if those primes were forced factors of N. The Lean theorem it
-    // cited (`CyclotomicGraph.forced_inclusion`) only shows that *some* such prime
-    // divides σ(N), and for a quasiperfect N, σ(N) = 2N + 1 is coprime to N, so that
-    // prime is excluded from N rather than forced into it. The prune overestimated the
-    // achievable abundancy and could discard valid branches.
+    true
+}
 
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_dynamic_starvation_prune(
+    curr: &Prefix,
+    components: &[PrimePower],
+    backbone: &crate::backbone::SearchBackbone,
+    max_allowed: usize,
+    static_best_remaining: u128,
+    abundance_pruned: &AtomicUsize,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
     // Dynamic Starvation Kill based on modular divisibility chains.
     // Gated to `axiomatic` proof mode because the dynamic modular-chain suffix bound is not
     // yet formalized in Lean 4; `pure` mode relies on the formally proven static bound above.
-    if is_axiomatic_proof_mode() {
-        let (dynamic_best_achievable_fp, tail_padded) = if !curr.factors.is_empty() {
-            compute_dynamic_best_achievable_fp(
-                &curr.active_mask,
-                curr.last_idx,
-                components,
-                backbone,
-                max_allowed,
-            )
-        } else {
-            (static_best_remaining, false)
-        };
-
-        let target_num = get_target_abundance_num();
-        let target_den = get_target_abundance_den();
-
-        let pruned = crate::pruning_dispatch::dispatch_starvation_check(
-            curr.s_l,
-            curr.n_l,
-            dynamic_best_achievable_fp,
-            target_num,
-            target_den,
-        );
-
-        if pruned {
-            abundance_pruned.fetch_add(1, Ordering::Relaxed);
-            if let Some(tx) = trace_tx {
-                let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
-                let target_num_u = Uint::from_u64(target_num);
-                let target_den_u = Uint::from_u64(target_den);
-                let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
-                let rhs_dyn = (curr.n_l * target_num_u) << 64;
-                let mut f_vec = smallvec::SmallVec::new();
-                f_vec.extend_from_slice(&curr.factors);
-                let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-                tx.emit_trace_event(crate::trace::TraceEvent {
-                    work_unit_id,
-                    step_index,
-                    partition: Some(partition),
-                    factors: f_vec,
-                    n_l: curr.n_l,
-                    s_l: curr.s_l,
-                    reason: crate::trace::PruneReason::DynamicStarvation {
-                        dynamic_best_achievable_fp,
-                        lhs: lhs_dyn,
-                        rhs: rhs_dyn,
-                        tail_padded,
-                    },
-                    verification_status: "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
-                });
-            }
-            return false;
-        }
+    if !is_axiomatic_proof_mode() {
+        return true;
     }
 
+    let (dynamic_best_achievable_fp, tail_padded) = if !curr.factors.is_empty() {
+        compute_dynamic_best_achievable_fp(
+            &curr.active_mask,
+            curr.last_idx,
+            components,
+            backbone,
+            max_allowed,
+        )
+    } else {
+        (static_best_remaining, false)
+    };
+
+    let target_num = get_target_abundance_num();
+    let target_den = get_target_abundance_den();
+
+    let pruned = crate::pruning_dispatch::dispatch_starvation_check(
+        curr.s_l,
+        curr.n_l,
+        dynamic_best_achievable_fp,
+        target_num,
+        target_den,
+    );
+
+    if pruned {
+        abundance_pruned.fetch_add(1, Ordering::Relaxed);
+        if trace_tx.is_some() {
+            let dyn_best_u256 = Uint::from_u128(dynamic_best_achievable_fp);
+            let target_num_u = Uint::from_u64(target_num);
+            let target_den_u = Uint::from_u64(target_den);
+            let lhs_dyn = curr.s_l * dyn_best_u256 * target_den_u;
+            let rhs_dyn = (curr.n_l * target_num_u) << 64;
+            emit_node_trace_event(
+                trace_tx,
+                curr,
+                work_unit_id,
+                step_counter,
+                partition,
+                crate::trace::PruneReason::DynamicStarvation {
+                    dynamic_best_achievable_fp,
+                    lhs: lhs_dyn,
+                    rhs: rhs_dyn,
+                    tail_padded,
+                },
+                "conditional: UALBF.QPN.AbundancyBound.abundancy_starvation (dynamic suffix bound assumed)",
+            );
+        }
+        return false;
+    }
+
+    true
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_min_factors_prune(
+    curr: &Prefix,
+    max_allowed_universe: usize,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
     let factor_3_present = curr.factors.contains(&3);
     let factor_5_present = curr.factors.contains(&5);
     let factor_3_starved = partition == crate::obstruction::Mod3Partition::CoprimeTo3
@@ -771,7 +811,6 @@ pub fn check_and_evaluate_node(
     let baseline_proof_bound = get_min_prime_factors_proof_bound();
     let baseline_min_val = get_min_prime_factors();
     let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
-    // Universe-sound upper bound on remaining distinct odd prime factors fitting within target_bound.
     let remaining_components = max_allowed_universe;
 
     let hypothetical_len = curr.factors.len()
@@ -785,9 +824,7 @@ pub fn check_and_evaluate_node(
         (baseline_min_val, false, false)
     };
 
-    let ps_satisfied = hypothetical_len >= baseline_min;
-
-    if !ps_satisfied {
+    if hypothetical_len < baseline_min {
         let verification_status = if is_coprime_15 {
             "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
         } else if is_coprime_3 {
@@ -797,86 +834,97 @@ pub fn check_and_evaluate_node(
         } else {
             "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
         };
-        if let Some(tx) = trace_tx {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::MinFactors {
-                    dynamic_min_factors: baseline_min,
-                    curr_factors: curr.factors.len(),
-                    remaining_components,
-                },
-                verification_status,
-            });
-        }
+        emit_node_trace_event(
+            trace_tx,
+            curr,
+            work_unit_id,
+            step_counter,
+            partition,
+            crate::trace::PruneReason::MinFactors {
+                dynamic_min_factors: baseline_min,
+                curr_factors: curr.factors.len(),
+                remaining_components,
+            },
+            verification_status,
+        );
         return false;
     }
 
-    // LLL lattice pruning (`crate::lattice::lll_prune_decision`) is excluded from certified search
-    // paths because its SVP basis only covers remaining entries in the finite `components` slice
-    // and does not bound the infinite tail of omitted prime powers above the prefix table.
+    true
+}
 
-    if curr.n_l >= *stop_threshold || curr.last_idx >= components.len() {
-        let c = count.fetch_add(1, Ordering::Relaxed) + 1;
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-        let last = LAST_TELEMETRY.load(std::sync::atomic::Ordering::Relaxed);
-        if c.is_multiple_of(1024)
-            && now_ms - last >= crate::profile::get_profile().engine_telemetry_interval_ms
-            && LAST_TELEMETRY
-                .compare_exchange(
-                    last,
-                    now_ms,
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                )
-                .is_ok()
-        {
-            if crate::lean_ffi::is_conjectural_active() {
-                let ceiling = crate::lean_ffi::get_conjectural_max_log10_ceiling() as f64;
-                let bits = 512 - curr.n_l.leading_zeros();
-                let curr_log = (bits as f64) * std::f64::consts::LOG10_2;
-                let remaining = if ceiling > curr_log {
-                    ceiling - curr_log
-                } else {
-                    0.0
-                };
-                let pct_remaining = if ceiling > 0.0 {
-                    (remaining / ceiling) * 100.0
-                } else {
-                    0.0
-                };
-                println!("PROGRESS|CONJECTURAL_DISTANCE|remaining_distance={:.4}|percentage_remaining={:.2}%", remaining, pct_remaining);
-            }
-            if let Some(r) = reporter {
-                let pr = pruned_count.load(Ordering::Relaxed);
-                let comp = completed_weight_scaled.load(Ordering::Relaxed);
-                let ap = abundance_pruned.load(Ordering::Relaxed);
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn stage_raycast_handoff(
+    curr: &mut Prefix,
+    components_len: usize,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    count: &AtomicUsize,
+    pruned_count: &AtomicUsize,
+    abundance_pruned: &AtomicUsize,
+    completed_weight_scaled: &AtomicUsize,
+    math_interruptions: &AtomicUsize,
+    total_weight_scaled: usize,
+    active_primes: &Arc<[AtomicU64]>,
+    sigma_cache: &SigmaCache,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
+    let c = count.fetch_add(1, Ordering::Relaxed) + 1;
+    if should_emit_leaf_telemetry_with(
+        c,
+        &LAST_TELEMETRY,
+        crate::profile::get_profile().engine_telemetry_interval_ms,
+        telemetry_now_ms,
+    ) {
+        if crate::lean_ffi::is_conjectural_active() {
+            let ceiling = crate::lean_ffi::get_conjectural_max_log10_ceiling() as f64;
+            let bits = 512 - curr.n_l.leading_zeros();
+            let curr_log = (bits as f64) * std::f64::consts::LOG10_2;
+            let remaining = if ceiling > curr_log {
+                ceiling - curr_log
+            } else {
+                0.0
+            };
+            let pct_remaining = if ceiling > 0.0 {
+                (remaining / ceiling) * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "PROGRESS|CONJECTURAL_DISTANCE|remaining_distance={:.4}|percentage_remaining={:.2}%",
+                remaining, pct_remaining
+            );
+        }
+        if let Some(r) = reporter {
+            let pr = pruned_count.load(Ordering::Relaxed);
+            let comp = completed_weight_scaled.load(Ordering::Relaxed);
+            let ap = abundance_pruned.load(Ordering::Relaxed);
 
-                let active = read_active_primes(active_primes);
-                let active_count = active.len();
-                let display = active
-                    .iter()
-                    .take(4)
-                    .map(|x| x.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let active_str = if active_count > 4 {
-                    format!("{}... ({} total)", display, active_count)
-                } else {
-                    display
-                };
+            let active = read_active_primes(active_primes);
+            let active_count = active.len();
+            let display = active
+                .iter()
+                .take(4)
+                .map(|x| x.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let active_str = if active_count > 4 {
+                format!("{}... ({} total)", display, active_count)
+            } else {
+                display
+            };
 
-                let _ = r.send(crate::events::SearchEvent::StatusUpdate {
+            crate::events::send_event(
+                r,
+                crate::events::SearchEvent::StatusUpdate {
                     c,
                     total_weight_scaled,
                     comp,
@@ -884,51 +932,187 @@ pub fn check_and_evaluate_node(
                     active_str,
                     prefixes: c,
                     ap,
-                });
-            }
+                },
+            );
         }
+    }
 
-        if let Some(tx) = trace_tx {
-            let mut f_vec = smallvec::SmallVec::new();
-            f_vec.extend_from_slice(&curr.factors);
-            let step_index = step_counter.fetch_add(1, Ordering::Relaxed);
-            tx.emit_trace_event(crate::trace::TraceEvent {
-                work_unit_id,
-                step_index,
-                partition: Some(partition),
-                factors: f_vec,
-                n_l: curr.n_l,
-                s_l: curr.s_l,
-                reason: crate::trace::PruneReason::Raycast,
-                verification_status: "diagnostic: handed off to ray casting (non-pruning)",
-            });
-        }
-        let outcome = phase4_exact_ray_casting(
+    emit_node_trace_event(
+        trace_tx,
+        curr,
+        work_unit_id,
+        step_counter,
+        partition,
+        crate::trace::PruneReason::Raycast,
+        "diagnostic: handed off to ray casting (non-pruning)",
+    );
+
+    let outcome = phase4_exact_ray_casting(
+        curr,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        pruned_count,
+        math_interruptions,
+        sigma_cache,
+        reporter,
+        max_idx_3,
+        max_idx_5,
+        components_len,
+        None,
+    );
+    match outcome {
+        RaycastOutcome::Handled => false,
+        RaycastOutcome::Inconclusive => true,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn check_and_evaluate_node(
+    curr: &mut Prefix,
+    components: &[PrimePower],
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    suffix_abundance: &[u128],
+    count: &AtomicUsize,
+    pruned_count: &AtomicUsize,
+    abundance_pruned: &AtomicUsize,
+    completed_weight_scaled: &AtomicUsize,
+    math_interruptions: &AtomicUsize,
+    total_weight_scaled: usize,
+    active_primes: &Arc<[AtomicU64]>,
+    sigma_cache: &SigmaCache,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    backbone: &crate::backbone::SearchBackbone,
+    trace_tx: Option<&dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: &AtomicU64,
+    partition: crate::obstruction::Mod3Partition,
+) -> bool {
+    if !stage_target_bound_and_direct_qpn(
+        curr,
+        target_min,
+        target_bound,
+        reporter,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) {
+        return false;
+    }
+
+    if !stage_touchard_and_mod3_reachability(
+        curr,
+        components,
+        target_bound,
+        abundance_pruned,
+        backbone,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) {
+        return false;
+    }
+
+    // Calculate the maximum number of new prime factors we can possibly add
+    // without exceeding the target_bound over the full universe of odd prime powers.
+    let max_allowed_universe = backbone.max_allowed_factors(curr.last_idx, curr.n_l, *target_bound);
+
+    let Some(static_best_remaining) = stage_static_starvation_and_overflow(
+        curr,
+        suffix_abundance,
+        max_allowed_universe,
+        abundance_pruned,
+        reporter,
+        backbone,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) else {
+        return false;
+    };
+
+    if !stage_euler_ceiling_prune(
+        curr,
+        abundance_pruned,
+        max_idx_5,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) {
+        return false;
+    }
+
+    // The Component Dependency Graph (CDG) "forced cascade" prune was removed (#566).
+    // LLL lattice pruning (`crate::lattice::lll_prune_decision`) is excluded from certified search
+    // paths because its SVP basis only covers remaining entries in the finite `components` slice
+    // and does not bound the infinite tail of omitted prime powers above the prefix table.
+
+    if !stage_dynamic_starvation_prune(
+        curr,
+        components,
+        backbone,
+        max_allowed_universe,
+        static_best_remaining,
+        abundance_pruned,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) {
+        return false;
+    }
+
+    if !stage_min_factors_prune(
+        curr,
+        max_allowed_universe,
+        max_idx_3,
+        max_idx_5,
+        trace_tx,
+        work_unit_id,
+        step_counter,
+        partition,
+    ) {
+        return false;
+    }
+
+    if curr.n_l >= *stop_threshold || curr.last_idx >= components.len() {
+        return stage_raycast_handoff(
             curr,
+            components.len(),
             target_min,
             target_bound,
             illegal_valuations,
+            count,
             pruned_count,
+            abundance_pruned,
+            completed_weight_scaled,
             math_interruptions,
+            total_weight_scaled,
+            active_primes,
             sigma_cache,
             reporter,
             max_idx_3,
             max_idx_5,
-            components.len(),
-            None,
+            trace_tx,
+            work_unit_id,
+            step_counter,
+            partition,
         );
-        return match outcome {
-            RaycastOutcome::Handled => false,
-            RaycastOutcome::Inconclusive => true,
-        };
     }
-
-    // At shallow depths, spawn parallel child tasks for work-stealing.
-    // At deeper depths, use sequential push/pop to avoid allocation.
 
     true
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn explore_prefix(
     start_bound: Option<&[u64]>,

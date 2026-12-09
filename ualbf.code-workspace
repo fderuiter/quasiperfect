@@ -1,0 +1,23 @@
+{
+  "folders": [
+    {
+      "name": "UALBF (Repo Root)",
+      "path": "."
+    },
+    {
+      "name": "Lean 4 Proofs",
+      "path": "ualbf-project/lean4-proofs"
+    }
+  ],
+  "settings": {
+    "rust-analyzer.linkedProjects": [
+      "ualbf-project/Cargo.toml"
+    ]
+  },
+  "extensions": {
+    "recommendations": [
+      "leanprover.lean4",
+      "rust-lang.rust-analyzer"
+    ]
+  }
+}
