@@ -522,6 +522,25 @@ class PipelineMixin:
             if self.stop_event.is_set():
                 return False
 
+            env = os.environ.copy()
+            passed_env: dict[str, str] = {
+                "UALBF_TARGET_MIN_LOG10": str(self.bound_min),
+                "UALBF_TARGET_MAX_LOG10": str(self.bound_max),
+                "UALBF_SIEVE_LIMIT": str(self.sieve_limit),
+                "UALBF_MAX_EXPONENT": str(self.max_exponent),
+                "UALBF_PREFIX_STOP_THRESHOLD": str(self.prefix_stop),
+                "UALBF_CHECKPOINT_PATH": str(self.checkpoint_path),
+                "UALBF_CHECKPOINT_INTERVAL_SEC": str(self.checkpoint_interval_sec),
+                "UALBF_NO_RESUME": "1" if self.no_resume else "0",
+            }
+            if self.threads is not None:
+                passed_env["UALBF_THREADS"] = str(self.threads)
+            if self.args.debug:
+                passed_env["RUST_BACKTRACE"] = "1"
+            else:
+                env.pop("RUST_BACKTRACE", None)
+            env.update(passed_env)
+
             # Check if we need to write the file header (first run ever)
             write_header = (
                 not os.path.exists(log_path) or os.path.getsize(log_path) == 0
@@ -531,7 +550,7 @@ class PipelineMixin:
             if write_header:
                 self._trace_write_file_header(log_file)  # type: ignore[attr-defined]
 
-            self._trace_write_run_header(log_file, cmd)  # type: ignore[attr-defined]
+            self._trace_write_run_header(log_file, cmd, env=passed_env)  # type: ignore[attr-defined]
             log_file.flush()
 
             write_csv_header = (
@@ -545,22 +564,6 @@ class PipelineMixin:
                     "timestamp,event_type,attribute1,attribute2,attribute3,factors\n"
                 )
                 csv_dirty = True
-
-            env = os.environ.copy()
-            if self.args.debug:
-                env["RUST_BACKTRACE"] = "1"
-            else:
-                env.pop("RUST_BACKTRACE", None)
-            env["UALBF_TARGET_MIN_LOG10"] = str(self.bound_min)
-            env["UALBF_TARGET_MAX_LOG10"] = str(self.bound_max)
-            env["UALBF_SIEVE_LIMIT"] = str(self.sieve_limit)
-            env["UALBF_MAX_EXPONENT"] = str(self.max_exponent)
-            env["UALBF_PREFIX_STOP_THRESHOLD"] = str(self.prefix_stop)
-            env["UALBF_CHECKPOINT_PATH"] = str(self.checkpoint_path)
-            env["UALBF_CHECKPOINT_INTERVAL_SEC"] = str(self.checkpoint_interval_sec)
-            env["UALBF_NO_RESUME"] = "1" if self.no_resume else "0"
-            if self.threads is not None:
-                env["UALBF_THREADS"] = str(self.threads)
 
             process = self.process_runner.start(
                 cmd,
@@ -659,6 +662,11 @@ class PipelineMixin:
                 json_event_name = (
                     json_event.get("event") if isinstance(json_event, dict) else None
                 )
+                norm_event_type, norm_event_data = (
+                    self._normalize_json_event(json_event)  # type: ignore[attr-defined]
+                    if json_event is not None
+                    else (None, None)
+                )
 
                 if "=== UALBF Engine Initializing ===" in line:
                     self._trace_write_init_block(log_file, ts_full)  # type: ignore[attr-defined]
@@ -726,31 +734,43 @@ class PipelineMixin:
                     log_file.flush()
                     last_log_time = now
 
-                elif json_event_name in (
-                    "dfs_complete",
-                    "d_f_s_complete",
+                elif norm_event_type in (
+                    "DFSComplete",
+                    "TelemetrySummary",
                 ) or line.startswith("DFS complete"):
                     if log_buffer:
                         summary = self._summarize_buffer(log_buffer)  # type: ignore[attr-defined]
                         log_file.write(f"{ts_short} [BATCH] {summary}\n")
                         log_buffer.clear()
                     phase2_elapsed = now - phase2_start_time if phase2_start_time else 0
-                    dfs_trace_line = (
-                        f"DFS complete. Evaluated Branches: {json_event.get('total_branches', 0)} | "
-                        f"Abundance-pruned: {json_event.get('ap', 0)}"
-                        if json_event
-                        else line
-                    )
-                    raycast_pruned = (
-                        int(json_event.get("rp", 0))
-                        if isinstance(json_event, dict)
-                        else None
-                    )
-                    boundary_pruned = (
-                        int(json_event.get("bp", 0))
-                        if isinstance(json_event, dict)
-                        else None
-                    )
+                    if norm_event_type == "TelemetrySummary" and isinstance(
+                        norm_event_data, dict
+                    ):
+                        total_branches = int(norm_event_data.get("total_branches", 0))
+                        ab_pruned = int(norm_event_data.get("abundance_pruned", 0))
+                        dfs_trace_line = (
+                            f"DFS complete. Evaluated Branches: {total_branches} | "
+                            f"Abundance-pruned: {ab_pruned}"
+                        )
+                        raycast_pruned: int | None = int(
+                            norm_event_data.get("raycast_pruned", 0)
+                        )
+                        boundary_pruned: int | None = int(
+                            norm_event_data.get("boundary_pruned", 0)
+                        )
+                    elif norm_event_type == "DFSComplete" and isinstance(
+                        norm_event_data, dict
+                    ):
+                        dfs_trace_line = (
+                            f"DFS complete. Evaluated Branches: {norm_event_data.get('total_branches', 0)} | "
+                            f"Abundance-pruned: {norm_event_data.get('ap', 0)}"
+                        )
+                        raycast_pruned = int(norm_event_data.get("rp", 0))
+                        boundary_pruned = int(norm_event_data.get("bp", 0))
+                    else:
+                        dfs_trace_line = line
+                        raycast_pruned = None
+                        boundary_pruned = None
                     self._trace_write_dfs_results(  # type: ignore[attr-defined]
                         log_file,
                         ts_full,
@@ -838,14 +858,19 @@ class PipelineMixin:
                     log_file.flush()
                     last_log_time = now
 
-                elif "QUASIPERFECT" in line:
+                elif norm_event_type == "Candidate" or "QUASIPERFECT" in line:
                     log_file.write(f"\n{'█' * 80}\n")
                     log_file.write(f"{ts_full} ████ {line} ████\n")
                     log_file.write(f"{'█' * 80}\n\n")
                     log_file.flush()
                     last_log_time = now
 
-                elif "Error" in line or "ERROR:" in line or "panic" in line.lower():
+                elif (
+                    norm_event_type in ("DFSInterrupted", "UnresolvedCandidate")
+                    or "Error" in line
+                    or "ERROR:" in line
+                    or "panic" in line.lower()
+                ):
                     log_file.write(f"\n{ts_full} ✗ ERROR: {line}\n\n")
                     log_file.flush()
                     last_log_time = now
