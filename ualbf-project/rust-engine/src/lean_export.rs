@@ -1,7 +1,7 @@
 // AUTO-GENERATED from bounds_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_BOUNDS_MANIFEST_HASH: &str =
-    "9e22a66a41a865ebbcdf242dcbada29c25a14af3a1821596986cf2e889f8d098";
+    "807c63d60a70625875777c7904d6da3730c51b60ff8fe54bb56fd3d1d37ac4ea";
 
 use vstd::prelude::*;
 
@@ -24,7 +24,6 @@ verus! {
     pub open spec fn lean_pollard_rho_batch_size() -> nat { 128 }
     pub open spec fn lean_overflow_threshold_num() -> nat { 2000001 }
     pub open spec fn lean_overflow_threshold_den() -> nat { 1000000 }
-    pub open spec fn lean_raycast_gpu_threshold() -> nat { 100000 }
     pub open spec fn lean_raycast_chunk_size() -> nat { 10000000 }
     pub open spec fn lean_conjectural_active() -> bool { false }
     pub open spec fn lean_conjectural_max_log10_ceiling() -> nat { 30 }
@@ -110,10 +109,6 @@ verus! {
 
     pub proof fn prove_overflow_threshold_den_equivalence()
         ensures (crate::manifest_constants::OVERFLOW_THRESHOLD_DEN as nat) == lean_overflow_threshold_den()
-    {}
-
-    pub proof fn prove_raycast_gpu_threshold_equivalence()
-        ensures (crate::manifest_constants::RAYCAST_GPU_THRESHOLD as nat) == lean_raycast_gpu_threshold()
     {}
 
     pub proof fn prove_raycast_chunk_size_equivalence()

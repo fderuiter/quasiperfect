@@ -370,7 +370,6 @@ class BoundsConfig:
     pollard_rho_batch_size: int
     overflow_num: int
     overflow_den: int
-    raycast_gpu_threshold: int
     raycast_chunk_size: int
     touchard_mod: int
     touchard_residues: list[int]
@@ -449,7 +448,6 @@ def unpack_bounds_manifest(bounds: dict[str, Any]) -> BoundsConfig:
         pollard_rho_batch_size=search["pollard_rho"]["batch_size"],
         overflow_num=bounds["overflow_threshold"]["num"],
         overflow_den=bounds["overflow_threshold"]["den"],
-        raycast_gpu_threshold=search["raycast"]["gpu_threshold"],
         raycast_chunk_size=search["raycast"]["chunk_size"],
         touchard_mod=touchard.get("modulus", 24),
         touchard_residues=list(touchard.get("residues", [])),
@@ -530,7 +528,6 @@ def render_rust_manifest_constants(cfg: BoundsConfig, bounds_hash: str) -> str:
         ),
         ("OVERFLOW_THRESHOLD_NUM", "u64", str(cfg.overflow_num), True, None),
         ("OVERFLOW_THRESHOLD_DEN", "u64", str(cfg.overflow_den), True, None),
-        ("RAYCAST_GPU_THRESHOLD", "usize", str(cfg.raycast_gpu_threshold), True, None),
         ("RAYCAST_CHUNK_SIZE", "usize", str(cfg.raycast_chunk_size), True, None),
         ("CONJECTURAL_ACTIVE", "bool", conjectural_str, True, None),
         ("CONJECTURE_NAME", "&str", f'"{cfg.conjecture_name}"', False, None),

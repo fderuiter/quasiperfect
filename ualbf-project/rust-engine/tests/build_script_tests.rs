@@ -29,7 +29,7 @@ fn sample_valid_bounds_manifest_json() -> &'static str {
             "max_exponent": { "value": 4, "is_axiomatic": false, "citation": null },
             "prefix_stop_threshold": { "value": 10000, "is_axiomatic": false, "citation": null },
             "pollard_rho": { "iteration_limit": 1000, "batch_size": 100, "is_axiomatic": false, "citation": null },
-            "raycast": { "gpu_threshold": 1000, "chunk_size": 10000, "is_axiomatic": false },
+            "raycast": { "chunk_size": 10000, "is_axiomatic": false },
             "prime_split_threshold": { "value": 61, "is_axiomatic": false, "citation": null }
         },
         "euler_ceiling": { "num": 20442, "den": 10000, "is_axiomatic": false, "citation": null },

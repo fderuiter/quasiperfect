@@ -1278,8 +1278,6 @@ pub(crate) fn run_engine(cli: EngineCli) {
             }
         };
 
-        let gpu_witnesses: Option<serde_json::Value> = None;
-
         let compositeness_witnesses = if let Some(witnesses) = distributed_compositeness_witnesses {
             if witnesses.is_empty() {
                 None
@@ -1309,7 +1307,6 @@ pub(crate) fn run_engine(cli: EngineCli) {
             commit_hash: option_env!("GIT_HASH").unwrap_or("unknown").to_string(),
             verification_mode: config.proof_mode.clone(),
             lattice_witnesses,
-            gpu_witnesses,
             compositeness_witnesses,
         };
 
