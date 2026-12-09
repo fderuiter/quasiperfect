@@ -43,6 +43,7 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_THREADS` | integer | `null` | Active | Maximum number of Rayon worker threads for parallel search (null = use all available host cores) |
 | `UALBF_TRIAL_DIVISION_LIMIT` | integer | `10000000` | Active | Trial division search limit used when attempting small prime factor discovery during search branch expansion |
 | `UALBF_TRUSTED_PUBLIC_KEY` | string | `null` | Active | Hex-encoded Ed25519 public key pinned for formal certificate signature verification |
+| `UALBF_VALIDATOR_BIN` | path | `null` | Active | Path to a prebuilt Lean 4 proof-tree validator executable used when .lake/build/bin/validator is absent |
 | `UALBF_VERIFY_SIDECAR` | path | `null` | Active | Path to an existing overflow sidecar log file to verify offline before exiting |
 | `ALLOW_UNVERIFIED_BUILD` | boolean | `null` | Deprecated | Deprecated bypass flag for unverified builds; execution is halted if detected |
 | `UALBF_ALLOW_UNVERIFIED_GPU` | boolean | `false` | Deprecated | Deprecated legacy GPU sieve flag; unverified GPU paths have been removed and all calculations run on the CPU |

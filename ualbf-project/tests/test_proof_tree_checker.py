@@ -707,3 +707,112 @@ class TestShardedProofTreeBundleVerification:
         proc = _run_validator(["--proof-tree", str(bundle_dir / "root.json")])
         assert proc.returncode != 0
         assert "shard_ref" in (proc.stdout + proc.stderr)
+
+
+class TestValidatorDiscovery:
+    @staticmethod
+    def _make_executable(path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def test_prefers_local_lake_validator_over_env_and_path(
+        self, tmp_path, monkeypatch
+    ):
+        base_dir = tmp_path / "proj"
+        local_bin = self._make_executable(
+            base_dir / "lean4-proofs" / ".lake" / "build" / "bin" / "validator"
+        )
+        env_bin = self._make_executable(tmp_path / "env_bin" / "validator")
+        path_dir = tmp_path / "path_bin"
+        self._make_executable(path_dir / "validator")
+
+        monkeypatch.setenv("UALBF_VALIDATOR_BIN", str(env_bin))
+        monkeypatch.setenv("PATH", str(path_dir))
+
+        assert find_lean_validator(str(base_dir)) == str(local_bin)
+
+    def test_falls_back_to_env_var_when_local_absent(self, tmp_path, monkeypatch):
+        base_dir = tmp_path / "empty_proj"
+        base_dir.mkdir()
+        env_bin = self._make_executable(tmp_path / "custom" / "validator")
+        path_dir = tmp_path / "path_bin"
+        self._make_executable(path_dir / "validator")
+
+        monkeypatch.setenv("UALBF_VALIDATOR_BIN", str(env_bin))
+        monkeypatch.setenv("PATH", str(path_dir))
+
+        assert find_lean_validator(str(base_dir)) == str(env_bin)
+
+    def test_invalid_env_var_fails_closed_without_path_fallback(
+        self, tmp_path, monkeypatch
+    ):
+        base_dir = tmp_path / "empty_proj"
+        base_dir.mkdir()
+        path_dir = tmp_path / "path_bin"
+        self._make_executable(path_dir / "validator")
+
+        monkeypatch.setenv("UALBF_VALIDATOR_BIN", str(tmp_path / "does_not_exist"))
+        monkeypatch.setenv("PATH", str(path_dir))
+
+        assert find_lean_validator(str(base_dir)) is None
+
+    def test_non_executable_env_var_fails_closed(self, tmp_path, monkeypatch):
+        base_dir = tmp_path / "empty_proj"
+        base_dir.mkdir()
+        non_exec = tmp_path / "validator_no_x"
+        non_exec.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        non_exec.chmod(0o644)
+
+        monkeypatch.setenv("UALBF_VALIDATOR_BIN", str(non_exec))
+        monkeypatch.setenv("PATH", "")
+
+        assert find_lean_validator(str(base_dir)) is None
+
+    def test_falls_back_to_path_when_local_and_env_absent(self, tmp_path, monkeypatch):
+        base_dir = tmp_path / "empty_proj"
+        base_dir.mkdir()
+        path_dir = tmp_path / "path_bin"
+        path_bin = self._make_executable(path_dir / "validator")
+
+        monkeypatch.delenv("UALBF_VALIDATOR_BIN", raising=False)
+        monkeypatch.setenv("PATH", str(path_dir))
+
+        assert find_lean_validator(str(base_dir)) == str(path_bin)
+
+    def test_returns_none_and_fails_closed_when_all_sources_missing(
+        self, tmp_path, monkeypatch
+    ):
+        base_dir = tmp_path / "empty_proj"
+        base_dir.mkdir()
+        monkeypatch.delenv("UALBF_VALIDATOR_BIN", raising=False)
+        monkeypatch.setenv("PATH", str(tmp_path / "empty_path"))
+
+        assert find_lean_validator(str(base_dir)) is None
+
+        cert_file = tmp_path / "tree.json"
+        cert_file.write_text(json.dumps(_valid_small_tree()), encoding="utf-8")
+        monkeypatch.setattr(verify_cert, "find_lean_validator", lambda _base=None: None)
+        with pytest.raises(
+            cli_util.CLIInputError,
+            match="Compiled Lean 4 validator binary not found",
+        ):
+            verify_proof_tree_file(str(cert_file))
+
+    def test_setup_lean_validator_script_help(self):
+        script = (
+            Path(__file__).resolve().parent.parent
+            / "scripts"
+            / "setup_lean_validator.sh"
+        )
+        assert script.is_file()
+        assert os.access(script, os.X_OK)
+        proc = subprocess.run(
+            [str(script), "--help"],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0
+        assert "setup_lean_validator.sh" in proc.stdout
+        assert "--method" in proc.stdout
