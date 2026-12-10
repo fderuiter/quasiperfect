@@ -527,7 +527,7 @@ fn test_quick_factor_u256_single_witness_and_small_prime_short_circuit() {
         );
         let matching: Vec<_> = witnesses
             .iter()
-            .filter(|w| w.candidate == composite)
+            .filter(|w| w.candidate == composite.to_string())
             .collect();
         assert_eq!(
             matching.len(),
@@ -564,9 +564,9 @@ fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
         assert!(!is_compositeness_witness_recording_enabled());
 
         add_compositeness_witness(CompositenessWitness {
-            candidate: 100_761_443,
+            candidate: "100761443".to_string(),
             witness_type: "disabled_gate_sentinel".to_string(),
-            witness: 10_037,
+            witness: "10037".to_string(),
         });
         assert!(!verified_is_prime(Uint::from_u64(10_037 * 10_039)));
 
@@ -588,9 +588,9 @@ fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
     let count = 256u64;
     (0..count).into_par_iter().for_each(|i| {
         add_compositeness_witness(CompositenessWitness {
-            candidate: 200_000_000 + i,
+            candidate: (200_000_000 + i).to_string(),
             witness_type: sentinel_type.to_string(),
-            witness: 2,
+            witness: "2".to_string(),
         });
     });
 
@@ -598,7 +598,7 @@ fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
     let mut seen: Vec<u64> = all
         .into_iter()
         .filter(|w| w.witness_type == sentinel_type)
-        .map(|w| w.candidate)
+        .map(|w| w.candidate.parse::<u64>().unwrap())
         .collect();
     seen.sort_unstable();
     let expected: Vec<u64> = (0..count).map(|i| 200_000_000 + i).collect();
@@ -618,7 +618,7 @@ fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
 
 #[test]
 fn test_find_compositeness_witness_and_verified_is_prime_low_boundaries() {
-    // Out-of-range inputs (<= 1 and >= 2^64)
+    // Out-of-range inputs for verified_is_prime_low (<= 1 and >= 2^64)
     for x in [
         Uint::zero(),
         Uint::one(),
@@ -626,18 +626,31 @@ fn test_find_compositeness_witness_and_verified_is_prime_low_boundaries() {
         Uint::from_u128(1u128 << 64) + Uint::from_u64(13),
         Uint::MAX,
     ] {
-        assert_eq!(find_compositeness_witness(x), None);
         assert!(!verified_is_prime_low(x));
     }
+    assert_eq!(find_compositeness_witness(Uint::zero()), None);
+    assert_eq!(find_compositeness_witness(Uint::one()), None);
+
+    // High-bit (>= 2^64) composite inputs now produce arbitrary-precision witnesses
+    let w_pow64 = find_compositeness_witness(Uint::from_u128(1u128 << 64)).unwrap();
+    assert_eq!(w_pow64.witness_type, "divisor");
+    assert_eq!(w_pow64.witness, "2");
+    assert_eq!(
+        find_compositeness_witness(Uint::from_u128(1u128 << 64) + Uint::from_u64(13)),
+        None
+    );
+    let w_max = find_compositeness_witness(Uint::MAX).unwrap();
+    assert_eq!(w_max.witness_type, "divisor");
+    assert_eq!(w_max.witness, "3");
 
     // Divisor witnesses preserve exact 12-base order
     let w_even = find_compositeness_witness(Uint::from_u64(2 * 3 * 5)).unwrap();
     assert_eq!(w_even.witness_type, "divisor");
-    assert_eq!(w_even.witness, 2);
+    assert_eq!(w_even.witness, "2");
 
     let w_37 = find_compositeness_witness(Uint::from_u64(37 * 41)).unwrap();
     assert_eq!(w_37.witness_type, "divisor");
-    assert_eq!(w_37.witness, 37);
+    assert_eq!(w_37.witness, "37");
 
     // 341_550_071_728_321 = 10_670_053 * 32_010_157 is a strong pseudoprime to bases 2..=19,
     // so the first Miller-Rabin witness in bases_12 must be 23.
@@ -647,9 +660,9 @@ fn test_find_compositeness_witness_and_verified_is_prime_low_boundaries() {
     assert_eq!(
         w_mr,
         CompositenessWitness {
-            candidate: 341_550_071_728_321,
+            candidate: "341550071728321".to_string(),
             witness_type: "miller_rabin".to_string(),
-            witness: 23,
+            witness: "23".to_string(),
         }
     );
 
@@ -712,6 +725,59 @@ fn test_pollard_rho_brent_and_quick_factor_downcast_boundaries() {
             }
             other => panic!("Expected Complete factorization for {n}, got {other:?}"),
         }
+    }
+}
+
+#[test]
+fn test_generate_pocklington_certificate_and_high_bit_compositeness_witness() {
+    // 1. Pocklington certificate for prime > 2^64 (2^64 + 13 = 18446744073709551629)
+    let p_above_64 = Uint::from_u128(18_446_744_073_709_551_629);
+    let cert = generate_pocklington_certificate(p_above_64)
+        .expect("must emit PrimalityCertificate for 2^64 + 13");
+    let cert_json = serde_json::to_string(&cert).unwrap();
+    assert!(cert_json.contains("18446744073709551629"));
+
+    // 2. verified_is_prime records arbitrary-precision compositeness witnesses for composites >= 2^64
+    let high_composite = p_above_64 * Uint::from_u64(10_007);
+    let guard = ScopedCompositenessWitnessGuard::begin();
+    assert!(!verified_is_prime(high_composite));
+    let witnesses = guard.take();
+    assert!(
+        witnesses
+            .iter()
+            .any(|w| w.candidate == high_composite.to_string()),
+        "verified_is_prime must record compositeness witness for >= 2^64 composite, got {:?}",
+        witnesses
+    );
+}
+
+#[test]
+fn test_trial_divide_u512_batched_prime_products_reduces_u512_mods() {
+    // 2^130 + 17 is > 2^128 and has no prime factor <= 10,000 (or few), forcing full trial division
+    // through primes < 10,000. Batching into 64-bit prime products must cut 512-bit modulo calls
+    // from 1,229 down to < 300 while preserving exact factorization.
+    let trial = shared_trial_sieve();
+    let large_composite = ((Uint::one() << 130) + Uint::from_u64(9)) * Uint::from_u64(9_973);
+    reset_u512_trial_div_call_count();
+    let res = quick_factor_u256_with_sieve(large_composite, trial);
+    let calls = u512_trial_div_call_count();
+    assert!(
+        calls > 0 && calls < 300,
+        "Batched 512-bit trial division should use < 300 u512 mod calls (vs 1,229 unbatched), got {calls}"
+    );
+    match res {
+        FactorizationResult::Complete(facs) => {
+            assert!(
+                facs.contains(&Uint::from_u64(9_973)),
+                "Must extract prime factor 9973"
+            );
+            let mut prod = Uint::one();
+            for &f in &facs {
+                prod *= f;
+            }
+            assert_eq!(prod, large_composite);
+        }
+        other => panic!("Expected Complete factorization, got {other:?}"),
     }
 }
 

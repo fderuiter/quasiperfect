@@ -6,13 +6,14 @@ use std::cell::RefCell;
 use std::net::TcpStream;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::batching::{encode_sidecar_batches_with, encode_witness_batches_with};
 use super::protocol::{
-    perform_worker_handshake, recv_message, send_message, HandshakeConfig, Message,
-    ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
+    perform_worker_handshake, recv_message, send_framed_payload, send_message, HandshakeConfig,
+    Message, ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
     STREAM_CHUNK_TARGET_BYTES,
 };
 use super::RangeWorkUnit;
@@ -24,63 +25,14 @@ pub(super) fn stream_witnesses_in_batches(
     lattice_witnesses: Vec<serde_json::Value>,
     compositeness_witnesses: Vec<CompositenessWitness>,
 ) -> std::io::Result<()> {
-    if lattice_witnesses.is_empty() && compositeness_witnesses.is_empty() {
-        return Ok(());
-    }
-
-    let mut cur_lattice = Vec::new();
-    let mut cur_comp = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for lw in lattice_witnesses {
-        let sz = serde_json::to_vec(&lw).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_lattice.push(lw);
-        cur_bytes += sz;
-    }
-
-    for cw in compositeness_witnesses {
-        let sz = serde_json::to_vec(&cw).map(|v| v.len()).unwrap_or(64);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::WitnessBatch {
-                    work_unit_id,
-                    attempt_id,
-                    lattice_witnesses: std::mem::take(&mut cur_lattice),
-                    compositeness_witnesses: std::mem::take(&mut cur_comp),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_comp.push(cw);
-        cur_bytes += sz;
-    }
-
-    if !cur_lattice.is_empty() || !cur_comp.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::WitnessBatch {
-                work_unit_id,
-                attempt_id,
-                lattice_witnesses: cur_lattice,
-                compositeness_witnesses: cur_comp,
-            },
-        )?;
-    }
-
-    Ok(())
+    encode_witness_batches_with(
+        work_unit_id,
+        attempt_id,
+        &lattice_witnesses,
+        &compositeness_witnesses,
+        STREAM_CHUNK_TARGET_BYTES,
+        |payload| send_framed_payload(stream_mutex, payload),
+    )
 }
 
 pub(super) fn stream_sidecar_candidates_in_batches(
@@ -89,42 +41,13 @@ pub(super) fn stream_sidecar_candidates_in_batches(
     attempt_id: u64,
     candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
 ) -> std::io::Result<()> {
-    if candidates.is_empty() {
-        return Ok(());
-    }
-
-    let mut cur_batch = Vec::new();
-    let mut cur_bytes = 0usize;
-
-    for rec in candidates {
-        let sz = serde_json::to_vec(&rec).map(|v| v.len()).unwrap_or(128);
-        if cur_bytes > 0 && cur_bytes + sz > STREAM_CHUNK_TARGET_BYTES {
-            send_message(
-                stream_mutex,
-                &Message::SidecarBatch {
-                    work_unit_id,
-                    attempt_id,
-                    candidates: std::mem::take(&mut cur_batch),
-                },
-            )?;
-            cur_bytes = 0;
-        }
-        cur_batch.push(rec);
-        cur_bytes += sz;
-    }
-
-    if !cur_batch.is_empty() {
-        send_message(
-            stream_mutex,
-            &Message::SidecarBatch {
-                work_unit_id,
-                attempt_id,
-                candidates: cur_batch,
-            },
-        )?;
-    }
-
-    Ok(())
+    encode_sidecar_batches_with(
+        work_unit_id,
+        attempt_id,
+        &candidates,
+        STREAM_CHUNK_TARGET_BYTES,
+        |payload| send_framed_payload(stream_mutex, payload),
+    )
 }
 
 pub(super) fn clear_local_witness_stores() {
@@ -145,9 +68,16 @@ pub(super) fn is_draining_handshake_error(err: &std::io::Error) -> bool {
         && err.to_string().to_lowercase().contains("draining")
 }
 
-pub(super) fn sleep_interruptible(duration: Duration, shutdown_flag: &AtomicBool) -> bool {
+fn sleep_interruptible_or_done(
+    duration: Duration,
+    shutdown_flag: &AtomicBool,
+    no_more_work: Option<&AtomicBool>,
+) -> bool {
     let deadline = Instant::now() + duration;
     while !shutdown_flag.load(Ordering::Acquire) {
+        if no_more_work.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return true;
+        }
         let now = Instant::now();
         if now >= deadline {
             return false;
@@ -165,18 +95,22 @@ pub(super) enum ConnectOutcome {
     Failed(WorkerError),
 }
 
-pub(super) fn connect_and_handshake_with_backoff(
+fn connect_and_handshake_with_backoff_and_done(
     addr: &str,
     cluster_token: &str,
     handshake_config: &HandshakeConfig,
     policy: &ReconnectPolicy,
     consecutive_failures: &mut u32,
     shutdown_flag: &AtomicBool,
+    no_more_work: Option<&AtomicBool>,
 ) -> ConnectOutcome {
     let max_attempts = policy.max_consecutive_failures.max(1);
     loop {
         if shutdown_flag.load(Ordering::Acquire) {
             return ConnectOutcome::Interrupted;
+        }
+        if no_more_work.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return ConnectOutcome::ControllerDraining;
         }
 
         let attempt_err = match TcpStream::connect(addr) {
@@ -198,6 +132,9 @@ pub(super) fn connect_and_handshake_with_backoff(
                                 "Controller at {} is draining ({}); worker exiting cleanly.",
                                 addr, e
                             );
+                            if let Some(flag) = no_more_work {
+                                flag.store(true, Ordering::Release);
+                            }
                             return ConnectOutcome::ControllerDraining;
                         }
                         Err(e) if is_fatal_handshake_error(&e) => {
@@ -216,6 +153,9 @@ pub(super) fn connect_and_handshake_with_backoff(
 
         if shutdown_flag.load(Ordering::Acquire) {
             return ConnectOutcome::Interrupted;
+        }
+        if no_more_work.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return ConnectOutcome::ControllerDraining;
         }
 
         *consecutive_failures += 1;
@@ -236,8 +176,11 @@ pub(super) fn connect_and_handshake_with_backoff(
             "Worker connection attempt {}/{} to {} failed ({}); retrying in {:?}...",
             *consecutive_failures, max_attempts, addr, attempt_err, delay
         );
-        if sleep_interruptible(delay, shutdown_flag) {
-            return ConnectOutcome::Interrupted;
+        if sleep_interruptible_or_done(delay, shutdown_flag, no_more_work) {
+            if shutdown_flag.load(Ordering::Acquire) {
+                return ConnectOutcome::Interrupted;
+            }
+            return ConnectOutcome::ControllerDraining;
         }
     }
 }
@@ -544,10 +487,14 @@ pub(super) fn reconnect_after_transport_error(
     context: &str,
     err: std::io::Error,
     shutdown_flag: &AtomicBool,
+    no_more_work: Option<&AtomicBool>,
 ) -> ConnectOutcome {
     clear_local_witness_stores();
     if shutdown_flag.load(Ordering::Acquire) {
         return ConnectOutcome::Interrupted;
+    }
+    if no_more_work.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return ConnectOutcome::ControllerDraining;
     }
     let max_attempts = policy.max_consecutive_failures.max(1);
     *consecutive_failures += 1;
@@ -568,16 +515,20 @@ pub(super) fn reconnect_after_transport_error(
         "{} ({}); reconnecting to {} in {:?} (attempt {}/{})...",
         context, err, addr, delay, *consecutive_failures, max_attempts
     );
-    if sleep_interruptible(delay, shutdown_flag) {
-        return ConnectOutcome::Interrupted;
+    if sleep_interruptible_or_done(delay, shutdown_flag, no_more_work) {
+        if shutdown_flag.load(Ordering::Acquire) {
+            return ConnectOutcome::Interrupted;
+        }
+        return ConnectOutcome::ControllerDraining;
     }
-    let outcome = connect_and_handshake_with_backoff(
+    let outcome = connect_and_handshake_with_backoff_and_done(
         addr,
         cluster_token,
         handshake_config,
         policy,
         consecutive_failures,
         shutdown_flag,
+        no_more_work,
     );
     if matches!(outcome, ConnectOutcome::Connected(_, _)) {
         clear_local_witness_stores();
@@ -703,6 +654,79 @@ struct ExecutedUnitResult {
     sidecar_candidates: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord>,
 }
 
+pub(super) struct ActivePartitionBackbone {
+    pub(super) partition: crate::obstruction::Mod3Partition,
+    pub(super) lazy_cache: crate::backbone::LazyFactorCache,
+    pub(super) backbone: Arc<crate::backbone::SearchBackbone>,
+    pub(super) mask_len: usize,
+}
+
+/// Returns the cached `SearchBackbone` for `partition`, or drops the prior partition's
+/// backbone before allocating the next so at most one partition resides in RAM at a time.
+pub(super) fn get_or_load_partition_backbone(
+    active_backbone: &RwLock<Option<ActivePartitionBackbone>>,
+    partition: crate::obstruction::Mod3Partition,
+    components: &[PrimePower],
+) -> (
+    crate::backbone::LazyFactorCache,
+    Arc<crate::backbone::SearchBackbone>,
+    usize,
+) {
+    let fast_hit = {
+        let guard = active_backbone.read().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .filter(|slot| slot.partition == partition)
+            .map(|slot| {
+                (
+                    Arc::clone(&slot.lazy_cache),
+                    Arc::clone(&slot.backbone),
+                    slot.mask_len,
+                )
+            })
+    };
+    if let Some(hit) = fast_hit {
+        return hit;
+    }
+
+    let mut guard = active_backbone.write().unwrap_or_else(|e| e.into_inner());
+    let needs_build = guard
+        .as_ref()
+        .is_none_or(|slot| slot.partition != partition);
+    if needs_build {
+        // Explicitly drop the previous partition's backbone before allocating the next.
+        *guard = None;
+        let new_lazy_cache: crate::backbone::LazyFactorCache = Arc::new(
+            std::iter::repeat_with(std::sync::OnceLock::new)
+                .take(components.len())
+                .collect(),
+        );
+        let new_backbone = Arc::new(crate::backbone::SearchBackbone::new(
+            components,
+            &new_lazy_cache,
+        ));
+        let new_mask_len = if !components.is_empty() {
+            new_backbone.compatibility_matrix[0].len()
+        } else {
+            1
+        };
+        *guard = Some(ActivePartitionBackbone {
+            partition,
+            lazy_cache: new_lazy_cache,
+            backbone: new_backbone,
+            mask_len: new_mask_len,
+        });
+    }
+    let slot = guard
+        .as_ref()
+        .expect("active partition backbone initialized");
+    (
+        Arc::clone(&slot.lazy_cache),
+        Arc::clone(&slot.backbone),
+        slot.mask_len,
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_worker_assignment(
     work_unit_id: usize,
@@ -711,6 +735,7 @@ fn execute_worker_assignment(
     part_ctx: &PartitionWorkerContext<'_>,
     lazy_cache: &crate::backbone::LazyFactorCache,
     backbone: &Arc<crate::backbone::SearchBackbone>,
+    mask_len: usize,
     active_primes: &Arc<[std::sync::atomic::AtomicU64]>,
     stop_threshold: &Uint,
     target_min: &Uint,
@@ -722,13 +747,6 @@ fn execute_worker_assignment(
     session: Option<&WorkerConnectionSession>,
     shutdown_flag: &AtomicBool,
 ) -> ExecutedUnitResult {
-    clear_local_witness_stores();
-
-    let mask_len = if !part_ctx.components.is_empty() {
-        backbone.compatibility_matrix[0].len()
-    } else {
-        1
-    };
     let mut prefix = Prefix::root(mask_len);
 
     let count = AtomicUsize::new(0);
@@ -742,7 +760,11 @@ fn execute_worker_assignment(
         (!range_bound.start_bound.is_empty()).then_some(range_bound.start_bound.as_slice());
     let end_bound = (!range_bound.end_bound.is_empty()).then_some(range_bound.end_bound.as_slice());
 
+    let comp_guard = crate::math::factorization::ScopedCompositenessWitnessGuard::begin();
     let sidecar_guard = crate::sidecar_resolver::ScopedUnresolvedCandidateGuard::begin();
+    #[cfg(feature = "lattice")]
+    let lattice_guard = crate::lattice::ScopedLatticeWitnessGuard::begin();
+
     if trace_sink.is_some() {
         trace_buffer
             .borrow_mut()
@@ -752,37 +774,46 @@ fn execute_worker_assignment(
         s.begin_unit();
     }
 
-    crate::dfs_tree::explore_prefix_with_shutdown(
+    crate::dfs_tree::explore_prefix_with_shutdown(crate::dfs_tree::ExploreParams {
         start_bound,
         end_bound,
-        &mut prefix,
-        part_ctx.components,
+        curr: &mut prefix,
+        components: part_ctx.components,
         stop_threshold,
         target_min,
         target_bound,
         illegal_valuations,
-        part_ctx.suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &boundary_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        part_ctx.total_weight_scaled,
+        suffix_abundance: part_ctx.suffix_abundance,
+        count: &count,
+        pruned_count: &pruned_count,
+        abundance_pruned: &abundance_pruned,
+        boundary_pruned: &boundary_pruned,
+        completed_weight_scaled: &completed_weight_scaled,
+        math_interruptions: &math_interruptions,
+        total_weight_scaled: part_ctx.total_weight_scaled,
         active_primes,
-        0,
-        part_ctx.sigma_cache,
-        session.map(|s| s.event_sender()),
-        part_ctx.max_idx_3,
-        part_ctx.max_idx_5,
+        sigma_cache: part_ctx.sigma_cache,
+        reporter: session.map(|s| s.event_sender()),
+        max_idx_3: part_ctx.max_idx_3,
+        max_idx_5: part_ctx.max_idx_5,
         lazy_cache,
         backbone,
         trace_sink,
         work_unit_id,
-        range_bound.partition,
-        Some(shutdown_flag),
-    );
+        partition: range_bound.partition,
+        shutdown_flag: Some(shutdown_flag),
+    });
     let sidecar_candidates = sidecar_guard.take();
+    let compositeness_witnesses = comp_guard.take();
+    #[cfg(feature = "lattice")]
+    let lattice_witnesses: Vec<serde_json::Value> = lattice_guard
+        .take()
+        .into_iter()
+        .filter_map(|w| serde_json::to_value(w).ok())
+        .collect();
+    #[cfg(not(feature = "lattice"))]
+    let lattice_witnesses: Vec<serde_json::Value> = Vec::new();
+
     let interrupted_by_signal = shutdown_flag.load(Ordering::Acquire);
     let trace_flush_result = if trace_sink.is_some() {
         trace_buffer
@@ -796,7 +827,6 @@ fn execute_worker_assignment(
     }
 
     if interrupted_by_signal {
-        clear_local_witness_stores();
         return ExecutedUnitResult {
             branches: count.into_inner(),
             abundance_pruned: abundance_pruned.into_inner(),
@@ -810,16 +840,6 @@ fn execute_worker_assignment(
             sidecar_candidates: Vec::new(),
         };
     }
-
-    #[cfg(feature = "lattice")]
-    let lattice_witnesses: Vec<serde_json::Value> = crate::lattice::get_lattice_witnesses()
-        .into_iter()
-        .filter_map(|w| serde_json::to_value(w).ok())
-        .collect();
-    #[cfg(not(feature = "lattice"))]
-    let lattice_witnesses: Vec<serde_json::Value> = Vec::new();
-    let compositeness_witnesses = crate::math_utils::get_compositeness_witnesses();
-    clear_local_witness_stores();
 
     ExecutedUnitResult {
         branches: count.into_inner(),
@@ -906,6 +926,7 @@ fn reconnect_worker_session(
     context: &str,
     err: std::io::Error,
     shutdown_flag: &AtomicBool,
+    no_more_work: &AtomicBool,
     totals: WorkerTotals,
 ) -> Result<WorkerTotals, WorkerRunResult> {
     let _ = reader.shutdown(std::net::Shutdown::Both);
@@ -919,6 +940,7 @@ fn reconnect_worker_session(
         context,
         err,
         shutdown_flag,
+        Some(no_more_work),
     );
     match outcome {
         ConnectOutcome::Connected(new_reader, new_stream_mutex) => {
@@ -938,10 +960,12 @@ fn reconnect_worker_session(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_worker_with_policy(
+fn run_worker_slot(
     addr: &str,
     div3_ctx: &PartitionWorkerContext<'_>,
     coprime3_ctx: &PartitionWorkerContext<'_>,
+    active_backbone: &RwLock<Option<ActivePartitionBackbone>>,
+    active_primes: &Arc<[std::sync::atomic::AtomicU64]>,
     stop_threshold: &Uint,
     target_min: &Uint,
     target_bound: &Uint,
@@ -949,28 +973,22 @@ pub fn run_worker_with_policy(
     handshake_config: &HandshakeConfig,
     cluster_token: &str,
     policy: ReconnectPolicy,
+    heartbeat_interval: Duration,
+    enable_trace: bool,
     shutdown_flag: &AtomicBool,
+    no_more_work: &AtomicBool,
 ) -> WorkerRunResult {
-    use std::sync::atomic::AtomicU64;
-
-    let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
-        .take(crate::profile::get_profile().active_prime_slots)
-        .collect();
-    let mut div3_lazy_cache: Option<crate::backbone::LazyFactorCache> = None;
-    let mut div3_backbone: Option<Arc<crate::backbone::SearchBackbone>> = None;
-    let mut coprime3_lazy_cache: Option<crate::backbone::LazyFactorCache> = None;
-    let mut coprime3_backbone: Option<Arc<crate::backbone::SearchBackbone>> = None;
-
     let mut totals = WorkerTotals::new();
     let mut consecutive_failures: u32 = 0;
 
-    let initial_connect = connect_and_handshake_with_backoff(
+    let initial_connect = connect_and_handshake_with_backoff_and_done(
         addr,
         cluster_token,
         handshake_config,
         &policy,
         &mut consecutive_failures,
         shutdown_flag,
+        Some(no_more_work),
     );
     let (mut reader, mut stream_mutex) = match resolve_connect_outcome(initial_connect, totals) {
         ReconnectStep::Reconnected(r, m) => {
@@ -980,12 +998,8 @@ pub fn run_worker_with_policy(
         ReconnectStep::Exit(res) => return res,
     };
 
-    let config = crate::policy::get_safe_config();
-    let heartbeat_interval = Duration::from_secs(effective_worker_heartbeat_interval_secs(
-        config.heartbeat_interval_sec,
-    ));
     let trace_buffer = Rc::new(RefCell::new(InlineTraceBuffer::new()));
-    let trace_sink = if should_worker_enable_trace(config.enable_trace) {
+    let trace_sink = if enable_trace {
         let trace_buf_cb = Rc::clone(&trace_buffer);
         Some(crate::trace::TraceSink::from_line_callback(move |line| {
             trace_buf_cb.borrow_mut().push_line(line);
@@ -1006,6 +1020,11 @@ pub fn run_worker_with_policy(
             session.take();
             return totals.into_ok(true);
         }
+        if no_more_work.load(Ordering::Acquire) {
+            let _ = reader.shutdown(std::net::Shutdown::Both);
+            session.take();
+            return totals.into_ok(false);
+        }
 
         if let Err(e) = send_message(&stream_mutex, &Message::RequestWork) {
             match reconnect_worker_session(
@@ -1021,6 +1040,7 @@ pub fn run_worker_with_policy(
                 "Failed to send RequestWork to controller",
                 e,
                 shutdown_flag,
+                no_more_work,
                 totals,
             ) {
                 Ok(t) => {
@@ -1047,6 +1067,7 @@ pub fn run_worker_with_policy(
                     "Worker stream error or disconnect",
                     e,
                     shutdown_flag,
+                    no_more_work,
                     totals,
                 ) {
                     Ok(t) => {
@@ -1076,49 +1097,25 @@ pub fn run_worker_with_policy(
                     return totals.into_ok(true);
                 }
 
-                let (part_ctx, lazy_cache, backbone) = match range_bound.partition {
-                    crate::obstruction::Mod3Partition::DivisibleBy3 => {
-                        let cache = div3_lazy_cache.get_or_insert_with(|| {
-                            Arc::new(
-                                std::iter::repeat_with(std::sync::OnceLock::new)
-                                    .take(div3_ctx.components.len())
-                                    .collect(),
-                            )
-                        });
-                        let bb = div3_backbone.get_or_insert_with(|| {
-                            Arc::new(crate::backbone::SearchBackbone::new(
-                                div3_ctx.components,
-                                cache,
-                            ))
-                        });
-                        (div3_ctx, &*cache, &*bb)
-                    }
-                    crate::obstruction::Mod3Partition::CoprimeTo3 => {
-                        let cache = coprime3_lazy_cache.get_or_insert_with(|| {
-                            Arc::new(
-                                std::iter::repeat_with(std::sync::OnceLock::new)
-                                    .take(coprime3_ctx.components.len())
-                                    .collect(),
-                            )
-                        });
-                        let bb = coprime3_backbone.get_or_insert_with(|| {
-                            Arc::new(crate::backbone::SearchBackbone::new(
-                                coprime3_ctx.components,
-                                cache,
-                            ))
-                        });
-                        (coprime3_ctx, &*cache, &*bb)
-                    }
+                let part_ctx = match range_bound.partition {
+                    crate::obstruction::Mod3Partition::DivisibleBy3 => div3_ctx,
+                    crate::obstruction::Mod3Partition::CoprimeTo3 => coprime3_ctx,
                 };
+                let (lazy_cache, backbone, mask_len) = get_or_load_partition_backbone(
+                    active_backbone,
+                    range_bound.partition,
+                    part_ctx.components,
+                );
 
                 let unit_res = execute_worker_assignment(
                     work_unit_id,
                     attempt_id,
                     &range_bound,
                     part_ctx,
-                    lazy_cache,
-                    backbone,
-                    &active_primes,
+                    &lazy_cache,
+                    &backbone,
+                    mask_len,
+                    active_primes,
                     stop_threshold,
                     target_min,
                     target_bound,
@@ -1164,6 +1161,7 @@ pub fn run_worker_with_policy(
                         "Failed to stream trace chunks to controller",
                         e,
                         shutdown_flag,
+                        no_more_work,
                         totals,
                     ) {
                         Ok(t) => {
@@ -1197,6 +1195,7 @@ pub fn run_worker_with_policy(
                         context,
                         err,
                         shutdown_flag,
+                        no_more_work,
                         totals,
                     ) {
                         Ok(t) => {
@@ -1212,12 +1211,159 @@ pub fn run_worker_with_policy(
                 }
                 consecutive_failures = 0;
             }
+            Message::WaitForWork { retry_after_ms } => {
+                consecutive_failures = 0;
+                let wait_dur = Duration::from_millis(retry_after_ms.max(1));
+                if sleep_interruptible_or_done(wait_dur, shutdown_flag, Some(no_more_work)) {
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    session.take();
+                    return totals.into_ok(shutdown_flag.load(Ordering::Acquire));
+                }
+            }
             Message::WorkUnit(None) => {
+                no_more_work.store(true, Ordering::Release);
                 println!("No more work. Worker exiting.");
                 session.take();
                 return totals.into_ok(false);
             }
             _ => {}
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_worker_with_policy(
+    addr: &str,
+    div3_ctx: &PartitionWorkerContext<'_>,
+    coprime3_ctx: &PartitionWorkerContext<'_>,
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    policy: ReconnectPolicy,
+    shutdown_flag: &AtomicBool,
+) -> WorkerRunResult {
+    let config = crate::policy::get_safe_config();
+    let heartbeat_interval = Duration::from_secs(effective_worker_heartbeat_interval_secs(
+        config.heartbeat_interval_sec,
+    ));
+    let enable_trace = should_worker_enable_trace(config.enable_trace);
+    run_worker_with_policy_and_trace(
+        addr,
+        div3_ctx,
+        coprime3_ctx,
+        stop_threshold,
+        target_min,
+        target_bound,
+        illegal_valuations,
+        handshake_config,
+        cluster_token,
+        policy,
+        heartbeat_interval,
+        enable_trace,
+        shutdown_flag,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_worker_with_policy_and_trace(
+    addr: &str,
+    div3_ctx: &PartitionWorkerContext<'_>,
+    coprime3_ctx: &PartitionWorkerContext<'_>,
+    stop_threshold: &Uint,
+    target_min: &Uint,
+    target_bound: &Uint,
+    illegal_valuations: &[(Int, Int)],
+    handshake_config: &HandshakeConfig,
+    cluster_token: &str,
+    policy: ReconnectPolicy,
+    heartbeat_interval: Duration,
+    enable_trace: bool,
+    shutdown_flag: &AtomicBool,
+) -> WorkerRunResult {
+    use std::sync::atomic::AtomicU64;
+
+    let active_primes: Arc<[AtomicU64]> = std::iter::repeat_with(|| AtomicU64::new(0))
+        .take(crate::profile::get_profile().active_prime_slots)
+        .collect();
+    let active_backbone: RwLock<Option<ActivePartitionBackbone>> = RwLock::new(None);
+    let no_more_work = AtomicBool::new(false);
+
+    let num_slots = rayon::current_num_threads().max(1);
+    let slot_results: Mutex<Vec<WorkerRunResult>> = Mutex::new(Vec::with_capacity(num_slots));
+
+    rayon::scope(|s| {
+        for _ in 0..num_slots {
+            let active_primes_ref = &active_primes;
+            let active_backbone_ref = &active_backbone;
+            let slot_results_ref = &slot_results;
+            let no_more_work_ref = &no_more_work;
+            s.spawn(move |_| {
+                let res = run_worker_slot(
+                    addr,
+                    div3_ctx,
+                    coprime3_ctx,
+                    active_backbone_ref,
+                    active_primes_ref,
+                    stop_threshold,
+                    target_min,
+                    target_bound,
+                    illegal_valuations,
+                    handshake_config,
+                    cluster_token,
+                    policy,
+                    heartbeat_interval,
+                    enable_trace,
+                    shutdown_flag,
+                    no_more_work_ref,
+                );
+                slot_results_ref
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(res);
+            });
+        }
+    });
+
+    let mut merged = WorkerTotals::new();
+    let mut any_interrupted = shutdown_flag.load(Ordering::Acquire);
+    let mut fatal_error: Option<WorkerError> = None;
+
+    for res in slot_results.into_inner().unwrap_or_else(|e| e.into_inner()) {
+        match res {
+            Ok(out) => {
+                merged.total_branches += out.telemetry.total_branches;
+                merged.total_abundance_pruned += out.telemetry.abundance_pruned;
+                merged.total_raycast_pruned += out.telemetry.raycast_pruned;
+                merged.total_boundary_pruned += out.telemetry.boundary_pruned;
+                merged.total_math_interruptions += out.telemetry.math_interruptions;
+                merged.explored_ranges.extend(out.explored_ranges);
+                any_interrupted |= out.interrupted_by_signal;
+            }
+            Err(fail) => {
+                merged.total_branches += fail.telemetry.total_branches;
+                merged.total_abundance_pruned += fail.telemetry.abundance_pruned;
+                merged.total_raycast_pruned += fail.telemetry.raycast_pruned;
+                merged.total_boundary_pruned += fail.telemetry.boundary_pruned;
+                merged.total_math_interruptions += fail.telemetry.math_interruptions;
+                merged.explored_ranges.extend(fail.explored_ranges);
+                match (&fatal_error, &fail.error) {
+                    (None, _) => fatal_error = Some(fail.error),
+                    (
+                        Some(WorkerError::ConnectionExhausted { .. }),
+                        WorkerError::HandshakeRejected { .. },
+                    ) => fatal_error = Some(fail.error),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if let Some(err) = fatal_error {
+        merged.into_err(err)
+    } else {
+        merged.into_ok(any_interrupted)
     }
 }

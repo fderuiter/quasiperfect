@@ -21,6 +21,7 @@ _PROJECT_ROOT = os.path.dirname(_SCRIPTS_DIR)
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
+import cert_util
 import cli_util
 
 
@@ -407,7 +408,12 @@ def validate_paper_sources(
                 verify_paper_sync.generate_paper_macros(
                     manifest_path, bounds_path, paper_dir_abs
                 )
-            except Exception:
+            except (
+                ImportError,
+                cli_util.CLIInputError,
+                cert_util.CertificateError,
+                OSError,
+            ):
                 pass
 
     labels = extract_paper_labels(paper_dir_abs)

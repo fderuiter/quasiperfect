@@ -281,5 +281,134 @@ lemma zsigmondy_theorem (p e : ℕ) (hp : p.Prime) (hp_ge_3 : 3 ≤ p) (he : 2 *
     rwa [pow_one] at h1
   exact ⟨q, hq_prime, hq_div_sigma, hq_ndiv, hq_mod⟩
 
+/--
+  Zsigmondy prime-factor multiplicity lower bound for `σ(p^(2e))`:
+  for every odd prime `p ≥ 3` and `e : ℕ`,
+  `ω(σ(p^(2e))) ≥ τ(2e + 1) - 1`.
+
+  *Proof:*
+  1. Let `S = (2 * e + 1).divisors \ {1}`, which has cardinality `τ(2e + 1) - 1`.
+  2. Every `d ∈ S` is odd with `d ≥ 3`, so `zsigmondy_not_exceptional` yields a prime
+     `q_d ∣ |Φ_d(p)|` with `q_d ∤ d`.
+  3. By `sigma_prime_pow_cyclotomic`, `|Φ_d(p)| ∣ σ(p^(2e))`, so `q_d ∈ (σ(p^(2e))).primeFactors`.
+  4. By `isPrimitiveRoot_of_dvd_cyclotomic` and `IsPrimitiveRoot.eq_orderOf`, `d = orderOf (p : ZMod q_d)`,
+     making `d ↦ q_d` injective on `S`.
+-/
+theorem sigma_prime_pow_omega_ge_tau_sub_one (p e : ℕ) (hp : p.Prime) (hp_ge_3 : 3 ≤ p) :
+    (2 * e + 1).divisors.card - 1 ≤ (sigma (p ^ (2 * e))).primeFactors.card := by
+  classical
+  set S : Finset ℕ := (2 * e + 1).divisors \ {1}
+  have h1_mem : 1 ∈ (2 * e + 1).divisors := Nat.mem_divisors.mpr ⟨one_dvd _, by omega⟩
+  have hS_card : S.card = (2 * e + 1).divisors.card - 1 := by
+    simp only [S, Finset.sdiff_singleton_eq_erase, Finset.card_erase_of_mem h1_mem]
+  -- Every divisor d ∈ S is odd and satisfies 3 ≤ d
+  have hd_props : ∀ d ∈ S, Odd d ∧ 3 ≤ d := by
+    intro d hd
+    have hd_mem : d ∈ (2 * e + 1).divisors := (Finset.mem_sdiff.mp hd).1
+    have hd_ne_1 : d ≠ 1 := by
+      intro h
+      exact (Finset.mem_sdiff.mp hd).2 (Finset.mem_singleton.mpr h)
+    have hd_dvd : d ∣ 2 * e + 1 := (Nat.mem_divisors.mp hd_mem).1
+    have hd_pos : 0 < d := Nat.pos_of_dvd_of_pos hd_dvd (by omega)
+    have hd_odd : Odd d := by
+      rcases Nat.even_or_odd d with ⟨k, hk⟩ | hodd
+      · exfalso
+        have h2d : 2 ∣ d := ⟨k, by omega⟩
+        have h2n : 2 ∣ 2 * e + 1 := dvd_trans h2d hd_dvd
+        obtain ⟨m, hm⟩ := h2n
+        omega
+      · exact hodd
+    obtain ⟨k, hk⟩ := hd_odd
+    exact ⟨⟨k, hk⟩, by omega⟩
+  -- Existence of a primitive cyclotomic prime for each d ∈ S
+  have hex : ∀ d : ℕ, d ∈ S →
+      ∃ q : ℕ, q.Prime ∧
+        q ∣ (eval (p : ℤ) (cyclotomic d ℤ)).natAbs ∧
+        ¬(q ∣ d) := by
+    intro d hd
+    obtain ⟨⟨k, hk⟩, hd_ge_3⟩ := hd_props d hd
+    have h_ex := zsigmondy_not_exceptional p k hp hp_ge_3 (by omega)
+    rwa [← hk] at h_ex
+  let f : ℕ → ℕ := fun d => if h : d ∈ S then Classical.choose (hex d h) else 0
+  have hf_spec : ∀ d (hd : d ∈ S),
+      (f d).Prime ∧
+        f d ∣ (eval (p : ℤ) (cyclotomic d ℤ)).natAbs ∧
+        ¬(f d ∣ d) := by
+    intro d hd
+    simp only [f, dif_pos hd]
+    exact Classical.choose_spec (hex d hd)
+  -- σ(p^(2e)) ≠ 0
+  have hsigma_ne_zero : sigma (p ^ (2 * e)) ≠ 0 := by
+    rw [sigma_eq_sigma_prime_pow p e hp]
+    unfold sigma_prime_pow
+    have h0_mem : 0 ∈ Finset.range (2 * e + 1) := Finset.mem_range.mpr (by omega)
+    have h1_le : 1 ≤ ∑ i ∈ Finset.range (2 * e + 1), p ^ i := by
+      calc 1 = p ^ 0 := (pow_zero p).symm
+        _ ≤ ∑ i ∈ Finset.range (2 * e + 1), p ^ i :=
+            Finset.single_le_sum (fun _ _ => Nat.zero_le _) h0_mem
+    omega
+  -- Map sends S into (sigma (p ^ (2 * e))).primeFactors
+  have hmaps : Set.MapsTo f S (sigma (p ^ (2 * e))).primeFactors := by
+    intro d hd
+    obtain ⟨hq_prime, hq_dvd_phi, _⟩ := hf_spec d hd
+    have hphi_dvd_sigma : (eval (p : ℤ) (cyclotomic d ℤ)).natAbs ∣ sigma (p ^ (2 * e)) := by
+      rw [sigma_prime_pow_cyclotomic p e hp]
+      exact Finset.dvd_prod_of_mem (fun x => (eval (p : ℤ) (cyclotomic x ℤ)).natAbs) hd
+    exact Nat.mem_primeFactors.mpr ⟨hq_prime, dvd_trans hq_dvd_phi hphi_dvd_sigma, hsigma_ne_zero⟩
+  -- Map is injective on S via multiplicative order of p modulo f d
+  have hinj : Set.InjOn f S := by
+    intro d1 hd1 d2 hd2 hEq
+    obtain ⟨hq1_prime, hq1_dvd, hq1_ndvd⟩ := hf_spec d1 hd1
+    obtain ⟨hq2_prime, hq2_dvd, hq2_ndvd⟩ := hf_spec d2 hd2
+    have hd1_gt_1 : 1 < d1 := by have := (hd_props d1 hd1).2; omega
+    have hd2_gt_1 : 1 < d2 := by have := (hd_props d2 hd2).2; omega
+    have hprim1 : IsPrimitiveRoot ((p : ℕ) : ZMod (f d1)) d1 :=
+      isPrimitiveRoot_of_dvd_cyclotomic p d1 (f d1) hp hd1_gt_1 hq1_prime hq1_dvd hq1_ndvd
+    have hprim2 : IsPrimitiveRoot ((p : ℕ) : ZMod (f d2)) d2 :=
+      isPrimitiveRoot_of_dvd_cyclotomic p d2 (f d2) hp hd2_gt_1 hq2_prime hq2_dvd hq2_ndvd
+    rw [← hEq] at hprim2
+    rw [hprim1.eq_orderOf, hprim2.eq_orderOf]
+  rw [← hS_card]
+  exact Finset.card_le_card_of_injOn f hmaps hinj
+
+/--
+  If `σ(p^(2e)) = q^a` is a prime power for an odd prime `p ≥ 3` and `e ≥ 1`,
+  then `2e + 1` must be prime.
+
+  Immediate corollary of `sigma_prime_pow_omega_ge_tau_sub_one`:
+  `τ(2e + 1) - 1 ≤ ω(σ(p^(2e))) = ω(q^a) ≤ 1`, so `τ(2e + 1) = 2`.
+-/
+theorem sigma_prime_pow_eq_prime_pow_imp_prime (p e q a : ℕ)
+    (hp : p.Prime) (hp_ge_3 : 3 ≤ p) (he : 1 ≤ e) (hq : q.Prime)
+    (h_eq : sigma (p ^ (2 * e)) = q ^ a) :
+    Nat.Prime (2 * e + 1) := by
+  have h_omega := sigma_prime_pow_omega_ge_tau_sub_one p e hp hp_ge_3
+  rw [h_eq] at h_omega
+  have h_qa_le_one : (q ^ a).primeFactors.card ≤ 1 := by
+    by_cases ha : a = 0
+    · subst ha
+      simp
+    · rw [Nat.primeFactors_pow q ha, hq.primeFactors]
+      simp
+  have h_tau_le_2 : (2 * e + 1).divisors.card ≤ 2 := by omega
+  have h_1_mem : 1 ∈ (2 * e + 1).divisors := Nat.mem_divisors.mpr ⟨one_dvd _, by omega⟩
+  have h_n_mem : 2 * e + 1 ∈ (2 * e + 1).divisors := Nat.mem_divisors.mpr ⟨dvd_refl _, by omega⟩
+  have h_sub : ({1, 2 * e + 1} : Finset ℕ) ⊆ (2 * e + 1).divisors := by
+    intro x hx
+    simp only [Finset.mem_insert, Finset.mem_singleton] at hx
+    rcases hx with rfl | rfl
+    · exact h_1_mem
+    · exact h_n_mem
+  have h_pair_card : ({1, 2 * e + 1} : Finset ℕ).card = 2 := by
+    rw [Finset.card_pair]
+    omega
+  have h_eq_pair : ({1, 2 * e + 1} : Finset ℕ) = (2 * e + 1).divisors :=
+    Finset.eq_of_subset_of_card_le h_sub (by omega)
+  rw [Nat.prime_def]
+  refine ⟨by omega, fun m hm => ?_⟩
+  have hm_mem : m ∈ (2 * e + 1).divisors := Nat.mem_divisors.mpr ⟨hm, by omega⟩
+  rw [← h_eq_pair] at hm_mem
+  simpa only [Finset.mem_insert, Finset.mem_singleton] using hm_mem
+
 
 end UALBF.Pure.Zsigmondy

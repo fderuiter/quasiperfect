@@ -2,7 +2,7 @@
 import MathFormula from '../components/Math.astro';
 import PrototypeCaveats from '../components/PrototypeCaveats.astro';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { loadBoundsManifest, loadProofManifest } from '../lib/manifests';
+import { loadBoundsManifest, loadProofManifest, theoremSlug } from '../lib/manifests';
 import { withBase } from '../lib/url';
 
 const bounds = loadBoundsManifest();
@@ -242,6 +242,16 @@ const overflowRatio = (bounds.overflow_threshold.num / bounds.overflow_threshold
             <td><code>prime_factor_list</code> / <code>static_suffix_bounds</code></td>
             <td>{bounds.prime_factor_list.length} primes ({bounds.prime_factor_list[0]}..{bounds.prime_factor_list[bounds.prime_factor_list.length - 1]})</td>
             <td>Fixed64 suffix upper-bound table ({bounds.static_suffix_bounds.length} entries).</td>
+          </tr>
+          <tr>
+            <td><code>static_suffix_bounds_offset</code></td>
+            <td>{bounds.static_suffix_bounds_offset.length} prime offsets &times; {bounds.static_suffix_bounds_offset[0]?.length ?? 0} suffix slots</td>
+            <td>
+              Offset-indexed Q64.64 suffix abundancy upper-bound table verified by{' '}
+              <a href={`${withBase('/proofs/')}#${theoremSlug('UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional')}`}>
+                <code>abundancy_starvation_offset_fixed64_unconditional</code>
+              </a>.
+            </td>
           </tr>
         </tbody>
       </table>

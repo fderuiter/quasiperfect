@@ -324,7 +324,12 @@ pub fn run_standalone_with_checkpoint(
                 })
             });
 
-            let comp_guard = ScopedCompositenessWitnessGuard::begin();
+            let comp_guard =
+                if crate::math::factorization::is_compositeness_witness_recording_enabled() {
+                    Some(ScopedCompositenessWitnessGuard::begin())
+                } else {
+                    None
+                };
             let sidecar_guard = ScopedUnresolvedCandidateGuard::begin();
             #[cfg(feature = "lattice")]
             let lattice_guard = crate::lattice::ScopedLatticeWitnessGuard::begin();
@@ -340,42 +345,41 @@ pub fn run_standalone_with_checkpoint(
                 Some(range_bound.end_bound.as_slice())
             };
 
-            crate::dfs_tree::explore_prefix_with_shutdown(
+            crate::dfs_tree::explore_prefix_with_shutdown(crate::dfs_tree::ExploreParams {
                 start_bound,
                 end_bound,
-                &mut prefix,
+                curr: &mut prefix,
                 components,
                 stop_threshold,
                 target_min,
                 target_bound,
                 illegal_valuations,
                 suffix_abundance,
-                &count,
-                &pruned_count,
-                &abundance_pruned,
-                &boundary_pruned,
-                &completed_weight_scaled,
-                &math_interruptions,
+                count: &count,
+                pruned_count: &pruned_count,
+                abundance_pruned: &abundance_pruned,
+                boundary_pruned: &boundary_pruned,
+                completed_weight_scaled: &completed_weight_scaled,
+                math_interruptions: &math_interruptions,
                 total_weight_scaled,
-                &active_primes,
-                0,
+                active_primes: &active_primes,
                 sigma_cache,
                 reporter,
                 max_idx_3,
                 max_idx_5,
-                &lazy_cache,
-                &backbone,
-                trace_sink.as_ref(),
+                lazy_cache: &lazy_cache,
+                backbone: &backbone,
+                trace_sink: trace_sink.as_ref(),
                 work_unit_id,
-                range_bound.partition,
-                Some(flag),
-            );
+                partition: range_bound.partition,
+                shutdown_flag: Some(flag),
+            });
 
             if let Some(sink) = trace_sink {
                 let _ = sink.finish();
             }
 
-            let compositeness_witnesses = comp_guard.take();
+            let compositeness_witnesses = comp_guard.map_or_else(Vec::new, |g| g.take());
             let unresolved_candidates = sidecar_guard.take();
             #[cfg(feature = "lattice")]
             let lattice_witnesses: Vec<serde_json::Value> = lattice_guard

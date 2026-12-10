@@ -79,19 +79,21 @@ fn test_worker_connects_when_controller_starts_late() {
         max_consecutive_failures: 10,
     };
     let shutdown = AtomicBool::new(false);
-    let result = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        token,
-        policy,
-        &shutdown,
-    );
+    let result = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            policy,
+            &shutdown,
+        )
+    });
     server_handle.join().unwrap();
 
     let out = result.expect("worker should attach to late-starting controller and complete");
@@ -116,19 +118,21 @@ fn test_worker_exhausts_retries_against_unreachable_controller() {
 
     let start = std::time::Instant::now();
     let shutdown = AtomicBool::new(false);
-    let result = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        "token",
-        policy,
-        &shutdown,
-    );
+    let result = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            "token",
+            policy,
+            &shutdown,
+        )
+    });
     let elapsed = start.elapsed();
 
     let fail = result.expect_err("worker must fail when controller is unreachable");
@@ -171,19 +175,21 @@ fn test_worker_fast_fails_on_bad_token_and_config_mismatch() {
 
         let start = std::time::Instant::now();
         let shutdown = AtomicBool::new(false);
-        let result = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &test_handshake_config(),
-            "wrong-token",
-            policy,
-            &shutdown,
-        );
+        let result = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &test_handshake_config(),
+                "wrong-token",
+                policy,
+                &shutdown,
+            )
+        });
         let elapsed = start.elapsed();
         server_handle.join().unwrap();
 
@@ -216,19 +222,21 @@ fn test_worker_fast_fails_on_bad_token_and_config_mismatch() {
 
         let start = std::time::Instant::now();
         let shutdown = AtomicBool::new(false);
-        let result = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &worker_cfg,
-            "shared-token",
-            policy,
-            &shutdown,
-        );
+        let result = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &worker_cfg,
+                "shared-token",
+                policy,
+                &shutdown,
+            )
+        });
         let elapsed = start.elapsed();
         server_handle.join().unwrap();
 
@@ -257,19 +265,21 @@ fn test_worker_fast_fails_on_bad_token_and_config_mismatch() {
 
         let start = std::time::Instant::now();
         let shutdown = AtomicBool::new(false);
-        let result = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &test_handshake_config(),
-            "shared-token",
-            policy,
-            &shutdown,
-        );
+        let result = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &test_handshake_config(),
+                "shared-token",
+                policy,
+                &shutdown,
+            )
+        });
         let elapsed = start.elapsed();
         server_handle.join().unwrap();
 
@@ -339,9 +349,9 @@ fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget(
 
             // Inject a stale witness to verify worker clears local witness store on reconnect.
             crate::math::factorization::add_compositeness_witness(CompositenessWitness {
-                candidate: 15,
+                candidate: "15".to_string(),
                 witness_type: "stale_test".to_string(),
-                witness: 3,
+                witness: "3".to_string(),
             });
 
             let req2: Message = recv_message(&mut stream).unwrap();
@@ -370,7 +380,7 @@ fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget(
                 !crate::math_utils::get_compositeness_witnesses()
                     .iter()
                     .any(|w| {
-                        w.witness_type == "stale_test" && w.candidate == 15 && w.witness == 3
+                        w.witness_type == "stale_test" && w.candidate == "15" && w.witness == "3"
                     }),
                 "stale compositeness witnesses must be cleared before requesting new work"
             );
@@ -420,19 +430,21 @@ fn test_worker_mid_run_disconnect_reconnects_clears_witnesses_and_resets_budget(
         max_consecutive_failures: 4,
     };
     let shutdown = AtomicBool::new(false);
-    let result = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        token,
-        policy,
-        &shutdown,
-    );
+    let result = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            token,
+            policy,
+            &shutdown,
+        )
+    });
     server_handle.join().unwrap();
 
     let out = result.expect("worker should recover from mid-run controller restarts");

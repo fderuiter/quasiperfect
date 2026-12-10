@@ -29,7 +29,13 @@ if (!fs.existsSync(DIST_DIR)) {
 }
 
 // 1. Validate required pages exist
-const requiredPages = ['index.html', 'foundations/index.html', 'proofs/index.html', 'bounds/index.html'];
+const requiredPages = [
+  'index.html',
+  'explainer/index.html',
+  'foundations/index.html',
+  'proofs/index.html',
+  'bounds/index.html',
+];
 
 const pageContents = new Map();
 for (const rel of requiredPages) {
@@ -78,6 +84,20 @@ if (!fs.existsSync(generatedDataPath)) {
   const generated = JSON.parse(fs.readFileSync(generatedDataPath, 'utf-8'));
   if (fs.existsSync(verifiedManifestsSchemaPath)) {
     const schema = JSON.parse(fs.readFileSync(verifiedManifestsSchemaPath, 'utf-8'));
+    const schemaBoundsProps = schema.properties?.bounds?.properties || {};
+    const schemaBoundsRequired = new Set(schema.properties?.bounds?.required || []);
+    for (const topKey of Object.keys(boundsManifest)) {
+      if (!Object.hasOwn(schemaBoundsProps, topKey)) {
+        fail(
+          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.properties)`,
+        );
+      }
+      if (!schemaBoundsRequired.has(topKey)) {
+        fail(
+          `Top-level key "${topKey}" in bounds_manifest.json is missing from site/schemas/verified-manifests.schema.json (properties.bounds.required)`,
+        );
+      }
+    }
     const schemaErrors = validateJsonSchema(generated, schema);
     for (const err of schemaErrors) {
       fail(`verified-manifests.json schema violation: ${err}`);
@@ -155,6 +175,7 @@ const expectedBoundTokens = [
   'prasad_sunitha',
   'hagis1982',
   'euler_ceiling.div_3',
+  'static_suffix_bounds_offset',
 ];
 for (const token of expectedBoundTokens) {
   if (!boundsHtml.includes(token)) {
@@ -175,10 +196,26 @@ for (const milestone of boundsManifest.verified_bounds.milestones || []) {
   }
 }
 
-// 3. Verify zero client JavaScript on static-only homepage
+// 3. Verify zero client JavaScript on static-only overview and explainer pages and milestone claim traceability
 const indexHtml = pageContents.get('index.html') || '';
 if (/<script\b/i.test(indexHtml)) {
   fail('Homepage index.html must ship zero client JavaScript (<script> tag detected)');
+}
+const expectedIndexMilestones = [
+  'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19',
+  'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
+  'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
+  'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
+  'omega_cert.rs',
+];
+for (const token of expectedIndexMilestones) {
+  if (!indexHtml.includes(token)) {
+    fail(`Expected milestone reference "${token}" missing from index.html`);
+  }
+}
+const explainerHtml = pageContents.get('explainer/index.html') || '';
+if (/<script\b/i.test(explainerHtml)) {
+  fail('Explainer page explainer/index.html must ship zero client JavaScript (<script> tag detected)');
 }
 
 // 4. Verify all four declarative SVG modules render statically (JS-disabled readiness)
@@ -220,9 +257,9 @@ if (fs.existsSync(astroAssetsDir)) {
   }
 }
 
-// 6. Verify prototype caveats appear on overview, foundations, and bounds views
+// 6. Verify prototype caveats appear on overview, explainer, foundations, and bounds views
 const expectedDynamicBoundsClause = `sieve_limit = ${boundsManifest.search_bounds.sieve_limit.value} and max_exponent = ${boundsManifest.search_bounds.max_exponent.value}`;
-for (const page of ['index.html', 'foundations/index.html', 'bounds/index.html']) {
+for (const page of ['index.html', 'explainer/index.html', 'foundations/index.html', 'bounds/index.html']) {
   const html = pageContents.get(page) || '';
   if (!html.includes('does not establish any lower bound on N')) {
     fail(`Prototype caveat summary missing from ${page}`);
@@ -240,6 +277,9 @@ for (const [page, html] of pageContents.entries()) {
 }
 if (!indexHtml.includes('class="katex"')) {
   fail('Pre-rendered KaTeX markup not found in index.html');
+}
+if (!explainerHtml.includes('class="katex"')) {
+  fail('Pre-rendered KaTeX markup not found in explainer/index.html');
 }
 
 // 8. Verify zero broken internal links & basic accessibility structure
@@ -341,7 +381,7 @@ const summaryParts = [
   `verified-manifests.json synced (${proofManifest.theorems.length} theorems, ${proofManifest.tcb_files.length} TCB files, ${boundsManifest.verified_bounds.milestones.length} milestones)`,
   'all JS chunks < 30 KB gzipped',
   'zero broken links',
-  'zero JS on index.html',
+  'zero JS on index.html & explainer/index.html',
 ];
 
 console.log(`Site check passed: ${summaryParts.join(', ')}.`);

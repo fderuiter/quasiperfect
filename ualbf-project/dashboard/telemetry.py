@@ -89,8 +89,13 @@ class TelemetryMixin:
                     "phase",
                     "sieve_progress",
                     "status_update",
+                    "candidate",
                     "dfs_complete",
                     "d_f_s_complete",
+                    "dfs_interrupted",
+                    "d_f_s_interrupted",
+                    "unresolved_candidate",
+                    "telemetry_summary",
                     "done",
                     "overflow",
                 } or any(
@@ -100,7 +105,11 @@ class TelemetryMixin:
                         "Phase",
                         "SieveProgress",
                         "StatusUpdate",
+                        "Candidate",
                         "DFSComplete",
+                        "DFSInterrupted",
+                        "UnresolvedCandidate",
+                        "TelemetrySummary",
                         "Done",
                         "Overflow",
                     )
@@ -283,8 +292,13 @@ class TelemetryMixin:
                 "phase": "Phase",
                 "sieve_progress": "SieveProgress",
                 "status_update": "StatusUpdate",
+                "candidate": "Candidate",
                 "dfs_complete": "DFSComplete",
                 "d_f_s_complete": "DFSComplete",
+                "dfs_interrupted": "DFSInterrupted",
+                "d_f_s_interrupted": "DFSInterrupted",
+                "unresolved_candidate": "UnresolvedCandidate",
+                "telemetry_summary": "TelemetrySummary",
                 "done": "Done",
                 "overflow": "Overflow",
             }
@@ -297,7 +311,11 @@ class TelemetryMixin:
             "Phase",
             "SieveProgress",
             "StatusUpdate",
+            "Candidate",
             "DFSComplete",
+            "DFSInterrupted",
+            "UnresolvedCandidate",
+            "TelemetrySummary",
             "Done",
             "Overflow",
         ):
@@ -428,6 +446,20 @@ class TelemetryMixin:
                 rate = c / elapsed
                 self.rate_text = f"{rate:,.0f} p/s"
                 self._record_throughput(rate)
+        elif event_type == "Candidate":
+            self.qp_found += 1
+            factors_str = str(data.get("factors_str", ""))
+            rem_str = str(data.get("rem_str", ""))
+            length = data.get("len")
+            details: list[str] = []
+            if factors_str:
+                details.append(f"factors={factors_str}")
+            if rem_str:
+                details.append(f"rem={rem_str}")
+            if length is not None:
+                details.append(f"len={length}")
+            detail_str = f" ({', '.join(details)})" if details else ""
+            self._log(f"████ QUASIPERFECT CANDIDATE FOUND{detail_str} ████", "qp")
         elif event_type == "DFSComplete":
             total_branches = int(data.get("total_branches", 0))
             ap = int(data.get("ap", 0))
@@ -448,6 +480,60 @@ class TelemetryMixin:
                 f"raycast_pruned={rp:,} boundary_pruned={bp:,}",
                 "success",
             )
+        elif event_type == "DFSInterrupted":
+            total_branches = int(data.get("total_branches", 0))
+            ap = int(data.get("ap", 0))
+            rp = int(data.get("rp", 0))
+            bp = int(data.get("bp", 0))
+            math_interruptions = int(data.get("math_interruptions", 0))
+            error_metadata = str(data.get("error_metadata", ""))
+            meta_suffix = f" — {error_metadata}" if error_metadata else ""
+            self.status_text = f"DFS interrupted (math_interruptions={math_interruptions}){meta_suffix}"
+            self._log(
+                f"✗ DFS interrupted: branches={total_branches:,} ab_pruned={ap:,} "
+                f"raycast_pruned={rp:,} boundary_pruned={bp:,} "
+                f"math_interruptions={math_interruptions:,}{meta_suffix}",
+                "error",
+            )
+        elif event_type == "UnresolvedCandidate":
+            n_l = str(data.get("n_l", ""))
+            z = str(data.get("z", ""))
+            required_s_r = str(data.get("required_s_r", ""))
+            reason = str(data.get("reason", ""))
+            self._log(
+                f"⚠ Unresolved candidate: N_L={n_l} z={z} "
+                f"required_s_r={required_s_r} reason={reason}",
+                "error",
+            )
+        elif event_type == "TelemetrySummary":
+            total_branches = int(data.get("total_branches", 0))
+            ap = int(data.get("abundance_pruned", 0))
+            rp = int(data.get("raycast_pruned", 0))
+            bp = int(data.get("boundary_pruned", 0))
+            math_interruptions = int(data.get("math_interruptions", 0))
+            self.progress_pct = 100.0
+            self.processed_text = f"{total_branches:,}"
+            self.abundance_pruned = ap
+            self.raycast_pruned = rp
+            self.boundary_pruned = bp
+            self.status_text = (
+                f"DFS complete. Evaluated Branches: {total_branches} | "
+                f"AbPruned: {ap} | RaycastPruned: {rp} | BoundaryPruned: {bp}"
+            )
+            self.eta_text = "0s"
+            if math_interruptions > 0:
+                self._log(
+                    f"⚠ Telemetry summary: branches={total_branches:,} ab_pruned={ap:,} "
+                    f"raycast_pruned={rp:,} boundary_pruned={bp:,} "
+                    f"math_interruptions={math_interruptions:,}",
+                    "error",
+                )
+            else:
+                self._log(
+                    f"🌳 Telemetry summary: branches={total_branches:,} ab_pruned={ap:,} "
+                    f"raycast_pruned={rp:,} boundary_pruned={bp:,}",
+                    "success",
+                )
         elif event_type == "Done":
             exhaustive = bool(data.get("exhaustive", False))
             self.search_exhaustive = exhaustive
@@ -512,6 +598,7 @@ class TelemetryMixin:
             "progress_percentage": getattr(self, "progress_pct", 0.0),
             "eta": getattr(self, "eta_text", "—"),
             "target_bounds": getattr(self, "target_bound", "—"),
+            "qp_found": getattr(self, "qp_found", 0),
             "exhaustive": exhaustive,
             "sieve_limit": sieve_limit,
             "max_exponent": max_exponent,

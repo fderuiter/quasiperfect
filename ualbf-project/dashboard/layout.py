@@ -422,14 +422,16 @@ def compute_footer_text(
     if run_state == RunState.RUNNING_LEAN:
         return " Running Lean 4 build...  e=Export  q=Quit  l=Lean "
 
-    log_hints = "  /=Search  \\=Filter  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+    log_hints = (
+        "  /=Search  \\=Filter  v=Level  ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+    )
     if paused:
         if narrow:
-            compact_scroll = " ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
+            compact_scroll = " v=Level ↑/↓/j/k=Scroll" if log_visible_rows > 0 else ""
             return f" [PAUSED] p=Resume e=Export q=Quit l=Lean{compact_scroll} "
         return f" [PAUSED]  p=Resume  e=Export  q=Quit  l=Lean{log_hints} "
     if narrow:
-        compact_log = " /=Search \\=Filter" if log_visible_rows > 0 else ""
+        compact_log = " /=Search \\=Filter v=Level" if log_visible_rows > 0 else ""
         return f" p=Pause e=Export q=Quit l=Lean{compact_log} "
     return f" p=Pause  e=Export  q=Quit  l=Lean{log_hints} "
 

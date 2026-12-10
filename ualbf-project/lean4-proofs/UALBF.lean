@@ -16,12 +16,18 @@ import UALBF.Pure.ABCConjecture
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties
+import UALBF.QPN.ABCBridge
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
+import UALBF.QPN.ValuationObstruction
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
+import UALBF.QPN.LargestPrimeFactor
+import UALBF.QPN.SmallestPrimeBound
+import UALBF.QPN.MultiplicityBounds
 import UALBF.QPN.Div3Omega8Core
 import UALBF.QPN.Div3Omega8Verifier
 
@@ -47,3 +53,5 @@ import UALBF.Certificate.Core
 import UALBF.Certificate.Checker
 import UALBF.Certificate.Soundness
 import UALBF.Certificate.Bound10Cert
+import UALBF.Certificate.WitnessCore
+import UALBF.Certificate.WitnessSoundness

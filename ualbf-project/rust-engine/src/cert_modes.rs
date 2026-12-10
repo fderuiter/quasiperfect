@@ -2,7 +2,10 @@ use crate::cli::EngineCli;
 use crate::orchestration::register_shutdown_signals;
 use crate::startup::{EXIT_CONFIG_ERROR, EXIT_RUNTIME_IO_ERROR, EXIT_SUCCESS};
 use crate::types::{Uint, UintExt};
-use crate::{dfs_tree, parse_proof_tree_bound, parse_proof_tree_bundle_bound, proof_tree_io};
+use crate::{
+    dfs_tree, parse_proof_tree_bound, parse_proof_tree_bundle_bound, proof_tree_io,
+    LEAN_CERT_USAGE_HINT, PROOF_TREE_BUNDLE_USAGE_HINT,
+};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
@@ -22,7 +25,54 @@ fn proof_tree_uint_bound_log10(bound: Uint) -> u32 {
     }
 }
 
+fn validate_cert_mode_threads(threads: Option<usize>) -> Result<(), String> {
+    if threads == Some(0) {
+        return Err(
+            "Invalid --threads value '0': must be at least 1. Specify a positive integer >= 1 (e.g., --threads=4) or omit --threads to use all available cores."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_omega_max_shard_nodes(max_shard_nodes: Option<usize>) -> Result<(), String> {
+    if max_shard_nodes == Some(0) {
+        return Err("Invalid --max-shard-nodes value '0': must be at least 1.".to_string());
+    }
+    Ok(())
+}
+
+fn omega_cert_error_exit_code(err: &dfs_tree::OmegaCertError) -> i32 {
+    match err {
+        dfs_tree::OmegaCertError::Interrupted => 130,
+        dfs_tree::OmegaCertError::InvalidConfig(_) => EXIT_CONFIG_ERROR,
+        dfs_tree::OmegaCertError::SearchExhausted(_)
+        | dfs_tree::OmegaCertError::SelfVerificationFailed(_)
+        | dfs_tree::OmegaCertError::IoError(_) => EXIT_RUNTIME_IO_ERROR,
+    }
+}
+
+fn format_omega_cert_error_message(
+    err: &dfs_tree::OmegaCertError,
+    out_dir: &std::path::Path,
+) -> String {
+    match err {
+        dfs_tree::OmegaCertError::Interrupted => format!(
+            "Omega certificate emission interrupted by signal; completed frontier checkpoints are preserved in '{}'. Re-run with the same arguments to resume.",
+            out_dir.join(dfs_tree::OMEGA_CHECKPOINT_DIR_NAME).display()
+        ),
+        dfs_tree::OmegaCertError::InvalidConfig(msg) => {
+            format!("ERROR: Omega certificate configuration error: {}", msg)
+        }
+        _ => format!("ERROR: Omega certificate emission failed: {}", err),
+    }
+}
+
 fn init_rayon_pool(threads: Option<usize>) {
+    if let Err(msg) = validate_cert_mode_threads(threads) {
+        eprintln!("ERROR: {}", msg);
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
     if let Some(num_threads) = threads {
         if let Err(e) = rayon::ThreadPoolBuilder::new()
             .num_threads(num_threads)
@@ -109,10 +159,12 @@ fn run_lean_cert_emission_mode(
     shard_depth: Option<usize>,
     threads: Option<usize>,
 ) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&lean_args[0]).unwrap_or_else(|msg| {
-        eprintln!("ERROR: {}", msg);
-        std::process::exit(EXIT_CONFIG_ERROR);
-    });
+    let bound =
+        parse_proof_tree_bundle_bound(&lean_args[0], "--emit-lean-cert", LEAN_CERT_USAGE_HINT)
+            .unwrap_or_else(|msg| {
+                eprintln!("ERROR: {}", msg);
+                std::process::exit(EXIT_CONFIG_ERROR);
+            });
     let out_dir = std::path::Path::new(&lean_args[1]);
     let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
     let bound_log10 = proof_tree_uint_bound_log10(bound);
@@ -162,6 +214,10 @@ fn run_omega_cert_emission_mode(
         );
         std::process::exit(EXIT_CONFIG_ERROR);
     }
+    if let Err(msg) = validate_omega_max_shard_nodes(max_shard_nodes) {
+        eprintln!("ERROR: {}", msg);
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
     let out_dir = std::path::Path::new(&omega_args[1]);
     let cfg = dfs_tree::OmegaSearchConfig {
         omega_max,
@@ -179,13 +235,9 @@ fn run_omega_cert_emission_mode(
     let summary = match dfs_tree::emit_omega_sharded_cert(&cfg, out_dir, Some(&shutdown_flag), true)
     {
         Ok(summary) => summary,
-        Err(dfs_tree::OmegaCertError::Interrupted) => {
-            eprintln!("Omega certificate emission interrupted by signal.");
-            std::process::exit(130);
-        }
         Err(err) => {
-            eprintln!("ERROR: Omega certificate emission failed: {}", err);
-            std::process::exit(EXIT_RUNTIME_IO_ERROR);
+            eprintln!("{}", format_omega_cert_error_message(&err, out_dir));
+            std::process::exit(omega_cert_error_exit_code(&err));
         }
     };
 
@@ -225,7 +277,12 @@ fn run_proof_tree_bundle_mode(
     shard_depth: Option<usize>,
     threads: Option<usize>,
 ) -> ! {
-    let bound = parse_proof_tree_bundle_bound(&bundle_args[0]).unwrap_or_else(|msg| {
+    let bound = parse_proof_tree_bundle_bound(
+        &bundle_args[0],
+        "--emit-proof-tree-bundle",
+        PROOF_TREE_BUNDLE_USAGE_HINT,
+    )
+    .unwrap_or_else(|msg| {
         eprintln!("ERROR: {}", msg);
         std::process::exit(EXIT_CONFIG_ERROR);
     });
@@ -343,5 +400,84 @@ mod tests {
         assert!(rendered.contains("compression_ratio=2.50"));
         assert!(rendered.contains("root_sha256=abc123"));
         assert!(rendered.contains("manifest_sha256=def456"));
+    }
+
+    #[test]
+    fn test_validate_cert_mode_threads_rejects_zero() {
+        assert!(validate_cert_mode_threads(None).is_ok());
+        assert!(validate_cert_mode_threads(Some(1)).is_ok());
+        assert!(validate_cert_mode_threads(Some(8)).is_ok());
+
+        let err = validate_cert_mode_threads(Some(0)).unwrap_err();
+        assert!(err.contains("--threads"));
+        assert!(err.contains("at least 1"));
+    }
+
+    #[test]
+    fn test_validate_omega_max_shard_nodes_rejects_zero() {
+        assert!(validate_omega_max_shard_nodes(None).is_ok());
+        assert!(validate_omega_max_shard_nodes(Some(1)).is_ok());
+        assert!(validate_omega_max_shard_nodes(Some(64)).is_ok());
+
+        let err = validate_omega_max_shard_nodes(Some(0)).unwrap_err();
+        assert!(err.contains("--max-shard-nodes"));
+        assert!(err.contains("at least 1"));
+    }
+
+    #[test]
+    fn test_omega_cert_error_exit_code_mapping() {
+        assert_eq!(
+            omega_cert_error_exit_code(&dfs_tree::OmegaCertError::InvalidConfig(
+                "max_shard_nodes must be >= 1".to_string()
+            )),
+            EXIT_CONFIG_ERROR
+        );
+        assert_eq!(
+            omega_cert_error_exit_code(&dfs_tree::OmegaCertError::Interrupted),
+            130
+        );
+        assert_eq!(
+            omega_cert_error_exit_code(&dfs_tree::OmegaCertError::IoError("disk full".to_string())),
+            EXIT_RUNTIME_IO_ERROR
+        );
+        assert_eq!(
+            omega_cert_error_exit_code(&dfs_tree::OmegaCertError::SearchExhausted(
+                "unclosed".to_string()
+            )),
+            EXIT_RUNTIME_IO_ERROR
+        );
+        assert_eq!(
+            omega_cert_error_exit_code(&dfs_tree::OmegaCertError::SelfVerificationFailed(
+                "mismatch".to_string()
+            )),
+            EXIT_RUNTIME_IO_ERROR
+        );
+    }
+
+    #[test]
+    fn test_format_omega_cert_error_message() {
+        let out_dir = std::path::Path::new("/tmp/omega_out");
+
+        let interrupted =
+            format_omega_cert_error_message(&dfs_tree::OmegaCertError::Interrupted, out_dir);
+        assert!(interrupted.contains("interrupted by signal"));
+        assert!(interrupted.contains(dfs_tree::OMEGA_CHECKPOINT_DIR_NAME));
+        assert!(interrupted.contains("Re-run with the same arguments to resume."));
+
+        let invalid_cfg = format_omega_cert_error_message(
+            &dfs_tree::OmegaCertError::InvalidConfig("checkpoint config mismatch".to_string()),
+            out_dir,
+        );
+        assert_eq!(
+            invalid_cfg,
+            "ERROR: Omega certificate configuration error: checkpoint config mismatch"
+        );
+
+        let io_err = format_omega_cert_error_message(
+            &dfs_tree::OmegaCertError::IoError("disk full".to_string()),
+            out_dir,
+        );
+        assert!(io_err.starts_with("ERROR: Omega certificate emission failed:"));
+        assert!(io_err.contains("disk full"));
     }
 }

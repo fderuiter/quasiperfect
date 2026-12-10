@@ -41,11 +41,16 @@ impl ProofModeArg {
 #[command(
     name = "ualbf_engine",
     version,
-    about = "UALBF quasiperfect number search and formal certification engine"
+    about = "UALBF quasiperfect number search and formal certification engine",
+    group(
+        clap::ArgGroup::new("search_flags")
+            .multiple(true)
+            .conflicts_with("sharded_emit")
+    )
 )]
 pub struct EngineCli {
     /// Path to a JSON configuration file (env: UALBF_CONFIG)
-    #[arg(long = "config")]
+    #[arg(long = "config", group = "search_flags")]
     pub config: Option<String>,
 
     /// Generate a starter JSON configuration offline (stdout for '-', or write a new file at PATH) and exit
@@ -68,47 +73,47 @@ pub struct EngineCli {
     pub init_config: Option<String>,
 
     /// Validate configuration, signing keys, proof manifest, and Lean FFI parity, print redacted config JSON, and exit without sieving
-    #[arg(long = "dry-run")]
+    #[arg(long = "dry-run", group = "search_flags")]
     pub dry_run: bool,
 
     /// Lower bound log10 exponent for N (env: UALBF_TARGET_MIN_LOG10)
-    #[arg(long = "target-min-log10")]
+    #[arg(long = "target-min-log10", group = "search_flags")]
     pub target_min_log10: Option<u32>,
 
     /// Upper bound log10 exponent for N (env: UALBF_TARGET_MAX_LOG10)
-    #[arg(long = "target-max-log10")]
+    #[arg(long = "target-max-log10", group = "search_flags")]
     pub target_max_log10: Option<u32>,
 
     /// Number of primes evaluated in Phase 1 sieve (env: UALBF_SIEVE_LIMIT)
-    #[arg(long = "sieve-limit")]
+    #[arg(long = "sieve-limit", group = "search_flags")]
     pub sieve_limit: Option<usize>,
 
     /// Maximum prime-power exponent considered (env: UALBF_MAX_EXPONENT)
-    #[arg(long = "max-exponent")]
+    #[arg(long = "max-exponent", group = "search_flags")]
     pub max_exponent: Option<u32>,
 
     /// Prefix stop threshold for Phase 2 DFS (env: UALBF_PREFIX_STOP_THRESHOLD)
-    #[arg(long = "prefix-stop")]
+    #[arg(long = "prefix-stop", group = "search_flags")]
     pub prefix_stop: Option<u64>,
 
     /// Path to proof_manifest.json (env: UALBF_PROOF_MANIFEST)
-    #[arg(long = "proof-manifest")]
+    #[arg(long = "proof-manifest", group = "search_flags")]
     pub proof_manifest: Option<String>,
 
     /// Execution mode: standalone, controller, or worker (env: UALBF_MODE)
-    #[arg(long = "mode", value_enum, ignore_case = true)]
+    #[arg(long = "mode", value_enum, ignore_case = true, group = "search_flags")]
     pub mode: Option<EngineModeArg>,
 
     /// Controller TCP address host:port (env: UALBF_CONTROLLER_ADDR)
-    #[arg(long = "controller-addr")]
+    #[arg(long = "controller-addr", group = "search_flags")]
     pub controller_addr: Option<String>,
 
     /// Optional read-only HTTP status bind address host:port for controller mode (env: UALBF_STATUS_ADDR)
-    #[arg(long = "status-addr")]
+    #[arg(long = "status-addr", group = "search_flags")]
     pub status_addr: Option<String>,
 
     /// Periodic controller status summary interval in seconds (env: UALBF_STATUS_INTERVAL_SEC)
-    #[arg(long = "status-interval-sec")]
+    #[arg(long = "status-interval-sec", group = "search_flags")]
     pub status_interval_sec: Option<u64>,
 
     /// Inspect a controller or standalone checkpoint JSON file offline and exit
@@ -116,43 +121,56 @@ pub struct EngineCli {
     pub inspect_checkpoint: Option<String>,
 
     /// Shared authentication token for distributed runs (env: UALBF_CLUSTER_TOKEN)
-    #[arg(long = "cluster-token")]
+    #[arg(long = "cluster-token", group = "search_flags")]
     pub cluster_token: Option<String>,
 
     /// Statistical verification sampling rate (env: UALBF_SAMPLING_RATE)
-    #[arg(long = "sampling-rate", allow_hyphen_values = true)]
+    #[arg(
+        long = "sampling-rate",
+        allow_hyphen_values = true,
+        group = "search_flags"
+    )]
     pub sampling_rate: Option<f64>,
 
     /// Deterministic RNG seed for sampled verification (env: UALBF_DETERMINISTIC_SEED)
-    #[arg(long = "deterministic-seed")]
+    #[arg(long = "deterministic-seed", group = "search_flags")]
     pub deterministic_seed: Option<u64>,
 
     /// Trial division prime cutoff (env: UALBF_TRIAL_DIVISION_LIMIT)
-    #[arg(long = "trial-division-limit")]
+    #[arg(long = "trial-division-limit", group = "search_flags")]
     pub trial_division_limit: Option<usize>,
 
     /// Proof mode: axiomatic or pure (env: UALBF_PROOF_MODE)
-    #[arg(long = "proof-mode", value_enum, ignore_case = true)]
+    #[arg(
+        long = "proof-mode",
+        value_enum,
+        ignore_case = true,
+        group = "search_flags"
+    )]
     pub proof_mode: Option<ProofModeArg>,
 
     /// Shorthand for --proof-mode pure (disables axiomatic pruning bounds)
-    #[arg(long = "pure-proofs", conflicts_with = "proof_mode")]
+    #[arg(
+        long = "pure-proofs",
+        conflicts_with = "proof_mode",
+        group = "search_flags"
+    )]
     pub pure_proofs: bool,
 
     /// Path to overflow sidecar log file (env: UALBF_SIDECAR_PATH)
-    #[arg(long = "sidecar-path")]
+    #[arg(long = "sidecar-path", group = "search_flags")]
     pub sidecar_path: Option<String>,
 
     /// Worker heartbeat timeout in seconds (env: UALBF_HEARTBEAT_TIMEOUT_SEC)
-    #[arg(long = "heartbeat-timeout-sec")]
+    #[arg(long = "heartbeat-timeout-sec", group = "search_flags")]
     pub heartbeat_timeout_sec: Option<u64>,
 
     /// Worker heartbeat interval in seconds (env: UALBF_HEARTBEAT_INTERVAL_SEC)
-    #[arg(long = "heartbeat-interval-sec")]
+    #[arg(long = "heartbeat-interval-sec", group = "search_flags")]
     pub heartbeat_interval_sec: Option<u64>,
 
     /// Controller drain timeout in seconds after stop signal (env: UALBF_DRAIN_TIMEOUT_SEC)
-    #[arg(long = "drain-timeout-sec")]
+    #[arg(long = "drain-timeout-sec", group = "search_flags")]
     pub drain_timeout_sec: Option<u64>,
 
     /// Verify an existing overflow sidecar log file offline and exit (env: UALBF_VERIFY_SIDECAR)
@@ -162,6 +180,7 @@ pub struct EngineCli {
     /// Path to Ed25519 signing key file (env: UALBF_SIGNING_KEY_PATH)
     #[arg(
         long = "signing-key-path",
+        group = "search_flags",
         conflicts_with_all = ["allow_ephemeral_signing_key", "skip_cert"]
     )]
     pub signing_key_path: Option<String>,
@@ -169,6 +188,7 @@ pub struct EngineCli {
     /// Allow generating an ephemeral Ed25519 signing key for local testing
     #[arg(
         long = "allow-ephemeral-signing-key",
+        group = "search_flags",
         conflicts_with_all = ["signing_key_path", "skip_cert"]
     )]
     pub allow_ephemeral_signing_key: bool,
@@ -178,19 +198,26 @@ pub struct EngineCli {
         long = "skip-cert",
         num_args = 0..=1,
         default_missing_value = "true",
+        group = "search_flags",
         conflicts_with_all = ["signing_key_path", "allow_ephemeral_signing_key"]
     )]
     pub skip_cert: Option<bool>,
 
     /// Enable DFS trace emission (env: UALBF_ENABLE_TRACE)
-    #[arg(long = "enable-trace", num_args = 0..=1, default_missing_value = "true")]
+    #[arg(
+        long = "enable-trace",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        group = "search_flags"
+    )]
     pub enable_trace: Option<bool>,
 
     /// Enable buffered DATA|COMP| stdout export of retained Phase 1 components (env: UALBF_EXPORT_COMPONENTS)
     #[arg(
         long = "export-components",
         num_args = 0..=1,
-        default_missing_value = "true"
+        default_missing_value = "true",
+        group = "search_flags"
     )]
     pub export_components: Option<bool>,
 
@@ -199,19 +226,24 @@ pub struct EngineCli {
     pub threads: Option<usize>,
 
     /// Path to atomic JSON checkpoint file (env: UALBF_CHECKPOINT_PATH)
-    #[arg(long = "checkpoint-path")]
+    #[arg(long = "checkpoint-path", group = "search_flags")]
     pub checkpoint_path: Option<String>,
 
     /// Periodic checkpoint flush interval in seconds (env: UALBF_CHECKPOINT_INTERVAL_SEC)
-    #[arg(long = "checkpoint-interval-sec")]
+    #[arg(long = "checkpoint-interval-sec", group = "search_flags")]
     pub checkpoint_interval_sec: Option<u64>,
 
     /// Disable automatic resume from an existing standalone or controller checkpoint (env: UALBF_NO_RESUME)
-    #[arg(long = "no-resume", num_args = 0..=1, default_missing_value = "true")]
+    #[arg(
+        long = "no-resume",
+        num_args = 0..=1,
+        default_missing_value = "true",
+        group = "search_flags"
+    )]
     pub no_resume: Option<bool>,
 
     /// [Deprecated] Legacy GPU flag (ignored; CPU-only verified pipeline is always active)
-    #[arg(long = "allow-unverified-gpu")]
+    #[arg(long = "allow-unverified-gpu", group = "search_flags")]
     pub allow_unverified_gpu: bool,
 
     /// Emit a complete recursive proof-tree certificate for N <= BOUND to OUT_PATH and exit.
@@ -248,6 +280,7 @@ pub struct EngineCli {
 
     /// Emit sharded Mathlib-free Lean 4 certificate modules and SHA-256 JSON bundle refuting
     /// `3 | N, omega(N) <= OMEGA_MAX` (or `gcd(N, 3) = 1` with `--coprime-3`) into OUT_DIR and exit.
+    /// OMEGA_MAX must be an integer in 1..=15.
     #[arg(
         long = "emit-omega-cert",
         num_args = 2,
@@ -972,6 +1005,13 @@ mod tests {
                 "1000",
                 "lean_dir",
             ],
+            vec![
+                "ualbf_engine",
+                "--init-config",
+                "--emit-omega-cert",
+                "7",
+                "omega_dir",
+            ],
         ] {
             let err = EngineCli::try_parse_from(conflicting_args.clone()).unwrap_err();
             assert_eq!(
@@ -980,6 +1020,167 @@ mod tests {
                 "Expected ArgumentConflict for {:?}",
                 conflicting_args
             );
+        }
+    }
+
+    #[test]
+    fn test_emit_omega_cert_help_documents_supported_range() {
+        use clap::CommandFactory;
+        let mut cmd = EngineCli::command();
+        let help = cmd.render_long_help().to_string();
+        assert!(
+            help.contains("1..=15"),
+            "Expected --emit-omega-cert help text to document 1..=15 range, got:\n{}",
+            help
+        );
+    }
+
+    #[test]
+    fn test_sharded_emit_conflicts_with_all_non_allowlisted_flags() {
+        use clap::CommandFactory;
+        use std::collections::BTreeSet;
+
+        const ALLOWED_COMPANIONS: &[&str] = &[
+            "threads",
+            "shard_depth",
+            "coprime_3",
+            "isolate_fermat_high_exp",
+            "max_shard_nodes",
+        ];
+        const SHARDED_EMIT_MODES: &[&str] = &[
+            "emit_proof_tree_bundle",
+            "emit_lean_cert",
+            "emit_omega_cert",
+        ];
+        const STANDALONE_EXCLUSIVE_MODES: &[&str] = &[
+            "init_config",
+            "inspect_checkpoint",
+            "verify_sidecar",
+            "emit_proof_tree",
+        ];
+
+        let mut cmd = EngineCli::command();
+        cmd.build();
+        let search_group_args: BTreeSet<&str> = cmd
+            .get_groups()
+            .find(|g| g.get_id() == "search_flags")
+            .expect("search_flags ArgGroup must exist")
+            .get_args()
+            .map(|id| id.as_str())
+            .collect();
+
+        // Introspection guard: every EngineCli argument must be explicitly classified
+        // so future flags cannot silently bypass the search_flags conflict group.
+        for arg in cmd.get_arguments() {
+            let id = arg.get_id().as_str();
+            if id == "help" || id == "version" {
+                continue;
+            }
+            let is_classified = ALLOWED_COMPANIONS.contains(&id)
+                || SHARDED_EMIT_MODES.contains(&id)
+                || STANDALONE_EXCLUSIVE_MODES.contains(&id)
+                || search_group_args.contains(id);
+            assert!(
+                is_classified,
+                "Flag '{}' is not in search_flags, sharded_emit, standalone modes, or the sharded-emit companion allowlist; add `group = \"search_flags\"` or update the allowlist",
+                id
+            );
+        }
+
+        // Sample CLI tokens for every non-allowlisted flag in EngineCli
+        let conflicting_flag_samples: &[(&str, &[&str])] = &[
+            ("config", &["--config", "run.json"]),
+            ("init_config", &["--init-config"]),
+            ("dry_run", &["--dry-run"]),
+            ("target_min_log10", &["--target-min-log10", "10"]),
+            ("target_max_log10", &["--target-max-log10", "12"]),
+            ("sieve_limit", &["--sieve-limit", "200"]),
+            ("max_exponent", &["--max-exponent", "6"]),
+            ("prefix_stop", &["--prefix-stop", "1000"]),
+            ("proof_manifest", &["--proof-manifest", "manifest.json"]),
+            ("mode", &["--mode", "controller"]),
+            ("controller_addr", &["--controller-addr", "127.0.0.1:8080"]),
+            ("status_addr", &["--status-addr", "127.0.0.1:8081"]),
+            ("status_interval_sec", &["--status-interval-sec", "10"]),
+            ("inspect_checkpoint", &["--inspect-checkpoint", "ckpt.json"]),
+            ("cluster_token", &["--cluster-token", "tok"]),
+            ("sampling_rate", &["--sampling-rate", "0.25"]),
+            ("deterministic_seed", &["--deterministic-seed", "42"]),
+            ("trial_division_limit", &["--trial-division-limit", "500"]),
+            ("proof_mode", &["--proof-mode", "pure"]),
+            ("pure_proofs", &["--pure-proofs"]),
+            ("sidecar_path", &["--sidecar-path", "sidecar.jsonl"]),
+            ("heartbeat_timeout_sec", &["--heartbeat-timeout-sec", "60"]),
+            (
+                "heartbeat_interval_sec",
+                &["--heartbeat-interval-sec", "15"],
+            ),
+            ("drain_timeout_sec", &["--drain-timeout-sec", "45"]),
+            ("verify_sidecar", &["--verify-sidecar", "sidecar.jsonl"]),
+            ("signing_key_path", &["--signing-key-path", "key.pem"]),
+            (
+                "allow_ephemeral_signing_key",
+                &["--allow-ephemeral-signing-key"],
+            ),
+            ("skip_cert", &["--skip-cert"]),
+            ("enable_trace", &["--enable-trace"]),
+            ("export_components", &["--export-components"]),
+            ("checkpoint_path", &["--checkpoint-path", "ckpt.json"]),
+            (
+                "checkpoint_interval_sec",
+                &["--checkpoint-interval-sec", "30"],
+            ),
+            ("no_resume", &["--no-resume"]),
+            ("allow_unverified_gpu", &["--allow-unverified-gpu"]),
+            (
+                "emit_proof_tree",
+                &["--emit-proof-tree", "1000", "out.json"],
+            ),
+        ];
+
+        let sampled_ids: BTreeSet<&str> =
+            conflicting_flag_samples.iter().map(|(id, _)| *id).collect();
+        for arg in cmd.get_arguments() {
+            let id = arg.get_id().as_str();
+            if id == "help"
+                || id == "version"
+                || ALLOWED_COMPANIONS.contains(&id)
+                || SHARDED_EMIT_MODES.contains(&id)
+            {
+                continue;
+            }
+            assert!(
+                sampled_ids.contains(id),
+                "Non-allowlisted flag '{}' is missing from conflicting_flag_samples",
+                id
+            );
+        }
+
+        let sharded_invocations: &[&[&str]] = &[
+            &[
+                "ualbf_engine",
+                "--emit-proof-tree-bundle",
+                "10000",
+                "out_dir",
+            ],
+            &["ualbf_engine", "--emit-lean-cert", "10000", "out_dir"],
+            &["ualbf_engine", "--emit-omega-cert", "7", "out_dir"],
+        ];
+
+        for base_args in sharded_invocations {
+            for (flag_id, flag_tokens) in conflicting_flag_samples {
+                let mut argv: Vec<&str> = Vec::with_capacity(base_args.len() + flag_tokens.len());
+                argv.extend_from_slice(base_args);
+                argv.extend_from_slice(flag_tokens);
+                let err = EngineCli::try_parse_from(argv.clone()).unwrap_err();
+                assert_eq!(
+                    err.kind(),
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "Expected ArgumentConflict for flag '{}' in {:?}",
+                    flag_id,
+                    argv
+                );
+            }
         }
     }
 }

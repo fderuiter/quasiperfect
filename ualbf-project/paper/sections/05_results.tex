@@ -66,6 +66,7 @@ For prefixes containing both 3 and~5, the unconditional kernel-checked bound
 $\omega(N) \ge \TelemetryHagisBaselineMinPrimeFactors$ of Hagis and
 Cohen is used.
 
+\ifTelemetryAvailable
 The computation was executed locally.  The hardware environment and physical
 execution telemetry metrics are detailed in \cref{tab:hardware_specs}.
 
@@ -75,8 +76,8 @@ execution telemetry metrics are detailed in \cref{tab:hardware_specs}.
         \hline
         \textbf{Parameter} & \textbf{Specification / Value} \\
         \hline
-        Computer / Arch & Apple Mac mini (M4, 10 Cores) \\
-        Available RAM & 16 GB Unified Memory \\
+        Computer / Arch & \TelemetryHostHardware \\
+        Available RAM & \TelemetryHostMemory \\
         Total Wall-Clock Time & \TelemetryTotalTime \\
         Phase 1 (Precomputation/ECM Factorization) Time & \TelemetryPhaseOneTime \\
         Phase 2 (DFS Traversal) Time & $\approx \TelemetryPhaseTwoTime$ seconds \\
@@ -121,6 +122,13 @@ This shows that the prototype executed without crashing; it does not
 show that the search covered every candidate below
 $10^{\TelemetryMaxLog}$, for the reasons listed in
 \cref{subsec:bounds_achieved}.
+\else
+\paragraph{Hardware execution telemetry.}
+No verified hardware run certificate is attached to this publication build;
+all quantitative claims in this manuscript are derived directly from the
+machine-checked Lean~4 manifests (\texttt{proof\_\allowbreak{}manifest.json}
+and \texttt{bounds\_\allowbreak{}manifest.json}).
+\fi
 
 \paragraph{Sharded proof-tree certificate status.}
 To close the completeness gap without placing the Rust search engine in
@@ -129,9 +137,25 @@ sharded proof-tree certificate verifier proven sound in Lean~4
 (\texttt{checkShardedCert\_\allowbreak{}sound}) and driven by a
 parallel, resumable SHA-256-indexed bundle runner.  The highest
 manifest-recorded certified bound is currently
-$10^{\VerifiedBoundHighestLog}$ (no milestone bundle has been
-independently verified yet): Milestone~1
+\VerifiedBoundHighestDisplay: Milestone~1
 ($10^{\VerifiedMilestoneOneLog}$) is currently
 \VerifiedMilestoneOneStatus, and Milestone~2
 ($10^{\VerifiedMilestoneTwoLog}$) is currently
 \VerifiedMilestoneTwoStatus.
+
+\paragraph{Sharded 7-prime certificate pipeline and TCB separation.}
+In parallel with bounded proof-tree certificates, the repository
+implements an untrusted Rust sharded 7-prime certificate generator in
+\texttt{rust-engine/src/dfs\_\allowbreak{}tree/omega\_\allowbreak{}cert.rs}
+targeting the 3-divisible $\omega(N) = 7$ partition problem (which, by
+\texttt{qpn\_\allowbreak{}omega7\_\allowbreak{}minFac\_\allowbreak{}eq\_\allowbreak{}3},
+covers the only remaining 7-factor case).  Crucially,
+\texttt{omega\_\allowbreak{}cert.rs} remains explicitly \emph{outside}
+the Trusted Computing Base: any emitted sharded certificate is accepted
+only if it passes deterministic reduction under the pure-kernel Lean~4
+verifier (\texttt{UALBF.QPN.Div3Omega8.checkDiv3Omega8\_\allowbreak{}sound}
+and \texttt{checkSkeletonNode\_\allowbreak{}sound} in
+\texttt{QPN/Div3Omega8Verifier.lean}), audited with only standard Lean
+axioms alongside \texttt{qpn\_\allowbreak{}two\_\allowbreak{}mul\_\allowbreak{}add\_\allowbreak{}one\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19},
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3},
+and \texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}offset\_\allowbreak{}fixed64\_\allowbreak{}unconditional}.

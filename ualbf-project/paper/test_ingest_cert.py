@@ -460,21 +460,21 @@ class TestMakeMacroName(unittest.TestCase):
 
 
 class TestLoadBounds(unittest.TestCase):
-    def test_load_bounds_missing_file_raises_exit(self):
+    def test_load_bounds_missing_file_raises_ingest_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             missing_path = os.path.join(tmp_dir, "no_bounds.json")
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.load_bounds(missing_path)
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("not found", str(cm.exception))
 
-    def test_load_bounds_missing_required_key_raises_exit(self):
+    def test_load_bounds_missing_required_key_raises_ingest_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             bounds_path = os.path.join(tmp_dir, "bad_bounds.json")
             with open(bounds_path, "w", encoding="utf-8") as f:
                 json.dump({"omega_bounds": {}}, f)
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.load_bounds(bounds_path)
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("missing required key", str(cm.exception))
 
     def test_load_bounds_success(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -572,42 +572,42 @@ class TestTelemetryMathAndHalts(unittest.TestCase):
             with open(cert_path, "w", encoding="utf-8") as f:
                 json.dump(cert, f)
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("phase2_execution_time_ms", str(cm.exception))
 
     def test_bounds_exceeded_halts(self):
         with tempfile.TemporaryDirectory() as root_dir:
             paper_dir, bounds_path, manifest_path, cert_path = self._create_env(
                 root_dir, cert_extra={"bounds_exceeded": True}
             )
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("bounds_exceeded", str(cm.exception))
 
     def test_math_interruptions_halts(self):
         with tempfile.TemporaryDirectory() as root_dir:
             paper_dir, bounds_path, manifest_path, cert_path = self._create_env(
                 root_dir, cert_extra={"math_interruptions": 3}
             )
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("math_interruptions", str(cm.exception))
 
     def test_telemetry_math_successful_write(self):
         with tempfile.TemporaryDirectory() as root_dir:
@@ -667,14 +667,13 @@ class TestChainOfTrust(unittest.TestCase):
             with open(cert_path, "w", encoding="utf-8") as f:
                 json.dump(cert, f)
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
 
 
 class TestCheckManuscriptCompliance(unittest.TestCase):
@@ -688,11 +687,11 @@ class TestCheckManuscriptCompliance(unittest.TestCase):
             with open(bad_tex, "w", encoding="utf-8") as f:
                 f.write("\\newcommand{\\ClaimedPhaseTwoTime}{2.00}\n")
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.check_manuscript_compliance(
                     base_dir=tmp_dir, telemetry_tex_path=telemetry_path
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("Manual definition of verification macros", str(cm.exception))
 
     def test_commented_violations_ignored(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -840,9 +839,8 @@ class TestIngestCertFileSizeLimit(unittest.TestCase):
             with open(bounds_path, "wb") as f:
                 f.write(b"x" * (11 * 1024 * 1024))
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.load_bounds(bounds_path=bounds_path)
-            self.assertEqual(cm.exception.code, 1)
 
     def test_oversized_proof_manifest_raises_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -850,9 +848,8 @@ class TestIngestCertFileSizeLimit(unittest.TestCase):
             with open(manifest_path, "wb") as f:
                 f.write(b"x" * (11 * 1024 * 1024))
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.check_manifest(manifest_path=manifest_path)
-            self.assertEqual(cm.exception.code, 1)
 
 
 class TestCertPathFallback(unittest.TestCase):
@@ -929,10 +926,23 @@ class TestCertPathFallback(unittest.TestCase):
 
 class TestMissingVerificationLib(unittest.TestCase):
     def test_ingest_cert_aborts_without_verification_lib(self):
-        with mock.patch.object(cert_util, "_has_verification_lib", False):
-            with self.assertRaises(SystemExit) as cm:
-                ingest_cert.check_manifest("dummy_path")
-            self.assertEqual(cm.exception.code, 1)
+        with (
+            mock.patch.object(cert_util, "_has_verification_lib", False),
+            self.assertRaises(ImportError) as cm,
+        ):
+            ingest_cert.check_manifest("dummy_path")
+        self.assertIn("make -C ualbf-project verification-lib", str(cm.exception))
+
+    def test_ingest_cert_main_exits_one_without_verification_lib(self):
+        captured_err = io.StringIO()
+        with (
+            mock.patch.object(cert_util, "_has_verification_lib", False),
+            mock.patch.object(sys, "stderr", captured_err),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            ingest_cert.main(manifest_path="dummy_path")
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("make -C ualbf-project verification-lib", captured_err.getvalue())
 
 
 class TestIngestCertCLI(unittest.TestCase):
@@ -1133,19 +1143,14 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
                     with open(cert_path, "w", encoding="utf-8") as f:
                         json.dump(cert, f)
 
-                captured_err = io.StringIO()
-                with (
-                    mock.patch.object(sys, "stderr", captured_err),
-                    self.assertRaises(SystemExit) as cm,
-                ):
+                with self.assertRaises(ingest_cert.IngestError) as cm:
                     ingest_cert.write_telemetry_tex(
                         cert_path=cert_path,
                         manifest_path=manifest_path,
                         bounds_path=bounds_path,
                         output_dir=out_dir,
                     )
-                self.assertEqual(cm.exception.code, 1)
-                self.assertTrue(captured_err.getvalue().strip())
+                self.assertTrue(str(cm.exception).strip())
                 self._assert_sentinels_intact(telemetry_path, verif_path, out_dir)
 
     def test_atomic_write_cleans_up_temp_file_on_replace_error(self):
@@ -1210,8 +1215,8 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
                     "checksum": "bbb2",
                 },
                 {
-                    "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
-                    "file": "UALBF/Pure/ABCConjecture.lean",
+                    "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
+                    "file": "UALBF/QPN/ABCBridge.lean",
                     "status": "conjectural",
                     "hypothesis_dependency": "ABCConjectureStatement",
                     "checksum": "ccc3",
@@ -1277,7 +1282,7 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             self.assertIn("\\label{tab:module_manifest}", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/Valuation.lean} & 1 & 0", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/TouchardQPN.lean} & 1 & 0", verif_tex)
-            self.assertIn("\\texttt{UALBF/Pure/ABCConjecture.lean} & 0 & 1", verif_tex)
+            self.assertIn("\\texttt{UALBF/QPN/ABCBridge.lean} & 0 & 1", verif_tex)
             self.assertIn(
                 "\\textbf{Total (3 modules)} & \\textbf{2} & \\textbf{1}", verif_tex
             )
@@ -1401,6 +1406,240 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("Unknown Lean 4 theorem reference", captured_err.getvalue())
             self.assertIn("UALBF.QPN.Fake.nonexistent_theorem", captured_err.getvalue())
+
+
+class TestPublicationModeAndLayout(unittest.TestCase):
+    """Tests for --publication-mode, synthetic cert rejection, bound display, and longtable wrapping."""
+
+    def _create_publication_env(self, root_dir, highest_verified_log10=None):
+        out_dir = os.path.join(root_dir, "paper")
+        os.makedirs(out_dir, exist_ok=True)
+
+        bounds_data = {
+            "omega_bounds": {
+                "prasad_sunitha": {"proof_bound": 15, "engine_justified_gap": 0},
+                "hagis1982": {"proof_bound": 7, "engine_justified_gap": 0},
+            },
+            "euler_ceiling": 100,
+            "search_bounds": {
+                "target_min_log10": {"value": 37},
+                "target_max_log10": {"value": 43},
+                "sieve_limit": {"value": 0},
+                "max_exponent": {"value": 0},
+                "prefix_stop_threshold": {"value": 100000000000},
+            },
+            "verified_bounds": {
+                "highest_verified_log10": highest_verified_log10,
+                "milestones": [
+                    {"target_log10": 35, "status": "pending"},
+                    {"target_log10": 45, "status": "pending"},
+                ],
+            },
+        }
+        bounds_bytes = json.dumps(bounds_data).encode("utf-8")
+        bounds_hash = hashlib.sha256(bounds_bytes).hexdigest()
+        bounds_path = os.path.join(root_dir, "bounds_manifest.json")
+        with open(bounds_path, "wb") as f:
+            f.write(bounds_bytes)
+
+        sha64 = "a" * 32 + "b" * 32
+        manifest_data = {
+            "status": "verified",
+            "bounds_manifest_hash": bounds_hash,
+            "theorems": [
+                {
+                    "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
+                    "file": "UALBF/Certificate/Soundness.lean",
+                    "status": "proven",
+                    "checksum": sha64,
+                },
+            ],
+        }
+        manifest_bytes = json.dumps(manifest_data).encode("utf-8")
+        manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+        manifest_path = os.path.join(root_dir, "proof_manifest.json")
+        with open(manifest_path, "wb") as f:
+            f.write(manifest_bytes)
+
+        return out_dir, bounds_path, manifest_path, manifest_hash, sha64
+
+    def test_publication_mode_manifest_only_omits_synthetic_telemetry(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, _, sha64 = (
+                self._create_publication_env(root_dir, highest_verified_log10=None)
+            )
+            orig_cert_env = os.environ.pop("UALBF_CERT_PATH", None)
+            try:
+                ingest_cert.write_telemetry_tex(
+                    cert_path=None,
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    output_dir=out_dir,
+                    publication_mode=True,
+                )
+            finally:
+                if orig_cert_env is not None:
+                    os.environ["UALBF_CERT_PATH"] = orig_cert_env
+
+            with open(os.path.join(out_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tel_tex = f.read()
+
+            self.assertIn("\\newif\\ifTelemetryAvailable", tel_tex)
+            self.assertIn("\\TelemetryAvailablefalse", tel_tex)
+            self.assertNotIn("\\TelemetryAvailabletrue", tel_tex)
+            self.assertNotIn("\\TelemetryPhaseOneTime", tel_tex)
+            self.assertNotIn("\\TelemetryPhaseTwoBranches", tel_tex)
+            self.assertNotIn("Apple Mac mini", tel_tex)
+            self.assertIn("\\newcommand{\\TelemetryMaxLog}{43}", tel_tex)
+            self.assertIn("\\newcommand{\\TelemetryMinLog}{37}", tel_tex)
+            self.assertIn(
+                "\\newcommand{\\VerifiedBoundHighestDisplay}{none (pending milestone verification)}",
+                tel_tex,
+            )
+            self.assertIn(f"{sha64[:32]}\\newline {sha64[32:]}", tel_tex)
+
+            with open(
+                os.path.join(out_dir, "verification_manifest.tex"), encoding="utf-8"
+            ) as f:
+                verif_tex = f.read()
+
+            self.assertIn("\\begin{longtable}", verif_tex)
+            self.assertIn("\\endfirsthead", verif_tex)
+            self.assertIn("\\endhead", verif_tex)
+            self.assertIn("\\end{longtable}", verif_tex)
+            self.assertNotIn("\\begin{table}[h]", verif_tex)
+            self.assertIn(
+                "UALBF.\\allowbreak{}Certificate.\\allowbreak{}Soundness.\\allowbreak{}checkShardedCert\\_\\allowbreak{}sound",
+                verif_tex,
+            )
+
+    def test_verified_bound_highest_display_integer_uses_math_mode(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, _, _ = self._create_publication_env(
+                root_dir, highest_verified_log10=35
+            )
+            orig_cert_env = os.environ.pop("UALBF_CERT_PATH", None)
+            try:
+                ingest_cert.write_telemetry_tex(
+                    cert_path=None,
+                    manifest_path=manifest_path,
+                    bounds_path=bounds_path,
+                    output_dir=out_dir,
+                    publication_mode=True,
+                )
+            finally:
+                if orig_cert_env is not None:
+                    os.environ["UALBF_CERT_PATH"] = orig_cert_env
+
+            with open(os.path.join(out_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tel_tex = f.read()
+            self.assertIn(
+                "\\newcommand{\\VerifiedBoundHighestDisplay}{$10^{35}$}", tel_tex
+            )
+
+    def test_publication_mode_rejects_synthetic_certificate(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, _, _ = self._create_publication_env(
+                root_dir
+            )
+            cert, pub_hex = cert_util.create_signed_test_cert(
+                manifest_path=manifest_path, bounds_path=bounds_path
+            )
+            self.assertTrue(cert["is_synthetic"])
+            cert_path = os.path.join(root_dir, "synthetic_cert.json")
+            with open(cert_path, "w", encoding="utf-8") as f:
+                json.dump(cert, f)
+
+            script_path = os.path.join(paper_dir, "ingest_cert.py")
+            env = os.environ.copy()
+            env["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
+            env["PYTHONPATH"] = f"{ingest_cert.project_root}:{paper_dir}"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    script_path,
+                    "--publication-mode",
+                    "--cert",
+                    cert_path,
+                    "--manifest",
+                    manifest_path,
+                    "--bounds",
+                    bounds_path,
+                    "--output-dir",
+                    out_dir,
+                ],
+                cwd=root_dir,
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("Synthetic test certificates", proc.stderr)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "telemetry.tex")))
+
+    def test_publication_mode_rejects_stripped_is_synthetic_signature(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, _, _ = self._create_publication_env(
+                root_dir
+            )
+            cert, pub_hex = cert_util.create_signed_test_cert(
+                manifest_path=manifest_path, bounds_path=bounds_path
+            )
+            del cert["is_synthetic"]
+            cert_path = os.path.join(root_dir, "tampered_cert.json")
+            with open(cert_path, "w", encoding="utf-8") as f:
+                json.dump(cert, f)
+
+            orig_key = os.environ.get("UALBF_TRUSTED_PUBLIC_KEY")
+            os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
+            try:
+                with self.assertRaises(ingest_cert.IngestError) as cm:
+                    ingest_cert.write_telemetry_tex(
+                        cert_path=cert_path,
+                        manifest_path=manifest_path,
+                        bounds_path=bounds_path,
+                        output_dir=out_dir,
+                        publication_mode=True,
+                    )
+                self.assertIn("Invalid cryptographic signature", str(cm.exception))
+            finally:
+                if orig_key is None:
+                    os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
+                else:
+                    os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = orig_key
+
+    def test_publication_mode_accepts_non_synthetic_cert_with_hardware_metadata(self):
+        with tempfile.TemporaryDirectory() as root_dir:
+            out_dir, bounds_path, manifest_path, manifest_hash, _ = (
+                self._create_publication_env(root_dir)
+            )
+            cert = _minimal_cert(manifest_hash=manifest_hash)
+            cert["host_hardware"] = "AMD EPYC 9654 (96 Cores)"
+            cert["host_memory"] = "256 GB ECC DDR5"
+            cert_path = os.path.join(root_dir, "real_cert.json")
+            with open(cert_path, "w", encoding="utf-8") as f:
+                json.dump(cert, f)
+
+            ingest_cert.write_telemetry_tex(
+                cert_path=cert_path,
+                manifest_path=manifest_path,
+                bounds_path=bounds_path,
+                output_dir=out_dir,
+                publication_mode=True,
+            )
+
+            with open(os.path.join(out_dir, "telemetry.tex"), encoding="utf-8") as f:
+                tel_tex = f.read()
+            self.assertIn("\\TelemetryAvailabletrue", tel_tex)
+            self.assertIn(
+                "\\newcommand{\\TelemetryHostHardware}{AMD EPYC 9654 (96 Cores)}",
+                tel_tex,
+            )
+            self.assertIn(
+                "\\newcommand{\\TelemetryHostMemory}{256 GB ECC DDR5}",
+                tel_tex,
+            )
 
 
 if __name__ == "__main__":

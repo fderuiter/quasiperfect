@@ -8,10 +8,11 @@ For certified lower bounds backed by a proof-tree certificate (`UALBF/Certificat
 - **Architecture:** The Rust search engine acts solely as an untrusted proof-tree generator (`ualbf_engine --emit-proof-tree <bound> <output.json>`). It emits a deterministic JSON proof tree composed exclusively of exhaustive branch splits (prime-power exact valuation splits and coprime prefix-suffix bipartition splits) and sound leaf refutations backed by proven Lean theorems (`ruleA_safe`, `rust_sieve_soundness`, `rust_sieve_soundness_mod_3`, `rust_sieve_soundness_mod_5`, `reachability_soundness`, `prasad_sunitha_component_bound_qpn`, and `no_solution_no_qpn`).
 - **Soundness Guarantee:** The pure-Init total boolean checker `checkCert` (in `UALBF/Certificate/Core.lean`, re-exported by `UALBF/Certificate/Checker.lean`) is formally proved sound by `UALBF.Certificate.Soundness.checkCert_sound`:
   `checkCert tree B = true → ∀ N ≤ B, ¬ IsQuasiperfect N`, with zero custom axioms, zero `Lean.ofReduceBool`, and zero `sorry`s. Compositional soundness for sharded proof-tree bundles is formally proved by `UALBF.Certificate.Soundness.checkShardedCert_sound`: if `checkSkeletonNode` accepts the root skeleton and `checkShardTree` accepts every referenced shard at its exact `BranchCtx`, then no quasiperfect number exists for any `N ≤ B`. Monolithic `checkCert` unconditionally rejects shard references, and unsound or unproven prune rules (such as CDG forced-cascade or Rule B pruning) are unconditionally rejected.
-- **Residual TCB — Pure-Kernel Sharded Lean Certificates (`--emit-lean-cert`, e.g. `UALBF/Certificate/Bound10Cert.lean`):**
+- **Residual TCB — Pure-Kernel Sharded Lean Certificates (`--emit-lean-cert` & `--emit-omega-cert`, e.g. `UALBF/Certificate/Bound10Cert.lean`):**
   - **Only the Lean 4 kernel** (plus Lean's three standard logical axioms: propext, Classical.choice, Quot.sound).
   - Zero-Mathlib shard modules (`UALBF/Certificate/Bound10CertShard0.lean`..`UALBF/Certificate/Bound10CertShard2.lean`, importing only `UALBF/Certificate/Core.lean`) and the skeleton in `UALBF/Certificate/Bound10Cert.lean` are verified directly by kernel `decide` (no `native_decide`, no `Lean.ofReduceBool`, no compiled C runtime, no JSON decoder, no Python orchestrator, no Rust search engine, and no FFI bridge).
   - `UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10` (`∀ N < 10^10, ¬ IsQuasiperfect N`) is the first pure-kernel machine-checked lower bound in the repository, and CI enforces `#print axioms` on both `checkCert_sound` and `no_qpn_lt_10_10`.
+  - Similarly, `--emit-omega-cert <OMEGA_MAX> <OUT_DIR>` (supporting **OMEGA_MAX** in 1..=15 for `3 | N` or `gcd(N, 3) = 1` with `--coprime-3`) emits zero-Mathlib sharded Lean 4 modules checked by the Lean 4 kernel against `UALBF/QPN/HagisCohenCore.lean` and `UALBF/QPN/HagisCohenVerifier.lean` (plus an accompanying SHA-256-indexed JSON bundle).
 - **Residual TCB — External JSON Proof-Tree Certificates (`--emit-proof-tree` & `--emit-proof-tree-bundle`):**
   1. The **Lean 4 kernel** (for the soundness theorem `checkCert_sound` / `checkShardedCert_sound`), plus the **Lean 4 compiler and C runtime** when executed as the compiled validator binary (invoked directly or via `verify_cert.py`).
   2. The JSON decoders and pure-Lean FIPS 180-4 SHA-256 implementation in `Validator.lean` mapping the serialized manifest, root skeleton, and shard files into `BundleManifest`, `CertTree`, and `ShardFile` while enforcing exact digest equality.
@@ -56,6 +57,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/distributed/tests/framing.rs`
     - `rust-engine/src/distributed/tests/handshake_and_trace.rs`
     - `rust-engine/src/distributed/tests/mod.rs`
+    - `rust-engine/src/distributed/tests/multi_slot_and_wait.rs`
     - `rust-engine/src/distributed/tests/sidecar.rs`
     - `rust-engine/src/distributed/tests/status_http.rs`
     - `rust-engine/src/distributed/tests/work_units.rs`
@@ -69,6 +71,7 @@ The Foreign Function Interface (FFI) bridging the Lean 4 formalization and the R
     - `rust-engine/src/math/tests/modular_arithmetic.rs`
     - `rust-engine/src/math/tests/primality_and_factorization.rs`
     - `rust-engine/src/math/tests/proptests.rs`
+    - `rust-engine/src/orchestration/tests.rs`
     - `rust-engine/src/policy/tests/bounds_and_modes.rs`
     - `rust-engine/src/policy/tests/cli_and_env.rs`
     - `rust-engine/src/policy/tests/json_config.rs`
@@ -98,16 +101,22 @@ The Bloom filter's wrapping double-hashing logic is formally verified in Lean 4 
 - **Current State:** The Lean 4 formalization guarantees that the index generation step maps inputs securely to the bitset, but relies on Rust-side unverified implementations of SHA-256 and FNV-1a.
 - **Verification Status:** The hash primitives themselves form part of the TCB and remain unverified.
 
-## 3. Miller-Rabin Verification Boundaries
-The verification pipeline does not treat the 20-base Miller-Rabin sufficiency test as an active, trusted mathematical axiom. To preserve performance guarantees while maintaining complete mathematical certitude and transparency, the system configuration manifest and verification layer reject the assumption that any 20-base probabilistic check is axiomatically sufficient for primality. This is formally represented in the system bounds manifest `bounds_manifest.json`, where the `is_axiomatic` status is set to `false`.
+## 3. Formally Verified Primality, Compositeness, and Sidecar Resolution Witness Checking
+The verification pipeline does not treat any probabilistic Miller-Rabin sufficiency test as an active, trusted mathematical axiom (is_axiomatic: false in `bounds_manifest.json`), and **removes both the Rust search engine and the Python verifier from the mathematical Trusted Computing Base (TCB)** for all high-bit (>= 2^64) primality, compositeness, and sidecar resolution claims.
 
-Instead of probabilistic sufficiency assumptions, the framework employs a hybrid tiered primality pipeline in the `verified_is_prime` function:
-
-- **Inputs Below 2^64 (Smaller Candidate Primes):**
-  All candidate pruning decisions for numbers under 2^64 emit explicit, machine-checkable compositeness witness certificates (verifiable divisor factors or Miller-Rabin witness bases). The proof validation pipeline ingests and mathematically verifies each compositeness witness certificate, refuting primality without relying on an unverified 12-base screening assumption in the Trusted Computing Base.
-  
-- **Inputs Equal to or Exceeding 2^64 (Larger Candidate Primes):**
-  Inputs at or above this boundary cannot be verified solely using probabilistic Miller-Rabin checks. Instead, they are subjected to a rigorous certificate-backed verification pathway. The 20-base Miller-Rabin check is used strictly as a fast, non-binding pre-filter to reject composite candidates. Any candidate that passes this pre-filter must be validated using a mathematically rigorous, verified Pocklington certificate via `generate_and_verify_pocklington` for absolute certitude. This certificate-backed pathway is the mandatory mechanism for all inputs equal to or exceeding 2^64.
+- **Pure-Init Witness Checkers & Soundness Theorems (`UALBF/Certificate/WitnessCore.lean`, `UALBF/Certificate/WitnessSoundness.lean`):**
+  - `checkPrimalityCert` verifies recursive Pocklington (1914) and Brillhart–Lehmer–Selfridge (BLS 1975, F^3 > n - 1) primality certificates down to small-prime base cases, proved sound by `checkPrimalityCert_sound` (`checkPrimalityCert c = true → Nat.Prime (PrimalityCert.target c)`).
+  - `checkCompositenessWitness` verifies arbitrary-precision divisor and Miller-Rabin compositeness witnesses (supporting both legacy < 2^64 JSON integers and arbitrary-precision decimal strings for >= 2^64), proved sound by `checkCompositenessWitness_sound` (`checkCompositenessWitness w = true → ¬ Nat.Prime w.candidate ∧ w.candidate > 1`).
+  - `checkSidecarResolution` and `checkSidecarResolutionBundle` verify every discharged sidecar unresolved_candidate record (exact prime factorization of z, recursive primality certificates for every prime factor, exact σ(z^2) computation, and computed_s_r ≠ required_s_r) and every overflow record (p^pow / σ(p^pow) exceeding 512 bits or threshold_bound), proved sound by `checkSidecarResolution_sound` and `checkSidecarResolutionBundle_sound`.
+  - All soundness theorems depend exclusively on Lean's three standard logical axioms (propext, Classical.choice, Quot.sound) with zero sorry, zero custom axioms, and zero native_decide.
+- **Untrusted Witness Production in Rust (`rust-engine/`):**
+  - `generate_pocklington_certificate` and `biguint_pocklington_prove_prime_cert` emit explicit recursive Pocklington/BLS `PrimalityCertificate`s (without any 64-bit Miller-Rabin skip). Third-party prime_factorization outputs are treated strictly as untrusted hints verified by exact product check and Pocklington/BLS certificate generation for every factor.
+  - `verified_is_prime` and `find_compositeness_witness` emit arbitrary-precision decimal-string `CompositenessWitness` records for composite candidates at all bit widths, including n >= 2^64.
+  - `run_sidecar_post_pass` processes both unresolved_candidate and overflow sidecar records, emits the companion .resolution.json witness bundle, and binds both sidecar_hash (raw sidecar log) and sidecar_resolution_hash (resolution witness bundle) into the canonical signed Ed25519 certificate payload (`verification-lib/src/certificate.rs`).
+  - `run_offline_verification` fails closed (`Err(...)`) on any Unresolved, Match, missing/invalid witness, or Overflow failing both 512-bit and threshold_bound checks.
+- **Standalone Lean 4 Validator CLI & Python Delegation (`Validator.lean`, `verify_cert.py`):**
+  - The compiled Lean 4 validator binary supports `--primality-witness`, `--compositeness-witness`, and `--sidecar-resolution <bundle> --raw-sidecar <sidecar> --expected-sha256 <hex>` to verify witness files, SHA-256 digests, and full raw sidecar line coverage directly in compiled Lean 4.
+  - `verify_cert.py` (`verifier_lib/witnesses.py`, `verifier_lib/trace.py`) delegates primality witnesses, high-bit (>= 2^64) compositeness witnesses, and sidecar resolution bundles to the compiled Lean 4 validator binary and fails closed if the binary is unavailable or rejects any witness.
 
 ## 4. CRT Tensor Sieve and Witness Verification Gateway
 Legacy hardware OpenCL/Metal GPU kernels and the unverified Rust GPU sieve module have been completely removed from the repository.

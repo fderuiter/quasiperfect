@@ -1,353 +1,28 @@
-use crate::distributed_sidecar::{committed_sidecar_path, write_sidecar_records_atomic};
 use crate::math::factorization::CompositenessWitness;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::{BufWriter, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::{BufWriter, Write};
+use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::artifacts::{
+    aggregate_controller_output, discard_staged_attempt, promote_unit_artifacts, staged_trace_path,
+    sync_staging_dir, PromotedUnitPaths, StagedSidecarMap, StagedTraceMap, StagedTraceState,
+};
 use super::checkpoint::{
-    aggregate_committed_unit_artifacts, assign_canonical_work_unit_ids,
-    capture_raw_checkpoint_snapshot, committed_trace_path, committed_witnesses_path,
-    discard_staged_attempt, staged_trace_path, write_checkpoint_schema, write_witnesses_atomic,
+    assign_canonical_work_unit_ids, capture_raw_checkpoint_snapshot, write_checkpoint_schema,
     ActiveWorkerState, CheckpointNotifier, CommittedUnitArtifact, CommittedUnitTelemetry,
-    ControllerCheckpointConfig, PromotedUnitPaths, StagedAttemptWitnesses, StagedSidecarMap,
-    StagedTraceMap, StagedTraceState, WitnessLoadPolicy, DEFAULT_MAX_RETRIES,
+    ControllerCheckpointConfig, StagedAttemptWitnesses, DEFAULT_MAX_RETRIES,
 };
 use super::protocol::{
     compute_handshake_hmac, constant_time_eq, generate_controller_nonce, recv_message,
     send_message, ControllerError, HandshakeConfig, Message, RangeWorkUnit, WorkAssignment,
+    DEFAULT_WAIT_FOR_WORK_RETRY_MS,
 };
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct ActiveWorkerStatus {
-    pub worker_id: usize,
-    pub work_unit_id: usize,
-    pub attempt_id: u64,
-    pub heartbeat_age_sec: f64,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub struct ControllerStatusSnapshot {
-    pub total_units: usize,
-    pub completed: usize,
-    pub pending: usize,
-    pub active_workers: usize,
-    pub retries: usize,
-    pub elapsed_sec: f64,
-    pub units_per_sec: f64,
-    pub eta_sec: Option<f64>,
-    pub workers: Vec<ActiveWorkerStatus>,
-}
-
-impl ControllerStatusSnapshot {
-    pub fn to_search_event(&self) -> crate::events::SearchEvent {
-        crate::events::SearchEvent::ControllerStatus {
-            total_units: self.total_units,
-            completed: self.completed,
-            pending: self.pending,
-            active_workers: self.active_workers,
-            retries: self.retries,
-            elapsed_sec: self.elapsed_sec,
-            units_per_sec: self.units_per_sec,
-            eta_sec: self.eta_sec,
-        }
-    }
-}
-
-pub(super) struct ControllerStatusState {
-    pub(super) work_queue: Arc<Mutex<Vec<RangeWorkUnit>>>,
-    pub(super) active_workers: Arc<Mutex<HashMap<usize, ActiveWorkerState>>>,
-    pub(super) completed_set: Arc<Mutex<HashSet<RangeWorkUnit>>>,
-    pub(super) retry_counts: Arc<Mutex<HashMap<RangeWorkUnit, usize>>>,
-    pub(super) worker_heartbeats: Arc<Mutex<HashMap<usize, Instant>>>,
-    pub(super) total_units: usize,
-    pub(super) initial_completed: usize,
-    pub(super) started_at: Instant,
-}
-
-impl ControllerStatusState {
-    /// Captures a consistent controller status snapshot using the exact lock acquisition order
-    /// (`work_queue`, `active_workers`, `completed_set`, `retry_counts`, `worker_heartbeats`)
-    /// and releases all locks before computing rates/ETA or performing any formatting/I/O.
-    pub(super) fn snapshot(&self) -> ControllerStatusSnapshot {
-        let (pending, completed, retries, raw_workers) = {
-            let queue = self.work_queue.lock().unwrap_or_else(|e| e.into_inner());
-            let workers = self
-                .active_workers
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let completed_guard = self.completed_set.lock().unwrap_or_else(|e| e.into_inner());
-            let retry_guard = self.retry_counts.lock().unwrap_or_else(|e| e.into_inner());
-            let heartbeats = self
-                .worker_heartbeats
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-
-            let pending = queue.len();
-            let completed = completed_guard.len();
-            let retries: usize = retry_guard.values().sum();
-            let raw_workers: Vec<(usize, usize, u64, Instant)> = workers
-                .iter()
-                .map(|(&worker_id, state)| {
-                    let last_hb = heartbeats
-                        .get(&worker_id)
-                        .copied()
-                        .unwrap_or(state.last_heartbeat);
-                    (worker_id, state.work_unit_id, state.attempt_id, last_hb)
-                })
-                .collect();
-            (pending, completed, retries, raw_workers)
-        };
-
-        let now = Instant::now();
-        let elapsed_sec = now.saturating_duration_since(self.started_at).as_secs_f64();
-        let completed_in_session = completed.saturating_sub(self.initial_completed);
-        let remaining = self.total_units.saturating_sub(completed);
-        let units_per_sec = if completed_in_session > 0 && elapsed_sec > 0.0 {
-            completed_in_session as f64 / elapsed_sec
-        } else {
-            0.0
-        };
-        let eta_sec = if remaining == 0 {
-            Some(0.0)
-        } else if units_per_sec > 0.0 {
-            Some(remaining as f64 / units_per_sec)
-        } else {
-            None
-        };
-
-        let mut workers: Vec<ActiveWorkerStatus> = raw_workers
-            .into_iter()
-            .map(
-                |(worker_id, work_unit_id, attempt_id, last_hb)| ActiveWorkerStatus {
-                    worker_id,
-                    work_unit_id,
-                    attempt_id,
-                    heartbeat_age_sec: now.saturating_duration_since(last_hb).as_secs_f64(),
-                },
-            )
-            .collect();
-        workers.sort_by_key(|w| w.worker_id);
-
-        ControllerStatusSnapshot {
-            total_units: self.total_units,
-            completed,
-            pending,
-            active_workers: workers.len(),
-            retries,
-            elapsed_sec,
-            units_per_sec,
-            eta_sec,
-            workers,
-        }
-    }
-}
-
-const STATUS_HTTP_IO_TIMEOUT: Duration = Duration::from_secs(2);
-const STATUS_HTTP_MAX_HEADER_BYTES: usize = 4096;
-
-pub(super) fn write_status_http_response(
-    stream: &mut TcpStream,
-    status_line: &str,
-    content_type: &str,
-    extra_headers: &str,
-    body: &[u8],
-) {
-    let header = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n{}\r\n",
-        status_line,
-        content_type,
-        body.len(),
-        extra_headers
-    );
-    let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(body);
-    let _ = stream.flush();
-}
-
-pub(super) fn find_http_header_end(buf: &[u8]) -> Option<usize> {
-    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-        return Some(pos + 4);
-    }
-    if let Some(pos) = buf.windows(2).position(|w| w == b"\n\n") {
-        return Some(pos + 2);
-    }
-    None
-}
-
-pub(super) fn extract_bearer_token(headers: &str) -> Option<&str> {
-    for line in headers.lines().skip(1) {
-        if let Some((name, value)) = line.split_once(':') {
-            if name.trim().eq_ignore_ascii_case("authorization") {
-                let trimmed = value.trim();
-                if let Some((scheme, token)) = trimmed.split_once(' ') {
-                    if scheme.eq_ignore_ascii_case("bearer") {
-                        return Some(token.trim());
-                    }
-                }
-            }
-        }
-    }
-    None
-}
-
-pub(super) fn handle_status_http_connection(
-    mut stream: TcpStream,
-    status_state: &ControllerStatusState,
-    cluster_token: &str,
-) {
-    let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(STATUS_HTTP_IO_TIMEOUT));
-
-    let mut buf = Vec::with_capacity(512);
-    let mut chunk = [0u8; 512];
-    let header_end = loop {
-        match stream.read(&mut chunk) {
-            Ok(0) => break find_http_header_end(&buf),
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if let Some(end) = find_http_header_end(&buf) {
-                    break Some(end);
-                }
-                if buf.len() > STATUS_HTTP_MAX_HEADER_BYTES {
-                    write_status_http_response(
-                        &mut stream,
-                        "431 Request Header Fields Too Large",
-                        "application/json",
-                        "",
-                        b"{\"error\":\"headers_too_large\"}\n",
-                    );
-                    return;
-                }
-            }
-            Err(_) => return,
-        }
-    };
-
-    if buf.is_empty() {
-        return;
-    }
-
-    let header_slice = match header_end {
-        Some(end) if end <= STATUS_HTTP_MAX_HEADER_BYTES => &buf[..end],
-        Some(_) => {
-            write_status_http_response(
-                &mut stream,
-                "431 Request Header Fields Too Large",
-                "application/json",
-                "",
-                b"{\"error\":\"headers_too_large\"}\n",
-            );
-            return;
-        }
-        None => &buf[..],
-    };
-
-    let Ok(header_text) = std::str::from_utf8(header_slice) else {
-        write_status_http_response(
-            &mut stream,
-            "400 Bad Request",
-            "application/json",
-            "",
-            b"{\"error\":\"invalid_utf8\"}\n",
-        );
-        return;
-    };
-
-    let Some(request_line) = header_text.lines().next() else {
-        write_status_http_response(
-            &mut stream,
-            "400 Bad Request",
-            "application/json",
-            "",
-            b"{\"error\":\"empty_request\"}\n",
-        );
-        return;
-    };
-
-    let mut parts = request_line.split_whitespace();
-    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-        write_status_http_response(
-            &mut stream,
-            "400 Bad Request",
-            "application/json",
-            "",
-            b"{\"error\":\"malformed_request_line\"}\n",
-        );
-        return;
-    };
-
-    if method != "GET" {
-        write_status_http_response(
-            &mut stream,
-            "405 Method Not Allowed",
-            "application/json",
-            "Allow: GET\r\n",
-            b"{\"error\":\"method_not_allowed\"}\n",
-        );
-        return;
-    }
-
-    let path = target.split('?').next().unwrap_or(target);
-    match path {
-        "/healthz" => {
-            write_status_http_response(&mut stream, "200 OK", "text/plain", "", b"ok\n");
-        }
-        "/status" => {
-            if !cluster_token.is_empty() {
-                let authorized = extract_bearer_token(header_text)
-                    .map(|tok| constant_time_eq(tok.as_bytes(), cluster_token.as_bytes()))
-                    .unwrap_or(false);
-                if !authorized {
-                    write_status_http_response(
-                        &mut stream,
-                        "401 Unauthorized",
-                        "application/json",
-                        "WWW-Authenticate: Bearer\r\n",
-                        b"{\"error\":\"unauthorized\"}\n",
-                    );
-                    return;
-                }
-            }
-            let snapshot = status_state.snapshot();
-            match serde_json::to_vec(&snapshot) {
-                Ok(body) => {
-                    write_status_http_response(
-                        &mut stream,
-                        "200 OK",
-                        "application/json",
-                        "",
-                        &body,
-                    );
-                }
-                Err(_) => {
-                    write_status_http_response(
-                        &mut stream,
-                        "500 Internal Server Error",
-                        "application/json",
-                        "",
-                        b"{\"error\":\"serialization_failed\"}\n",
-                    );
-                }
-            }
-        }
-        _ => {
-            write_status_http_response(
-                &mut stream,
-                "404 Not Found",
-                "application/json",
-                "",
-                b"{\"error\":\"not_found\"}\n",
-            );
-        }
-    }
-}
+use super::status_http::{spawn_controller_status_http_server, ControllerStatusState};
 
 pub struct ControllerRunOutput {
     pub telemetry: crate::dfs_tree::DfsTelemetry,
@@ -402,6 +77,9 @@ pub struct ControllerRunOptions<'a> {
     pub status_addr: Option<&'a str>,
     pub status_interval_sec: u64,
     pub checkpoint_interval_sec: u64,
+    pub event_sender: Option<&'a crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    #[cfg(test)]
+    pub heartbeat_timeout_override: Option<u64>,
 }
 
 impl Default for ControllerRunOptions<'_> {
@@ -413,6 +91,9 @@ impl Default for ControllerRunOptions<'_> {
             status_addr: None,
             status_interval_sec: 30,
             checkpoint_interval_sec: safe_cfg.checkpoint_interval_sec,
+            event_sender: None,
+            #[cfg(test)]
+            heartbeat_timeout_override: None,
         }
     }
 }
@@ -493,148 +174,6 @@ pub fn run_controller_with_options(
 #[cfg(test)]
 pub(super) type StatusEmitHook = Arc<dyn Fn(&crate::events::SearchEvent) + Send + Sync>;
 
-pub(super) fn promote_unit_artifacts(
-    staging_dir: &std::path::Path,
-    work_unit_id: usize,
-    attempt_id: u64,
-    staged_traces: &Mutex<StagedTraceMap>,
-    staged_witnesses: &Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>>,
-    staged_sidecars: &Mutex<StagedSidecarMap>,
-) -> std::io::Result<PromotedUnitPaths> {
-    let mut promoted_trace: Option<PathBuf> = None;
-    let mut promoted_witnesses: Option<PathBuf> = None;
-
-    let result = (|| -> std::io::Result<PromotedUnitPaths> {
-        let staged_trace = staged_trace_path(staging_dir, work_unit_id, attempt_id);
-        let trace_state = staged_traces
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&(work_unit_id, attempt_id));
-
-        let mut has_staged_trace = false;
-        if let Some(state_mutex) = trace_state {
-            let mut st = state_mutex.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(reason) = st.failure.clone() {
-                st.writer.take();
-                return Err(std::io::Error::other(reason));
-            }
-            if let Some(mut writer) = st.writer.take() {
-                writer.flush()?;
-                writer.get_ref().sync_all()?;
-                drop(writer);
-            }
-            has_staged_trace = st.has_written;
-        } else if staged_trace.exists() {
-            let file = std::fs::File::open(&staged_trace)?;
-            file.sync_all()?;
-            has_staged_trace = true;
-        }
-
-        let tp = if has_staged_trace || staged_trace.exists() {
-            let dst = committed_trace_path(staging_dir, work_unit_id);
-            std::fs::rename(&staged_trace, &dst)?;
-            promoted_trace = Some(dst.clone());
-            Some(dst.to_string_lossy().to_string())
-        } else {
-            None
-        };
-
-        let staged_w = staged_witnesses
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&(work_unit_id, attempt_id));
-        let wp = if let Some(w) = staged_w {
-            if !w.lattice_witnesses.is_empty() || !w.compositeness_witnesses.is_empty() {
-                std::fs::create_dir_all(staging_dir)?;
-                let dst = committed_witnesses_path(staging_dir, work_unit_id);
-                write_witnesses_atomic(&dst, attempt_id, &w)?;
-                promoted_witnesses = Some(dst.clone());
-                Some(dst.to_string_lossy().to_string())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let staged_s = staged_sidecars
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&(work_unit_id, attempt_id));
-        let sp = if let Some(recs) = staged_s {
-            if !recs.is_empty() {
-                std::fs::create_dir_all(staging_dir)?;
-                let dst = committed_sidecar_path(staging_dir, work_unit_id);
-                write_sidecar_records_atomic(&dst, attempt_id, &recs)?;
-                Some(dst.to_string_lossy().to_string())
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        Ok((tp, wp, sp))
-    })();
-
-    if result.is_err() {
-        if let Some(p) = promoted_trace {
-            let _ = std::fs::remove_file(p);
-        }
-        if let Some(p) = promoted_witnesses {
-            let _ = std::fs::remove_file(p);
-        }
-    }
-
-    result
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn aggregate_controller_output(
-    committed_units: &HashMap<RangeWorkUnit, CommittedUnitArtifact>,
-    completed_set: &HashSet<RangeWorkUnit>,
-    is_complete: bool,
-    interrupted_by_signal: bool,
-    unrecovered_math_interruptions: usize,
-    interruption_diagnostics: Vec<String>,
-    staging_dir: PathBuf,
-    total_work_units: usize,
-) -> Result<ControllerRunOutput, ControllerError> {
-    let completed_count = completed_set.len();
-    let mut aggregated = aggregate_committed_unit_artifacts(
-        committed_units,
-        unrecovered_math_interruptions,
-        WitnessLoadPolicy::FailClosed,
-    )
-    .map_err(ControllerError::ArtifactAggregationError)?;
-
-    // If any units were present in completed_set from a legacy checkpoint without committed_units entries, include them in ranges
-    if aggregated.completed_ranges.len() < completed_count {
-        let existing: HashSet<RangeWorkUnit> =
-            aggregated.completed_ranges.iter().cloned().collect();
-        for r in completed_set.iter() {
-            if !existing.contains(r) {
-                aggregated.completed_ranges.push(r.clone());
-            }
-        }
-    }
-
-    Ok(ControllerRunOutput {
-        telemetry: aggregated.telemetry,
-        completed_ranges: aggregated.completed_ranges,
-        is_complete,
-        interrupted_by_signal,
-        committed_trace_paths: aggregated.committed_trace_paths,
-        committed_sidecar_paths: aggregated.committed_sidecar_paths,
-        lattice_witnesses: aggregated.lattice_witnesses,
-        compositeness_witnesses: aggregated.compositeness_witnesses,
-        interruption_diagnostics,
-        staging_dir,
-        total_work_units,
-        completed_work_units: completed_count,
-    })
-}
-
 #[derive(Clone)]
 struct ControllerRuntime {
     work_queue: Arc<Mutex<Vec<RangeWorkUnit>>>,
@@ -659,6 +198,18 @@ struct ControllerRuntime {
     expected_config: Arc<HandshakeConfig>,
     shared_token: Arc<String>,
     total_units: usize,
+    event_sender: Option<crossbeam_channel::Sender<crate::events::SearchEvent>>,
+}
+
+fn emit_controller_event(
+    event_sender: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    event: &crate::events::SearchEvent,
+) {
+    if let Some(tx) = event_sender {
+        let _ = tx.try_send(event.clone());
+    } else if let Ok(json) = serde_json::to_string(event) {
+        println!("{}", json);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -677,6 +228,7 @@ fn spawn_controller_checkpoint_writer(
     let committed_units_writer = Arc::clone(&runtime.committed_units);
     let attempt_id_writer = Arc::clone(&runtime.attempt_id_counter);
     let checkpoint_path_writer = checkpoint_path.to_string();
+    let staging_dir_writer = runtime.staging_dir.clone();
     let handshake_config_writer = handshake_config.clone();
     #[cfg(test)]
     let on_write_hook = on_checkpoint_write;
@@ -690,19 +242,21 @@ fn spawn_controller_checkpoint_writer(
             // Acquire all state locks in exact lock order, clone raw collections in memory,
             // and drop all locks before off-lock sorting, JSON serialization, and disk I/O.
             let raw_snapshot = {
-                let queue = work_queue_writer.lock().unwrap_or_else(|e| e.into_inner());
+                let queue = work_queue_writer
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let workers = active_workers_writer
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let completed = completed_set_writer
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let retries = retry_counts_writer
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let committed = committed_units_writer
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 let next_attempt_id = attempt_id_writer.load(Ordering::Relaxed);
                 capture_raw_checkpoint_snapshot(
                     &queue,
@@ -716,6 +270,16 @@ fn spawn_controller_checkpoint_writer(
 
             let schema = raw_snapshot.into_checkpoint_schema(Some(handshake_config_writer.clone()));
 
+            // Coalesce staging durability into one barrier per checkpoint flush so no
+            // checkpoint ever references an unsynced promoted unit artifact.
+            if let Err(e) = sync_staging_dir(&staging_dir_writer) {
+                eprintln!(
+                    "WARNING: Failed to sync staging directory '{}' before checkpoint flush: {}",
+                    staging_dir_writer.display(),
+                    e
+                );
+            }
+
             write_checkpoint_schema(
                 &checkpoint_path_writer,
                 &schema,
@@ -728,53 +292,11 @@ fn spawn_controller_checkpoint_writer(
     })
 }
 
-fn spawn_controller_status_http_server(
-    status_addr: Option<&str>,
-    status_state: &Arc<ControllerStatusState>,
-    runtime: &ControllerRuntime,
-) -> Result<Option<thread::JoinHandle<()>>, ControllerError> {
-    let Some(s_addr) = status_addr else {
-        return Ok(None);
-    };
-    let status_listener = match TcpListener::bind(s_addr) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!(
-                "Failed to bind controller status HTTP server to {}: {}",
-                s_addr, e
-            );
-            return Err(ControllerError::BindError {
-                addr: s_addr.to_string(),
-                source: e,
-            });
-        }
-    };
-    let _ = status_listener.set_nonblocking(true);
-    println!("Controller HTTP status server listening on {}", s_addr);
-
-    let status_state_http = Arc::clone(status_state);
-    let is_finished_http = Arc::clone(&runtime.is_finished);
-    let token_http = Arc::clone(&runtime.shared_token);
-
-    Ok(Some(thread::spawn(move || {
-        while !is_finished_http.load(Ordering::Relaxed) {
-            match status_listener.accept() {
-                Ok((stream, _)) => {
-                    handle_status_http_connection(stream, &status_state_http, &token_http);
-                }
-                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(_) => break,
-            }
-        }
-    })))
-}
-
 fn spawn_controller_status_logger(
     status_state: &Arc<ControllerStatusState>,
     is_finished: &Arc<AtomicBool>,
     status_interval_sec: u64,
+    event_sender: Option<crossbeam_channel::Sender<crate::events::SearchEvent>>,
     #[cfg(test)] on_status_emit: Option<StatusEmitHook>,
 ) -> thread::JoinHandle<()> {
     let status_state_log = Arc::clone(status_state);
@@ -793,9 +315,7 @@ fn spawn_controller_status_logger(
             if last_emit.elapsed() >= interval {
                 let snapshot = status_state_log.snapshot();
                 let event = snapshot.to_search_event();
-                if let Ok(json) = serde_json::to_string(&event) {
-                    println!("{}", json);
-                }
+                emit_controller_event(event_sender.as_ref(), &event);
                 #[cfg(test)]
                 if let Some(ref hook) = on_emit_hook {
                     hook(&event);
@@ -817,7 +337,7 @@ fn spawn_heartbeat_timeout_monitor(runtime: ControllerRuntime, heartbeat_timeout
                 let heartbeats = runtime
                     .worker_heartbeats
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 for (&id, &last_hb) in heartbeats.iter() {
                     if now.duration_since(last_hb) > timeout {
                         to_remove.push(id);
@@ -827,11 +347,14 @@ fn spawn_heartbeat_timeout_monitor(runtime: ControllerRuntime, heartbeat_timeout
             if !to_remove.is_empty() {
                 let mut timed_out_states = Vec::new();
                 {
-                    let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut queue = runtime
+                        .work_queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let mut workers = runtime
                         .active_workers
                         .lock()
-                        .unwrap_or_else(|e| e.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     for id in &to_remove {
                         if let Some(state) = workers.remove(id) {
                             queue.push(state.active_task.clone());
@@ -843,7 +366,7 @@ fn spawn_heartbeat_timeout_monitor(runtime: ControllerRuntime, heartbeat_timeout
                     let mut heartbeats = runtime
                         .worker_heartbeats
                         .lock()
-                        .unwrap_or_else(|e| e.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     for id in &to_remove {
                         heartbeats.remove(id);
                     }
@@ -865,7 +388,7 @@ fn spawn_heartbeat_timeout_monitor(runtime: ControllerRuntime, heartbeat_timeout
                         runtime
                             .interruption_diagnostics
                             .lock()
-                            .unwrap_or_else(|e| e.into_inner())
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .push(format!(
                                 "Worker {} heartbeat timeout on unit {} attempt {}",
                                 id, state.work_unit_id, state.attempt_id
@@ -976,37 +499,74 @@ fn handle_worker_request_work(
     stream_mutex: &Arc<Mutex<std::net::TcpStream>>,
     runtime: &ControllerRuntime,
 ) -> bool {
-    let draining_now = runtime.is_draining.load(Ordering::SeqCst);
-    let (old_state, assignment) = {
-        let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+    let draining_or_done = runtime.is_draining.load(Ordering::SeqCst)
+        || runtime.is_finished.load(Ordering::SeqCst)
+        || runtime.is_failed.load(Ordering::SeqCst);
+    let (old_state, reply, assigned) = {
+        let mut queue = runtime
+            .work_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let old_state = workers.remove(&worker_id);
         if let Some(ref old) = old_state {
             queue.push(old.active_task.clone());
         }
-        let work = if draining_now { None } else { queue.pop() };
-        let assignment = work.map(|w| {
-            let work_unit_id = *runtime.unit_id_map.get(&w).unwrap_or(&0);
-            let attempt_id = runtime.attempt_id_counter.fetch_add(1, Ordering::Relaxed);
-            workers.insert(
-                worker_id,
-                ActiveWorkerState {
+
+        if draining_or_done {
+            (old_state, Message::WorkUnit(None), false)
+        } else {
+            // Drain DivisibleBy3 units before dispatching CoprimeTo3 so multi-slot
+            // workers keep at most one SearchBackbone partition resident in memory.
+            let div3_idx = queue
+                .iter()
+                .rposition(|u| u.partition == crate::obstruction::Mod3Partition::DivisibleBy3);
+            let next_work = if let Some(idx) = div3_idx {
+                Some(queue.remove(idx))
+            } else {
+                let any_active_div3 = workers.values().any(|state| {
+                    state.active_task.partition == crate::obstruction::Mod3Partition::DivisibleBy3
+                });
+                if any_active_div3 {
+                    None
+                } else {
+                    queue.pop()
+                }
+            };
+
+            if let Some(w) = next_work {
+                let work_unit_id = *runtime.unit_id_map.get(&w).unwrap_or(&0);
+                let attempt_id = runtime.attempt_id_counter.fetch_add(1, Ordering::Relaxed);
+                workers.insert(
+                    worker_id,
+                    ActiveWorkerState {
+                        work_unit_id,
+                        attempt_id,
+                        active_task: w.clone(),
+                        last_heartbeat: Instant::now(),
+                    },
+                );
+                let assignment = WorkAssignment {
                     work_unit_id,
                     attempt_id,
-                    active_task: w.clone(),
-                    last_heartbeat: Instant::now(),
-                },
-            );
-            WorkAssignment {
-                work_unit_id,
-                attempt_id,
-                range: w,
+                    range: w,
+                };
+                (old_state, Message::WorkUnit(Some(assignment)), true)
+            } else if !workers.is_empty() {
+                (
+                    old_state,
+                    Message::WaitForWork {
+                        retry_after_ms: DEFAULT_WAIT_FOR_WORK_RETRY_MS,
+                    },
+                    false,
+                )
+            } else {
+                (old_state, Message::WorkUnit(None), false)
             }
-        });
-        (old_state, assignment)
+        }
     };
 
     if let Some(ref old) = old_state {
@@ -1028,19 +588,18 @@ fn handle_worker_request_work(
         let mut heartbeats = runtime
             .worker_heartbeats
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if assignment.is_some() {
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if assigned {
             heartbeats.insert(worker_id, Instant::now());
         } else {
             heartbeats.remove(&worker_id);
         }
     }
 
-    if old_state.is_some() || assignment.is_some() {
+    if old_state.is_some() || assigned {
         runtime.checkpoint_notifier.mark_dirty();
     }
 
-    let reply = Message::WorkUnit(assignment);
     send_message(stream_mutex, &reply).is_ok()
 }
 
@@ -1051,11 +610,14 @@ fn handle_worker_release_work(
     runtime: &ControllerRuntime,
 ) {
     let released_state = {
-        let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queue = runtime
+            .work_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let matches_active = workers
             .get(&worker_id)
             .map(|state| state.work_unit_id == work_unit_id && state.attempt_id == attempt_id)
@@ -1072,7 +634,7 @@ fn handle_worker_release_work(
         runtime
             .worker_heartbeats
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&worker_id);
         discard_staged_attempt(
             &runtime.staging_dir,
@@ -1099,7 +661,7 @@ fn worker_matches_active_attempt(
     let workers = runtime
         .active_workers
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     workers
         .get(&worker_id)
         .is_some_and(|state| state.work_unit_id == work_unit_id && state.attempt_id == attempt_id)
@@ -1109,7 +671,7 @@ fn touch_worker_heartbeat(runtime: &ControllerRuntime, worker_id: usize) {
     let mut heartbeats = runtime
         .worker_heartbeats
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(ts) = heartbeats.get_mut(&worker_id) {
         *ts = Instant::now();
     }
@@ -1131,13 +693,15 @@ fn handle_worker_trace_chunk(
         let mut map = runtime
             .staged_traces
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(
             map.entry((work_unit_id, attempt_id))
                 .or_insert_with(|| Arc::new(Mutex::new(StagedTraceState::default()))),
         )
     };
-    let mut st = trace_state.lock().unwrap_or_else(|e| e.into_inner());
+    let mut st = trace_state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if st.failure.is_none() {
         let path = staged_trace_path(&runtime.staging_dir, work_unit_id, attempt_id);
         if seq != st.expected_seq {
@@ -1167,7 +731,6 @@ fn handle_worker_trace_chunk(
                         writer.write_all(line.as_bytes())?;
                         writer.write_all(b"\n")?;
                     }
-                    writer.flush()?;
                     Ok(())
                 })();
                 if let Err(e) = write_res {
@@ -1202,7 +765,7 @@ fn handle_worker_witness_batch(
     let mut map = runtime
         .staged_witnesses
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let entry = map.entry((work_unit_id, attempt_id)).or_default();
     entry.lattice_witnesses.extend(lattice_witnesses);
     entry
@@ -1225,7 +788,7 @@ fn handle_worker_sidecar_batch(
         let mut map = runtime
             .staged_sidecars
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.entry((work_unit_id, attempt_id))
             .or_default()
             .extend(candidates);
@@ -1265,7 +828,7 @@ fn handle_worker_dfs_complete(
         let workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         workers.get(&worker_id).and_then(|state| {
             if state.active_task == range {
                 Some((state.work_unit_id, state.attempt_id))
@@ -1287,19 +850,21 @@ fn handle_worker_dfs_complete(
         let mut locks = runtime
             .unit_commit_locks
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         Arc::clone(
             locks
                 .entry(work_unit_id)
                 .or_insert_with(|| Arc::new(Mutex::new(()))),
         )
     };
-    let _unit_commit_guard = unit_lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _unit_commit_guard = unit_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let already_completed = runtime
         .completed_set
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .contains(&range);
 
     // Promote staged trace, witnesses, and sidecar records outside all global state locks,
@@ -1313,11 +878,14 @@ fn handle_worker_dfs_complete(
                 work_unit_id, attempt_id, e
             );
                 {
-                    let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut queue = runtime
+                        .work_queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let mut workers = runtime
                         .active_workers
                         .lock()
-                        .unwrap_or_else(|e| e.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if workers
                         .get(&worker_id)
                         .map(|s| s.active_task == range && s.attempt_id == attempt_id)
@@ -1330,7 +898,7 @@ fn handle_worker_dfs_complete(
                 runtime
                     .worker_heartbeats
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .remove(&worker_id);
                 discard_staged_attempt(
                     &runtime.staging_dir,
@@ -1349,19 +917,19 @@ fn handle_worker_dfs_complete(
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut completed = runtime
             .completed_set
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut retries = runtime
             .retry_counts
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut committed = runtime
             .committed_units
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let still_matches = workers
             .get(&worker_id)
@@ -1401,12 +969,12 @@ fn handle_worker_dfs_complete(
         runtime
             .worker_heartbeats
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&worker_id);
         runtime
             .unit_interruption_counts
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&range);
         if !is_new {
             discard_staged_attempt(
@@ -1420,12 +988,13 @@ fn handle_worker_dfs_complete(
         }
         runtime.checkpoint_notifier.mark_dirty();
         if all_done {
-            if let Ok(p4_json) = serde_json::to_string(&crate::events::SearchEvent::Phase {
-                phase: 4,
-                name: "All work units completed".to_string(),
-            }) {
-                println!("{}", p4_json);
-            }
+            emit_controller_event(
+                runtime.event_sender.as_ref(),
+                &crate::events::SearchEvent::Phase {
+                    phase: 4,
+                    name: "All work units completed".to_string(),
+                },
+            );
             runtime.is_finished.store(true, Ordering::SeqCst);
         }
     } else {
@@ -1459,15 +1028,18 @@ fn handle_worker_dfs_interruption(
     runtime: &ControllerRuntime,
 ) {
     let interrupted_state = {
-        let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queue = runtime
+            .work_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut retries = runtime
             .retry_counts
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         let matches_active = workers
             .get(&worker_id)
@@ -1497,7 +1069,7 @@ fn handle_worker_dfs_interruption(
     runtime
         .worker_heartbeats
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&worker_id);
     discard_staged_attempt(
         &runtime.staging_dir,
@@ -1511,7 +1083,7 @@ fn handle_worker_dfs_interruption(
     *runtime
         .unit_interruption_counts
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .entry(range.clone())
         .or_insert(0) += math_interruptions;
 
@@ -1538,7 +1110,7 @@ fn handle_worker_dfs_interruption(
     runtime
         .interruption_diagnostics
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .push(diagnostic);
 
     runtime.checkpoint_notifier.mark_dirty();
@@ -1563,9 +1135,7 @@ fn handle_worker_search_event(
     event: crate::events::SearchEvent,
     runtime: &ControllerRuntime,
 ) {
-    if let Ok(event_json) = serde_json::to_string(&event) {
-        println!("{}", event_json);
-    }
+    emit_controller_event(runtime.event_sender.as_ref(), &event);
     match event {
         crate::events::SearchEvent::DFSComplete {
             total_branches,
@@ -1598,11 +1168,14 @@ fn handle_worker_search_event(
 
 fn handle_worker_disconnect(worker_id: usize, runtime: &ControllerRuntime) {
     let disconnected_state = {
-        let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queue = runtime
+            .work_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let removed = workers.remove(&worker_id);
         if let Some(ref state) = removed {
             queue.push(state.active_task.clone());
@@ -1612,7 +1185,7 @@ fn handle_worker_disconnect(worker_id: usize, runtime: &ControllerRuntime) {
     runtime
         .worker_heartbeats
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&worker_id);
     if let Some(state) = disconnected_state {
         println!(
@@ -1630,7 +1203,7 @@ fn handle_worker_disconnect(worker_id: usize, runtime: &ControllerRuntime) {
         runtime
             .interruption_diagnostics
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(format!(
                 "Worker {} unexpected disconnect on unit {} attempt {}",
                 worker_id, state.work_unit_id, state.attempt_id
@@ -1661,6 +1234,7 @@ fn handle_worker_connection(
             Message::HelloChallenge { .. }
             | Message::Hello { .. }
             | Message::HelloAck { .. }
+            | Message::WaitForWork { .. }
             | Message::WorkUnit(_) => {}
             Message::RequestWork => {
                 if !handle_worker_request_work(worker_id, &stream_mutex, &runtime) {
@@ -1726,11 +1300,14 @@ fn finalize_controller_run(
 ) -> Result<ControllerRunOutput, ControllerError> {
     // Re-queue any remaining active units and discard their staged attempts before final flush.
     let remaining_active: Vec<(usize, ActiveWorkerState)> = {
-        let mut queue = runtime.work_queue.lock().unwrap_or_else(|e| e.into_inner());
+        let mut queue = runtime
+            .work_queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut workers = runtime
             .active_workers
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let drained: Vec<(usize, ActiveWorkerState)> = workers.drain().collect();
         for (_, state) in &drained {
             queue.push(state.active_task.clone());
@@ -1742,7 +1319,7 @@ fn finalize_controller_run(
             let mut heartbeats = runtime
                 .worker_heartbeats
                 .lock()
-                .unwrap_or_else(|e| e.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             for (id, _) in &remaining_active {
                 heartbeats.remove(id);
             }
@@ -1775,7 +1352,7 @@ fn finalize_controller_run(
     let completed_count = runtime
         .completed_set
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .len();
     let is_complete = runtime.total_units > 0
         && completed_count >= runtime.total_units
@@ -1797,7 +1374,7 @@ fn finalize_controller_run(
         runtime
             .unit_interruption_counts
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .sum()
     };
@@ -1805,17 +1382,17 @@ fn finalize_controller_run(
     let diagnostics = runtime
         .interruption_diagnostics
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
 
     let committed_map = runtime
         .committed_units
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let completed_guard = runtime
         .completed_set
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     aggregate_controller_output(
         &committed_map,
         &completed_guard,
@@ -1863,7 +1440,7 @@ fn run_controller_accept_loop(
             if runtime
                 .active_workers
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_empty()
             {
                 eprintln!("Controller drain complete: no active workers remaining.");
@@ -1915,6 +1492,9 @@ pub(super) fn run_controller_with_config_impl(
         status_addr,
         status_interval_sec,
         checkpoint_interval_sec,
+        event_sender,
+        #[cfg(test)]
+        heartbeat_timeout_override,
     } = options;
     let default_shutdown_flag = AtomicBool::new(false);
     let shutdown_flag = shutdown_flag.unwrap_or(&default_shutdown_flag);
@@ -1944,10 +1524,13 @@ pub(super) fn run_controller_with_config_impl(
     let work_queue = Arc::new(Mutex::new(prepared.initial_queue));
     let attempt_id_counter = Arc::new(AtomicU64::new(prepared.next_attempt_id.max(1)));
 
-    let pending_count = work_queue.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let pending_count = work_queue
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len();
     let completed_count = completed_set
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .len();
     let initial_completed = completed_count;
     let total_units = pending_count + completed_count;
@@ -1963,6 +1546,10 @@ pub(super) fn run_controller_with_config_impl(
         }
     };
 
+    #[cfg(test)]
+    let heartbeat_timeout = heartbeat_timeout_override
+        .unwrap_or_else(|| crate::policy::get_safe_config().heartbeat_timeout_sec);
+    #[cfg(not(test))]
     let heartbeat_timeout = crate::policy::get_safe_config().heartbeat_timeout_sec;
 
     println!("Controller listening on {}", addr);
@@ -2000,8 +1587,12 @@ pub(super) fn run_controller_with_config_impl(
             "All {} work units are already completed in checkpoint '{}'; finishing immediately without waiting for workers.",
             total_units, checkpoint_path
         );
-        let committed_map = committed_units.lock().unwrap_or_else(|e| e.into_inner());
-        let completed_guard = completed_set.lock().unwrap_or_else(|e| e.into_inner());
+        let committed_map = committed_units
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let completed_guard = completed_set
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         return aggregate_controller_output(
             &committed_map,
             &completed_guard,
@@ -2039,6 +1630,7 @@ pub(super) fn run_controller_with_config_impl(
         expected_config: Arc::new(handshake_config.clone()),
         shared_token: Arc::new(cluster_token.to_string()),
         total_units,
+        event_sender: event_sender.cloned(),
     };
 
     let checkpoint_writer_handle = spawn_controller_checkpoint_writer(
@@ -2061,20 +1653,25 @@ pub(super) fn run_controller_with_config_impl(
         started_at: Instant::now(),
     });
 
-    let status_http_handle =
-        match spawn_controller_status_http_server(status_addr, &status_state, &runtime) {
-            Ok(handle) => handle,
-            Err(err) => {
-                runtime.checkpoint_notifier.shutdown();
-                let _ = checkpoint_writer_handle.join();
-                return Err(err);
-            }
-        };
+    let status_http_handle = match spawn_controller_status_http_server(
+        status_addr,
+        &status_state,
+        &runtime.is_finished,
+        &runtime.shared_token,
+    ) {
+        Ok(handle) => handle,
+        Err(err) => {
+            runtime.checkpoint_notifier.shutdown();
+            let _ = checkpoint_writer_handle.join();
+            return Err(err);
+        }
+    };
 
     let status_log_handle = spawn_controller_status_logger(
         &status_state,
         &runtime.is_finished,
         status_interval_sec,
+        runtime.event_sender.clone(),
         #[cfg(test)]
         on_status_emit,
     );

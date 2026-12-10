@@ -103,6 +103,13 @@ pub enum SearchEvent {
         units_per_sec: f64,
         eta_sec: Option<f64>,
     },
+    TelemetrySummary {
+        total_branches: usize,
+        abundance_pruned: usize,
+        raycast_pruned: usize,
+        boundary_pruned: usize,
+        math_interruptions: usize,
+    },
 }
 
 impl SearchEvent {
@@ -126,6 +133,48 @@ pub fn send_event(sender: &crossbeam_channel::Sender<SearchEvent>, event: Search
     } else {
         let _ = sender.send(event);
     }
+}
+
+pub const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
+
+static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+pub fn telemetry_now_ms() -> u64 {
+    TELEMETRY_EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// Rate-limited telemetry sampling gate shared by DFS leaf and sieve progress reporting.
+///
+/// Evaluates `now_ms_fn` only when `count` is a multiple of `sample_stride`, and atomically
+/// advances `last_telemetry` when uninitialized or at least `interval_ms` has elapsed.
+pub fn should_emit_rate_limited_telemetry<F>(
+    count: usize,
+    sample_stride: usize,
+    last_telemetry: &std::sync::atomic::AtomicU64,
+    interval_ms: u64,
+    now_ms_fn: F,
+) -> bool
+where
+    F: FnOnce() -> u64,
+{
+    if !count.is_multiple_of(sample_stride) {
+        return false;
+    }
+    let now_ms = now_ms_fn();
+    let last = last_telemetry.load(std::sync::atomic::Ordering::Relaxed);
+    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
+    elapsed_ok
+        && last_telemetry
+            .compare_exchange(
+                last,
+                now_ms,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_ok()
 }
 
 #[cfg(test)]
@@ -440,6 +489,25 @@ mod tests {
     }
 
     #[test]
+    fn test_search_event_telemetry_summary_roundtrip() {
+        let event = SearchEvent::TelemetrySummary {
+            total_branches: 123_456,
+            abundance_pruned: 98_765,
+            raycast_pruned: 12_345,
+            boundary_pruned: 678,
+            math_interruptions: 2,
+        };
+        let json = serde_json::to_string(&event).expect("Failed to serialize TelemetrySummary");
+        assert!(json.contains(r#""event":"telemetry_summary""#));
+        assert!(json.contains(r#""total_branches":123456"#));
+        assert!(json.contains(r#""abundance_pruned":98765"#));
+        assert!(json.contains(r#""raycast_pruned":12345"#));
+        assert!(json.contains(r#""boundary_pruned":678"#));
+        assert!(json.contains(r#""math_interruptions":2"#));
+        assert_roundtrip(event);
+    }
+
+    #[test]
     fn test_search_event_droppable_classification_and_send_policy() {
         let status = SearchEvent::StatusUpdate {
             c: 1,
@@ -521,6 +589,13 @@ mod tests {
             required_s_r: "19".to_string(),
             reason: "limit".to_string(),
         };
+        let telemetry_summary = SearchEvent::TelemetrySummary {
+            total_branches: 100,
+            abundance_pruned: 50,
+            raycast_pruned: 20,
+            boundary_pruned: 5,
+            math_interruptions: 0,
+        };
 
         assert!(status.is_droppable());
         assert!(sieve.is_droppable());
@@ -532,6 +607,7 @@ mod tests {
         assert!(!done.is_droppable());
         assert!(!overflow.is_droppable());
         assert!(!unresolved.is_droppable());
+        assert!(!telemetry_summary.is_droppable());
 
         // Droppable events must not block when bounded channel is full.
         let (tx, rx) = crossbeam_channel::bounded(2);

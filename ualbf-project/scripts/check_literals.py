@@ -138,7 +138,9 @@ def main():
                             code_line,
                         ):
                             continue
-                        if b == "43" and re.search(r"(\{|\[|/|P14)", code_line):
+                        if b == "43" and re.search(
+                            r"(\{|\[|/|P14|largestPrimeFactor|43\s*≤)", code_line
+                        ):
                             continue
                         if b == "10000" and "/" in code_line:
                             continue

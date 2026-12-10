@@ -1,9 +1,17 @@
 #[allow(unused_imports)]
+use super::artifacts::*;
+#[allow(unused_imports)]
+use super::batching::*;
+#[allow(unused_imports)]
 use super::checkpoint::*;
 #[allow(unused_imports)]
 use super::controller::*;
 #[allow(unused_imports)]
 use super::protocol::*;
+#[allow(unused_imports)]
+use super::status_http::*;
+#[allow(unused_imports)]
+use super::work_units::*;
 #[allow(unused_imports)]
 use super::worker::*;
 use super::*;
@@ -73,6 +81,14 @@ fn test_temp_test_dir_cleans_up_on_panic() {
         !dir_path.exists(),
         "TempTestDir must remove its directory even when a test panics"
     );
+}
+
+pub(super) fn run_in_rayon_pool<R: Send>(num_threads: usize, f: impl FnOnce() -> R + Send) -> R {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(num_threads)
+        .build()
+        .expect("failed to build test rayon pool");
+    pool.install(f)
 }
 
 pub(super) fn test_handshake_config() -> HandshakeConfig {
@@ -220,6 +236,7 @@ mod controller_dispatch;
 mod drain_shutdown;
 mod framing;
 mod handshake_and_trace;
+mod multi_slot_and_wait;
 mod sidecar;
 mod status_http;
 mod work_units;

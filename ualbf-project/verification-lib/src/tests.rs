@@ -483,6 +483,7 @@ fn test_verify_certificate_core_and_ffi_upfront_checks_and_valid_flow() {
         None,
         Some(0),
         None,
+        None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
     let valid_cert_json = serde_json::json!({
@@ -563,6 +564,7 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(&sidecar_hash),
         Some(0),
         Some(true),
+        None,
     );
     let bad_sig = hex::encode(signing_key.sign(bad_payload.as_bytes()).to_bytes());
     let bad_cert = serde_json::json!({
@@ -585,7 +587,8 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
     let err = verify_certificate_core(&bad_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
     assert!(err.message().contains("bounds_exceeded"));
 
-    // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash bound
+    // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash & sidecar_resolution_hash bound
+    let sidecar_resolution_hash = "ef".repeat(32);
     let good_payload = format_payload(
         manifest_hash,
         "logic_hash",
@@ -604,10 +607,12 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(&sidecar_hash),
         Some(0),
         Some(false),
+        Some(&sidecar_resolution_hash),
     );
     assert!(good_payload.contains("\"math_interruptions\":0"));
     assert!(good_payload.contains("\"bounds_exceeded\":false"));
     assert!(good_payload.contains(&sidecar_hash));
+    assert!(good_payload.contains(&sidecar_resolution_hash));
 
     let good_sig = hex::encode(signing_key.sign(good_payload.as_bytes()).to_bytes());
     let good_cert = serde_json::json!({
@@ -622,6 +627,7 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
             "trace_hash": "",
             "factorization_depth": 0,
             "sidecar_hash": sidecar_hash,
+            "sidecar_resolution_hash": sidecar_resolution_hash,
             "math_interruptions": 0,
             "bounds_exceeded": false
         }
@@ -629,11 +635,17 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
     .to_string();
     assert!(verify_certificate_core(&good_cert, &pub_hex, Some(manifest_hash)).is_ok());
 
-    // 3. Tampering sidecar_hash invalidates signature
+    // 3. Tampering sidecar_hash or sidecar_resolution_hash invalidates signature
     let tampered_cert = good_cert.replace(&sidecar_hash, &"cd".repeat(32));
     let tamper_err =
         verify_certificate_core(&tampered_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
     assert!(tamper_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+    let tampered_res_cert = good_cert.replace(&sidecar_resolution_hash, &"12".repeat(32));
+    let tamper_res_err =
+        verify_certificate_core(&tampered_res_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(tamper_res_err
         .message()
         .contains("Invalid cryptographic signature"));
 }
@@ -674,6 +686,7 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
         None,
         Some(0),
         None,
+        None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
     let valid_cert_json = serde_json::json!({
@@ -698,6 +711,77 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
         err.message(),
         "Manifest hash mismatch in core verification engine!"
     );
+}
+
+#[cfg(feature = "signing")]
+#[test]
+fn test_verify_certificate_core_binds_is_synthetic() {
+    use crate::certificate::format_payload_with_synthetic;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let manifest_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let verified_logic_hash = "deadbeef";
+    let signing_key = SigningKey::from_bytes(&[11u8; 32]);
+    let pub_hex = hex::encode(signing_key.verifying_key().to_bytes());
+    let payload = format_payload_with_synthetic(
+        manifest_hash,
+        verified_logic_hash,
+        None,
+        1000,
+        37,
+        43,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(true),
+    );
+    assert!(payload.contains("\"is_synthetic\":true"));
+    let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
+
+    let synthetic_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": verified_logic_hash,
+        "public_key": pub_hex,
+        "signature": sig_hex,
+        "is_synthetic": true,
+        "telemetry": {
+            "total_branches_searched": 1000,
+            "target_min_log10": 37,
+            "target_max_log10": 43,
+            "trace_hash": "",
+            "factorization_depth": 0
+        }
+    });
+    assert!(
+        verify_certificate_core(&synthetic_cert.to_string(), &pub_hex, Some(manifest_hash)).is_ok()
+    );
+
+    // Stripping is_synthetic must invalidate the signature
+    let mut stripped = synthetic_cert.clone();
+    stripped.as_object_mut().unwrap().remove("is_synthetic");
+    let stripped_err =
+        verify_certificate_core(&stripped.to_string(), &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(stripped_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+
+    // Flipping is_synthetic to false must also invalidate the signature
+    let mut flipped = synthetic_cert;
+    flipped["is_synthetic"] = serde_json::Value::Bool(false);
+    let flipped_err =
+        verify_certificate_core(&flipped.to_string(), &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(flipped_err
+        .message()
+        .contains("Invalid cryptographic signature"));
 }
 
 #[test]
@@ -732,6 +816,7 @@ fn test_core_tcb_excluded_files_covers_all_test_modules() {
             path.contains("/tests/")
                 || path.contains("/standalone_tests/")
                 || path.ends_with("_tests.rs")
+                || path.ends_with("/tests.rs")
         })
         .collect();
     assert!(

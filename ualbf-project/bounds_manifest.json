@@ -80,14 +80,14 @@
     }
   },
   "euler_ceiling": {
-    "num": 20442,
+    "num": 20069,
     "den": 10000,
     "div_5_coprime_3": {
-      "num": 20442,
+      "num": 20069,
       "den": 10000
     },
     "div_3": {
-      "num": 20522,
+      "num": 20094,
       "den": 10000
     },
     "is_axiomatic": false
@@ -1438,7 +1438,7 @@
   "conjectural_bounds": {
     "active": false,
     "conjecture_name": "ABC Conjecture",
-    "target_max_log10_ceiling": 30
+    "target_max_log10_ceiling": 0
   },
   "crt_obstruction": {
     "moduli": [

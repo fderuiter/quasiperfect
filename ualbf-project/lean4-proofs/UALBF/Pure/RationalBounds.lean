@@ -27,7 +27,7 @@ abundancy analysis. No QPN hypothesis — purely algebraic over ℚ.
 - **Weierstrass product**: ∏(1+xᵢ) ≤ 1/(1-∑xᵢ)
 - **Correction factor assembly**: C < 36/35
 - **Weierstrass inverse**: ∏ 1/(1-xᵢ) ≤ 1/(1-∑xᵢ)
-- **Tail bound**: correction factor over primes ≥ 62 is ≤ 61/60
+- **Tail bound**: correction factor over primes ≥ 62 is ≤ 7442/7441
 -/
 
 namespace UALBF.Pure.RationalBounds
@@ -516,15 +516,54 @@ lemma finite_sum_inv_cube_le (S : Finset ℕ) (K : ℕ) (_hK : K ≥ 2)
     _ = 1 / ((K : ℚ) - 1) - 1 / (M : ℚ) := h_step6
     _ ≤ 1 / ((K : ℚ) - 1) := h_step7
 
+/-- For any finite set S of naturals all ≥ K with K ≥ 2, the sum of 1/n^3
+    over S is at most 1 / (2 * (K - 1)^2). Uses `inv_cube_le_half_telescope`
+    and `telescoping_sq_inv_Icc`. -/
+lemma finite_sum_inv_cube_sq_le (S : Finset ℕ) (K : ℕ) (hK : K ≥ 2)
+    (hS : ∀ n ∈ S, n ≥ K) :
+    ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤ 1 / (2 * ((K : ℚ) - 1) ^ 2) := by
+  by_cases hS_empty : S = ∅
+  · rw [hS_empty, Finset.sum_empty]
+    positivity
+  have h_step1 : ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3 ≤
+      ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
+    Finset.sum_le_sum (fun n hn => inv_cube_le_half_telescope n (le_trans hK (hS n hn)))
+  have h_step2 : ∑ n ∈ S, (1 : ℚ) / 2 * (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
+      1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by
+    rw [← Finset.mul_sum]
+  have hS_nonempty : S.Nonempty := Finset.nonempty_of_ne_empty hS_empty
+  set M := S.max' hS_nonempty with _hM_def
+  have hM_mem : M ∈ S := S.max'_mem hS_nonempty
+  have hM_ge_K : M ≥ K := hS M hM_mem
+  have h_subset : S ⊆ Finset.Icc K M := fun n hn =>
+    Finset.mem_Icc.mpr ⟨hS n hn, S.le_max' n hn⟩
+  have h_step5 : ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) ≤
+      ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) :=
+    Finset.sum_le_sum_of_subset_of_nonneg h_subset
+      (fun n hn_Icc _ => sq_inv_sub_nonneg n
+        (le_trans hK (Finset.mem_Icc.mp hn_Icc).1))
+  have h_step6 : ∑ n ∈ Finset.Icc K M, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) =
+      1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 :=
+    telescoping_sq_inv_Icc K M hK hM_ge_K
+  have h_step7 : 1 / ((K : ℚ) - 1) ^ 2 - 1 / (M : ℚ) ^ 2 ≤ 1 / ((K : ℚ) - 1) ^ 2 := by
+    linarith [div_nonneg (by norm_num : (0 : ℚ) ≤ 1) (sq_nonneg (M : ℚ))]
+  calc ∑ n ∈ S, (1 : ℚ) / (n : ℚ) ^ 3
+      ≤ 1 / 2 * ∑ n ∈ S, (1 / ((n : ℚ) - 1) ^ 2 - 1 / (n : ℚ) ^ 2) := by linarith [h_step1, h_step2]
+    _ ≤ 1 / 2 * (1 / ((K : ℚ) - 1) ^ 2) := by
+        apply mul_le_mul_of_nonneg_left _ (by norm_num)
+        linarith [h_step5, h_step6, h_step7]
+    _ = 1 / (2 * ((K : ℚ) - 1) ^ 2) := by rw [one_div_mul_one_div]
+
 /-! ### Tail Correction Factor: Primes ≥ 62 -/
 
-/-- The correction factor over any finite set of primes ≥ 62
-    is bounded by 61/60 ≈ 1.0167. Uses the Weierstrass inequality
-    with sum 1/p^3 ≤ 1/61 (from finite_sum_inv_cube_le with K=62). -/
+/-- The correction factor over any finite set of primes ≥ T + 1
+    is bounded by 2 * T^2 / (2 * T^2 - 1). Uses the Weierstrass inequality
+    with sum 1/p^3 ≤ 1/(2 * T^2) (from `finite_sum_inv_cube_sq_le` with K = T + 1). -/
 lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 60 + 1) (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ T + 1)
     (_hS_prime : ∀ p ∈ S, Nat.Prime p) :
-    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤ (T : ℚ) / ((T : ℚ) - 1) := by
+    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤
+      (2 * (T : ℚ) ^ 2) / (2 * (T : ℚ) ^ 2 - 1) := by
   -- Step 0: Each p^3/(p^3-1) = 1/(1-1/p^3)
   have h_rewrite : ∀ p ∈ S, (p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1) = 1 / (1 - 1 / (p : ℚ) ^ 3) := by
     intro p hp
@@ -558,39 +597,31 @@ lemma tail_correction_bound_generic (T : ℕ) (hT : T ≥ 60 + 1) (S : Finset �
       _ ≤ (p : ℚ) ^ 3 := by
         apply pow_le_pow_left₀ (by norm_num : (0 : ℚ) ≤ 2)
         exact_mod_cast (by omega : 2 ≤ p)
-  -- Sum bound from finite_sum_inv_cube_le with K=T+1
-  have h_sum_bound : ∑ p ∈ S, x p ≤ 1 / (T : ℚ) := by
-    have h_le := finite_sum_inv_cube_le S (T + 1) (by omega : T + 1 ≥ 2) hS
+  -- Sum bound from finite_sum_inv_cube_sq_le with K = T + 1
+  have h_sum_bound : ∑ p ∈ S, x p ≤ 1 / (2 * (T : ℚ) ^ 2) := by
+    have h_le := finite_sum_inv_cube_sq_le S (T + 1) (by omega : T + 1 ≥ 2) hS
     simp only [hx_def] at *
     have h_eq : ((T + 1 : ℕ) : ℚ) - 1 = (T : ℚ) := by
       push_cast
       ring
     rw [h_eq] at h_le
     exact h_le
-  have h_sum_lt : ∑ p ∈ S, x p < 1 := by
-    have hT_pos : (0 : ℚ) < (T : ℚ) := by exact_mod_cast (show T > 0 by omega)
-    have h_inv_lt : 1 / (T : ℚ) < 1 := by
-      rw [div_lt_one₀ hT_pos]
-      exact_mod_cast (by omega : 1 < T)
-    exact lt_of_le_of_lt h_sum_bound h_inv_lt
+  have hT_ge2 : (2 : ℚ) ≤ (T : ℚ) := by exact_mod_cast (show 2 ≤ T by omega)
+  have h2T2_gt1 : (1 : ℚ) < 2 * (T : ℚ) ^ 2 := by nlinarith
+  have h2T2_pos : (0 : ℚ) < 2 * (T : ℚ) ^ 2 := by linarith
+  have h_inv_lt : 1 / (2 * (T : ℚ) ^ 2) < 1 := by
+    rw [div_lt_one₀ h2T2_pos]
+    exact h2T2_gt1
+  have h_sum_lt : ∑ p ∈ S, x p < 1 := lt_of_le_of_lt h_sum_bound h_inv_lt
   -- Apply Weierstrass
   have h_weierstrass := prod_inv_one_sub_le S x hx_pos hx_lt h_sum_lt
-  have h_denom_bound : 1 - 1 / (T : ℚ) ≤ 1 - ∑ p ∈ S, x p := by linarith [h_sum_bound]
-  have h_denom_pos : (0 : ℚ) < 1 - 1 / (T : ℚ) := by
-    have : (1 : ℚ) < (T : ℚ) := by exact_mod_cast (by omega : 1 < T)
-    have : 1 / (T : ℚ) < 1 := by
-      rw [div_lt_one₀]
-      · exact this
-      · exact_mod_cast (by omega : T > 0)
-    linarith
-  have _h_denom_pos2 : (0 : ℚ) < 1 - ∑ p ∈ S, x p := by linarith [h_sum_lt]
-  have h_final : 1 / (1 - ∑ p ∈ S, x p) ≤ 1 / (1 - 1 / (T : ℚ)) := by
-    exact div_le_div_of_nonneg_left one_pos.le h_denom_pos h_denom_bound
-  have h_eq : 1 / (1 - 1 / (T : ℚ)) = (T : ℚ) / ((T : ℚ) - 1) := by
-    have hT1 : (T : ℚ) - 1 ≠ 0 := by
-      have : (1 : ℚ) < (T : ℚ) := by exact_mod_cast (by omega : 1 < T)
-      linarith
-    have hT0 : (T : ℚ) ≠ 0 := by exact_mod_cast (by omega : T ≠ 0)
+  have h_denom_bound : 1 - 1 / (2 * (T : ℚ) ^ 2) ≤ 1 - ∑ p ∈ S, x p := by linarith [h_sum_bound]
+  have h_denom_pos : (0 : ℚ) < 1 - 1 / (2 * (T : ℚ) ^ 2) := by linarith [h_inv_lt]
+  have h_final : 1 / (1 - ∑ p ∈ S, x p) ≤ 1 / (1 - 1 / (2 * (T : ℚ) ^ 2)) :=
+    div_le_div_of_nonneg_left one_pos.le h_denom_pos h_denom_bound
+  have h_eq : 1 / (1 - 1 / (2 * (T : ℚ) ^ 2)) = (2 * (T : ℚ) ^ 2) / (2 * (T : ℚ) ^ 2 - 1) := by
+    have h2T2_ne : 2 * (T : ℚ) ^ 2 ≠ 0 := ne_of_gt h2T2_pos
+    have h2T2_sub_ne : 2 * (T : ℚ) ^ 2 - 1 ≠ 0 := by linarith
     field_simp
   linarith [h_weierstrass, h_final, h_eq]
 
@@ -615,10 +646,12 @@ instance (T : ℕ) [h2 : Fact ((∏ p ∈ Finset.filter (fun p => Nat.Prime p) (
 lemma tail_correction_bound (S : Finset ℕ)
     (hS : ∀ p ∈ S, p ≥ 62)
     (_hS_prime : ∀ p ∈ S, Nat.Prime p) :
-    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤ (60 + 1 : ℚ) / 60 := by
+    ∏ p ∈ S, ((p : ℚ) ^ 3 / ((p : ℚ) ^ 3 - 1)) ≤ 7442 / 7441 := by
   have h_generic := tail_correction_bound_generic UALBF.Manifest.PRIME_SPLIT_THRESHOLD (by decide) S (by exact hS) _hS_prime
   have h_eq : UALBF.Manifest.PRIME_SPLIT_THRESHOLD = (60 + 1) := rfl
-  have h_bound_eq : (((60 + 1 : ℕ) : ℕ) : ℚ) / ((((60 + 1 : ℕ) : ℕ) : ℚ) - 1) = (60 + 1 : ℚ) / 60 := by norm_num
+  have h_bound_eq :
+      (2 * (((60 + 1 : ℕ) : ℕ) : ℚ) ^ 2) / (2 * (((60 + 1 : ℕ) : ℕ) : ℚ) ^ 2 - 1) =
+        7442 / 7441 := by norm_num
   rw [h_eq] at h_generic
   rw [h_bound_eq] at h_generic
   exact h_generic

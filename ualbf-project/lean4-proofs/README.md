@@ -96,8 +96,14 @@ lean4-proofs/
 - **`UALBF/QPN/Valuation.lean`**
   Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
+- **`UALBF/QPN/ValuationObstruction.lean`**
+  Layered bridge above `UALBF/QPN/Valuation.lean` combining valuation lower bounds (`val_3_ge_4`, `val_5_ge_6`) with prime-power modular obstructions to prove `qpn_sigma_mod_1296_of_3_dvd`, `qpn_sigma_mod_250000_of_5_dvd`, and unconditional survival sets modulo 81 and modulo 25 (`qpn_sigma_mod_81_survival`, `qpn_sigma_mod_25_survival`).
+
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
+
+- **`UALBF/QPN/AnalyticalLowerBound.lean`**
+  Formalizes both pure odd-square baseline lower bounds (`qpn_lower_bound_unconditional_sq`: $N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$; `qpn_lower_bound_coprime_15_sq`: $N \ge 1.52 \times 10^{43}$) and exact valuation-floor analytical lower bounds across all divisibility branches via finite-threshold product minimization at cutoff $p = 131$ (`qpn_lower_bound_div_3`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$; `qpn_lower_bound_div_5_coprime_3` and `qpn_lower_bound_coprime_3`: $N \ge 2{,}105{,}586{,}731{,}733{,}234{,}000{,}015{,}625$; `qpn_lower_bound_coprime_15`: $N \ge 10^{51} \cdot 10.685\ldots$; and `qpn_lower_bound_unconditional`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$).
 
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
@@ -110,6 +116,15 @@ lean4-proofs/
 
 - **`UALBF/QPN/SmoothnessBound.lean`**
   Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
+
+- **`UALBF/QPN/SmallestPrimeBound.lean`**
+  Establishes upper bounds on the smallest prime factors and forced prime prefixes of quasiperfect numbers (`qpn_minPrime_ge_3`, `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`, `qpn_omega_eq_7_bounds`, `qpn_omega_le_14_minPrime_le_5`, `qpn_coprime_3_omega_eq_8_dvd_385`, `qpn_coprime_3_omega_eq_8_primes`): $p_1(N) = 3 \land p_2(N) \le 13$ when $\omega(N) = 7$, $p_1(N) \le 5$ when $\omega(N) \le 14$, and $385 \mid N$ with $(p_1, p_2, p_3) = (5, 7, 11)$ when $\gcd(N, 3) = 1 \land \omega(N) = 8$.
+
+- **`UALBF/QPN/LargestPrimeFactor.lean`**
+  Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), and the unconditional $P^+(N) \ge 29$ bound (`largestPrimeFactor_ge_29`).
+
+- **`UALBF/QPN/MultiplicityBounds.lean`**
+  Proves partitioned and unconditional prime-multiplicity and divisor-count lower bounds for quasiperfect numbers: the Zsigmondy valuation-driven $\omega(2N+1) \ge \tau(v_p(N)+1)-1$ bound (`qpn_two_mul_add_one_omega_ge_tau_val_sub_one`), $\Omega(2N+1) \ge \omega(N)$ with branch/unconditional floors $7/8/15$ (`qpn_two_mul_add_one_bigOmega_ge_7`, `qpn_two_mul_add_one_bigOmega_ge_8_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`), $\Omega(N)$ floors $16/20/30$ (`qpn_bigOmega_ge_16_div_3`, `qpn_bigOmega_ge_20_div_5_coprime_3`, `qpn_bigOmega_ge_30_coprime_15`, `qpn_bigOmega_ge_16`), and $\tau(N)$ floors $3645/15309/14348907$ (`qpn_tau_ge_3645_div_3`, `qpn_tau_ge_15309_div_5_coprime_3`, `qpn_tau_ge_14348907_coprime_15`, `qpn_tau_ge_3645`).
 
 ---
 
@@ -159,6 +174,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Schema.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/WitnessCore.lean`
+- `UALBF/Certificate/WitnessSoundness.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/CyclotomicGraph.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`
@@ -180,7 +197,9 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
+- `UALBF/QPN/ABCBridge.lean`
 - `UALBF/QPN/AbundancyBound.lean`
+- `UALBF/QPN/AnalyticalLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
 - `UALBF/QPN/Div3Omega8Cert.lean`
@@ -278,11 +297,15 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`
+- `UALBF/QPN/LargestPrimeFactor.lean`
+- `UALBF/QPN/MultiplicityBounds.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`
+- `UALBF/QPN/ValuationObstruction.lean`
 - `Validator.lean`
 - `lakefile.lean`
 

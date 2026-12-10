@@ -518,3 +518,193 @@ fn test_aggregate_controller_output_fails_closed_on_missing_or_corrupt_witnesses
         "Corrupt JSON witness file must fail closed with ArtifactAggregationError"
     );
 }
+
+#[test]
+fn test_artifacts_staging_discard_promotion_rollback_and_legacy_aggregation() {
+    let tmp = TempTestDir::new("artifacts_unit");
+    let ckpt_path = tmp.path().join("run.json").to_string_lossy().to_string();
+    let staging_dir = staging_dir_for_checkpoint(&ckpt_path);
+    assert!(staging_dir.to_string_lossy().ends_with("run.json.staging"));
+    fs::create_dir_all(&staging_dir).unwrap();
+
+    // 1. discard_staged_attempt cleans up in-memory maps and on-disk trace + .tmp files
+    let staged_traces: Mutex<StagedTraceMap> = Mutex::new(HashMap::new());
+    let staged_witnesses: Mutex<HashMap<(usize, u64), StagedAttemptWitnesses>> =
+        Mutex::new(HashMap::new());
+    let staged_sidecars: Mutex<StagedSidecarMap> = Mutex::new(HashMap::new());
+
+    let trace_file = staged_trace_path(&staging_dir, 4, 1);
+    let f = fs::File::create(&trace_file).unwrap();
+    staged_traces.lock().unwrap().insert(
+        (4, 1),
+        Arc::new(Mutex::new(StagedTraceState {
+            writer: Some(std::io::BufWriter::new(f)),
+            expected_seq: 1,
+            has_written: true,
+            failure: None,
+        })),
+    );
+    let witness_tmp = PathBuf::from(format!(
+        "{}.attempt_1.tmp",
+        committed_witnesses_path(&staging_dir, 4).to_string_lossy()
+    ));
+    let sidecar_tmp = PathBuf::from(format!(
+        "{}.attempt_1.tmp",
+        committed_sidecar_path(&staging_dir, 4).to_string_lossy()
+    ));
+    fs::write(&witness_tmp, b"{}").unwrap();
+    fs::write(&sidecar_tmp, b"{}").unwrap();
+    staged_witnesses.lock().unwrap().insert(
+        (4, 1),
+        StagedAttemptWitnesses {
+            lattice_witnesses: vec![serde_json::json!({"x": 1})],
+            compositeness_witnesses: vec![],
+        },
+    );
+    staged_sidecars.lock().unwrap().insert(
+        (4, 1),
+        vec![crate::sidecar_resolver::UnresolvedCandidateRecord {
+            n_l: "9".to_string(),
+            z: "49".to_string(),
+            required_s_r: "7".to_string(),
+            reason: "test".to_string(),
+        }],
+    );
+
+    discard_staged_attempt(
+        &staging_dir,
+        &staged_traces,
+        &staged_witnesses,
+        &staged_sidecars,
+        4,
+        1,
+    );
+    assert!(!trace_file.exists());
+    assert!(!witness_tmp.exists());
+    assert!(!sidecar_tmp.exists());
+    assert!(staged_traces.lock().unwrap().is_empty());
+    assert!(staged_witnesses.lock().unwrap().is_empty());
+    assert!(staged_sidecars.lock().unwrap().is_empty());
+
+    // 2. promote_unit_artifacts with active BufWriter + witnesses + sidecar succeeds
+    let trace_file_ok = staged_trace_path(&staging_dir, 5, 2);
+    let mut bw = std::io::BufWriter::new(fs::File::create(&trace_file_ok).unwrap());
+    bw.write_all(b"{\"line\":1}\n").unwrap();
+    staged_traces.lock().unwrap().insert(
+        (5, 2),
+        Arc::new(Mutex::new(StagedTraceState {
+            writer: Some(bw),
+            expected_seq: 1,
+            has_written: true,
+            failure: None,
+        })),
+    );
+    staged_witnesses.lock().unwrap().insert(
+        (5, 2),
+        StagedAttemptWitnesses {
+            lattice_witnesses: vec![serde_json::json!({"ok": 5})],
+            compositeness_witnesses: vec![],
+        },
+    );
+    staged_sidecars.lock().unwrap().insert(
+        (5, 2),
+        vec![crate::sidecar_resolver::UnresolvedCandidateRecord {
+            n_l: "25".to_string(),
+            z: "49".to_string(),
+            required_s_r: "7".to_string(),
+            reason: "ok".to_string(),
+        }],
+    );
+    let (tp, wp, sp) = promote_unit_artifacts(
+        &staging_dir,
+        5,
+        2,
+        &staged_traces,
+        &staged_witnesses,
+        &staged_sidecars,
+    )
+    .unwrap();
+    assert!(tp.as_deref().is_some_and(|p| Path::new(p).exists()));
+    assert!(wp.as_deref().is_some_and(|p| Path::new(p).exists()));
+    assert!(sp.as_deref().is_some_and(|p| Path::new(p).exists()));
+
+    // 3. promote_unit_artifacts with empty witnesses/sidecars returns (None, None, None)
+    staged_witnesses
+        .lock()
+        .unwrap()
+        .insert((6, 1), StagedAttemptWitnesses::default());
+    staged_sidecars.lock().unwrap().insert((6, 1), vec![]);
+    let empty_promoted = promote_unit_artifacts(
+        &staging_dir,
+        6,
+        1,
+        &staged_traces,
+        &staged_witnesses,
+        &staged_sidecars,
+    )
+    .unwrap();
+    assert_eq!(empty_promoted, (None, None, None));
+
+    // 4. Sidecar failure rolls back both promoted trace and promoted witnesses
+    let trace_file_rb = staged_trace_path(&staging_dir, 7, 1);
+    fs::write(&trace_file_rb, "{\"rb\":1}\n").unwrap();
+    staged_witnesses.lock().unwrap().insert(
+        (7, 1),
+        StagedAttemptWitnesses {
+            lattice_witnesses: vec![serde_json::json!({"rb": true})],
+            compositeness_witnesses: vec![],
+        },
+    );
+    staged_sidecars.lock().unwrap().insert(
+        (7, 1),
+        vec![crate::sidecar_resolver::UnresolvedCandidateRecord {
+            n_l: "9".to_string(),
+            z: "49".to_string(),
+            required_s_r: "7".to_string(),
+            reason: "rb".to_string(),
+        }],
+    );
+    let blocked_sidecar = committed_sidecar_path(&staging_dir, 7);
+    fs::create_dir_all(&blocked_sidecar).unwrap();
+    fs::write(blocked_sidecar.join("blocker"), "x").unwrap();
+    assert!(promote_unit_artifacts(
+        &staging_dir,
+        7,
+        1,
+        &staged_traces,
+        &staged_witnesses,
+        &staged_sidecars,
+    )
+    .is_err());
+    assert!(!committed_trace_path(&staging_dir, 7).exists());
+    assert!(!committed_witnesses_path(&staging_dir, 7).exists());
+
+    // 5. aggregate_controller_output backfills legacy completed_set entries absent from committed_units
+    let u_legacy = RangeWorkUnit {
+        partition: crate::obstruction::Mod3Partition::CoprimeTo3,
+        start_bound: vec![5],
+        end_bound: vec![7],
+    };
+    let mut completed_set = HashSet::new();
+    completed_set.insert(u_legacy.clone());
+    let agg_out = aggregate_controller_output(
+        &HashMap::new(),
+        &completed_set,
+        true,
+        false,
+        0,
+        vec![],
+        staging_dir.clone(),
+        1,
+    )
+    .unwrap();
+    assert_eq!(agg_out.completed_ranges, vec![u_legacy]);
+    assert_eq!(agg_out.completed_work_units, 1);
+
+    // 6. cleanup_staging_dir removes existing directory and is a no-op when absent
+    let default_trace_state = StagedTraceState::default();
+    assert!(default_trace_state.writer.is_none());
+    cleanup_staging_dir(&staging_dir);
+    assert!(!staging_dir.exists());
+    cleanup_staging_dir(&staging_dir);
+}

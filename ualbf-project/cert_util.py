@@ -27,6 +27,8 @@ from cert_lib.schema import (  # noqa: F401
     VerifiedManifestContext,
     compute_theorem_checksum,
     format_duration,
+    validate_primality_cert_schema,
+    validate_sidecar_resolution_bundle_schema,
     validate_sidecar_schema,
     verify_manifest_chain,
     verify_theorem_checksum,

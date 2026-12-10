@@ -224,9 +224,9 @@ fn test_trace_assembly_and_witness_transactional_commits_across_retries() {
             attempt_id: a1.attempt_id,
             lattice_witnesses: vec![serde_json::json!({"dimension": 3, "t": "stale"})],
             compositeness_witnesses: vec![CompositenessWitness {
-                candidate: 999,
+                candidate: "999".to_string(),
                 witness_type: "factor".to_string(),
-                witness: 3,
+                witness: "3".to_string(),
             }],
         },
     )
@@ -278,9 +278,9 @@ fn test_trace_assembly_and_witness_transactional_commits_across_retries() {
                     "t": format!("clean_unit_{}", a.work_unit_id)
                 })],
                 compositeness_witnesses: vec![CompositenessWitness {
-                    candidate: 15 + a.work_unit_id as u64,
+                    candidate: (15 + a.work_unit_id as u64).to_string(),
                     witness_type: "factor".to_string(),
-                    witness: 3,
+                    witness: "3".to_string(),
                 }],
             },
         )
@@ -313,8 +313,8 @@ fn test_trace_assembly_and_witness_transactional_commits_across_retries() {
     assert_eq!(out.lattice_witnesses[0]["t"], "clean_unit_0");
     assert_eq!(out.lattice_witnesses[1]["t"], "clean_unit_1");
     assert_eq!(out.compositeness_witnesses.len(), 2);
-    assert_eq!(out.compositeness_witnesses[0].candidate, 15);
-    assert_eq!(out.compositeness_witnesses[1].candidate, 16);
+    assert_eq!(out.compositeness_witnesses[0].candidate, "15");
+    assert_eq!(out.compositeness_witnesses[1].candidate, "16");
 
     // Merge traces and verify canonical order and absence of stale lines
     merge_committed_traces(&out.committed_trace_paths, &merged_trace).unwrap();
@@ -446,10 +446,12 @@ fn test_end_to_end_controller_two_workers_real_dfs_and_trace_assembly() {
                 max_idx_5: cop3_max5,
             };
             let shutdown = AtomicBool::new(false);
-            run_worker(
-                &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal, &w_cfg,
-                token, &shutdown,
-            )
+            run_in_rayon_pool(2, || {
+                run_worker(
+                    &w_addr, &div3_ctx, &cop3_ctx, &w_thresh, &w_tmin, &w_tbound, &w_illegal,
+                    &w_cfg, token, &shutdown,
+                )
+            })
         }));
     }
 

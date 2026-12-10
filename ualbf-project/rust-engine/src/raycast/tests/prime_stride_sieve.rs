@@ -1,7 +1,12 @@
 use super::super::stride_sieve::{
-    gcd_u64, int_mod_u64, is_rejected_direct, mod_inverse_u64, prepare_prime_stride_sieve,
-    prepare_prime_stride_sieve_le, sieve_chunk_with_primes, COPRIME_PRIME_ENTRIES_POOL,
-    COPRIME_SKIP_BITSET_POOL, REJECTED_BITSET_POOL, STRIDE_ENTRIES_POOL, STRIDE_SIEVE_THRESHOLD,
+    cursor_init_calls, gcd_u64, init_prime_stride_cursors, init_stride_sieve_cursors, int_mod_u64,
+    is_rejected_direct, mod_inverse_u64, preallocate_candidates_pool_for_test,
+    prepare_prime_stride_sieve, prepare_prime_stride_sieve_le, prepare_stride_sieve,
+    reset_cursor_init_calls, reset_thread_local_candidates_pool, sieve_chunk_with_primes,
+    sieve_chunk_with_strides, sieve_tile_with_prime_cursors, sieve_tile_with_stride_cursors,
+    thread_local_candidates_pool_capacity, COPRIME_PRIME_CURSORS_POOL, COPRIME_PRIME_ENTRIES_POOL,
+    COPRIME_SKIP_BITSET_POOL, RAYCAST_TILE_SIZE, REJECTED_BITSET_POOL, STRIDE_CURSORS_POOL,
+    STRIDE_ENTRIES_POOL, STRIDE_SIEVE_THRESHOLD, SUFFIX_PRIME_CURSORS_POOL,
     SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
 };
 use super::*;
@@ -424,9 +429,13 @@ fn test_thread_local_stride_sieve_pools_stable_capacity() {
         STRIDE_ENTRIES_POOL.with(|c| c.borrow().capacity()),
         COPRIME_PRIME_ENTRIES_POOL.with(|c| c.borrow().capacity()),
         SUFFIX_PRIME_ENTRIES_POOL.with(|c| c.borrow().capacity()),
+        STRIDE_CURSORS_POOL.with(|c| c.borrow().capacity()),
+        COPRIME_PRIME_CURSORS_POOL.with(|c| c.borrow().capacity()),
+        SUFFIX_PRIME_CURSORS_POOL.with(|c| c.borrow().capacity()),
     );
     assert!(caps1.1 > 0 && caps1.2 > 0 && caps1.3 > 0);
     assert!(caps1.4 > 0 && caps1.5 > 0 && caps1.6 > 0);
+    assert!(caps1.7 > 0 && caps1.8 > 0 && caps1.9 > 0);
 
     phase4_exact_ray_casting(
         &prefix,
@@ -451,6 +460,9 @@ fn test_thread_local_stride_sieve_pools_stable_capacity() {
         STRIDE_ENTRIES_POOL.with(|c| c.borrow().capacity()),
         COPRIME_PRIME_ENTRIES_POOL.with(|c| c.borrow().capacity()),
         SUFFIX_PRIME_ENTRIES_POOL.with(|c| c.borrow().capacity()),
+        STRIDE_CURSORS_POOL.with(|c| c.borrow().capacity()),
+        COPRIME_PRIME_CURSORS_POOL.with(|c| c.borrow().capacity()),
+        SUFFIX_PRIME_CURSORS_POOL.with(|c| c.borrow().capacity()),
     );
     assert_eq!(
         caps1, caps2,
@@ -541,4 +553,330 @@ fn test_phase4_odd_only_stride_sieve_throughput_sub_and_above_u128() {
         hi_elapsed,
         pruned_hi.load(Ordering::Relaxed)
     );
+}
+
+#[test]
+fn test_persistent_valuation_cursors_bit_for_bit_match_cold_per_tile_sieve() {
+    let chunk_size = 2 * RAYCAST_TILE_SIZE + 137; // 3 tiles: 65536, 65536, 137
+    let mut valuations = generate_illegal_z_valuations(120, 2);
+    // Explicitly add p^e > 65,536 (including stride > RAYCAST_TILE_SIZE)
+    valuations.push((Int::from_u64(66_049), Int::from_u64(66_049 * 257)));
+    valuations.push((Int::from_u64(65_537), Int::from_u64(65_537 * 65_537)));
+    valuations.push((Int::from_u64(131_101), Int::from_u64(131_101 * 3)));
+    // Explicitly add g > 1 (solvable & unsolvable depending on z_start) and delta_a == 0
+    valuations.push((Int::from_u64(27), Int::from_u64(81))); // gcd(step=6, 27) = 3 > 1
+    valuations.push((Int::from_u64(6), Int::from_u64(12))); // step=4 => g=2, stride=3, delta_a=0
+
+    type ValuationTestCase = (Int, Int, Vec<(Int, Int)>);
+    let test_configs: Vec<ValuationTestCase> = vec![
+        // General multi-tile case with p^e > 65,536 and g > 1
+        (Int::from_u64(17), Int::from_u64(26), valuations.clone()),
+        // g > 1 solvable & unsolvable with step_z = 6
+        (
+            Int::from_u64(9),
+            Int::from_u64(6),
+            vec![
+                (Int::from_u64(27), Int::from_u64(81)),
+                (Int::from_u64(66_049), Int::from_u64(66_049 * 257)),
+            ],
+        ),
+        (
+            Int::from_u64(7),
+            Int::from_u64(6),
+            vec![(Int::from_u64(27), Int::from_u64(81))],
+        ),
+        // delta_a == 0 with stride > 1 (both a != 0 and a == 0)
+        (
+            Int::from_u64(2),
+            Int::from_u64(4),
+            vec![(Int::from_u64(6), Int::from_u64(12))],
+        ),
+        (
+            Int::from_u64(0),
+            Int::from_u64(4),
+            vec![(Int::from_u64(6), Int::from_u64(12))],
+        ),
+        // delta_a == 0 with stride == 1 (all-reject when a != 0, none-reject when a == 0)
+        (
+            Int::from_u64(3),
+            Int::from_u64(9),
+            vec![(Int::from_u64(3), Int::from_u64(9))],
+        ),
+        (
+            Int::from_u64(0),
+            Int::from_u64(9),
+            vec![(Int::from_u64(3), Int::from_u64(9))],
+        ),
+        // delta_a != 0 with stride == 1
+        (
+            Int::from_u64(9),
+            Int::from_u64(9),
+            vec![(Int::from_u64(9), Int::from_u64(27))],
+        ),
+        // z_start in u128 range and above u128::MAX
+        (
+            Int::from_u128((1u128 << 92) + 31),
+            Int::from_u64(26),
+            valuations.clone(),
+        ),
+        (
+            (Int::one() << 160u32) + Int::from_u64(53),
+            Int::from_u64(26),
+            valuations,
+        ),
+    ];
+
+    for (case_idx, (z_start, step_z, vals)) in test_configs.iter().enumerate() {
+        let mut entries = Vec::new();
+        let mut fallback = Vec::new();
+        prepare_stride_sieve(*step_z, vals, &mut entries, &mut fallback);
+
+        let mut cursors = Vec::new();
+        init_stride_sieve_cursors(*z_start, chunk_size, &entries, &mut cursors);
+
+        let mut cursor_bits = Vec::new();
+        let mut cold_bits = Vec::new();
+
+        let mut tile_offset = 0usize;
+        while tile_offset < chunk_size {
+            let tile_len = (chunk_size - tile_offset).min(RAYCAST_TILE_SIZE);
+            let z_tile_start = *z_start + Int::from_u64(tile_offset as u64) * *step_z;
+
+            sieve_tile_with_stride_cursors(tile_len, &mut cursors, &mut cursor_bits);
+            sieve_chunk_with_strides(z_tile_start, tile_len, &entries, &mut cold_bits);
+
+            assert_eq!(
+                cursor_bits, cold_bits,
+                "Valuation cursor bitset diverged from cold per-tile sieve on case {case_idx} at tile_offset={tile_offset}"
+            );
+
+            tile_offset += tile_len;
+        }
+    }
+}
+
+#[test]
+fn test_persistent_prime_cursors_bit_for_bit_match_cold_per_tile_sieve() {
+    let chunk_size = 2 * RAYCAST_TILE_SIZE + 137; // 3 tiles: 65536, 65536, 137
+    let primes_general: Vec<u64> = vec![3, 5, 7, 11, 13, 17, 251, 65_537, 100_003, 200_003];
+
+    let test_configs: Vec<(Int, Int, Vec<u64>)> = vec![
+        // General primes including p > RAYCAST_TILE_SIZE
+        (Int::from_u64(19), Int::from_u64(26), primes_general.clone()),
+        // g > 1 solvable & unsolvable
+        (Int::from_u64(9), Int::from_u64(6), vec![15, 65_537]),
+        (Int::from_u64(7), Int::from_u64(6), vec![15, 65_537]),
+        // stride == 1 (all-hit and zero-hit)
+        (Int::from_u64(15), Int::from_u64(10), vec![5, 7]),
+        (Int::from_u64(13), Int::from_u64(10), vec![5, 7]),
+        // z_start in u128 range and above u128::MAX
+        (
+            Int::from_u128((1u128 << 95) + 17),
+            Int::from_u64(26),
+            primes_general.clone(),
+        ),
+        (
+            (Int::one() << 165u32) + Int::from_u64(41),
+            Int::from_u64(26),
+            primes_general,
+        ),
+    ];
+
+    for (case_idx, (z_start, step_z, primes)) in test_configs.iter().enumerate() {
+        let mut entries = Vec::new();
+        prepare_prime_stride_sieve(*step_z, primes, &mut entries);
+
+        let mut cursors = Vec::new();
+        init_prime_stride_cursors(*z_start, chunk_size, &entries, &mut cursors);
+
+        let mut cursor_bits = Vec::new();
+        let mut cold_bits = Vec::new();
+
+        let mut tile_offset = 0usize;
+        while tile_offset < chunk_size {
+            let tile_len = (chunk_size - tile_offset).min(RAYCAST_TILE_SIZE);
+            let z_tile_start = *z_start + Int::from_u64(tile_offset as u64) * *step_z;
+
+            sieve_tile_with_prime_cursors(tile_len, &mut cursors, &mut cursor_bits);
+            sieve_chunk_with_primes(z_tile_start, tile_len, &entries, &mut cold_bits);
+
+            assert_eq!(
+                cursor_bits, cold_bits,
+                "Prime cursor bitset diverged from cold per-tile sieve on case {case_idx} at tile_offset={tile_offset}"
+            );
+
+            tile_offset += tile_len;
+        }
+    }
+}
+
+#[test]
+fn test_candidates_to_factor_pool_bounded_and_cursor_init_once_per_chunk() {
+    crate::lean_ffi::initialize_lean_runtime();
+    let sigma_cache = std::collections::HashMap::new();
+    let illegal = generate_illegal_z_valuations(100, 2);
+
+    // Prefix with n_l = 41, s_l = 13: 2 * 41 = 82 ≡ 4 (mod 13), -4^(-1) ≡ 3 (mod 13),
+    // giving 2 quadratic roots (r = 4, 9 mod 13), each spanning ~150,000 odd offsets (3 tiles).
+    let n_l = Uint::from_u64(41);
+    let s_l = Uint::from_u64(13);
+    let prefix = Prefix {
+        n_l,
+        s_l,
+        last_idx: 1,
+        factors: vec![3, 5],
+        sigma_factors: vec![s_l],
+        sigma_factors_u64: vec![13],
+        active_mask: vec![1].into(),
+        sigma_mod24: 13,
+        sigma_mod72: 13,
+        sigma_mod5: 3,
+        special_factor_parity: 0,
+        euler_num: Uint::from_u64(15),
+        euler_den: Uint::from_u64(8),
+        euler_overflowed: false,
+    };
+
+    let z_max_target = 150_000u64 * 2 * 13;
+    let target_min = Uint::from_u64(1);
+    let target_max = Uint::from_u128(41u128 * (z_max_target as u128) * (z_max_target as u128));
+
+    // 1. Pre-grow CANDIDATES_TO_FACTOR_POOL beyond RAYCAST_TILE_SIZE and verify it is capped back down.
+    preallocate_candidates_pool_for_test(RAYCAST_TILE_SIZE * 2);
+    assert!(thread_local_candidates_pool_capacity() > RAYCAST_TILE_SIZE);
+
+    reset_cursor_init_calls();
+    let pruned_count = AtomicUsize::new(0);
+    let math_interruptions = AtomicUsize::new(0);
+    let outcome = phase4_exact_ray_casting(
+        &prefix,
+        &target_min,
+        &target_max,
+        &illegal,
+        &pruned_count,
+        &math_interruptions,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        1,
+        Some(13),
+    );
+    assert_eq!(outcome, RaycastOutcome::Handled);
+    assert_eq!(math_interruptions.load(Ordering::Relaxed), 0);
+
+    let cap_after_prealloc = thread_local_candidates_pool_capacity();
+    assert!(
+        cap_after_prealloc <= RAYCAST_TILE_SIZE,
+        "CANDIDATES_TO_FACTOR_POOL capacity must be capped at <= RAYCAST_TILE_SIZE ({}), got {}",
+        RAYCAST_TILE_SIZE,
+        cap_after_prealloc
+    );
+
+    // 2 roots * 1 chunk per root (150,000 <= 10,000,000, spanning 3 tiles each) * 3 sieves
+    // (valuation, coprime, suffix) == 6 cursor initializations (vs 18 per-tile cold sieves).
+    let init_calls = cursor_init_calls();
+    assert_eq!(
+        init_calls, 6,
+        "Persistent cursors must initialize once per chunk per sieve (2 roots * 3 sieves = 6), got {init_calls}"
+    );
+
+    // 2. Starting from an empty pool, capacity must stay <= RAYCAST_TILE_SIZE across multi-tile chunks.
+    reset_thread_local_candidates_pool();
+    let outcome2 = phase4_exact_ray_casting(
+        &prefix,
+        &target_min,
+        &target_max,
+        &illegal,
+        &pruned_count,
+        &math_interruptions,
+        &sigma_cache,
+        None,
+        0,
+        0,
+        1,
+        Some(13),
+    );
+    assert_eq!(outcome2, RaycastOutcome::Handled);
+    let cap_from_empty = thread_local_candidates_pool_capacity();
+    assert!(
+        cap_from_empty <= RAYCAST_TILE_SIZE,
+        "CANDIDATES_TO_FACTOR_POOL capacity from empty must remain <= RAYCAST_TILE_SIZE ({}), got {}",
+        RAYCAST_TILE_SIZE,
+        cap_from_empty
+    );
+}
+
+#[test]
+fn test_is_rejected_direct_identical_across_u64_u128_and_512bit_int() {
+    fn is_rejected_direct_i512_reference(z: Int, valuations: &[(Int, Int)]) -> bool {
+        for &(pe, pe1) in valuations {
+            let rem = z % pe1;
+            if rem % pe == Int::zero() && rem != Int::zero() {
+                return true;
+            }
+        }
+        false
+    }
+
+    let huge_pe = Int::from_u128(u128::MAX) + Int::from_u64(4);
+    let huge_pe1 = huge_pe * Int::from_u64(5);
+    let mid_pe = Int::from_u128((1u128 << 70) + 3);
+    let mid_pe1 = mid_pe * Int::from_u64(7);
+
+    let valuation_sets: Vec<Vec<(Int, Int)>> = vec![
+        // All fit in u64
+        generate_illegal_z_valuations(60, 2),
+        // Mixed u64, u128 (pe fits in u64, pe1 > u64::MAX), full u128, and > u128::MAX + non-divisible pair
+        vec![
+            (Int::from_u64(5), Int::from_u64(25)),
+            (
+                Int::from_u64(u64::MAX - 2),
+                Int::from_u128((u64::MAX as u128 - 2) * 3),
+            ),
+            (mid_pe, mid_pe1),
+            (huge_pe, huge_pe1),
+            (Int::from_u64(5), Int::from_u64(12)), // pe1 % pe != 0
+        ],
+    ];
+
+    let test_z_values: Vec<Int> = vec![
+        // u64 range
+        Int::zero(),
+        Int::one(),
+        Int::from_u64(5),
+        Int::from_u64(15),
+        Int::from_u64(25),
+        Int::from_u64(u64::MAX - 2),
+        Int::from_u64(u64::MAX),
+        // u128 range (> u64::MAX)
+        Int::from_u128(u64::MAX as u128 + 1),
+        Int::from_u128((u64::MAX as u128 - 2) * 2),
+        Int::from_u128((u64::MAX as u128 - 2) * 3),
+        mid_pe,
+        mid_pe * Int::from_u64(2),
+        mid_pe1,
+        Int::from_u128(u128::MAX - 1),
+        Int::from_u128(u128::MAX),
+        // > u128::MAX (512-bit Int)
+        huge_pe,
+        huge_pe * Int::from_u64(2),
+        huge_pe1,
+        (Int::one() << 200u32) + Int::from_u64(15),
+        (Int::one() << 200u32) + Int::from_u64(25),
+        // Negative values (must fall back to 512-bit Int)
+        Int::zero() - Int::from_u64(5),
+        Int::zero() - Int::from_u64(25),
+    ];
+
+    for (set_idx, vals) in valuation_sets.iter().enumerate() {
+        for &z in &test_z_values {
+            let expected = is_rejected_direct_i512_reference(z, vals);
+            let actual = is_rejected_direct(z, vals);
+            assert_eq!(
+                actual, expected,
+                "is_rejected_direct mismatch on valuation_set {set_idx} for z={z}"
+            );
+        }
+    }
 }
