@@ -220,8 +220,18 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Pure-kernel soundness proofs checkSkeletonNode_sound and checkDiv3Omega8_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
-    imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
+      'Pure-kernel soundness proofs checkSkeletonNode_sound, checkDiv3Omega8_sound, and checkDiv3Omega8_conditional_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
+    imports: ['Div3Omega8Core', 'SmoothnessBound', 'AbundancyBound', 'TouchardQPN', 'PrasadSunitha'],
+  },
+  {
+    id: 'Div3Omega8Cert',
+    label: 'QPN.Div3Omega8Cert',
+    file: 'UALBF/QPN/Div3Omega8Cert.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      '79-shard pure-kernel certificate proving qpn_div_3_omega_ge_8_outside_fermat_high_exp (3 | N -> not FermatStemHighExp N -> 8 <= omega(N)).',
+    imports: ['Div3Omega8Verifier', 'PrasadSunitha'],
   },
   {
     id: 'ValuationObstruction',

@@ -67,6 +67,7 @@ pub enum ExpWitness {
     Mod3,
     Cattaneo { q: u64 },
     Coprime { q: u64 },
+    Cyclotomic { r: u64, q: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +148,11 @@ pub enum OmegaCert {
         qs: Vec<u64>,
         t: u64,
     },
+    TailStarvation,
+    EulerCeiling,
+    TouchardMod24,
+    OddSpecialFactors,
+    AssumeNotFermatHighExp,
     SplitExp {
         idx: usize,
         e_next: u32,
@@ -185,6 +191,11 @@ impl OmegaCert {
         match self {
             OmegaCert::Abundant
             | OmegaCert::Deficient { .. }
+            | OmegaCert::TailStarvation
+            | OmegaCert::EulerCeiling
+            | OmegaCert::TouchardMod24
+            | OmegaCert::OddSpecialFactors
+            | OmegaCert::AssumeNotFermatHighExp
             | OmegaCert::LastPrimeRange { .. }
             | OmegaCert::MultilinearResolve { .. } => 1,
             OmegaCert::SplitExp { c_eq, c_ge, .. } => 1 + c_eq.node_count() + c_ge.node_count(),
@@ -195,11 +206,38 @@ impl OmegaCert {
         }
     }
 
+    /// Returns `true` if any leaf in this certificate is `AssumeNotFermatHighExp`.
+    pub fn uses_fermat_high_exp(&self) -> bool {
+        match self {
+            OmegaCert::AssumeNotFermatHighExp => true,
+            OmegaCert::Abundant
+            | OmegaCert::Deficient { .. }
+            | OmegaCert::TailStarvation
+            | OmegaCert::EulerCeiling
+            | OmegaCert::TouchardMod24
+            | OmegaCert::OddSpecialFactors
+            | OmegaCert::LastPrimeRange { .. }
+            | OmegaCert::MultilinearResolve { .. } => false,
+            OmegaCert::SplitExp { c_eq, c_ge, .. } => {
+                c_eq.uses_fermat_high_exp() || c_ge.uses_fermat_high_exp()
+            }
+            OmegaCert::BranchNext { ps, c_tail, .. } => {
+                c_tail.uses_fermat_high_exp() || ps.iter().any(|c| c.child.uses_fermat_high_exp())
+            }
+            OmegaCert::P5Sweep { exceptions, .. } => btree_uses_fermat_high_exp(exceptions),
+        }
+    }
+
     /// Computes the exact minimum `fuel` required by `UALBF.QPN.HagisCohen.verifyCert`.
     pub fn required_fuel(&self) -> usize {
         match self {
             OmegaCert::Abundant
             | OmegaCert::Deficient { .. }
+            | OmegaCert::TailStarvation
+            | OmegaCert::EulerCeiling
+            | OmegaCert::TouchardMod24
+            | OmegaCert::OddSpecialFactors
+            | OmegaCert::AssumeNotFermatHighExp
             | OmegaCert::LastPrimeRange { .. }
             | OmegaCert::MultilinearResolve { .. } => 1,
             OmegaCert::SplitExp { c_eq, c_ge, .. } => {
@@ -213,6 +251,17 @@ impl OmegaCert {
                 1 + m
             }
             OmegaCert::P5Sweep { exceptions, .. } => 1 + btree_max_fuel(exceptions),
+        }
+    }
+}
+
+fn btree_uses_fermat_high_exp(t: &CertBTree<P5ExceptionVal>) -> bool {
+    match t {
+        CertBTree::Empty => false,
+        CertBTree::Node { v, l, r, .. } => {
+            v.2.uses_fermat_high_exp()
+                || btree_uses_fermat_high_exp(l)
+                || btree_uses_fermat_high_exp(r)
         }
     }
 }
@@ -298,6 +347,11 @@ pub struct OmegaSearchConfig {
     pub module_prefix: Option<String>,
     /// Whether to emit SHA-256-indexed JSON bundle files alongside Lean 4 shard modules.
     pub emit_json_bundle: bool,
+    /// When `true` in `3 ∣ N, ω(N) = 7` mode, allows emitting the isolated conditional leaf
+    /// `Div3Cert.assumeNotFermatHighExp` on unclosed states matching `checkFermatHighExpState`
+    /// (verified via `checkDiv3Omega8_conditional_sound`, strictly separate from unconditional
+    /// `checkDiv3Omega8_sound`).
+    pub isolate_fermat_high_exp: bool,
 }
 
 impl Default for OmegaSearchConfig {
@@ -307,8 +361,8 @@ impl Default for OmegaSearchConfig {
             div3: true,
             shard_depth: DEFAULT_OMEGA_SHARD_DEPTH,
             max_shard_nodes: DEFAULT_OMEGA_MAX_SHARD_NODES,
-            max_last_prime_span: 512,
-            max_p5_sweep_span: 131_072,
+            max_last_prime_span: 2048,
+            max_p5_sweep_span: 524_288,
             max_branch_primes: 80,
             max_exp: 60,
             max_recursion_depth: DEFAULT_OMEGA_MAX_RECURSION_DEPTH,
@@ -316,21 +370,33 @@ impl Default for OmegaSearchConfig {
             parallel_min_branch_width: DEFAULT_OMEGA_PARALLEL_MIN_BRANCH_WIDTH,
             module_prefix: None,
             emit_json_bundle: true,
+            isolate_fermat_high_exp: false,
         }
     }
 }
 
 impl OmegaSearchConfig {
+    /// Returns `true` when targeting the specialized `UALBF.QPN.Div3Omega8Core` verifier
+    /// (`3 ∣ N, ω(N) = 7` refutation).
+    pub fn is_div3_omega8_mode(&self) -> bool {
+        self.div3 && self.omega_max == 7
+    }
+
     /// Deterministic SHA-256 fingerprint of search parameters that affect frontier structure
-    /// and certificate generation (`omega_max`, `div3`, `shard_depth`, `max_exp`, `max_branch_primes`).
+    /// and certificate generation (`omega_max`, `div3`, `shard_depth`, `max_exp`,
+    /// `max_branch_primes`, `isolate_fermat_high_exp`).
     pub fn checkpoint_fingerprint(&self) -> String {
         let canonical = format!(
-            "omega_max={};div3={};shard_depth={};max_exp={};max_branch_primes={}",
-            self.omega_max, self.div3, self.shard_depth, self.max_exp, self.max_branch_primes
+            "omega_max={};div3={};shard_depth={};max_exp={};max_branch_primes={};isolate_fermat_high_exp={}",
+            self.omega_max,
+            self.div3,
+            self.shard_depth,
+            self.max_exp,
+            self.max_branch_primes,
+            self.isolate_fermat_high_exp
         );
         sha256_hex(canonical.as_bytes())
     }
-
     pub fn resolved_module_prefix(&self) -> String {
         if let Some(ref custom) = self.module_prefix {
             return custom.clone();
@@ -558,6 +624,34 @@ pub fn u_den_of(es: &[OmegaEntry]) -> BigUint {
     })
 }
 
+pub fn e_num_of(es: &[OmegaEntry]) -> BigUint {
+    es.iter()
+        .fold(BigUint::one(), |acc, x| acc * BigUint::from(x.p))
+}
+
+pub fn e_den_of(es: &[OmegaEntry]) -> BigUint {
+    es.iter()
+        .fold(BigUint::one(), |acc, x| acc * BigUint::from(x.p - 1))
+}
+
+/// Exact mirror of `Div3Omega8Core.isEulerCeilingExceeded`:
+/// `N / φ(N) ≥ EULER_CEILING_DIV_3_NUM / EULER_CEILING_DIV_3_DEN`.
+pub fn is_euler_ceiling_exceeded(e_num: &BigUint, e_den: &BigUint) -> bool {
+    BigUint::from(crate::manifest_constants::EULER_CEILING_DIV_3_NUM) * e_den
+        <= BigUint::from(crate::manifest_constants::EULER_CEILING_DIV_3_DEN) * e_num
+}
+
+/// Exact mirror of `Div3Omega8Core.minExpForDiv3`.
+pub fn min_exp_for_div3(p: u64) -> u32 {
+    if p % 8 == 5 {
+        6
+    } else if p % 8 == 3 || p % 3 == 1 {
+        4
+    } else {
+        2
+    }
+}
+
 /// Cached per-entry exact `BigUint` abundancy factors for an `OmegaEntry`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryFactors {
@@ -676,6 +770,67 @@ pub fn has_prime(p: u64, es: &[OmegaEntry]) -> bool {
     es.iter().any(|x| x.p == p)
 }
 
+pub fn has_entry_ge(p: u64, e_min: u32, es: &[OmegaEntry]) -> bool {
+    es.iter().any(|x| x.p == p && x.e >= e_min)
+}
+
+pub fn all_mod4_one_fixed(es: &[OmegaEntry]) -> bool {
+    es.iter().all(|x| x.p % 4 != 1 || x.fixed)
+}
+
+pub fn special_factor_count(es: &[OmegaEntry]) -> usize {
+    es.iter()
+        .filter(|x| x.p % 4 == 1 && (x.e / 2) % 2 == 1)
+        .count()
+}
+
+pub fn check_touchard_mod24(es: &[OmegaEntry], rem: usize) -> bool {
+    if rem == 0 && all_fixed(es) {
+        let s = sigma_mod_list(24, es);
+        s != 3 && s != 19
+    } else {
+        false
+    }
+}
+
+pub fn check_odd_special_factors(es: &[OmegaEntry], rem: usize) -> bool {
+    rem == 0 && all_mod4_one_fixed(es) && special_factor_count(es).is_multiple_of(2)
+}
+
+/// Exact mirror of `Div3Omega8Core.checkFermatHighExpState`.
+pub fn check_fermat_high_exp_state(es: &[OmegaEntry], last_p: u64, rem: usize) -> bool {
+    let card7 = es.len() + rem == 7;
+    let has35 = has_entry_ge(3, 12, es) && has_entry_ge(5, 16, es);
+    let fermat5 = rem == 2
+        && last_p >= 65537
+        && has35
+        && has_entry_ge(17, 8, es)
+        && has_entry_ge(257, 16, es)
+        && has_entry_ge(65537, 10, es);
+    let (near_two_tail4, near_two_tail5) =
+        if (rem == 3 || rem == 2) && has_prime(3, es) && has_prime(5, es) {
+            let l_n = l_num_of(es);
+            let l_d = l_den_of(es);
+            let u_n = u_num_of(es);
+            let u_d = u_den_of(es);
+            let two_ld = &l_d << 1usize;
+            let in_range = u_n < (&u_d << 1usize) && l_n < two_ld;
+            if !in_range {
+                (false, false)
+            } else if rem == 3 {
+                ((&two_ld - &l_n) * BigUint::from(100u64) <= l_d, false)
+            } else {
+                (
+                    false,
+                    (&two_ld - &l_n) * BigUint::from(50000u64) <= BigUint::from(4u64) * &l_d,
+                )
+            }
+        } else {
+            (false, false)
+        };
+    card7 && (fermat5 || near_two_tail4 || near_two_tail5)
+}
+
 pub fn update_entry(es: &[OmegaEntry], idx: usize, e_new: u32, fixed_new: bool) -> Vec<OmegaEntry> {
     let mut out = es.to_vec();
     if let Some(slot) = out.get_mut(idx) {
@@ -714,6 +869,14 @@ pub fn check_exp_wit(es: &[OmegaEntry], p: u64, k: u32, w: &ExpWitness) -> bool 
                 && sigma_pp_mod(p, k, *q) == 0
         }
         ExpWitness::Coprime { q } => has_prime(*q, es) && sigma_pp_mod(p, k, *q) == 0,
+        ExpWitness::Cyclotomic { r, q } => {
+            is_prime_check(*r)
+                && *r != 2
+                && u64::from(k + 1).is_multiple_of(*r)
+                && sigma_pp_mod(p, (*r - 1) as u32, *q) == 0
+                && ((is_prime_check(*q) && *q != 2 && (*q % 8 == 5 || *q % 8 == 7))
+                    || has_prime(*q, es))
+        }
     }
 }
 
@@ -927,6 +1090,90 @@ pub fn check_p5_fast(
     }
 }
 
+/// Exact mirror of `Div3Omega8Core.checkTwoPrimeFast`.
+#[allow(clippy::too_many_arguments)]
+pub fn check_two_prime_fast(
+    e_num: &BigUint,
+    e_den: &BigUint,
+    ln: &BigUint,
+    ld: &BigUint,
+    un: &BigUint,
+    ud: &BigUint,
+    p_min: &BigUint,
+    x: u64,
+) -> bool {
+    if is_small_comp_wheel(x) {
+        return true;
+    }
+    let xb = BigUint::from(x);
+    let xm1 = BigUint::from(x - 1);
+    if is_euler_ceiling_exceeded(&(e_num * &xb), &(e_den * &xm1)) {
+        return true;
+    }
+    let x2 = &xb * &xb;
+    let m8 = x % 8;
+    let m3 = x % 3;
+    if m8 == 5 {
+        let x4 = &x2 * &x2;
+        let x6 = &x4 * &x2;
+        let s6 = &x6 + &x4 * &xb + &x4 + &x2 * &xb + &x2 + &xb + BigUint::one();
+        if check_range_lu(
+            &(ln * &s6),
+            &(ld * &x6),
+            &(un * &xb),
+            &(ud * &xm1),
+            p_min,
+            x,
+        ) {
+            return true;
+        }
+        is_composite(x)
+    } else if m8 == 3 || m3 == 1 {
+        let x4 = &x2 * &x2;
+        let s4 = &x4 + &x2 * &xb + &x2 + &xb + BigUint::one();
+        if check_range_lu(
+            &(ln * &s4),
+            &(ld * &x4),
+            &(un * &xb),
+            &(ud * &xm1),
+            p_min,
+            x,
+        ) {
+            return true;
+        }
+        is_composite(x)
+    } else {
+        let s2 = &x2 + &xb + BigUint::one();
+        if check_range_lu(
+            &(ln * &s2),
+            &(ld * &x2),
+            &(un * &xb),
+            &(ud * &xm1),
+            p_min,
+            x,
+        ) {
+            return true;
+        }
+        if is_composite(x) {
+            return true;
+        }
+        if check_range_lu(&(ln * &s2), &(ld * &x2), &(un * &s2), &(ud * &x2), p_min, x) {
+            let x4 = &x2 * &x2;
+            let s4 = &x4 + &x2 * &xb + &x2 + &xb + BigUint::one();
+            check_range_lu(
+                &(ln * &s4),
+                &(ld * &x4),
+                &(un * &xb),
+                &(ud * &xm1),
+                p_min,
+                x,
+            )
+        } else {
+            false
+        }
+    }
+}
+
 fn p5_pmin_cap(l_den: &BigUint) -> BigUint {
     let t1 = BigUint::from(1_000_000_000_000_000_000u64);
     let t2 = BigUint::from(1_000_000_000_000u64);
@@ -970,7 +1217,9 @@ fn apply_multilinear_lifts_with_state(
     Some((cur, cur_state))
 }
 
-/// Faithful Rust mirror of `UALBF.QPN.HagisCohen.verifyCert`.
+/// Faithful Rust mirror of `UALBF.QPN.HagisCohen.verifyCert` (and `UALBF.QPN.Div3Omega8.checkNode`
+/// when `has_prime(3, es) && es.len() + rem == 7`).
+#[allow(dead_code)]
 pub fn verify_cert(
     fuel: usize,
     cert: &OmegaCert,
@@ -978,22 +1227,49 @@ pub fn verify_cert(
     last_p: u64,
     rem: usize,
 ) -> bool {
-    let state = AbundancyState::from_entries(es);
-    verify_cert_with_state(fuel, cert, es, &state, last_p, rem)
+    let div3_omega8 = has_prime(3, es) && es.len() + rem == 7;
+    verify_cert_with_mode(fuel, cert, es, last_p, rem, div3_omega8, false)
 }
 
-fn verify_cert_with_state(
+/// Mode-aware Rust verifier mirror supporting both `HagisCohenCore` (`div3_omega8 = false`)
+/// and `Div3Omega8Core` (`div3_omega8 = true`, optionally allowing `.assumeNotFermatHighExp`).
+pub fn verify_cert_with_mode(
+    fuel: usize,
+    cert: &OmegaCert,
+    es: &[OmegaEntry],
+    last_p: u64,
+    rem: usize,
+    div3_omega8: bool,
+    allow_fermat_high_exp: bool,
+) -> bool {
+    let state = AbundancyState::from_entries(es);
+    verify_cert_with_state_and_mode(
+        fuel,
+        cert,
+        es,
+        &state,
+        last_p,
+        rem,
+        div3_omega8,
+        allow_fermat_high_exp,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_cert_with_state_and_mode(
     fuel: usize,
     cert: &OmegaCert,
     es: &[OmegaEntry],
     state: &AbundancyState,
     last_p: u64,
     rem: usize,
+    div3_omega8: bool,
+    allow_fermat_high_exp: bool,
 ) -> bool {
-    if fuel == 0 {
+    if !div3_omega8 && fuel == 0 {
         return false;
     }
-    let next_fuel = fuel - 1;
+    let next_fuel = fuel.saturating_sub(1);
     match cert {
         OmegaCert::Abundant => is_abundant_nat(&state.l_num, &state.l_den, &state.l_den),
         OmegaCert::Deficient { qs, t } => {
@@ -1013,6 +1289,20 @@ fn verify_cert_with_state(
                 .iter()
                 .fold(BigUint::one(), |acc, &q| acc * BigUint::from(q - 1));
             &state.u_num * prod_q <= (&state.u_den << 1usize) * prod_qm1
+        }
+        OmegaCert::TailStarvation => {
+            div3_omega8
+                && last_p >= 1
+                && &state.u_num * BigUint::from(last_p + 1).pow(rem as u32)
+                    <= (&state.u_den << 1usize) * BigUint::from(last_p).pow(rem as u32)
+        }
+        OmegaCert::EulerCeiling => {
+            div3_omega8 && is_euler_ceiling_exceeded(&e_num_of(es), &e_den_of(es))
+        }
+        OmegaCert::TouchardMod24 => div3_omega8 && check_touchard_mod24(es, rem),
+        OmegaCert::OddSpecialFactors => div3_omega8 && check_odd_special_factors(es, rem),
+        OmegaCert::AssumeNotFermatHighExp => {
+            div3_omega8 && allow_fermat_high_exp && check_fermat_high_exp_state(es, last_p, rem)
         }
         OmegaCert::SplitExp {
             idx,
@@ -1035,11 +1325,28 @@ fn verify_cert_with_state(
             let es_ge = update_entry(es, *idx, *e_next, false);
             let state_eq = state.with_updated(*idx, &es_eq[*idx]);
             let state_ge = state.with_updated(*idx, &es_ge[*idx]);
-            verify_cert_with_state(next_fuel, c_eq, &es_eq, &state_eq, last_p, rem)
-                && verify_cert_with_state(next_fuel, c_ge, &es_ge, &state_ge, last_p, rem)
+            verify_cert_with_state_and_mode(
+                next_fuel,
+                c_eq,
+                &es_eq,
+                &state_eq,
+                last_p,
+                rem,
+                div3_omega8,
+                allow_fermat_high_exp,
+            ) && verify_cert_with_state_and_mode(
+                next_fuel,
+                c_ge,
+                &es_ge,
+                &state_ge,
+                last_p,
+                rem,
+                div3_omega8,
+                allow_fermat_high_exp,
+            )
         }
         OmegaCert::BranchNext { ps, t, c_tail } => {
-            if rem < 1 || state.u_num > (&state.u_den << 1usize) || last_p >= *t {
+            if rem < 1 || (!div3_omega8 && state.u_num > (&state.u_den << 1usize)) || last_p >= *t {
                 return false;
             }
             let allowed: Vec<u64> = ps.iter().map(|c| c.p).collect();
@@ -1047,11 +1354,22 @@ fn verify_cert_with_state(
                 return false;
             }
             for child in ps {
+                let e_min = if div3_omega8 {
+                    min_exp_for_div3(child.p)
+                } else {
+                    2
+                };
                 if !(last_p < child.p
                     && child.p < *t
                     && child.e_init.is_multiple_of(2)
-                    && child.e_init >= 2
-                    && check_even_range(es, child.p, &child.wits, (child.e_init - 2) / 2, 2))
+                    && child.e_init >= e_min
+                    && check_even_range(
+                        es,
+                        child.p,
+                        &child.wits,
+                        (child.e_init - e_min) / 2,
+                        e_min,
+                    ))
                 {
                     return false;
                 }
@@ -1064,26 +1382,38 @@ fn verify_cert_with_state(
                 child_es.push(new_entry.clone());
                 child_es.extend_from_slice(es);
                 let child_state = state.with_prepended(&new_entry);
-                if !verify_cert_with_state(
+                if !verify_cert_with_state_and_mode(
                     next_fuel,
                     &child.child,
                     &child_es,
                     &child_state,
                     child.p,
                     rem - 1,
+                    div3_omega8,
+                    allow_fermat_high_exp,
                 ) {
                     return false;
                 }
             }
-            verify_cert_with_state(next_fuel, c_tail, es, state, t - 1, rem)
+            verify_cert_with_state_and_mode(
+                next_fuel,
+                c_tail,
+                es,
+                state,
+                t - 1,
+                rem,
+                div3_omega8,
+                allow_fermat_high_exp,
+            )
         }
         OmegaCert::LastPrimeRange { lo, hi, wits } => {
             let l_num = &state.l_num;
             let l_den = &state.l_den;
             let u_num = &state.u_num;
             let u_den = &state.u_den;
-            if rem > 1
-                || *u_num > (u_den << 1usize)
+            let rem_ok = if div3_omega8 { rem == 1 } else { rem <= 1 };
+            if !rem_ok
+                || (!div3_omega8 && *u_num > (u_den << 1usize))
                 || last_p >= *lo
                 || u_num * BigUint::from(hi + 1) > (u_den << 1usize) * BigUint::from(*hi)
             {
@@ -1146,10 +1476,13 @@ fn verify_cert_with_state(
             let l_den = &state.l_den;
             let u_num = &state.u_num;
             let u_den = &state.u_den;
+            let e_num = e_num_of(es);
+            let e_den = e_den_of(es);
             let lm = lo - 1;
             let base0 = 30 * (lo / 30);
             let div3 = has_prime(3, es);
-            if rem > 2
+            let rem_ok = if div3_omega8 { rem == 2 } else { rem <= 2 };
+            if !rem_ok
                 || *lo < 7
                 || ld_b.is_zero()
                 || ud_b.is_zero()
@@ -1188,15 +1521,21 @@ fn verify_cert_with_state(
                     if x < *lo || x > *hi {
                         continue;
                     }
-                    if check_p5_fast(div3, &ln_b, &ld_b, &un_b, &ud_b, &p_min, x) {
+                    let fast_ok = if div3_omega8 {
+                        check_two_prime_fast(&e_num, &e_den, &ln_b, &ld_b, &un_b, &ud_b, &p_min, x)
+                    } else {
+                        check_p5_fast(div3, &ln_b, &ld_b, &un_b, &ud_b, &p_min, x)
+                    };
+                    if fast_ok {
                         continue;
                     }
                     let Some((e_init, wits, child)) = exceptions.lookup(x) else {
                         return false;
                     };
+                    let e_min = if div3_omega8 { min_exp_for_div3(x) } else { 2 };
                     if !((*e_init).is_multiple_of(2)
-                        && *e_init >= 2
-                        && check_even_range(es, x, wits, (e_init - 2) / 2, 2))
+                        && *e_init >= e_min
+                        && check_even_range(es, x, wits, (e_init - e_min) / 2, e_min))
                     {
                         return false;
                     }
@@ -1209,13 +1548,15 @@ fn verify_cert_with_state(
                     child_es.push(new_entry.clone());
                     child_es.extend_from_slice(es);
                     let child_state = state.with_prepended(&new_entry);
-                    if !verify_cert_with_state(
+                    if !verify_cert_with_state_and_mode(
                         next_fuel,
                         child,
                         &child_es,
                         &child_state,
                         x,
                         rem - 1,
+                        div3_omega8,
+                        allow_fermat_high_exp,
                     ) {
                         return false;
                     }
@@ -1256,7 +1597,7 @@ impl OmegaPrimeTable {
         let sieve = Sieve::new((CATTANEO_PRIME_CHECK_BOUND - 1) as usize);
         let cattaneo_small: Vec<u64> = sieve
             .primes_from(5)
-            .take_while(|&p| p <= 10_000)
+            .take_while(|&p| p <= 500)
             .filter(|&p| p % 8 == 5 || p % 8 == 7)
             .map(|p| p as u64)
             .collect();
@@ -1373,7 +1714,21 @@ impl OmegaPrimeTable {
         out
     }
 
+    #[allow(dead_code)]
     pub fn find_exp_witness(&self, es: &[OmegaEntry], p: u64, k: u32) -> Option<ExpWitness> {
+        self.find_exp_witness_with_mode(es, p, k, false)
+    }
+
+    /// Finds an `ExpWitness` refuting `v_p(N) = k`. When `allow_cyclotomic` is `true`
+    /// (`Div3Omega8Core` mode), checks odd prime divisors `r ∣ (k + 1)` via
+    /// `ExpWitness::Cyclotomic { r, q }` before falling back to full `sigma(p^k)` factoring.
+    pub fn find_exp_witness_with_mode(
+        &self,
+        es: &[OmegaEntry],
+        p: u64,
+        k: u32,
+        allow_cyclotomic: bool,
+    ) -> Option<ExpWitness> {
         if check_exp_wit(es, p, k, &ExpWitness::Mod8) {
             return Some(ExpWitness::Mod8);
         }
@@ -1385,12 +1740,64 @@ impl OmegaPrimeTable {
                 return Some(ExpWitness::Coprime { q: entry.p });
             }
         }
+        if allow_cyclotomic {
+            let k1 = u64::from(k + 1);
+            let fac = prime_factorization::Factorization::run(k1);
+            let mut odd_primes: Vec<u64> = fac
+                .factors
+                .into_iter()
+                .filter(|&r| r > 2 && r < CATTANEO_PRIME_CHECK_BOUND)
+                .collect();
+            odd_primes.sort_unstable();
+            odd_primes.dedup();
+            for r in odd_primes {
+                let r_m1 = (r - 1) as u32;
+                if r_m1 >= k {
+                    continue;
+                }
+                for entry in es {
+                    if entry.p != p && sigma_pp_mod(p, r_m1, entry.p) == 0 {
+                        return Some(ExpWitness::Cyclotomic { r, q: entry.p });
+                    }
+                }
+                for &q in &self.cattaneo_small {
+                    if sigma_pp_mod(p, r_m1, q) == 0 {
+                        return Some(ExpWitness::Cyclotomic { r, q });
+                    }
+                }
+                if r_m1 <= 16 {
+                    let s = sigma_pp(p, r_m1);
+                    let fac_cap = if p <= 100 {
+                        10_000_000_000_000_000u128
+                    } else {
+                        1_000_000_000u128
+                    };
+                    if let Some(s128) = s.to_u128() {
+                        if s128 > 1 && s128 <= fac_cap {
+                            let sfac = prime_factorization::Factorization::run(s128);
+                            for f in sfac.factors {
+                                if let Ok(q) = u64::try_from(f) {
+                                    if q < CATTANEO_PRIME_CHECK_BOUND
+                                        && q != 2
+                                        && (q % 8 == 5 || q % 8 == 7)
+                                        && self.is_prime(q)
+                                    {
+                                        return Some(ExpWitness::Cyclotomic { r, q });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         self.find_cattaneo_witness(p, k)
             .map(|q| ExpWitness::Cattaneo { q })
     }
 
     /// Finds the smallest even exponent `e >= start_e` not refuted by any `ExpWitness`,
     /// returning `(e, wits)` where `wits` witnesses `start_e, start_e + 2, ..., e - 2`.
+    #[allow(dead_code)]
     pub fn find_min_valid_exp(
         &self,
         es: &[OmegaEntry],
@@ -1398,10 +1805,21 @@ impl OmegaPrimeTable {
         start_e: u32,
         max_exp: u32,
     ) -> (u32, Vec<(u32, ExpWitness)>) {
+        self.find_min_valid_exp_with_mode(es, p, start_e, max_exp, false)
+    }
+
+    pub fn find_min_valid_exp_with_mode(
+        &self,
+        es: &[OmegaEntry],
+        p: u64,
+        start_e: u32,
+        max_exp: u32,
+        allow_cyclotomic: bool,
+    ) -> (u32, Vec<(u32, ExpWitness)>) {
         let mut e = start_e;
         let mut wits = Vec::new();
         while e < max_exp {
-            if let Some(w) = self.find_exp_witness(es, p, e) {
+            if let Some(w) = self.find_exp_witness_with_mode(es, p, e, allow_cyclotomic) {
                 wits.push((e, w));
                 e += 2;
             } else {
@@ -1466,6 +1884,26 @@ impl Default for OmegaPrimeTable {
 // ---------------------------------------------------------------------------
 // Exhaustive Certificate Search Engine
 // ---------------------------------------------------------------------------
+
+/// Returns the index of an unfixed entry whose abundancy gap `1 / ((p - 1) * p^e)` exceeds `1e-4`
+/// (e.g. `3^4`, `17^2`), so we split it once high in the tree rather than duplicating it across
+/// every `BranchNext` / `twoPrimeSweep` leaf, while avoiding premature splitting of `3^12`, `5^6`,
+/// `7^4` across small-`hi` branches.
+fn choose_high_gap_split_idx(es: &[OmegaEntry]) -> Option<usize> {
+    let mut best_idx = None;
+    let mut best_gap: f64 = 1e-4;
+    for (idx, x) in es.iter().enumerate() {
+        if x.fixed {
+            continue;
+        }
+        let gap = 1.0 / (((x.p - 1) as f64) * (x.p as f64).powi(x.e as i32));
+        if gap > best_gap {
+            best_gap = gap;
+            best_idx = Some(idx);
+        }
+    }
+    best_idx
+}
 
 /// Chooses the unfixed entry in `es` whose fixing reduces the upper-to-lower abundancy gap the most.
 fn choose_split_idx(es: &[OmegaEntry]) -> Option<usize> {
@@ -1621,6 +2059,20 @@ fn build_omega_cert_inner(
         return Err(OmegaCertError::Interrupted);
     }
 
+    let div3_omega8 = cfg.is_div3_omega8_mode();
+
+    if div3_omega8 {
+        if is_euler_ceiling_exceeded(&e_num_of(es), &e_den_of(es)) {
+            return Ok(OmegaCert::EulerCeiling);
+        }
+        if check_touchard_mod24(es, rem) {
+            return Ok(OmegaCert::TouchardMod24);
+        }
+        if check_odd_special_factors(es, rem) {
+            return Ok(OmegaCert::OddSpecialFactors);
+        }
+    }
+
     let l_num = &state.l_num;
     let l_den = &state.l_den;
     if is_abundant_nat(l_num, l_den, l_den) {
@@ -1638,7 +2090,8 @@ fn build_omega_cert_inner(
             }
             let p = cur_es[idx].p;
             let start_e = cur_es[idx].e;
-            let (e_next, wits) = table.find_min_valid_exp(&cur_es, p, start_e, cfg.max_exp);
+            let (e_next, wits) =
+                table.find_min_valid_exp_with_mode(&cur_es, p, start_e, cfg.max_exp, div3_omega8);
             if e_next > start_e {
                 lifts.push((idx, e_next, wits));
                 let updated = OmegaEntry {
@@ -1660,6 +2113,15 @@ fn build_omega_cert_inner(
     let u_num = &state.u_num;
     let u_den = &state.u_den;
     let two_ud = u_den << 1usize;
+
+    // Fast uniform tail starvation check in Div3Omega8Core mode
+    if div3_omega8
+        && last_p >= 1
+        && u_num * BigUint::from(last_p + 1).pow(rem as u32)
+            <= &two_ud * BigUint::from(last_p).pow(rem as u32)
+    {
+        return Ok(OmegaCert::TailStarvation);
+    }
 
     // Deficient leaf check
     if rem == 0 {
@@ -1683,8 +2145,15 @@ fn build_omega_cert_inner(
         }
     }
 
-    // If upper abundancy >= 2, we must split an unfixed exponent first
-    if *u_num >= two_ud {
+    // Isolated conditional Fermat-stem high-exponent leaf (ONLY after unconditional leaves
+    // above did not close the branch, and ONLY when cfg.isolate_fermat_high_exp is enabled).
+    if div3_omega8 && cfg.isolate_fermat_high_exp && check_fermat_high_exp_state(es, last_p, rem) {
+        return Ok(OmegaCert::AssumeNotFermatHighExp);
+    }
+
+    // If upper abundancy >= 2, or in Div3Omega8 mode an unfixed entry has a large abundancy gap
+    // (like 3^4 or 17^2), split it BEFORE branching or sweeping so we don't duplicate the split.
+    if *u_num >= two_ud || (div3_omega8 && rem >= 2 && choose_high_gap_split_idx(es).is_some()) {
         return split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag);
     }
 
@@ -1729,65 +2198,91 @@ fn build_omega_cert_inner(
                 }
             }
         }
-        // Couldn't close directly via LastPrimeRange: split an unfixed entry if available
-        if choose_split_idx(es).is_some() {
+        // Couldn't close directly via LastPrimeRange:
+        // In Div3Omega8 mode, split a high-gap unfixed entry first to shrink [lo, hi];
+        // in general mode, split any available unfixed entry.
+        if (div3_omega8 && choose_high_gap_split_idx(es).is_some())
+            || (!div3_omega8 && choose_split_idx(es).is_some())
+        {
             return split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag);
         }
-        // All entries fixed: branch on remaining candidate primes with rem = 0
+        // Otherwise, if all entries are already fixed (or <= 4 primes remain in (last_p, hi]),
+        // branch directly to rem = 0; otherwise split the best unfixed entry (2 nodes) instead of
+        // emitting a large BranchNext of abundant primes.
         if let Some(hi) = hi_big.to_u64() {
             let t = hi + 1;
-            let primes = table.primes_in_open(last_p, t);
-            let build_child = |p: u64| -> Result<BranchChild, OmegaCertError> {
-                let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
-                let new_entry = OmegaEntry {
-                    p,
-                    e: e_init,
-                    fixed: false,
-                };
-                let mut child_es = Vec::with_capacity(es.len() + 1);
-                child_es.push(new_entry.clone());
-                child_es.extend_from_slice(es);
-                let child_state = state.with_prepended(&new_entry);
-                let child = build_omega_cert_inner(
-                    &child_es,
-                    &child_state,
-                    p,
-                    0,
-                    depth + 1,
-                    cfg,
-                    table,
-                    shutdown_flag,
-                )?;
-                Ok(BranchChild {
-                    p,
-                    e_init,
-                    wits,
-                    child,
-                })
-            };
-            let ps = if depth < cfg.parallel_max_depth
-                && primes.len() >= cfg.parallel_min_branch_width
-            {
-                primes
-                    .into_par_iter()
-                    .map(build_child)
-                    .collect::<Result<Vec<_>, OmegaCertError>>()?
-            } else {
-                primes
-                    .into_iter()
-                    .map(build_child)
-                    .collect::<Result<Vec<_>, OmegaCertError>>()?
-            };
-            let q_tail = table.next_prime_gt(t - 1);
-            let c_tail = OmegaCert::Deficient {
-                qs: vec![q_tail],
-                t: q_tail + 1,
-            };
-            return Ok(OmegaCert::BranchNext {
-                ps,
-                t,
-                c_tail: Box::new(c_tail),
-            });
+            let all_fixed_now = choose_split_idx(es).is_none();
+            let tiny_range = hi <= last_p.saturating_add(64);
+            if all_fixed_now || tiny_range {
+                let primes = table.primes_in_open(last_p, t);
+                if all_fixed_now || primes.len() <= 4 {
+                    let build_child = |p: u64| -> Result<BranchChild, OmegaCertError> {
+                        let start_e = if div3_omega8 { min_exp_for_div3(p) } else { 2 };
+                        let (e_init, wits) = table.find_min_valid_exp_with_mode(
+                            es,
+                            p,
+                            start_e,
+                            cfg.max_exp,
+                            div3_omega8,
+                        );
+                        let new_entry = OmegaEntry {
+                            p,
+                            e: e_init,
+                            fixed: false,
+                        };
+                        let mut child_es = Vec::with_capacity(es.len() + 1);
+                        child_es.push(new_entry.clone());
+                        child_es.extend_from_slice(es);
+                        let child_state = state.with_prepended(&new_entry);
+                        let child = build_omega_cert_inner(
+                            &child_es,
+                            &child_state,
+                            p,
+                            0,
+                            depth + 1,
+                            cfg,
+                            table,
+                            shutdown_flag,
+                        )?;
+                        Ok(BranchChild {
+                            p,
+                            e_init,
+                            wits,
+                            child,
+                        })
+                    };
+                    let ps = if depth < cfg.parallel_max_depth
+                        && primes.len() >= cfg.parallel_min_branch_width
+                    {
+                        primes
+                            .into_par_iter()
+                            .map(build_child)
+                            .collect::<Result<Vec<_>, OmegaCertError>>()?
+                    } else {
+                        primes
+                            .into_iter()
+                            .map(build_child)
+                            .collect::<Result<Vec<_>, OmegaCertError>>()?
+                    };
+                    let c_tail = if div3_omega8 {
+                        OmegaCert::TailStarvation
+                    } else {
+                        let q_tail = table.next_prime_gt(t - 1);
+                        OmegaCert::Deficient {
+                            qs: vec![q_tail],
+                            t: q_tail + 1,
+                        }
+                    };
+                    return Ok(OmegaCert::BranchNext {
+                        ps,
+                        t,
+                        c_tail: Box::new(c_tail),
+                    });
+                }
+            }
+        }
+        if choose_split_idx(es).is_some() {
+            return split_best_entry(es, state, last_p, rem, depth, cfg, table, shutdown_flag);
         }
         return Err(OmegaCertError::SearchExhausted(format!(
             "rem=1 failed with all entries fixed at last_p={}",
@@ -1797,18 +2292,60 @@ fn build_omega_cert_inner(
 
     // Two-prime sweep when rem == 2 and last_p >= 6
     if rem == 2 && last_p >= 6 {
-        let scale = BigUint::from(1_000_000_000_000u64);
-        let ln_approx = (l_num * &scale) / l_den;
-        let ld_approx = scale.clone();
-        let (un_approx, ud_approx) = if *u_den <= scale {
+        let mut scale = BigUint::from(1_000_000_000_000u64);
+        let mut ln_approx = (l_num * &scale) / l_den;
+        let mut ld_approx = scale.clone();
+        let (mut un_approx, mut ud_approx) = if *u_den <= scale {
             (u_num.clone(), u_den.clone())
         } else {
             ((u_num * &scale).div_ceil(u_den), scale.clone())
         };
-        if let Some(hi) = compute_p5_hi(&un_approx, &ud_approx) {
-            if hi <= EXACT_IS_COMPOSITE_MAX {
-                let lo = compute_abundant_lo(&ln_approx, &ld_approx, l_den, last_p, hi).max(7);
-                if lo <= hi && hi - lo <= cfg.max_p5_sweep_span {
+        let mut hi_opt = compute_p5_hi(&un_approx, &ud_approx);
+        if div3_omega8 && hi_opt.is_some_and(|h| h > 10_000) {
+            // For narrow abundancy gaps (hi > 10^4), 10^12 truncation error (1e-12) exceeds
+            // 1/p_7^2 and spills thousands of unnecessary exceptions into the BTree.
+            scale = BigUint::from(1_000_000_000_000_000_000u64);
+            ln_approx = (l_num * &scale) / l_den;
+            ld_approx = scale.clone();
+            let (un2, ud2) = if *u_den <= scale {
+                (u_num.clone(), u_den.clone())
+            } else {
+                ((u_num * &scale).div_ceil(u_den), scale.clone())
+            };
+            un_approx = un2;
+            ud_approx = ud2;
+            hi_opt = compute_p5_hi(&un_approx, &ud_approx);
+        }
+        if let Some(hi) = hi_opt {
+            // If an unfixed entry has abundancy gap * hi^2 > 0.25, its interval [lo_7, hi_7]
+            // is so wide that most primes in [lo, hi] become P5Sweep exceptions. Splitting it
+            // once before P5Sweep collapses exceptions while avoiding 4x-24x sweep duplication
+            // when gap * hi^2 is moderate.
+            if div3_omega8 && hi > last_p {
+                if let Some(idx) = choose_split_idx(es) {
+                    let x = &es[idx];
+                    let gap = 1.0 / (((x.p - 1) as f64) * (x.p as f64).powi(x.e as i32));
+                    let hi_f = hi as f64;
+                    if gap * hi_f * hi_f > 0.25 {
+                        return split_best_entry(
+                            es,
+                            state,
+                            last_p,
+                            rem,
+                            depth,
+                            cfg,
+                            table,
+                            shutdown_flag,
+                        );
+                    }
+                }
+            }
+            if hi <= EXACT_IS_COMPOSITE_MAX && hi > last_p {
+                let lo = compute_abundant_lo(&ln_approx, &ld_approx, l_den, last_p, hi)
+                    .min(hi)
+                    .max(7);
+                if lo <= hi && (hi - lo <= cfg.max_p5_sweep_span || choose_split_idx(es).is_none())
+                {
                     let base0 = 30 * (lo / 30);
                     let mut wheel_depth = 0u32;
                     while base0 + 30 * (1u64 << wheel_depth) <= hi {
@@ -1816,6 +2353,8 @@ fn build_omega_cert_inner(
                     }
                     let p_min = p5_pmin_cap(l_den);
                     let div3 = has_prime(3, es);
+                    let e_num = e_num_of(es);
+                    let e_den = e_den_of(es);
                     let wheel_offsets = [1u64, 7, 11, 13, 17, 19, 23, 29];
                     let blocks = 1u64 << wheel_depth;
                     let mut exc_xs = Vec::new();
@@ -1829,16 +2368,31 @@ fn build_omega_cert_inner(
                             if x < lo || x > hi {
                                 continue;
                             }
-                            if check_p5_fast(
-                                div3, &ln_approx, &ld_approx, &un_approx, &ud_approx, &p_min, x,
-                            ) {
+                            let fast_ok = if div3_omega8 {
+                                check_two_prime_fast(
+                                    &e_num, &e_den, &ln_approx, &ld_approx, &un_approx, &ud_approx,
+                                    &p_min, x,
+                                )
+                            } else {
+                                check_p5_fast(
+                                    div3, &ln_approx, &ld_approx, &un_approx, &ud_approx, &p_min, x,
+                                )
+                            };
+                            if fast_ok {
                                 continue;
                             }
                             exc_xs.push(x);
                         }
                     }
                     let solve_exc = |x: u64| -> Result<(u64, P5ExceptionVal), OmegaCertError> {
-                        let (e_init, wits) = table.find_min_valid_exp(es, x, 2, cfg.max_exp);
+                        let start_e = if div3_omega8 { min_exp_for_div3(x) } else { 2 };
+                        let (e_init, wits) = table.find_min_valid_exp_with_mode(
+                            es,
+                            x,
+                            start_e,
+                            cfg.max_exp,
+                            div3_omega8,
+                        );
                         let new_entry = OmegaEntry {
                             p: x,
                             e: e_init,
@@ -1888,11 +2442,13 @@ fn build_omega_cert_inner(
         }
     }
 
-    // General rem >= 2: branch on next prime if tail threshold is within max_branch_primes,
-    // otherwise split the best unfixed exponent. When all entries are already fixed, allow a
-    // wider tail threshold search since exponent splitting is no longer possible.
-    let branch_limit = if choose_split_idx(es).is_none() {
-        cfg.max_branch_primes.max(2048)
+    // General rem >= 2: branch on next prime if tail threshold is within max_branch_primes
+    // (or a higher fallback limit when all entries are already fixed, or in Div3Omega8 mode
+    // when no high-gap entry remains so splitting cannot meaningfully shrink the tail threshold).
+    let branch_limit = if choose_split_idx(es).is_none()
+        || (div3_omega8 && choose_high_gap_split_idx(es).is_none())
+    {
+        cfg.max_branch_primes.max(4096)
     } else {
         cfg.max_branch_primes
     };
@@ -1902,7 +2458,9 @@ fn build_omega_cert_inner(
         let primes = table.primes_in_open(last_p, t);
         if !primes.is_empty() {
             let build_child = |p: u64| -> Result<BranchChild, OmegaCertError> {
-                let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
+                let start_e = if div3_omega8 { min_exp_for_div3(p) } else { 2 };
+                let (e_init, wits) =
+                    table.find_min_valid_exp_with_mode(es, p, start_e, cfg.max_exp, div3_omega8);
                 let new_entry = OmegaEntry {
                     p,
                     e: e_init,
@@ -1942,10 +2500,18 @@ fn build_omega_cert_inner(
                     .map(build_child)
                     .collect::<Result<Vec<_>, OmegaCertError>>()?
             };
-            let tail_t = tail_qs[rem - 1] + 1;
-            let c_tail = OmegaCert::Deficient {
-                qs: tail_qs,
-                t: tail_t,
+            let c_tail = if div3_omega8
+                && t > 1
+                && u_num * BigUint::from(t).pow(rem as u32)
+                    <= &two_ud * BigUint::from(t - 1).pow(rem as u32)
+            {
+                OmegaCert::TailStarvation
+            } else {
+                let tail_t = tail_qs[rem - 1] + 1;
+                OmegaCert::Deficient {
+                    qs: tail_qs,
+                    t: tail_t,
+                }
             };
             return Ok(OmegaCert::BranchNext {
                 ps,
@@ -1972,12 +2538,16 @@ fn split_best_entry(
 ) -> Result<OmegaCert, OmegaCertError> {
     let Some(idx) = choose_split_idx(es) else {
         return Err(OmegaCertError::SearchExhausted(format!(
-            "no unfixed entry available to split at last_p={}, rem={}",
-            last_p, rem
+            "no unfixed entry available to split at last_p={}, rem={}, es={:?}",
+            last_p,
+            rem,
+            es.iter().map(|x| (x.p, x.e, x.fixed)).collect::<Vec<_>>()
         )));
     };
     let x = &es[idx];
-    let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
+    let div3_omega8 = cfg.is_div3_omega8_mode();
+    let (e_next, wits) =
+        table.find_min_valid_exp_with_mode(es, x.p, x.e + 2, cfg.max_exp, div3_omega8);
     let es_eq = update_entry(es, idx, x.e, true);
     let es_ge = update_entry(es, idx, e_next, false);
     let state_eq = state.with_updated(idx, &es_eq[idx]);
@@ -2135,10 +2705,26 @@ fn build_skeleton(
         return SkeletonTree::Leaf(id);
     }
 
-    if *u_num >= two_ud {
+    let div3_omega8 = cfg.is_div3_omega8_mode();
+    if div3_omega8
+        && (is_euler_ceiling_exceeded(&e_num_of(es), &e_den_of(es))
+            || (cfg.isolate_fermat_high_exp && check_fermat_high_exp_state(es, last_p, rem)))
+    {
+        let id = pending.len();
+        pending.push(PendingSubCert {
+            id,
+            es: es.to_vec(),
+            last_p,
+            rem,
+        });
+        return SkeletonTree::Leaf(id);
+    }
+
+    if *u_num >= two_ud || (div3_omega8 && rem >= 2 && choose_high_gap_split_idx(es).is_some()) {
         if let Some(idx) = choose_split_idx(es) {
             let x = &es[idx];
-            let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
+            let (e_next, wits) =
+                table.find_min_valid_exp_with_mode(es, x.p, x.e + 2, cfg.max_exp, div3_omega8);
             let es_eq = update_entry(es, idx, x.e, true);
             let es_ge = update_entry(es, idx, e_next, false);
             let state_eq = state.with_updated(idx, &es_eq[idx]);
@@ -2183,7 +2769,9 @@ fn build_skeleton(
         if !primes.is_empty() {
             let mut ps = Vec::with_capacity(primes.len());
             for p in primes {
-                let (e_init, wits) = table.find_min_valid_exp(es, p, 2, cfg.max_exp);
+                let start_e = if div3_omega8 { min_exp_for_div3(p) } else { 2 };
+                let (e_init, wits) =
+                    table.find_min_valid_exp_with_mode(es, p, start_e, cfg.max_exp, div3_omega8);
                 let new_entry = OmegaEntry {
                     p,
                     e: e_init,
@@ -2220,7 +2808,8 @@ fn build_skeleton(
 
     if let Some(idx) = choose_split_idx(es) {
         let x = &es[idx];
-        let (e_next, wits) = table.find_min_valid_exp(es, x.p, x.e + 2, cfg.max_exp);
+        let (e_next, wits) =
+            table.find_min_valid_exp_with_mode(es, x.p, x.e + 2, cfg.max_exp, div3_omega8);
         let es_eq = update_entry(es, idx, x.e, true);
         let es_ge = update_entry(es, idx, e_next, false);
         let state_eq = state.with_updated(idx, &es_eq[idx]);
@@ -2540,6 +3129,13 @@ fn write_exp_wit(out: &mut String, w: &ExpWitness) {
             write_nat_safe(out, *q);
             out.push(')');
         }
+        ExpWitness::Cyclotomic { r, q } => {
+            out.push_str("(cy ");
+            write_nat_safe(out, *r);
+            out.push(' ');
+            write_nat_safe(out, *q);
+            out.push(')');
+        }
     }
 }
 
@@ -2606,6 +3202,11 @@ fn write_omega_cert(out: &mut String, cert: &OmegaCert) {
             write_nat_safe(out, *t);
             out.push(')');
         }
+        OmegaCert::TailStarvation => out.push_str("TS"),
+        OmegaCert::EulerCeiling => out.push_str("EC"),
+        OmegaCert::TouchardMod24 => out.push_str("TM"),
+        OmegaCert::OddSpecialFactors => out.push_str("OS"),
+        OmegaCert::AssumeNotFermatHighExp => out.push_str("FH"),
         OmegaCert::SplitExp {
             idx,
             e_next,
@@ -2690,6 +3291,343 @@ fn write_omega_cert(out: &mut String, cert: &OmegaCert) {
             out.push_str("])");
         }
     }
+}
+
+fn write_partition_state(out: &mut String, es: &[OmegaEntry], last_p: u64, rem: usize) {
+    out.push_str("{ entries := ");
+    write_entries(out, es);
+    out.push_str(", lastP := ");
+    write_nat_safe(out, last_p);
+    let _ = write!(out, ", rem := {} }}", rem);
+}
+
+fn write_skeleton_div3_cert(out: &mut String, node: &SkeletonTree) {
+    match node {
+        SkeletonTree::Leaf(id) => {
+            let _ = write!(out, "(SR \"sub_{}\")", id);
+        }
+        SkeletonTree::SplitExp {
+            idx,
+            e_next,
+            wits,
+            c_eq,
+            c_ge,
+            ..
+        } => {
+            let _ = write!(out, "(S {} {} ", idx, e_next);
+            write_exp_wits(out, wits);
+            out.push(' ');
+            write_skeleton_div3_cert(out, c_eq);
+            out.push(' ');
+            write_skeleton_div3_cert(out, c_ge);
+            out.push(')');
+        }
+        SkeletonTree::BranchNext { ps, t, c_tail, .. } => {
+            out.push_str("(B [");
+            for (i, (p, e_init, wits, c)) in ps.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push('(');
+                write_nat_safe(out, *p);
+                let _ = write!(out, ", {}, ", e_init);
+                write_exp_wits(out, wits);
+                out.push_str(", ");
+                write_skeleton_div3_cert(out, c);
+                out.push(')');
+            }
+            out.push_str("] ");
+            write_nat_safe(out, *t);
+            out.push(' ');
+            write_skeleton_div3_cert(out, c_tail);
+            out.push(')');
+        }
+    }
+}
+
+fn render_div3_omega8_shard_module(
+    module_prefix: &str,
+    shard_idx: usize,
+    is_conditional: bool,
+    subcerts: &[SolvedSubCert],
+) -> String {
+    let mut out = String::with_capacity(4096);
+    let _ = writeln!(out, "import UALBF.QPN.Div3Omega8Core");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "/-! Auto-generated pure-kernel certificate shard `{}` (`{}Shard{}`) for `3 ∣ N, ω(N) = 7`.",
+        shard_idx, module_prefix, shard_idx
+    );
+    let _ = writeln!(
+        out,
+        "    Zero Mathlib imports; verified strictly by Lean 4 kernel `decide` (zero `sorry`, zero `native_decide`). -/"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "namespace UALBF.QPN.Div3Omega8.{}", module_prefix);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "open UALBF.QPN.Div3Omega8");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "set_option maxRecDepth 4096");
+    let _ = writeln!(out, "set_option maxHeartbeats 2000000");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "private abbrev A := Div3Cert.leaf LeafReason.abundant");
+    let _ = writeln!(
+        out,
+        "private abbrev D (qs : List Nat) (T : Nat) := Div3Cert.leaf (LeafReason.abundancyStarvation qs T)"
+    );
+    let _ = writeln!(
+        out,
+        "private abbrev TS := Div3Cert.leaf LeafReason.tailStarvation"
+    );
+    let _ = writeln!(
+        out,
+        "private abbrev EC := Div3Cert.leaf LeafReason.eulerCeiling"
+    );
+    let _ = writeln!(
+        out,
+        "private abbrev TM := Div3Cert.leaf LeafReason.touchardMod24"
+    );
+    let _ = writeln!(
+        out,
+        "private abbrev OS := Div3Cert.leaf LeafReason.oddSpecialFactors"
+    );
+    let _ = writeln!(out, "private abbrev FH := Div3Cert.assumeNotFermatHighExp");
+    let _ = writeln!(out, "private abbrev S := Div3Cert.splitExp");
+    let _ = writeln!(out, "private abbrev B := Div3Cert.branchNext");
+    let _ = writeln!(out, "private abbrev R := Div3Cert.lastPrimeRange");
+    let _ = writeln!(out, "private abbrev P := Div3Cert.twoPrimeSweep");
+    let _ = writeln!(out, "private abbrev M := Div3Cert.multilinearResolve");
+    let _ = writeln!(out, "private abbrev m8 := ExpWitness.mod8");
+    let _ = writeln!(out, "private abbrev m3 := ExpWitness.mod3");
+    let _ = writeln!(out, "private abbrev ct := ExpWitness.cattaneo");
+    let _ = writeln!(out, "private abbrev cp := ExpWitness.coprime");
+    let _ = writeln!(out, "private abbrev cy := ExpWitness.cyclotomic");
+    let _ = writeln!(out, "private abbrev wC := P7Witness.comp");
+    let _ = writeln!(out, "private abbrev wM := P7Witness.minExp");
+    let _ = writeln!(out, "private abbrev w2 := P7Witness.split2");
+    let _ = writeln!(out, "private abbrev wQ := P7Witness.modM");
+    let _ = writeln!(out, "private abbrev wD := P7Witness.disc");
+    let _ = writeln!(
+        out,
+        "private abbrev E := @BTree.empty (Nat × List (Nat × ExpWitness) × Div3Cert)"
+    );
+    let _ = writeln!(
+        out,
+        "private abbrev N := @BTree.node (Nat × List (Nat × ExpWitness) × Div3Cert)"
+    );
+    let _ = writeln!(out);
+
+    let check_fn = if is_conditional {
+        "checkConditionalShardTree"
+    } else {
+        "checkShardTree"
+    };
+
+    for sc in subcerts {
+        let _ = write!(out, "def subState_{} : PartitionState :=\n  ", sc.id);
+        write_partition_state(&mut out, &sc.es, sc.last_p, sc.rem);
+        out.push('\n');
+        let _ = writeln!(out, "noncomputable def subCert_{} : Div3Cert :=", sc.id);
+        out.push_str("  ");
+        write_omega_cert(&mut out, &sc.cert);
+        out.push('\n');
+        let _ = writeln!(
+            out,
+            "theorem subCert_{}_ok : {} subCert_{} subState_{} = true :=\n  rfl",
+            sc.id, check_fn, sc.id, sc.id
+        );
+        let _ = writeln!(out);
+    }
+
+    let _ = writeln!(out, "end UALBF.QPN.Div3Omega8.{}", module_prefix);
+    out
+}
+
+fn render_div3_omega8_assembly_module(
+    namespace: &str,
+    module_prefix: &str,
+    shard_modules: &[String],
+    active_subcert_ids: &[usize],
+    skel: &SkeletonTree,
+    is_conditional: bool,
+) -> String {
+    let mut out = String::with_capacity(8192);
+    let _ = writeln!(out, "import UALBF.QPN.Div3Omega8Verifier");
+    let _ = writeln!(out, "import UALBF.QPN.PrasadSunitha");
+    for sm in shard_modules {
+        let _ = writeln!(out, "import {}.{}", namespace, sm);
+    }
+    let _ = writeln!(out);
+    if is_conditional {
+        let _ = writeln!(
+            out,
+            "/-! Auto-generated pure-kernel sharded certificate assembly for `3 ∣ N, ω(N) = 7`"
+        );
+        let _ = writeln!(
+            out,
+            "    outside the explicitly isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`."
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "/-! Auto-generated unconditional pure-kernel sharded certificate assembly for `3 ∣ N, ω(N) = 7`."
+        );
+    }
+    let _ = writeln!(
+        out,
+        "    Verified strictly by Lean 4 kernel reduction (zero `sorry`, zero `native_decide`). -/"
+    );
+    let _ = writeln!(out);
+    let _ = writeln!(out, "namespace UALBF.QPN.Div3Omega8.{}", module_prefix);
+    let _ = writeln!(out);
+    let _ = writeln!(out, "open UALBF.QPN.Div3Omega8");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "set_option maxRecDepth 8192");
+    let _ = writeln!(out, "set_option maxHeartbeats 4000000");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "private abbrev SR := Div3Cert.shardRef");
+    let _ = writeln!(out, "private abbrev S := Div3Cert.splitExp");
+    let _ = writeln!(out, "private abbrev B := Div3Cert.branchNext");
+    let _ = writeln!(out, "private abbrev m8 := ExpWitness.mod8");
+    let _ = writeln!(out, "private abbrev m3 := ExpWitness.mod3");
+    let _ = writeln!(out, "private abbrev ct := ExpWitness.cattaneo");
+    let _ = writeln!(out, "private abbrev cp := ExpWitness.coprime");
+    let _ = writeln!(out, "private abbrev cy := ExpWitness.cyclotomic");
+    let _ = writeln!(out);
+
+    let _ = writeln!(out, "private noncomputable def rootSkeleton : Div3Cert :=");
+    out.push_str("  ");
+    write_skeleton_div3_cert(&mut out, skel);
+    out.push_str("\n\n");
+
+    let _ = writeln!(out, "private def shardSpecs : List ShardSpec := [");
+    for (i, id) in active_subcert_ids.iter().enumerate() {
+        let comma = if i + 1 < active_subcert_ids.len() {
+            ","
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            out,
+            "  {{ shardId := \"sub_{}\", expectedState := subState_{} }}{}",
+            id, id, comma
+        );
+    }
+    let _ = writeln!(out, "]\n");
+
+    let _ = writeln!(
+        out,
+        "private noncomputable def shardMap : String → Option Div3Cert"
+    );
+    for id in active_subcert_ids {
+        let _ = writeln!(out, "  | \"sub_{}\" => some subCert_{}", id, id);
+    }
+    let _ = writeln!(out, "  | _ => none\n");
+
+    let skel_check_fn = if is_conditional {
+        "checkConditionalSkeletonNode"
+    } else {
+        "checkSkeletonNode"
+    };
+    let top_check_fn = if is_conditional {
+        "checkDiv3Omega8Conditional"
+    } else {
+        "checkDiv3Omega8"
+    };
+
+    let _ = writeln!(
+        out,
+        "private theorem rootSkeleton_ok :\n    {} rootSkeleton PartitionState.root shardSpecs = true :=\n  rfl\n",
+        skel_check_fn
+    );
+
+    let _ = writeln!(
+        out,
+        "private theorem cert_ok :\n    {} rootSkeleton shardSpecs shardMap = true := by",
+        top_check_fn
+    );
+    let _ = writeln!(out, "  unfold {}", top_check_fn);
+    let _ = writeln!(out, "  rw [rootSkeleton_ok, Bool.true_and]");
+    let _ = writeln!(
+        out,
+        "  simp only [shardSpecs, List.all_cons, List.all_nil, Bool.and_true, shardMap,"
+    );
+    for (i, id) in active_subcert_ids.iter().enumerate() {
+        if i % 8 == 0 {
+            out.push_str("    ");
+        }
+        let _ = write!(out, "subCert_{}_ok", id);
+        if i + 1 < active_subcert_ids.len() {
+            if i % 8 == 7 {
+                out.push(',');
+            } else {
+                out.push_str(", ");
+            }
+        }
+        if i % 8 == 7 || i + 1 == active_subcert_ids.len() {
+            out.push('\n');
+        }
+    }
+    let _ = writeln!(out, "  ]\n");
+
+    if is_conditional {
+        let _ = writeln!(
+            out,
+            "/-- Conditional pure-kernel machine-checked lower bound: every 3-divisible quasiperfect"
+        );
+        let _ = writeln!(
+            out,
+            "    number outside the isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`"
+        );
+        let _ = writeln!(out, "    has at least `8` distinct prime factors. -/");
+        let _ = writeln!(
+            out,
+            "theorem qpn_div_3_omega_ge_8_outside_fermat_high_exp {{N : ℕ}}"
+        );
+        let _ = writeln!(
+            out,
+            "    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hnot : ¬ FermatStemHighExp N) :"
+        );
+        let _ = writeln!(out, "    8 ≤ N.primeFactors.card := by");
+        let _ = writeln!(
+            out,
+            "  have hge7 : 7 ≤ N.primeFactors.card := UALBF.QPN.qpn_omega_bound h_qpn"
+        );
+        let _ = writeln!(out, "  have hne7 : N.primeFactors.card ≠ 7 :=");
+        let _ = writeln!(
+            out,
+            "    checkDiv3Omega8_conditional_sound rootSkeleton shardSpecs shardMap cert_ok N h_qpn h3 hnot"
+        );
+        let _ = writeln!(out, "  omega");
+    } else {
+        let _ = writeln!(
+            out,
+            "/-- Unconditional pure-kernel machine-checked lower bound: every 3-divisible quasiperfect"
+        );
+        let _ = writeln!(
+            out,
+            "    number has at least `8` distinct prime factors. -/"
+        );
+        let _ = writeln!(
+            out,
+            "theorem qpn_div_3_omega_ge_8 {{N : ℕ}} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) :"
+        );
+        let _ = writeln!(out, "    8 ≤ N.primeFactors.card := by");
+        let _ = writeln!(
+            out,
+            "  have hge7 : 7 ≤ N.primeFactors.card := UALBF.QPN.qpn_omega_bound h_qpn"
+        );
+        let _ = writeln!(out, "  have hne7 : N.primeFactors.card ≠ 7 :=");
+        let _ = writeln!(
+            out,
+            "    checkDiv3Omega8_sound rootSkeleton shardSpecs shardMap cert_ok N h_qpn h3"
+        );
+        let _ = writeln!(out, "  omega");
+    }
+    let _ = writeln!(out);
+    let _ = writeln!(out, "end UALBF.QPN.Div3Omega8.{}", module_prefix);
+    out
 }
 
 fn render_omega_shard_module(
@@ -3479,6 +4417,7 @@ fn emit_omega_sharded_cert_with_stats(
         );
     }
 
+    let div3_omega8 = cfg.is_div3_omega8_mode();
     let solved_frontiers = AtomicUsize::new(0);
     missing.par_iter().try_for_each(|p| {
         if shutdown_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
@@ -3539,11 +4478,24 @@ fn emit_omega_sharded_cert_with_stats(
         }
     }
 
+    let is_conditional = active_subcerts
+        .iter()
+        .any(|s| s.cert.uses_fermat_high_exp());
+    let active_subcert_ids: Vec<usize> = active_subcerts.iter().map(|s| s.id).collect();
+
     // Single parallel self-verification pass over all active sub-certificates with final fuels.
     let verify_calls = AtomicUsize::new(0);
     active_subcerts.par_iter().try_for_each(|sc| {
         verify_calls.fetch_add(1, Ordering::Relaxed);
-        if !verify_cert(sc.fuel, &sc.cert, &sc.es, sc.last_p, sc.rem) {
+        if !verify_cert_with_mode(
+            sc.fuel,
+            &sc.cert,
+            &sc.es,
+            sc.last_p,
+            sc.rem,
+            div3_omega8,
+            cfg.isolate_fermat_high_exp,
+        ) {
             return Err(OmegaCertError::SelfVerificationFailed(format!(
                 "subCert_{} failed verify_cert after sharding (fuel={})",
                 sc.id, sc.fuel
@@ -3577,7 +4529,11 @@ fn emit_omega_sharded_cert_with_stats(
             let shard_mod = format!("{}Shard{}", module_prefix, idx);
             let lean_file = format!("{}.lean", shard_mod);
             let lean_path = out_dir.join(&lean_file);
-            let lean_content = render_omega_shard_module(&module_prefix, idx, cfg, shard_subcerts);
+            let lean_content = if div3_omega8 {
+                render_div3_omega8_shard_module(&module_prefix, idx, is_conditional, shard_subcerts)
+            } else {
+                render_omega_shard_module(&module_prefix, idx, cfg, shard_subcerts)
+            };
             let lean_sha256 = sha256_hex(lean_content.as_bytes());
             write_text_atomic(&lean_path, &lean_content)?;
 
@@ -3620,21 +4576,36 @@ fn emit_omega_sharded_cert_with_stats(
 
     let assembly_file = format!("{}.lean", module_prefix);
     let assembly_path = out_dir.join(&assembly_file);
-    let assembly_content = render_omega_assembly_module(
-        &namespace,
-        &module_prefix,
-        cfg,
-        &shard_modules,
-        &skel,
-        root_fuel,
-    );
+    let assembly_content = if div3_omega8 {
+        render_div3_omega8_assembly_module(
+            &namespace,
+            &module_prefix,
+            &shard_modules,
+            &active_subcert_ids,
+            &skel,
+            is_conditional,
+        )
+    } else {
+        render_omega_assembly_module(
+            &namespace,
+            &module_prefix,
+            cfg,
+            &shard_modules,
+            &skel,
+            root_fuel,
+        )
+    };
     let assembly_sha256 = sha256_hex(assembly_content.as_bytes());
     write_text_atomic(&assembly_path, &assembly_content)?;
 
     let manifest_path = if cfg.emit_json_bundle {
         let manifest = OmegaBundleManifest {
             schema_version: 1,
-            verifier_core: "UALBF.QPN.HagisCohenCore".to_string(),
+            verifier_core: if div3_omega8 {
+                "UALBF.QPN.Div3Omega8Core".to_string()
+            } else {
+                "UALBF.QPN.HagisCohenCore".to_string()
+            },
             omega_max: cfg.omega_max,
             div3: cfg.div3,
             namespace: namespace.clone(),
@@ -3877,6 +4848,99 @@ mod tests {
             infer_omega_lean_namespace(Path::new("/tmp/out")),
             "UALBF.QPN"
         );
+    }
+
+    #[test]
+    fn test_cyclotomic_witness_and_euler_ceiling_and_fermat_guard() {
+        let table = OmegaPrimeTable::new();
+        let es3 = vec![OmegaEntry {
+            p: 3,
+            e: 4,
+            fixed: false,
+        }];
+        // 257^8 has r = 3 | 9 and 61 | sigma(257^2), 61 ≡ 5 (mod 8)
+        let w257 = table
+            .find_exp_witness_with_mode(&es3, 257, 8, true)
+            .expect("257^8 should have cyclotomic witness");
+        assert!(matches!(w257, ExpWitness::Cyclotomic { r: 3, .. }));
+        assert!(check_exp_wit(&es3, 257, 8, &w257));
+
+        // 65537^8 has r = 3 | 9 and 37 | sigma(65537^2), 37 ≡ 5 (mod 8)
+        let w65537 = table
+            .find_exp_witness_with_mode(&es3, 65537, 8, true)
+            .expect("65537^8 should have cyclotomic witness");
+        assert!(matches!(w65537, ExpWitness::Cyclotomic { r: 3, .. }));
+        assert!(check_exp_wit(&es3, 65537, 8, &w65537));
+
+        // {3, 5, 11} exceeds the tightened 3 | N Euler ceiling (2.0625 >= 2.0522)
+        let es3511 = vec![
+            OmegaEntry {
+                p: 11,
+                e: 4,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 5,
+                e: 6,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 3,
+                e: 4,
+                fixed: false,
+            },
+        ];
+        assert!(is_euler_ceiling_exceeded(
+            &e_num_of(&es3511),
+            &e_den_of(&es3511)
+        ));
+
+        // High-exponent Fermat stem guard matches {3^12, 5^16, 17^8, 257^16, 65537^10}
+        let fermat_hi = vec![
+            OmegaEntry {
+                p: 65537,
+                e: 10,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 257,
+                e: 16,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 17,
+                e: 8,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 5,
+                e: 16,
+                fixed: false,
+            },
+            OmegaEntry {
+                p: 3,
+                e: 12,
+                fixed: false,
+            },
+        ];
+        assert!(check_fermat_high_exp_state(&fermat_hi, 65537, 2));
+        // Unconditional verify_cert must strictly reject AssumeNotFermatHighExp
+        assert!(!verify_cert(
+            1,
+            &OmegaCert::AssumeNotFermatHighExp,
+            &fermat_hi,
+            65537,
+            2
+        ));
+        assert!(verify_cert_with_mode(
+            1,
+            &OmegaCert::AssumeNotFermatHighExp,
+            &fermat_hi,
+            65537,
+            2,
+            true,
+            true
+        ));
     }
 
     #[test]

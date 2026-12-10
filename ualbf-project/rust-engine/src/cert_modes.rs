@@ -193,6 +193,7 @@ fn run_lean_cert_emission_mode(
 fn run_omega_cert_emission_mode(
     omega_args: Vec<String>,
     coprime_3: bool,
+    isolate_fermat_high_exp: bool,
     shard_depth: Option<usize>,
     max_shard_nodes: Option<usize>,
     threads: Option<usize>,
@@ -223,6 +224,7 @@ fn run_omega_cert_emission_mode(
         div3: !coprime_3,
         shard_depth: shard_depth.unwrap_or(dfs_tree::DEFAULT_OMEGA_SHARD_DEPTH),
         max_shard_nodes: max_shard_nodes.unwrap_or(dfs_tree::DEFAULT_OMEGA_MAX_SHARD_NODES),
+        isolate_fermat_high_exp,
         ..dfs_tree::OmegaSearchConfig::default()
     };
 
@@ -358,6 +360,7 @@ pub(crate) fn try_run_certificate_emission_mode(cli: &mut EngineCli) {
         run_omega_cert_emission_mode(
             omega_args,
             cli.coprime_3,
+            cli.isolate_fermat_high_exp,
             cli.shard_depth,
             cli.max_shard_nodes,
             cli.threads,

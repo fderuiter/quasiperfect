@@ -1,3 +1,5 @@
+import UALBF.ManifestConstants
+
 /-!
 # Pure-Kernel 7-Prime Reflective Verifier Core (`3 ∣ N ∧ ω(N) = 7`)
 
@@ -188,6 +190,26 @@ def prodPredList : List Nat → Nat
   | [] => 1
   | q :: qs => Nat.mul (Nat.sub q 1) (prodPredList qs)
 
+def eNumOf : List Entry → Nat
+  | [] => 1
+  | x :: xs => Nat.mul x.p (eNumOf xs)
+
+def eDenOf : List Entry → Nat
+  | [] => 1
+  | x :: xs => Nat.mul (Nat.sub x.p 1) (eDenOf xs)
+
+/-- Tightened `3 ∣ N` Euler ceiling check backed by `correction_factor_bound_div_3` /
+    `qpn_totient_bound_div_3` (`N / φ(N) < 20522 / 10000`):
+    returns `true` if `20522 / 10000 ≤ eNum / eDen`, contradicting `N / φ(N) < 20522 / 10000`. -/
+def isEulerCeilingExceeded (eNum eDen : Nat) : Bool :=
+  Nat.ble (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_NUM eDen)
+    (Nat.mul UALBF.Manifest.EULER_CEILING_DIV_3_DEN eNum)
+
+def hasEntryGe (p eMin : Nat) : List Entry → Bool
+  | [] => false
+  | x :: xs =>
+    cond (Nat.beq x.p p && Nat.ble eMin x.e) true (hasEntryGe p eMin xs)
+
 def memNat (x : Nat) : List Nat → Bool
   | [] => false
   | y :: ys => cond (Nat.beq x y) true (memNat x ys)
@@ -211,11 +233,29 @@ def checkTouchardResidues (s : Nat) : Nat → Bool
 
 /-! ### Part 3: Witnesses, Leaf Refutations, and Sharded Certificate Tree -/
 
+inductive BTree (α : Type) where
+  | empty : BTree α
+  | node (k : Nat) (v : α) (l r : BTree α) : BTree α
+deriving Repr
+
+def lookupBTree {α : Type} (x : Nat) : BTree α → Option α
+  | .empty => none
+  | .node k v l r =>
+    cond (Nat.beq x k) (some v)
+      (cond (Nat.blt x k) (lookupBTree x l) (lookupBTree x r))
+
+def memBTree {α : Type} (x : Nat) : BTree α → Bool
+  | .empty => false
+  | .node k _ l r =>
+    cond (Nat.beq x k) true
+      (cond (Nat.blt x k) (memBTree x l) (memBTree x r))
+
 inductive ExpWitness where
   | mod8 : ExpWitness
   | mod3 : ExpWitness
   | cattaneo (q : Nat) : ExpWitness
   | coprime (q : Nat) : ExpWitness
+  | cyclotomic (r q : Nat) : ExpWitness
 deriving Repr
 
 inductive P7Witness where
@@ -238,6 +278,7 @@ inductive LeafReason where
   | coprime (idx q : Nat) : LeafReason
   | touchardMod24 : LeafReason
   | oddSpecialFactors : LeafReason
+  | eulerCeiling : LeafReason
 deriving Repr
 
 inductive Div3Cert where
@@ -246,7 +287,10 @@ inductive Div3Cert where
   | splitExp (idx eNext : Nat) (wits : List (Nat × ExpWitness)) (cEq cGe : Div3Cert) : Div3Cert
   | branchNext (ps : List (Nat × Nat × List (Nat × ExpWitness) × Div3Cert)) (T : Nat) (cTail : Div3Cert) : Div3Cert
   | lastPrimeRange (lo hi : Nat) (wits : List (Nat × P7Witness)) : Div3Cert
+  | twoPrimeSweep (ln ld un ud lo hi depth : Nat)
+      (exceptions : BTree (Nat × List (Nat × ExpWitness) × Div3Cert)) : Div3Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Div3Cert
+  | assumeNotFermatHighExp : Div3Cert
 deriving Repr
 
 structure ShardSpec where
@@ -273,6 +317,13 @@ def checkExpWit (es : List Entry) (p k : Nat) : ExpWitness → Bool
     Nat.beq (Nat.mod (sigmaPP p k) q) 0
   | .coprime q =>
     hasPrime q es && Nat.beq (Nat.mod (sigmaPP p k) q) 0
+  | .cyclotomic r q =>
+    isPrimeBool r && !(Nat.beq r 2) &&
+    Nat.beq (Nat.mod (Nat.add k 1) r) 0 &&
+    Nat.beq (Nat.mod (sigmaPP p (Nat.sub r 1)) q) 0 &&
+    ((isPrimeBool q && !(Nat.beq q 2) &&
+      (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7)) ||
+     hasPrime q es)
 
 def lookupExpWit (k : Nat) : List (Nat × ExpWitness) → Option ExpWitness
   | [] => none
@@ -412,6 +463,130 @@ def checkLeaf (reason : LeafReason) (st : PartitionState) : Bool :=
     Nat.beq st.rem 0 &&
     allMod4OneFixed st.entries &&
     Nat.beq (Nat.mod (specialFactorCount st.entries) 2) 0
+  | .eulerCeiling =>
+    isEulerCeilingExceeded (eNumOf st.entries) (eDenOf st.entries)
+
+/-! ### Part 4b: Generalized `rem = 2` Wheel-Sweep Helpers (`twoPrimeSweep`) -/
+
+def checkHiLoop (l5n l5d pMin x hi : Nat) : Nat → Bool
+  | 0 => false
+  | s + 1 =>
+    cond (Nat.ble hi x) true
+      (let h2 := Nat.mul hi hi
+       cond (isAbundantNat (Nat.mul l5n (Nat.add (Nat.add h2 hi) 1)) (Nat.mul l5d h2) pMin) true
+         (cond (isSmallComp hi) (checkHiLoop l5n l5d pMin x (Nat.sub hi 1) s) false))
+
+def checkRangeLU (l5n l5d u5n u5d pMin x : Nat) : Bool :=
+  cond (isAbundantNat l5n l5d pMin) true
+    (let u5d2 := Nat.mul 2 u5d
+     cond (Nat.ble u5d2 u5n) false
+       (let hi := Nat.div (Nat.sub u5d2 1) (Nat.sub u5d2 u5n)
+        checkHiLoop l5n l5d pMin x hi 12))
+
+def isSmallCompWheel (n : Nat) : Bool :=
+  cond (Nat.ble n 23) false
+    (cond (Nat.beq (Nat.mod n 7) 0) true
+      (cond (Nat.beq (Nat.mod n 11) 0) true
+        (cond (Nat.beq (Nat.mod n 13) 0) true
+          (cond (Nat.beq (Nat.mod n 17) 0) true
+            (cond (Nat.beq (Nat.mod n 19) 0) true
+              (Nat.beq (Nat.mod n 23) 0))))))
+
+/-- Fast single-prime refutation inside a `rem = 2` wheel sweep under `3 ∣ N`:
+    integrates `isSmallCompWheel`, the tightened `N / φ(N) < 20522 / 10000`
+    Euler ceiling (`isEulerCeilingExceeded`), and `minExpForDiv3` (`e ≥ 6` for
+    `x ≡ 5 (mod 8)`, `e ≥ 4` for `x ≡ 3 (mod 8)` or `x ≡ 1 (mod 3)`, and
+    `e = 2` vs `e ≥ 4` splitting otherwise). Tries the universal `e ≥ 2` bound
+    first to avoid `x⁴`/`x⁶` bigint arithmetic on the common fast path. -/
+def checkTwoPrimeFast (useEuler : Bool) (eNum eDen ln ld un ud pMin x : Nat) : Bool :=
+  cond (isSmallCompWheel x) true
+    (cond (cond useEuler (isEulerCeilingExceeded (Nat.mul eNum x) (Nat.mul eDen (Nat.sub x 1))) false) true
+      (let x2 := Nat.mul x x
+       let s2 := Nat.add (Nat.add x2 x) 1
+       cond (checkRangeLU (Nat.mul ln s2) (Nat.mul ld x2) (Nat.mul un x) (Nat.mul ud (Nat.sub x 1)) pMin x) true
+         (let m8 := Nat.mod x 8
+          let m3 := Nat.mod x 3
+          cond (Nat.beq m8 5)
+            (let x4 := Nat.mul x2 x2
+             let x6 := Nat.mul x4 x2
+             let s6 := Nat.add (Nat.add (Nat.add (Nat.add (Nat.add (Nat.add x6 (Nat.mul x4 x)) x4) (Nat.mul x2 x)) x2) x) 1
+             cond (checkRangeLU (Nat.mul ln s6) (Nat.mul ld x6) (Nat.mul un x) (Nat.mul ud (Nat.sub x 1)) pMin x) true
+               (isComposite x))
+            (cond (Nat.beq m8 3 || Nat.beq m3 1)
+              (let x4 := Nat.mul x2 x2
+               let s4 := Nat.add (Nat.add (Nat.add (Nat.add x4 (Nat.mul x2 x)) x2) x) 1
+               cond (checkRangeLU (Nat.mul ln s4) (Nat.mul ld x4) (Nat.mul un x) (Nat.mul ud (Nat.sub x 1)) pMin x) true
+                 (isComposite x))
+              (cond (isComposite x) true
+                (cond (checkRangeLU (Nat.mul ln s2) (Nat.mul ld x2) (Nat.mul un s2) (Nat.mul ud x2) pMin x)
+                  (let x4 := Nat.mul x2 x2
+                   let s4 := Nat.add (Nat.add (Nat.add (Nat.add x4 (Nat.mul x2 x)) x2) x) 1
+                   checkRangeLU (Nat.mul ln s4) (Nat.mul ld x4) (Nat.mul un x) (Nat.mul ud (Nat.sub x 1)) pMin x)
+                  false))))))
+
+def checkTwoPrimeWheel {α : Type} (useEuler : Bool) (eNum eDen ln ld un ud pMin : Nat)
+    (exceptions : BTree α) (lo hi x : Nat) : Bool :=
+  cond (Nat.blt x lo) true
+    (cond (Nat.blt hi x) true
+      (cond (checkTwoPrimeFast useEuler eNum eDen ln ld un ud pMin x) true
+        (memBTree x exceptions)))
+
+def checkWheelBlock {α : Type} (useEuler : Bool) (eNum eDen ln ld un ud pMin : Nat)
+    (exceptions : BTree α) (lo hi base : Nat) : Bool :=
+  cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 1))
+    (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 7))
+      (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 11))
+        (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 13))
+          (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 17))
+            (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 19))
+              (cond (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 23))
+                (checkTwoPrimeWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi (Nat.add base 29))
+                false) false) false) false) false) false) false
+
+def sweepWheel {α : Type} (useEuler : Bool) (eNum eDen ln ld un ud pMin : Nat)
+    (exceptions : BTree α) (lo hi : Nat) : Nat → Nat → Bool
+  | 0, base =>
+    cond (Nat.blt hi base) true
+      (checkWheelBlock useEuler eNum eDen ln ld un ud pMin exceptions lo hi base)
+  | d + 1, base =>
+    cond (Nat.blt hi base) true
+      (cond (sweepWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi d base)
+        (sweepWheel useEuler eNum eDen ln ld un ud pMin exceptions lo hi d
+          (Nat.add base (Nat.mul 30 (Nat.shiftLeft 1 d))))
+        false)
+
+def checkTwoPrimeSweepHeader {α : Type} (st : PartitionState)
+    (ln ld un ud lo hi depth : Nat) (exceptions : BTree α) : Bool :=
+  let lN := lNumOf st.entries
+  let lD := lDenOf st.entries
+  let uN := uNumOf st.entries
+  let uD := uDenOf st.entries
+  let eN := eNumOf st.entries
+  let eD := eDenOf st.entries
+  let lm := Nat.sub lo 1
+  let lm2 := Nat.mul lm lm
+  let base0 := Nat.mul 30 (Nat.div lo 30)
+  let useEuler := isEulerCeilingExceeded (Nat.mul eN lo) (Nat.mul eD (Nat.sub lo 1))
+  Nat.beq st.rem 2 &&
+  Nat.ble 7 lo &&
+  Nat.blt 0 ld && Nat.blt 0 ud &&
+  Nat.ble (Nat.mul ln lD) (Nat.mul lN ld) &&
+  Nat.ble (Nat.mul uN ud) (Nat.mul un uD) &&
+  Nat.ble uN (Nat.mul 2 uD) &&
+  Nat.blt st.lastP lo &&
+  Nat.ble lo hi &&
+  (Nat.ble lm st.lastP ||
+   isAbundantNat (Nat.mul ln (Nat.add (Nat.add lm2 lm) 1)) (Nat.mul ld lm2) lD) &&
+  Nat.ble (Nat.mul (Nat.mul un (Nat.add hi 1)) (Nat.add hi 1))
+    (Nat.mul (Nat.mul (Nat.mul 2 ud) hi) hi) &&
+  Nat.blt hi (Nat.add base0 (Nat.mul 30 (Nat.shiftLeft 1 depth))) &&
+  cond (Nat.blt 1000000000000000000 lD)
+    (sweepWheel useEuler eN eD ln ld un ud 1000000000000000000 exceptions lo hi depth base0)
+    (cond (Nat.blt 1000000000000 lD)
+      (sweepWheel useEuler eN eD ln ld un ud 1000000000000 exceptions lo hi depth base0)
+      (cond (Nat.blt 2000000 lD)
+        (sweepWheel useEuler eN eD ln ld un ud 2000000 exceptions lo hi depth base0)
+        (sweepWheel useEuler eN eD ln ld un ud 1 exceptions lo hi depth base0)))
 
 def checkLastPrimeRange (st : PartitionState) (lo hi : Nat) (wits : List (Nat × P7Witness)) : Bool :=
   Nat.beq st.rem 1 &&
@@ -435,113 +610,285 @@ def checkLastPrimeRange (st : PartitionState) (lo hi : Nat) (wits : List (Nat ×
        (uNumOf st.entries) (uDenOf st.entries) (lDenOf st.entries)
        wits (Nat.add (Nat.sub hi lo) 1) lo))
 
-/-- Monolithic pure-kernel tree checker (rejects `.shardRef`). -/
+def checkBranchesFuel (checkChild : Div3Cert → PartitionState → Bool) :
+    List (Nat × Nat × List (Nat × ExpWitness) × Div3Cert) → PartitionState → Nat → Bool
+  | [], _, _ => true
+  | (p, eInit, wits, child) :: rest, st, T =>
+    let eMin := minExpForDiv3 p
+    Nat.blt st.lastP p && Nat.blt p T &&
+    Nat.beq (Nat.mod eInit 2) 0 && Nat.ble eMin eInit &&
+    checkEvenRange st.entries p wits (Nat.div (Nat.sub eInit eMin) 2) eMin &&
+    checkChild child
+      { entries := { p := p, e := eInit, fixed := false } :: st.entries
+        lastP := p
+        rem := Nat.sub st.rem 1 } &&
+    checkBranchesFuel checkChild rest st T
+
+def checkSweepExceptionsFuel (checkChild : Div3Cert → PartitionState → Bool) :
+    BTree (Nat × List (Nat × ExpWitness) × Div3Cert) → PartitionState → Bool
+  | .empty, _ => true
+  | .node k (eInit, wits, child) l r, st =>
+    let eMin := minExpForDiv3 k
+    Nat.blt st.lastP k &&
+    Nat.beq (Nat.mod eInit 2) 0 && Nat.ble eMin eInit &&
+    checkEvenRange st.entries k wits (Nat.div (Nat.sub eInit eMin) 2) eMin &&
+    checkChild child
+      { entries := { p := k, e := eInit, fixed := false } :: st.entries
+        lastP := k
+        rem := Nat.sub st.rem 1 } &&
+    checkSweepExceptionsFuel checkChild l st &&
+    checkSweepExceptionsFuel checkChild r st
+
+/-- Fuel-indexed monolithic pure-kernel tree checker (strictly unconditional:
+    rejects `.shardRef` and `.assumeNotFermatHighExp`). Uses structural
+    recursion on `fuel : Nat` to avoid nested-inductive `brecOn` overhead. -/
+def checkNodeFuel : Nat → Div3Cert → PartitionState → Bool
+  | 0, _, _ => false
+  | fuel + 1, tree, st =>
+    match tree with
+    | .leaf reason => checkLeaf reason st
+    | .shardRef _ => false
+    | .assumeNotFermatHighExp => false
+    | .splitExp idx eNext wits cEq cGe =>
+      match st.entries[idx]? with
+      | none => false
+      | some x =>
+        !x.fixed &&
+        Nat.beq (Nat.mod x.e 2) 0 &&
+        Nat.beq (Nat.mod eNext 2) 0 &&
+        Nat.blt x.e eNext &&
+        checkEvenRange st.entries x.p wits
+          (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
+        checkNodeFuel fuel cEq { st with entries := updateEntry idx x.e true st.entries } &&
+        checkNodeFuel fuel cGe { st with entries := updateEntry idx eNext false st.entries }
+    | .branchNext ps T cTail =>
+      Nat.ble 1 st.rem &&
+      Nat.blt st.lastP T &&
+      checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
+      checkBranchesFuel (checkNodeFuel fuel) ps st T &&
+      checkNodeFuel fuel cTail { st with lastP := Nat.sub T 1 }
+    | .lastPrimeRange lo hi wits =>
+      checkLastPrimeRange st lo hi wits
+    | .twoPrimeSweep ln ld un ud lo hi depth exceptions =>
+      checkTwoPrimeSweepHeader st ln ld un ud lo hi depth exceptions &&
+      checkSweepExceptionsFuel (checkNodeFuel fuel) exceptions st
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts st.entries with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
+
+/-- Monolithic pure-kernel tree checker (strictly unconditional: rejects `.shardRef`
+    and `.assumeNotFermatHighExp`). -/
 def checkNode (tree : Div3Cert) (st : PartitionState) : Bool :=
-  match tree with
-  | .leaf reason => checkLeaf reason st
-  | .shardRef _ => false
-  | .splitExp idx eNext wits cEq cGe =>
-    match st.entries[idx]? with
-    | none => false
-    | some x =>
-      !x.fixed &&
-      Nat.beq (Nat.mod x.e 2) 0 &&
-      Nat.beq (Nat.mod eNext 2) 0 &&
-      Nat.blt x.e eNext &&
-      checkEvenRange st.entries x.p wits
-        (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
-      checkNode cEq { st with entries := updateEntry idx x.e true st.entries } &&
-      checkNode cGe { st with entries := updateEntry idx eNext false st.entries }
-  | .branchNext ps T cTail =>
-    Nat.ble 1 st.rem &&
-    Nat.blt st.lastP T &&
-    checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
-    checkBranches ps st T &&
-    checkNode cTail { st with lastP := Nat.sub T 1 }
-  | .lastPrimeRange lo hi wits =>
-    checkLastPrimeRange st lo hi wits
-  | .multilinearResolve lifts =>
-    match applyMultilinearLifts lifts st.entries with
-    | none => false
-    | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
-where
-  checkBranches :
-      List (Nat × Nat × List (Nat × ExpWitness) × Div3Cert) → PartitionState → Nat → Bool
-    | [], _, _ => true
-    | (p, eInit, wits, child) :: rest, st, T =>
-      let eMin := minExpForDiv3 p
-      Nat.blt st.lastP p && Nat.blt p T &&
-      Nat.beq (Nat.mod eInit 2) 0 && Nat.ble eMin eInit &&
-      checkEvenRange st.entries p wits (Nat.div (Nat.sub eInit eMin) 2) eMin &&
-      checkNode child
-        { entries := { p := p, e := eInit, fixed := false } :: st.entries
-          lastP := p
-          rem := Nat.sub st.rem 1 } &&
-      checkBranches rest st T
+  checkNodeFuel 64 tree st
 
 def findShardSpec (specs : List ShardSpec) (shardId : String) : Option ShardSpec :=
   specs.find? (fun s => s.shardId == shardId)
 
-/-- Skeleton checker accepting `.shardRef` leaves whose `ShardSpec.expectedState`
-    matches the current `PartitionState`. -/
-def checkSkeletonNode (tree : Div3Cert) (st : PartitionState) (specs : List ShardSpec) : Bool :=
-  match tree with
-  | .leaf reason => checkLeaf reason st
-  | .shardRef shardId =>
-    match findShardSpec specs shardId with
-    | some spec => beqState spec.expectedState st
-    | none => false
-  | .splitExp idx eNext wits cEq cGe =>
-    match st.entries[idx]? with
-    | none => false
-    | some x =>
-      !x.fixed &&
-      Nat.beq (Nat.mod x.e 2) 0 &&
-      Nat.beq (Nat.mod eNext 2) 0 &&
-      Nat.blt x.e eNext &&
-      checkEvenRange st.entries x.p wits
-        (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
-      checkSkeletonNode cEq { st with entries := updateEntry idx x.e true st.entries } specs &&
-      checkSkeletonNode cGe { st with entries := updateEntry idx eNext false st.entries } specs
-  | .branchNext ps T cTail =>
-    Nat.ble 1 st.rem &&
-    Nat.blt st.lastP T &&
-    checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
-    checkSkeletonBranches ps st T specs &&
-    checkSkeletonNode cTail { st with lastP := Nat.sub T 1 } specs
-  | .lastPrimeRange lo hi wits =>
-    checkLastPrimeRange st lo hi wits
-  | .multilinearResolve lifts =>
-    match applyMultilinearLifts lifts st.entries with
-    | none => false
-    | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
-where
-  checkSkeletonBranches :
-      List (Nat × Nat × List (Nat × ExpWitness) × Div3Cert) →
-      PartitionState → Nat → List ShardSpec → Bool
-    | [], _, _, _ => true
-    | (p, eInit, wits, child) :: rest, st, T, specs =>
-      let eMin := minExpForDiv3 p
-      Nat.blt st.lastP p && Nat.blt p T &&
-      Nat.beq (Nat.mod eInit 2) 0 && Nat.ble eMin eInit &&
-      checkEvenRange st.entries p wits (Nat.div (Nat.sub eInit eMin) 2) eMin &&
-      checkSkeletonNode child
-        { entries := { p := p, e := eInit, fixed := false } :: st.entries
-          lastP := p
-          rem := Nat.sub st.rem 1 } specs &&
-      checkSkeletonBranches rest st T specs
+/-- Fuel-indexed skeleton checker accepting `.shardRef` leaves whose
+    `ShardSpec.expectedState` matches the current `PartitionState`
+    (strictly unconditional: rejects `.assumeNotFermatHighExp`). -/
+def checkSkeletonNodeFuel : Nat → Div3Cert → PartitionState → List ShardSpec → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, tree, st, specs =>
+    match tree with
+    | .leaf reason => checkLeaf reason st
+    | .shardRef shardId =>
+      match findShardSpec specs shardId with
+      | some spec => beqState spec.expectedState st
+      | none => false
+    | .assumeNotFermatHighExp => false
+    | .splitExp idx eNext wits cEq cGe =>
+      match st.entries[idx]? with
+      | none => false
+      | some x =>
+        !x.fixed &&
+        Nat.beq (Nat.mod x.e 2) 0 &&
+        Nat.beq (Nat.mod eNext 2) 0 &&
+        Nat.blt x.e eNext &&
+        checkEvenRange st.entries x.p wits
+          (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
+        checkSkeletonNodeFuel fuel cEq { st with entries := updateEntry idx x.e true st.entries } specs &&
+        checkSkeletonNodeFuel fuel cGe { st with entries := updateEntry idx eNext false st.entries } specs
+    | .branchNext ps T cTail =>
+      Nat.ble 1 st.rem &&
+      Nat.blt st.lastP T &&
+      checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
+      checkBranchesFuel (fun c s => checkSkeletonNodeFuel fuel c s specs) ps st T &&
+      checkSkeletonNodeFuel fuel cTail { st with lastP := Nat.sub T 1 } specs
+    | .lastPrimeRange lo hi wits =>
+      checkLastPrimeRange st lo hi wits
+    | .twoPrimeSweep ln ld un ud lo hi depth exceptions =>
+      checkTwoPrimeSweepHeader st ln ld un ud lo hi depth exceptions &&
+      checkSweepExceptionsFuel (fun c s => checkSkeletonNodeFuel fuel c s specs) exceptions st
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts st.entries with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
 
-/-- Verify a single shard tree under its expected `PartitionState` (rejects nested `.shardRef`). -/
+/-- Skeleton checker accepting `.shardRef` leaves whose `ShardSpec.expectedState`
+    matches the current `PartitionState` (strictly unconditional: rejects
+    `.assumeNotFermatHighExp`). -/
+def checkSkeletonNode (tree : Div3Cert) (st : PartitionState) (specs : List ShardSpec) : Bool :=
+  checkSkeletonNodeFuel 64 tree st specs
+
+/-- Verify a single shard tree under its expected `PartitionState` (rejects nested `.shardRef`
+    and `.assumeNotFermatHighExp`). -/
 def checkShardTree (tree : Div3Cert) (st : PartitionState) : Bool :=
   checkNode tree st
 
-/-- Top-level pure-kernel checker for a sharded 7-prime refutation tree (`3 ∣ N ∧ ω(N) = 7`). -/
+/-- Top-level pure-kernel checker for a sharded 7-prime refutation tree (`3 ∣ N ∧ ω(N) = 7`).
+    Strictly unconditional: rejects `.assumeNotFermatHighExp`. -/
 def checkDiv3Omega8 (root : Div3Cert) (specs : List ShardSpec)
     (shards : String → Option Div3Cert) : Bool :=
   checkSkeletonNode root PartitionState.root specs &&
   specs.all fun spec =>
     match shards spec.shardId with
     | some shardTree => checkShardTree shardTree spec.expectedState
+    | none => false
+
+/-! ### Part 5: Explicitly Conditional Fermat-Stem High-Exponent Checker -/
+
+/-- Pure-kernel guard for the isolated conditional leaf `.assumeNotFermatHighExp`.
+    Matches ONLY states belonging to the high-exponent `{3, 5}` near-2 Euler-gap tail:
+    - Either the canonical 5-prime Fermat stem `{3, 5, 17, 257, 65537}` with
+      `v_3 ≥ 12, v_5 ≥ 16, v_17 ≥ 8, v_257 ≥ 16, v_65537 ≥ 10`, `rem = 2`,
+      and `65537 ≤ lastP` (where `p₆ ∈ (2^32, 2^33)` for high exponents),
+    - Or a 4-prime/5-prime `{3, 5}` high-exponent stem (`3, 5 ∈ entries`, `v_3 ≥ 12`,
+      `v_5 ≥ 16`) with `2 ≤ rem ≤ 3` whose Euler upper bound `uNum / uDen < 2` has
+      a tiny Euler gap (`(2 * uDen - uNum) * 50000 ≤ 4 * uDen` when `rem = 2`, or
+      `17, 257 ∈ entries` with `v_17 ≥ 8, v_257 ≥ 16` when `rem = 3`). -/
+def checkFermatHighExpState (st : PartitionState) : Bool :=
+  let card7 := Nat.beq (Nat.add st.entries.length st.rem) 7
+  let has35 := hasEntryGe 3 12 st.entries && hasEntryGe 5 16 st.entries
+  let lN := lNumOf st.entries
+  let lD := lDenOf st.entries
+  let uN := uNumOf st.entries
+  let uD := uDenOf st.entries
+  let twoLD := Nat.mul 2 lD
+  let fermat5 :=
+    Nat.beq st.rem 2 &&
+    Nat.ble 65537 st.lastP &&
+    has35 &&
+    hasEntryGe 17 8 st.entries &&
+    hasEntryGe 257 16 st.entries &&
+    hasEntryGe 65537 10 st.entries
+  let nearTwoTail4 :=
+    Nat.beq st.rem 3 &&
+    hasPrime 3 st.entries &&
+    hasPrime 5 st.entries &&
+    Nat.blt uN (Nat.mul 2 uD) &&
+    Nat.blt lN twoLD &&
+    Nat.ble (Nat.mul (Nat.sub twoLD lN) 100) lD
+  let nearTwoTail5 :=
+    Nat.beq st.rem 2 &&
+    hasPrime 3 st.entries &&
+    hasPrime 5 st.entries &&
+    Nat.blt uN (Nat.mul 2 uD) &&
+    Nat.blt lN twoLD &&
+    Nat.ble (Nat.mul (Nat.sub twoLD lN) 50000) (Nat.mul 4 lD)
+  card7 && (fermat5 || nearTwoTail4 || nearTwoTail5)
+
+/-- Fuel-indexed conditional monolithic tree checker accepting
+    `.assumeNotFermatHighExp` leaves when `checkFermatHighExpState st = true`
+    (rejects `.shardRef`). -/
+def checkConditionalNodeFuel : Nat → Div3Cert → PartitionState → Bool
+  | 0, _, _ => false
+  | fuel + 1, tree, st =>
+    match tree with
+    | .leaf reason => checkLeaf reason st
+    | .shardRef _ => false
+    | .assumeNotFermatHighExp => checkFermatHighExpState st
+    | .splitExp idx eNext wits cEq cGe =>
+      match st.entries[idx]? with
+      | none => false
+      | some x =>
+        !x.fixed &&
+        Nat.beq (Nat.mod x.e 2) 0 &&
+        Nat.beq (Nat.mod eNext 2) 0 &&
+        Nat.blt x.e eNext &&
+        checkEvenRange st.entries x.p wits
+          (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
+        checkConditionalNodeFuel fuel cEq { st with entries := updateEntry idx x.e true st.entries } &&
+        checkConditionalNodeFuel fuel cGe { st with entries := updateEntry idx eNext false st.entries }
+    | .branchNext ps T cTail =>
+      Nat.ble 1 st.rem &&
+      Nat.blt st.lastP T &&
+      checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
+      checkBranchesFuel (checkConditionalNodeFuel fuel) ps st T &&
+      checkConditionalNodeFuel fuel cTail { st with lastP := Nat.sub T 1 }
+    | .lastPrimeRange lo hi wits =>
+      checkLastPrimeRange st lo hi wits
+    | .twoPrimeSweep ln ld un ud lo hi depth exceptions =>
+      checkTwoPrimeSweepHeader st ln ld un ud lo hi depth exceptions &&
+      checkSweepExceptionsFuel (checkConditionalNodeFuel fuel) exceptions st
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts st.entries with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
+
+/-- Conditional monolithic tree checker accepting `.assumeNotFermatHighExp` leaves
+    when `checkFermatHighExpState st = true` (rejects `.shardRef`). -/
+def checkConditionalNode (tree : Div3Cert) (st : PartitionState) : Bool :=
+  checkConditionalNodeFuel 64 tree st
+
+/-- Fuel-indexed conditional skeleton checker accepting `.shardRef` and
+    `.assumeNotFermatHighExp`. -/
+def checkConditionalSkeletonNodeFuel : Nat → Div3Cert → PartitionState → List ShardSpec → Bool
+  | 0, _, _, _ => false
+  | fuel + 1, tree, st, specs =>
+    match tree with
+    | .leaf reason => checkLeaf reason st
+    | .shardRef shardId =>
+      match findShardSpec specs shardId with
+      | some spec => beqState spec.expectedState st
+      | none => false
+    | .assumeNotFermatHighExp => checkFermatHighExpState st
+    | .splitExp idx eNext wits cEq cGe =>
+      match st.entries[idx]? with
+      | none => false
+      | some x =>
+        !x.fixed &&
+        Nat.beq (Nat.mod x.e 2) 0 &&
+        Nat.beq (Nat.mod eNext 2) 0 &&
+        Nat.blt x.e eNext &&
+        checkEvenRange st.entries x.p wits
+          (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
+        checkConditionalSkeletonNodeFuel fuel cEq { st with entries := updateEntry idx x.e true st.entries } specs &&
+        checkConditionalSkeletonNodeFuel fuel cGe { st with entries := updateEntry idx eNext false st.entries } specs
+    | .branchNext ps T cTail =>
+      Nat.ble 1 st.rem &&
+      Nat.blt st.lastP T &&
+      checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T st.lastP) 1) (Nat.add st.lastP 1) &&
+      checkBranchesFuel (fun c s => checkConditionalSkeletonNodeFuel fuel c s specs) ps st T &&
+      checkConditionalSkeletonNodeFuel fuel cTail { st with lastP := Nat.sub T 1 } specs
+    | .lastPrimeRange lo hi wits =>
+      checkLastPrimeRange st lo hi wits
+    | .twoPrimeSweep ln ld un ud lo hi depth exceptions =>
+      checkTwoPrimeSweepHeader st ln ld un ud lo hi depth exceptions &&
+      checkSweepExceptionsFuel (fun c s => checkConditionalSkeletonNodeFuel fuel c s specs) exceptions st
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts st.entries with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
+
+/-- Conditional skeleton checker accepting `.shardRef` and `.assumeNotFermatHighExp`. -/
+def checkConditionalSkeletonNode (tree : Div3Cert) (st : PartitionState)
+    (specs : List ShardSpec) : Bool :=
+  checkConditionalSkeletonNodeFuel 64 tree st specs
+
+/-- Verify a single conditional shard tree under its expected `PartitionState`. -/
+def checkConditionalShardTree (tree : Div3Cert) (st : PartitionState) : Bool :=
+  checkConditionalNode tree st
+
+/-- Top-level pure-kernel checker for a conditional sharded 7-prime refutation tree
+    isolating `FermatStemHighExp`. -/
+def checkDiv3Omega8Conditional (root : Div3Cert) (specs : List ShardSpec)
+    (shards : String → Option Div3Cert) : Bool :=
+  checkConditionalSkeletonNode root PartitionState.root specs &&
+  specs.all fun spec =>
+    match shards spec.shardId with
+    | some shardTree => checkConditionalShardTree shardTree spec.expectedState
     | none => false
 
 end UALBF.QPN.Div3Omega8

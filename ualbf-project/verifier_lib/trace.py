@@ -1,6 +1,7 @@
 """Trace canonicalization, strict trace auditing, and sidecar verification."""
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -83,51 +84,48 @@ def canonicalize_trace(trace_path: str) -> str:
     return canonical_content
 
 
+_LEAN_OUTSIDE_RE = re.compile(r'--[^\n]*|/\-|"(?:[^"\\]|\\[\s\S])*"?')
+_LEAN_BLOCK_RE = re.compile(r"/\-|\-/")
+
+
 def _strip_lean_comments(source: str) -> str:
     """Strip Lean 4 line (`--`) and nested block (`/- ... -/`) comments."""
     result: list[str] = []
-    i = 0
+    pos = 0
     n = len(source)
     block_depth = 0
-    in_string = False
 
-    while i < n:
-        if block_depth > 0:
-            if source[i : i + 2] == "/-":
-                block_depth += 1
-                i += 2
-            elif source[i : i + 2] == "-/":
-                block_depth -= 1
-                i += 2
-            else:
-                if source[i] == "\n":
-                    result.append("\n")
-                i += 1
-        elif in_string:
-            if source[i] == "\\" and i + 1 < n:
-                result.append(source[i : i + 2])
-                i += 2
-            elif source[i] == '"':
-                in_string = False
-                result.append('"')
-                i += 1
-            else:
-                result.append(source[i])
-                i += 1
-        else:
-            if source[i : i + 2] == "--":
-                while i < n and source[i] != "\n":
-                    i += 1
-            elif source[i : i + 2] == "/-":
+    while pos < n:
+        if block_depth == 0:
+            match = _LEAN_OUTSIDE_RE.search(source, pos)
+            if match is None:
+                result.append(source[pos:])
+                break
+            start, end = match.span()
+            if start > pos:
+                result.append(source[pos:start])
+            tok = match.group()
+            if tok == "/-":
                 block_depth = 1
-                i += 2
-            elif source[i] == '"':
-                in_string = True
-                result.append('"')
-                i += 1
+            elif tok.startswith('"'):
+                result.append(tok)
+            pos = end
+        else:
+            match = _LEAN_BLOCK_RE.search(source, pos)
+            if match is None:
+                nl = source.count("\n", pos)
+                if nl:
+                    result.append("\n" * nl)
+                break
+            start, end = match.span()
+            nl = source.count("\n", pos, start)
+            if nl:
+                result.append("\n" * nl)
+            if match.group() == "/-":
+                block_depth += 1
             else:
-                result.append(source[i])
-                i += 1
+                block_depth -= 1
+            pos = end
     return "".join(result)
 
 

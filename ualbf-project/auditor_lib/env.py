@@ -30,6 +30,9 @@ TOP_LEVEL_MANIFESTS = (
     "docs_manifest.json",
     "README.md",
     "AGENTS.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "LICENSE",
 )
 
 GHOST_PRUNING_BINDINGS = {

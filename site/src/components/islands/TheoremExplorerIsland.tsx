@@ -623,9 +623,7 @@ export default function TheoremExplorerIsland({
                       <a href={thm.sourceUrl}>{thm.file}</a>
                     </td>
                     <td>
-                      <span class={thm.status === 'proven' ? 'pill pill-proven' : 'pill pill-conjectural'}>
-                        {thm.status}
-                      </span>
+                      <span class={thm.status === 'proven' ? 'p-ok' : 'p-cj'}>{thm.status}</span>
                     </td>
                     <td title={hydrated ? thm.checksum : undefined}>{thm.checksum.slice(0, 16)}…</td>
                   </tr>

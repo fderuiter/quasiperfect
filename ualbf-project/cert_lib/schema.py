@@ -382,6 +382,7 @@ CORE_THEOREMS = [
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
     "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
     "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_conditional_sound",
     "UALBF.QPN.SmallestPrimeBound.qpn_minPrime_ge_3",
     "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_minPrime_eq_3",
     "UALBF.QPN.SmallestPrimeBound.qpn_omega_le_14_minPrime_le_5",
@@ -503,6 +504,7 @@ CORE_THEOREMS = [
 CONJECTURAL_THEOREMS = [
     "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
     "UALBF.QPN.ABCBridge.qpn_abc_powerful_finiteness",
+    "UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_omega_ge_8_outside_fermat_high_exp",
 ]
 
 # No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.

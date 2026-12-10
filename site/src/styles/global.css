@@ -557,7 +557,9 @@ code {
   word-break: break-word;
 }
 
-.pill {
+.pill,
+.p-ok,
+.p-cj {
   display: inline-block;
   font-family: var(--font-mono);
   font-size: 0.75rem;
@@ -568,13 +570,15 @@ code {
   white-space: nowrap;
 }
 
-.pill-proven {
+.pill-proven,
+.p-ok {
   background: var(--ok-bg);
   color: var(--ok-text);
   border-color: var(--ok-border);
 }
 
-.pill-conjectural {
+.pill-conjectural,
+.p-cj {
   background: var(--purple-bg);
   color: var(--purple-text);
   border-color: var(--purple-border);
