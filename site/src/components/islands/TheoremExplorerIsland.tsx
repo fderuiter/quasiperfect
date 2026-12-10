@@ -610,7 +610,7 @@ export default function TheoremExplorerIsland({
                   >
                     <td>
                       <code>{thm.name}</code>
-                      <a href={`#${thm.slug}`} aria-label={`Link ${thm.name.slice(thm.name.lastIndexOf('.') + 1)}`}>
+                      <a href={`#${thm.slug}`} aria-label={`Permalink to ${thm.name.split('.').pop() ?? thm.name}`}>
                         #
                       </a>
                       {thm.hypothesisDependency && (

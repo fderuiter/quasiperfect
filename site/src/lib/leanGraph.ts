@@ -179,8 +179,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 2,
     row: 7,
     summary:
-      'Pure odd-square analytical lower bounds: N >= 2.35e13 unconditionally and N >= 1.52e43 for gcd(N, 15) = 1.',
-    imports: ['Basic', 'BasicProperties', 'PrasadSunitha'],
+      'Pure odd-square and valuation-floor analytical lower bounds (N >= 5.56e20 unconditionally, >= 1.06e52 when gcd(N,15)=1).',
+    imports: ['Basic', 'BasicProperties', 'Valuation', 'PrasadSunitha'],
   },
   {
     id: 'SmallestPrimeBound',
@@ -194,12 +194,23 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['PrasadSunitha'],
   },
   {
+    id: 'LargestPrimeFactor',
+    label: 'QPN.LargestPrimeFactor',
+    file: 'UALBF/QPN/LargestPrimeFactor.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 9,
+    summary:
+      'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
+    imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
     id: 'ValuationObstruction',
     label: 'QPN.ValuationObstruction',
     file: 'UALBF/QPN/ValuationObstruction.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 9,
+    row: 10,
     summary:
       'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
     imports: ['Obstruction', 'Valuation'],
