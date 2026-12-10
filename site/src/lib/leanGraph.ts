@@ -179,8 +179,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 2,
     row: 7,
     summary:
-      'Pure odd-square analytical lower bounds: N >= 2.35e13 unconditionally and N >= 1.52e43 for gcd(N, 15) = 1.',
-    imports: ['Basic', 'BasicProperties', 'PrasadSunitha'],
+      'Pure odd-square and valuation-floor analytical lower bounds (N >= 5.56e20 unconditionally, >= 1.06e52 when gcd(N,15)=1).',
+    imports: ['Basic', 'BasicProperties', 'Valuation', 'PrasadSunitha'],
   },
   {
     id: 'SmallestPrimeBound',

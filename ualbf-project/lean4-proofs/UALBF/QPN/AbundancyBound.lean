@@ -604,10 +604,13 @@ theorem qpn_totient_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound h_qpn h_coprime
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have hN_gt : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_cast : (15285071557677427358507559514565648611799881 : ℚ) ≤ (N : ℚ) := by
-      exact_mod_cast qpn_lower_bound_coprime_15_sq h_qpn h_coprime
+    have h_bound : 10685282602669324523155836166608201329511475446500449 ≤ N :=
+      qpn_lower_bound_coprime_15 h_qpn h_coprime
+    have h_cast :
+        (10685282602669324523155836166608201329511475446500449 : ℚ) ≤ (N : ℚ) := by
+      exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (15285071557677427358507559514565648611799881 : ℚ) := by norm_num
+        < (10685282602669324523155836166608201329511475446500449 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
@@ -637,10 +640,11 @@ theorem qpn_totient_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by
-      exact_mod_cast qpn_lower_bound_unconditional_sq h_qpn
+    have h_bound : 2105586731733234000015625 ≤ N :=
+      qpn_lower_bound_div_5_coprime_3 h_qpn h_coprime_3 h_div_5
+    have h_cast : (2105586731733234000015625 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (23520996524025 : ℚ) := by norm_num
+        < (2105586731733234000015625 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
@@ -692,10 +696,11 @@ theorem qpn_totient_bound_div_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have h_corr := correction_factor_bound_div_3 h_qpn h_div_3
   have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr (by omega)
   have h_N_ge : ((10 : ℚ) ^ 6) < (N : ℚ) := by
-    have h_cast : (23520996524025 : ℚ) ≤ (N : ℚ) := by
-      exact_mod_cast qpn_lower_bound_unconditional_sq h_qpn
+    have h_bound : 556558500778302984129 ≤ N :=
+      qpn_lower_bound_div_3 h_qpn h_div_3
+    have h_cast : (556558500778302984129 : ℚ) ≤ (N : ℚ) := by exact_mod_cast h_bound
     calc ((10 : ℚ) ^ 6)
-        < (23520996524025 : ℚ) := by norm_num
+        < (556558500778302984129 : ℚ) := by norm_num
       _ ≤ (N : ℚ) := h_cast
   have h_abund_bound : abundancy_index N < 2 + 1 / ((10 : ℚ) ^ 6) := by
     rw [h_abund]
