@@ -1296,18 +1296,53 @@ pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::e
                 count += 1;
                 let rec = crate::sidecar_resolver::UnresolvedCandidateRecord {
                     n_l,
-                    z,
-                    required_s_r,
+                    z: z.clone(),
+                    required_s_r: required_s_r.clone(),
                     reason,
                 };
-                let outcome = crate::sidecar_resolver::resolve_candidate(
-                    &rec,
-                    crate::sidecar_resolver::SidecarResolutionBudget::from_env(),
-                );
+                let (outcome, witness_opt) =
+                    crate::sidecar_resolver::resolve_candidate_with_witness(
+                        &rec,
+                        crate::sidecar_resolver::SidecarResolutionBudget::from_env(),
+                    );
                 println!(
                     "Audit Unresolved Candidate #{}: outcome = {:?}",
                     count, outcome
                 );
+                match outcome {
+                    crate::biguint_verify::CandidateCheckOutcome::ProvenNonMatch => {
+                        let Some(witness) = witness_opt else {
+                            return Err(format!(
+                                "Audit failed on unresolved candidate #{} (z={}): missing resolution witness.",
+                                count, z
+                            )
+                            .into());
+                        };
+                        if witness.factors.len() != witness.prime_certs.len()
+                            || witness.computed_s_r == witness.required_s_r
+                        {
+                            return Err(format!(
+                                "Audit failed on unresolved candidate #{} (z={}): invalid resolution witness.",
+                                count, z
+                            )
+                            .into());
+                        }
+                    }
+                    crate::biguint_verify::CandidateCheckOutcome::Match => {
+                        return Err(format!(
+                            "Audit failed on unresolved candidate #{} (z={}): quasiperfect match detected (sigma(z^2) == {}).",
+                            count, z, required_s_r
+                        )
+                        .into());
+                    }
+                    crate::biguint_verify::CandidateCheckOutcome::Unresolved { reason, .. } => {
+                        return Err(format!(
+                            "Audit failed on unresolved candidate #{} (z={}): candidate remains unresolved ({}).",
+                            count, z, reason
+                        )
+                        .into());
+                    }
+                }
                 continue;
             }
             _ => return Err(format!("Unexpected event in sidecar log line: {}", trimmed).into()),
@@ -1347,9 +1382,11 @@ pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::e
         );
 
         if !exceeds_512 && !exceeds_bound {
-            println!(
-                "  - WARNING: Candidate did not trigger overflow/bound conditions as expected."
-            );
+            return Err(format!(
+                "Audit failed on overflow candidate #{} (p={}, pow={}): failed both 512-bit overflow and target_bound (10^{}) checks.",
+                count, p, pow_val, target_max_log10
+            )
+            .into());
         } else {
             println!("  - Status: MATHEMATICALLY AUDITED & VALIDATED (Pruned due to out-of-bounds/overflow)");
         }

@@ -10,11 +10,90 @@ use std::panic::catch_unwind;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+fn deserialize_decimal_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct DecimalStringVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for DecimalStringVisitor {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a decimal string or non-negative integer")
+        }
+
+        fn visit_u64<E>(self, v: u64) -> Result<String, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_u128<E>(self, v: u128) -> Result<String, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<String, E> {
+            Ok(v.to_string())
+        }
+
+        fn visit_string<E>(self, v: String) -> Result<String, E> {
+            Ok(v)
+        }
+    }
+
+    deserializer.deserialize_any(DecimalStringVisitor)
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct CompositenessWitness {
-    pub candidate: u64,
+    #[serde(deserialize_with = "deserialize_decimal_string")]
+    pub candidate: String,
     pub witness_type: String,
-    pub witness: u64,
+    #[serde(deserialize_with = "deserialize_decimal_string")]
+    pub witness: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct PrimeFactorPower {
+    #[serde(deserialize_with = "deserialize_decimal_string")]
+    pub p: String,
+    pub e: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PrimalityCertificate {
+    SmallPrime {
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        n: String,
+    },
+    Pocklington {
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        n: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        a: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        f: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        r: String,
+        factors: Vec<PrimeFactorPower>,
+        sub_certs: Vec<PrimalityCertificate>,
+    },
+    Bls {
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        n: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        a: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        f: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        r: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        bls_s: String,
+        #[serde(deserialize_with = "deserialize_decimal_string")]
+        bls_r: String,
+        factors: Vec<PrimeFactorPower>,
+        sub_certs: Vec<PrimalityCertificate>,
+    },
 }
 
 const COMPOSITENESS_WITNESS_SHARDS: usize = 64;
@@ -628,7 +707,28 @@ fn rho_factor_composite_u256_inner(n: Uint) -> FactorizationResult {
             let mut v: smallvec::SmallVec<[Uint; 8]> =
                 fact.factors.into_iter().map(Uint::from_u128).collect();
             v.sort_unstable();
-            FactorizationResult::Complete(v)
+            // Treat third-party factorization strictly as an untrusted hint:
+            // require exact product equality and a valid primality certificate for every factor.
+            let mut prod = Uint::one();
+            let mut all_verified = !v.is_empty();
+            for &p in &v {
+                if p <= Uint::one() || generate_pocklington_certificate(p).is_none() {
+                    all_verified = false;
+                    break;
+                }
+                match prod.checked_mul(p) {
+                    Some(next) => prod = next,
+                    None => {
+                        all_verified = false;
+                        break;
+                    }
+                }
+            }
+            if all_verified && prod == n {
+                FactorizationResult::Complete(v)
+            } else {
+                FactorizationResult::Failure(n)
+            }
         } else {
             FactorizationResult::Failure(n)
         }
@@ -780,44 +880,102 @@ pub fn pollard_rho_brent_u256(n: Uint) -> Option<Uint> {
 }
 
 pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
-    let n_u64 = n.try_as_u64()?;
-    if n_u64 <= 1 {
+    if n <= Uint::one() {
         return None;
     }
 
-    let bases_12: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
-    for &b in &bases_12 {
-        if n_u64 == b {
-            return None;
+    if let Some(n_u64) = n.try_as_u64() {
+        let bases_12: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+        for &b in &bases_12 {
+            if n_u64 == b {
+                return None;
+            }
+            if n_u64.is_multiple_of(b) {
+                return Some(CompositenessWitness {
+                    candidate: n_u64.to_string(),
+                    witness_type: "divisor".to_string(),
+                    witness: b.to_string(),
+                });
+            }
         }
-        if n_u64.is_multiple_of(b) {
+
+        let n_u128 = n_u64 as u128;
+        let n_minus_1 = n_u128 - 1;
+        let d_raw = n_u64 - 1;
+        let s = d_raw.trailing_zeros();
+        let d = (d_raw >> s) as u128;
+
+        for &base in &bases_12 {
+            let mut x = pow_mod_u128(base as u128, d, n_u128);
+            if x == 1 || x == n_minus_1 {
+                continue;
+            }
+            let mut composite = true;
+            for _ in 0..(s - 1) {
+                x = mul_mod_u128(x, x, n_u128);
+                if x == 1 {
+                    return Some(CompositenessWitness {
+                        candidate: n_u64.to_string(),
+                        witness_type: "miller_rabin".to_string(),
+                        witness: base.to_string(),
+                    });
+                }
+                if x == n_minus_1 {
+                    composite = false;
+                    break;
+                }
+            }
+            if composite {
+                return Some(CompositenessWitness {
+                    candidate: n_u64.to_string(),
+                    witness_type: "miller_rabin".to_string(),
+                    witness: base.to_string(),
+                });
+            }
+        }
+
+        return None;
+    }
+
+    let bases: [u32; 20] = [
+        2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71,
+    ];
+    for &b in &bases {
+        let b_u = Uint::from_u32(b);
+        if n % b_u == Uint::zero() {
             return Some(CompositenessWitness {
-                candidate: n_u64,
+                candidate: n.to_string(),
                 witness_type: "divisor".to_string(),
-                witness: b,
+                witness: b.to_string(),
             });
         }
     }
 
-    let n_u128 = n_u64 as u128;
-    let n_minus_1 = n_u128 - 1;
-    let d_raw = n_u64 - 1;
-    let s = d_raw.trailing_zeros();
-    let d = (d_raw >> s) as u128;
+    let mut d = n - Uint::one();
+    let mut s = 0u32;
+    while d & Uint::one() == Uint::zero() {
+        d >>= 1;
+        s += 1;
+    }
+    let n_minus_1 = n - Uint::one();
 
-    for &base in &bases_12 {
-        let mut x = pow_mod_u128(base as u128, d, n_u128);
-        if x == 1 || x == n_minus_1 {
+    for &base_u32 in &bases {
+        let a = Uint::from_u32(base_u32);
+        if a >= n {
+            continue;
+        }
+        let mut x = modpow_u256(a, d, n);
+        if x == Uint::one() || x == n_minus_1 {
             continue;
         }
         let mut composite = true;
-        for _ in 0..(s - 1) {
-            x = mul_mod_u128(x, x, n_u128);
-            if x == 1 {
+        for _ in 0..s.saturating_sub(1) {
+            x = mul_mod_u256(x, x, n);
+            if x == Uint::one() {
                 return Some(CompositenessWitness {
-                    candidate: n_u64,
+                    candidate: n.to_string(),
                     witness_type: "miller_rabin".to_string(),
-                    witness: base,
+                    witness: base_u32.to_string(),
                 });
             }
             if x == n_minus_1 {
@@ -827,9 +985,9 @@ pub fn find_compositeness_witness(n: Uint) -> Option<CompositenessWitness> {
         }
         if composite {
             return Some(CompositenessWitness {
-                candidate: n_u64,
+                candidate: n.to_string(),
                 witness_type: "miller_rabin".to_string(),
-                witness: base,
+                witness: base_u32.to_string(),
             });
         }
     }
@@ -883,19 +1041,37 @@ pub fn verified_is_prime_low(n: Uint) -> bool {
     true
 }
 
-pub fn generate_and_verify_pocklington(n: Uint) -> bool {
-    #[cfg(test)]
-    POCKLINGTON_CALLS.with(|c| c.set(c.get() + 1));
+const SMALL_PRIME_CERT_LIMIT: u64 = 1026 * 1026;
 
-    if n <= Uint::one() {
-        return false;
+pub fn generate_pocklington_certificate(n: Uint) -> Option<PrimalityCertificate> {
+    generate_pocklington_certificate_inner(n, 0)
+}
+
+fn generate_pocklington_certificate_inner(n: Uint, depth: u32) -> Option<PrimalityCertificate> {
+    if n <= Uint::one() || depth > 24 {
+        return None;
+    }
+    if let Some(n_u64) = n.try_as_u64() {
+        if n_u64 < SMALL_PRIME_CERT_LIMIT {
+            return if verified_is_prime_low(n) {
+                Some(PrimalityCertificate::SmallPrime {
+                    n: n_u64.to_string(),
+                })
+            } else {
+                None
+            };
+        }
     }
     if n == Uint::from_u32(2) {
-        return true;
+        return Some(PrimalityCertificate::SmallPrime { n: "2".to_string() });
     }
+    if n % Uint::from_u32(2) == Uint::zero() {
+        return None;
+    }
+
     let n_minus_1 = n - Uint::one();
     let mut f = Uint::one();
-    let mut unique_prime_factors = Vec::new();
+    let mut factor_powers: Vec<(Uint, u32)> = Vec::new();
     let mut remaining = n_minus_1;
 
     let small_primes: [u32; 25] = [
@@ -905,11 +1081,13 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
     for &p in &small_primes {
         let p_u = Uint::from_u32(p);
         if remaining % p_u == Uint::zero() {
-            unique_prime_factors.push(p_u);
+            let mut mult = 0u32;
             while remaining % p_u == Uint::zero() {
                 f *= p_u;
                 remaining /= p_u;
+                mult += 1;
             }
+            factor_powers.push((p_u, mult));
         }
     }
 
@@ -917,30 +1095,36 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
     let mut is_bls = if is_pocklington {
         false
     } else {
-        f.checked_mul(f)
-            .and_then(|f2| f2.checked_mul(f))
-            .is_none_or(|f3| f3 > n_minus_1)
+        f % Uint::from_u32(2) == Uint::zero()
+            && (n_minus_1 / f) % Uint::from_u32(2) == Uint::one()
+            && f.checked_mul(f)
+                .and_then(|f2| f2.checked_mul(f))
+                .is_none_or(|f3| f3 > n_minus_1)
     };
 
     if remaining > Uint::one() && !is_pocklington && !is_bls {
-        if verified_is_prime(remaining) {
+        if generate_pocklington_certificate_inner(remaining, depth + 1).is_some() {
             f *= remaining;
-            unique_prime_factors.push(remaining);
+            factor_powers.push((remaining, 1));
         } else {
             let limit_256 = (Uint::one() << 256) - Uint::one();
             if remaining <= limit_256 {
-                let facs = match quick_factor_u256(remaining) {
+                let mut facs = match quick_factor_u256(remaining) {
                     FactorizationResult::Complete(facs) => facs,
                     FactorizationResult::Partial { known_factors, .. } => known_factors,
                     FactorizationResult::Failure(_) => smallvec::SmallVec::new(),
                 };
-                let mut last_p = Uint::zero();
-                for p in facs {
-                    f *= p;
-                    if p != last_p {
-                        unique_prime_factors.push(p);
-                        last_p = p;
+                facs.sort_unstable();
+                let mut idx = 0;
+                while idx < facs.len() {
+                    let p = facs[idx];
+                    let mut mult = 0u32;
+                    while idx < facs.len() && facs[idx] == p {
+                        f *= p;
+                        mult += 1;
+                        idx += 1;
                     }
+                    factor_powers.push((p, mult));
                 }
             }
         }
@@ -948,30 +1132,49 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
         is_bls = if is_pocklington {
             false
         } else {
-            f.checked_mul(f)
-                .and_then(|f2| f2.checked_mul(f))
-                .is_none_or(|f3| f3 > n_minus_1)
+            f % Uint::from_u32(2) == Uint::zero()
+                && (n_minus_1 / f) % Uint::from_u32(2) == Uint::one()
+                && f.checked_mul(f)
+                    .and_then(|f2| f2.checked_mul(f))
+                    .is_none_or(|f3| f3 > n_minus_1)
         };
     }
 
     if !is_pocklington && !is_bls {
-        return false;
+        return None;
     }
 
-    let bases: [u32; 10] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29];
+    let r_val = n_minus_1 / f;
+    if f.checked_mul(r_val) != Some(n_minus_1) {
+        return None;
+    }
+
+    let mut sub_certs = Vec::with_capacity(factor_powers.len());
+    for &(q, _) in &factor_powers {
+        let cert = generate_pocklington_certificate_inner(q, depth + 1)?;
+        sub_certs.push(cert);
+    }
+
+    let bases: [u32; 20] = [
+        2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71,
+    ];
     for &base in &bases {
         let a = Uint::from_u32(base);
         if a % n == Uint::zero() {
             continue;
         }
         if modpow_u256(a, n_minus_1, n) != Uint::one() {
-            return false;
+            return None;
         }
 
         let mut valid_a = true;
-        for &q in &unique_prime_factors {
+        for &(q, _) in &factor_powers {
             let exponent = n_minus_1 / q;
             let a_pow = modpow_u256(a, exponent, n);
+            if a_pow == Uint::one() {
+                valid_a = false;
+                break;
+            }
             let a_pow_minus_1 = if a_pow == Uint::zero() {
                 n - Uint::one()
             } else {
@@ -985,44 +1188,72 @@ pub fn generate_and_verify_pocklington(n: Uint) -> bool {
         }
 
         if valid_a {
+            let factors_json: Vec<PrimeFactorPower> = factor_powers
+                .iter()
+                .map(|&(q, e)| PrimeFactorPower {
+                    p: q.to_string(),
+                    e,
+                })
+                .collect();
             if is_pocklington {
-                return true;
+                return Some(PrimalityCertificate::Pocklington {
+                    n: n.to_string(),
+                    a: a.to_string(),
+                    f: f.to_string(),
+                    r: r_val.to_string(),
+                    factors: factors_json,
+                    sub_certs,
+                });
             } else if is_bls {
-                let r_val = n_minus_1 / f;
-                let double_f = f.checked_mul(Uint::from_u32(2)).unwrap_or(Uint::MAX);
-                let q_div = r_val / double_f;
-                let r_rem = r_val % double_f;
-                let (q, r, r_is_negative) = if r_rem <= f {
-                    (q_div, r_rem, false)
-                } else {
-                    (q_div + Uint::one(), double_f - r_rem, true)
-                };
+                let two_f = f.checked_mul(Uint::from_u32(2))?;
+                let bls_s = r_val / two_f;
+                let bls_r = r_val % two_f;
 
-                let mut is_composite = false;
-                if !r_is_negative {
-                    if let Some(r_sq_val) = r.checked_mul(r) {
-                        if let Some(eight_q_val) = Uint::from_u32(8).checked_mul(q) {
-                            if r_sq_val >= eight_q_val {
-                                let diff = r_sq_val - eight_q_val;
-                                let s = diff.isqrt();
-                                if s * s == diff {
-                                    if let Some(s_plus_2) = s.checked_add(Uint::from_u32(2)) {
-                                        if r >= s_plus_2 {
-                                            is_composite = true;
-                                        }
-                                    }
-                                }
+                let bls_ok = if bls_s == Uint::zero() || bls_r > f {
+                    true
+                } else {
+                    match (
+                        bls_r.checked_mul(bls_r),
+                        Uint::from_u32(8).checked_mul(bls_s),
+                    ) {
+                        (Some(r_sq), Some(eight_s)) => {
+                            if r_sq < eight_s {
+                                true
+                            } else {
+                                let diff = r_sq - eight_s;
+                                let t = diff.isqrt();
+                                t * t != diff
                             }
                         }
+                        _ => false,
                     }
-                }
+                };
 
-                return !is_composite;
+                if bls_ok {
+                    return Some(PrimalityCertificate::Bls {
+                        n: n.to_string(),
+                        a: a.to_string(),
+                        f: f.to_string(),
+                        r: r_val.to_string(),
+                        bls_s: bls_s.to_string(),
+                        bls_r: bls_r.to_string(),
+                        factors: factors_json,
+                        sub_certs,
+                    });
+                }
+                return None;
             }
         }
     }
 
-    false
+    None
+}
+
+pub fn generate_and_verify_pocklington(n: Uint) -> bool {
+    #[cfg(test)]
+    POCKLINGTON_CALLS.with(|c| c.set(c.get() + 1));
+
+    generate_pocklington_certificate(n).is_some()
 }
 
 pub fn verified_is_prime(n: Uint) -> bool {
@@ -1043,58 +1274,10 @@ pub fn verified_is_prime(n: Uint) -> bool {
         }
     }
 
-    let bases: [u32; 20] = [
-        2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71,
-    ];
-
-    for &b in &bases {
-        if n == Uint::from_u128(b as u128) {
-            return true;
+    if let Some(witness) = find_compositeness_witness(n) {
+        if is_compositeness_witness_recording_enabled() || is_scoped_witness_capture_active() {
+            add_compositeness_witness(witness);
         }
-    }
-
-    for &b in &bases {
-        if n % Uint::from_u128(b as u128) == Uint::zero() {
-            return false;
-        }
-    }
-
-    let mut d = n - Uint::one();
-    let mut s = 0;
-    while d & Uint::one() == Uint::zero() {
-        d >>= 1;
-        s += 1;
-    }
-
-    let mut is_mr_prime = true;
-    for &base_u32 in &bases {
-        let a = Uint::from_u128(base_u32 as u128);
-        if a >= n {
-            continue;
-        }
-        let mut x = modpow_u256(a, d, n);
-        if x == Uint::one() || x == n - Uint::one() {
-            continue;
-        }
-        let mut composite = true;
-        for _ in 0..(s - 1) {
-            x = mul_mod_u256(x, x, n);
-            if x == Uint::one() {
-                is_mr_prime = false;
-                break;
-            }
-            if x == n - Uint::one() {
-                composite = false;
-                break;
-            }
-        }
-        if !is_mr_prime || composite {
-            is_mr_prime = false;
-            break;
-        }
-    }
-
-    if !is_mr_prime {
         return false;
     }
 

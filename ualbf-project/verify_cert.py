@@ -46,11 +46,13 @@ from verifier_lib.trace import (
     verify_meta_certificate_sidecars,
     verify_meta_certificate_traces,
     verify_sidecar_file,
+    verify_sidecar_resolution_bundle,
     verify_trace_file,
 )
 from verifier_lib.witnesses import (
     verify_compositeness_witnesses,
     verify_lattice_witnesses,
+    verify_primality_witnesses,
 )
 
 # Pinned trusted signer public key (resolved at verification time via env_util,
@@ -88,9 +90,11 @@ __all__ = [
     "verify_meta_certificate",
     "verify_meta_certificate_sidecars",
     "verify_meta_certificate_traces",
+    "verify_primality_witnesses",
     "verify_proof_tree_bundle",
     "verify_proof_tree_file",
     "verify_sidecar_file",
+    "verify_sidecar_resolution_bundle",
     "verify_telemetry_paths",
     "verify_trace_file",
 ]
