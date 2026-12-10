@@ -1445,7 +1445,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     let s : SearchState :=
       { n_l := ctx.forcedDiv, s_l := 0, last_idx := 0, factors := #[],
         sigma_factors := #[], sigma_factors_u64 := #[], active_mask := #[],
-        sigma_mod24 := 0, sigma_mod72 := 0, sigma_mod5 := 0, special_factor_parity := 0 }
+        sigma_mod24 := 0, sigma_mod72 := 0, sigma_mod5 := 0, sigma_chi16 := 0 }
     have hgt : bound < N := ruleA_safe s bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
     omega
   | sieveMod8 p e q =>
@@ -2021,6 +2021,324 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       rw [← hcard] at heven
       rcases hodd_special with ⟨k, hk⟩
       omega
+  | mod16Conservation =>
+    unfold checkLeaf at hleaf
+    cases hfs : ctx.fixedSuffix with
+    | some z =>
+      rw [hfs] at hleaf
+      simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true',
+        beq_eq_false_iff_ne] at hleaf
+      have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+      have hmod16 : sigma N % 16 = 3 := UALBF.QPN.Obstruction.qpn_mod_16_eq_3 h_qpn
+      by_cases hz1 : z = 1
+      · subst hz1
+        simp only [beq_self_eq_true, ↓reduceIte] at hleaf
+        have hN_pref : N = ctx.prefixProd := by simpa using hNz
+        rw [hN_pref, ← hctx.prefix_sigma] at hmod16
+        exact hleaf hmod16
+      · have hz_beq : (z == 1) = false := by simp [hz1]
+        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
+        have hz_pos : 0 < z * z := by
+          by_contra h0
+          have : z * z = 0 := by omega
+          rw [this, Nat.mul_zero] at hNz
+          have := h_qpn.1
+          omega
+        have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+          (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+        have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (z * z) := by
+          have hdiv_eq : N / ctx.prefixProd = z * z := by
+            rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+          rw [hctx.prefix_sigma, ← hdiv_eq]
+          conv_lhs => rw [hN_eq]
+          unfold sigma
+          exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+        rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
+        exact hleaf hmod16
+    | none =>
+      rw [hfs] at hleaf
+      simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', nat_beq_eq_beq,
+        nat_mod_eq, nat_mul_eq, nat_blt_eq_decide, beq_eq_false_iff_ne, beq_iff_eq,
+        decide_eq_true_eq] at hleaf
+      rcases hleaf with ⟨hmod16_ne, hno_more | ⟨⟨hmod4_eq1, hhi_no1⟩, hno_fits⟩⟩
+      · rcases hno_more with ⟨hhi_empty, hbound_lt⟩
+        have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
+        have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+          (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+        have hdiv_one : N / ctx.prefixProd = 1 := by
+          by_contra hne1
+          obtain ⟨q, hq_prime, hq_dvd_div⟩ := Nat.exists_prime_and_dvd hne1
+          have hq_dvd : q ∣ N := by
+            rw [hN_eq]
+            exact dvd_mul_of_dvd_right hq_dvd_div _
+          have hnot_pref : ¬ (q ∣ ctx.prefixProd) := by
+            intro hq_pref
+            have hq_gcd : q ∣ Nat.gcd ctx.prefixProd (N / ctx.prefixProd) :=
+              Nat.dvd_gcd hq_pref hq_dvd_div
+            rw [hctx.prefix_coprime.gcd_eq_one] at hq_gcd
+            have := hq_prime.two_le
+            have := Nat.le_of_dvd (by decide) hq_gcd
+            omega
+          have hnot_hi : ∀ k, (q, k) ∉ ctx.higherDivs := by
+            intro k hm
+            rw [hhi_nil] at hm
+            exact List.not_mem_nil hm
+          have hq_min : ctx.minPrime ≤ q :=
+            hctx.min_prime_le q hq_prime hq_dvd hnot_pref hnot_hi
+          have hq_ge3 : 3 ≤ q := by
+            have h2 := hq_prime.two_le
+            have hne2 : q ≠ 2 := by
+              rintro rfl
+              rcases (qpn_is_odd_square h_qpn).1 with ⟨t, ht⟩
+              rcases hq_dvd with ⟨s, hs⟩
+              omega
+            omega
+          have hq_max : max 3 ctx.minPrime ≤ q := Nat.max_le.mpr ⟨hq_ge3, hq_min⟩
+          have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+          have hqm : q ∣ m :=
+            Nat.Prime.dvd_of_dvd_pow hq_prime (by rw [← hm_sq]; exact hq_dvd)
+          have hq2_dvd : q * q ∣ N := by
+            rcases hqm with ⟨k, rfl⟩
+            rw [hm_sq]
+            exact ⟨k * k, by ring⟩
+          have hcop_pref : ctx.prefixProd.Coprime (q * q) := by
+            have h1 : ctx.prefixProd.Coprime q :=
+              (hq_prime.coprime_iff_not_dvd.mpr hnot_pref).symm
+            exact h1.mul_right h1
+          have hforced_eq : ctx.forcedDiv = ctx.prefixProd := by
+            unfold BranchCtx.forcedDiv
+            rw [hhi_nil]
+            simp [higherDivProd]
+          have hmul_dvd : ctx.forcedDiv * (q * q) ∣ N := by
+            rw [hforced_eq]
+            exact Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop_pref hctx.prefix_dvd hq2_dvd
+          have hmul_le : ctx.forcedDiv * (q * q) ≤ N := Nat.le_of_dvd h_qpn.1 hmul_dvd
+          have hq_le : ctx.forcedDiv * (max 3 ctx.minPrime * max 3 ctx.minPrime) ≤
+              ctx.forcedDiv * (q * q) :=
+            Nat.mul_le_mul_left _ (Nat.mul_le_mul hq_max hq_max)
+          omega
+        have hN_pref : N = ctx.prefixProd := by
+          rw [hdiv_one, Nat.mul_one] at hN_eq
+          exact hN_eq
+        have hmod16 : sigma N % 16 = 3 := UALBF.QPN.Obstruction.qpn_mod_16_eq_3 h_qpn
+        rw [hN_pref, ← hctx.prefix_sigma] at hmod16
+        exact hmod16_ne hmod16
+      · have hcons := UALBF.QPN.PrasadSunitha.qpn_mod16_conservation h_qpn
+        have hrem_ne1 : ∀ q ∈ N.primeFactors, ¬ (q ∣ ctx.prefixProd) → q % 4 ≠ 1 := by
+          intro q hq_pf hnot_pref hq4
+          have hq_prime : q.Prime := (Nat.mem_primeFactors.mp hq_pf).1
+          have hq_dvd : q ∣ N := (Nat.mem_primeFactors.mp hq_pf).2.1
+          have hnot_hi : ∀ k, (q, k) ∉ ctx.higherDivs := by
+            intro k hmem
+            rw [List.all_eq_true] at hhi_no1
+            have hbad := hhi_no1 (q, k) hmem
+            simp only [Bool.not_eq_true', beq_eq_false_iff_ne] at hbad
+            exact hbad hq4
+          have hq_min : ctx.minPrime ≤ q :=
+            hctx.min_prime_le q hq_prime hq_dvd hnot_pref hnot_hi
+          have hq_ge5 : 5 ≤ q := by
+            have := hq_prime.two_le
+            omega
+          have hq1_spec :
+              ∀ m, nextMod4Eq1 m % 4 = 1 ∧ ∀ x, m ≤ x → x % 4 = 1 → nextMod4Eq1 m ≤ x := by
+            intro m
+            unfold nextMod4Eq1
+            simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_add_eq, beq_iff_eq]
+            split
+            · exact ⟨by omega, fun x _ _ => by omega⟩
+            · split
+              · exact ⟨by omega, fun x _ _ => by omega⟩
+              · split
+                · exact ⟨by omega, fun x _ _ => by omega⟩
+                · exact ⟨by omega, fun x _ _ => by omega⟩
+          have hq1_le : nextMod4Eq1 (max 5 ctx.minPrime) ≤ q :=
+            (hq1_spec (max 5 ctx.minPrime)).2 q (Nat.max_le.mpr ⟨hq_ge5, hq_min⟩) hq4
+          have hq1_mod4 : nextMod4Eq1 (max 5 ctx.minPrime) % 4 = 1 :=
+            (hq1_spec (max 5 ctx.minPrime)).1
+          have hforced_q2 : ctx.forcedDiv * (q * q) ≤ N := by
+            have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+            have hqm : q ∣ m :=
+              Nat.Prime.dvd_of_dvd_pow hq_prime (by rw [← hm_sq]; exact hq_dvd)
+            have hq2_dvd : q * q ∣ N := by
+              rcases hqm with ⟨k, rfl⟩
+              rw [hm_sq]
+              exact ⟨k * k, by ring⟩
+            have hcop_pref : ctx.prefixProd.Coprime (q * q) := by
+              have h1 : ctx.prefixProd.Coprime q :=
+                (hq_prime.coprime_iff_not_dvd.mpr hnot_pref).symm
+              exact h1.mul_right h1
+            have hcop_hi : (higherDivProd ctx.higherDivs).Coprime (q * q) := by
+              have hq_not_map : q ∉ ctx.higherDivs.map Prod.fst := by
+                intro hm
+                rw [List.mem_map] at hm
+                rcases hm with ⟨⟨p', k'⟩, hpk, rfl⟩
+                exact hnot_hi k' hpk
+              have h1 : q.Coprime (higherDivProd ctx.higherDivs) :=
+                higherDivProd_coprime_prime hq_prime ctx.higherDivs
+                  (fun p k hm => (hctx.higher_valid p k hm).1) hq_not_map
+              exact h1.symm.mul_right h1.symm
+            have hcop_forced : ctx.forcedDiv.Coprime (q * q) := by
+              unfold BranchCtx.forcedDiv
+              exact hcop_pref.mul_left hcop_hi
+            have hmul_dvd : ctx.forcedDiv * (q * q) ∣ N :=
+              Nat.Coprime.mul_dvd_of_dvd_of_dvd hcop_forced (forcedDiv_dvd hctx) hq2_dvd
+            exact Nat.le_of_dvd h_qpn.1 hmul_dvd
+          have haux_contra : ∀ (fuel q0 : Nat),
+              noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv q0 fuel = true →
+              q0 % 4 = 1 → q0 ≤ q → False := by
+            intro fuel
+            induction fuel with
+            | zero =>
+              intro q0 h0 _ hq0_le
+              unfold noMod4Eq1PrimeFitsAux at h0
+              simp only [nat_blt_eq_decide, nat_mul_eq, decide_eq_true_eq] at h0
+              have hle : ctx.forcedDiv * (q0 * q0) ≤ ctx.forcedDiv * (q * q) :=
+                Nat.mul_le_mul_left _ (Nat.mul_le_mul hq0_le hq0_le)
+              omega
+            | succ fuel' ih =>
+              intro q0 hs hq0_4 hq0_le
+              unfold noMod4Eq1PrimeFitsAux at hs
+              rw [cond_eq_ite] at hs
+              split at hs
+              · rename_i hlt
+                simp only [nat_blt_eq_decide, nat_mul_eq, decide_eq_true_eq] at hlt
+                have hle : ctx.forcedDiv * (q0 * q0) ≤ ctx.forcedDiv * (q * q) :=
+                  Nat.mul_le_mul_left _ (Nat.mul_le_mul hq0_le hq0_le)
+                omega
+              · rw [cond_eq_ite] at hs
+                split at hs
+                · exact Bool.false_ne_true hs
+                · rename_i hnot_cand
+                  have hne : q0 ≠ q := by
+                    intro heq
+                    subst heq
+                    apply hnot_cand
+                    have hp_b : isPrimeBool q0 = true := isPrimeBool_complete hq_prime
+                    have hnot_ex : ctx.hasExactPrime q0 = false := by
+                      cases h : ctx.hasExactPrime q0
+                      · rfl
+                      · exfalso
+                        unfold BranchCtx.hasExactPrime at h
+                        simp only [nat_beq_eq_beq, List.any_eq_true, beq_iff_eq] at h
+                        rcases h with ⟨⟨p', e'⟩, hmem, rfl⟩
+                        exact hnot_pref ((hctx.prefix_prime_dvd p' hq_prime).mpr ⟨e', hmem⟩)
+                    have hnot_excl : ctx.excluded.any (fun r => Nat.beq r q0) = false := by
+                      cases h : ctx.excluded.any (fun r => Nat.beq r q0)
+                      · rfl
+                      · exfalso
+                        simp only [nat_beq_eq_beq, List.any_eq_true, beq_iff_eq] at h
+                        rcases h with ⟨r, hrmem, rfl⟩
+                        exact hctx.excluded_not_dvd r hrmem hq_dvd
+                    rw [hp_b, hnot_ex, hnot_excl]
+                    rfl
+                  exact ih (q0 + 4) hs (by omega) (by omega)
+          exact haux_contra 64 (nextMod4Eq1 (max 5 ctx.minPrime)) hno_fits hq1_mod4 hq1_le
+        let S_pref := N.primeFactors.filter (fun p => p ∣ ctx.prefixProd)
+        let S_rem := N.primeFactors.filter (fun p => ¬ (p ∣ ctx.prefixProd))
+        have hsplit :
+            ∑ p ∈ N.primeFactors,
+              UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) =
+            (∑ p ∈ S_pref,
+              UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) +
+            (∑ p ∈ S_rem,
+              UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) :=
+          (Finset.sum_filter_add_sum_filter_not N.primeFactors
+            (fun p => p ∣ ctx.prefixProd)
+            (fun p => UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p))))).symm
+        have hrem_even :
+            (∑ p ∈ S_rem,
+              UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 = 0 := by
+          rw [Finset.sum_nat_mod]
+          have hzero : ∀ q ∈ S_rem,
+              UALBF.Pure.Arithmetic.chi16 (sigma (q ^ (N.factorization q))) % 2 = 0 := by
+            intro q hq
+            have hq_pf : q ∈ N.primeFactors := (Finset.mem_filter.mp hq).1
+            have hnot_pref : ¬ (q ∣ ctx.prefixProd) := (Finset.mem_filter.mp hq).2
+            have hq_ne1 : q % 4 ≠ 1 := hrem_ne1 q hq_pf hnot_pref
+            have hq_prime : q.Prime := Nat.prime_of_mem_primeFactors hq_pf
+            have hq_odd : q % 2 = 1 := UALBF.QPN.Valuation.qpn_prime_odd h_qpn hq_pf
+            have hq_mod4 : q % 4 = 3 := by omega
+            obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn q
+            have h8 := UALBF.QPN.Valuation.sigma_pp_even_mod_8 (k := k) hq_prime hq_odd
+            have h4 : sigma (q ^ (N.factorization q)) % 4 = 1 := by
+              have hq1_mod4 : (q + 1) % 4 = 0 := by omega
+              have hmul4 : (k * (q + 1)) % 4 = 0 := by
+                rw [Nat.mul_mod, hq1_mod4]
+                simp
+              rw [hk]
+              omega
+            have hq8 := UALBF.QPN.Valuation.qpn_sigma_pp_mod_8 h_qpn hq_pf
+            have h16 :
+                sigma (q ^ (N.factorization q)) % 16 = 1 ∨
+                sigma (q ^ (N.factorization q)) % 16 = 9 := by omega
+            unfold UALBF.Pure.Arithmetic.chi16
+            rcases h16 with h16 | h16 <;> simp [h16]
+          have hsum0 :
+              ∑ p ∈ S_rem,
+                UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p))) % 2 = 0 :=
+            Finset.sum_eq_zero hzero
+          rw [hsum0]
+        have hpref_eq_pf : S_pref = ctx.prefixProd.primeFactors := by
+          ext p
+          simp only [S_pref, Finset.mem_filter, Nat.mem_primeFactors]
+          constructor
+          · rintro ⟨⟨hp_prime, _, _⟩, hp_pref⟩
+            exact ⟨hp_prime, hp_pref, hctx.prefix_pos.ne'⟩
+          · rintro ⟨hp_prime, hp_pref, _⟩
+            exact ⟨⟨hp_prime, dvd_trans hp_pref hctx.prefix_dvd, h_qpn.1.ne'⟩, hp_pref⟩
+        have hpref_fac : ∀ p ∈ S_pref,
+            ctx.prefixProd.factorization p = N.factorization p := by
+          intro p hp
+          have hp_pref : p ∣ ctx.prefixProd := (Finset.mem_filter.mp hp).2
+          have hp_prime : p.Prime := Nat.prime_of_mem_primeFactors (Finset.mem_filter.mp hp).1
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          have hdiv_ne0 : N / ctx.prefixProd ≠ 0 := by
+            intro h0
+            rw [h0, Nat.mul_zero] at hN_eq
+            have := h_qpn.1
+            omega
+          have hnot_div : ¬ (p ∣ N / ctx.prefixProd) := by
+            intro hdvd
+            have hgcd : p ∣ Nat.gcd ctx.prefixProd (N / ctx.prefixProd) :=
+              Nat.dvd_gcd hp_pref hdvd
+            rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+            have := hp_prime.two_le
+            have := Nat.le_of_dvd (by decide) hgcd
+            omega
+          have hfac_div : (N / ctx.prefixProd).factorization p = 0 :=
+            Nat.factorization_eq_zero_of_not_dvd hnot_div
+          conv_rhs => rw [hN_eq]
+          rw [Nat.factorization_mul hctx.prefix_pos.ne' hdiv_ne0, Finsupp.coe_add, Pi.add_apply,
+            hfac_div, add_zero]
+        have hpref_sigma_prod :
+            ctx.sigmaPrefix = ∏ p ∈ S_pref, sigma (p ^ (N.factorization p)) := by
+          rw [hctx.prefix_sigma]
+          have h1 := UALBF.QPN.HagisCohen.sigma_prodPow (N := ctx.prefixProd)
+            (T := ctx.prefixProd.primeFactors) Finset.Subset.rfl
+          rw [UALBF.QPN.HagisCohen.prodPow_full hctx.prefix_pos.ne'] at h1
+          rw [h1, ← hpref_eq_pf]
+          exact Finset.prod_congr rfl (fun p hp => by rw [hpref_fac p hp])
+        have hpref_mod8_mem : ∀ p ∈ S_pref,
+            sigma (p ^ (N.factorization p)) % 8 = 1 ∨ sigma (p ^ (N.factorization p)) % 8 = 3 :=
+          fun p hp => UALBF.QPN.Valuation.qpn_sigma_pp_mod_8 h_qpn (Finset.mem_filter.mp hp).1
+        have hpref_mod8 :
+            ctx.sigmaPrefix % 8 = 1 ∨ ctx.sigmaPrefix % 8 = 3 := by
+          rw [hpref_sigma_prod]
+          exact UALBF.Pure.Arithmetic.prod_mod_8_one_or_three S_pref
+            (fun p => sigma (p ^ (N.factorization p))) hpref_mod8_mem
+        have hpref_chi :
+            UALBF.Pure.Arithmetic.chi16 ctx.sigmaPrefix =
+              (∑ p ∈ S_pref,
+                UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
+          rw [hpref_sigma_prod]
+          exact UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8 S_pref
+            (fun p => sigma (p ^ (N.factorization p))) hpref_mod8_mem
+        have hpref_chi_even : UALBF.Pure.Arithmetic.chi16 ctx.sigmaPrefix % 2 = 0 := by
+          have h16 : ctx.sigmaPrefix % 16 = 1 ∨ ctx.sigmaPrefix % 16 = 9 := by omega
+          unfold UALBF.Pure.Arithmetic.chi16
+          rcases h16 with h16 | h16 <;> simp [h16]
+        omega
   | prasadSunitha primeLimit components =>
     simp only [checkLeaf, nat_add_eq, nat_blt_eq_decide, nat_div_eq, nat_mul_eq, nat_beq_eq_beq,
       Bool.and_eq_true, decide_eq_true_eq] at hleaf

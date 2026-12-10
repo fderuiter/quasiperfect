@@ -28,6 +28,7 @@ inductive LeafReason where
   | touchardMod72
   | mod5Reachability
   | specialFactorParity
+  | mod16Conservation
   | prasadSunitha (primeLimit : Nat) (components : List Nat)
   | eulerCeiling
   | coprime3Omega8 (primeLimit : Nat) (components : List Nat)

@@ -299,6 +299,7 @@ instance : FromJson LeafReason where
     | "touchard_mod72" => pure .touchardMod72
     | "mod5_reachability" => pure .mod5Reachability
     | "special_factor_parity" => pure .specialFactorParity
+    | "mod16_conservation" => pure .mod16Conservation
     | "prasad_sunitha" =>
       let primeLimit ← getNatField j "prime_limit"
       let components ← getNatListField j "components"

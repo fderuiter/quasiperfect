@@ -384,52 +384,138 @@ fn test_mod5_reachability_dispatch() {
 }
 
 #[test]
-fn test_special_factor_parity_dispatch() {
+fn test_mod16_conservation_dispatch_witnesses() {
     use crate::state::BitSet;
 
     let empty_mask = BitSet::new();
     let empty_comps: Vec<crate::types::PrimePower> = vec![];
 
-    // Even parity + no omitted 1 mod 4 fits + no active special factor -> pruned.
-    assert!(dispatch_special_factor_parity_check(
-        0,
+    // Verify chi16 mapping on exact prime-power divisor sums:
+    // Weight-2 witnesses: sigma(3^4) = 121 ≡ 9 (mod 16), sigma(7^2) = 57 ≡ 9 (mod 16),
+    // sigma(17^8) = (17^9 - 1)/16 = 7411738697 ≡ 9 (mod 16) -> all have chi16 = 2.
+    let sigma_3_4 = Uint::from_u64(121);
+    let sigma_7_2 = Uint::from_u64(57);
+    let sigma_17_8 = Uint::from_u64(7_411_738_697);
+    assert_eq!(chi16_from_sigma(&sigma_3_4), 2);
+    assert_eq!(chi16_from_sigma(&sigma_7_2), 2);
+    assert_eq!(chi16_from_sigma(&sigma_17_8), 2);
+
+    // Weight-3 witness: sigma(5^6) = 19531 ≡ 11 (mod 16) -> chi16 = 3.
+    let sigma_5_6 = Uint::from_u64(19_531);
+    assert_eq!(chi16_from_sigma(&sigma_5_6), 3);
+
+    // All weight-2 witnesses (3^4, 7^2, 17^8) prune when target residue 1 is unreachable,
+    // even if an omitted prime q ≡ 3 (mod 4) fits (which can only shift by +2 mod 4).
+    for sigma in [&sigma_3_4, &sigma_7_2, &sigma_17_8] {
+        let chi = chi16_from_sigma(sigma);
+        assert!(dispatch_mod16_conservation_check(
+            chi,
+            false,
+            false,
+            &empty_mask,
+            0,
+            &empty_comps,
+        ));
+        assert!(dispatch_mod16_conservation_check(
+            chi,
+            true,
+            false,
+            &empty_mask,
+            0,
+            &empty_comps,
+        ));
+        // If an omitted prime q ≡ 1 (mod 4) fits, residue 1 is reachable -> do not prune.
+        assert!(!dispatch_mod16_conservation_check(
+            chi,
+            true,
+            true,
+            &empty_mask,
+            0,
+            &empty_comps,
+        ));
+    }
+
+    // Weight-3 witness (5^6, chi16 = 3) prunes when no active component or omitted prime fits
+    // (previously missed by the 1-bit special-factor parity rule!).
+    assert!(dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_5_6),
+        false,
         false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_comps,
     ));
-    // Odd parity -> never pruned.
-    assert!(!dispatch_special_factor_parity_check(
-        1,
-        false,
-        &empty_mask,
-        0,
-        &empty_comps
-    ));
-    // Even parity + omitted 1 mod 4 fits -> not pruned.
-    assert!(!dispatch_special_factor_parity_check(
-        0,
+    // If an omitted prime q ≡ 3 (mod 4) fits, shift +2 maps 3 -> 1 -> must NOT prune.
+    assert!(!dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_5_6),
         true,
+        false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_comps,
     ));
-    // Even parity + active component with p = 13 (≡ 1 mod 4) and two_e = 2 (≡ 2 mod 4) -> not pruned.
-    let comp_special = crate::types::PrimePower {
-        p: 13,
+
+    // Target residue 1 (e.g. sigma(17^2) = 307 ≡ 3 mod 16) -> never pruned.
+    let sigma_17_2 = Uint::from_u64(307);
+    assert_eq!(chi16_from_sigma(&sigma_17_2), 1);
+    assert!(!dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_17_2),
+        false,
+        false,
+        &empty_mask,
+        0,
+        &empty_comps,
+    ));
+
+    // Weight-3 prefix (5^6, chi16 = 3) + active weight-2 component (7^2, chi16 = 2):
+    // 3 + 2 ≡ 1 (mod 4) -> target residue 1 IS reachable -> must NOT prune.
+    let comp_7_2 = crate::types::PrimePower {
+        p: 7,
         two_e: 2,
-        val: Uint::from_u64(169),
-        sigma: Uint::from_u64(183),
+        val: Uint::from_u64(49),
+        sigma: sigma_7_2,
         sigma_factors: vec![],
         needs_rho: vec![],
         abundance_fp: 0,
     };
     let mask_one: BitSet = vec![1u64].into();
-    assert!(!dispatch_special_factor_parity_check(
-        0,
+    assert!(!dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_5_6),
+        false,
         false,
         &mask_one,
         0,
-        &[comp_special]
+        std::slice::from_ref(&comp_7_2),
+    ));
+
+    // Weight-2 prefix (3^4, chi16 = 2) + active weight-2 component (7^2, chi16 = 2):
+    // reachable set is {2, 0}, residue 1 is unreachable -> MUST prune.
+    assert!(dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_3_4),
+        false,
+        false,
+        &mask_one,
+        0,
+        &[comp_7_2],
+    ));
+
+    // Weight-2 prefix (3^4, chi16 = 2) + active weight-3 component (5^6, chi16 = 3):
+    // 2 + 3 ≡ 1 (mod 4) -> target residue 1 IS reachable -> must NOT prune.
+    let comp_5_6 = crate::types::PrimePower {
+        p: 5,
+        two_e: 6,
+        val: Uint::from_u64(15_625),
+        sigma: sigma_5_6,
+        sigma_factors: vec![],
+        needs_rho: vec![],
+        abundance_fp: 0,
+    };
+    assert!(!dispatch_mod16_conservation_check(
+        chi16_from_sigma(&sigma_3_4),
+        false,
+        false,
+        &mask_one,
+        0,
+        &[comp_5_6],
     ));
 }

@@ -74,7 +74,7 @@ fn test_prefix_5_squared_not_starved_under_10_43() {
         sigma_mod24: 31 % 24,
         sigma_mod72: 31,
         sigma_mod5: 1,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::from_u64(5),
         euler_den: Uint::from_u64(4),
         euler_overflowed: false,
@@ -287,7 +287,7 @@ fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
         sigma_mod24: 451 % 24,
         sigma_mod72: 19,
         sigma_mod5: 1,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -402,7 +402,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_mod24: 19,
         sigma_mod72: 19,
         sigma_mod5: 4,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -484,7 +484,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_mod24: 19,
         sigma_mod72: 19,
         sigma_mod5: 4,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -548,7 +548,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         sigma_mod24: 19,
         sigma_mod72: 19,
         sigma_mod5: 4,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::from_u64(15),
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
@@ -615,7 +615,7 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     curr_mod72.sigma_mod24 = 15;
     curr_mod72.sigma_mod72 = 15; // odd, divisible by 3 -> obstructed mod 72
     curr_mod72.sigma_mod5 = 1;
-    curr_mod72.special_factor_parity = 1;
+    curr_mod72.sigma_chi16 = 1;
     let (tx1, rx1) = crossbeam_channel::bounded(8);
     let explore1 = check_and_evaluate_node(
         &mut curr_mod72,
@@ -661,7 +661,7 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     curr_mod5.sigma_mod24 = 15;
     curr_mod5.sigma_mod72 = 19;
     curr_mod5.sigma_mod5 = 0; // 5 | sigma(N_L) -> obstructed mod 5
-    curr_mod5.special_factor_parity = 1;
+    curr_mod5.sigma_chi16 = 1;
     let (tx2, rx2) = crossbeam_channel::bounded(8);
     let explore2 = check_and_evaluate_node(
         &mut curr_mod5,
@@ -701,13 +701,13 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
         crate::trace::PruneReason::Mod5Reachability { .. }
     ));
 
-    // 3. SpecialFactorParity when parity is even and no remaining p ≡ 1 (mod 4) fits below target_bound
+    // 3. Mod16Conservation when chi16 residue is unreachable and no remaining p ≡ 1 (mod 4) fits below target_bound
     let mut curr_parity = make_prefix(500, 919, 0);
     curr_parity.factors = vec![3];
     curr_parity.sigma_mod24 = 19;
     curr_parity.sigma_mod72 = 19;
     curr_parity.sigma_mod5 = 4;
-    curr_parity.special_factor_parity = 0;
+    curr_parity.sigma_chi16 = 0;
     let (tx3, rx3) = crossbeam_channel::bounded(8);
     let explore3 = check_and_evaluate_node(
         &mut curr_parity,
@@ -737,13 +737,13 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     assert!(!explore3);
     let ev3 = rx3
         .try_recv()
-        .expect("Expected SpecialFactorParity trace event");
+        .expect("Expected Mod16Conservation trace event");
     assert_eq!(
         ev3.verification_status,
-        "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors"
+        "lean: UALBF.QPN.PrasadSunitha.qpn_mod16_conservation"
     );
     assert!(matches!(
         ev3.reason,
-        crate::trace::PruneReason::SpecialFactorParity
+        crate::trace::PruneReason::Mod16Conservation { sigma_chi16: 0 }
     ));
 }

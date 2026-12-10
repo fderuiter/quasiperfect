@@ -29,6 +29,7 @@ pub enum CertLeafReason {
     TouchardMod72,
     Mod5Reachability,
     SpecialFactorParity,
+    Mod16Conservation,
     PrasadSunitha {
         prime_limit: u64,
         components: Vec<u64>,

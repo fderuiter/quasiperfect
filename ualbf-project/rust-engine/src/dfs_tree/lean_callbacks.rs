@@ -487,8 +487,8 @@ pub(crate) fn try_push_child(dfs_ctx: &mut DfsContext<'_>, i: usize) -> bool {
         ((dfs_ctx.curr.sigma_mod72 as u16 * comp_sigma_mod72 as u16) % 72) as u8;
     let comp_sigma_mod5 = (comp.sigma % Uint::from_u64(5)).as_u32() as u8;
     dfs_ctx.curr.sigma_mod5 = (dfs_ctx.curr.sigma_mod5 * comp_sigma_mod5) % 5;
-    let comp_is_special = u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2);
-    dfs_ctx.curr.special_factor_parity ^= comp_is_special;
+    let comp_chi16 = crate::pruning_dispatch::chi16_from_sigma(&comp.sigma);
+    dfs_ctx.curr.sigma_chi16 = (dfs_ctx.curr.sigma_chi16 + comp_chi16) & 3;
     if !dfs_ctx.curr.euler_overflowed {
         match (
             dfs_ctx.curr.euler_num.checked_mul(Uint::from_u64(comp.p)),

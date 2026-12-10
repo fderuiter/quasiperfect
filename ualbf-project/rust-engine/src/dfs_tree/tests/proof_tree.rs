@@ -971,7 +971,7 @@ fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
 }
 
 #[test]
-fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() {
+fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_mod16_conservation() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
 
     // 1. TouchardMod72 on fixed suffix with 3 | N:
@@ -1005,14 +1005,10 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
         mod5_reason
     );
 
-    // 3. SpecialFactorParity on open suffix where no prime p ≡ 1 (mod 4) fits below bound:
-    //    3^2 (sigma = 13 ≡ 13 mod 72, 13 mod 24, 3 mod 5; 0 special factors) with omitted >= 5:
-    //    bound = 9 * 24 = 216 => 5^2 = 25 does not fit (9 * 25 = 225 > 216), so no p ≡ 1 (mod 4) fits.
-    //    On fixed suffix, SpecialFactorParity fires for even count; on open suffix, bound=216 forces
-    //    TargetBound or SpecialFactorParity. Use 3^2 * 7^2? No, 3 | sigma(7^2)=57.
-    //    Use 11^2 (val=121, sigma=133; 133 % 24 = 13, 133 % 5 = 3; 0 special factors), exclude 3 and 5,
-    //    bound = 121 * 168 = 20328 (next prime ≡ 1 mod 4 is 13, 13^2 = 169 => 121 * 169 = 20449 > 20328,
-    //    while 7^2 = 49 fits so TargetBound does NOT fire).
+    // 3. Mod16Conservation on open suffix where no prime p ≡ 1 (mod 4) fits below bound:
+    //    7^2 (val=49, sigma=57; 57 % 16 = 9 != 3, 57 % 4 = 1), exclude 3 and 5,
+    //    bound = 49 * 168 (next prime ≡ 1 mod 4 is 13, 13^2 = 169 => 49 * 169 > bound,
+    //    while 11^2 = 121 fits so TargetBound does NOT fire).
     let state_parity = CertBranchState::root()
         .with_excluded(3)
         .with_excluded(5)
@@ -1020,17 +1016,17 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
         .expect("7^2 fits");
     let parity_bound = Uint::from_u64(49 * 168);
     let node_parity = build_proof_tree_node(&state_parity, parity_bound, &mut ctx)
-        .expect("build_proof_tree_node should succeed for parity open suffix");
+        .expect("build_proof_tree_node should succeed for mod16 open suffix");
     assert_eq!(
         node_parity,
         CertTreeNode::Leaf {
-            reason: CertLeafReason::SpecialFactorParity,
+            reason: CertLeafReason::Mod16Conservation,
         },
-        "expected SpecialFactorParity when even special factors and 13^2 exceeds bound, got {:?}",
+        "expected Mod16Conservation when sigma % 16 = 9 and 13^2 exceeds bound, got {:?}",
         node_parity
     );
 
-    // 4. Verify JSON serialization and Lean AST rendering for all 3 new constructors.
+    // 4. Verify JSON serialization and Lean AST rendering for modular conservation constructors.
     for (reason, expected_json_tag, expected_lean_ctor) in [
         (
             CertLeafReason::TouchardMod72,
@@ -1046,6 +1042,11 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
             CertLeafReason::SpecialFactorParity,
             "\"special_factor_parity\"",
             ".specialFactorParity",
+        ),
+        (
+            CertLeafReason::Mod16Conservation,
+            "\"mod16_conservation\"",
+            ".mod16Conservation",
         ),
     ] {
         let json = serde_json::to_string(&reason).expect("serialize CertLeafReason");

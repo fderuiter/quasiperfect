@@ -427,6 +427,21 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
       noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv q1 64 &&
       Nat.beq (Nat.mod (countSpecialExact ctx.exactVals) 2) 0
+  | .mod16Conservation =>
+    match ctx.fixedSuffix with
+    | some z =>
+      let sTotal :=
+        cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
+      !(Nat.beq (Nat.mod sTotal 16) 3)
+    | none =>
+      let qMin := max 3 ctx.minPrime
+      let q1 := nextMod4Eq1 (max 5 ctx.minPrime)
+      !(Nat.beq (Nat.mod ctx.sigmaPrefix 16) 3) &&
+      ((ctx.higherDivs.isEmpty &&
+          Nat.blt bound (Nat.mul ctx.forcedDiv (Nat.mul qMin qMin))) ||
+       (Nat.beq (Nat.mod ctx.sigmaPrefix 4) 1 &&
+          ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
+          noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv q1 64))
   | .prasadSunitha primeLimit components =>
     let pl1 := Nat.add primeLimit 1
     ctx.excluded.any (fun p => Nat.beq p 3) &&

@@ -311,19 +311,41 @@ pub fn dispatch_mod5_reachability_check(
     (reachable & target_mask) == 0
 }
 
-/// Special-factor parity check backed by `qpn_odd_special_factors`.
+/// Maps the cyclic subgroup `{1, 3, 9, 11}` of `(Z/16Z)*` onto `Z/4Z`
+/// via `1 -> 0`, `3 -> 1`, `9 -> 2`, `11 -> 3`.
+#[inline]
+pub fn chi16_from_sigma(sigma: &Uint) -> u8 {
+    match (sigma % Uint::from_u64(16)).as_u32() {
+        1 => 0,
+        3 => 1,
+        9 => 2,
+        11 => 3,
+        _ => 0,
+    }
+}
+
+/// Full `Z/4Z` mod-16 conservation check backed by `qpn_mod16_conservation`.
 ///
-/// Prunes when `special_factor_parity == 0` (even), no omitted prime `q ≡ 1 (mod 4)` fits
-/// below `target_bound`, and no remaining active component is a special factor
-/// (`p ≡ 1 (mod 4)` and `2e ≡ 2 (mod 4)`).
-pub fn dispatch_special_factor_parity_check(
-    special_factor_parity: u8,
+/// Computes the 4-bit reachability mask of `chi16` residues in `Z/4Z` over all
+/// remaining active components (plus any omitted-prime shifts) and prunes when
+/// target residue `1` (meaning `sigma(N) % 16 == 3`) is unreachable.
+pub fn dispatch_mod16_conservation_check(
+    sigma_chi16: u8,
+    omitted_any_prime_fits: bool,
     omitted_mod4_eq1_fits: bool,
     active_mask: &crate::state::BitSet,
     start_idx: usize,
     components: &[crate::types::PrimePower],
 ) -> bool {
-    if (special_factor_parity & 1) == 1 || omitted_mod4_eq1_fits {
+    if omitted_mod4_eq1_fits {
+        return false;
+    }
+    let mut reachable: u8 = 1u8 << (sigma_chi16 & 3);
+    if omitted_any_prime_fits {
+        // Omitted primes with q ≡ 3 (mod 4) can only shift chi16 by 0 or 2 (mod 4).
+        reachable |= ((reachable << 2) | (reachable >> 2)) & 0x0F;
+    }
+    if (reachable & (1u8 << 1)) != 0 {
         return false;
     }
     let mut idx = start_idx;
@@ -331,13 +353,17 @@ pub fn dispatch_special_factor_parity_check(
         if next_i >= components.len() {
             break;
         }
-        let comp = &components[next_i];
-        if comp.p % 4 == 1 && comp.two_e % 4 == 2 {
-            return false;
+        let delta = chi16_from_sigma(&components[next_i].sigma);
+        if delta != 0 {
+            let shifted = ((reachable << delta) | (reachable >> (4 - delta))) & 0x0F;
+            reachable |= shifted;
+            if (reachable & (1u8 << 1)) != 0 {
+                return false;
+            }
         }
         idx = next_i + 1;
     }
-    true
+    (reachable & (1u8 << 1)) == 0
 }
 
 #[cfg(test)]

@@ -211,7 +211,8 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::Mod3Reachability { .. }
                         | crate::trace::PruneReason::Mod72Reachability { .. }
                         | crate::trace::PruneReason::Mod5Reachability { .. }
-                        | crate::trace::PruneReason::SpecialFactorParity => {
+                        | crate::trace::PruneReason::SpecialFactorParity
+                        | crate::trace::PruneReason::Mod16Conservation { .. } => {
                             panic!("Case 1: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
@@ -293,7 +294,8 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::Mod3Reachability { .. }
                         | crate::trace::PruneReason::Mod72Reachability { .. }
                         | crate::trace::PruneReason::Mod5Reachability { .. }
-                        | crate::trace::PruneReason::SpecialFactorParity => {
+                        | crate::trace::PruneReason::SpecialFactorParity
+                        | crate::trace::PruneReason::Mod16Conservation { .. } => {
                             panic!("Case 2: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }
@@ -376,7 +378,8 @@ fn test_refactored_boolean_bounds_selection() {
                         crate::trace::PruneReason::Mod3Reachability { .. }
                         | crate::trace::PruneReason::Mod72Reachability { .. }
                         | crate::trace::PruneReason::Mod5Reachability { .. }
-                        | crate::trace::PruneReason::SpecialFactorParity => {
+                        | crate::trace::PruneReason::SpecialFactorParity
+                        | crate::trace::PruneReason::Mod16Conservation { .. } => {
                             panic!("Case 3: Pruned by modular/parity reachability")
                         }
                         crate::trace::PruneReason::OmittedTailStarvation { .. }

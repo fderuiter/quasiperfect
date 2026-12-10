@@ -173,7 +173,7 @@ pub(super) fn phase2_and_4_fused_with_trace(
             sigma_mod24: backbone.sigma_mod24[i] as u32,
             sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
             sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
-            special_factor_parity: u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2),
+            sigma_chi16: crate::pruning_dispatch::chi16_from_sigma(&comp.sigma),
             euler_num: Uint::from_u64(comp.p),
             euler_den: Uint::from_u64(comp.p - 1),
             euler_overflowed: false,
@@ -519,7 +519,12 @@ fn stage_touchard_and_mod3_reachability(
         return false;
     }
 
-    // Special-factor parity check backed by `qpn_odd_special_factors`.
+    // Full Z/4Z mod-16 conservation check backed by `qpn_mod16_conservation`.
+    let next_omitted_any = Uint::from_u64(next_omitted_p_val.max(3));
+    let omitted_any_prime_fits = next_omitted_any
+        .checked_mul(next_omitted_any)
+        .and_then(|sq| curr.n_l.checked_mul(sq))
+        .is_some_and(|prod| prod <= *target_bound);
     let next_omitted_mod4_eq1_val = match next_omitted_p_val.max(5) % 4 {
         1 => next_omitted_p_val.max(5),
         0 => next_omitted_p_val.max(5).saturating_add(1),
@@ -531,8 +536,9 @@ fn stage_touchard_and_mod3_reachability(
         .checked_mul(next_omitted_mod4_eq1)
         .and_then(|sq| curr.n_l.checked_mul(sq))
         .is_some_and(|prod| prod <= *target_bound);
-    if crate::pruning_dispatch::dispatch_special_factor_parity_check(
-        curr.special_factor_parity,
+    if crate::pruning_dispatch::dispatch_mod16_conservation_check(
+        curr.sigma_chi16,
+        omitted_any_prime_fits,
         omitted_mod4_eq1_fits,
         &curr.active_mask,
         curr.last_idx,
@@ -545,8 +551,10 @@ fn stage_touchard_and_mod3_reachability(
             work_unit_id,
             step_counter,
             partition,
-            crate::trace::PruneReason::SpecialFactorParity,
-            "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
+            crate::trace::PruneReason::Mod16Conservation {
+                sigma_chi16: curr.sigma_chi16,
+            },
+            "lean: UALBF.QPN.PrasadSunitha.qpn_mod16_conservation",
         );
         return false;
     }

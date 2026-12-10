@@ -41,7 +41,7 @@ pub(super) fn make_prefix(n_l: u64, s_l: u64, last_idx: usize) -> Prefix {
         sigma_mod24: (s_l % 24) as u32,
         sigma_mod72: (s_l % 72) as u8,
         sigma_mod5: (s_l % 5) as u8,
-        special_factor_parity: 0,
+        sigma_chi16: 0,
         euler_num: Uint::one(),
         euler_den: Uint::one(),
         euler_overflowed: false,

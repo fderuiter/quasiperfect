@@ -1,5 +1,5 @@
 use super::math::{
-    cert_check_single_prime_quadratic, cert_check_two_prime_terminal, cert_count_special_exact,
+    cert_check_single_prime_quadratic, cert_check_two_prime_terminal,
     cert_find_abundancy_tail_kmax, cert_find_bad_mod8_prime_factor, cert_is_prime, cert_next_odd,
     cert_no_mod4_eq1_prime_fits, cert_sigma_prime_pow, cert_uint_isqrt,
 };
@@ -355,14 +355,24 @@ fn evaluate_leaf_reason(
         return Ok(Some(CertLeafReason::Mod5Reachability));
     }
 
-    // 4c. Special-factor parity (`qpn_odd_special_factors`):
-    //     when no prime `p ≡ 1 (mod 4)` is pending in `higher_divs` or fits below `bound`,
-    //     an even count of special factors in `exact_vals` refutes the branch.
-    if state.higher_divs.iter().all(|&(p, _)| p % 4 != 1)
-        && cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
-        && cert_no_mod4_eq1_prime_fits(state, bound)
-    {
-        return Ok(Some(CertLeafReason::SpecialFactorParity));
+    // 4c. Full Z/4Z mod-16 conservation (`qpn_mod_16_eq_3`, `qpn_mod16_conservation`):
+    //     reject when `σ(N_L) % 16 != 3` and either no unassigned prime fits below `bound`,
+    //     or `σ(N_L) % 4 == 1` and no prime `p ≡ 1 (mod 4)` is pending or fits below `bound`.
+    if (state.sigma_prefix % Uint::from_u64(16)).as_u64() != 3 {
+        let q_min = Uint::from_u64(state.min_prime.max(3));
+        let no_any_prime_fits = state.higher_divs.is_empty()
+            && state.forced_div().is_none_or(|forced| {
+                q_min
+                    .checked_mul(q_min)
+                    .and_then(|q2| forced.checked_mul(q2))
+                    .is_none_or(|prod| prod > bound)
+            });
+        let no_mod4_eq1_fits = (state.sigma_prefix % Uint::from_u64(4)).as_u64() == 1
+            && state.higher_divs.iter().all(|&(p, _)| p % 4 != 1)
+            && cert_no_mod4_eq1_prime_fits(state, bound);
+        if no_any_prime_fits || no_mod4_eq1_fits {
+            return Ok(Some(CertLeafReason::Mod16Conservation));
+        }
     }
 
     // 5. Sound asymptotic abundancy tail bound (replaces conditional starvation prunes).

@@ -850,4 +850,64 @@ theorem raycast_quotient_step (n_l s_l z_0 m k : ℕ) (hs : 0 < s_l) :
     raycast_quotient_closed_form n_l s_l z_0 m k hs]
   ring
 
+/-- Group isomorphism mapping the cyclic subgroup `{1, 3, 9, 11}` of `(ℤ/16ℤ)*`
+    onto `ℤ/4ℤ` via `1 ↦ 0`, `3 ↦ 1`, `9 ↦ 2`, `11 ↦ 3`. -/
+def chi16 (n : ℕ) : ℕ :=
+  match n % 16 with
+  | 1 => 0
+  | 3 => 1
+  | 9 => 2
+  | 11 => 3
+  | _ => 0
+
+/-- `chi16` is a group homomorphism from `{x | x % 8 = 1 ∨ x % 8 = 3}` to `ℤ/4ℤ`. -/
+theorem chi16_mul_hom {a b : ℕ}
+    (ha : a % 8 = 1 ∨ a % 8 = 3) (hb : b % 8 = 1 ∨ b % 8 = 3) :
+    chi16 (a * b) = (chi16 a + chi16 b) % 4 := by
+  have ha16 : a % 16 = 1 ∨ a % 16 = 3 ∨ a % 16 = 9 ∨ a % 16 = 11 := by omega
+  have hb16 : b % 16 = 1 ∨ b % 16 = 3 ∨ b % 16 = 9 ∨ b % 16 = 11 := by omega
+  unfold chi16
+  rw [Nat.mul_mod]
+  rcases ha16 with ha16 | ha16 | ha16 | ha16 <;>
+    rcases hb16 with hb16 | hb16 | hb16 | hb16 <;>
+    simp [ha16, hb16]
+
+/-- Closure of `{x | x % 8 = 1 ∨ x % 8 = 3}` under finite products. -/
+lemma prod_mod_8_one_or_three {α : Type*} [DecidableEq α] (S : Finset α) (f : α → ℕ)
+    (hf : ∀ x ∈ S, f x % 8 = 1 ∨ f x % 8 = 3) :
+    (∏ x ∈ S, f x) % 8 = 1 ∨ (∏ x ∈ S, f x) % 8 = 3 := by
+  induction S using Finset.induction with
+  | empty => left; simp
+  | @insert a s has ih =>
+    rw [Finset.prod_insert has, Nat.mul_mod]
+    have ha := hf a (Finset.mem_insert_self a s)
+    have hs := ih (fun x hx => hf x (Finset.mem_insert_of_mem hx))
+    rcases ha with ha | ha <;> rcases hs with hs | hs <;> simp [ha, hs]
+
+/-- Homomorphic lifting of `chi16` across finite products of factors congruent to `1` or `3 (mod 8)`. -/
+theorem prod_mod_16_of_mod_8 {α : Type*} [DecidableEq α] (S : Finset α) (f : α → ℕ)
+    (hf : ∀ x ∈ S, f x % 8 = 1 ∨ f x % 8 = 3) :
+    chi16 (∏ x ∈ S, f x) = (∑ x ∈ S, chi16 (f x)) % 4 := by
+  induction S using Finset.induction with
+  | empty => simp [chi16]
+  | @insert a s has ih =>
+    have ha := hf a (Finset.mem_insert_self a s)
+    have hs_mem : ∀ x ∈ s, f x % 8 = 1 ∨ f x % 8 = 3 :=
+      fun x hx => hf x (Finset.mem_insert_of_mem hx)
+    have hs_prod := prod_mod_8_one_or_three s f hs_mem
+    rw [Finset.prod_insert has, Finset.sum_insert has, chi16_mul_hom ha hs_prod, ih hs_mem]
+    omega
+
+/-- For any odd natural number `m`, `2 * m^2 + 1 ≡ 3 (mod 16)`. -/
+theorem two_mul_odd_sq_add_one_mod_16 {m : ℕ} (hm : Odd m) :
+    (2 * m ^ 2 + 1) % 16 = 3 := by
+  rcases hm with ⟨k, rfl⟩
+  have h_even_mul : 2 ∣ k * (k + 1) := Nat.even_mul_succ_self k |>.two_dvd
+  rcases h_even_mul with ⟨t, ht⟩
+  have h_eq : 2 * (2 * k + 1) ^ 2 + 1 = 16 * t + 3 := by
+    have : 2 * (2 * k + 1) ^ 2 + 1 = 8 * (k * (k + 1)) + 3 := by ring
+    omega
+  rw [h_eq]
+  omega
+
 end UALBF.Pure.Arithmetic

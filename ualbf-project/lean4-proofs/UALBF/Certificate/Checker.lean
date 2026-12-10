@@ -39,6 +39,8 @@ def checkLeafDetailed (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) (pat
       Except.error s!"{path}: mod5_reachability failed (prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, 5∣N={ctx.primeDivides 5}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .specialFactorParity =>
       Except.error s!"{path}: special_factor_parity failed (special_count={countSpecialExact ctx.exactVals}, min_prime={ctx.minPrime}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
+    | .mod16Conservation =>
+      Except.error s!"{path}: mod16_conservation failed (prefix divisor sum σ(N_L)={ctx.sigmaPrefix}, min_prime={ctx.minPrime}, suffix root z={formatSuffixRoot ctx.fixedSuffix})"
     | .prasadSunitha primeLimit components =>
       Except.error s!"{path}: prasad_sunitha failed (prime limit {primeLimit}, {components.length} component(s))"
     | .eulerCeiling =>

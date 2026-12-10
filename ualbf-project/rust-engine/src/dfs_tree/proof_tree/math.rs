@@ -350,14 +350,6 @@ pub(in crate::dfs_tree) fn cert_dynamic_next_prime_upper_bound(
 }
 
 #[inline]
-pub(super) fn cert_count_special_exact(exact_vals: &[(u64, u32)]) -> usize {
-    exact_vals
-        .iter()
-        .filter(|&&(p, e)| p % 4 == 1 && e % 2 == 1)
-        .count()
-}
-
-#[inline]
 fn cert_next_mod4_eq1(m: u64) -> u64 {
     match m % 4 {
         1 => m,
