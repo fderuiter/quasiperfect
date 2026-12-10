@@ -20,6 +20,10 @@ import cli_util
 import env_util
 
 
+class IngestError(cli_util.CLIInputError):
+    """Error raised when manifest, bounds, certificate, rendering, or compliance checks fail."""
+
+
 def make_macro_name(s: str) -> str:
     # Replace digits with words
     digit_map = {
@@ -146,11 +150,7 @@ def load_bounds(bounds_path: str | None = None) -> dict:
             "bounds_manifest.json",
         )
     if not os.path.exists(bounds_path):
-        print(
-            f"Error: bounds_manifest.json not found at {bounds_path}.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        raise IngestError(f"Error: bounds_manifest.json not found at {bounds_path}.")
 
     try:
         bounds = cert_util.BoundedJSONLoader().load_file(bounds_path)
@@ -160,50 +160,39 @@ def load_bounds(bounds_path: str | None = None) -> dict:
         json.JSONDecodeError,
         OSError,
     ) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise IngestError(f"Error: {e}") from e
 
     if not isinstance(bounds, dict):
-        print(
-            f"Error: bounds_manifest.json at {bounds_path} must be a JSON object.",
-            file=sys.stderr,
+        raise IngestError(
+            f"Error: bounds_manifest.json at {bounds_path} must be a JSON object."
         )
-        sys.exit(1)
 
     # Enforce required keys
     required_keys = ["omega_bounds", "euler_ceiling", "search_bounds"]
     for k in required_keys:
         if k not in bounds:
-            print(
-                f"Error: bounds_manifest.json missing required key '{k}'.",
-                file=sys.stderr,
+            raise IngestError(
+                f"Error: bounds_manifest.json missing required key '{k}'."
             )
-            sys.exit(1)
 
     return bounds
 
 
 def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
-    try:
-        cert_util.require_verification_lib()
-    except ImportError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+    cert_util.require_verification_lib()
 
     if manifest_path is None:
         try:
             manifest_path = cli_util.get_env_var("UALBF_PROOF_MANIFEST")
         except cli_util.CLIInputError as e:
-            print(str(e), file=sys.stderr)
-            sys.exit(1)
+            raise IngestError(e.message, hint=e.hint) from e
     if not manifest_path or not os.path.exists(manifest_path):
         manifest_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "proof_manifest.json",
         )
     if not os.path.exists(manifest_path):
-        print(f"Error: Proof manifest '{manifest_path}' not found.", file=sys.stderr)
-        sys.exit(1)
+        raise IngestError(f"Error: Proof manifest '{manifest_path}' not found.")
 
     try:
         manifest_data_macros = cert_util.BoundedJSONLoader().load_file(manifest_path)
@@ -213,42 +202,33 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
         json.JSONDecodeError,
         OSError,
     ) as e:
-        print(f"Error: {e}", file=sys.stderr)
-        sys.exit(1)
+        raise IngestError(f"Error: {e}") from e
 
     if not isinstance(manifest_data_macros, dict):
-        print(
-            f"Error: Proof manifest '{manifest_path}' must be a JSON object.",
-            file=sys.stderr,
+        raise IngestError(
+            f"Error: Proof manifest '{manifest_path}' must be a JSON object."
         )
-        sys.exit(1)
 
     # Enforce top-level manifest status gate
     if manifest_data_macros.get("status") in ["unverified", "error", "failed"]:
-        print(
-            f"Error: Proof manifest status is '{manifest_data_macros.get('status')}'. Build halted.",
-            file=sys.stderr,
+        raise IngestError(
+            f"Error: Proof manifest status is '{manifest_data_macros.get('status')}'. Build halted."
         )
-        sys.exit(1)
 
     theorems = manifest_data_macros.get("theorems", [])
     if not isinstance(theorems, list):
-        print(
-            f"Error: Proof manifest '{manifest_path}' field 'theorems' must be a list.",
-            file=sys.stderr,
+        raise IngestError(
+            f"Error: Proof manifest '{manifest_path}' field 'theorems' must be a list."
         )
-        sys.exit(1)
 
     allowed_axioms = cert_util.ALLOWED_AXIOMS
     # Enforce theorem status gate
     unproven_theorems = []
     for idx, thm in enumerate(theorems):
         if not isinstance(thm, dict):
-            print(
-                f"Error: Proof manifest theorem entry #{idx} must be a JSON object.",
-                file=sys.stderr,
+            raise IngestError(
+                f"Error: Proof manifest theorem entry #{idx} must be a JSON object."
             )
-            sys.exit(1)
         thm_name = thm.get("name", "unknown")
         status = str(thm.get("status", "")).strip().lower()
         if status == "conjectural":
@@ -263,22 +243,19 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
             unproven_theorems.append((thm_name, thm.get("status", "missing")))
 
     if unproven_theorems:
-        for thm_name, status in unproven_theorems:
-            print(
-                f"Error: Theorem '{thm_name}' is unproven (status: '{status}').",
-                file=sys.stderr,
-            )
-        sys.exit(1)
+        lines = [
+            f"Error: Theorem '{thm_name}' is unproven (status: '{status}')."
+            for thm_name, status in unproven_theorems
+        ]
+        raise IngestError("\n".join(lines))
 
     macro_to_sources = collections.defaultdict(list)
 
     for idx, thm in enumerate(theorems):
         if "name" not in thm or not isinstance(thm["name"], str):
-            print(
-                f"Error: Proof manifest theorem entry #{idx} is missing required string key 'name'.",
-                file=sys.stderr,
+            raise IngestError(
+                f"Error: Proof manifest theorem entry #{idx} is missing required string key 'name'."
             )
-            sys.exit(1)
         thm_name = thm["name"]
         macro = make_macro_name(thm_name)
         macro_to_sources[macro].append(thm_name)
@@ -293,12 +270,11 @@ def check_manifest(manifest_path: str | None = None) -> tuple[dict, str]:
         if len(sources) > 1
     }
     if collisions:
-        for macro, sources in collisions.items():
-            print(
-                f"Error: Duplicate LaTeX macro name '\\{macro}' generated from sources: {', '.join(sources)}",
-                file=sys.stderr,
-            )
-        sys.exit(1)
+        lines = [
+            f"Error: Duplicate LaTeX macro name '\\{macro}' generated from sources: {', '.join(sources)}"
+            for macro, sources in collisions.items()
+        ]
+        raise IngestError("\n".join(lines))
 
     return manifest_data_macros, manifest_path
 
@@ -368,8 +344,7 @@ def write_telemetry_tex(
         try:
             cert_path = cli_util.get_env_var("UALBF_CERT_PATH")
         except cli_util.CLIInputError as e:
-            print(str(e), file=sys.stderr)
-            sys.exit(1)
+            raise IngestError(e.message, hint=e.hint) from e
 
     if not cert_path and not publication_mode:
         local_cert = (
@@ -387,16 +362,13 @@ def write_telemetry_tex(
         elif os.path.exists(engine_cert):
             cert_path = engine_cert
         else:
-            print(
-                "Error: UALBF_CERT_PATH environment variable is required or formal_certificate.json not found.\n"
-                "Hint: Pass --cert <path> or set UALBF_CERT_PATH to a valid formal certificate JSON file.",
-                file=sys.stderr,
+            raise IngestError(
+                "Error: UALBF_CERT_PATH environment variable is required or formal_certificate.json not found.",
+                hint="Pass --cert <path> or set UALBF_CERT_PATH to a valid formal certificate JSON file.",
             )
-            sys.exit(1)
 
     if cert_path and not os.path.exists(cert_path):
-        print(f"Error: {cert_path} not found.", file=sys.stderr)
-        sys.exit(1)
+        raise IngestError(f"Error: {cert_path} not found.")
 
     telemetry_tex_path = (
         os.path.join(output_dir, "telemetry.tex") if output_dir else "telemetry.tex"
@@ -449,8 +421,7 @@ def write_telemetry_tex(
                 cert_path, trusted_public_key=trusted_key
             )
         except cli_util.CLIInputError as e:
-            print(str(e), file=sys.stderr)
-            sys.exit(1)
+            raise IngestError(e.message, hint=e.hint) from e
         except (
             cert_util.CertificateError,
             ImportError,
@@ -459,39 +430,33 @@ def write_telemetry_tex(
             json.JSONDecodeError,
             OSError,
         ) as e:
-            print(
-                f"Error: {e}\n"
-                "Hint: Verify the certificate JSON, Ed25519 signature, and UALBF_TRUSTED_PUBLIC_KEY.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            raise IngestError(
+                f"Error: {e}",
+                hint="Verify the certificate JSON, Ed25519 signature, and UALBF_TRUSTED_PUBLIC_KEY.",
+            ) from e
 
         if not isinstance(cert, dict) or not isinstance(cert.get("telemetry"), dict):
-            print(
-                "Error: Certificate is missing a valid 'telemetry' JSON object.",
-                file=sys.stderr,
+            raise IngestError(
+                "Error: Certificate is missing a valid 'telemetry' JSON object."
             )
-            sys.exit(1)
 
         if "manifest_hash" not in cert or not isinstance(cert["manifest_hash"], str):
-            print(
-                "Error: Certificate is missing required string field 'manifest_hash'.",
-                file=sys.stderr,
+            raise IngestError(
+                "Error: Certificate is missing required string field 'manifest_hash'."
             )
-            sys.exit(1)
 
         tel = cert["telemetry"]
 
         if publication_mode and (
             cert.get("is_synthetic") is True or tel.get("is_synthetic") is True
         ):
-            print(
-                "Error: Synthetic test certificates (is_synthetic=true) cannot be published in publication mode.\n"
-                "Hint: Omit --cert / UALBF_CERT_PATH for a manifest-only publication build, "
-                "or provide a real signed run certificate.",
-                file=sys.stderr,
+            raise IngestError(
+                "Error: Synthetic test certificates (is_synthetic=true) cannot be published in publication mode.",
+                hint=(
+                    "Omit --cert / UALBF_CERT_PATH for a manifest-only publication build, "
+                    "or provide a real signed run certificate."
+                ),
             )
-            sys.exit(1)
 
         cert_commit = cert.get("commit_hash", "")
         if (
@@ -500,29 +465,21 @@ def write_telemetry_tex(
             and active_commit
             and cert_commit != active_commit
         ):
-            print(
-                f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'.\n"
-                "Hint: Regenerate the certificate from the current commit before ingesting telemetry.",
-                file=sys.stderr,
+            raise IngestError(
+                f"Error: Certificate commit hash '{cert_commit}' does not match active build commit '{active_commit}'.",
+                hint="Regenerate the certificate from the current commit before ingesting telemetry.",
             )
-            sys.exit(1)
 
         cert_ts = cert.get("timestamp")
         if cert_ts is None:
             cert_ts = tel.get("timestamp")
         if cert_ts is not None:
             if not isinstance(cert_ts, (int, float)) or isinstance(cert_ts, bool):
-                print(
-                    f"Error: Certificate timestamp must be numeric, got {type(cert_ts).__name__}.",
-                    file=sys.stderr,
+                raise IngestError(
+                    f"Error: Certificate timestamp must be numeric, got {type(cert_ts).__name__}."
                 )
-                sys.exit(1)
             if cert_ts > time.time() + 300:
-                print(
-                    "Error: Certificate timestamp is in the future.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
+                raise IngestError("Error: Certificate timestamp is in the future.")
 
         # Requirement 4: Explicit validation errors for missing required fields
         required_tel_keys = [
@@ -536,49 +493,37 @@ def write_telemetry_tex(
         ]
         for k in required_tel_keys:
             if k not in tel:
-                print(
-                    f"Error: Required telemetry field '{k}' is missing.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
+                raise IngestError(f"Error: Required telemetry field '{k}' is missing.")
 
         bounds_exceeded = tel.get("bounds_exceeded", False)
         if bounds_exceeded:
-            print(
-                "Error: Search space boundaries were exceeded during telemetry capture.",
-                file=sys.stderr,
+            raise IngestError(
+                "Error: Search space boundaries were exceeded during telemetry capture."
             )
-            sys.exit(1)
 
         math_interruptions = tel.get("math_interruptions", 0)
         if math_interruptions > 0:
-            print(
-                f"Error: Telemetry reported {math_interruptions} math interruptions. Search is incomplete.",
-                file=sys.stderr,
+            raise IngestError(
+                f"Error: Telemetry reported {math_interruptions} math interruptions. Search is incomplete."
             )
-            sys.exit(1)
 
         # Enforce recursive chain of trust before rendering or touching disk
         try:
             cert_util.verify_manifest_chain(cert, manifest_path, bounds_path)
         except (cert_util.CertificateError, ValueError, KeyError, OSError) as e:
-            print(
-                f"Error: {e}\n"
-                "Hint: Re-run the engine or auditor so certificate, proof_manifest.json, and bounds_manifest.json hashes match.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            raise IngestError(
+                f"Error: {e}",
+                hint="Re-run the engine or auditor so certificate, proof_manifest.json, and bounds_manifest.json hashes match.",
+            ) from e
     else:
         # Manifest-only publication mode: still enforce proof_manifest <-> bounds_manifest hash chain.
         try:
             cert_util.verify_manifest_chain({}, manifest_path, bounds_path)
         except (cert_util.CertificateError, ValueError, KeyError, OSError) as e:
-            print(
-                f"Error: {e}\n"
-                "Hint: Re-run auditor.py so proof_manifest.json and bounds_manifest.json hashes match.",
-                file=sys.stderr,
-            )
-            sys.exit(1)
+            raise IngestError(
+                f"Error: {e}",
+                hint="Re-run auditor.py so proof_manifest.json and bounds_manifest.json hashes match.",
+            ) from e
 
     # Phase 2: Render complete telemetry.tex and verification_manifest.tex in memory.
     try:
@@ -833,22 +778,16 @@ def write_telemetry_tex(
         telemetry_content = "".join(telemetry_lines)
         verif_content = "".join(verif_lines)
     except (KeyError, TypeError, ValueError) as e:
-        print(
-            f"Error: Failed to render LaTeX telemetry from manifest/certificate data: {e}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        raise IngestError(
+            f"Error: Failed to render LaTeX telemetry from manifest/certificate data: {e}"
+        ) from e
 
     # Phase 3: Atomically commit both rendered files to disk.
     try:
         _atomic_write_text(telemetry_tex_path, telemetry_content)
         _atomic_write_text(verif_tex_path, verif_content)
     except OSError as e:
-        print(
-            f"Error: Failed to write LaTeX telemetry outputs: {e}",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+        raise IngestError(f"Error: Failed to write LaTeX telemetry outputs: {e}") from e
 
 
 def strip_latex_comment(line: str) -> str:
@@ -952,7 +891,7 @@ def check_manuscript_compliance(
         if "," in v:
             forbidden_hardcoded_values.add(v)
 
-    has_errors = False
+    errors: list[str] = []
     for root_dir, _dirs, files in os.walk(base_dir):
         for file in sorted(files):
             if file.endswith(".tex") and file not in [
@@ -985,21 +924,17 @@ def check_manuscript_compliance(
                         r"\\(?:newcommand|def|renewcommand|providecommand)\s*\{?\\(?:Claimed|Telemetry|Manifest)[A-Za-z0-9_]+\}?",
                         code_line,
                     ):
-                        print(
-                            f"Error in {rel_file_path}:{line_no}: Manual definition of verification macros is strictly excluded. Found: {m.group(0)}",
-                            file=sys.stderr,
+                        errors.append(
+                            f"Error in {rel_file_path}:{line_no}: Manual definition of verification macros is strictly excluded. Found: {m.group(0)}"
                         )
-                        has_errors = True
 
                     # Requirement 2: Detect hardcoded exponent bound literals (e.g. 10^{40}, 10^{43})
                     for m in re.finditer(r"10\^\{?(\d+)\}?", code_line):
                         exp_val = m.group(1)
                         if exp_val in target_exponent_bounds:
-                            print(
-                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '10^{exp_val}' detected. Use '\\TelemetryMaxLog' or '\\TelemetryMinLog' macro instead.",
-                                file=sys.stderr,
+                            errors.append(
+                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '10^{exp_val}' detected. Use '\\TelemetryMaxLog' or '\\TelemetryMinLog' macro instead."
                             )
-                            has_errors = True
 
                     # Requirement 2: Detect forbidden hardcoded telemetry values
                     for hv in forbidden_hardcoded_values:
@@ -1009,33 +944,29 @@ def check_manuscript_compliance(
                             + r"(?![0-9a-zA-Z\.])",
                             code_line,
                         ):
-                            print(
-                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead.",
-                                file=sys.stderr,
+                            errors.append(
+                                f"Error in {rel_file_path}:{line_no}: Hardcoded scientific metric '{hv}' detected. Use centralized manifest macros instead."
                             )
-                            has_errors = True
 
                     if not allow_historical:
                         for term_label, pattern in REMOVED_ARCHITECTURE_PATTERNS:
                             if pattern.search(code_line):
-                                print(
-                                    f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active CPU-only bnum::types::U512 / BigUint architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}').",
-                                    file=sys.stderr,
+                                errors.append(
+                                    f"Error in {rel_file_path}:{line_no}: Removed architecture term '{term_label}' detected. Document the active CPU-only bnum::types::U512 / BigUint architecture instead (or annotate a legitimate historical citation with '% {HISTORICAL_CITATION_DIRECTIVE}')."
                                 )
-                                has_errors = True
 
                         if dynamic_sieve_mode:
                             for bound_label, pattern in LEGACY_SIEVE_BOUND_PATTERNS:
                                 if pattern.search(code_line):
-                                    print(
-                                        f"Error in {rel_file_path}:{line_no}: Hardcoded legacy sieve bound '{bound_label}' detected while bounds_manifest.json is in dynamic mode. Use '\\ManifestEffectiveSieveLimit', '\\ManifestPrefixStopThreshold', and '\\ManifestSieveLimitMode' macros instead.",
-                                        file=sys.stderr,
+                                    errors.append(
+                                        f"Error in {rel_file_path}:{line_no}: Hardcoded legacy sieve bound '{bound_label}' detected while bounds_manifest.json is in dynamic mode. Use '\\ManifestEffectiveSieveLimit', '\\ManifestPrefixStopThreshold', and '\\ManifestSieveLimitMode' macros instead."
                                     )
-                                    has_errors = True
 
-    if has_errors:
+    if errors:
         if raise_on_error:
-            sys.exit(1)
+            raise IngestError("\n".join(errors))
+        for err in errors:
+            print(err, file=sys.stderr)
         return False
     return True
 

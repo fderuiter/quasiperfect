@@ -140,11 +140,15 @@ class TestCentralizedLoaderDiagnostics:
         verify_out = capsys.readouterr().out
         assert expected_msg in verify_out
 
-        with pytest.raises(SystemExit) as ingest_exit:
+        with pytest.raises(ImportError) as ingest_exc:
             ingest_cert.check_manifest(str(tmp_path / "missing_manifest.json"))
+        assert expected_msg in str(ingest_exc.value)
+
+        with pytest.raises(SystemExit) as ingest_exit:
+            ingest_cert.main(manifest_path=str(tmp_path / "missing_manifest.json"))
         assert ingest_exit.value.code == 1
-        ingest_out = capsys.readouterr().out
-        assert expected_msg in ingest_out
+        ingest_err = capsys.readouterr().err
+        assert expected_msg in ingest_err
 
 
 class TestAuditorEnsureVerificationLib:
