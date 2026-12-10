@@ -460,21 +460,21 @@ class TestMakeMacroName(unittest.TestCase):
 
 
 class TestLoadBounds(unittest.TestCase):
-    def test_load_bounds_missing_file_raises_exit(self):
+    def test_load_bounds_missing_file_raises_ingest_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             missing_path = os.path.join(tmp_dir, "no_bounds.json")
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.load_bounds(missing_path)
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("not found", str(cm.exception))
 
-    def test_load_bounds_missing_required_key_raises_exit(self):
+    def test_load_bounds_missing_required_key_raises_ingest_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             bounds_path = os.path.join(tmp_dir, "bad_bounds.json")
             with open(bounds_path, "w", encoding="utf-8") as f:
                 json.dump({"omega_bounds": {}}, f)
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.load_bounds(bounds_path)
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("missing required key", str(cm.exception))
 
     def test_load_bounds_success(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -572,42 +572,42 @@ class TestTelemetryMathAndHalts(unittest.TestCase):
             with open(cert_path, "w", encoding="utf-8") as f:
                 json.dump(cert, f)
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("phase2_execution_time_ms", str(cm.exception))
 
     def test_bounds_exceeded_halts(self):
         with tempfile.TemporaryDirectory() as root_dir:
             paper_dir, bounds_path, manifest_path, cert_path = self._create_env(
                 root_dir, cert_extra={"bounds_exceeded": True}
             )
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("bounds_exceeded", str(cm.exception))
 
     def test_math_interruptions_halts(self):
         with tempfile.TemporaryDirectory() as root_dir:
             paper_dir, bounds_path, manifest_path, cert_path = self._create_env(
                 root_dir, cert_extra={"math_interruptions": 3}
             )
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("math_interruptions", str(cm.exception))
 
     def test_telemetry_math_successful_write(self):
         with tempfile.TemporaryDirectory() as root_dir:
@@ -667,14 +667,13 @@ class TestChainOfTrust(unittest.TestCase):
             with open(cert_path, "w", encoding="utf-8") as f:
                 json.dump(cert, f)
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.write_telemetry_tex(
                     cert_path=cert_path,
                     manifest_path=manifest_path,
                     bounds_path=bounds_path,
                     output_dir=paper_dir,
                 )
-            self.assertEqual(cm.exception.code, 1)
 
 
 class TestCheckManuscriptCompliance(unittest.TestCase):
@@ -688,11 +687,11 @@ class TestCheckManuscriptCompliance(unittest.TestCase):
             with open(bad_tex, "w", encoding="utf-8") as f:
                 f.write("\\newcommand{\\ClaimedPhaseTwoTime}{2.00}\n")
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError) as cm:
                 ingest_cert.check_manuscript_compliance(
                     base_dir=tmp_dir, telemetry_tex_path=telemetry_path
                 )
-            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("Manual definition of verification macros", str(cm.exception))
 
     def test_commented_violations_ignored(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -840,9 +839,8 @@ class TestIngestCertFileSizeLimit(unittest.TestCase):
             with open(bounds_path, "wb") as f:
                 f.write(b"x" * (11 * 1024 * 1024))
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.load_bounds(bounds_path=bounds_path)
-            self.assertEqual(cm.exception.code, 1)
 
     def test_oversized_proof_manifest_raises_error(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -850,9 +848,8 @@ class TestIngestCertFileSizeLimit(unittest.TestCase):
             with open(manifest_path, "wb") as f:
                 f.write(b"x" * (11 * 1024 * 1024))
 
-            with self.assertRaises(SystemExit) as cm:
+            with self.assertRaises(ingest_cert.IngestError):
                 ingest_cert.check_manifest(manifest_path=manifest_path)
-            self.assertEqual(cm.exception.code, 1)
 
 
 class TestCertPathFallback(unittest.TestCase):
@@ -929,10 +926,23 @@ class TestCertPathFallback(unittest.TestCase):
 
 class TestMissingVerificationLib(unittest.TestCase):
     def test_ingest_cert_aborts_without_verification_lib(self):
-        with mock.patch.object(cert_util, "_has_verification_lib", False):
-            with self.assertRaises(SystemExit) as cm:
-                ingest_cert.check_manifest("dummy_path")
-            self.assertEqual(cm.exception.code, 1)
+        with (
+            mock.patch.object(cert_util, "_has_verification_lib", False),
+            self.assertRaises(ImportError) as cm,
+        ):
+            ingest_cert.check_manifest("dummy_path")
+        self.assertIn("make -C ualbf-project verification-lib", str(cm.exception))
+
+    def test_ingest_cert_main_exits_one_without_verification_lib(self):
+        captured_err = io.StringIO()
+        with (
+            mock.patch.object(cert_util, "_has_verification_lib", False),
+            mock.patch.object(sys, "stderr", captured_err),
+            self.assertRaises(SystemExit) as cm,
+        ):
+            ingest_cert.main(manifest_path="dummy_path")
+        self.assertEqual(cm.exception.code, 1)
+        self.assertIn("make -C ualbf-project verification-lib", captured_err.getvalue())
 
 
 class TestIngestCertCLI(unittest.TestCase):
@@ -1133,19 +1143,14 @@ class TestAtomicTelemetryWrite(unittest.TestCase):
                     with open(cert_path, "w", encoding="utf-8") as f:
                         json.dump(cert, f)
 
-                captured_err = io.StringIO()
-                with (
-                    mock.patch.object(sys, "stderr", captured_err),
-                    self.assertRaises(SystemExit) as cm,
-                ):
+                with self.assertRaises(ingest_cert.IngestError) as cm:
                     ingest_cert.write_telemetry_tex(
                         cert_path=cert_path,
                         manifest_path=manifest_path,
                         bounds_path=bounds_path,
                         output_dir=out_dir,
                     )
-                self.assertEqual(cm.exception.code, 1)
-                self.assertTrue(captured_err.getvalue().strip())
+                self.assertTrue(str(cm.exception).strip())
                 self._assert_sentinels_intact(telemetry_path, verif_path, out_dir)
 
     def test_atomic_write_cleans_up_temp_file_on_replace_error(self):
@@ -1588,12 +1593,8 @@ class TestPublicationModeAndLayout(unittest.TestCase):
 
             orig_key = os.environ.get("UALBF_TRUSTED_PUBLIC_KEY")
             os.environ["UALBF_TRUSTED_PUBLIC_KEY"] = pub_hex
-            captured_err = io.StringIO()
             try:
-                with (
-                    mock.patch.object(sys, "stderr", captured_err),
-                    self.assertRaises(SystemExit) as cm,
-                ):
+                with self.assertRaises(ingest_cert.IngestError) as cm:
                     ingest_cert.write_telemetry_tex(
                         cert_path=cert_path,
                         manifest_path=manifest_path,
@@ -1601,10 +1602,7 @@ class TestPublicationModeAndLayout(unittest.TestCase):
                         output_dir=out_dir,
                         publication_mode=True,
                     )
-                self.assertEqual(cm.exception.code, 1)
-                self.assertIn(
-                    "Invalid cryptographic signature", captured_err.getvalue()
-                )
+                self.assertIn("Invalid cryptographic signature", str(cm.exception))
             finally:
                 if orig_key is None:
                     os.environ.pop("UALBF_TRUSTED_PUBLIC_KEY", None)
