@@ -609,7 +609,7 @@ export default function TheoremExplorerIsland({
                     class={highlightedSlug === thm.slug ? 'row-highlight-active' : undefined}
                   >
                     <td>
-                      <code>{thm.name}</code>
+                      {thm.name}
                       <a href={`#${thm.slug}`} aria-label={`Permalink to ${thm.name.split('.').pop() ?? thm.name}`}>
                         #
                       </a>

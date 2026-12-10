@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="UALBF Architecture and Trusted Computing Base boundary diagram">
+  <title>UALBF Architecture and Trusted Computing Base Boundary</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --surface-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --accent-text: #1e40af;
+      --ok-bg: #dcfce7;
+      --ok-border: #16a34a;
+      --ok-text: #14532d;
+      --warn-bg: #fef3c7;
+      --warn-border: #d97706;
+      --warn-text: #78350f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-alt: #21262d;
+        --border: #30363d;
+        --text: #f0f6fc;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-soft: #1f3557;
+        --accent-text: #79c0ff;
+        --ok-bg: #12261e;
+        --ok-border: #3fb950;
+        --ok-text: #7ee787;
+        --warn-bg: #2a2011;
+        --warn-border: #d29922;
+        --warn-text: #f2cc60;
+      }
+    }
+    .canvas { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+    .zone-tcb { fill: var(--ok-bg); stroke: var(--ok-border); stroke-width: 1.75; stroke-dasharray: 6 4; }
+    .zone-untrusted { fill: var(--warn-bg); stroke: var(--warn-border); stroke-width: 1.75; stroke-dasharray: 6 4; }
+    .box { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+    .box-accent { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+    .title { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; font-size: 16px; }
+    .zone-label-ok { fill: var(--ok-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; }
+    .zone-label-warn { fill: var(--warn-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; }
+    .box-title { fill: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; font-size: 13.5px; }
+    .box-sub { fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+    .box-accent-title { fill: var(--accent-text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 700; font-size: 13.5px; }
+    .arrow { stroke: var(--accent); stroke-width: 2; fill: none; }
+    .arrow-head { fill: var(--accent); }
+    .caption { fill: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 11.5px; }
+  </style>
+
+  <defs>
+    <marker id="arrowhead" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto">
+      <polygon class="arrow-head" points="0 0, 9 3.5, 0 7" />
+    </marker>
+  </defs>
+
+  <rect class="canvas" x="2" y="2" width="956" height="356" rx="14" />
+  <text class="title" x="28" y="34">UALBF Verification Architecture and TCB Boundary</text>
+
+  <!-- Untrusted Producers Zone -->
+  <rect class="zone-untrusted" x="24" y="54" width="380" height="252" rx="12" />
+  <text class="zone-label-warn" x="40" y="76">OUTSIDE TCB (UNTRUSTED PRODUCERS)</text>
+
+  <rect class="box" x="42" y="94" width="344" height="86" rx="8" />
+  <text class="box-title" x="58" y="118">Rust Search Engine (ualbf_engine)</text>
+  <text class="box-sub" x="58" y="138">Sieve + Prefix DFS + Raycast (U512 / Rayon)</text>
+  <text class="box-sub" x="58" y="158">Emits JSON proof-tree bundles &amp; Lean certs</text>
+
+  <rect class="box" x="42" y="198" width="344" height="86" rx="8" />
+  <text class="box-title" x="58" y="222">Python Reference Search (reference_search.py)</text>
+  <text class="box-sub" x="58" y="242">Zero-compilation exact integer/rational search</text>
+  <text class="box-sub" x="58" y="262">Fail-closed certificate emitter for local audits</text>
+
+  <!-- Certificate Artifact Bridge -->
+  <rect class="box-accent" x="428" y="128" width="136" height="106" rx="10" />
+  <text class="box-accent-title" x="496" y="156" text-anchor="middle">Certificates</text>
+  <text class="box-sub" x="496" y="178" text-anchor="middle">SHA-256 Shards</text>
+  <text class="box-sub" x="496" y="196" text-anchor="middle">Proof-Tree JSON</text>
+  <text class="box-sub" x="496" y="214" text-anchor="middle">Lean 4 Modules</text>
+
+  <!-- Arrows Producer -> Certificates -->
+  <path class="arrow" d="M 386 137 L 424 166" marker-end="url(#arrowhead)" />
+  <path class="arrow" d="M 386 241 L 424 196" marker-end="url(#arrowhead)" />
+
+  <!-- Trusted Computing Base Zone -->
+  <rect class="zone-tcb" x="588" y="54" width="348" height="252" rx="12" />
+  <text class="zone-label-ok" x="604" y="76">INSIDE TCB (LEAN 4 KERNEL &amp; CHECKER)</text>
+
+  <rect class="box" x="606" y="94" width="312" height="86" rx="8" />
+  <text class="box-title" x="622" y="118">Pure-Kernel Lean 4 Checker</text>
+  <text class="box-sub" x="622" y="138">checkCert_sound / checkShardedCert_sound</text>
+  <text class="box-sub" x="622" y="158">Standard axioms only (no native_decide)</text>
+
+  <rect class="box" x="606" y="198" width="312" height="86" rx="8" />
+  <text class="box-title" x="622" y="222">Lean 4 Proof Library (UALBF)</text>
+  <text class="box-sub" x="622" y="242">62 proof files, 180 proven, 2 conjectural</text>
+  <text class="box-sub" x="622" y="262">Euler ceilings: 2.0069 (coprime-3), 2.0094</text>
+
+  <!-- Arrows Certificates -> TCB -->
+  <path class="arrow" d="M 564 166 L 602 137" marker-end="url(#arrowhead)" />
+  <path class="arrow" d="M 564 196 L 602 241" marker-end="url(#arrowhead)" />
+
+  <!-- Footer legend -->
+  <text class="caption" x="28" y="336">See ualbf-project/TCB.md for the full trusted computing base specification and verification boundaries.</text>
+</svg>

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 280" width="760" height="280" role="img" aria-label="Terminal output from reference_search.py showing zero candidates below 1000">
+  <title>UALBF Zero-Compilation Reference Search Terminal Output</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --bar: #e2e8f0;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --prompt: #1d4ed8;
+      --key: #0369a1;
+      --num: #15803d;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --bar: #161b22;
+        --border: #30363d;
+        --text: #f0f6fc;
+        --muted: #8b949e;
+        --prompt: #58a6ff;
+        --key: #79c0ff;
+        --num: #7ee787;
+      }
+    }
+    .win { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+    .bar { fill: var(--bar); }
+    .bar-line { stroke: var(--border); stroke-width: 1; }
+    .title { fill: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .code { fill: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+    .prompt { fill: var(--prompt); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 13.5px; }
+    .key { fill: var(--key); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+    .num { fill: var(--num); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; }
+  </style>
+
+  <rect class="win" x="2" y="2" width="756" height="276" rx="12" />
+  <path class="bar" d="M 2 14 Q 2 2 14 2 L 746 2 Q 758 2 758 14 L 758 34 L 2 34 Z" />
+  <line class="bar-line" x1="2" y1="34" x2="758" y2="34" />
+  <circle cx="22" cy="18" r="5" fill="#ef4444" />
+  <circle cx="40" cy="18" r="5" fill="#f59e0b" />
+  <circle cx="58" cy="18" r="5" fill="#22c55e" />
+  <text class="title" x="380" y="22" text-anchor="middle">ualbf-project (reference_search.py)</text>
+
+  <text class="prompt" x="22" y="64">$</text>
+  <text class="code" x="38" y="64">python3 reference_search.py --bound 1000 --mode search</text>
+  <text class="code" x="22" y="90">{</text>
+  <text class="key" x="40" y="112">"bound"</text><text class="code" x="104" y="112">: </text><text class="num" x="120" y="112">"1000"</text><text class="code" x="172" y="112">,</text>
+  <text class="key" x="40" y="134">"candidates_found"</text><text class="code" x="192" y="134">: [],</text>
+  <text class="key" x="40" y="156">"nodes_visited"</text><text class="code" x="168" y="156">: </text><text class="num" x="184" y="156">3</text><text class="code" x="194" y="156">,</text>
+  <text class="key" x="40" y="178">"pruned_by_rule"</text><text class="code" x="176" y="178">: {</text>
+  <text class="key" x="60" y="200">"abundancy_deficit_bound"</text><text class="code" x="268" y="200">: </text><text class="num" x="284" y="200">1</text><text class="code" x="294" y="200">,</text>
+  <text class="key" x="60" y="222">"sieve_mod8"</text><text class="code" x="164" y="222">: </text><text class="num" x="180" y="222">2</text><text class="code" x="190" y="222">,</text>
+  <text class="key" x="60" y="244">"target_bound"</text><text class="code" x="180" y="244">: </text><text class="num" x="196" y="244">2</text>
+  <text class="code" x="40" y="264">}}</text>
+</svg>

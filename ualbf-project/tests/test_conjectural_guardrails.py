@@ -82,7 +82,4 @@ def test_pure_proof_mode_dynamic_fallback():
 
     # Verify that is_conjectural_active checks the proof mode and falls back dynamically
     assert "pub fn is_conjectural_active()" in content
-    assert (
-        'crate::policy::get_proof_mode() == "pure"' in content
-        or "crate::policy::is_pure_proof_mode()" in content
-    )
+    assert "crate::policy::is_pure_proof_mode()" in content

@@ -707,6 +707,7 @@ def write_telemetry_tex(
                 [
                     "\\begin{table}[htbp]\n",
                     "\\centering\n",
+                    "\\small\n",
                     "\\begin{tabular}{|l|r|r|}\n",
                     "\\hline\n",
                     "\\textbf{Lean~4 Module} & \\textbf{Proven} & \\textbf{Conjectural} \\\\\n",

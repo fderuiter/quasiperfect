@@ -51,6 +51,11 @@
             patchShebangs .
             ./install.sh --prefix=$out --disable-ldconfig
           '';
+          passthru = {
+            targetPlatforms = pkgs.rustc.targetPlatforms or pkgs.lib.platforms.all;
+            badTargetPlatforms = pkgs.rustc.badTargetPlatforms or [ ];
+            tier1TargetPlatforms = pkgs.rustc.tier1TargetPlatforms or pkgs.lib.platforms.all;
+          };
         };
 
         rustPlatform = pkgs.makeRustPlatform {
@@ -153,15 +158,6 @@
               ln -sf "$lib" ../verification-lib/target/release/
               ln -sf "$lib" ../target/release/
             done
-
-            header="${verificationLib}/include/verification_ffi.h"
-            if [ ! -f "$header" ]; then
-              echo "Error: required header not found: $header" >&2
-              exit 1
-            fi
-            cp -f "$header" ../verification-lib/include/
-            cp -f "$header" ../target/include/
-            export CPATH="../verification-lib/include:../target/include:$CPATH"
           '';
 
           buildPhase = ''
@@ -171,7 +167,7 @@
             cp -r ${leanDeps}/.lake .lake
             chmod -R +w .lake
             ${rewriteManifest}
-            lake build -Kwarnings_as_errors UALBF
+            lake build -Kwarnings_as_errors UALBF UALBF:static
           '';
 
           installPhase = ''
@@ -247,20 +243,6 @@
             done
             if [ "$lib_found" -eq 0 ]; then
               echo "Error: no libverification_lib.* artifacts found in target or ../target" >&2
-              exit 1
-            fi
-
-            header_found=0
-            for search_dir in . ../target; do
-              if [ -d "$search_dir" ]; then
-                while IFS= read -r -d "" f; do
-                  cp -f "$f" "$out/include/"
-                  header_found=1
-                done < <(find "$search_dir" -not -type d -name "verification_ffi.h" -print0)
-              fi
-            done
-            if [ "$header_found" -eq 0 ] || [ ! -f "$out/include/verification_ffi.h" ]; then
-              echo "Error: verification_ffi.h not found in . or ../target" >&2
               exit 1
             fi
           '';

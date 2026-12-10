@@ -159,6 +159,10 @@ def test_worker_receipt_validation():
     assert len(explored_ranges) == 2
 
 
+@pytest.mark.skipif(
+    os.environ.get("GITHUB_ACTIONS") == "true",
+    reason="Skip cargo subprocess test under GHA fast-feedback python checks",
+)
 def test_distributed_controller_socket_bind_failure_aborts_without_certificate(
     tmp_path,
 ):

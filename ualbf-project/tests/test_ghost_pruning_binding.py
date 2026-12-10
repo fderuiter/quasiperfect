@@ -135,12 +135,12 @@ def test_ghost_pruning_bindings_present_in_manifest():
         )
         assert len(starv_binding["theorem_hash"]) == 64
 
-        # Ensure no non-CDG ghost function uses forced_inclusion as a fallback
+        # Ensure no non-CDG ghost function uses zsigmondy_forced_exclusion as a fallback
         for fn_name, binding in gb.items():
             if fn_name != "check_cdg_forced_kill":
                 assert (
                     binding["lean_theorem"]
-                    != "UALBF.Engine.CyclotomicGraph.forced_inclusion"
+                    != "UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion"
                 )
 
 
