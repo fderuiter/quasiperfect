@@ -96,6 +96,9 @@ lean4-proofs/
 - **`UALBF/QPN/Valuation.lean`**
   Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
+- **`UALBF/QPN/ValuationObstruction.lean`**
+  Layered bridge above `UALBF/QPN/Valuation.lean` combining valuation lower bounds (`val_3_ge_4`, `val_5_ge_6`) with prime-power modular obstructions to prove `qpn_sigma_mod_1296_of_3_dvd`, `qpn_sigma_mod_250000_of_5_dvd`, and unconditional survival sets modulo 81 and modulo 25 (`qpn_sigma_mod_81_survival`, `qpn_sigma_mod_25_survival`).
+
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
@@ -219,6 +222,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`
+- `UALBF/QPN/ValuationObstruction.lean`
 - `Validator.lean`
 - `lakefile.lean`
 
