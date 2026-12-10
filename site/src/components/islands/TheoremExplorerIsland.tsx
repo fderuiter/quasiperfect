@@ -610,7 +610,11 @@ export default function TheoremExplorerIsland({
                   >
                     <td>
                       <code>{thm.name}</code>
-                      <a href={`#${thm.slug}`} class="theorem-permalink" aria-label={`Permalink to ${thm.name}`}>
+                      <a
+                        href={`#${thm.slug}`}
+                        class="theorem-permalink"
+                        aria-label={`Permalink to ${thm.name.split('.').pop() ?? thm.name}`}
+                      >
                         #
                       </a>
                       {thm.hypothesisDependency && (
@@ -620,7 +624,7 @@ export default function TheoremExplorerIsland({
                       )}
                     </td>
                     <td>
-                      <a href={thm.sourceUrl} rel="noopener noreferrer">
+                      <a href={thm.sourceUrl}>
                         <code>{thm.file}</code>
                       </a>
                     </td>
