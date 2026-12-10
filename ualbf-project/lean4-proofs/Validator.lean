@@ -158,6 +158,109 @@ def sha256 (data : ByteArray) : String := Id.run do
   return uint32ToHex h0 ++ uint32ToHex h1 ++ uint32ToHex h2 ++ uint32ToHex h3 ++
   uint32ToHex h4 ++ uint32ToHex h5 ++ uint32ToHex h6 ++ uint32ToHex h7
 
+/-- Incremental FIPS 180-4 SHA-256 state for streaming file verification without loading
+    entire shard payloads into memory. -/
+structure Sha256State where
+  h0 : UInt32 := 0x6a09e667
+  h1 : UInt32 := 0xbb67ae85
+  h2 : UInt32 := 0x3c6ef372
+  h3 : UInt32 := 0xa54ff53a
+  h4 : UInt32 := 0x510e527f
+  h5 : UInt32 := 0x9b05688c
+  h6 : UInt32 := 0x1f83d9ab
+  h7 : UInt32 := 0x5be0cd19
+  buf : ByteArray := ByteArray.empty
+  totalLen : UInt64 := 0
+
+def Sha256State.init : Sha256State := {}
+
+def Sha256State.compressBlock (st : Sha256State) (data : ByteArray) (off : Nat) : Sha256State := Id.run do
+  let mut w : Array UInt32 := Array.emptyWithCapacity 64
+  for i in [:16] do
+    w := w.push (getUInt32BE data (off + i * 4))
+  for i in [16:64] do
+    let w_i := sha256_sigma1 w[i-2]! + w[i-7]! + sha256_sigma0 w[i-15]! + w[i-16]!
+    w := w.push w_i
+  let mut a := st.h0
+  let mut b := st.h1
+  let mut c := st.h2
+  let mut d := st.h3
+  let mut e := st.h4
+  let mut f := st.h5
+  let mut g := st.h6
+  let mut h := st.h7
+  for i in [:64] do
+    let t1 := h + sha256_Sigma1 e + sha256_Ch e f g + sha256K[i]! + w[i]!
+    let t2 := sha256_Sigma0 a + sha256_Maj a b c
+    h := g
+    g := f
+    f := e
+    e := d + t1
+    d := c
+    c := b
+    b := a
+    a := t1 + t2
+  return { st with
+    h0 := st.h0 + a
+    h1 := st.h1 + b
+    h2 := st.h2 + c
+    h3 := st.h3 + d
+    h4 := st.h4 + e
+    h5 := st.h5 + f
+    h6 := st.h6 + g
+    h7 := st.h7 + h }
+
+def Sha256State.update (st : Sha256State) (chunk : ByteArray) : Sha256State := Id.run do
+  if chunk.size == 0 then
+    return st
+  let mut cur := { st with totalLen := st.totalLen + chunk.size.toUInt64 }
+  let mut off : Nat := 0
+  if cur.buf.size > 0 then
+    let need := 64 - cur.buf.size
+    if chunk.size < need then
+      let mut b := cur.buf
+      for i in [:chunk.size] do
+        b := b.push chunk[i]!
+      return { cur with buf := b }
+    else
+      let mut b := cur.buf
+      for i in [:need] do
+        b := b.push chunk[i]!
+      cur := cur.compressBlock b 0
+      cur := { cur with buf := ByteArray.empty }
+      off := need
+  while off + 64 <= chunk.size do
+    cur := cur.compressBlock chunk off
+    off := off + 64
+  if off < chunk.size then
+    let mut rem := ByteArray.emptyWithCapacity (chunk.size - off)
+    for i in [off:chunk.size] do
+      rem := rem.push chunk[i]!
+    cur := { cur with buf := rem }
+  return cur
+
+def Sha256State.finalize (st : Sha256State) : String := Id.run do
+  let bitLen : UInt64 := st.totalLen * 8
+  let mut padded := st.buf.push 0x80
+  let rem := padded.size % 64
+  let padZeros := if rem <= 56 then 56 - rem else 120 - rem
+  for _ in [:padZeros] do
+    padded := padded.push 0x00
+  padded := padded.push (bitLen >>> (56 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (48 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (40 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (32 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (24 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (16 : UInt64)).toUInt8
+  padded := padded.push (bitLen >>> (8 : UInt64)).toUInt8
+  padded := padded.push bitLen.toUInt8
+  let mut cur := { st with buf := ByteArray.empty }
+  let numBlocks := padded.size / 64
+  for blockIdx in [:numBlocks] do
+    cur := cur.compressBlock padded (blockIdx * 64)
+  return uint32ToHex cur.h0 ++ uint32ToHex cur.h1 ++ uint32ToHex cur.h2 ++ uint32ToHex cur.h3 ++
+    uint32ToHex cur.h4 ++ uint32ToHex cur.h5 ++ uint32ToHex cur.h6 ++ uint32ToHex cur.h7
+
 -- Core Logic Verification
 
 /-- Compute the payload for theorem entry including metadata and source file byte content -/
@@ -280,6 +383,89 @@ private def getNatListField (j : Json) (field : String) : Except String (List Na
   | Json.arr arr => arr.toList.mapM natFromJson
   | _ => Except.error s!"Expected JSON array for field '{field}'"
 
+private def factorEntryFromJson (j : Json) : Except String (Nat × Nat) := do
+  match j with
+  | Json.arr arr =>
+    if arr.size == 2 then
+      let p ← natFromJson arr[0]!
+      let e ← natFromJson arr[1]!
+      pure (p, e)
+    else
+      Except.error s!"Expected 2-element array for factor entry, got {j}"
+  | _ =>
+    let p ← getNatField j "p"
+    let e ← getNatField j "e"
+    pure (p, e)
+
+private def getFactorListField (j : Json) (field : String) : Except String (List (Nat × Nat)) := do
+  let v ← j.getObjVal? field
+  match v with
+  | Json.arr arr => arr.toList.mapM factorEntryFromJson
+  | _ => Except.error s!"Expected JSON array for field '{field}'"
+
+partial def primalityCertFromJson (j : Json) : Except String PrimalityCert := do
+  let kind ← j.getObjValAs? String "kind"
+  match kind with
+  | "small_prime" =>
+    let n ← getNatField j "n"
+    pure (.smallPrime n)
+  | "pocklington" =>
+    let n ← getNatField j "n"
+    let a ← getNatField j "a"
+    let f ← getNatField j "f"
+    let r ← getNatField j "r"
+    let factors ← getFactorListField j "factors"
+    let subJson ← j.getObjVal? "sub_certs"
+    let subCerts ← match subJson with
+      | Json.arr arr => arr.toList.mapM primalityCertFromJson
+      | _ => Except.error "Expected JSON array for 'sub_certs' in pocklington certificate"
+    pure (.pocklington n a f r factors subCerts)
+  | "bls" =>
+    let n ← getNatField j "n"
+    let a ← getNatField j "a"
+    let f ← getNatField j "f"
+    let r ← getNatField j "r"
+    let blsS ← getNatField j "bls_s"
+    let blsR ← getNatField j "bls_r"
+    let factors ← getFactorListField j "factors"
+    let subJson ← j.getObjVal? "sub_certs"
+    let subCerts ← match subJson with
+      | Json.arr arr => arr.toList.mapM primalityCertFromJson
+      | _ => Except.error "Expected JSON array for 'sub_certs' in bls certificate"
+    pure (.bls n a f r blsS blsR factors subCerts)
+  | other => Except.error s!"Unknown primality certificate kind: '{other}'"
+
+instance : FromJson PrimalityCert where
+  fromJson? := primalityCertFromJson
+
+instance : FromJson FactorizationWitness where
+  fromJson? j := do
+    let z ← getNatField j "z"
+    let factors ← getFactorListField j "factors"
+    let certsJson ← j.getObjVal? "prime_certs"
+    let primeCerts ← match certsJson with
+      | Json.arr arr => arr.toList.mapM primalityCertFromJson
+      | _ => Except.error "Expected JSON array for 'prime_certs' in factorization witness"
+    pure { z := z, factors := factors, primeCerts := primeCerts }
+
+private def getOptPrimalityCertField (j : Json) (field : String) :
+    Except String (Option PrimalityCert) := do
+  match j.getObjVal? field with
+  | Except.error _ => pure none
+  | Except.ok Json.null => pure none
+  | Except.ok v => do
+    let cert ← primalityCertFromJson v
+    pure (some cert)
+
+private def getOptFactorizationWitnessField (j : Json) (field : String) :
+    Except String (Option FactorizationWitness) := do
+  match j.getObjVal? field with
+  | Except.error _ => pure none
+  | Except.ok Json.null => pure none
+  | Except.ok v => do
+    let w ← (fromJson? v : Except String FactorizationWitness)
+    pure (some w)
+
 instance : FromJson LeafReason where
   fromJson? j := do
     let kind ← j.getObjValAs? String "kind"
@@ -289,7 +475,8 @@ instance : FromJson LeafReason where
       let p ← getNatField j "p"
       let e ← getNatField j "e"
       let q ← getNatField j "q"
-      pure (.sieveMod8 p e q)
+      let qCert ← getOptPrimalityCertField j "q_cert"
+      pure (.sieveMod8 p e q qCert)
     | "sieve_mod3" =>
       let p ← getNatField j "p"
       let e ← getNatField j "e"
@@ -298,10 +485,18 @@ instance : FromJson LeafReason where
       let p ← getNatField j "p"
       let e ← getNatField j "e"
       pure (.sieveMod5 p e)
-    | "touchard_mod24" => pure .touchardMod24
-    | "touchard_mod72" => pure .touchardMod72
-    | "mod5_reachability" => pure .mod5Reachability
-    | "special_factor_parity" => pure .specialFactorParity
+    | "touchard_mod24" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.touchardMod24 zWitness)
+    | "touchard_mod72" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.touchardMod72 zWitness)
+    | "mod5_reachability" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.mod5Reachability zWitness)
+    | "special_factor_parity" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.specialFactorParity zWitness)
     | "prasad_sunitha" =>
       let primeLimit ← getNatField j "prime_limit"
       let components ← getNatListField j "components"
@@ -320,7 +515,9 @@ instance : FromJson LeafReason where
       let e ← getNatField j "e"
       pure (.mod8ExpBound p e)
     | "suffix_congruence" => pure .suffixCongruence
-    | "direct_check" => pure .directCheck
+    | "direct_check" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.directCheck zWitness)
     | "abundancy_overflow" => pure .abundancyOverflow
     | "abundancy_starvation" =>
       let kMax ← getNatField j "k_max"
@@ -351,10 +548,11 @@ partial def certTreeFromJson (j : Json) : Except String CertTree := do
   | "split_prime_power" =>
     let p ← getNatField j "p"
     let e ← getNatField j "e"
+    let pCert ← getOptPrimalityCertField j "p_cert"
     let notDiv ← certTreeFromJson (← j.getObjVal? "not_div")
     let exact ← certTreeFromJson (← j.getObjVal? "exact")
     let higher ← certTreeFromJson (← j.getObjVal? "higher")
-    pure (.splitPrimePower p e notDiv exact higher)
+    pure (.splitPrimePower p e notDiv exact higher pCert)
   | "split_min_prime" =>
     let pMax ← getNatField j "p_max"
     let noMore ← certTreeFromJson (← j.getObjVal? "no_more")
@@ -450,7 +648,11 @@ instance : FromJson ShardSpec where
     let sha256Hex ← j.getObjValAs? String "sha256"
     let expectedCtxJson ← j.getObjVal? "expected_ctx"
     let expectedCtx ← (fromJson? expectedCtxJson : Except String BranchCtx)
-    pure { shardId := shardId, file := file, sha256 := sha256Hex, expectedCtx := expectedCtx }
+    let level ← match j.getObjVal? "level" with
+      | Except.ok Json.null => pure 0
+      | Except.ok v => natFromJson v
+      | Except.error _ => pure 0
+    pure { shardId := shardId, file := file, sha256 := sha256Hex, expectedCtx := expectedCtx, level := level }
 
 instance : FromJson BundleManifest where
   fromJson? j := do
@@ -496,61 +698,6 @@ def usageText : String :=
   ]
 
 /-! ## Primality, Compositeness, and Sidecar Resolution Witness Decoders & Verifiers -/
-
-private def factorEntryFromJson (j : Json) : Except String (Nat × Nat) := do
-  match j with
-  | Json.arr arr =>
-    if arr.size == 2 then
-      let p ← natFromJson arr[0]!
-      let e ← natFromJson arr[1]!
-      pure (p, e)
-    else
-      Except.error s!"Expected 2-element array for factor entry, got {j}"
-  | _ =>
-    let p ← getNatField j "p"
-    let e ← getNatField j "e"
-    pure (p, e)
-
-private def getFactorListField (j : Json) (field : String) : Except String (List (Nat × Nat)) := do
-  let v ← j.getObjVal? field
-  match v with
-  | Json.arr arr => arr.toList.mapM factorEntryFromJson
-  | _ => Except.error s!"Expected JSON array for field '{field}'"
-
-partial def primalityCertFromJson (j : Json) : Except String PrimalityCert := do
-  let kind ← j.getObjValAs? String "kind"
-  match kind with
-  | "small_prime" =>
-    let n ← getNatField j "n"
-    pure (.smallPrime n)
-  | "pocklington" =>
-    let n ← getNatField j "n"
-    let a ← getNatField j "a"
-    let f ← getNatField j "f"
-    let r ← getNatField j "r"
-    let factors ← getFactorListField j "factors"
-    let subJson ← j.getObjVal? "sub_certs"
-    let subCerts ← match subJson with
-      | Json.arr arr => arr.toList.mapM primalityCertFromJson
-      | _ => Except.error "Expected JSON array for 'sub_certs' in pocklington certificate"
-    pure (.pocklington n a f r factors subCerts)
-  | "bls" =>
-    let n ← getNatField j "n"
-    let a ← getNatField j "a"
-    let f ← getNatField j "f"
-    let r ← getNatField j "r"
-    let blsS ← getNatField j "bls_s"
-    let blsR ← getNatField j "bls_r"
-    let factors ← getFactorListField j "factors"
-    let subJson ← j.getObjVal? "sub_certs"
-    let subCerts ← match subJson with
-      | Json.arr arr => arr.toList.mapM primalityCertFromJson
-      | _ => Except.error "Expected JSON array for 'sub_certs' in bls certificate"
-    pure (.bls n a f r blsS blsR factors subCerts)
-  | other => Except.error s!"Unknown primality certificate kind: '{other}'"
-
-instance : FromJson PrimalityCert where
-  fromJson? := primalityCertFromJson
 
 instance : FromJson CompositenessWitness where
   fromJson? j := do
@@ -864,7 +1011,7 @@ private def loadBundleManifest (manifestPath : String) : IO (Except String Bundl
 /-- Verify the root skeleton file and its SHA-256 digest against an already-loaded `BundleManifest`.
     Reads the root file once via `IO.FS.readBinFile` and decodes UTF-8 in memory to avoid TOCTOU. -/
 private def verifyProofTreeSkeletonWithManifest (manifestPath : String)
-    (manifest : BundleManifest) : IO (Except String String) := do
+    (manifest : BundleManifest) (sortedSpecs : Array ShardSpec) : IO (Except String String) := do
   match resolveBundleMemberPath manifestPath manifest.rootFile with
   | Except.error err => return Except.error err
   | Except.ok rootPath =>
@@ -892,7 +1039,7 @@ private def verifyProofTreeSkeletonWithManifest (manifestPath : String)
         | Except.ok rootCert =>
           if rootCert.bound != manifest.bound then
             return Except.error s!"ERROR: Root skeleton bound ({rootCert.bound}) does not match manifest bound ({manifest.bound})."
-          if checkSkeletonNode rootCert.tree BranchCtx.root manifest.bound manifest.shards then
+          if checkSkeletonNodeSorted rootCert.tree BranchCtx.root manifest.bound sortedSpecs then
             return Except.ok s!"✓ Root skeleton verified for N ≤ {manifest.bound} ({manifest.shards.length} shard(s), sha256={computedSha})."
           else
             match checkSkeletonDetailed rootCert.tree manifest.bound manifest.shards with
@@ -906,62 +1053,954 @@ def verifyProofTreeSkeleton (manifestPath : String) : IO (Except String String) 
   match ← loadBundleManifest manifestPath with
   | Except.error err => return Except.error err
   | Except.ok manifest =>
-    verifyProofTreeSkeletonWithManifest manifestPath manifest
+    let sortedSpecs := sortShardSpecs manifest.shards
+    verifyProofTreeSkeletonWithManifest manifestPath manifest sortedSpecs
 
-/-- Verify a single shard file, its SHA-256 digest, `expected_ctx`, and subtree.
-    Reads the shard file once via `IO.FS.readBinFile` and decodes UTF-8 in memory to avoid TOCTOU. -/
-private def verifyShardSpecIO (manifestPath : String) (manifest : BundleManifest)
-    (spec : ShardSpec) : IO (Except String String) := do
+/-! ## Streaming Shard Reader & Incremental SHA-256 Verifier -/
+
+private structure ShardStreamState where
+  handle : IO.FS.Handle
+  sha : Sha256State := Sha256State.init
+  buf : ByteArray := ByteArray.empty
+  pos : Nat := 0
+  eof : Bool := false
+  chunkSize : USize := 65536
+  utf8Rem : Nat := 0
+  utf8Invalid : Bool := false
+
+private def updateUtf8Chunk (rem : Nat) (invalid : Bool) (chunk : ByteArray) : Nat × Bool := Id.run do
+  if invalid then
+    return (0, true)
+  let mut r := rem
+  for i in [:chunk.size] do
+    let b := chunk[i]!
+    if r > 0 then
+      if (b &&& 0xc0) == 0x80 then
+        r := r - 1
+      else
+        return (0, true)
+    else if b < 0x80 then
+      r := 0
+    else if 0xc2 <= b && b <= 0xdf then
+      r := 1
+    else if 0xe0 <= b && b <= 0xef then
+      r := 2
+    else if 0xf0 <= b && b <= 0xf4 then
+      r := 3
+    else
+      return (0, true)
+  return (r, false)
+
+private def streamRefill (ref : IO.Ref ShardStreamState) : IO Unit := do
+  let st ← ref.get
+  if st.eof || st.pos < st.buf.size then
+    return
+  let chunk ← st.handle.read st.chunkSize
+  if chunk.size == 0 then
+    ref.set { st with buf := ByteArray.empty, pos := 0, eof := true, utf8Invalid := st.utf8Invalid || st.utf8Rem != 0 }
+  else
+    let sha' := st.sha.update chunk
+    let (rem', inv') := updateUtf8Chunk st.utf8Rem st.utf8Invalid chunk
+    ref.set { st with sha := sha', buf := chunk, pos := 0, eof := false, utf8Rem := rem', utf8Invalid := inv' }
+
+private def streamPeekByte (ref : IO.Ref ShardStreamState) : IO (Option UInt8) := do
+  streamRefill ref
+  let st ← ref.get
+  if st.pos < st.buf.size then
+    return some st.buf[st.pos]!
+  else
+    return none
+
+private def streamNextByte (ref : IO.Ref ShardStreamState) : IO (Option UInt8) := do
+  streamRefill ref
+  let st ← ref.get
+  if st.pos < st.buf.size then
+    let b := st.buf[st.pos]!
+    ref.set { st with pos := st.pos + 1 }
+    return some b
+  else
+    return none
+
+private def streamDrainSha256 (ref : IO.Ref ShardStreamState) : IO String := do
+  repeat do
+    let st ← ref.get
+    if st.eof then
+      break
+    let chunk ← st.handle.read st.chunkSize
+    if chunk.size == 0 then
+      ref.set { st with buf := ByteArray.empty, pos := 0, eof := true, utf8Invalid := st.utf8Invalid || st.utf8Rem != 0 }
+      break
+    else
+      let (rem', inv') := updateUtf8Chunk st.utf8Rem st.utf8Invalid chunk
+      ref.set { st with sha := st.sha.update chunk, buf := ByteArray.empty, pos := 0, utf8Rem := rem', utf8Invalid := inv' }
+  let st ← ref.get
+  return st.sha.finalize
+
+private def isJsonWs (b : UInt8) : Bool :=
+  b == 0x20 || b == 0x09 || b == 0x0a || b == 0x0d
+
+private def streamSkipWs (ref : IO.Ref ShardStreamState) : IO Unit := do
+  repeat do
+    match ← streamPeekByte ref with
+    | some b =>
+      if isJsonWs b then
+        let _ ← streamNextByte ref
+      else
+        break
+    | none => break
+
+private def streamExpectByte (ref : IO.Ref ShardStreamState) (expected : UInt8) (ctxMsg : String) :
+    IO (Except String Unit) := do
+  streamSkipWs ref
+  match ← streamNextByte ref with
+  | some b =>
+    if b == expected then
+      return Except.ok ()
+    else
+      return Except.error s!"Expected '{Char.ofNat expected.toNat}' ({ctxMsg}), got byte {b}"
+  | none =>
+    return Except.error s!"Unexpected EOF while expecting '{Char.ofNat expected.toNat}' ({ctxMsg})"
+
+private def hexDigitVal (b : UInt8) : Option Nat :=
+  if 0x30 <= b && b <= 0x39 then some (b.toNat - 0x30)
+  else if 0x61 <= b && b <= 0x66 then some (b.toNat - 0x61 + 10)
+  else if 0x41 <= b && b <= 0x46 then some (b.toNat - 0x41 + 10)
+  else none
+
+private def streamParseString (ref : IO.Ref ShardStreamState) : IO (Except String String) := do
+  streamSkipWs ref
+  match ← streamNextByte ref with
+  | some 0x22 =>
+    let mut bytes : ByteArray := ByteArray.empty
+    repeat do
+      match ← streamNextByte ref with
+      | none => return Except.error "Unexpected EOF inside JSON string"
+      | some 0x22 =>
+        match String.fromUTF8? bytes with
+        | some s => return Except.ok s
+        | none => return Except.error "Invalid UTF-8 inside JSON string"
+      | some 0x5c =>
+        match ← streamNextByte ref with
+        | none => return Except.error "Unexpected EOF after backslash in JSON string"
+        | some 0x22 => bytes := bytes.push 0x22
+        | some 0x5c => bytes := bytes.push 0x5c
+        | some 0x2f => bytes := bytes.push 0x2f
+        | some 0x62 => bytes := bytes.push 0x08
+        | some 0x66 => bytes := bytes.push 0x0c
+        | some 0x6e => bytes := bytes.push 0x0a
+        | some 0x72 => bytes := bytes.push 0x0d
+        | some 0x74 => bytes := bytes.push 0x09
+        | some 0x75 =>
+          let mut code : Nat := 0
+          for _ in [:4] do
+            match ← streamNextByte ref with
+            | none => return Except.error "Unexpected EOF in \\u escape"
+            | some hb =>
+              match hexDigitVal hb with
+              | some v => code := code * 16 + v
+              | none => return Except.error "Invalid hex digit in \\u escape"
+          let c := Char.ofNat code
+          bytes := bytes ++ c.toString.toUTF8
+        | some other => return Except.error s!"Invalid escape byte {other} in JSON string"
+      | some b =>
+        bytes := bytes.push b
+    return Except.error "Unreachable end of JSON string loop"
+  | some other => return Except.error s!"Expected JSON string '\"', got byte {other}"
+  | none => return Except.error "Unexpected EOF while expecting JSON string"
+
+private def streamParseNat (ref : IO.Ref ShardStreamState) : IO (Except String Nat) := do
+  streamSkipWs ref
+  match ← streamPeekByte ref with
+  | none => return Except.error "Unexpected EOF while expecting non-negative integer"
+  | some 0x22 =>
+    match ← streamParseString ref with
+    | Except.error err => return Except.error err
+    | Except.ok s =>
+      match s.toNat? with
+      | some v => return Except.ok v
+      | none => return Except.error s!"Expected non-negative integer string, got '{s}'"
+  | some b =>
+    if !(0x30 <= b && b <= 0x39) then
+      return Except.error s!"Expected non-negative integer, got byte {b}"
+    let mut val : Nat := 0
+    repeat do
+      match ← streamPeekByte ref with
+      | some d =>
+        if 0x30 <= d && d <= 0x39 then
+          let _ ← streamNextByte ref
+          val := val * 10 + (d.toNat - 0x30)
+        else
+          break
+      | none => break
+    return Except.ok val
+
+/-- Read a small JSON value (such as `BranchCtx`, `LeafReason`, `PrimalityCert`, or `FactorizationWitness`)
+    into a `Lean.Json` value. Never called on large subtrees in canonical shard format. -/
+private partial def streamReadSmallJsonBytes (ref : IO.Ref ShardStreamState) :
+    IO (Except String ByteArray) := do
+  streamSkipWs ref
+  match ← streamPeekByte ref with
+  | none => return Except.error "Unexpected EOF while reading JSON value"
+  | some b =>
+    if b == 0x7b || b == 0x5b then
+      let mut out : ByteArray := ByteArray.empty
+      let mut depth : Nat := 0
+      let mut inStr := false
+      let mut escaped := false
+      repeat do
+        match ← streamNextByte ref with
+        | none => return Except.error "Unexpected EOF inside JSON composite value"
+        | some c =>
+          out := out.push c
+          if inStr then
+            if escaped then
+              escaped := false
+            else if c == 0x5c then
+              escaped := true
+            else if c == 0x22 then
+              inStr := false
+          else
+            if c == 0x22 then
+              inStr := true
+            else if c == 0x7b || c == 0x5b then
+              depth := depth + 1
+            else if c == 0x7d || c == 0x5d then
+              if depth == 0 then
+                return Except.error "Unbalanced closing delimiter in JSON"
+              depth := depth - 1
+              if depth == 0 then
+                return Except.ok out
+      return Except.error "Unreachable"
+    else if b == 0x22 then
+      let mut out : ByteArray := ByteArray.empty
+      let _ ← streamNextByte ref
+      out := out.push 0x22
+      let mut escaped := false
+      repeat do
+        match ← streamNextByte ref with
+        | none => return Except.error "Unexpected EOF inside JSON string literal"
+        | some c =>
+          out := out.push c
+          if escaped then
+            escaped := false
+          else if c == 0x5c then
+            escaped := true
+          else if c == 0x22 then
+            return Except.ok out
+      return Except.error "Unreachable"
+    else
+      let mut out : ByteArray := ByteArray.empty
+      repeat do
+        match ← streamPeekByte ref with
+        | none => break
+        | some c =>
+          if isJsonWs c || c == 0x2c || c == 0x7d || c == 0x5d then
+            break
+          let _ ← streamNextByte ref
+          out := out.push c
+      if out.size == 0 then
+        return Except.error "Empty JSON scalar value"
+      return Except.ok out
+
+private def streamParseSmallJson (ref : IO.Ref ShardStreamState) : IO (Except String Json) := do
+  match ← streamReadSmallJsonBytes ref with
+  | Except.error err => return Except.error err
+  | Except.ok bytes =>
+    match String.fromUTF8? bytes with
+    | none => return Except.error "Invalid UTF-8 in JSON value"
+    | some s => return Json.parse s
+
+/-- Skip any JSON value without retaining it in memory (used for unused `not_div` branches
+    or unknown metadata fields). -/
+private def streamSkipJsonValue (ref : IO.Ref ShardStreamState) : IO (Except String Unit) := do
+  streamSkipWs ref
+  match ← streamPeekByte ref with
+  | none => return Except.error "Unexpected EOF while skipping JSON value"
+  | some b =>
+    if b == 0x7b || b == 0x5b then
+      let mut depth : Nat := 0
+      let mut inStr := false
+      let mut escaped := false
+      repeat do
+        match ← streamNextByte ref with
+        | none => return Except.error "Unexpected EOF inside skipped JSON value"
+        | some c =>
+          if inStr then
+            if escaped then
+              escaped := false
+            else if c == 0x5c then
+              escaped := true
+            else if c == 0x22 then
+              inStr := false
+          else
+            if c == 0x22 then
+              inStr := true
+            else if c == 0x7b || c == 0x5b then
+              depth := depth + 1
+            else if c == 0x7d || c == 0x5d then
+              if depth == 0 then
+                return Except.error "Unbalanced closing delimiter in skipped JSON"
+              depth := depth - 1
+              if depth == 0 then
+                return Except.ok ()
+      return Except.error "Unreachable"
+    else if b == 0x22 then
+      let _ ← streamNextByte ref
+      let mut escaped := false
+      repeat do
+        match ← streamNextByte ref with
+        | none => return Except.error "Unexpected EOF inside skipped JSON string"
+        | some c =>
+          if escaped then
+            escaped := false
+          else if c == 0x5c then
+            escaped := true
+          else if c == 0x22 then
+            return Except.ok ()
+      return Except.error "Unreachable"
+    else
+      let mut count : Nat := 0
+      repeat do
+        match ← streamPeekByte ref with
+        | none => break
+        | some c =>
+          if isJsonWs c || c == 0x2c || c == 0x7d || c == 0x5d then
+            break
+          let _ ← streamNextByte ref
+          count := count + 1
+      if count == 0 then
+        return Except.error "Empty skipped JSON scalar value"
+      return Except.ok ()
+
+/-- Stream-verify a `CertTree` node directly from `ref` against `(ctx, bound, sortedSpecs, level)`
+    with bounded `O(depth)` heap usage (never materializing a full `Lean.Json` DOM or `CertTree` AST). -/
+private partial def verifyCertTreeStream (ref : IO.Ref ShardStreamState)
+    (ctx : BranchCtx) (bound : Nat) (sortedSpecs : Array ShardSpec) (level : Nat)
+    (path : String) : IO (Except String Unit) := do
+  match ← streamExpectByte ref 0x7b s!"CertTree object at {path}" with
+  | Except.error err => return Except.error err
+  | Except.ok () => pure ()
+  streamSkipWs ref
+  match ← streamPeekByte ref with
+  | some 0x7d => return Except.error s!"Empty CertTree object at {path}"
+  | _ => pure ()
+  let firstKey ← match ← streamParseString ref with
+    | Except.error err => return Except.error err
+    | Except.ok k => pure k
+  match ← streamExpectByte ref 0x3a s!"':' after '{firstKey}' at {path}" with
+  | Except.error err => return Except.error err
+  | Except.ok () => pure ()
+  if firstKey != "node" then
+    -- Non-canonical key order fallback: read remaining fields into a small Json object.
+    let firstVal ← match ← streamParseSmallJson ref with
+      | Except.error err => return Except.error err
+      | Except.ok v => pure v
+    let mut fields : List (String × Json) := [(firstKey, firstVal)]
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        let v ← match ← streamParseSmallJson ref with
+          | Except.error err => return Except.error err
+          | Except.ok v => pure v
+        fields := (k, v) :: fields
+      | other => return Except.error s!"Expected ',' or '}}' in CertTree object at {path}, got {other}"
+    match certTreeFromJson (Json.mkObj fields.reverse) with
+    | Except.error err => return Except.error err
+    | Except.ok tree =>
+      if checkShardTreeWithSpecs tree ctx bound sortedSpecs level then
+        return Except.ok ()
+      else
+        return checkShardTreeWithSpecsDetailedSorted tree ctx bound sortedSpecs level path
+  let nodeKind ← match ← streamParseString ref with
+    | Except.error err => return Except.error err
+    | Except.ok k => pure k
+  match nodeKind with
+  | "leaf" =>
+    let mut reasonOpt : Option LeafReason := none
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in leaf at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        if k == "reason" then
+          let rJson ← match ← streamParseSmallJson ref with
+            | Except.error err => return Except.error err
+            | Except.ok j => pure j
+          match (fromJson? rJson : Except String LeafReason) with
+          | Except.error err => return Except.error s!"Invalid leaf reason at {path}: {err}"
+          | Except.ok r => reasonOpt := some r
+        else
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      | other => return Except.error s!"Expected ',' or '}}' in leaf at {path}, got {other}"
+    match reasonOpt with
+    | none => return Except.error s!"Missing 'reason' field in leaf at {path}"
+    | some reason =>
+      if checkLeaf reason ctx bound then
+        return Except.ok ()
+      else
+        return checkLeafDetailed reason ctx bound path
+  | "shard_ref" =>
+    let mut shardIdOpt : Option String := none
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in shard_ref at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        if k == "shard_id" then
+          let sid ← match ← streamParseString ref with
+            | Except.error err => return Except.error err
+            | Except.ok s => pure s
+          shardIdOpt := some sid
+        else
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      | other => return Except.error s!"Expected ',' or '}}' in shard_ref at {path}, got {other}"
+    match shardIdOpt with
+    | none => return Except.error s!"Missing 'shard_id' field in shard_ref at {path}"
+    | some sid =>
+      match findShardSpecSorted sortedSpecs sid with
+      | none =>
+        return Except.error s!"{path}: shard_ref '{sid}' not found in manifest shard specs"
+      | some childSpec =>
+        if !(childSpec.level < level) then
+          return Except.error s!"{path}: shard_ref '{sid}' level ({childSpec.level}) is not strictly less than parent shard level ({level})"
+        if childSpec.expectedCtx != ctx then
+          return Except.error s!"{path}: shard_ref '{sid}' expected_ctx does not match branch context"
+        return Except.ok ()
+  | "split_prime_power" =>
+    let mut pOpt : Option Nat := none
+    let mut eOpt : Option Nat := none
+    let mut pCert : Option PrimalityCert := none
+    let mut checkedNotDiv := false
+    let mut checkedExact := false
+    let mut checkedHigher := false
+    let mut bufferedNotDiv : Option CertTree := none
+    let mut bufferedExact : Option CertTree := none
+    let mut bufferedHigher : Option CertTree := none
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in split_prime_power at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        match k with
+        | "p" =>
+          match ← streamParseNat ref with
+          | Except.error err => return Except.error err
+          | Except.ok v => pOpt := some v
+        | "e" =>
+          match ← streamParseNat ref with
+          | Except.error err => return Except.error err
+          | Except.ok v => eOpt := some v
+        | "p_cert" =>
+          let j ← match ← streamParseSmallJson ref with
+            | Except.error err => return Except.error err
+            | Except.ok j => pure j
+          match j with
+          | Json.null => pCert := none
+          | _ =>
+            match primalityCertFromJson j with
+            | Except.error err => return Except.error s!"Invalid p_cert at {path}: {err}"
+            | Except.ok c => pCert := some c
+        | "not_div" =>
+          match pOpt, eOpt with
+          | some p, some e =>
+            if ctx.hasHigherDiv p (2 * e) then
+              match ← streamSkipJsonValue ref with
+              | Except.error err => return Except.error err
+              | Except.ok () => checkedNotDiv := true
+            else
+              match ← verifyCertTreeStream ref (ctx.withExcluded p) bound sortedSpecs level s!"{path}.not_div({p})" with
+              | Except.error err => return Except.error err
+              | Except.ok () => checkedNotDiv := true
+          | _, _ =>
+            let j ← match ← streamParseSmallJson ref with
+              | Except.error err => return Except.error err
+              | Except.ok j => pure j
+            match certTreeFromJson j with
+            | Except.error err => return Except.error err
+            | Except.ok t => bufferedNotDiv := some t
+        | "exact" =>
+          match pOpt, eOpt with
+          | some p, some e =>
+            match ← verifyCertTreeStream ref (ctx.withExact p e) bound sortedSpecs level s!"{path}.exact({p}^{2 * e})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => checkedExact := true
+          | _, _ =>
+            let j ← match ← streamParseSmallJson ref with
+              | Except.error err => return Except.error err
+              | Except.ok j => pure j
+            match certTreeFromJson j with
+            | Except.error err => return Except.error err
+            | Except.ok t => bufferedExact := some t
+        | "higher" =>
+          match pOpt, eOpt with
+          | some p, some e =>
+            match ← verifyCertTreeStream ref (ctx.withHigher p e) bound sortedSpecs level s!"{path}.higher({p}^{2 * e + 2})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => checkedHigher := true
+          | _, _ =>
+            let j ← match ← streamParseSmallJson ref with
+              | Except.error err => return Except.error err
+              | Except.ok j => pure j
+            match certTreeFromJson j with
+            | Except.error err => return Except.error err
+            | Except.ok t => bufferedHigher := some t
+        | _ =>
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      | other => return Except.error s!"Expected ',' or '}}' in split_prime_power at {path}, got {other}"
+    match pOpt, eOpt with
+    | some p, some e =>
+      if !isPrimeWithWitness p pCert || p % 2 != 1 then
+        return Except.error s!"{path}: split_prime_power requires odd prime p (got p={p}; primes ≥ {TRIAL_DIV_PRIME_THRESHOLD} require a valid p_cert)"
+      if e < 1 then
+        return Except.error s!"{path}: split_prime_power requires e ≥ 1 (got e={e})"
+      if ctx.hasExactPrime p then
+        return Except.error s!"{path}: split_prime_power prime p={p} already in exactVals"
+      if ctx.excluded.any (· == p) then
+        return Except.error s!"{path}: split_prime_power prime p={p} already in excluded"
+      if ctx.hasHigherDiv p (2 * e) then
+        if !checkedExact then
+          match bufferedExact with
+          | some t =>
+            match checkShardTreeWithSpecsDetailedSorted t (ctx.withExact p e) bound sortedSpecs level s!"{path}.exact({p}^{2 * e})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => pure ()
+          | none => return Except.error s!"{path}: missing 'exact' child in split_prime_power"
+        if !checkedHigher then
+          match bufferedHigher with
+          | some t =>
+            match checkShardTreeWithSpecsDetailedSorted t (ctx.withHigher p e) bound sortedSpecs level s!"{path}.higher({p}^{2 * e + 2})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => pure ()
+          | none => return Except.error s!"{path}: missing 'higher' child in split_prime_power"
+        return Except.ok ()
+      else if e == 1 then
+        if ctx.hasAnyHigherPrime p then
+          return Except.error s!"{path}: split_prime_power(p={p}, e=1) invalid because higherDivs already constrains p"
+        if !checkedNotDiv then
+          match bufferedNotDiv with
+          | some t =>
+            match checkShardTreeWithSpecsDetailedSorted t (ctx.withExcluded p) bound sortedSpecs level s!"{path}.not_div({p})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => pure ()
+          | none => return Except.error s!"{path}: missing 'not_div' child in split_prime_power"
+        if !checkedExact then
+          match bufferedExact with
+          | some t =>
+            match checkShardTreeWithSpecsDetailedSorted t (ctx.withExact p 1) bound sortedSpecs level s!"{path}.exact({p}^2)" with
+            | Except.error err => return Except.error err
+            | Except.ok () => pure ()
+          | none => return Except.error s!"{path}: missing 'exact' child in split_prime_power"
+        if !checkedHigher then
+          match bufferedHigher with
+          | some t =>
+            match checkShardTreeWithSpecsDetailedSorted t (ctx.withHigher p 1) bound sortedSpecs level s!"{path}.higher({p}^4)" with
+            | Except.error err => return Except.error err
+            | Except.ok () => pure ()
+          | none => return Except.error s!"{path}: missing 'higher' child in split_prime_power"
+        return Except.ok ()
+      else
+        return Except.error s!"{path}: split_prime_power(p={p}, e={e}) requires ({p}, {2 * e}) in higherDivs"
+    | _, _ =>
+      return Except.error s!"{path}: missing 'p' or 'e' in split_prime_power"
+  | "split_min_prime" | "branch_next_prime" =>
+    let m := nextOdd ctx.minPrime
+    if !ctx.higherDivs.isEmpty || ctx.fixedSuffix.isSome || ctx.prefixProd == 0 || m < 3 then
+      return Except.error s!"{path}: {nodeKind} requires empty higherDivs, no fixedSuffix, prefixProd > 0, and nextOdd(minPrime) ≥ 3"
+    let mut pMaxOpt : Option Nat := none
+    let mut checkedNoMore := false
+    let mut checkedChildren := false
+    let mut checkedTail := false
+    let mut childPrimes : Array Nat := #[]
+    let mut bufferedTail : Option CertTree := none
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in {nodeKind} at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        match k with
+        | "p_max" =>
+          match ← streamParseNat ref with
+          | Except.error err => return Except.error err
+          | Except.ok v => pMaxOpt := some v
+        | "no_more" =>
+          match ← verifyCertTreeStream ref (ctx.withFixedSuffix 1) bound sortedSpecs level s!"{path}.no_more" with
+          | Except.error err => return Except.error err
+          | Except.ok () => checkedNoMore := true
+        | "children" =>
+          match ← streamExpectByte ref 0x5b s!"'[' for children in {nodeKind} at {path}" with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+          streamSkipWs ref
+          match ← streamPeekByte ref with
+          | some 0x5d =>
+            let _ ← streamNextByte ref
+          | _ =>
+            repeat do
+              match ← streamExpectByte ref 0x7b s!"child object in {nodeKind} at {path}" with
+              | Except.error err => return Except.error err
+              | Except.ok () => pure ()
+              let mut cpOpt : Option Nat := none
+              let mut checkedChildTree := false
+              let mut bufferedChildTree : Option CertTree := none
+              repeat do
+                streamSkipWs ref
+                match ← streamPeekByte ref with
+                | some 0x7d =>
+                  let _ ← streamNextByte ref
+                  break
+                | _ => pure ()
+                let ck ← match ← streamParseString ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok s => pure s
+                match ← streamExpectByte ref 0x3a s!"':' after '{ck}' in {nodeKind} child at {path}" with
+                | Except.error err => return Except.error err
+                | Except.ok () => pure ()
+                if ck == "p" then
+                  match ← streamParseNat ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok v => cpOpt := some v
+                else if ck == "tree" then
+                  match cpOpt with
+                  | some cp =>
+                    match ← verifyCertTreeStream ref (ctx.withMinPrimeChoice cp) bound sortedSpecs level s!"{path}.min_p({cp})" with
+                    | Except.error err => return Except.error err
+                    | Except.ok () => checkedChildTree := true
+                  | none =>
+                    let j ← match ← streamParseSmallJson ref with
+                      | Except.error err => return Except.error err
+                      | Except.ok j => pure j
+                    match certTreeFromJson j with
+                    | Except.error err => return Except.error err
+                    | Except.ok t => bufferedChildTree := some t
+                else
+                  match ← streamSkipJsonValue ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok () => pure ()
+                streamSkipWs ref
+                match ← streamNextByte ref with
+                | some 0x2c => pure ()
+                | some 0x7d => break
+                | other => return Except.error s!"Expected ',' or '}}' in {nodeKind} child at {path}, got {other}"
+              match cpOpt with
+              | none => return Except.error s!"{path}: missing 'p' in {nodeKind} child"
+              | some cp =>
+                if !isPrimeBool cp || cp % 2 != 1 || cp < m then
+                  return Except.error s!"{path}: {nodeKind} child p={cp} invalid (m={m})"
+                if ctx.hasExactPrime cp || ctx.excluded.any (· == cp) then
+                  return Except.error s!"{path}: {nodeKind} child p={cp} already assigned or excluded"
+                if !checkedChildTree then
+                  match bufferedChildTree with
+                  | some t =>
+                    match checkShardTreeWithSpecsDetailedSorted t (ctx.withMinPrimeChoice cp) bound sortedSpecs level s!"{path}.min_p({cp})" with
+                    | Except.error err => return Except.error err
+                    | Except.ok () => pure ()
+                  | none => return Except.error s!"{path}: missing 'tree' in {nodeKind} child p={cp}"
+                childPrimes := childPrimes.push cp
+              streamSkipWs ref
+              match ← streamNextByte ref with
+              | some 0x2c => pure ()
+              | some 0x5d => break
+              | other => return Except.error s!"Expected ',' or ']' in {nodeKind} children at {path}, got {other}"
+          checkedChildren := true
+        | "tail" =>
+          match pMaxOpt with
+          | some pMax =>
+            match ← verifyCertTreeStream ref (ctx.withMinPrime (pMax + 1)) bound sortedSpecs level s!"{path}.tail(>{pMax})" with
+            | Except.error err => return Except.error err
+            | Except.ok () => checkedTail := true
+          | none =>
+            let j ← match ← streamParseSmallJson ref with
+              | Except.error err => return Except.error err
+              | Except.ok j => pure j
+            match certTreeFromJson j with
+            | Except.error err => return Except.error err
+            | Except.ok t => bufferedTail := some t
+        | _ =>
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      | other => return Except.error s!"Expected ',' or '}}' in {nodeKind} at {path}, got {other}"
+    match pMaxOpt with
+    | none => return Except.error s!"{path}: missing 'p_max' in {nodeKind}"
+    | some pMax =>
+      if !checkedNoMore then
+        return Except.error s!"{path}: missing 'no_more' in {nodeKind}"
+      if !checkedChildren then
+        return Except.error s!"{path}: missing 'children' in {nodeKind}"
+      for cp in childPrimes do
+        if cp > pMax then
+          return Except.error s!"{path}: {nodeKind} child p={cp} exceeds p_max={pMax}"
+      if !allUnassignedPrimesPresent childPrimes.toList ctx m pMax then
+        return Except.error s!"{path}: {nodeKind} missing one or more unassigned odd primes in [{m}, {pMax}]"
+      if !checkedTail then
+        match bufferedTail with
+        | some t =>
+          match checkShardTreeWithSpecsDetailedSorted t (ctx.withMinPrime (pMax + 1)) bound sortedSpecs level s!"{path}.tail(>{pMax})" with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+        | none => return Except.error s!"{path}: missing 'tail' in {nodeKind}"
+      return Except.ok ()
+  | "split_bipartition" =>
+    if ctx.prefixProd == 0 then
+      return Except.error s!"{path}: split_bipartition has prefixProd = 0"
+    let mut zMaxOpt : Option Nat := none
+    let mut checkedChildren := false
+    let mut childZs : Array Nat := #[]
+    repeat do
+      streamSkipWs ref
+      match ← streamNextByte ref with
+      | some 0x7d => break
+      | some 0x2c =>
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in split_bipartition at {path}" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        match k with
+        | "z_max" =>
+          match ← streamParseNat ref with
+          | Except.error err => return Except.error err
+          | Except.ok v => zMaxOpt := some v
+        | "children" =>
+          match ← streamExpectByte ref 0x5b s!"'[' for children in split_bipartition at {path}" with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+          streamSkipWs ref
+          match ← streamPeekByte ref with
+          | some 0x5d =>
+            let _ ← streamNextByte ref
+          | _ =>
+            repeat do
+              match ← streamExpectByte ref 0x7b s!"child object in split_bipartition at {path}" with
+              | Except.error err => return Except.error err
+              | Except.ok () => pure ()
+              let mut czOpt : Option Nat := none
+              let mut checkedChildTree := false
+              let mut bufferedChildTree : Option CertTree := none
+              repeat do
+                streamSkipWs ref
+                match ← streamPeekByte ref with
+                | some 0x7d =>
+                  let _ ← streamNextByte ref
+                  break
+                | _ => pure ()
+                let ck ← match ← streamParseString ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok s => pure s
+                match ← streamExpectByte ref 0x3a s!"':' after '{ck}' in split_bipartition child at {path}" with
+                | Except.error err => return Except.error err
+                | Except.ok () => pure ()
+                if ck == "z" then
+                  match ← streamParseNat ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok v => czOpt := some v
+                else if ck == "tree" then
+                  match czOpt with
+                  | some cz =>
+                    match ← verifyCertTreeStream ref (ctx.withFixedSuffix cz) bound sortedSpecs level s!"{path}.z({cz})" with
+                    | Except.error err => return Except.error err
+                    | Except.ok () => checkedChildTree := true
+                  | none =>
+                    let j ← match ← streamParseSmallJson ref with
+                      | Except.error err => return Except.error err
+                      | Except.ok j => pure j
+                    match certTreeFromJson j with
+                    | Except.error err => return Except.error err
+                    | Except.ok t => bufferedChildTree := some t
+                else
+                  match ← streamSkipJsonValue ref with
+                  | Except.error err => return Except.error err
+                  | Except.ok () => pure ()
+                streamSkipWs ref
+                match ← streamNextByte ref with
+                | some 0x2c => pure ()
+                | some 0x7d => break
+                | other => return Except.error s!"Expected ',' or '}}' in split_bipartition child at {path}, got {other}"
+              match czOpt with
+              | none => return Except.error s!"{path}: missing 'z' in split_bipartition child"
+              | some cz =>
+                if !checkedChildTree then
+                  match bufferedChildTree with
+                  | some t =>
+                    match checkShardTreeWithSpecsDetailedSorted t (ctx.withFixedSuffix cz) bound sortedSpecs level s!"{path}.z({cz})" with
+                    | Except.error err => return Except.error err
+                    | Except.ok () => pure ()
+                  | none => return Except.error s!"{path}: missing 'tree' in split_bipartition child z={cz}"
+                childZs := childZs.push cz
+              streamSkipWs ref
+              match ← streamNextByte ref with
+              | some 0x2c => pure ()
+              | some 0x5d => break
+              | other => return Except.error s!"Expected ',' or ']' in split_bipartition children at {path}, got {other}"
+          checkedChildren := true
+        | _ =>
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      | other => return Except.error s!"Expected ',' or '}}' in split_bipartition at {path}, got {other}"
+    match zMaxOpt with
+    | none => return Except.error s!"{path}: missing 'z_max' in split_bipartition"
+    | some zMax =>
+      if !checkedChildren then
+        return Except.error s!"{path}: missing 'children' in split_bipartition"
+      let zm1 := zMax + 1
+      if !(bound / ctx.prefixProd < zm1 * zm1) then
+        return Except.error s!"{path}: split_bipartition z_max={zMax} too small (bound/prefixProd={bound / ctx.prefixProd} ≥ {zm1 * zm1})"
+      if !allAdmissiblePresent childZs.toList ctx zMax then
+        return Except.error s!"{path}: split_bipartition missing one or more admissible odd z ≤ {zMax}"
+      return Except.ok ()
+  | other =>
+    return Except.error s!"{path}: unknown proof-tree node type '{other}'"
+
+/-- Stream-verify a single shard file in a single pass with incremental SHA-256 hashing
+    and bounded `O(chunk + depth)` memory (no full-file `Json.parse` DOM). -/
+private def verifyShardSpecStreamingIO (manifestPath : String) (manifest : BundleManifest)
+    (sortedSpecs : Array ShardSpec) (spec : ShardSpec) : IO (Except String String) := do
   match resolveBundleMemberPath manifestPath spec.file with
   | Except.error err => return Except.error err
   | Except.ok shardPath =>
     if !(← shardPath.pathExists) then
       return Except.error s!"ERROR: Shard file not found for '{spec.shardId}': {shardPath}"
-    let shardBytes ←
+    let handle ←
       try
-        IO.FS.readBinFile shardPath
+        IO.FS.Handle.mk shardPath IO.FS.Mode.read
       catch e =>
-        return Except.error s!"ERROR: Failed to read shard '{shardPath}': {e}"
-    let computedSha := sha256 shardBytes
+        return Except.error s!"ERROR: Failed to open shard '{shardPath}': {e}"
+    let ref ← IO.mkRef { handle := handle : ShardStreamState }
+    let parseResult : Except String Unit ← (do
+      match ← streamExpectByte ref 0x7b s!"ShardFile root object in '{shardPath}'" with
+      | Except.error err => return Except.error err
+      | Except.ok () => pure ()
+      let mut shardIdOpt : Option String := none
+      let mut boundOpt : Option Nat := none
+      let mut ctxOpt : Option BranchCtx := none
+      let mut checkedTree := false
+      let mut firstField := true
+      repeat do
+        streamSkipWs ref
+        match ← streamPeekByte ref with
+        | some 0x7d =>
+          let _ ← streamNextByte ref
+          break
+        | _ => pure ()
+        if !firstField then
+          match ← streamExpectByte ref 0x2c s!"',' between ShardFile fields in '{shardPath}'" with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+        firstField := false
+        let k ← match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok k => pure k
+        match ← streamExpectByte ref 0x3a s!"':' after '{k}' in ShardFile '{shardPath}'" with
+        | Except.error err => return Except.error err
+        | Except.ok () => pure ()
+        match k with
+        | "shard_id" =>
+          match ← streamParseString ref with
+          | Except.error err => return Except.error err
+          | Except.ok sid =>
+            if sid != spec.shardId then
+              return Except.error s!"ERROR: Shard file shard_id '{sid}' does not match manifest shard_id '{spec.shardId}'."
+            shardIdOpt := some sid
+        | "bound" =>
+          match ← streamParseNat ref with
+          | Except.error err => return Except.error err
+          | Except.ok b =>
+            if b != manifest.bound then
+              return Except.error s!"ERROR: Shard '{spec.shardId}' bound ({b}) does not match manifest bound ({manifest.bound})."
+            boundOpt := some b
+        | "ctx" =>
+          let j ← match ← streamParseSmallJson ref with
+            | Except.error err => return Except.error err
+            | Except.ok j => pure j
+          match (fromJson? j : Except String BranchCtx) with
+          | Except.error err => return Except.error s!"ERROR: Failed to decode shard ctx in '{shardPath}': {err}"
+          | Except.ok c =>
+            if c != spec.expectedCtx then
+              return Except.error s!"ERROR: Shard '{spec.shardId}' branch context does not match manifest expected_ctx."
+            ctxOpt := some c
+        | "tree" =>
+          match ← verifyCertTreeStream ref spec.expectedCtx manifest.bound sortedSpecs spec.level spec.shardId with
+          | Except.error err => return Except.error s!"ERROR: Shard '{spec.shardId}' rejected at {err}"
+          | Except.ok () => checkedTree := true
+        | _ =>
+          match ← streamSkipJsonValue ref with
+          | Except.error err => return Except.error err
+          | Except.ok () => pure ()
+      if shardIdOpt.isNone then
+        return Except.error s!"ERROR: Shard '{spec.shardId}' missing 'shard_id' field."
+      if boundOpt.isNone then
+        return Except.error s!"ERROR: Shard '{spec.shardId}' missing 'bound' field."
+      if ctxOpt.isNone then
+        return Except.error s!"ERROR: Shard '{spec.shardId}' missing 'ctx' field."
+      if !checkedTree then
+        return Except.error s!"ERROR: Shard '{spec.shardId}' missing 'tree' field."
+      streamSkipWs ref
+      match ← streamPeekByte ref with
+      | some b =>
+        return Except.error s!"ERROR: Trailing garbage byte {b} after ShardFile JSON in '{shardPath}'."
+      | none =>
+        return Except.ok ())
+    let computedSha ← streamDrainSha256 ref
     if computedSha != spec.sha256 then
       return Except.error s!"ERROR: Shard '{spec.shardId}' SHA-256 mismatch. Expected: {spec.sha256}, Computed: {computedSha}"
-    match String.fromUTF8? shardBytes with
-    | none =>
-      return Except.error s!"ERROR: Invalid UTF-8 encoding in shard '{spec.shardId}' ({shardPath})."
-    | some shardContent =>
-      match Json.parse shardContent with
-      | Except.error err =>
-        return Except.error s!"ERROR: Failed to parse shard JSON in {shardPath}: {err}"
-      | Except.ok json =>
-        match (fromJson? json : Except String ShardFile) with
-        | Except.error err =>
-          return Except.error s!"ERROR: Failed to decode shard schema in {shardPath}: {err}"
-        | Except.ok shardFile =>
-          if shardFile.shardId != spec.shardId then
-            return Except.error s!"ERROR: Shard file shard_id '{shardFile.shardId}' does not match manifest shard_id '{spec.shardId}'."
-          if shardFile.bound != manifest.bound then
-            return Except.error s!"ERROR: Shard '{spec.shardId}' bound ({shardFile.bound}) does not match manifest bound ({manifest.bound})."
-          if shardFile.ctx != spec.expectedCtx then
-            return Except.error s!"ERROR: Shard '{spec.shardId}' branch context does not match manifest expected_ctx."
-          if checkShardTree shardFile.tree spec.expectedCtx manifest.bound then
-            return Except.ok s!"✓ Shard '{spec.shardId}' verified for N ≤ {manifest.bound} (sha256={computedSha})."
-          else
-            match checkShardTreeDetailed shardFile.tree spec.expectedCtx manifest.bound spec.shardId with
-            | Except.error diag =>
-              return Except.error s!"ERROR: Shard '{spec.shardId}' rejected at {diag}"
-            | Except.ok () =>
-              return Except.error s!"ERROR: Shard '{spec.shardId}' rejected by checkShardTree."
+    if (← ref.get).utf8Invalid then
+      return Except.error s!"ERROR: Invalid UTF-8 encoding in shard '{shardPath}'."
+    match parseResult with
+    | Except.error err => return Except.error err
+    | Except.ok () =>
+      return Except.ok s!"✓ Shard '{spec.shardId}' verified for N ≤ {manifest.bound} (sha256={computedSha})."
 
 /-- Load a `BundleManifest` and verify a single shard by `shardId`. -/
 def verifyProofTreeShard (manifestPath : String) (shardId : String) : IO (Except String String) := do
   match ← loadBundleManifest manifestPath with
   | Except.error err => return Except.error err
   | Except.ok manifest =>
-    match findShardSpec manifest.shards shardId with
+    let sortedSpecs := sortShardSpecs manifest.shards
+    match findShardSpecSorted sortedSpecs shardId with
     | none =>
       return Except.error s!"ERROR: Shard '{shardId}' not found in bundle manifest '{manifestPath}'."
     | some spec =>
-      verifyShardSpecIO manifestPath manifest spec
+      verifyShardSpecStreamingIO manifestPath manifest sortedSpecs spec
 
 /-- Persistent batch shard verification mode: loads `manifestPath` once, indexes all
     `ShardSpec` entries in a `Std.HashMap String ShardSpec`, and verifies shard IDs read
@@ -972,6 +2011,7 @@ def verifyProofTreeShardsBatch (manifestPath : String) : IO UInt32 := do
     IO.eprintln err
     return 1
   | Except.ok manifest =>
+    let sortedSpecs := sortShardSpecs manifest.shards
     let mut specMap : Std.HashMap String ShardSpec :=
       Std.HashMap.emptyWithCapacity manifest.shards.length
     for spec in manifest.shards do
@@ -991,7 +2031,7 @@ def verifyProofTreeShardsBatch (manifestPath : String) : IO UInt32 := do
         | none =>
           pure (Except.error s!"ERROR: Shard '{shardId}' not found in bundle manifest '{manifestPath}'.")
         | some spec =>
-          verifyShardSpecIO manifestPath manifest spec
+          verifyShardSpecStreamingIO manifestPath manifest sortedSpecs spec
       let respJson :=
         match result with
         | Except.ok msg =>
@@ -1018,11 +2058,12 @@ def verifyProofTreeBundle (manifestPath : String) : IO (Except String String) :=
   match ← loadBundleManifest manifestPath with
   | Except.error err => return Except.error err
   | Except.ok manifest =>
-    match ← verifyProofTreeSkeletonWithManifest manifestPath manifest with
+    let sortedSpecs := sortShardSpecs manifest.shards
+    match ← verifyProofTreeSkeletonWithManifest manifestPath manifest sortedSpecs with
     | Except.error err => return Except.error err
     | Except.ok _ =>
       for spec in manifest.shards do
-        match ← verifyShardSpecIO manifestPath manifest spec with
+        match ← verifyShardSpecStreamingIO manifestPath manifest sortedSpecs spec with
         | Except.error err => return Except.error err
         | Except.ok _ => pure ()
       return Except.ok s!"✓ Sharded proof-tree bundle verified: no quasiperfect number exists for N ≤ {manifest.bound} ({manifest.shards.length} shard(s))."

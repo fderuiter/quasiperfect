@@ -62,6 +62,134 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
     let bootstrap = initialize_runtime_and_bounds(config);
 
     let mode = config.mode.as_str();
+
+    if let Some(bundle_dir) = config.proof_tree_bundle_dir.as_deref() {
+        if mode != "worker" {
+            let handshake_cfg = distributed::HandshakeConfig {
+                target_min_log10: config.target_min_log10,
+                target_max_log10: config.target_max_log10,
+                sieve_limit: config.sieve_limit,
+                max_exponent: config.max_exponent,
+                prefix_stop: config.prefix_stop,
+                proof_mode: config.proof_mode.clone(),
+                manifest_hash: bootstrap.manifest_hash.clone(),
+                verified_logic_hash: bootstrap.verified_logic_hash.clone(),
+            };
+            let shutdown_flag = register_shutdown_signals();
+            let shard_depth = config
+                .shard_depth
+                .unwrap_or(crate::dfs_tree::DEFAULT_SHARD_DEPTH);
+            let adaptive_cfg = crate::dfs_tree::AdaptiveShardConfig {
+                initial_shard_depth: shard_depth,
+                max_shard_nodes: config
+                    .max_shard_nodes
+                    .unwrap_or(crate::dfs_tree::DEFAULT_MAX_SHARD_NODES),
+                max_shard_bytes: config
+                    .max_shard_bytes
+                    .unwrap_or(crate::dfs_tree::DEFAULT_MAX_SHARD_BYTES),
+                split_depth_step: crate::dfs_tree::DEFAULT_ADAPTIVE_SPLIT_DEPTH_STEP,
+            };
+            let out_dir = std::path::Path::new(bundle_dir);
+            let phase2_start = std::time::Instant::now();
+
+            let summary = if mode == "controller" {
+                let ctrl_out = match distributed::run_bundle_controller(
+                    &config.controller_addr,
+                    bootstrap.target_bound,
+                    out_dir,
+                    &handshake_cfg,
+                    &config.cluster_token,
+                    distributed::BundleControllerOptions {
+                        shutdown_flag: Some(shutdown_flag.as_ref()),
+                        drain_timeout: std::time::Duration::from_secs(config.drain_timeout_sec),
+                        initial_shard_depth: shard_depth,
+                        adaptive_config: adaptive_cfg,
+                        no_resume: config.no_resume,
+                        #[cfg(test)]
+                        heartbeat_timeout_override: None,
+                    },
+                ) {
+                    Ok(out) => out,
+                    Err(e) => {
+                        eprintln!(
+                            "FATAL: Distributed proof-tree bundle controller failed: {}",
+                            e
+                        );
+                        std::process::exit(EXIT_RUNTIME_IO_ERROR);
+                    }
+                };
+                if ctrl_out.interrupted_by_signal || !ctrl_out.is_complete {
+                    eprintln!(
+                        "Distributed proof-tree bundle controller interrupted by signal ({} completed, {} pending). Checkpoint preserved in '{}'. Re-run with the same parameters to resume.",
+                        ctrl_out.total_shards_completed,
+                        ctrl_out.pending_shards,
+                        out_dir
+                            .join(distributed::bundle_controller::DISTRIBUTED_BUNDLE_CHECKPOINT_FILE)
+                            .display()
+                    );
+                    std::process::exit(130);
+                }
+                ctrl_out
+                    .summary
+                    .expect("completed bundle controller must produce summary")
+            } else {
+                match crate::dfs_tree::emit_adaptive_sharded_proof_tree_bundle(
+                    bootstrap.target_bound,
+                    out_dir,
+                    adaptive_cfg,
+                    Some(shutdown_flag.as_ref()),
+                    true,
+                ) {
+                    Ok(s) => s,
+                    Err(crate::dfs_tree::ProofTreeError::Interrupted {
+                        nodes_visited,
+                        leaves_pruned,
+                    }) => {
+                        eprintln!(
+                            "Standalone proof-tree bundle emission interrupted by signal (nodes_visited={}, leaves_pruned={}). Checkpoint preserved in '{}'. Re-run to resume.",
+                            nodes_visited,
+                            leaves_pruned,
+                            out_dir.join(".bundle_checkpoint.json").display()
+                        );
+                        std::process::exit(130);
+                    }
+                    Err(e) => {
+                        eprintln!("FATAL: Standalone proof-tree bundle emission failed: {}", e);
+                        std::process::exit(EXIT_RUNTIME_IO_ERROR);
+                    }
+                }
+            };
+
+            println!(
+                "{}",
+                serde_json::to_string(&crate::events::SearchEvent::Done {
+                    target_min_log10: config.target_min_log10,
+                    target_max_log10: config.target_max_log10,
+                    elapsed_ms: phase2_start.elapsed().as_millis() as u64,
+                    exhaustive: true,
+                    sieve_limit: config.sieve_limit,
+                    effective_sieve_limit: Some(bootstrap.effective_sieve_limit),
+                    max_exponent: config.max_exponent,
+                })
+                .unwrap()
+            );
+            println!(
+                "=== Adaptive Proof-Tree Bundle Emitted: {} (shards={}, sub_skeleton_shards={}, max_level={}, total_nodes={}, total_leaves={}, eliminated_branches={}, root_sha256={}, manifest_sha256={}, elapsed_ms={}) ===",
+                summary.manifest_path.display(),
+                summary.shard_count,
+                summary.sub_skeleton_shards,
+                summary.max_level,
+                summary.total_nodes,
+                summary.total_leaves,
+                summary.eliminated_branches,
+                summary.root_sha256,
+                summary.manifest_sha256,
+                total_start.elapsed().as_millis()
+            );
+            return;
+        }
+    }
+
     let mut stdout_reporter = if mode != "worker" {
         Some(spawn_stdout_reporter())
     } else {

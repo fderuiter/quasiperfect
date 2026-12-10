@@ -188,7 +188,7 @@ fn test_write_proof_tree_certificate_atomic_replace_and_preserves_existing_on_st
     let updated_cert = ProofTreeCertificate {
         bound: "250".to_string(),
         tree: CertTreeNode::Leaf {
-            reason: CertLeafReason::TouchardMod24,
+            reason: CertLeafReason::TouchardMod24 { z_witness: None },
         },
     };
     write_proof_tree_certificate(target_str, &updated_cert).unwrap();
@@ -211,7 +211,7 @@ fn test_write_proof_tree_certificate_atomic_replace_and_preserves_existing_on_st
         let failed_cert = ProofTreeCertificate {
             bound: "999".to_string(),
             tree: CertTreeNode::Leaf {
-                reason: CertLeafReason::DirectCheck,
+                reason: CertLeafReason::DirectCheck { z_witness: None },
             },
         };
         let write_res = write_proof_tree_certificate(target_str, &failed_cert);

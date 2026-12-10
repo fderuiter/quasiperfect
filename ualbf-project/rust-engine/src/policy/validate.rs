@@ -324,6 +324,59 @@ pub fn build_config_from_maps(
             hint: "Specify a positive integer >= 1 (e.g., --threads=4) or omit --threads to use all available cores.".to_string(),
         });
     }
+    let proof_tree_bundle_dir = get_opt("--proof-tree-bundle-dir", "UALBF_PROOF_TREE_BUNDLE_DIR")
+        .or(config_file.proof_tree_bundle_dir)
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+
+    let max_shard_nodes = match get_opt("--max-shard-nodes", "UALBF_MAX_SHARD_NODES") {
+        Some(v) => Some(parse_typed::<u64>(
+            &v,
+            "--max-shard-nodes",
+            "UALBF_MAX_SHARD_NODES",
+            "u64",
+        )?),
+        None => config_file.max_shard_nodes,
+    };
+    if max_shard_nodes == Some(0) {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_MAX_SHARD_NODES / --max-shard-nodes".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint: "Specify a positive integer >= 1 for --max-shard-nodes.".to_string(),
+        });
+    }
+
+    let max_shard_bytes = match get_opt("--max-shard-bytes", "UALBF_MAX_SHARD_BYTES") {
+        Some(v) => Some(parse_typed::<u64>(
+            &v,
+            "--max-shard-bytes",
+            "UALBF_MAX_SHARD_BYTES",
+            "u64",
+        )?),
+        None => config_file.max_shard_bytes,
+    };
+    if max_shard_bytes == Some(0) {
+        return Err(ConfigError::BoundOutOfRange {
+            parameter: "UALBF_MAX_SHARD_BYTES / --max-shard-bytes".to_string(),
+            value: "0".to_string(),
+            constraint: "must be at least".to_string(),
+            limit: "1".to_string(),
+            hint: "Specify a positive integer >= 1 for --max-shard-bytes.".to_string(),
+        });
+    }
+
+    let shard_depth = match get_opt("--shard-depth", "UALBF_SHARD_DEPTH") {
+        Some(v) => Some(parse_typed::<usize>(
+            &v,
+            "--shard-depth",
+            "UALBF_SHARD_DEPTH",
+            "usize",
+        )?),
+        None => config_file.shard_depth,
+    };
+
     let config = EngineConfig {
         target_min_log10,
         target_max_log10,
@@ -357,6 +410,10 @@ pub fn build_config_from_maps(
         no_resume,
         threads,
         dry_run,
+        proof_tree_bundle_dir,
+        max_shard_nodes,
+        max_shard_bytes,
+        shard_depth,
     };
 
     if config.target_max_log10 < config.target_min_log10 {
@@ -535,6 +592,15 @@ pub fn build_config_from_maps(
         });
     }
 
+    if config.proof_tree_bundle_dir.is_some() && config.proof_mode != "pure" {
+        return Err(ConfigError::ConflictingOptions {
+            option_a: "--proof-tree-bundle-dir / UALBF_PROOF_TREE_BUNDLE_DIR".to_string(),
+            option_b: format!("--proof-mode {}", config.proof_mode),
+            hint: "Adaptive proof-tree bundle emission requires '--proof-mode pure' (or '--pure-proofs')."
+                .to_string(),
+        });
+    }
+
     if config.verify_sidecar.is_some() && config.dry_run {
         return Err(ConfigError::ConflictingOptions {
             option_a: "--verify-sidecar / UALBF_VERIFY_SIDECAR".to_string(),
@@ -634,6 +700,11 @@ pub fn build_config_from_maps(
                         "--deterministic-seed",
                         Some("UALBF_DETERMINISTIC_SEED"),
                         "deterministic_seed",
+                    ),
+                    (
+                        "--proof-tree-bundle-dir",
+                        Some("UALBF_PROOF_TREE_BUNDLE_DIR"),
+                        "proof_tree_bundle_dir",
                     ),
                 ]
                 .iter()

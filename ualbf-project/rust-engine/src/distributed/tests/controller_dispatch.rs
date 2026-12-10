@@ -593,3 +593,256 @@ fn test_run_controller_socket_bind_error() {
         _ => panic!("Expected ControllerError::BindError"),
     }
 }
+
+#[test]
+fn test_distributed_adaptive_bundle_controller_multilevel_and_resume() {
+    use crate::dfs_tree::{emit_adaptive_sharded_proof_tree_bundle, AdaptiveShardConfig};
+    use crate::distributed::bundle_controller::{
+        run_bundle_controller, BundleControllerOptions, DISTRIBUTED_BUNDLE_CHECKPOINT_FILE,
+    };
+    use crate::proof_tree_io::ProofTreeBundleManifest;
+
+    let bound = crate::types::Uint::from_u128(1_000_000_000_000u128);
+    let adaptive_cfg = AdaptiveShardConfig {
+        initial_shard_depth: 1,
+        max_shard_nodes: 25,
+        max_shard_bytes: 64 * 1024,
+        split_depth_step: 2,
+    };
+
+    // Baseline local adaptive bundle for manifest parity comparison.
+    let local_dir = TempTestDir::new("dist_bundle_local_ref");
+    let local_summary =
+        emit_adaptive_sharded_proof_tree_bundle(bound, local_dir.path(), adaptive_cfg, None, false)
+            .expect("local adaptive bundle should succeed");
+    assert!(local_summary.sub_skeleton_shards > 0);
+    assert!(local_summary.max_level >= 1);
+
+    // Distributed run with 2 concurrent worker connections.
+    let dist_dir = TempTestDir::new("dist_bundle_run");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let handshake_cfg = test_handshake_config();
+    let token = "bundle-test-secret".to_string();
+    let ctrl_addr = addr.clone();
+    let ctrl_dir = dist_dir.path().to_path_buf();
+    let ctrl_hs = handshake_cfg.clone();
+    let ctrl_tok = token.clone();
+
+    let ctrl_handle = thread::spawn(move || {
+        run_bundle_controller(
+            &ctrl_addr,
+            bound,
+            &ctrl_dir,
+            &ctrl_hs,
+            &ctrl_tok,
+            BundleControllerOptions {
+                shutdown_flag: None,
+                drain_timeout: Duration::from_secs(5),
+                initial_shard_depth: adaptive_cfg.initial_shard_depth,
+                adaptive_config: adaptive_cfg,
+                no_resume: false,
+                heartbeat_timeout_override: Some(30),
+            },
+        )
+    });
+
+    thread::sleep(Duration::from_millis(50));
+
+    // Spawn 2 workers using the real worker protocol loop.
+    let mut worker_handles = Vec::new();
+    for _ in 0..2 {
+        let w_addr = addr.clone();
+        let w_hs = handshake_cfg.clone();
+        let w_tok = token.clone();
+        worker_handles.push(thread::spawn(move || {
+            let empty_comps: Vec<crate::types::PrimePower> = Vec::new();
+            let empty_suffix: Vec<u128> = vec![1];
+            let sigma_cache = crate::math_utils::SigmaCache::new();
+            let div3_ctx = PartitionWorkerContext {
+                components: &empty_comps,
+                suffix_abundance: &empty_suffix,
+                total_weight_scaled: 0,
+                sigma_cache: &sigma_cache,
+                max_idx_3: 0,
+                max_idx_5: 0,
+            };
+            let coprime3_ctx = PartitionWorkerContext {
+                components: &empty_comps,
+                suffix_abundance: &empty_suffix,
+                total_weight_scaled: 0,
+                sigma_cache: &sigma_cache,
+                max_idx_3: 0,
+                max_idx_5: 0,
+            };
+            let stop_threshold = crate::types::Uint::from_u64(1);
+            let target_min = crate::types::Uint::from_u64(1);
+            let shutdown = AtomicBool::new(false);
+            run_worker_with_policy_and_trace(
+                &w_addr,
+                &div3_ctx,
+                &coprime3_ctx,
+                &stop_threshold,
+                &target_min,
+                &bound,
+                &[],
+                &w_hs,
+                &w_tok,
+                ReconnectPolicy {
+                    initial_backoff: Duration::from_millis(10),
+                    max_backoff: Duration::from_millis(50),
+                    max_consecutive_failures: 10,
+                },
+                Duration::from_secs(1),
+                false,
+                &shutdown,
+            )
+            .expect("bundle worker should exit cleanly")
+        }));
+    }
+
+    let ctrl_out = ctrl_handle
+        .join()
+        .unwrap()
+        .expect("bundle controller should succeed");
+    for h in worker_handles {
+        let _ = h.join().unwrap();
+    }
+
+    assert!(ctrl_out.is_complete);
+    assert!(!ctrl_out.interrupted_by_signal);
+    let dist_summary = ctrl_out.summary.expect("completed bundle summary");
+    assert_eq!(dist_summary.manifest_sha256, local_summary.manifest_sha256);
+    assert_eq!(dist_summary.root_sha256, local_summary.root_sha256);
+    assert_eq!(dist_summary.shard_count, local_summary.shard_count);
+    assert_eq!(dist_summary.max_level, local_summary.max_level);
+    assert_eq!(
+        dist_summary.sub_skeleton_shards,
+        local_summary.sub_skeleton_shards
+    );
+    assert!(!dist_dir
+        .path()
+        .join(DISTRIBUTED_BUNDLE_CHECKPOINT_FILE)
+        .exists());
+
+    // Verify resume path: interrupt controller immediately before workers finish, verify checkpoint
+    // exists, then resume and verify identical manifest_sha256.
+    let resume_dir = TempTestDir::new("dist_bundle_resume");
+    let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr2 = listener2.local_addr().unwrap().to_string();
+    drop(listener2);
+
+    let pre_shutdown = AtomicBool::new(true);
+    let interrupted = run_bundle_controller(
+        &addr2,
+        bound,
+        resume_dir.path(),
+        &handshake_cfg,
+        &token,
+        BundleControllerOptions {
+            shutdown_flag: Some(&pre_shutdown),
+            drain_timeout: Duration::from_millis(50),
+            initial_shard_depth: adaptive_cfg.initial_shard_depth,
+            adaptive_config: adaptive_cfg,
+            no_resume: false,
+            heartbeat_timeout_override: Some(30),
+        },
+    )
+    .expect("interrupted bundle controller should save checkpoint cleanly");
+    assert!(interrupted.interrupted_by_signal);
+    assert!(!interrupted.is_complete);
+    assert!(resume_dir
+        .path()
+        .join(DISTRIBUTED_BUNDLE_CHECKPOINT_FILE)
+        .exists());
+
+    let listener3 = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr3 = listener3.local_addr().unwrap().to_string();
+    drop(listener3);
+    let resume_addr = addr3.clone();
+    let resume_dir_path = resume_dir.path().to_path_buf();
+    let resume_hs = handshake_cfg.clone();
+    let resume_tok = token.clone();
+    let resume_ctrl = thread::spawn(move || {
+        run_bundle_controller(
+            &resume_addr,
+            bound,
+            &resume_dir_path,
+            &resume_hs,
+            &resume_tok,
+            BundleControllerOptions {
+                shutdown_flag: None,
+                drain_timeout: Duration::from_secs(5),
+                initial_shard_depth: adaptive_cfg.initial_shard_depth,
+                adaptive_config: adaptive_cfg,
+                no_resume: false,
+                heartbeat_timeout_override: Some(30),
+            },
+        )
+    });
+    thread::sleep(Duration::from_millis(50));
+
+    let empty_comps: Vec<crate::types::PrimePower> = Vec::new();
+    let empty_suffix: Vec<u128> = vec![1];
+    let sigma_cache = crate::math_utils::SigmaCache::new();
+    let div3_ctx = PartitionWorkerContext {
+        components: &empty_comps,
+        suffix_abundance: &empty_suffix,
+        total_weight_scaled: 0,
+        sigma_cache: &sigma_cache,
+        max_idx_3: 0,
+        max_idx_5: 0,
+    };
+    let coprime3_ctx = PartitionWorkerContext {
+        components: &empty_comps,
+        suffix_abundance: &empty_suffix,
+        total_weight_scaled: 0,
+        sigma_cache: &sigma_cache,
+        max_idx_3: 0,
+        max_idx_5: 0,
+    };
+    let stop_threshold = crate::types::Uint::from_u64(1);
+    let target_min = crate::types::Uint::from_u64(1);
+    let shutdown = AtomicBool::new(false);
+    run_worker_with_policy_and_trace(
+        &addr3,
+        &div3_ctx,
+        &coprime3_ctx,
+        &stop_threshold,
+        &target_min,
+        &bound,
+        &[],
+        &handshake_cfg,
+        &token,
+        ReconnectPolicy {
+            initial_backoff: Duration::from_millis(10),
+            max_backoff: Duration::from_millis(50),
+            max_consecutive_failures: 10,
+        },
+        Duration::from_secs(1),
+        false,
+        &shutdown,
+    )
+    .expect("resume worker should exit cleanly");
+
+    let resumed_out = resume_ctrl
+        .join()
+        .unwrap()
+        .expect("resumed bundle controller should succeed");
+    assert!(resumed_out.is_complete);
+    let resumed_summary = resumed_out.summary.expect("resumed bundle summary");
+    assert_eq!(
+        resumed_summary.manifest_sha256,
+        local_summary.manifest_sha256
+    );
+    assert!(!resume_dir
+        .path()
+        .join(DISTRIBUTED_BUNDLE_CHECKPOINT_FILE)
+        .exists());
+
+    let manifest: ProofTreeBundleManifest =
+        serde_json::from_slice(&fs::read(&resumed_summary.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest.shards.len(), local_summary.shard_count);
+}

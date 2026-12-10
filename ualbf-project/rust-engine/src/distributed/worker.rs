@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use super::batching::{encode_sidecar_batches_with, encode_witness_batches_with};
 use super::protocol::{
     perform_worker_handshake, recv_message, send_framed_payload, send_message, HandshakeConfig,
-    Message, ReconnectPolicy, WorkerError, WorkerFailure, WorkerRunOutput, WorkerRunResult,
-    STREAM_CHUNK_TARGET_BYTES,
+    Message, ReconnectPolicy, ShardChildTask, ShardWorkAssignment, WorkerError, WorkerFailure,
+    WorkerRunOutput, WorkerRunResult, SHARD_JSON_CHUNK_BYTES, STREAM_CHUNK_TARGET_BYTES,
 };
 use super::RangeWorkUnit;
 
@@ -913,6 +913,64 @@ fn send_worker_unit_completion(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn stream_shard_json_and_complete(
+    stream_mutex: &Arc<Mutex<TcpStream>>,
+    assignment: &ShardWorkAssignment,
+    json_bytes: Vec<u8>,
+    sha256: String,
+    children: Vec<ShardChildTask>,
+    nodes_visited: u64,
+    leaves_pruned: u64,
+    eliminated_branches: u64,
+) -> std::io::Result<()> {
+    let total_bytes = json_bytes.len() as u64;
+    let json_str = String::from_utf8(json_bytes).map_err(|e| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("Shard JSON is not valid UTF-8: {}", e),
+        )
+    })?;
+    let mut chunks: Vec<&str> = Vec::new();
+    let mut offset = 0usize;
+    while offset < json_str.len() {
+        let mut end = (offset + SHARD_JSON_CHUNK_BYTES).min(json_str.len());
+        while end < json_str.len() && !json_str.is_char_boundary(end) {
+            end -= 1;
+        }
+        chunks.push(&json_str[offset..end]);
+        offset = end;
+    }
+    let total_chunks = chunks.len() as u64;
+    for (seq, chunk) in chunks.into_iter().enumerate() {
+        send_message(
+            stream_mutex,
+            &Message::ShardJsonChunk {
+                work_unit_id: assignment.work_unit_id,
+                attempt_id: assignment.attempt_id,
+                shard_id: assignment.shard_id.clone(),
+                seq: seq as u64,
+                total_chunks,
+                data: chunk.to_string(),
+            },
+        )?;
+    }
+    send_message(
+        stream_mutex,
+        &Message::ShardCompleted {
+            work_unit_id: assignment.work_unit_id,
+            attempt_id: assignment.attempt_id,
+            shard_id: assignment.shard_id.clone(),
+            sha256,
+            total_bytes,
+            children,
+            nodes_visited,
+            leaves_pruned,
+            eliminated_branches,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn reconnect_worker_session(
     reader: &mut TcpStream,
     stream_mutex: &mut Arc<Mutex<TcpStream>>,
@@ -1208,6 +1266,152 @@ fn run_worker_slot(
 
                 if unit_math_interruptions == 0 {
                     totals.explored_ranges.push(range_bound);
+                }
+                consecutive_failures = 0;
+            }
+            Message::ShardWorkUnit(assignment) => {
+                let work_unit_id = assignment.work_unit_id;
+                let attempt_id = assignment.attempt_id;
+                if shutdown_flag.load(Ordering::Acquire) {
+                    let _ = send_message(
+                        &stream_mutex,
+                        &Message::ReleaseWork {
+                            work_unit_id,
+                            attempt_id,
+                        },
+                    );
+                    let _ = reader.shutdown(std::net::Shutdown::Both);
+                    session.take();
+                    return totals.into_ok(true);
+                }
+
+                if let Some(sess) = session.as_ref() {
+                    sess.begin_unit();
+                }
+                let build_res = (|| -> Result<crate::dfs_tree::AdaptiveShardOutcome, crate::dfs_tree::ProofTreeError> {
+                    let bound = assignment.bound.parse::<Uint>().map_err(|_| {
+                        crate::dfs_tree::ProofTreeError::IoError {
+                            message: format!("invalid shard bound '{}'", assignment.bound),
+                        }
+                    })?;
+                    let state =
+                        crate::dfs_tree::CertBranchState::from_cert_branch_ctx(&assignment.expected_ctx)?;
+                    let adaptive_cfg = crate::dfs_tree::AdaptiveShardConfig {
+                        initial_shard_depth: crate::dfs_tree::DEFAULT_SHARD_DEPTH,
+                        max_shard_nodes: assignment.max_shard_nodes,
+                        max_shard_bytes: assignment.max_shard_bytes,
+                        split_depth_step: assignment.split_depth_step,
+                    };
+                    crate::dfs_tree::build_adaptive_shard_unit(
+                        &assignment.shard_id,
+                        &state,
+                        bound,
+                        adaptive_cfg,
+                        Some(shutdown_flag),
+                    )
+                })();
+                if let Some(sess) = session.as_ref() {
+                    sess.flush_unit();
+                }
+
+                let send_res = match build_res {
+                    Err(crate::dfs_tree::ProofTreeError::Interrupted { .. }) => {
+                        let _ = send_message(
+                            &stream_mutex,
+                            &Message::ReleaseWork {
+                                work_unit_id,
+                                attempt_id,
+                            },
+                        );
+                        let _ = reader.shutdown(std::net::Shutdown::Both);
+                        session.take();
+                        return totals.into_ok(true);
+                    }
+                    Err(err) => send_message(
+                        &stream_mutex,
+                        &Message::ShardFailed {
+                            work_unit_id,
+                            attempt_id,
+                            shard_id: assignment.shard_id.clone(),
+                            error: err.to_string(),
+                        },
+                    ),
+                    Ok(crate::dfs_tree::AdaptiveShardOutcome::LeafShard {
+                        json_bytes,
+                        sha256,
+                        nodes_visited,
+                        leaves_pruned,
+                        eliminated_branches,
+                    }) => {
+                        totals.total_branches = totals
+                            .total_branches
+                            .saturating_add(eliminated_branches as usize);
+                        stream_shard_json_and_complete(
+                            &stream_mutex,
+                            &assignment,
+                            json_bytes,
+                            sha256,
+                            Vec::new(),
+                            nodes_visited,
+                            leaves_pruned,
+                            eliminated_branches,
+                        )
+                    }
+                    Ok(crate::dfs_tree::AdaptiveShardOutcome::SubSkeleton {
+                        json_bytes,
+                        sha256,
+                        children,
+                        nodes_visited,
+                        leaves_pruned,
+                        eliminated_branches,
+                    }) => {
+                        totals.total_branches = totals
+                            .total_branches
+                            .saturating_add(eliminated_branches as usize);
+                        let child_tasks: Vec<ShardChildTask> = children
+                            .into_iter()
+                            .map(|c| ShardChildTask {
+                                shard_id: c.shard_id.clone(),
+                                rel_file: format!("shards/{}.json", c.shard_id),
+                                expected_ctx: c.state.to_cert_branch_ctx(),
+                            })
+                            .collect();
+                        stream_shard_json_and_complete(
+                            &stream_mutex,
+                            &assignment,
+                            json_bytes,
+                            sha256,
+                            child_tasks,
+                            nodes_visited,
+                            leaves_pruned,
+                            eliminated_branches,
+                        )
+                    }
+                };
+
+                if let Err(e) = send_res {
+                    match reconnect_worker_session(
+                        &mut reader,
+                        &mut stream_mutex,
+                        &mut session,
+                        heartbeat_interval,
+                        addr,
+                        cluster_token,
+                        handshake_config,
+                        &policy,
+                        &mut consecutive_failures,
+                        "Failed to send shard completion to controller",
+                        e,
+                        shutdown_flag,
+                        no_more_work,
+                        totals,
+                    ) {
+                        Ok(t) => {
+                            totals = t;
+                            continue;
+                        }
+                        Err(res) => return res,
+                    }
                 }
                 consecutive_failures = 0;
             }

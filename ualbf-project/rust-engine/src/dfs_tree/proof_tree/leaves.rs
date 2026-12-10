@@ -4,10 +4,100 @@ use super::math::{
     cert_no_mod4_eq1_prime_fits, cert_sigma_prime_pow, cert_uint_isqrt,
 };
 use super::state::CertBranchState;
-use super::ProofTreeError;
-use crate::proof_tree_io::CertLeafReason;
+use super::{ProofTreeError, TRIAL_DIV_PRIME_THRESHOLD, TRIAL_DIV_SUFFIX_THRESHOLD};
+use crate::math::factorization::{generate_pocklington_certificate, PrimalityCertificate};
+use crate::proof_tree_io::{CertFactorizationWitness, CertLeafReason};
 use crate::types::{Uint, UintExt};
 use std::collections::HashMap;
+
+/// Conservative per-node serialized JSON byte estimate used to trip `byte_budget`
+/// before allocating oversized subtrees in memory.
+const ESTIMATED_BYTES_PER_NODE: u64 = 128;
+
+/// Emits a Pocklington/BLS primality certificate for `p` when `p >= TRIAL_DIV_PRIME_THRESHOLD`.
+/// Returns `Ok(None)` for small primes below the Lean 4 trial-division threshold.
+pub fn build_primality_cert_if_needed(
+    p: u64,
+) -> Result<Option<PrimalityCertificate>, ProofTreeError> {
+    if p < TRIAL_DIV_PRIME_THRESHOLD {
+        return Ok(None);
+    }
+    let cert = generate_pocklington_certificate(Uint::from_u64(p)).ok_or(
+        ProofTreeError::ArithmeticOverflow {
+            context: "failed to generate Pocklington/BLS primality certificate",
+        },
+    )?;
+    Ok(Some(cert))
+}
+
+/// Factors a positive `u64` into strictly increasing `(prime, exponent)` pairs.
+fn factorize_u64_strictly_increasing(mut n: u64) -> Vec<(u64, u32)> {
+    let mut factors = Vec::new();
+    if n <= 1 {
+        return factors;
+    }
+    let mut d = 2u64;
+    let mut e = 0u32;
+    while n.is_multiple_of(d) {
+        n /= d;
+        e += 1;
+    }
+    if e > 0 {
+        factors.push((d, e));
+    }
+    d = 3;
+    while d.saturating_mul(d) <= n {
+        let mut exp = 0u32;
+        while n.is_multiple_of(d) {
+            n /= d;
+            exp += 1;
+        }
+        if exp > 0 {
+            factors.push((d, exp));
+        }
+        if n > 1 && cert_is_prime(n) {
+            factors.push((n, 1));
+            return factors;
+        }
+        match d.checked_add(2) {
+            Some(nd) => d = nd,
+            None => break,
+        }
+    }
+    if n > 1 {
+        factors.push((n, 1));
+    }
+    factors
+}
+
+/// Emits a complete prime-power `CertFactorizationWitness` for suffix root `z` when
+/// `z >= TRIAL_DIV_SUFFIX_THRESHOLD`, or `Ok(None)` below the threshold.
+pub fn build_factorization_witness_if_needed(
+    z: u64,
+) -> Result<Option<CertFactorizationWitness>, ProofTreeError> {
+    if z < TRIAL_DIV_SUFFIX_THRESHOLD {
+        return Ok(None);
+    }
+    let factors = factorize_u64_strictly_increasing(z);
+    let mut prime_certs = Vec::with_capacity(factors.len());
+    for &(p, _) in &factors {
+        let cert = if p < TRIAL_DIV_PRIME_THRESHOLD {
+            PrimalityCertificate::SmallPrime { n: p.to_string() }
+        } else {
+            generate_pocklington_certificate(Uint::from_u64(p)).ok_or(
+                ProofTreeError::ArithmeticOverflow {
+                    context: "failed to generate factorization prime certificate",
+                },
+            )?
+        };
+        prime_certs.push(cert);
+    }
+    Ok(Some(CertFactorizationWitness {
+        z: z.to_string(),
+        factors,
+        prime_certs,
+    }))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CachedSieveEntry {
@@ -21,6 +111,9 @@ pub(in crate::dfs_tree) struct ProofTreeBuildCtx<'a> {
     pub(super) nodes_visited: u64,
     pub(super) leaves_pruned: u64,
     pub(super) eliminated_branches: u64,
+    pub(super) estimated_bytes: u64,
+    node_budget: Option<u64>,
+    byte_budget: Option<u64>,
     start_time: std::time::Instant,
     last_progress_log: std::time::Instant,
     progress_interval: std::time::Duration,
@@ -35,12 +128,24 @@ impl<'a> ProofTreeBuildCtx<'a> {
         shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
         emit_progress: bool,
     ) -> Self {
+        Self::with_budgets(shutdown_flag, emit_progress, None, None)
+    }
+
+    pub(in crate::dfs_tree) fn with_budgets(
+        shutdown_flag: Option<&'a std::sync::atomic::AtomicBool>,
+        emit_progress: bool,
+        node_budget: Option<u64>,
+        byte_budget: Option<u64>,
+    ) -> Self {
         let now = std::time::Instant::now();
         Self {
             shutdown_flag,
             nodes_visited: 0,
             leaves_pruned: 0,
             eliminated_branches: 0,
+            estimated_bytes: 0,
+            node_budget,
+            byte_budget,
             start_time: now,
             last_progress_log: now,
             progress_interval: std::time::Duration::from_secs(2),
@@ -92,6 +197,25 @@ impl<'a> ProofTreeBuildCtx<'a> {
     pub(super) fn record_visit(&mut self) -> Result<(), ProofTreeError> {
         self.check_cancelled()?;
         self.nodes_visited = self.nodes_visited.saturating_add(1);
+        self.estimated_bytes = self
+            .estimated_bytes
+            .saturating_add(ESTIMATED_BYTES_PER_NODE);
+        if let Some(max_nodes) = self.node_budget {
+            if max_nodes > 0 && self.nodes_visited > max_nodes {
+                return Err(ProofTreeError::ShardBudgetExceeded {
+                    nodes_visited: self.nodes_visited,
+                    estimated_bytes: self.estimated_bytes,
+                });
+            }
+        }
+        if let Some(max_bytes) = self.byte_budget {
+            if max_bytes > 0 && self.estimated_bytes > max_bytes {
+                return Err(ProofTreeError::ShardBudgetExceeded {
+                    nodes_visited: self.nodes_visited,
+                    estimated_bytes: self.estimated_bytes,
+                });
+            }
+        }
         if self.emit_progress && (self.nodes_visited & 0x3FF) == 0 {
             self.maybe_emit_progress();
         }
@@ -261,7 +385,8 @@ fn evaluate_leaf_reason(
             return Ok(Some(CertLeafReason::SieveMod3 { p, e }));
         }
         if let Some(q) = entry.bad_mod8 {
-            return Ok(Some(CertLeafReason::SieveMod8 { p, e, q }));
+            let q_cert = build_primality_cert_if_needed(q)?;
+            return Ok(Some(CertLeafReason::SieveMod8 { p, e, q, q_cert }));
         }
     }
 
@@ -330,13 +455,13 @@ fn evaluate_leaf_reason(
         let sigma_mod_72 = (state.sigma_prefix % Uint::from_u64(72)).as_u64();
         let mod72_dead = (0u64..72).all(|r| (sigma_mod_72 * r) % 72 != 19);
         if mod72_dead {
-            return Ok(Some(CertLeafReason::TouchardMod72));
+            return Ok(Some(CertLeafReason::TouchardMod72 { z_witness: None }));
         }
     } else if state.has_excluded(3) {
         let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
         let mod24_dead = (0u64..24).all(|r| (sigma_mod_24 * r) % 24 != 3);
         if mod24_dead {
-            return Ok(Some(CertLeafReason::TouchardMod72));
+            return Ok(Some(CertLeafReason::TouchardMod72 { z_witness: None }));
         }
     } else {
         let sigma_mod_24 = (state.sigma_prefix % Uint::from_u64(24)).as_u64();
@@ -345,14 +470,14 @@ fn evaluate_leaf_reason(
             m != 3 && m != 19
         });
         if touchard_dead {
-            return Ok(Some(CertLeafReason::TouchardMod24));
+            return Ok(Some(CertLeafReason::TouchardMod24 { z_witness: None }));
         }
     }
 
     // 4b. Mod-5 reachability (`qpn_mod_5_eq_1`, `qpn_mod_5_neq`).
     let sigma_mod_5 = (state.sigma_prefix % Uint::from_u64(5)).as_u64();
     if sigma_mod_5 == 0 {
-        return Ok(Some(CertLeafReason::Mod5Reachability));
+        return Ok(Some(CertLeafReason::Mod5Reachability { z_witness: None }));
     }
 
     // 4c. Special-factor parity (`qpn_odd_special_factors`):
@@ -362,7 +487,9 @@ fn evaluate_leaf_reason(
         && cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
         && cert_no_mod4_eq1_prime_fits(state, bound)
     {
-        return Ok(Some(CertLeafReason::SpecialFactorParity));
+        return Ok(Some(CertLeafReason::SpecialFactorParity {
+            z_witness: None,
+        }));
     }
 
     // 5. Sound asymptotic abundancy tail bound (replaces conditional starvation prunes).

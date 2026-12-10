@@ -1281,6 +1281,10 @@ fn handle_worker_connection(
                 &runtime,
             ),
             Message::Event(event) => handle_worker_search_event(worker_id, event, &runtime),
+            Message::ShardWorkUnit(_)
+            | Message::ShardJsonChunk { .. }
+            | Message::ShardCompleted { .. }
+            | Message::ShardFailed { .. } => {}
         }
     }
 

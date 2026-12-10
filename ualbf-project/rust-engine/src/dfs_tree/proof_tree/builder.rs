@@ -1,4 +1,7 @@
-use super::leaves::{try_close_as_leaf, ProofTreeBuildCtx};
+use super::leaves::{
+    build_factorization_witness_if_needed, build_primality_cert_if_needed, try_close_as_leaf,
+    ProofTreeBuildCtx,
+};
 use super::math::{
     cert_count_special_exact, cert_dynamic_next_prime_upper_bound, cert_is_prime, cert_next_odd,
     cert_sigma_nat_u128, cert_uint_isqrt,
@@ -8,10 +11,11 @@ use super::ProofTreeError;
 use crate::proof_tree_io::{CertBipartitionChild, CertLeafReason, CertMinPrimeChild, CertTreeNode};
 use crate::types::{Uint, UintExt};
 
-pub(in crate::dfs_tree) struct PendingShard {
-    pub(in crate::dfs_tree) shard_id: String,
-    pub(in crate::dfs_tree) rel_file: String,
-    pub(in crate::dfs_tree) state: CertBranchState,
+#[derive(Clone, Debug)]
+pub struct PendingShard {
+    pub shard_id: String,
+    pub rel_file: String,
+    pub state: CertBranchState,
 }
 
 enum BranchingMode<'a> {
@@ -19,6 +23,7 @@ enum BranchingMode<'a> {
     Skeleton {
         depth: usize,
         shard_depth: usize,
+        shard_id_prefix: Option<&'a str>,
         next_shard_idx: &'a mut usize,
         pending_shards: &'a mut Vec<PendingShard>,
     },
@@ -31,11 +36,13 @@ impl<'a> BranchingMode<'a> {
             BranchingMode::Skeleton {
                 depth,
                 shard_depth,
+                shard_id_prefix,
                 next_shard_idx,
                 pending_shards,
             } => BranchingMode::Skeleton {
                 depth: *depth + 1,
                 shard_depth: *shard_depth,
+                shard_id_prefix: *shard_id_prefix,
                 next_shard_idx,
                 pending_shards,
             },
@@ -59,12 +66,16 @@ fn build_node(
     if let BranchingMode::Skeleton {
         depth,
         shard_depth,
+        shard_id_prefix,
         next_shard_idx,
         pending_shards,
     } = mode
     {
         if *depth >= *shard_depth {
-            let shard_id = format!("shard_{:06}", **next_shard_idx);
+            let shard_id = match shard_id_prefix {
+                Some(prefix) => format!("{}_{:04}", prefix, **next_shard_idx),
+                None => format!("shard_{:06}", **next_shard_idx),
+            };
             **next_shard_idx += 1;
             let rel_file = format!("shards/{}.json", shard_id);
             pending_shards.push(PendingShard {
@@ -80,6 +91,7 @@ fn build_node(
     //    (handles unbounded even exponents 2e = 2, 4, 6, 8, 10, ... without any max_exponent cap).
     if let Some(&(p, k)) = state.higher_divs.first() {
         let e = k / 2;
+        let p_cert = build_primality_cert_if_needed(p)?;
         let exact_state = state.with_exact(p, e)?;
         let higher_state = state.with_higher(p, e)?;
         ctx.record_visit()?;
@@ -90,6 +102,7 @@ fn build_node(
         return Ok(CertTreeNode::SplitPrimePower {
             p,
             e,
+            p_cert,
             not_div: Box::new(CertTreeNode::Leaf {
                 reason: CertLeafReason::TargetBound,
             }),
@@ -158,6 +171,7 @@ fn build_node(
     }
 
     if let Some(p) = split_prime {
+        let p_cert = build_primality_cert_if_needed(p)?;
         let not_div = build_node(&state.with_excluded(p), bound, &mut mode.descend(), ctx)?;
         let exact_state = state.with_exact(p, 1)?;
         let higher_state = state.with_higher(p, 1)?;
@@ -166,6 +180,7 @@ fn build_node(
         return Ok(CertTreeNode::SplitPrimePower {
             p,
             e: 1,
+            p_cert,
             not_div: Box::new(not_div),
             exact: Box::new(exact),
             higher: Box::new(higher),
@@ -220,9 +235,33 @@ pub(in crate::dfs_tree) fn build_skeleton_node(
     pending_shards: &mut Vec<PendingShard>,
     ctx: &mut ProofTreeBuildCtx<'_>,
 ) -> Result<CertTreeNode, ProofTreeError> {
+    build_skeleton_node_with_prefix(
+        state,
+        bound,
+        depth,
+        shard_depth,
+        None,
+        next_shard_idx,
+        pending_shards,
+        ctx,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(in crate::dfs_tree) fn build_skeleton_node_with_prefix(
+    state: &CertBranchState,
+    bound: Uint,
+    depth: usize,
+    shard_depth: usize,
+    shard_id_prefix: Option<&str>,
+    next_shard_idx: &mut usize,
+    pending_shards: &mut Vec<PendingShard>,
+    ctx: &mut ProofTreeBuildCtx<'_>,
+) -> Result<CertTreeNode, ProofTreeError> {
     let mut mode = BranchingMode::Skeleton {
         depth,
         shard_depth,
+        shard_id_prefix,
         next_shard_idx,
         pending_shards,
     };
@@ -275,18 +314,20 @@ pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason_with_state(
             })?
     };
 
+    let z_witness = build_factorization_witness_if_needed(z)?;
+
     if state.prime_divides(3) {
         if (s_total % Uint::from_u64(72)).as_u64() != 19 {
-            return Ok(CertLeafReason::TouchardMod72);
+            return Ok(CertLeafReason::TouchardMod72 { z_witness });
         }
     } else if state.has_excluded(3) {
         if (s_total % Uint::from_u64(24)).as_u64() != 3 {
-            return Ok(CertLeafReason::TouchardMod72);
+            return Ok(CertLeafReason::TouchardMod72 { z_witness });
         }
     } else {
         let mod24 = (s_total % Uint::from_u64(24)).as_u64();
         if mod24 != 3 && mod24 != 19 {
-            return Ok(CertLeafReason::TouchardMod24);
+            return Ok(CertLeafReason::TouchardMod24 { z_witness });
         }
     }
 
@@ -298,7 +339,7 @@ pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason_with_state(
         mod5 == 1 || mod5 == 3 || mod5 == 4
     };
     if !mod5_valid {
-        return Ok(CertLeafReason::Mod5Reachability);
+        return Ok(CertLeafReason::Mod5Reachability { z_witness });
     }
 
     let parity_dead = if z == 1 {
@@ -307,10 +348,10 @@ pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason_with_state(
         (s_total % Uint::from_u64(4)).as_u64() != 3
     };
     if parity_dead {
-        return Ok(CertLeafReason::SpecialFactorParity);
+        return Ok(CertLeafReason::SpecialFactorParity { z_witness });
     }
 
-    Ok(CertLeafReason::DirectCheck)
+    Ok(CertLeafReason::DirectCheck { z_witness })
 }
 
 #[cfg(test)]
@@ -358,11 +399,12 @@ pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason(
                     context: "bipartition sigma_prefix * sigma(z^2)",
                 })?
         };
+        let z_witness = build_factorization_witness_if_needed(z)?;
         let mod24 = (s_total % Uint::from_u64(24)).as_u64();
         if mod24 != 3 && mod24 != 19 {
-            Ok(CertLeafReason::TouchardMod24)
+            Ok(CertLeafReason::TouchardMod24 { z_witness })
         } else {
-            Ok(CertLeafReason::DirectCheck)
+            Ok(CertLeafReason::DirectCheck { z_witness })
         }
     }
 }

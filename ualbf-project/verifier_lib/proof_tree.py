@@ -507,6 +507,8 @@ def verify_proof_tree_bundle(
         )
 
     seen_ids: set[str] = set()
+    max_level = 0
+    sub_skeleton_shards = 0
     for spec in shards:
         if not isinstance(spec, dict):
             raise cli_util.CLIInputError(
@@ -517,18 +519,26 @@ def verify_proof_tree_bundle(
         sid = spec.get("shard_id")
         sfile = spec.get("file")
         ssha = spec.get("sha256")
+        slevel = spec.get("level", 0)
         if (
             not isinstance(sid, str)
             or not sid
             or not isinstance(sfile, str)
             or not _is_safe_relative_bundle_path(sfile)
             or not isinstance(ssha, str)
+            or isinstance(slevel, bool)
+            or not isinstance(slevel, int)
+            or slevel < 0
         ):
             raise cli_util.CLIInputError(
                 f"ERROR: Malformed shard entry in bundle manifest '{manifest_path}'.",
                 error_code="proof_tree_bundle_invalid_manifest",
                 exit_code=cli_util.EXIT_CONFIG_ERROR,
             )
+        if slevel > max_level:
+            max_level = slevel
+        if slevel > 0:
+            sub_skeleton_shards += 1
         if sid in seen_ids:
             raise cli_util.CLIInputError(
                 f"ERROR: Duplicate shard_id '{sid}' in bundle manifest '{manifest_path}'.",
@@ -781,6 +791,8 @@ def verify_proof_tree_bundle(
         "root_file": root_file,
         "root_sha256": root_sha256,
         "total_shards": len(shards),
+        "sub_skeleton_shards": sub_skeleton_shards,
+        "max_level": max_level,
         "verified_shards": len(verified_shards),
         "resumed_shards": resumed_count,
         "newly_verified_shards": newly_verified_count,

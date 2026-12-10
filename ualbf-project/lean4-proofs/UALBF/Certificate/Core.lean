@@ -91,6 +91,178 @@ def natSqrt (n : Nat) : Nat :=
 def nextOdd (n : Nat) : Nat :=
   cond (Nat.beq (Nat.mod n 2) 1) n (Nat.add n 1)
 
+/-! ### Part 1b: Witness-Checked Primality & Multiplicative Suffix Divisor Sum -/
+
+/-- Upper threshold below which deterministic binary-tree trial division is permitted
+    without an explicit Pocklington/BLS primality certificate (`1026^2 = 1_052_676`). -/
+def TRIAL_DIV_PRIME_THRESHOLD : Nat :=
+  Nat.mul 1026 1026
+
+/-- Upper threshold for suffix root `z` below which `sigmaNat (z^2)` is permitted
+    without an explicit `FactorizationWitness`. -/
+def TRIAL_DIV_SUFFIX_THRESHOLD : Nat :=
+  1026
+
+/-- Structurally recursive binary modular exponentiation helper.
+    When `e < 2 ^ fuel`, `m > 0`, and `acc < m`, returns `(acc * b ^ e) % m`. -/
+def modPowAux (m : Nat) : Nat → Nat → Nat → Nat → Nat
+  | 0, _, _, acc => acc
+  | fuel + 1, b, e, acc =>
+    cond (Nat.beq e 0) acc
+      (let acc' := cond (Nat.beq (Nat.mod e 2) 1) (Nat.mod (Nat.mul acc b) m) acc
+       let b' := Nat.mod (Nat.mul b b) m
+       modPowAux m fuel b' (Nat.div e 2) acc')
+
+/-- Pure-Init arbitrary-precision modular exponentiation `(b ^ e) % m`. -/
+def modPow (b e m : Nat) : Nat :=
+  cond (Nat.beq m 0) 0
+    (modPowAux m (Nat.add (Nat.log2 e) 1) (Nat.mod b m) e (Nat.mod 1 m))
+
+/-- Product `∏_{(p, e) ∈ fs} p ^ e`. -/
+def prodPrimePows : List (Nat × Nat) → Nat
+  | [] => 1
+  | (p, e) :: rest => Nat.mul (Nat.pow p e) (prodPrimePows rest)
+
+/-- Check that all exponents in `fs` are `≥ 1` and bases are strictly increasing
+    (guaranteeing pairwise distinct primes). -/
+def factorsStrictlyIncreasing : Nat → List (Nat × Nat) → Bool
+  | _, [] => true
+  | prev, (p, e) :: rest =>
+    cond (Nat.blt prev p)
+      (cond (Nat.ble 1 e)
+        (factorsStrictlyIncreasing p rest)
+        false)
+      false
+
+/-- Compute `σ(z^2) = ∏_{(p, e) ∈ fs} σ(p^(2*e))` from the prime-power factorization of `z`. -/
+def sigmaSquareFromFactors : List (Nat × Nat) → Nat
+  | [] => 1
+  | (p, e) :: rest =>
+    Nat.mul (sigmaPrimePow p (Nat.mul 2 e)) (sigmaSquareFromFactors rest)
+
+/-- Check the BLS non-square condition for `s = r / (2*f)` and `rem = r % (2*f)`. -/
+def checkBlsNoSquare (f blsS blsR : Nat) : Bool :=
+  cond (Nat.beq blsS 0) true
+    (cond (Nat.blt f blsR) true
+      (cond (Nat.blt (Nat.mul blsR blsR) (Nat.mul 8 blsS)) true
+        (let diff := Nat.sub (Nat.mul blsR blsR) (Nat.mul 8 blsS)
+         let t := natSqrt diff
+         !(Nat.beq (Nat.mul t t) diff))))
+
+mutual
+  /-- Verify a `PrimalityCert` recursively using pure `Init` arithmetic. -/
+  def checkPrimalityCert : PrimalityCert → Bool
+    | .smallPrime n => isPrimeBool n
+    | .pocklington n a f r factors subCerts =>
+      cond (Nat.blt 1 n)
+        (cond (Nat.beq (Nat.mul f r) (Nat.sub n 1))
+          (cond (Nat.blt r f)
+            (cond (Nat.beq (prodPrimePows factors) f)
+              (cond (Nat.beq (modPow a (Nat.sub n 1) n) 1)
+                (checkPocklingtonFactors n a factors subCerts)
+                false)
+              false)
+            false)
+          false)
+        false
+    | .bls n a f r blsS blsR factors subCerts =>
+      let twoF := Nat.mul 2 f
+      let fCube := Nat.mul (Nat.mul f f) f
+      cond (Nat.blt 1 n)
+        (cond (Nat.beq (Nat.mul f r) (Nat.sub n 1))
+          (cond (Nat.beq (Nat.mod f 2) 0)
+            (cond (Nat.beq (Nat.mod r 2) 1)
+              (cond (Nat.blt (Nat.sub n 1) fCube)
+                (cond (Nat.beq blsS (Nat.div r twoF))
+                  (cond (Nat.beq blsR (Nat.mod r twoF))
+                    (cond (checkBlsNoSquare f blsS blsR)
+                      (cond (Nat.beq (prodPrimePows factors) f)
+                        (cond (Nat.beq (modPow a (Nat.sub n 1) n) 1)
+                          (checkPocklingtonFactors n a factors subCerts)
+                          false)
+                        false)
+                      false)
+                    false)
+                  false)
+                false)
+              false)
+            false)
+          false)
+        false
+
+  /-- Verify every prime factor `(q, e)` of `F` has `e ≥ 1`, a valid recursive `PrimalityCert`
+      targeting `q`, and satisfies `a^((n-1)/q) % n ≠ 1` and `gcd(a^((n-1)/q) % n - 1, n) = 1`. -/
+  def checkPocklingtonFactors (n a : Nat) : List (Nat × Nat) → List PrimalityCert → Bool
+    | [], [] => true
+    | (q, e) :: fs, c :: cs =>
+      cond (Nat.ble 1 e)
+        (cond (Nat.beq c.target q)
+          (cond (checkPrimalityCert c)
+            (let x := modPow a (Nat.div (Nat.sub n 1) q) n
+             cond (!(Nat.beq x 1))
+               (cond (Nat.beq (Nat.gcd (Nat.sub x 1) n) 1)
+                 (checkPocklingtonFactors n a fs cs)
+                 false)
+               false)
+            false)
+          false)
+        false
+    | _, _ => false
+end
+
+/-- Verify that each `(p, _)` in `factors` matches its paired `PrimalityCert` in `certs`. -/
+def checkPrimeFactorCerts : List (Nat × Nat) → List PrimalityCert → Bool
+  | [], [] => true
+  | (p, _) :: fs, c :: cs =>
+    cond (Nat.beq c.target p)
+      (cond (checkPrimalityCert c)
+        (checkPrimeFactorCerts fs cs)
+        false)
+      false
+  | _, _ => false
+
+/-- Fast binary-tree trial division strictly below `TRIAL_DIV_PRIME_THRESHOLD`. -/
+def isPrimeSmall (n : Nat) : Bool :=
+  cond (Nat.blt n 2) false
+    (cond (Nat.blt n TRIAL_DIV_PRIME_THRESHOLD)
+      (noDivRange n 10 2)
+      false)
+
+/-- Witness-checked primality verifier:
+    - With `some cert`: verifies `cert.target == n` and `checkPrimalityCert cert` in polylog time.
+    - With `none`: permits fast binary-tree trial division ONLY for `n < 1026^2`; rejects larger `n`. -/
+def isPrimeWithWitness (n : Nat) : Option PrimalityCert → Bool
+  | some cert => Nat.beq cert.target n && checkPrimalityCert cert
+  | none => isPrimeSmall n
+
+/-- Verify a `FactorizationWitness` certifying the complete prime-power factorization of `w.z`. -/
+def checkFactorizationWitness (w : FactorizationWitness) : Bool :=
+  cond (Nat.blt 0 w.z)
+    (cond (factorsStrictlyIncreasing 0 w.factors)
+      (cond (Nat.beq (prodPrimePows w.factors) w.z)
+        (checkPrimeFactorCerts w.factors w.primeCerts)
+        false)
+      false)
+    false
+
+/-- Witness-checked evaluation of `σ(z^2)`:
+    - If `z == 1`: returns `some 1`.
+    - If `some w`: verifies `w.z == z` and `checkFactorizationWitness w`, returning
+      `some (sigmaSquareFromFactors w.factors)` via multiplicative `sigmaPrimePow`,
+      or `none` (fail closed) if the witness is forged or mismatched.
+    - If `none`: falls back to `sigmaNat (z^2)` ONLY when `z < TRIAL_DIV_SUFFIX_THRESHOLD`. -/
+def sigmaSquareWithWitness (z : Nat) (witness : Option FactorizationWitness) : Option Nat :=
+  cond (Nat.beq z 1) (some 1)
+    (match witness with
+     | some w =>
+       cond (Nat.beq w.z z && checkFactorizationWitness w)
+         (some (sigmaSquareFromFactors w.factors))
+         none
+     | none =>
+       cond (Nat.blt z TRIAL_DIV_SUFFIX_THRESHOLD)
+         (some (sigmaNat (Nat.mul z z)))
+         none)
+
 /-! ### Part 2: Pure-Kernel Branch Context & Abundancy Helpers -/
 
 /-- Product of all forced divisors in `higherDivs`. -/
@@ -353,9 +525,9 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match reason with
   | .targetBound =>
     Nat.blt bound ctx.forcedDiv
-  | .sieveMod8 p e q =>
+  | .sieveMod8 p e q qCert =>
     ctx.hasExactVal p e &&
-    isPrimeBool q &&
+    isPrimeWithWitness q qCert &&
     !(Nat.beq q 2) &&
     (Nat.beq (Nat.mod q 8) 5 || Nat.beq (Nat.mod q 8) 7) &&
     Nat.beq (Nat.mod (sigmaPrimePow p (Nat.mul 2 e)) q) 0
@@ -366,62 +538,70 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   | .sieveMod5 p e =>
     ctx.hasExactVal p e &&
     Nat.beq (Nat.mod (sigmaPrimePow p (Nat.mul 2 e)) 5) 0
-  | .touchardMod24 =>
+  | .touchardMod24 zWitness =>
     match ctx.fixedSuffix with
     | some z =>
-      cond (Nat.beq z 1)
-        (!(Nat.beq (Nat.mod ctx.sigmaPrefix 24) 3) &&
-          !(Nat.beq (Nat.mod ctx.sigmaPrefix 24) 19))
-        (let sTotal := Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z))
-         !(Nat.beq (Nat.mod sTotal 24) 3) && !(Nat.beq (Nat.mod sTotal 24) 19))
+      match sigmaSquareWithWitness z zWitness with
+      | some sigZ2 =>
+        let sTotal := Nat.mul ctx.sigmaPrefix sigZ2
+        !(Nat.beq (Nat.mod sTotal 24) 3) && !(Nat.beq (Nat.mod sTotal 24) 19)
+      | none => false
     | none =>
       (List.range 24).all fun r =>
         let m := Nat.mod (Nat.mul ctx.sigmaPrefix r) 24
         !(Nat.beq m 3) && !(Nat.beq m 19)
-  | .touchardMod72 =>
+  | .touchardMod72 zWitness =>
     cond (ctx.primeDivides 3)
       (match ctx.fixedSuffix with
        | some z =>
-         let sTotal :=
-           cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
-         !(Nat.beq (Nat.mod sTotal 72) 19)
+         match sigmaSquareWithWitness z zWitness with
+         | some sigZ2 =>
+           !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix sigZ2) 72) 19)
+         | none => false
        | none =>
          (List.range 72).all fun r =>
            !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix r) 72) 19))
       (cond (ctx.excluded.any (fun p => Nat.beq p 3))
         (match ctx.fixedSuffix with
          | some z =>
-           let sTotal :=
-             cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
-           !(Nat.beq (Nat.mod sTotal 24) 3)
+           match sigmaSquareWithWitness z zWitness with
+           | some sigZ2 =>
+             !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix sigZ2) 24) 3)
+           | none => false
          | none =>
            (List.range 24).all fun r =>
              !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix r) 24) 3))
         (match ctx.fixedSuffix with
          | some z =>
-           let sTotal :=
-             cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
-           !(Nat.beq (Nat.mod sTotal 24) 3) && !(Nat.beq (Nat.mod sTotal 24) 19)
+           match sigmaSquareWithWitness z zWitness with
+           | some sigZ2 =>
+             let sTotal := Nat.mul ctx.sigmaPrefix sigZ2
+             !(Nat.beq (Nat.mod sTotal 24) 3) && !(Nat.beq (Nat.mod sTotal 24) 19)
+           | none => false
          | none =>
            (List.range 24).all fun r =>
              let m := Nat.mod (Nat.mul ctx.sigmaPrefix r) 24
              !(Nat.beq m 3) && !(Nat.beq m 19)))
-  | .mod5Reachability =>
+  | .mod5Reachability zWitness =>
     let div5 := ctx.primeDivides 5
     match ctx.fixedSuffix with
     | some z =>
-      let sTotal :=
-        cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z)))
-      !(isTargetMod5 div5 (Nat.mod sTotal 5))
+      match sigmaSquareWithWitness z zWitness with
+      | some sigZ2 =>
+        !(isTargetMod5 div5 (Nat.mod (Nat.mul ctx.sigmaPrefix sigZ2) 5))
+      | none => false
     | none =>
       (List.range 5).all fun r =>
         !(isTargetMod5 div5 (Nat.mod (Nat.mul ctx.sigmaPrefix r) 5))
-  | .specialFactorParity =>
+  | .specialFactorParity zWitness =>
     match ctx.fixedSuffix with
     | some z =>
       cond (Nat.beq z 1)
         (Nat.beq (Nat.mod (countSpecialExact ctx.exactVals) 2) 0)
-        (!(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix (sigmaNat (Nat.mul z z))) 4) 3))
+        (match sigmaSquareWithWitness z zWitness with
+         | some sigZ2 =>
+           !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix sigZ2) 4) 3)
+         | none => false)
     | none =>
       let q1 := nextMod4Eq1 (max 5 ctx.minPrime)
       ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
@@ -467,13 +647,16 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       !(Nat.beq (Nat.mod (Nat.add (Nat.mul (Nat.mul z z) (Nat.mul 2 ctx.prefixProd)) 1)
           ctx.sigmaPrefix) 0)
     | none => false
-  | .directCheck =>
+  | .directCheck zWitness =>
     match ctx.fixedSuffix with
     | some z =>
-      let zz := Nat.mul z z
-      let nVal := Nat.mul ctx.prefixProd zz
-      let sVal := cond (Nat.beq z 1) ctx.sigmaPrefix (Nat.mul ctx.sigmaPrefix (sigmaNat zz))
-      !(Nat.beq sVal (Nat.add (Nat.mul 2 nVal) 1))
+      match sigmaSquareWithWitness z zWitness with
+      | some sigZ2 =>
+        let zz := Nat.mul z z
+        let nVal := Nat.mul ctx.prefixProd zz
+        let sVal := Nat.mul ctx.sigmaPrefix sigZ2
+        !(Nat.beq sVal (Nat.add (Nat.mul 2 nVal) 1))
+      | none => false
     | none => false
   | .abundancyOverflow =>
     Nat.blt (Nat.add (Nat.mul 2 ctx.prefixProd) 1) ctx.sigmaPrefix ||
@@ -518,8 +701,8 @@ def checkNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match tree with
   | .leaf reason => checkLeaf reason ctx bound
   | .shardRef _ => false
-  | .splitPrimePower p e notDiv exact higher =>
-    cond (!(isPrimeBool p && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
+  | .splitPrimePower p e notDiv exact higher pCert =>
+    cond (!(isPrimeWithWitness p pCert && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
         !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => Nat.beq q p)))) false
       (cond (ctx.hasHigherDiv p (Nat.mul 2 e))
         (checkNode exact (ctx.withExact p e) bound &&
@@ -650,8 +833,8 @@ def checkSkeletonNodeSorted (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
     match findShardSpecSorted specs shardId with
     | some spec => spec.expectedCtx == ctx
     | none => false
-  | .splitPrimePower p e notDiv exact higher =>
-    cond (!(isPrimeBool p && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
+  | .splitPrimePower p e notDiv exact higher pCert =>
+    cond (!(isPrimeWithWitness p pCert && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
         !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => Nat.beq q p)))) false
       (cond (ctx.hasHigherDiv p (Nat.mul 2 e))
         (checkSkeletonNodeSorted exact (ctx.withExact p e) bound specs &&
@@ -714,13 +897,85 @@ def checkSkeletonNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
 def checkShardTree (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
   checkNode tree ctx bound
 
-/-- Top-level total boolean checker for a sharded proof-tree certificate bundle. -/
+/-- Verify a shard tree at hierarchy level `level` over a pre-sorted `Array ShardSpec`.
+    - At `level = 0` (leaf shard): rejects all `.shardRef` leaves (identical to `checkNode`).
+    - At `level = k + 1` (adaptive sub-skeleton shard): accepts `.shardRef childId` iff
+      `findShardSpecSorted specs childId = some childSpec`, `childSpec.expectedCtx == ctx`,
+      and `childSpec.level < level` (strictly decreasing level guarantees acyclicity). -/
+def checkShardTreeWithSpecs (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : Array ShardSpec) (level : Nat) : Bool :=
+  match tree with
+  | .leaf reason => checkLeaf reason ctx bound
+  | .shardRef shardId =>
+    cond (Nat.beq level 0) false
+      (match findShardSpecSorted specs shardId with
+       | some spec => spec.expectedCtx == ctx && Nat.blt spec.level level
+       | none => false)
+  | .splitPrimePower p e notDiv exact higher pCert =>
+    cond (!(isPrimeWithWitness p pCert && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
+        !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => Nat.beq q p)))) false
+      (cond (ctx.hasHigherDiv p (Nat.mul 2 e))
+        (checkShardTreeWithSpecs exact (ctx.withExact p e) bound specs level &&
+         checkShardTreeWithSpecs higher (ctx.withHigher p e) bound specs level)
+        (cond (Nat.beq e 1)
+          (cond (ctx.hasAnyHigherPrime p) false
+            (checkShardTreeWithSpecs notDiv (ctx.withExcluded p) bound specs level &&
+             checkShardTreeWithSpecs exact (ctx.withExact p 1) bound specs level &&
+             checkShardTreeWithSpecs higher (ctx.withHigher p 1) bound specs level))
+          false))
+  | .splitMinPrime pMax noMore children tail =>
+    let m := nextOdd ctx.minPrime
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m)) false
+      (checkShardTreeWithSpecs noMore (ctx.withFixedSuffix 1) bound specs level &&
+       allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
+       checkMinPrimeChildren children ctx bound specs level m pMax &&
+       checkShardTreeWithSpecs tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs level)
+  | .branchNextPrime pMax noMore children tail =>
+    let m := nextOdd ctx.minPrime
+    cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
+        Nat.ble 3 m)) false
+      (checkShardTreeWithSpecs noMore (ctx.withFixedSuffix 1) bound specs level &&
+       allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
+       checkMinPrimeChildren children ctx bound specs level m pMax &&
+       checkShardTreeWithSpecs tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs level)
+  | .splitBipartition zMax children =>
+    cond (Nat.beq ctx.prefixProd 0) false
+      (let zm1 := Nat.add zMax 1
+       Nat.blt (Nat.div bound ctx.prefixProd) (Nat.mul zm1 zm1) &&
+       allAdmissiblePresent (children.map Prod.fst) ctx zMax &&
+       checkChildren children ctx bound specs level)
+where
+  checkMinPrimeChildren :
+      List (Nat × CertTree) → BranchCtx → Nat → Array ShardSpec → Nat → Nat → Nat → Bool
+    | [], _, _, _, _, _, _ => true
+    | (p, child) :: rest, ctx, bound, specs, level, m, pMax =>
+      isPrimeBool p &&
+      Nat.beq (Nat.mod p 2) 1 &&
+      Nat.ble m p &&
+      Nat.ble p pMax &&
+      !ctx.hasExactPrime p &&
+      !(ctx.excluded.any (fun q => Nat.beq q p)) &&
+      checkShardTreeWithSpecs child (ctx.withMinPrimeChoice p) bound specs level &&
+      checkMinPrimeChildren rest ctx bound specs level m pMax
+  checkChildren : List (Nat × CertTree) → BranchCtx → Nat → Array ShardSpec → Nat → Bool
+    | [], _, _, _, _ => true
+    | (z, child) :: rest, ctx, bound, specs, level =>
+      checkShardTreeWithSpecs child (ctx.withFixedSuffix z) bound specs level &&
+      checkChildren rest ctx bound specs level
+
+/-- Top-level total boolean checker for a sharded proof-tree certificate bundle
+    (supports both flat `level = 0` bundles and multi-level adaptive skeletons). -/
 def checkShardedCert (root : CertTree) (bound : Nat)
     (specs : List ShardSpec) (shards : String → Option CertTree) : Bool :=
+  let sortedSpecs := sortShardSpecs specs
   checkSkeletonNode root BranchCtx.root bound specs &&
   specs.all fun spec =>
     match shards spec.shardId with
-    | some shardTree => checkShardTree shardTree spec.expectedCtx bound
+    | some shardTree =>
+      cond (Nat.beq spec.level 0)
+        (checkShardTree shardTree spec.expectedCtx bound)
+        (checkShardTreeWithSpecs shardTree spec.expectedCtx bound sortedSpecs spec.level)
     | none => false
 
 end UALBF.Certificate

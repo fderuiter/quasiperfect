@@ -5,6 +5,8 @@ PROOF_TREE_OUT ?= target/proof_tree_$(PROOF_TREE_BOUND).json
 PROOF_TREE_BUNDLE_BOUND ?= 10000000000
 PROOF_TREE_BUNDLE_DIR ?= target/proof_tree_bundle_$(PROOF_TREE_BUNDLE_BOUND)
 PROOF_TREE_SHARD_DEPTH ?= 2
+PROOF_TREE_MAX_SHARD_NODES ?= 200000
+PROOF_TREE_MAX_SHARD_BYTES ?= 33554432
 PROOF_TREE_WORKERS ?= 2
 LEAN_CERT_BOUND ?= 10000000000
 LEAN_CERT_DIR ?= target/lean_cert_$(LEAN_CERT_BOUND)
@@ -96,7 +98,7 @@ proof-tree-bundle: all ## Emit a sharded proof-tree bundle and verify it in para
 		echo "Error: compiled ualbf_engine binary not found after build (checked CARGO_TARGET_DIR and target/release/ualbf_engine)." >&2; \
 		exit 1; \
 	fi; \
-	"$$engine" --emit-proof-tree-bundle "$(PROOF_TREE_BUNDLE_BOUND)" "$(PROOF_TREE_BUNDLE_DIR)" --shard-depth "$(PROOF_TREE_SHARD_DEPTH)"; \
+	"$$engine" --emit-proof-tree-bundle "$(PROOF_TREE_BUNDLE_BOUND)" "$(PROOF_TREE_BUNDLE_DIR)" --shard-depth "$(PROOF_TREE_SHARD_DEPTH)" --max-shard-nodes "$(PROOF_TREE_MAX_SHARD_NODES)" --max-shard-bytes "$(PROOF_TREE_MAX_SHARD_BYTES)"; \
 	python3 verify_cert.py --proof-tree-bundle "$(PROOF_TREE_BUNDLE_DIR)" --workers "$(PROOF_TREE_WORKERS)"
 
 .PHONY: lean-cert

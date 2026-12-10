@@ -1,11 +1,14 @@
 pub mod artifacts;
 pub mod batching;
+pub mod bundle_controller;
 pub mod checkpoint;
 pub mod controller;
 pub mod protocol;
 pub mod status_http;
 pub mod work_units;
 pub mod worker;
+
+pub use bundle_controller::{run_bundle_controller, BundleControllerOptions};
 
 pub use artifacts::{
     cleanup_staging_dir, committed_sidecar_path, committed_trace_path, committed_witnesses_path,
