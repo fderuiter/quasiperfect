@@ -99,6 +99,9 @@ lean4-proofs/
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
 
+- **`UALBF/QPN/AnalyticalLowerBound.lean`**
+  Formalizes both pure odd-square baseline lower bounds (`qpn_lower_bound_unconditional_sq`: $N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$; `qpn_lower_bound_coprime_15_sq`: $N \ge 1.52 \times 10^{43}$) and exact valuation-floor analytical lower bounds across all divisibility branches via finite-threshold product minimization at cutoff $p = 131$ (`qpn_lower_bound_div_3`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$; `qpn_lower_bound_div_5_coprime_3` and `qpn_lower_bound_coprime_3`: $N \ge 2{,}105{,}586{,}731{,}733{,}234{,}000{,}015{,}625$; `qpn_lower_bound_coprime_15`: $N \ge 10^{51} \cdot 10.685\ldots$; and `qpn_lower_bound_unconditional`: $N \ge 556{,}558{,}500{,}778{,}302{,}984{,}129$).
+
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
@@ -108,14 +111,14 @@ lean4-proofs/
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
 
-- **`UALBF/QPN/AnalyticalLowerBound.lean`**
-  Pure-kernel odd-square analytical lower bounds on $N$ without valuation-floor sorting: proves `qpn_lower_bound_unconditional_sq` ($N \ge 23\,520\,996\,524\,025 \approx 2.35 \times 10^{13}$) from $\omega(N) \ge 7$ and `qpn_lower_bound_coprime_15_sq` ($N \ge 15\,285\,071\,557\,677\,427\,358\,507\,559\,514\,565\,648\,611\,799\,881 \approx 1.52 \times 10^{43}$) for $\gcd(N, 15) = 1$ from $\omega(N) \ge 15$. Omits valuation floors from `UALBF/QPN/Valuation.lean`, leaving 7.37 orders of magnitude unconditionally and 8.84 orders of magnitude on $\gcd(N, 15) = 1$ unformalized.
-
 - **`UALBF/QPN/SmoothnessBound.lean`**
   Establishes an unconditional lower bound on the largest prime factor of $\sigma(N) = 2N + 1$ (`qpn_sigma_largest_prime_factor_ge_19`, `qpn_two_mul_add_one_prime_factor_ge_19`, `qpn_sigma_not_18_smooth`, `qpn_sigma_prime_factor_mod_8`): every prime factor of $\sigma(N)$ satisfies $q \equiv 1$ or $3 \pmod 8$, $\sigma(N)$ cannot be 18-smooth, and hence $\exists q \in (\sigma(N)).\text{primeFactors},\, q \ge 19$.
 
 - **`UALBF/QPN/SmallestPrimeBound.lean`**
   Establishes upper bounds on the smallest prime factors and forced prime prefixes of quasiperfect numbers (`qpn_minPrime_ge_3`, `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`, `qpn_omega_eq_7_bounds`, `qpn_omega_le_14_minPrime_le_5`, `qpn_coprime_3_omega_eq_8_dvd_385`, `qpn_coprime_3_omega_eq_8_primes`): $p_1(N) = 3 \land p_2(N) \le 13$ when $\omega(N) = 7$, $p_1(N) \le 5$ when $\omega(N) \le 14$, and $385 \mid N$ with $(p_1, p_2, p_3) = (5, 7, 11)$ when $\gcd(N, 3) = 1 \land \omega(N) = 8$.
+
+- **`UALBF/QPN/LargestPrimeFactor.lean`**
+  Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), and the unconditional $P^+(N) \ge 29$ bound (`largestPrimeFactor_ge_29`).
 
 ---
 
@@ -206,6 +209,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`
+- `UALBF/QPN/LargestPrimeFactor.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
