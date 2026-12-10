@@ -75,6 +75,31 @@ lemma sigma_prime_pow_cyclotomic (p e : ℕ) (hp : p.Prime) :
   rw [← h_natAbs_prod, ← h_sum_eq, Int.natAbs_natCast]
 
 /--
+  Every cyclotomic factor `|Φ_d(p)|` with `d ∣ 2e + 1` and `1 < d`
+  divides `σ(p^{2e})`.
+-/
+lemma cyclotomic_eval_dvd_sigma_pp (p e d : ℕ) (hp : p.Prime)
+    (hd : d ∣ 2 * e + 1) (hd1 : 1 < d) :
+    (eval (p : ℤ) (cyclotomic d ℤ)).natAbs ∣ sigma (p ^ (2 * e)) := by
+  rw [sigma_prime_pow_cyclotomic p e hp]
+  have hmem : d ∈ (2 * e + 1).divisors \ {1} := by
+    rw [Finset.mem_sdiff, Nat.mem_divisors, Finset.mem_singleton]
+    exact ⟨⟨hd, by omega⟩, by omega⟩
+  exact Finset.dvd_prod_of_mem _ hmem
+
+/--
+  For a prime index `d`, `|Φ_d(p)|` equals the geometric sum `∑ i < d, p^i`.
+-/
+lemma cyclotomic_prime_eval_natAbs (p d : ℕ) (hd : d.Prime) :
+    (eval (p : ℤ) (cyclotomic d ℤ)).natAbs = ∑ i ∈ Finset.range d, p ^ i := by
+  haveI : Fact d.Prime := ⟨hd⟩
+  rw [Polynomial.cyclotomic_prime ℤ d, Polynomial.eval_geom_sum]
+  have hcast : (∑ i ∈ Finset.range d, (p : ℤ) ^ i) = ↑(∑ i ∈ Finset.range d, p ^ i) := by
+    push_cast
+    rfl
+  rw [hcast, Int.natAbs_natCast]
+
+/--
   The sum of divisors of `p^{2e}`.
   Since `p` is prime, this evaluates precisely to the geometric sum
   `1 + p + p^2 + ... + p^{2e}`.

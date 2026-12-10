@@ -37,13 +37,12 @@ for the following reasons.
     dependency graph (CDG) ``forced cascade'' treats certain primes as
     components that must appear in~$N$, and prunes a branch when those
     components cannot be added or would push the abundancy past the
-    target.  The Lean theorems
-    it cites (\texttt{forced\_\allowbreak{}inclusion} and
-    \texttt{transitive\_\allowbreak{}forced\_\allowbreak{}inclusion} in
-    \texttt{CyclotomicGraph.lean}) show that certain primes divide
-    $\sigma(N)$, not that they divide~$N$.  Since
-    $\gcd(N, \sigma(N)) = 1$ for a QPN, such primes in fact cannot
-    divide~$N$, so this rule has no formal justification and can
+    target.  The Lean theorems in \texttt{CyclotomicGraph.lean}
+    (\texttt{zsigmondy\_\allowbreak{}forced\_\allowbreak{}exclusion} and
+    \texttt{cyclotomic\_\allowbreak{}factor\_\allowbreak{}excludes\_\allowbreak{}and\_\allowbreak{}mod8})
+    show that such primes divide $\sigma(N)$ and therefore cannot
+    divide~$N$ (since $\gcd(N, \sigma(N)) = 1$ for a QPN), so treating
+    them as forced divisors of~$N$ has no formal justification and can
     discard valid branches.
   \item \textbf{Pruning bounds relative to the list.}  Several pruning
     bounds, including the suffix-starvation bound, compute the maximum

@@ -1,3 +1,4 @@
+import UALBF.Pure.Cyclotomic
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.Engine.SieveSoundness
@@ -22,6 +23,7 @@ Consolidated algebraic valuation constraints for quasiperfect numbers:
 namespace UALBF.QPN.Valuation
 
 open UALBF
+open UALBF.Pure.Cyclotomic
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.Engine.SieveSoundness
@@ -276,12 +278,91 @@ theorem val_7_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
   have hmod3 := qpn_exp_mod3_rule h_qpn h3 h_7 (by decide)
   omega
 
-/-- Cattaneo (1951) / Hagis & Cohen (1982): if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 4`
-    (since `11 ≡ 3 (mod 8)`, equivalently `7 ∣ σ(11^2) = 133` with `7 ≡ 7 (mod 8)`). -/
-theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
-    N.factorization 11 ≥ 4 := by
+/-- Reusable valuation-exclusion helper: if a prime `q ≡ 5` or `7 (mod 8)` divides
+    `σ(p^(2e))`, then `v_p(N) ≠ 2e` for every quasiperfect `N` with `p ∈ N.primeFactors`. -/
+lemma qpn_not_exact_val_of_prime_dvd_sigma {N p e q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hq : q.Prime)
+    (hq_bad : q % 8 = 5 ∨ q % 8 = 7)
+    (hq_dvd : q ∣ sigma (p ^ (2 * e))) :
+    N.factorization p ≠ 2 * e := by
+  intro hval
+  have hp_prime := Nat.prime_of_mem_primeFactors hp
+  have hq_ne_two : q ≠ 2 := by omega
+  have hexact : ExactValuation p (2 * e) N := by
+    rw [← hval]
+    exact qpn_exact_val h_qpn hp
+  exact rust_sieve_soundness h_qpn hp_prime hq hq_ne_two hq_bad hq_dvd hexact
+
+/-- Cyclotomic valuation-exclusion helper: a single prime witness `q ≡ 5` or `7 (mod 8)`
+    dividing `Φ_d(p) = ∑_{i < d} p^i` for a prime `d ∣ (2e + 1)` rules out `v_p(N) = 2e`. -/
+private lemma qpn_not_exact_val_of_prime_cyclotomic_witness {N p e d q : ℕ}
+    (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors)
+    (hd_prime : d.Prime)
+    (hd_dvd : d ∣ 2 * e + 1)
+    (hq_prime : q.Prime)
+    (hq_bad : q % 8 = 5 ∨ q % 8 = 7)
+    (hq_dvd_sum : q ∣ ∑ i ∈ Finset.range d, p ^ i) :
+    N.factorization p ≠ 2 * e := by
+  have hp_prime := Nat.prime_of_mem_primeFactors hp
+  have hq_dvd_phi : q ∣ (Polynomial.eval (p : ℤ) (Polynomial.cyclotomic d ℤ)).natAbs := by
+    rw [cyclotomic_prime_eval_natAbs p d hd_prime]
+    exact hq_dvd_sum
+  have hq_dvd_sigma : q ∣ sigma (p ^ (2 * e)) :=
+    dvd_trans hq_dvd_phi (cyclotomic_eval_dvd_sigma_pp p e d hp_prime hd_dvd hd_prime.one_lt)
+  exact qpn_not_exact_val_of_prime_dvd_sigma h_qpn hp hq_prime hq_bad hq_dvd_sigma
+
+/-- Unconditional cyclotomic mod-8 valuation floor for `p = 11`:
+    if `11 ∣ N` for a quasiperfect `N`, then `v_11(N) ≥ 16`.
+    Combines `qpn_exp_mod8_3` (`4 ∣ v_11(N)`) with the cyclotomic prime witnesses
+    `5 ∣ Φ_5(11) = 16105`, `7 ∣ Φ_3(11) = 133`, and `1093 ∣ Φ_13(11)`. -/
+theorem val_11_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
+    N.factorization 11 ≥ 16 := by
   have hge2 := qpn_factorization_ge_two h_qpn h_11
   have h4 := qpn_exp_mod8_3 h_qpn h_11 (by decide)
+  have hne4 : N.factorization 11 ≠ 2 * 2 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_11
+      (d := 5) (q := 5) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
+  have hne8 : N.factorization 11 ≠ 2 * 4 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_11
+      (d := 3) (q := 7) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
+  have hne12 : N.factorization 11 ≠ 2 * 6 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_11
+      (d := 13) (q := 1093) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
+  omega
+
+/-- Cattaneo (1951) / Hagis & Cohen (1982): if `11 ∣ N` for a QPN `N`, then `v_11(N) ≥ 4`
+    (retained for backward compatibility; see `val_11_ge_16` for the sharper bound). -/
+theorem val_11_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_11 : 11 ∈ N.primeFactors) :
+    N.factorization 11 ≥ 4 := by
+  have h16 := val_11_ge_16 h_qpn h_11
+  omega
+
+/-- Unconditional cyclotomic mod-8 valuation floor for `p = 19`:
+    if `19 ∣ N` for a quasiperfect `N`, then `v_19(N) ≥ 16`.
+    Combines `qpn_exp_mod8_3` (`4 ∣ v_19(N)`) with the cyclotomic prime witnesses
+    `151 ∣ Φ_5(19) = 137561`, `127 ∣ Φ_3(19) = 381`, and `599 ∣ Φ_13(19)`. -/
+theorem val_19_ge_16 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_19 : 19 ∈ N.primeFactors) :
+    N.factorization 19 ≥ 16 := by
+  have hge2 := qpn_factorization_ge_two h_qpn h_19
+  have h4 := qpn_exp_mod8_3 h_qpn h_19 (by decide)
+  have hne4 : N.factorization 19 ≠ 2 * 2 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_19
+      (d := 5) (q := 151) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
+  have hne8 : N.factorization 19 ≠ 2 * 4 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_19
+      (d := 3) (q := 127) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
+  have hne12 : N.factorization 19 ≠ 2 * 6 :=
+    qpn_not_exact_val_of_prime_cyclotomic_witness h_qpn h_19
+      (d := 13) (q := 599) (by norm_num) (by decide) (by norm_num) (by decide)
+      (by norm_num [Finset.sum_range_succ])
   omega
 
 /-- Cattaneo (1951) / Hagis & Cohen (1982): if `13 ∣ N` for a QPN `N`, then `v_13(N) ≥ 6`

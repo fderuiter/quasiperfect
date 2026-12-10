@@ -108,7 +108,7 @@ def test_validate_auditor_doc_checks_unquoted_static_symbol_detected(
     proof_manifest = {
         "theorems": [
             {
-                "name": "UALBF.Engine.CyclotomicGraph.forced_inclusion",
+                "name": "UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion",
                 "file": "UALBF/Engine/CyclotomicGraph.lean",
                 "status": "proven",
                 "checksum": "123456",
@@ -122,7 +122,7 @@ def test_validate_auditor_doc_checks_unquoted_static_symbol_detected(
     tcb = repo_root / "ualbf-project" / "TCB.md"
     tcb.parent.mkdir(parents=True, exist_ok=True)
     tcb.write_text(
-        "We rely on UALBF.Engine.CyclotomicGraph.forced_inclusion in our proofs.\n",
+        "We rely on UALBF.Engine.CyclotomicGraph.zsigmondy_forced_exclusion in our proofs.\n",
         encoding="utf-8",
     )
 
