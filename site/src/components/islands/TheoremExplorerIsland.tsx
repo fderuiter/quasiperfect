@@ -555,7 +555,7 @@ export default function TheoremExplorerIsland({
       <section aria-labelledby="theorem-table-heading">
         <h2 id="theorem-table-heading">Complete Theorem Manifest ({theorems.length} Entries)</h2>
         <div class="table-wrap" tabindex={0}>
-          <table>
+          <table class="thm-tbl">
             <thead>
               <tr>
                 <th scope="col" aria-sort={getAriaSort('name')}>
@@ -610,11 +610,7 @@ export default function TheoremExplorerIsland({
                   >
                     <td>
                       <code>{thm.name}</code>
-                      <a
-                        href={`#${thm.slug}`}
-                        class="theorem-permalink"
-                        aria-label={`Permalink to ${thm.name.split('.').pop() ?? thm.name}`}
-                      >
+                      <a href={`#${thm.slug}`} aria-label={`Permalink to ${thm.name.split('.').pop() ?? thm.name}`}>
                         #
                       </a>
                       {thm.hypothesisDependency && (
@@ -633,11 +629,7 @@ export default function TheoremExplorerIsland({
                         {thm.status}
                       </span>
                     </td>
-                    <td>
-                      <span class="hash" title={hydrated ? thm.checksum : undefined}>
-                        {thm.checksum.slice(0, 16)}…
-                      </span>
-                    </td>
+                    <td title={hydrated ? thm.checksum : undefined}>{thm.checksum.slice(0, 16)}…</td>
                   </tr>
                 ))
               ) : (

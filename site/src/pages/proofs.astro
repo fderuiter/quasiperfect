@@ -181,7 +181,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
       <code>data/verified-manifests.json</code>.
     </p>
     <div class="table-wrap" tabindex="0">
-      <table>
+      <table class="tcb-tbl">
         <thead>
           <tr>
             <th scope="col">TCB File (<code>ualbf-project/</code>)</th>
@@ -193,7 +193,7 @@ const compactFfiBindings = proofManifest.cross_language_bindings
             proofManifest.tcb_files.map((entry) => (
               <tr>
                 <td><code>{entry.file}</code></td>
-                <td class="hash">{entry.checksum}</td>
+                <td>{entry.checksum}</td>
               </tr>
             ))
           }
