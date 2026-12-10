@@ -101,6 +101,7 @@ export interface BoundsManifest {
   miller_rabin_20_base_sufficiency: { is_axiomatic: boolean };
   prime_factor_list: number[];
   static_suffix_bounds: number[];
+  static_suffix_bounds_offset: number[][];
   conjectural_bounds: {
     active: boolean;
     conjecture_name: string;
@@ -199,6 +200,16 @@ export function loadBoundsManifest(): BoundsManifest {
   }
   if (!Array.isArray(data.prime_factor_list) || data.prime_factor_list.length === 0) {
     throw new Error('bounds_manifest.json is missing prime_factor_list');
+  }
+  if (!Array.isArray(data.static_suffix_bounds) || data.static_suffix_bounds.length === 0) {
+    throw new Error('bounds_manifest.json is missing static_suffix_bounds');
+  }
+  if (
+    !Array.isArray(data.static_suffix_bounds_offset) ||
+    data.static_suffix_bounds_offset.length === 0 ||
+    !data.static_suffix_bounds_offset.every((row) => Array.isArray(row) && row.length > 0)
+  ) {
+    throw new Error('bounds_manifest.json is missing a valid non-empty "static_suffix_bounds_offset" 2D array');
   }
   if (
     !data.verified_bounds ||
