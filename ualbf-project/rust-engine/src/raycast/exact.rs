@@ -7,11 +7,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::isqrt_uint;
 use super::stride_sieve::{
+    cap_candidates_pool_capacity, init_prime_stride_cursors, init_stride_sieve_cursors,
     is_rejected_direct, prepare_prime_stride_sieve, prepare_prime_stride_sieve_le,
-    prepare_stride_sieve, sieve_chunk_with_primes, sieve_chunk_with_strides,
-    CANDIDATES_TO_FACTOR_POOL, COPRIME_PRIME_ENTRIES_POOL, COPRIME_SKIP_BITSET_POOL,
-    FALLBACK_VALUATIONS_POOL, RAYCAST_TILE_SIZE, REJECTED_BITSET_POOL, STRIDE_ENTRIES_POOL,
-    STRIDE_SIEVE_THRESHOLD, SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
+    prepare_stride_sieve, sieve_tile_with_prime_cursors, sieve_tile_with_stride_cursors,
+    CANDIDATES_TO_FACTOR_POOL, COPRIME_PRIME_CURSORS_POOL, COPRIME_PRIME_ENTRIES_POOL,
+    COPRIME_SKIP_BITSET_POOL, FALLBACK_VALUATIONS_POOL, RAYCAST_TILE_SIZE, REJECTED_BITSET_POOL,
+    STRIDE_CURSORS_POOL, STRIDE_ENTRIES_POOL, STRIDE_SIEVE_THRESHOLD, SUFFIX_PRIME_CURSORS_POOL,
+    SUFFIX_PRIME_ENTRIES_POOL, SUFFIX_REJECTED_BITSET_POOL,
 };
 
 #[cfg(test)]
@@ -529,6 +531,77 @@ fn evaluate_survivor_candidate(
     }
 }
 
+/// Drain and verify accumulated Phase 4 survivor candidates for a single tile (or sub-threshold chunk),
+/// preserving exact `local_pruned` accounting, `SearchEvent::Candidate` reporting, and
+/// `UnresolvedCandidateRecord` logging semantics while bounding `candidates_to_factor` capacity
+/// at `RAYCAST_TILE_SIZE` (soundness: `UALBF.Engine.SieveSoundness.tile_drain_filter_eq`,
+/// `tile_drain_count_eq`).
+#[allow(clippy::too_many_arguments)]
+fn drain_candidates_to_factor(
+    candidates_to_factor: &mut Vec<(Uint, Uint)>,
+    n_l: Uint,
+    sigma_cache: &SigmaCache,
+    min_suffix_prime: Option<u64>,
+    trial_sieve: &crate::math_utils::TrialSieve,
+    local_pruned: &mut usize,
+    reporter: Option<&crossbeam_channel::Sender<crate::events::SearchEvent>>,
+) {
+    if !candidates_to_factor.is_empty() {
+        for (z_tiered, required_s_r) in candidates_to_factor.drain(..) {
+            let (outcome, skipped_by_min_prime) = verify_candidate_cpu_only_filtered(
+                z_tiered,
+                required_s_r,
+                sigma_cache,
+                min_suffix_prime,
+                trial_sieve,
+            );
+            if skipped_by_min_prime {
+                *local_pruned += 1;
+                continue;
+            }
+            match outcome {
+                CandidateCheckOutcome::Match => {
+                    let total_n_str = match z_tiered
+                        .checked_mul(z_tiered)
+                        .and_then(|nr| n_l.checked_mul(nr))
+                    {
+                        Some(tn) => tn.to_string(),
+                        None => {
+                            let n_l_big = crate::biguint_verify::uint_to_biguint(n_l);
+                            let z_big = crate::biguint_verify::uint_to_biguint(z_tiered);
+                            (&n_l_big * &z_big * &z_big).to_string()
+                        }
+                    };
+                    let event = crate::events::SearchEvent::Candidate {
+                        len: 0,
+                        factors_str: total_n_str,
+                        rem_str: "".to_string(),
+                    };
+                    if let Some(r) = reporter {
+                        crate::events::send_event(r, event);
+                    }
+                }
+                CandidateCheckOutcome::ProvenNonMatch => {}
+                CandidateCheckOutcome::Unresolved {
+                    z,
+                    required_s_r,
+                    reason,
+                } => {
+                    crate::sidecar_resolver::record_unresolved_candidate(
+                        crate::sidecar_resolver::UnresolvedCandidateRecord {
+                            n_l: n_l.to_string(),
+                            z,
+                            required_s_r,
+                            reason,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    cap_candidates_pool_capacity(candidates_to_factor);
+}
+
 /// Phase 4 Ray Casting (Exact Modular Check)
 ///
 /// This phase executes an exact modular arithmetic test on candidate numbers that survive
@@ -807,6 +880,7 @@ pub fn phase4_exact_ray_casting(
                                         SUFFIX_REJECTED_BITSET_POOL.with(|suffix_bitset_cell| {
                                             let mut candidates_to_factor = factor_cell.borrow_mut();
                                             candidates_to_factor.clear();
+                                            cap_candidates_pool_capacity(&mut candidates_to_factor);
 
                                             let mut rejected_bits = bitset_cell.borrow_mut();
                                             let mut coprime_skip_bits =
@@ -817,176 +891,284 @@ pub fn phase4_exact_ray_casting(
                                             let mut local_pruned: usize = 0;
 
                                             if use_chunk_sieve {
-                                                let mut tile_offset = 0usize;
-                                                while tile_offset < chunk_size {
-                                                    let tile_len = (chunk_size - tile_offset)
-                                                        .min(RAYCAST_TILE_SIZE);
-                                                    let z_tile_start = z_start
-                                                        + Int::from_u64(tile_offset as u64)
-                                                            * step_z;
+                                                STRIDE_CURSORS_POOL.with(|stride_cursors_cell| {
+                                                    COPRIME_PRIME_CURSORS_POOL.with(
+                                                        |coprime_cursors_cell| {
+                                                            SUFFIX_PRIME_CURSORS_POOL.with(
+                                                                |suffix_cursors_cell| {
+                                                                    let mut stride_cursors =
+                                                                        stride_cursors_cell
+                                                                            .borrow_mut();
+                                                                    let mut coprime_cursors =
+                                                                        coprime_cursors_cell
+                                                                            .borrow_mut();
+                                                                    let mut suffix_cursors =
+                                                                        suffix_cursors_cell
+                                                                            .borrow_mut();
 
-                                                    if use_valuation_sieve {
-                                                        sieve_chunk_with_strides(
-                                                            z_tile_start,
-                                                            tile_len,
-                                                            &stride_entries,
-                                                            &mut rejected_bits,
-                                                        );
-                                                    }
-                                                    if use_coprime_sieve {
-                                                        sieve_chunk_with_primes(
-                                                            z_tile_start,
-                                                            tile_len,
-                                                            &coprime_prime_entries,
-                                                            &mut coprime_skip_bits,
-                                                        );
-                                                    }
-                                                    if use_suffix_sieve {
-                                                        sieve_chunk_with_primes(
-                                                            z_tile_start,
-                                                            tile_len,
-                                                            &suffix_prime_entries,
-                                                            &mut suffix_rejected_bits,
-                                                        );
-                                                    }
-
-                                                    let num_words = tile_len.div_ceil(64);
-                                                    let rem_bits = tile_len & 63;
-                                                    let has_fallback_vals =
-                                                        !fallback_valuations.is_empty();
-
-                                                    for w_idx in 0..num_words {
-                                                        let valid_mask: u64 = if w_idx + 1
-                                                            == num_words
-                                                            && rem_bits != 0
-                                                        {
-                                                            (1u64 << rem_bits) - 1
-                                                        } else {
-                                                            !0u64
-                                                        };
-                                                        let val_word = if use_valuation_sieve {
-                                                            rejected_bits[w_idx]
-                                                        } else {
-                                                            0
-                                                        } & valid_mask;
-                                                        let cop_word = if use_coprime_sieve {
-                                                            coprime_skip_bits[w_idx]
-                                                        } else {
-                                                            0
-                                                        } & valid_mask;
-                                                        let suf_word = if use_suffix_sieve {
-                                                            suffix_rejected_bits[w_idx]
-                                                        } else {
-                                                            0
-                                                        } & valid_mask;
-
-                                                        local_pruned +=
-                                                            val_word.count_ones() as usize;
-
-                                                        if !has_fallback_vals {
-                                                            let after_val = valid_mask & !val_word;
-                                                            let after_cop = after_val & !cop_word;
-                                                            local_pruned += (after_cop & suf_word)
-                                                                .count_ones()
-                                                                as usize;
-                                                            let mut survivors =
-                                                                after_cop & !suf_word;
-
-                                                            while survivors != 0 {
-                                                                let bit = survivors.trailing_zeros()
-                                                                    as usize;
-                                                                survivors &= survivors - 1;
-                                                                let offset = (w_idx << 6) + bit;
-                                                                let z = z_tile_start
-                                                                    + Int::from_u64(offset as u64)
-                                                                        * step_z;
-                                                                debug_assert!(
-                                                                    (z.to_le_bytes()[0] & 1) == 1
-                                                                        && z <= z_max,
-                                                                    "Odd-only progression invariant violated: z={}, z_max={}",
-                                                                    z,
-                                                                    z_max
-                                                                );
-                                                                let z_tiered = z.as_uint();
-                                                                if let Some(min_p_u) =
-                                                                    min_suffix_prime_uint
-                                                                {
-                                                                    if z_tiered <= min_p_u {
-                                                                        local_pruned += 1;
-                                                                        continue;
+                                                                    if use_valuation_sieve {
+                                                                        init_stride_sieve_cursors(
+                                                                            z_start,
+                                                                            chunk_size,
+                                                                            &stride_entries,
+                                                                            &mut stride_cursors,
+                                                                        );
                                                                     }
-                                                                }
-                                                                evaluate_survivor_candidate(
-                                                                    root_rec,
-                                                                    offset,
-                                                                    z_tiered,
-                                                                    prefix.n_l,
-                                                                    prefix.s_l,
-                                                                    min_suffix_prime,
-                                                                    &mut local_pruned,
-                                                                    &mut candidates_to_factor,
-                                                                    reporter,
-                                                                );
-                                                            }
-                                                        } else {
-                                                            let mut remaining =
-                                                                valid_mask & !val_word;
-                                                            while remaining != 0 {
-                                                                let bit = remaining.trailing_zeros()
-                                                                    as usize;
-                                                                remaining &= remaining - 1;
-                                                                let offset = (w_idx << 6) + bit;
-                                                                let z = z_tile_start
-                                                                    + Int::from_u64(offset as u64)
-                                                                        * step_z;
-                                                                debug_assert!(
-                                                                    (z.to_le_bytes()[0] & 1) == 1
-                                                                        && z <= z_max,
-                                                                    "Odd-only progression invariant violated: z={}, z_max={}",
-                                                                    z,
-                                                                    z_max
-                                                                );
-                                                                if is_rejected_direct(
-                                                                    z,
-                                                                    &fallback_valuations,
-                                                                ) {
-                                                                    local_pruned += 1;
-                                                                    continue;
-                                                                }
-                                                                let bit_mask = 1u64 << bit;
-                                                                if (cop_word & bit_mask) != 0 {
-                                                                    continue;
-                                                                }
-                                                                let z_tiered = z.as_uint();
-                                                                if let Some(min_p_u) =
-                                                                    min_suffix_prime_uint
-                                                                {
-                                                                    if z_tiered <= min_p_u
-                                                                        || (suf_word & bit_mask)
-                                                                            != 0
-                                                                    {
-                                                                        local_pruned += 1;
-                                                                        continue;
+                                                                    if use_coprime_sieve {
+                                                                        init_prime_stride_cursors(
+                                                                            z_start,
+                                                                            chunk_size,
+                                                                            &coprime_prime_entries,
+                                                                            &mut coprime_cursors,
+                                                                        );
                                                                     }
-                                                                }
-                                                                evaluate_survivor_candidate(
-                                                                    root_rec,
-                                                                    offset,
-                                                                    z_tiered,
-                                                                    prefix.n_l,
-                                                                    prefix.s_l,
-                                                                    min_suffix_prime,
-                                                                    &mut local_pruned,
-                                                                    &mut candidates_to_factor,
-                                                                    reporter,
-                                                                );
-                                                            }
-                                                        }
-                                                    }
+                                                                    if use_suffix_sieve {
+                                                                        init_prime_stride_cursors(
+                                                                            z_start,
+                                                                            chunk_size,
+                                                                            &suffix_prime_entries,
+                                                                            &mut suffix_cursors,
+                                                                        );
+                                                                    }
 
-                                                    root_rec.advance(tile_len);
-                                                    tile_offset += tile_len;
-                                                }
+                                                                    let mut tile_offset = 0usize;
+                                                                    while tile_offset < chunk_size {
+                                                                        let tile_len =
+                                                                            (chunk_size - tile_offset)
+                                                                                .min(RAYCAST_TILE_SIZE);
+                                                                        let z_tile_start = z_start
+                                                                            + Int::from_u64(
+                                                                                tile_offset as u64,
+                                                                            ) * step_z;
+
+                                                                        if use_valuation_sieve {
+                                                                            sieve_tile_with_stride_cursors(
+                                                                                tile_len,
+                                                                                &mut stride_cursors,
+                                                                                &mut rejected_bits,
+                                                                            );
+                                                                        }
+                                                                        if use_coprime_sieve {
+                                                                            sieve_tile_with_prime_cursors(
+                                                                                tile_len,
+                                                                                &mut coprime_cursors,
+                                                                                &mut coprime_skip_bits,
+                                                                            );
+                                                                        }
+                                                                        if use_suffix_sieve {
+                                                                            sieve_tile_with_prime_cursors(
+                                                                                tile_len,
+                                                                                &mut suffix_cursors,
+                                                                                &mut suffix_rejected_bits,
+                                                                            );
+                                                                        }
+
+                                                                        let num_words =
+                                                                            tile_len.div_ceil(64);
+                                                                        let rem_bits = tile_len & 63;
+                                                                        let has_fallback_vals =
+                                                                            !fallback_valuations
+                                                                                .is_empty();
+
+                                                                        for w_idx in 0..num_words {
+                                                                            let valid_mask: u64 =
+                                                                                if w_idx + 1
+                                                                                    == num_words
+                                                                                    && rem_bits != 0
+                                                                                {
+                                                                                    (1u64 << rem_bits)
+                                                                                        - 1
+                                                                                } else {
+                                                                                    !0u64
+                                                                                };
+                                                                            let val_word =
+                                                                                if use_valuation_sieve
+                                                                                {
+                                                                                    rejected_bits
+                                                                                        [w_idx]
+                                                                                } else {
+                                                                                    0
+                                                                                } & valid_mask;
+                                                                            let cop_word =
+                                                                                if use_coprime_sieve {
+                                                                                    coprime_skip_bits
+                                                                                        [w_idx]
+                                                                                } else {
+                                                                                    0
+                                                                                } & valid_mask;
+                                                                            let suf_word =
+                                                                                if use_suffix_sieve {
+                                                                                    suffix_rejected_bits
+                                                                                        [w_idx]
+                                                                                } else {
+                                                                                    0
+                                                                                } & valid_mask;
+
+                                                                            local_pruned += val_word
+                                                                                .count_ones()
+                                                                                as usize;
+
+                                                                            if !has_fallback_vals {
+                                                                                let after_val =
+                                                                                    valid_mask
+                                                                                        & !val_word;
+                                                                                let after_cop =
+                                                                                    after_val
+                                                                                        & !cop_word;
+                                                                                local_pruned +=
+                                                                                    (after_cop
+                                                                                        & suf_word)
+                                                                                        .count_ones()
+                                                                                        as usize;
+                                                                                let mut survivors =
+                                                                                    after_cop
+                                                                                        & !suf_word;
+
+                                                                                while survivors != 0
+                                                                                {
+                                                                                    let bit =
+                                                                                        survivors
+                                                                                            .trailing_zeros()
+                                                                                            as usize;
+                                                                                    survivors &=
+                                                                                        survivors
+                                                                                            - 1;
+                                                                                    let offset =
+                                                                                        (w_idx << 6)
+                                                                                            + bit;
+                                                                                    let z =
+                                                                                        z_tile_start
+                                                                                            + Int::from_u64(
+                                                                                                offset
+                                                                                                    as u64,
+                                                                                            ) * step_z;
+                                                                                    debug_assert!(
+                                                                                        (z.to_le_bytes()[0] & 1) == 1
+                                                                                            && z <= z_max,
+                                                                                        "Odd-only progression invariant violated: z={}, z_max={}",
+                                                                                        z,
+                                                                                        z_max
+                                                                                    );
+                                                                                    let z_tiered =
+                                                                                        z.as_uint();
+                                                                                    if let Some(
+                                                                                        min_p_u,
+                                                                                    ) =
+                                                                                        min_suffix_prime_uint
+                                                                                    {
+                                                                                        if z_tiered
+                                                                                            <= min_p_u
+                                                                                        {
+                                                                                            local_pruned += 1;
+                                                                                            continue;
+                                                                                        }
+                                                                                    }
+                                                                                    evaluate_survivor_candidate(
+                                                                                        root_rec,
+                                                                                        offset,
+                                                                                        z_tiered,
+                                                                                        prefix.n_l,
+                                                                                        prefix.s_l,
+                                                                                        min_suffix_prime,
+                                                                                        &mut local_pruned,
+                                                                                        &mut candidates_to_factor,
+                                                                                        reporter,
+                                                                                    );
+                                                                                }
+                                                                            } else {
+                                                                                let mut remaining =
+                                                                                    valid_mask
+                                                                                        & !val_word;
+                                                                                while remaining != 0
+                                                                                {
+                                                                                    let bit =
+                                                                                        remaining
+                                                                                            .trailing_zeros()
+                                                                                            as usize;
+                                                                                    remaining &=
+                                                                                        remaining
+                                                                                            - 1;
+                                                                                    let offset =
+                                                                                        (w_idx << 6)
+                                                                                            + bit;
+                                                                                    let z =
+                                                                                        z_tile_start
+                                                                                            + Int::from_u64(
+                                                                                                offset
+                                                                                                    as u64,
+                                                                                            ) * step_z;
+                                                                                    debug_assert!(
+                                                                                        (z.to_le_bytes()[0] & 1) == 1
+                                                                                            && z <= z_max,
+                                                                                        "Odd-only progression invariant violated: z={}, z_max={}",
+                                                                                        z,
+                                                                                        z_max
+                                                                                    );
+                                                                                    if is_rejected_direct(
+                                                                                        z,
+                                                                                        &fallback_valuations,
+                                                                                    ) {
+                                                                                        local_pruned += 1;
+                                                                                        continue;
+                                                                                    }
+                                                                                    let bit_mask =
+                                                                                        1u64 << bit;
+                                                                                    if (cop_word
+                                                                                        & bit_mask)
+                                                                                        != 0
+                                                                                    {
+                                                                                        continue;
+                                                                                    }
+                                                                                    let z_tiered =
+                                                                                        z.as_uint();
+                                                                                    if let Some(
+                                                                                        min_p_u,
+                                                                                    ) =
+                                                                                        min_suffix_prime_uint
+                                                                                    {
+                                                                                        if z_tiered
+                                                                                            <= min_p_u
+                                                                                            || (suf_word
+                                                                                                & bit_mask)
+                                                                                                != 0
+                                                                                        {
+                                                                                            local_pruned += 1;
+                                                                                            continue;
+                                                                                        }
+                                                                                    }
+                                                                                    evaluate_survivor_candidate(
+                                                                                        root_rec,
+                                                                                        offset,
+                                                                                        z_tiered,
+                                                                                        prefix.n_l,
+                                                                                        prefix.s_l,
+                                                                                        min_suffix_prime,
+                                                                                        &mut local_pruned,
+                                                                                        &mut candidates_to_factor,
+                                                                                        reporter,
+                                                                                    );
+                                                                                }
+                                                                            }
+                                                                        }
+
+                                                                        drain_candidates_to_factor(
+                                                                            &mut candidates_to_factor,
+                                                                            prefix.n_l,
+                                                                            sigma_cache,
+                                                                            min_suffix_prime,
+                                                                            trial_sieve,
+                                                                            &mut local_pruned,
+                                                                            reporter,
+                                                                        );
+
+                                                                        root_rec.advance(tile_len);
+                                                                        tile_offset += tile_len;
+                                                                    }
+                                                                },
+                                                            );
+                                                        },
+                                                    );
+                                                });
                                             } else {
                                                 let mut z = z_start;
                                                 for offset in 0..chunk_size {
@@ -1042,73 +1224,16 @@ pub fn phase4_exact_ray_casting(
                                                         reporter,
                                                     );
                                                 }
+                                                drain_candidates_to_factor(
+                                                    &mut candidates_to_factor,
+                                                    prefix.n_l,
+                                                    sigma_cache,
+                                                    min_suffix_prime,
+                                                    trial_sieve,
+                                                    &mut local_pruned,
+                                                    reporter,
+                                                );
                                                 root_rec.advance(chunk_size);
-                                            }
-
-                                            if !candidates_to_factor.is_empty() {
-                                                for &(z_tiered, required_s_r) in
-                                                    candidates_to_factor.iter()
-                                                {
-                                                    let (outcome, skipped_by_min_prime) =
-                                                        verify_candidate_cpu_only_filtered(
-                                                            z_tiered,
-                                                            required_s_r,
-                                                            sigma_cache,
-                                                            min_suffix_prime,
-                                                            trial_sieve,
-                                                        );
-                                                    if skipped_by_min_prime {
-                                                        local_pruned += 1;
-                                                        continue;
-                                                    }
-                                                    match outcome {
-                                                        CandidateCheckOutcome::Match => {
-                                                            let total_n_str = match z_tiered
-                                                                .checked_mul(z_tiered)
-                                                                .and_then(|nr| {
-                                                                    prefix.n_l.checked_mul(nr)
-                                                                }) {
-                                                                Some(tn) => tn.to_string(),
-                                                                None => {
-                                                                    let n_l_big =
-                                                                        crate::biguint_verify::uint_to_biguint(
-                                                                            prefix.n_l,
-                                                                        );
-                                                                    let z_big =
-                                                                        crate::biguint_verify::uint_to_biguint(
-                                                                            z_tiered,
-                                                                        );
-                                                                    (&n_l_big * &z_big * &z_big)
-                                                                        .to_string()
-                                                                }
-                                                            };
-                                                            let event =
-                                                                crate::events::SearchEvent::Candidate {
-                                                                    len: 0,
-                                                                    factors_str: total_n_str,
-                                                                    rem_str: "".to_string(),
-                                                                };
-                                                            if let Some(r) = reporter {
-                                                                crate::events::send_event(r, event);
-                                                            }
-                                                        }
-                                                        CandidateCheckOutcome::ProvenNonMatch => {}
-                                                        CandidateCheckOutcome::Unresolved {
-                                                            z,
-                                                            required_s_r,
-                                                            reason,
-                                                        } => {
-                                                            crate::sidecar_resolver::record_unresolved_candidate(
-                                                                crate::sidecar_resolver::UnresolvedCandidateRecord {
-                                                                    n_l: prefix.n_l.to_string(),
-                                                                    z,
-                                                                    required_s_r,
-                                                                    reason,
-                                                                },
-                                                            );
-                                                        }
-                                                    }
-                                                }
                                             }
 
                                             if local_pruned > 0 {
