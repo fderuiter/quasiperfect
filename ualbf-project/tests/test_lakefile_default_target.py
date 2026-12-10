@@ -8,7 +8,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MONOREPO_ROOT = PROJECT_ROOT.parent
 LAKEFILE_PATH = PROJECT_ROOT / "lean4-proofs" / "lakefile.lean"
-FLAKE_NIX_PATH = MONOREPO_ROOT / "flake.nix"
+CI_WORKFLOW_PATH = MONOREPO_ROOT / ".github" / "workflows" / "ci.yml"
 
 
 def _has_default_target_attribute(
@@ -65,13 +65,13 @@ lean_exe validator where
     assert _has_default_target_attribute(on_validator_only, "lean_exe", "validator")
 
 
-def test_flake_nix_has_no_redundant_bare_lake_build() -> None:
-    """flake.nix should invoke `lake build -Kwarnings_as_errors UALBF` without a trailing bare build."""
-    content = FLAKE_NIX_PATH.read_text(encoding="utf-8")
-    assert "lake build -Kwarnings_as_errors UALBF" in content
+def test_ci_lean_job_has_no_redundant_bare_lake_build() -> None:
+    """ci.yml should invoke `lake build -Kwarnings_as_errors UALBF UALBF:static` without a trailing bare build."""
+    content = CI_WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "lake build -Kwarnings_as_errors UALBF UALBF:static" in content
     assert (
         re.search(r"^\s*lake build -Kwarnings_as_errors\s*$", content, re.MULTILINE)
         is None
     ), (
-        "flake.nix should not contain a redundant bare `lake build -Kwarnings_as_errors` line."
+        "ci.yml should not contain a redundant bare `lake build -Kwarnings_as_errors` line."
     )

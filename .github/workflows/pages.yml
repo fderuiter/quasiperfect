@@ -8,7 +8,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NIX_ARCH: "x86_64-linux"
   PYTHONUNBUFFERED: "1"
 
 on:
@@ -76,30 +75,44 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Nix & Cache
+      - name: Setup Node.js
         if: github.event_name == 'workflow_dispatch'
-        uses: ./.github/actions/setup-nix
+        uses: ./.github/actions/setup-node
         with:
-          cache-role: pages-site
-          gc-max-store-size-linux: 6G
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          node-version: "22"
+          cache-dependency-path: site/package-lock.json
 
-      - name: Build and Check Static Site (Nix)
+      - name: Build and Check Static Site
         if: github.event_name == 'workflow_dispatch'
+        env:
+          ASTRO_TELEMETRY_DISABLED: "1"
+          UALBF_PROOF_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/proof_manifest.json
+          UALBF_BOUNDS_MANIFEST_PATH: ${{ github.workspace }}/ualbf-project/bounds_manifest.json
+          UALBF_LEAN_PROOFS_DIR: ${{ github.workspace }}/ualbf-project/lean4-proofs
         run: |
-          SITE_OUT=$(nix build ".#checks.${NIX_ARCH}.site" --no-link --print-out-paths)
-          echo "Built static site at: $SITE_OUT"
+          set -euo pipefail
+          (cd site && npm ci && npm run build && npm run check)
           rm -rf _site
           mkdir -p _site
-          cp -rL "$SITE_OUT"/. _site/
+          cp -a site/dist/. _site/
           chmod -R u+w _site
           touch _site/.nojekyll
 
-      - name: Build Compiled LaTeX Paper and Bundle main.pdf
+      - name: Build Compiled LaTeX Paper
+        if: github.event_name == 'workflow_dispatch'
+        uses: xu-cheng/latex-action@6549dc21effb2730855a1281407ecfcececc6c1b # 4.1.0
+        with:
+          root_file: main.tex
+          working_directory: ualbf-project/paper
+          latexmk_shell_escape: true
+          extra_system_packages: py3-pygments
+
+      - name: Verify LaTeX Logs and Bundle main.pdf
         if: github.event_name == 'workflow_dispatch'
         run: |
-          PAPER_OUT=$(nix build ".#checks.${NIX_ARCH}.latex-paper" --no-link --print-out-paths)
-          cp "$PAPER_OUT/main.pdf" _site/main.pdf
+          set -euo pipefail
+          python3 ualbf-project/scripts/parse_latex_log.py ualbf-project/paper/main.log ualbf-project/paper/main.blg
+          cp ualbf-project/paper/main.pdf _site/main.pdf
 
       - name: Generate SHA-256 Checksums
         run: |

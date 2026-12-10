@@ -190,7 +190,7 @@ def _run_audit_cli(
         cmd_str = _format_cli_command(exc.cmd)
         detail = f" ({exc.stderr.strip()})" if getattr(exc, "stderr", None) else ""
         hint = (
-            "Ensure Rust/Cargo and native dependencies (e.g. Z3 headers or 'nix develop') are installed, then retry."
+            "Ensure Rust/Cargo and native dependencies (e.g. libz3-dev, libgmp-dev, pkg-config) are installed, then retry."
             if "cargo" in cmd_str
             else "Inspect the failing toolchain command output above and verify your build environment."
         )

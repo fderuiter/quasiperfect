@@ -18,9 +18,9 @@ passing --allow-missing-tools skips missing linters or coverage enforcement
 with warnings while still executing the unit test suite (including the 12
 test_verify_cert_*.py modules). Passing --skip-literals skips
 scripts/check_literals.py when it has already been verified in an earlier CI
-stage (e.g., Nix checks.rust-literals). Passing --skip-static-linters skips
+stage (e.g., the `lint` job). Passing --skip-static-linters skips
 ruff, mypy, scripts/validate_docs.py, and scripts/validate_tuning_guide.py when
-they have already been verified in an earlier CI stage (e.g., verify-static-linters).
+they have already been verified in an earlier CI stage (e.g., the `lint` job).
 """
 
 import argparse
@@ -59,7 +59,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=False,
         help=(
             "Skip scripts/check_literals.py when it has already been verified "
-            "in an earlier CI stage (e.g., Nix checks.rust-literals)."
+            "in an earlier CI stage (e.g., the lint job)."
         ),
     )
     parser.add_argument(
@@ -69,7 +69,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "Skip ruff, mypy, scripts/validate_docs.py, and "
             "scripts/validate_tuning_guide.py when they have already been "
-            "verified in an earlier CI stage (e.g., verify-static-linters)."
+            "verified in an earlier CI stage (e.g., the lint job)."
         ),
     )
     return parser.parse_args(argv)
@@ -131,7 +131,7 @@ def run_optional_linter(
                 file=sys.stderr,
             )
             print(
-                f"        To install: pip install {module_name} (or run inside 'nix develop').",
+                f"        To install: uv pip install {module_name} (or pip install {module_name}).",
                 file=sys.stderr,
             )
             print(
@@ -182,7 +182,7 @@ def run_unit_tests(cwd: Path, allow_missing_tools: bool = False) -> bool:
                 file=sys.stderr,
             )
             print(
-                "        To install: pip install pytest-cov (or run inside 'nix develop').",
+                "        To install: uv pip install pytest-cov (or pip install pytest-cov).",
                 file=sys.stderr,
             )
             print(

@@ -40,12 +40,12 @@ def _tracked_files_under(rel_dir: str) -> list[str]:
 
 def test_shared_full_pipeline_paths() -> None:
     expected_full_paths = [
-        "flake.nix",
-        "flake.lock",
         ".github/workflows/ci.yml",
-        ".github/actions/setup-nix/action.yml",
+        ".github/actions/setup-python/action.yml",
+        ".github/actions/setup-rust/action.yml",
+        ".github/actions/setup-lean/action.yml",
+        ".github/actions/setup-node/action.yml",
         ".github/actions/populate-lean-objects/action.yml",
-        ".github/actions/setup-rust-cache/action.yml",
         "ualbf-project/Makefile",
         "ualbf-project/proof_manifest.json",
         "ualbf-project/bounds_manifest.json",
@@ -134,62 +134,59 @@ def test_every_package_and_paper_file_routes_to_exact_required_flags() -> None:
         assert classify_ci_paths.classify_path(path).flags == CORE_PYTHON_PAPER, path
 
 
-def test_rust_and_lean_paths_set_core_python_paper_without_frontend() -> None:
-    exact_rust_lean_paths = [
+def test_rust_and_lean_paths_decoupled_from_paper_while_vlib_and_cargo_trigger_paper() -> (
+    None
+):
+    for path in (
         "ualbf-project/Cargo.toml",
         "ualbf-project/Cargo.lock",
+    ):
+        match = classify_ci_paths.classify_path(path)
+        assert match.flags == CORE_PYTHON_PAPER, path
+        assert match.flags.frontend is False
+
+    for tracked_path in _tracked_files_under("ualbf-project/verification-lib/"):
+        match = classify_ci_paths.classify_path(tracked_path)
+        assert match.flags == CORE_PYTHON_PAPER, (
+            f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
+        )
+        assert match.flags.frontend is False
+
+    decoupled_core_paths = [
         "ualbf-project/clippy.toml",
         "ualbf-project/rustfmt.toml",
         "ualbf-project/coverage_ratchet.json",
         "ualbf-project/profile.json",
     ]
-    for path in exact_rust_lean_paths:
+    for path in decoupled_core_paths:
         match = classify_ci_paths.classify_path(path)
-        assert match.flags == CORE_PYTHON_PAPER, path
+        assert match.flags == CORE_PYTHON, path
+        assert match.flags.paper is False
         assert match.flags.frontend is False
 
     for rel_dir in (
         "ualbf-project/rust-engine/",
         "ualbf-project/lean4-proofs/",
-        "ualbf-project/verification-lib/",
     ):
         for tracked_path in _tracked_files_under(rel_dir):
             match = classify_ci_paths.classify_path(tracked_path)
-            assert match.flags == CORE_PYTHON_PAPER, (
-                f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
+            assert match.flags == CORE_PYTHON, (
+                f"{tracked_path}: expected {CORE_PYTHON}, got {match.flags}"
             )
+            assert match.flags.paper is False
             assert match.flags.frontend is False
 
 
-def test_frontend_paths_and_site_lockfile_guard() -> None:
+def test_frontend_paths_route_to_frontend_only() -> None:
     for path in (
         "site/src/lib/manifests.ts",
         "site/scripts/check-site.mjs",
+        "site/package-lock.json",
         "site-audit/package.json",
         ".lighthouserc.json",
     ):
         result = classify_ci_paths.classify_paths([path])
         assert result.flags == FRONTEND_ONLY, path
-        assert result.site_lockfile_without_flake is False
-
-    # Lockfile modified without flake.nix triggers guardrail
-    lockfile_only = classify_ci_paths.classify_paths(["./site/package-lock.json"])
-    assert lockfile_only.flags == FRONTEND_ONLY
-    assert lockfile_only.site_lockfile_without_flake is True
-
-    # Lockfile modified together with flake.nix clears guardrail and triggers full pipeline
-    lockfile_with_flake = classify_ci_paths.classify_paths(
-        ["site/package-lock.json", "flake.nix"]
-    )
-    assert lockfile_with_flake.flags == FULL
-    assert lockfile_with_flake.site_lockfile_without_flake is False
-
-    # Guardrail still fires even if an invalid path is also present
-    lockfile_with_invalid = classify_ci_paths.classify_paths(
-        ["site/package-lock.json", "../escape.txt"]
-    )
-    assert lockfile_with_invalid.flags == FULL
-    assert lockfile_with_invalid.site_lockfile_without_flake is True
 
 
 def test_editor_config_docs_and_doc_allowlist_routing() -> None:
@@ -413,11 +410,7 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc = classify_ci_paths.main(["--github-output", str(gh_out)])
     assert rc == 0
     assert gh_out.read_text(encoding="utf-8") == (
-        "core=true\n"
-        "python=true\n"
-        "paper=false\n"
-        "frontend=false\n"
-        "site_lockfile_without_flake=false\n"
+        "core=true\npython=true\npaper=false\nfrontend=false\n"
     )
 
     # Reading from a file path with unrecognized path fails closed with warning
@@ -427,11 +420,7 @@ def test_cli_writes_github_output_from_stdin_and_file(
     rc_2 = classify_ci_paths.main([str(files_txt), "--github-output", str(gh_out_2)])
     assert rc_2 == 0
     assert gh_out_2.read_text(encoding="utf-8") == (
-        "core=true\n"
-        "python=true\n"
-        "paper=true\n"
-        "frontend=true\n"
-        "site_lockfile_without_flake=true\n"
+        "core=true\npython=true\npaper=true\nfrontend=true\n"
     )
 
     # Missing file returns non-zero without writing github output

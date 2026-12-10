@@ -1,12 +1,6 @@
 {
-  "name": "UALBF (Nix + Lean 4 + Rust)",
+  "name": "UALBF (Lean 4 + Rust + Python)",
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
-  "features": {
-    "ghcr.io/devcontainers/features/nix:1": {
-      "multiUser": true,
-      "extraNixConfig": "experimental-features = nix-command flakes"
-    }
-  },
   "userEnvProbe": "loginInteractiveShell",
   "postCreateCommand": "bash .devcontainer/post-create.sh",
   "customizations": {

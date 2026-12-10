@@ -80,13 +80,12 @@ REMOVED_IDENTIFIER_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
 
 AGENTS_CI_CHECK_TOKENS: tuple[tuple[str, str], ...] = (
     ("detect-changes", "classify_ci_paths.py"),
-    ("verify-rust-release-tests", "--emit-proof-tree-bundle"),
-    ("verify-rust-release-tests", "--proof-tree-bundle"),
-    ("verify-rust-release-tests", "UALBF.Certificate.Bound10Cert"),
-    ("verify-rust-release-tests", "check_cert_axioms.py"),
-    ("verify-frontend", "checks.${NIX_ARCH}.site"),
-    ("verify-frontend", "checks.${NIX_ARCH}.frontend-static"),
-    ("verify-frontend", "siteNpmDepsHash"),
+    ("lean", "UALBF.Certificate.Bound10Cert"),
+    ("lean", "check_cert_axioms.py"),
+    ("rust", "--emit-proof-tree-bundle"),
+    ("rust", "--proof-tree-bundle"),
+    ("frontend", "npm run typecheck"),
+    ("frontend", "npm run check:static"),
 )
 
 HISTORICAL_NOTE_PATTERN: re.Pattern[str] = re.compile(
@@ -100,7 +99,7 @@ def _resolve_monorepo_root(repo_root: str) -> str:
     norm_root = os.path.normpath(repo_root)
     if (
         os.path.basename(norm_root) == "ualbf-project"
-        and not os.path.exists(os.path.join(norm_root, "flake.nix"))
+        and not os.path.exists(os.path.join(norm_root, "docs_manifest.json"))
         and os.path.exists(os.path.join(os.path.dirname(norm_root), "ualbf-project"))
     ):
         return os.path.dirname(norm_root)
@@ -585,7 +584,7 @@ def validate_active_file_indices(repo_root: str) -> bool:
 
 
 def validate_removed_identifiers(repo_root: str) -> bool:
-    """Reject removed identifiers in authoritative docs and .github/actions/setup-nix/action.yml outside historical notes."""
+    """Reject removed identifiers in authoritative docs outside historical notes."""
     monorepo_root = _resolve_monorepo_root(repo_root)
     candidate_paths: list[str] = []
 

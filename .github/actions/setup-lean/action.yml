@@ -1,0 +1,44 @@
+name: Setup Lean 4 Toolchain
+description: Install Lean 4 via leanprover/lean-action reading lean-toolchain, manage Mathlib cache, and export LEAN_SYSROOT
+
+inputs:
+  lake-package-directory:
+    description: Path to the Lake package directory containing lean-toolchain and lakefile.lean
+    required: false
+    default: ualbf-project/lean4-proofs
+  build:
+    description: Whether lean-action should run lake build automatically ("true", "false", or "default")
+    required: false
+    default: "false"
+  use-mathlib-cache:
+    description: Whether lean-action should fetch the Mathlib cache ("true", "false", or "auto")
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Lean 4 via lean-action
+      uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+      with:
+        auto-config: "false"
+        build: ${{ inputs.build }}
+        test: "false"
+        lint: "false"
+        use-mathlib-cache: ${{ inputs.use-mathlib-cache }}
+        use-github-cache: "true"
+        lake-package-directory: ${{ inputs.lake-package-directory }}
+
+    - name: Export LEAN_SYSROOT
+      shell: bash
+      env:
+        LAKE_DIR: ${{ inputs.lake-package-directory }}
+      run: |
+        set -euo pipefail
+        SYSROOT="$(cd "${LAKE_DIR}" && lean --print-prefix)"
+        if [ -z "${SYSROOT}" ]; then
+          echo "Error: Failed to resolve LEAN_SYSROOT via 'lean --print-prefix'." >&2
+          exit 1
+        fi
+        echo "LEAN_SYSROOT=${SYSROOT}" >> "${GITHUB_ENV}"
+        echo "Resolved LEAN_SYSROOT=${SYSROOT}"
