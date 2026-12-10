@@ -535,3 +535,132 @@ fn test_worker_multi_unit_trace_assembly_and_reconnect_recovery() {
         }
     }
 }
+
+#[test]
+fn test_byte_budget_batcher_splits_and_preserves_oversized_items() {
+    let mut batcher: ByteBudgetBatcher<Vec<usize>> = ByteBudgetBatcher::new(10);
+    batcher.push(6, |b| b.push(1));
+    batcher.push(4, |b| b.push(2));
+    // Next item pushes cur_bytes over 10 -> flushes [1, 2] and starts new batch with 3.
+    batcher.push(3, |b| b.push(3));
+    // Single item larger than max_bytes flushes [3] and still emits [4] on its own.
+    batcher.push(25, |b| b.push(4));
+    batcher.push(2, |b| b.push(5));
+
+    let batches = batcher.finish(|b| !b.is_empty());
+    assert_eq!(batches, vec![vec![1, 2], vec![3], vec![4], vec![5]]);
+
+    // Empty batcher returns no batches.
+    let empty_batcher: ByteBudgetBatcher<Vec<usize>> = ByteBudgetBatcher::new(10);
+    assert!(empty_batcher.finish(|b| !b.is_empty()).is_empty());
+}
+
+#[test]
+fn test_build_witness_batches_pure_chunking_and_empty_short_circuit() {
+    assert!(build_witness_batches(1, 2, vec![], vec![], 1024).is_empty());
+
+    let lattice = vec![
+        serde_json::json!({"id": 1, "payload": "aaaaaaaaaa"}),
+        serde_json::json!({"id": 2, "payload": "bbbbbbbbbb"}),
+    ];
+    let comp = vec![
+        CompositenessWitness {
+            candidate: 91,
+            witness_type: "miller_rabin".to_string(),
+            witness: 2,
+        },
+        CompositenessWitness {
+            candidate: 143,
+            witness_type: "miller_rabin".to_string(),
+            witness: 3,
+        },
+    ];
+
+    // Large budget packs both lattice and compositeness witnesses into one WitnessBatch.
+    let single = build_witness_batches(7, 9, lattice.clone(), comp.clone(), 4096);
+    assert_eq!(single.len(), 1);
+    match &single[0] {
+        Message::WitnessBatch {
+            work_unit_id,
+            attempt_id,
+            lattice_witnesses,
+            compositeness_witnesses,
+        } => {
+            assert_eq!((*work_unit_id, *attempt_id), (7, 9));
+            assert_eq!(lattice_witnesses.len(), 2);
+            assert_eq!(compositeness_witnesses.len(), 2);
+        }
+        other => panic!("Expected WitnessBatch, got {:?}", other),
+    }
+
+    // Tight budget splits across multiple batches without dropping or reordering any items.
+    let split = build_witness_batches(7, 9, lattice.clone(), comp.clone(), 40);
+    assert!(
+        split.len() >= 3,
+        "Expected tight budget to split into >= 3 batches, got {}",
+        split.len()
+    );
+    let mut got_lattice = Vec::new();
+    let mut got_comp = Vec::new();
+    for msg in split {
+        match msg {
+            Message::WitnessBatch {
+                work_unit_id,
+                attempt_id,
+                lattice_witnesses,
+                compositeness_witnesses,
+            } => {
+                assert_eq!((work_unit_id, attempt_id), (7, 9));
+                assert!(!lattice_witnesses.is_empty() || !compositeness_witnesses.is_empty());
+                got_lattice.extend(lattice_witnesses);
+                got_comp.extend(compositeness_witnesses);
+            }
+            other => panic!("Expected WitnessBatch, got {:?}", other),
+        }
+    }
+    assert_eq!(got_lattice, lattice);
+    assert_eq!(got_comp.len(), comp.len());
+    assert_eq!(got_comp[0].candidate, comp[0].candidate);
+    assert_eq!(got_comp[1].candidate, comp[1].candidate);
+}
+
+#[test]
+fn test_build_sidecar_batches_pure_chunking_and_empty_short_circuit() {
+    assert!(build_sidecar_batches(3, 4, vec![], 1024).is_empty());
+
+    let recs: Vec<crate::sidecar_resolver::UnresolvedCandidateRecord> = (0..5)
+        .map(|i| crate::sidecar_resolver::UnresolvedCandidateRecord {
+            n_l: format!("{}", 9 + i),
+            z: "49".to_string(),
+            required_s_r: "7".to_string(),
+            reason: format!("candidate_{}", i),
+        })
+        .collect();
+
+    let split = build_sidecar_batches(3, 4, recs.clone(), 120);
+    assert!(
+        split.len() >= 3,
+        "Expected tight sidecar budget to split into >= 3 batches, got {}",
+        split.len()
+    );
+    let mut flat = Vec::new();
+    for msg in split {
+        match msg {
+            Message::SidecarBatch {
+                work_unit_id,
+                attempt_id,
+                candidates,
+            } => {
+                assert_eq!((work_unit_id, attempt_id), (3, 4));
+                assert!(!candidates.is_empty());
+                flat.extend(candidates);
+            }
+            other => panic!("Expected SidecarBatch, got {:?}", other),
+        }
+    }
+    assert_eq!(flat.len(), recs.len());
+    for (got, expected) in flat.iter().zip(recs.iter()) {
+        assert_eq!(got.n_l, expected.n_l);
+        assert_eq!(got.reason, expected.reason);
+    }
+}

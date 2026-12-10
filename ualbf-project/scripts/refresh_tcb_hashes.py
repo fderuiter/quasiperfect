@@ -14,6 +14,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from auditor_lib.manifest import (  # noqa: E402
     _compute_tcb_hashes,
     _populate_bindings,
+    _populate_proof_files,
     _populate_tcb_files,
 )
 
@@ -33,6 +34,7 @@ def main() -> int:
     if failures:
         raise RuntimeError(f"Binding refresh failed: {failures}")
 
+    _populate_proof_files(manifest, str(PROJECT_ROOT))
     _populate_tcb_files(manifest, str(PROJECT_ROOT))
     manifest["verified_logic_hash"] = "0" * 64
     with manifest_path.open("w", encoding="utf-8") as handle:

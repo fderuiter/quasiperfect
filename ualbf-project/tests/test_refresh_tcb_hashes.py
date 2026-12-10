@@ -38,6 +38,10 @@ def test_refresh_tcb_hashes_two_pass_flow(
         assert cwd == str(tmp_path)
         manifest["cross_language_bindings"] = [{"name": "ok"}]
 
+    def fake_populate_proof_files(manifest: dict[str, Any], repo_root: str) -> None:
+        assert repo_root == str(tmp_path)
+        manifest["proof_files"] = [{"file": "UALBF.lean", "checksum": "def"}]
+
     def fake_populate_tcb_files(manifest: dict[str, Any], repo_root: str) -> None:
         assert repo_root == str(tmp_path)
         manifest["tcb_files"] = [{"file": "rust-engine/build.rs", "checksum": "abc"}]
@@ -54,6 +58,9 @@ def test_refresh_tcb_hashes_two_pass_flow(
         refresh_tcb_hashes, "_populate_bindings", fake_populate_bindings
     )
     monkeypatch.setattr(
+        refresh_tcb_hashes, "_populate_proof_files", fake_populate_proof_files
+    )
+    monkeypatch.setattr(
         refresh_tcb_hashes, "_populate_tcb_files", fake_populate_tcb_files
     )
     monkeypatch.setattr(
@@ -66,6 +73,7 @@ def test_refresh_tcb_hashes_two_pass_flow(
     final_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert final_manifest["verified_logic_hash"] == "1" * 64
     assert final_manifest["verified_extension_hash"] == "2" * 64
+    assert final_manifest["proof_files"] == [{"file": "UALBF.lean", "checksum": "def"}]
     assert final_manifest["tcb_files"] == [
         {"file": "rust-engine/build.rs", "checksum": "abc"}
     ]

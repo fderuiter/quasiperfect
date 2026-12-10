@@ -77,9 +77,16 @@ def _populate_manifest_theorems(
             else theorem_statuses.get(thm, "error")
         )
         checksum = _compute_checksum(thm, rel_file, status)
-        manifest["theorems"].append(
-            {"name": thm, "file": rel_file, "status": status, "checksum": checksum}
-        )
+        entry: dict[str, Any] = {
+            "name": thm,
+            "file": rel_file,
+            "status": status,
+            "checksum": checksum,
+        }
+        note = existing_entries.get(thm, {}).get("note")
+        if isinstance(note, str) and note.strip():
+            entry["note"] = note
+        manifest["theorems"].append(entry)
 
     for thm in conjectural_theorems:
         rel_file = lean_util.resolve_theorem_file(
@@ -124,6 +131,15 @@ def _populate_manifest_theorems(
             )
             if has_lean and ax_name not in allowed_axioms:
                 record_failure("unapproved_axiom_or_sorry", ax_name)
+
+
+def _populate_proof_files(manifest: dict[str, Any], repo_root: str) -> None:
+    proof_dir = os.path.join(repo_root, "lean4-proofs")
+    proof_files = [
+        {"file": rel_path, "checksum": hash_util.hash_file_bounded(full_path)}
+        for full_path, rel_path in lean_util.iter_lean_proof_files(proof_dir)
+    ]
+    manifest["proof_files"] = sorted(proof_files, key=lambda x: x["file"])
 
 
 def _validate_bounds_manifest(manifest: dict[str, Any], repo_root: str) -> None:
@@ -802,11 +818,7 @@ def _generate_manifest_body(
         repo_root=resolved_root,
     )
 
-    proof_files = [
-        {"file": rel_path, "checksum": hash_util.hash_file_bounded(full_path)}
-        for full_path, rel_path in lean_util.iter_lean_proof_files(proof_dir)
-    ]
-    manifest["proof_files"] = sorted(proof_files, key=lambda x: x["file"])
+    _populate_proof_files(manifest, resolved_root)
 
     _validate_bounds_manifest(manifest, resolved_root)
     _populate_bindings(manifest, resolved_root, cwd, record_failure)
