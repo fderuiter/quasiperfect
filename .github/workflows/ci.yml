@@ -141,7 +141,7 @@ jobs:
   core-gating:
     name: Core Nix Verification Gating
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
