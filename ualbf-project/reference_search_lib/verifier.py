@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from reference_search_lib.bounds import solve_last_prime_quadratic
@@ -251,6 +254,25 @@ def _check_prasad_sunitha(state: _VerifyState, reason: dict[str, Any]) -> str | 
     )
 
 
+@lru_cache(maxsize=1)
+def _load_euler_ceilings() -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+    """Load proven Euler totient ceilings from `bounds_manifest.json`.
+
+    Returns ``((coprime15_num, coprime15_den), (div5_coprime3_num, div5_coprime3_den),
+    (div3_num, div3_den))``.
+    """
+    manifest_path = Path(__file__).resolve().parent.parent / "bounds_manifest.json"
+    with manifest_path.open("r", encoding="utf-8") as handle:
+        data = json.load(handle)
+    ec = data["euler_ceiling"]
+    coprime15 = (int(ec["num"]), int(ec["den"]))
+    div5_c3 = ec.get("div_5_coprime_3", ec)
+    div5_coprime3 = (int(div5_c3["num"]), int(div5_c3["den"]))
+    div3_cfg = ec["div_3"]
+    div3 = (int(div3_cfg["num"]), int(div3_cfg["den"]))
+    return coprime15, div5_coprime3, div3
+
+
 def _check_euler_ceiling(state: _VerifyState, reason: dict[str, Any]) -> str | None:
     del reason
     assigned = {p for p, _ in state.exact_vals} | {hp for hp, _ in state.higher_divs}
@@ -259,7 +281,13 @@ def _check_euler_ceiling(state: _VerifyState, reason: dict[str, Any]) -> str | N
     for ap in assigned:
         prod_num *= ap
         prod_den *= ap - 1
-    c_num, c_den = (20442, 10000) if 3 in state.excluded else (20522, 10000)
+    coprime15, div5_coprime3, div3 = _load_euler_ceilings()
+    if 3 in state.excluded and 5 in state.excluded:
+        c_num, c_den = coprime15
+    elif 3 in state.excluded:
+        c_num, c_den = div5_coprime3
+    else:
+        c_num, c_den = div3
     if not (prod_num * c_den >= prod_den * c_num):
         return f"{_format_verify_path(state.path_node)}: euler_ceiling failed"
     return None
