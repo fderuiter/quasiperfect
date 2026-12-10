@@ -618,7 +618,48 @@ pub struct DfsTelemetry {
     pub boundary_pruned: usize,
 }
 
-pub(super) const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
+/// Selects the applicable minimum-prime-factor lower bound and Lean 4 verification status
+/// for a prefix given whether factors `3` and `5` are starved and the maximum achievable
+/// factor count `hypothetical_len`.
+///
+/// Returns `Some((baseline_min, verification_status))` when `hypothetical_len < baseline_min`,
+/// or `None` when the node survives the minimum-factor check.
+#[inline]
+pub(crate) fn select_min_factor_bound_and_status(
+    factor_3_starved: bool,
+    factor_5_starved: bool,
+    hypothetical_len: usize,
+) -> Option<(usize, &'static str)> {
+    let prasad_sunitha_bound = get_prasad_sunitha_bound();
+    let baseline_proof_bound = get_min_prime_factors_proof_bound();
+    let baseline_min_val = get_min_prime_factors();
+    let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
+
+    let (baseline_min, is_coprime_15, is_coprime_3) = if factor_3_starved && factor_5_starved {
+        (prasad_sunitha_bound, true, true)
+    } else if factor_3_starved {
+        (div_5_coprime_3_bound, false, true)
+    } else {
+        (baseline_min_val, false, false)
+    };
+
+    if hypothetical_len < baseline_min {
+        let verification_status = if is_coprime_15 {
+            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
+        } else if is_coprime_3 {
+            "lean: UALBF.Engine.coprime_3_component_bound_qpn"
+        } else if hypothetical_len < baseline_proof_bound {
+            "lean: UALBF.Engine.baseline_component_bound_qpn"
+        } else {
+            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
+        };
+        Some((baseline_min, verification_status))
+    } else {
+        None
+    }
+}
+
+pub(super) const TELEMETRY_UNINITIALIZED: u64 = crate::events::TELEMETRY_UNINITIALIZED;
 pub(super) static LAST_TELEMETRY: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(TELEMETRY_UNINITIALIZED);
 static CONJECTURAL_LIMIT: std::sync::OnceLock<Uint> = std::sync::OnceLock::new();
