@@ -549,6 +549,14 @@ code {
   color: var(--text-muted);
 }
 
+.thm-tbl td:first-child,
+.thm-tbl td:nth-child(2) > a,
+.tcb-tbl td:first-child {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  word-break: break-word;
+}
+
 .pill {
   display: inline-block;
   font-family: var(--font-mono);
