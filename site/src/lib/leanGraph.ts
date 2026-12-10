@@ -104,7 +104,8 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/Pure/ABCConjecture.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    summary: 'Conjectural ceiling theorems conditioned on ABCConjectureStatement (disabled in engine).',
+    summary:
+      'Pure radical lemmas and rational ABC inequalities on (2m^2, 1, 2m^2 + 1) conditioned on ABCConjectureStatement.',
     imports: [],
   },
   {
@@ -241,6 +242,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     summary:
       'Partitioned and unconditional bounds on omega(2N+1), Omega(2N+1) (>= 7/8/15), Omega(N) (>= 16/20/30), and tau(N) (>= 3645/15309/14348907).',
     imports: ['Basic', 'BasicProperties', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
+    id: 'ABCBridge',
+    label: 'QPN.ABCBridge',
+    file: 'UALBF/QPN/ABCBridge.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Conditional ABC-to-QPN bridge: radical(sigma(N)) lower bound and (alpha, beta)-powerful QPN finiteness (disabled in engine).',
+    imports: ['Basic', 'ABCConjecture', 'BasicProperties'],
   },
   {
     id: 'Bipartition',

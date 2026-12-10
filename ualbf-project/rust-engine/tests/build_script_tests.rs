@@ -224,8 +224,8 @@ fn test_validate_proof_manifest_non_whitelisted_axiom() {
 fn test_validate_proof_manifest_conjectural_theorem_valid() {
     let mut manifest = parse_proof_manifest(&sample_valid_proof_manifest_json("hash_A")).unwrap();
     manifest.theorems.push(Theorem {
-        name: "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling".to_string(),
-        file: "UALBF/Pure/ABCConjecture.lean".to_string(),
+        name: "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound".to_string(),
+        file: "UALBF/QPN/ABCBridge.lean".to_string(),
         status: "conjectural".to_string(),
         checksum: "hash_conj".to_string(),
         hypothesis_dependency: Some("ABCConjectureStatement".to_string()),
@@ -237,8 +237,8 @@ fn test_validate_proof_manifest_conjectural_theorem_valid() {
 fn test_validate_proof_manifest_conjectural_theorem_missing_dependency_fails() {
     let mut manifest = parse_proof_manifest(&sample_valid_proof_manifest_json("hash_A")).unwrap();
     manifest.theorems.push(Theorem {
-        name: "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling".to_string(),
-        file: "UALBF/Pure/ABCConjecture.lean".to_string(),
+        name: "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound".to_string(),
+        file: "UALBF/QPN/ABCBridge.lean".to_string(),
         status: "conjectural".to_string(),
         checksum: "hash_conj".to_string(),
         hypothesis_dependency: None,

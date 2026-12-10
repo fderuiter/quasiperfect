@@ -158,10 +158,10 @@ export default function ProofGraphIsland({
     if (mode === 'proof-tree') {
       // Proof-Tree Certificate mode: only Lean 4 proof layers & checkCert/Soundness are trusted;
       // Legacy FFI & Rust engine are removed from the TCB!
-      return nodeId !== 'FFI' && nodeId !== 'ABCConjecture';
+      return nodeId !== 'FFI' && nodeId !== 'ABCConjecture' && nodeId !== 'ABCBridge';
     }
     // Legacy FFI mode: FFI & Rust runtime are inside the TCB; Soundness checker is bypassed
-    return nodeId !== 'ABCConjecture';
+    return nodeId !== 'ABCConjecture' && nodeId !== 'ABCBridge';
   };
 
   const focusNode = (idx: number) => {

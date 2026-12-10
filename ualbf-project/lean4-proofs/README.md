@@ -197,6 +197,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
+- `UALBF/QPN/ABCBridge.lean`
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/AnalyticalLowerBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
