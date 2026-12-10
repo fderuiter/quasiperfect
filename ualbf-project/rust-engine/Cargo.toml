@@ -15,7 +15,7 @@ smallvec = { version = "1.13", features = ["serde"] }
 prime_factorization = "1.0.5"
 crossbeam-channel = "0.5"
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["rand_core", "alloc", "zeroize"], optional = true }
-rand = { version = "0.9", optional = true }
+rand = { version = "0.10", optional = true }
 sha2 = { version = "0.11.0" }
 hex = { version = "0.4.3" }
 serde_json = "1.0.150"
