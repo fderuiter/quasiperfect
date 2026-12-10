@@ -264,6 +264,111 @@ def verify_paper_macro_sync(
     return True
 
 
+MILESTONE_THEOREMS: tuple[str, ...] = (
+    "UALBF.QPN.BasicProperties.qpn_is_odd_square",
+    "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
+    "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
+    "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
+    "UALBF.QPN.AbundancyBound.qpn_totient_bound",
+    "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
+    "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
+    "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
+    "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
+    "UALBF.Engine.SieveSoundness.rust_sieve_soundness",
+    "UALBF.Engine.Bipartition.no_solution_no_qpn",
+    "UALBF.Certificate.Soundness.checkShardedCert_sound",
+)
+
+
+def _unescape_tex_identifiers(tex: str) -> str:
+    return (
+        tex.replace("\\allowbreak{}", "")
+        .replace("\\allowbreak", "")
+        .replace("\\_", "_")
+    )
+
+
+def verify_milestone_theorem_citations(
+    manifest_path: str | None = None,
+    paper_directory: str | None = None,
+    milestone_theorems: tuple[str, ...] = MILESTONE_THEOREMS,
+) -> bool:
+    """Verify every milestone theorem in proof_manifest.json is cited in paper prose."""
+    print("=== Verifying Milestone Theorem Citations in Paper Prose ===")
+    if manifest_path is None:
+        manifest_path = os.path.join(project_root, "proof_manifest.json")
+    if paper_directory is None:
+        paper_directory = paper_dir
+
+    if not os.path.exists(manifest_path):
+        print(
+            f"Error: proof_manifest.json not found at {manifest_path}",
+            file=sys.stderr,
+        )
+        return False
+
+    manifest_data = cli_util.load_json_file(
+        manifest_path, description="proof manifest", require_object=True
+    )
+    theorems_by_name = {
+        thm["name"]: thm
+        for thm in manifest_data.get("theorems", [])
+        if isinstance(thm, dict) and isinstance(thm.get("name"), str)
+    }
+
+    sections_dir = os.path.join(paper_directory, "sections")
+    tex_corpus_parts: list[str] = []
+    if os.path.isdir(sections_dir):
+        for fname in sorted(os.listdir(sections_dir)):
+            if fname.endswith(".tex"):
+                with open(os.path.join(sections_dir, fname), encoding="utf-8") as f:
+                    tex_corpus_parts.append(_unescape_tex_identifiers(f.read()))
+    main_tex = os.path.join(paper_directory, "main.tex")
+    if os.path.exists(main_tex):
+        with open(main_tex, encoding="utf-8") as f:
+            tex_corpus_parts.append(_unescape_tex_identifiers(f.read()))
+    tex_corpus = "\n".join(tex_corpus_parts)
+
+    errors: list[str] = []
+    for full_name in milestone_theorems:
+        entry = theorems_by_name.get(full_name)
+        if entry is None:
+            errors.append(
+                f"Milestone theorem '{full_name}' is missing from {manifest_path}."
+            )
+            continue
+        if str(entry.get("status", "")).strip().lower() not in ("proven", "verified"):
+            errors.append(
+                f"Milestone theorem '{full_name}' has non-proven status '{entry.get('status')}' in {manifest_path}."
+            )
+        short_name = full_name.rsplit(".", 1)[-1]
+        full_pat = re.compile(
+            rf"(?<![A-Za-z0-9_]){re.escape(full_name)}(?![A-Za-z0-9_])"
+        )
+        short_pat = re.compile(
+            rf"(?<![A-Za-z0-9_]){re.escape(short_name)}(?![A-Za-z0-9_])"
+        )
+        if not (full_pat.search(tex_corpus) or short_pat.search(tex_corpus)):
+            errors.append(
+                f"Milestone theorem '{full_name}' (short name '{short_name}') is not cited in paper/sections/*.tex."
+            )
+
+    if errors:
+        print(
+            "Error: Milestone theorem citation parity check failed!",
+            file=sys.stderr,
+        )
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        return False
+
+    print(
+        f"All {len(milestone_theorems)} milestone theorems are proven in proof_manifest.json and cited in paper prose."
+    )
+    return True
+
+
 def verify_manuscript_prose_compliance(
     paper_directory: str | None = None,
     bounds_path: str | None = None,
@@ -340,6 +445,14 @@ def _run_verify(argv: list[str] | None = None) -> int:
         if not prose_ok:
             print(
                 "\n[FAIL] Manuscript prose compliance checks failed!",
+                file=sys.stderr,
+            )
+            return 1
+
+        milestones_ok = verify_milestone_theorem_citations()
+        if not milestones_ok:
+            print(
+                "\n[FAIL] Milestone theorem citation parity check failed!",
                 file=sys.stderr,
             )
             return 1
