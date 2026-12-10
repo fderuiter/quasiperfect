@@ -217,6 +217,8 @@ CORE_THEOREMS = [
     "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
     "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
     "UALBF.QPN.PrasadSunitha.qpn_omega7_p1_le_3",
+    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional_sq",
+    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15_sq",
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3",
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_5_coprime_3",
     "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15",

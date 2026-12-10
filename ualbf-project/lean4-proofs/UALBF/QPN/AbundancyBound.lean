@@ -41,7 +41,8 @@ algebraic machinery with the IsQuasiperfect hypothesis.
 
 namespace UALBF.QPN.AbundancyBound
 
-open UALBF UALBF.QPN.BasicProperties UALBF.QPN.PrasadSunitha UALBF.QPN.AnalyticalLowerBound UALBF.QPN.Valuation UALBF.QPN.HagisCohen
+open UALBF UALBF.QPN.BasicProperties UALBF.QPN.PrasadSunitha UALBF.QPN.AnalyticalLowerBound
+open UALBF.QPN.Valuation UALBF.QPN.HagisCohen
 open UALBF.Pure.EulerProduct UALBF.Pure.RationalBounds
 open Nat Finset
 
