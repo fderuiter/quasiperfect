@@ -32,4 +32,18 @@ theorem qpn_sigma_mod_5_divides {N : Nat} (h : IsQuasiperfect N) (h5 : 5 ∣ N) 
 theorem qpn_sigma_mod_5 {N : Nat} (h : IsQuasiperfect N) : sigma N % 5 ≠ 0 ∧ sigma N % 5 ≠ 2 := by
   exact qpn_mod_5_neq h
 
+theorem qpn_sigma_mod_7 {N : Nat} (h : IsQuasiperfect N) :
+    sigma N % 7 ≠ 0 ∧ sigma N % 7 ≠ 4 ∧ sigma N % 7 ≠ 6 :=
+  qpn_mod_7_neq h
+
+theorem qpn_sigma_mod_11 {N : Nat} (h : IsQuasiperfect N) :
+    sigma N % 11 ≠ 2 ∧ sigma N % 11 ≠ 4 ∧ sigma N % 11 ≠ 5 ∧
+      sigma N % 11 ≠ 6 ∧ sigma N % 11 ≠ 10 :=
+  qpn_mod_11_neq h
+
+theorem qpn_sigma_mod_13 {N : Nat} (h : IsQuasiperfect N) :
+    sigma N % 13 ≠ 0 ∧ sigma N % 13 ≠ 2 ∧ sigma N % 13 ≠ 4 ∧
+      sigma N % 13 ≠ 5 ∧ sigma N % 13 ≠ 10 ∧ sigma N % 13 ≠ 11 :=
+  qpn_mod_13_neq h
+
 end UALBF.Engine.Obstruction
