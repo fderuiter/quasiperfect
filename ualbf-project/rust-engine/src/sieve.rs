@@ -11,16 +11,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 #[cfg(test)]
 use std::sync::Mutex;
 
-const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
+const TELEMETRY_UNINITIALIZED: u64 = crate::events::TELEMETRY_UNINITIALIZED;
 static LAST_TELEMETRY: AtomicU64 = AtomicU64::new(TELEMETRY_UNINITIALIZED);
-static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-
-fn telemetry_now_ms() -> u64 {
-    TELEMETRY_EPOCH
-        .get_or_init(std::time::Instant::now)
-        .elapsed()
-        .as_millis() as u64
-}
 
 pub(crate) fn should_emit_sieve_telemetry_with<F>(
     current_count: usize,
@@ -31,16 +23,13 @@ pub(crate) fn should_emit_sieve_telemetry_with<F>(
 where
     F: FnOnce() -> u64,
 {
-    if !current_count.is_multiple_of(128) {
-        return false;
-    }
-    let now_ms = now_ms_fn();
-    let last = last_telemetry.load(Ordering::Relaxed);
-    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
-    elapsed_ok
-        && last_telemetry
-            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
+    crate::events::should_emit_rate_limited_telemetry(
+        current_count,
+        128,
+        last_telemetry,
+        interval_ms,
+        now_ms_fn,
+    )
 }
 
 fn merge_sigma_cache(dst: &mut SigmaCache, mut src: SigmaCache) {
@@ -466,7 +455,7 @@ pub fn phase1_global_annihilation_sieve_with_trace(
                             current_count,
                             &LAST_TELEMETRY,
                             crate::profile::get_profile().engine_telemetry_interval_ms,
-                            telemetry_now_ms,
+                            crate::events::telemetry_now_ms,
                         ) {
                             let elapsed = phase1_start.elapsed().as_secs_f64();
                             let rate = if elapsed > 0.0 {
@@ -831,7 +820,7 @@ pub(crate) fn phase1_dual_partition_sieve_inner(
                         current_count,
                         &LAST_TELEMETRY,
                         crate::profile::get_profile().engine_telemetry_interval_ms,
-                        telemetry_now_ms,
+                        crate::events::telemetry_now_ms,
                     ) {
                         let elapsed = phase1_start.elapsed().as_secs_f64();
                         let rate = if elapsed > 0.0 {
@@ -1307,18 +1296,53 @@ pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::e
                 count += 1;
                 let rec = crate::sidecar_resolver::UnresolvedCandidateRecord {
                     n_l,
-                    z,
-                    required_s_r,
+                    z: z.clone(),
+                    required_s_r: required_s_r.clone(),
                     reason,
                 };
-                let outcome = crate::sidecar_resolver::resolve_candidate(
-                    &rec,
-                    crate::sidecar_resolver::SidecarResolutionBudget::from_env(),
-                );
+                let (outcome, witness_opt) =
+                    crate::sidecar_resolver::resolve_candidate_with_witness(
+                        &rec,
+                        crate::sidecar_resolver::SidecarResolutionBudget::from_env(),
+                    );
                 println!(
                     "Audit Unresolved Candidate #{}: outcome = {:?}",
                     count, outcome
                 );
+                match outcome {
+                    crate::biguint_verify::CandidateCheckOutcome::ProvenNonMatch => {
+                        let Some(witness) = witness_opt else {
+                            return Err(format!(
+                                "Audit failed on unresolved candidate #{} (z={}): missing resolution witness.",
+                                count, z
+                            )
+                            .into());
+                        };
+                        if witness.factors.len() != witness.prime_certs.len()
+                            || witness.computed_s_r == witness.required_s_r
+                        {
+                            return Err(format!(
+                                "Audit failed on unresolved candidate #{} (z={}): invalid resolution witness.",
+                                count, z
+                            )
+                            .into());
+                        }
+                    }
+                    crate::biguint_verify::CandidateCheckOutcome::Match => {
+                        return Err(format!(
+                            "Audit failed on unresolved candidate #{} (z={}): quasiperfect match detected (sigma(z^2) == {}).",
+                            count, z, required_s_r
+                        )
+                        .into());
+                    }
+                    crate::biguint_verify::CandidateCheckOutcome::Unresolved { reason, .. } => {
+                        return Err(format!(
+                            "Audit failed on unresolved candidate #{} (z={}): candidate remains unresolved ({}).",
+                            count, z, reason
+                        )
+                        .into());
+                    }
+                }
                 continue;
             }
             _ => return Err(format!("Unexpected event in sidecar log line: {}", trimmed).into()),
@@ -1358,9 +1382,11 @@ pub fn run_offline_verification(sidecar_path: &str) -> Result<(), Box<dyn std::e
         );
 
         if !exceeds_512 && !exceeds_bound {
-            println!(
-                "  - WARNING: Candidate did not trigger overflow/bound conditions as expected."
-            );
+            return Err(format!(
+                "Audit failed on overflow candidate #{} (p={}, pow={}): failed both 512-bit overflow and target_bound (10^{}) checks.",
+                count, p, pow_val, target_max_log10
+            )
+            .into());
         } else {
             println!("  - Status: MATHEMATICALLY AUDITED & VALIDATED (Pruned due to out-of-bounds/overflow)");
         }

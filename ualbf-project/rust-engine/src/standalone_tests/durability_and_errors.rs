@@ -126,7 +126,7 @@ fn test_standalone_witness_durability_ordering() {
                 assert_eq!(parsed.compositeness_witnesses.len(), 1);
                 assert_eq!(
                     parsed.compositeness_witnesses[0].candidate,
-                    (art.work_unit_id as u64) * 100 + 9
+                    ((art.work_unit_id as u64) * 100 + 9).to_string()
                 );
                 assert_eq!(parsed.lattice_witnesses.len(), 1);
                 if let Some(ref tp) = art.trace_path {
@@ -170,9 +170,9 @@ fn test_standalone_witness_durability_ordering() {
                 math_interruptions: 0,
                 lattice_witnesses: vec![serde_json::json!({"unit": unit_id})],
                 compositeness_witnesses: vec![CompositenessWitness {
-                    candidate: (unit_id as u64) * 100 + 9,
+                    candidate: ((unit_id as u64) * 100 + 9).to_string(),
                     witness_type: "factor".to_string(),
-                    witness: 3,
+                    witness: "3".to_string(),
                 }],
                 unresolved_candidates: vec![],
             }
@@ -302,9 +302,9 @@ fn test_standalone_background_witness_error_aborts_and_returns_err() {
                 math_interruptions: 0,
                 lattice_witnesses: vec![],
                 compositeness_witnesses: vec![CompositenessWitness {
-                    candidate: (unit_id as u64) * 10 + 9,
+                    candidate: ((unit_id as u64) * 10 + 9).to_string(),
                     witness_type: "factor".to_string(),
-                    witness: 3,
+                    witness: "3".to_string(),
                 }],
                 unresolved_candidates: vec![],
             }

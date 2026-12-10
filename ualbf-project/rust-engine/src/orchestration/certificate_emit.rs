@@ -35,6 +35,7 @@ pub(super) fn emit_formal_certificate(
     phase1: &Phase1Artifacts,
     outcome: ModeExecutionOutcome,
     sidecar_hash: String,
+    sidecar_resolution_hash: Option<String>,
     bounds_exceeded: bool,
     phase2_elapsed: std::time::Duration,
     total_start: std::time::Instant,
@@ -97,6 +98,7 @@ pub(super) fn emit_formal_certificate(
             Some(&sidecar_hash),
             Some(outcome.telemetry_data.math_interruptions as u64),
             Some(bounds_exceeded),
+            sidecar_resolution_hash.as_deref(),
         );
         let signature = signing_key.sign(payload_to_sign.as_bytes());
         (
@@ -134,6 +136,7 @@ pub(super) fn emit_formal_certificate(
         prasad_sunitha_bound: lean_ffi::get_prasad_sunitha_bound(),
         trace_hash: trace_hash.clone(),
         sidecar_hash: sidecar_hash.clone(),
+        sidecar_resolution_hash: sidecar_resolution_hash.clone(),
         factorization_depth: crate::lean_ffi::get_pollard_rho_iteration_limit(),
         bounds_exceeded,
         explored_ranges: outcome.explored_ranges_out,

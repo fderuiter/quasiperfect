@@ -860,6 +860,54 @@ fn test_component_export_disabled_by_default_and_buffered_when_enabled() {
 }
 
 #[test]
+fn test_run_offline_verification_fails_closed_on_invalid_and_passes_valid() {
+    let dir = std::env::temp_dir().join(format!(
+        "ualbf_offline_verify_test_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+
+    // 1. Valid log with a 512-bit overflow + resolved non-match
+    let valid_log = dir.join("valid.log");
+    std::fs::write(
+        &valid_log,
+        "{\"event\":\"overflow\",\"p\":\"1000003\",\"pow\":30}\n{\"event\":\"unresolved_candidate\",\"n_l\":\"9\",\"z\":\"35\",\"required_s_r\":\"1\",\"reason\":\"test\"}\n",
+    )
+    .unwrap();
+    assert!(
+        run_offline_verification(&valid_log.to_string_lossy()).is_ok(),
+        "Valid discharged sidecar log must pass offline verification"
+    );
+
+    // 2. Non-overflowing Overflow record (p=3, pow=2 => 9, neither >= 512 bits nor > 10^35) must fail closed
+    let bad_overflow = dir.join("bad_overflow.log");
+    std::fs::write(
+        &bad_overflow,
+        "{\"event\":\"overflow\",\"p\":\"3\",\"pow\":2}\n",
+    )
+    .unwrap();
+    assert!(
+        run_offline_verification(&bad_overflow.to_string_lossy()).is_err(),
+        "Non-overflowing Overflow record must fail closed"
+    );
+
+    // 3. Matching UnresolvedCandidate (z=5 => sigma(25)=31, required_s_r=31) must fail closed
+    let match_log = dir.join("match.log");
+    std::fs::write(
+        &match_log,
+        "{\"event\":\"unresolved_candidate\",\"n_l\":\"9\",\"z\":\"5\",\"required_s_r\":\"31\",\"reason\":\"test\"}\n",
+    )
+    .unwrap();
+    assert!(
+        run_offline_verification(&match_log.to_string_lossy()).is_err(),
+        "Matching UnresolvedCandidate must fail closed"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn test_phase1_single_and_dual_repeat_calls_reuse_cached_trial_sieve() {
     crate::lean_ffi::initialize_lean_runtime();
     let limit = 150;

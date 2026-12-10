@@ -123,6 +123,9 @@ lean4-proofs/
 - **`UALBF/QPN/LargestPrimeFactor.lean`**
   Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), and the unconditional $P^+(N) \ge 29$ bound (`largestPrimeFactor_ge_29`).
 
+- **`UALBF/QPN/MultiplicityBounds.lean`**
+  Proves partitioned and unconditional prime-multiplicity and divisor-count lower bounds for quasiperfect numbers: the Zsigmondy valuation-driven $\omega(2N+1) \ge \tau(v_p(N)+1)-1$ bound (`qpn_two_mul_add_one_omega_ge_tau_val_sub_one`), $\Omega(2N+1) \ge \omega(N)$ with branch/unconditional floors $7/8/15$ (`qpn_two_mul_add_one_bigOmega_ge_7`, `qpn_two_mul_add_one_bigOmega_ge_8_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`), $\Omega(N)$ floors $16/20/30$ (`qpn_bigOmega_ge_16_div_3`, `qpn_bigOmega_ge_20_div_5_coprime_3`, `qpn_bigOmega_ge_30_coprime_15`, `qpn_bigOmega_ge_16`), and $\tau(N)$ floors $3645/15309/14348907$ (`qpn_tau_ge_3645_div_3`, `qpn_tau_ge_15309_div_5_coprime_3`, `qpn_tau_ge_14348907_coprime_15`, `qpn_tau_ge_3645`).
+
 ---
 
 ### Layer 3: Engine Verification (`UALBF/Engine/`)
@@ -171,6 +174,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Schema.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/WitnessCore.lean`
+- `UALBF/Certificate/WitnessSoundness.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/CyclotomicGraph.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`
@@ -212,6 +217,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`
 - `UALBF/QPN/LargestPrimeFactor.lean`
+- `UALBF/QPN/MultiplicityBounds.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`

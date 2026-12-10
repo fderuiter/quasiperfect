@@ -1,8 +1,11 @@
-"""Compositeness and LLL/Schmidt lattice witness verification."""
+"""Compositeness, primality, and LLL/Schmidt lattice witness verification."""
 
+import json
 import math
 import os
+import subprocess
 import sys
+import tempfile
 from fractions import Fraction
 from typing import Any
 
@@ -13,9 +16,55 @@ from matrix_utils import (
     mat_mul,
     verify_lll_conditions,
 )
+from verifier_lib import resolve_verify_cert_attr
+from verifier_lib.proof_tree import _build_validator_env, find_lean_validator
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> None:
+def _run_lean_witness_validator(
+    flag: str, payload: Any, label: str, validator_bin: str | None = None
+) -> bool:
+    """Delegate witness verification to the compiled Lean 4 validator binary.
+
+    Returns True if the Lean 4 validator ran and accepted the payload.
+    Returns False only if the validator binary was not found.
+    Exits with code 1 if the validator binary ran and rejected the payload.
+    """
+    find_fn = resolve_verify_cert_attr("find_lean_validator", find_lean_validator)
+    vbin = validator_bin or find_fn(_PROJECT_ROOT)
+    if not vbin or not os.path.isfile(vbin):
+        return False
+
+    env = _build_validator_env(_PROJECT_ROOT)
+    subproc_mod = resolve_verify_cert_attr("subprocess", subprocess)
+    fd, tmp_path = tempfile.mkstemp(prefix="ualbf_witness_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle)
+        proc = subproc_mod.run(
+            [vbin, flag, tmp_path],
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        print(
+            f"ERROR: Lean 4 validator rejected {label}: {detail}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return True
+
+
+def verify_compositeness_witnesses(
+    cert: dict[str, Any], manifest_path: str, validator_bin: str | None = None
+) -> None:
     print("\n--- Verifying Compositeness Witness Certificates ---")
     compositeness_witnesses = cert.get("compositeness_witnesses")
     if compositeness_witnesses is None and cert.get("node_certificates"):
@@ -27,6 +76,9 @@ def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> 
     if not compositeness_witnesses:
         print("✓ No compositeness witness certificates to verify in certificate.")
         return
+
+    parsed_witnesses: list[tuple[int, str, int]] = []
+    has_high_bit = False
 
     for idx, witness_entry in enumerate(compositeness_witnesses):
         if not isinstance(witness_entry, dict):
@@ -43,6 +95,12 @@ def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> 
             )
             sys.exit(1)
 
+        if isinstance(candidate, bool) or isinstance(witness, bool):
+            print(
+                f"ERROR: Compositeness witness [{idx}] candidate or witness must not be a boolean."
+            )
+            sys.exit(1)
+
         try:
             n = int(candidate)
             w = int(witness)
@@ -52,12 +110,35 @@ def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> 
             )
             sys.exit(1)
 
-        if n <= 1 or n >= (1 << 64):
-            print(
-                f"ERROR: Compositeness witness [{idx}] candidate {n} is out of domain [2, 2^64-1]."
-            )
+        if n <= 1:
+            print(f"ERROR: Compositeness witness [{idx}] candidate {n} must be > 1.")
             sys.exit(1)
+        if n >= (1 << 64):
+            has_high_bit = True
+        parsed_witnesses.append((n, str(witness_type), w))
 
+    # Prefer the formally verified Lean 4 validator binary for all compositeness witnesses,
+    # and strictly require it whenever any candidate is >= 2^64.
+    if _run_lean_witness_validator(
+        "--compositeness-witness",
+        compositeness_witnesses,
+        "compositeness witness certificates",
+        validator_bin=validator_bin,
+    ):
+        print(
+            f"✓ Successfully verified {len(compositeness_witnesses)} compositeness witness certificates via Lean 4 validator."
+        )
+        return
+
+    if has_high_bit:
+        print(
+            "ERROR: High-bit (>= 2^64) compositeness witnesses require the compiled Lean 4 validator binary "
+            "(build with `make -C ualbf-project lean` or set UALBF_VALIDATOR_BIN).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    for idx, (n, witness_type, w) in enumerate(parsed_witnesses):
         if witness_type == "divisor":
             if w <= 1 or w >= n:
                 print(
@@ -109,6 +190,53 @@ def verify_compositeness_witnesses(cert: dict[str, Any], manifest_path: str) -> 
 
     print(
         f"✓ Successfully verified {len(compositeness_witnesses)} compositeness witness certificates (all witnesses mathematically refute primality)."
+    )
+
+
+def verify_primality_witnesses(
+    cert: dict[str, Any], validator_bin: str | None = None
+) -> None:
+    """Validate and delegate PrimalityCert witnesses strictly to the Lean 4 validator."""
+    print("\n--- Verifying Primality Witness Certificates ---")
+    primality_witnesses = cert.get("primality_witnesses")
+    if not primality_witnesses:
+        print("✓ No primality witness certificates to verify in certificate.")
+        return
+
+    if not isinstance(primality_witnesses, list):
+        print(
+            "ERROR: 'primality_witnesses' must be a JSON array.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    for idx, entry in enumerate(primality_witnesses):
+        try:
+            cert_util.validate_primality_cert_schema(
+                entry, f"$.primality_witnesses[{idx}]"
+            )
+        except cert_util.CertificateValidationError as e:
+            print(
+                f"ERROR: Primality witness schema validation failed: {e}",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    if not _run_lean_witness_validator(
+        "--primality-witness",
+        primality_witnesses,
+        "primality witness certificates",
+        validator_bin=validator_bin,
+    ):
+        print(
+            "ERROR: Primality witness verification requires the compiled Lean 4 validator binary "
+            "(build with `make -C ualbf-project lean` or set UALBF_VALIDATOR_BIN).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    print(
+        f"✓ Successfully verified {len(primality_witnesses)} primality witness certificates via Lean 4 validator."
     )
 
 

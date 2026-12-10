@@ -483,6 +483,7 @@ fn test_verify_certificate_core_and_ffi_upfront_checks_and_valid_flow() {
         None,
         Some(0),
         None,
+        None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
     let valid_cert_json = serde_json::json!({
@@ -563,6 +564,7 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(&sidecar_hash),
         Some(0),
         Some(true),
+        None,
     );
     let bad_sig = hex::encode(signing_key.sign(bad_payload.as_bytes()).to_bytes());
     let bad_cert = serde_json::json!({
@@ -585,7 +587,8 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
     let err = verify_certificate_core(&bad_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
     assert!(err.message().contains("bounds_exceeded"));
 
-    // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash bound
+    // 2. Valid certificate with math_interruptions = 0, bounds_exceeded = false, sidecar_hash & sidecar_resolution_hash bound
+    let sidecar_resolution_hash = "ef".repeat(32);
     let good_payload = format_payload(
         manifest_hash,
         "logic_hash",
@@ -604,10 +607,12 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
         Some(&sidecar_hash),
         Some(0),
         Some(false),
+        Some(&sidecar_resolution_hash),
     );
     assert!(good_payload.contains("\"math_interruptions\":0"));
     assert!(good_payload.contains("\"bounds_exceeded\":false"));
     assert!(good_payload.contains(&sidecar_hash));
+    assert!(good_payload.contains(&sidecar_resolution_hash));
 
     let good_sig = hex::encode(signing_key.sign(good_payload.as_bytes()).to_bytes());
     let good_cert = serde_json::json!({
@@ -622,6 +627,7 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
             "trace_hash": "",
             "factorization_depth": 0,
             "sidecar_hash": sidecar_hash,
+            "sidecar_resolution_hash": sidecar_resolution_hash,
             "math_interruptions": 0,
             "bounds_exceeded": false
         }
@@ -629,11 +635,17 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
     .to_string();
     assert!(verify_certificate_core(&good_cert, &pub_hex, Some(manifest_hash)).is_ok());
 
-    // 3. Tampering sidecar_hash invalidates signature
+    // 3. Tampering sidecar_hash or sidecar_resolution_hash invalidates signature
     let tampered_cert = good_cert.replace(&sidecar_hash, &"cd".repeat(32));
     let tamper_err =
         verify_certificate_core(&tampered_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
     assert!(tamper_err
+        .message()
+        .contains("Invalid cryptographic signature"));
+    let tampered_res_cert = good_cert.replace(&sidecar_resolution_hash, &"12".repeat(32));
+    let tamper_res_err =
+        verify_certificate_core(&tampered_res_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(tamper_res_err
         .message()
         .contains("Invalid cryptographic signature"));
 }
@@ -673,6 +685,7 @@ fn test_verify_certificate_core_with_expected_manifest_hash_skips_disk_read() {
         None,
         None,
         Some(0),
+        None,
         None,
     );
     let sig_hex = hex::encode(signing_key.sign(payload.as_bytes()).to_bytes());
@@ -719,6 +732,7 @@ fn test_verify_certificate_core_binds_is_synthetic() {
         43,
         "",
         0,
+        None,
         None,
         None,
         None,
