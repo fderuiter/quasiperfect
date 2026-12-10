@@ -1,6 +1,7 @@
 """Trace canonicalization, strict trace auditing, and sidecar verification."""
 
 import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from typing import Any
@@ -9,6 +10,9 @@ import cert_util
 import hash_util
 from cert_util import VerifiedManifestContext
 from verifier_lib import resolve_verify_cert_attr
+from verifier_lib.proof_tree import _build_validator_env, find_lean_validator
+
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 NON_PRUNING_DIAGNOSTIC_REASONS = frozenset(
     {"euler_ceiling", "raycast", "omitted_tail_raycast"}
@@ -458,6 +462,86 @@ def _extract_sidecar_hash(cert: Any) -> str | None:
     return None
 
 
+def _extract_sidecar_resolution_hash(cert: dict[str, Any]) -> str | None:
+    telemetry = cert.get("telemetry")
+    tel_dict = telemetry if isinstance(telemetry, dict) else {}
+    raw = tel_dict.get("sidecar_resolution_hash") or cert.get("sidecar_resolution_hash")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return None
+
+
+def verify_sidecar_resolution_bundle(
+    bundle_path: str,
+    raw_sidecar_path: str | None = None,
+    expected_sha256: str | None = None,
+    validator_bin: str | None = None,
+) -> None:
+    """Verify a sidecar resolution witness bundle's digest, schema, and Lean 4 proofs."""
+    print("\n--- Verifying Sidecar Resolution Witness Bundle ---")
+    if not os.path.exists(bundle_path):
+        print(
+            f"ERROR: Sidecar resolution bundle '{bundle_path}' not found.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    try:
+        cert_util.validate_file_size(bundle_path)
+        computed_hash = hash_util.hash_file_bounded(bundle_path)
+    except cert_util.CertificateError as e:
+        print(f"ERROR: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if expected_sha256 and computed_hash != expected_sha256:
+        print(
+            f"ERROR: Sidecar resolution bundle hash mismatch!\n"
+            f"Expected: {expected_sha256}\nGot:      {computed_hash}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    try:
+        cert_util.validate_sidecar_resolution_bundle_schema(bundle_path)
+    except cert_util.CertificateValidationError as e:
+        print(
+            f"ERROR: Sidecar resolution bundle schema validation failed: {e}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    find_fn = resolve_verify_cert_attr("find_lean_validator", find_lean_validator)
+    vbin = validator_bin or find_fn(_PROJECT_ROOT)
+    if not vbin or not os.path.isfile(vbin):
+        print(
+            "ERROR: Sidecar resolution witness verification requires the compiled Lean 4 validator binary "
+            "(build with `make -C ualbf-project lean` or set UALBF_VALIDATOR_BIN).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    cmd = [vbin, "--sidecar-resolution", bundle_path]
+    if raw_sidecar_path:
+        cmd.extend(["--raw-sidecar", raw_sidecar_path])
+    if expected_sha256:
+        cmd.extend(["--expected-sha256", expected_sha256])
+
+    env = _build_validator_env(_PROJECT_ROOT)
+    subproc_mod = resolve_verify_cert_attr("subprocess", subprocess)
+    proc = subproc_mod.run(cmd, env=env, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        print(
+            f"ERROR: Lean 4 validator rejected sidecar resolution bundle '{bundle_path}': {detail}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    print(
+        f"✓ Sidecar resolution witness bundle verified via Lean 4 validator ({computed_hash})."
+    )
+
+
 def verify_sidecar_file(
     cert: dict[str, Any], sidecar_path: str, require_sidecar: bool = False
 ) -> None:
@@ -503,6 +587,15 @@ def verify_sidecar_file(
         sys.exit(1)
 
     print(f"✓ Sidecar log digest and schema verified ({computed_hash}).")
+
+    expected_resolution_hash = _extract_sidecar_resolution_hash(cert)
+    if expected_resolution_hash:
+        resolution_path = f"{sidecar_path}.resolution.json"
+        verify_sidecar_resolution_bundle(
+            resolution_path,
+            raw_sidecar_path=sidecar_path,
+            expected_sha256=expected_resolution_hash,
+        )
 
 
 def verify_meta_certificate_sidecars(

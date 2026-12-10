@@ -137,9 +137,9 @@ fn test_scoped_witness_and_sidecar_isolation_across_concurrent_rayon_slots() {
                     b.wait();
 
                     crate::math::factorization::add_compositeness_witness(CompositenessWitness {
-                        candidate: 1000 + slot_id as u64,
+                        candidate: (1000 + slot_id as u64).to_string(),
                         witness_type: format!("slot_{}", slot_id),
-                        witness: 3,
+                        witness: "3".to_string(),
                     });
                     crate::sidecar_resolver::record_unresolved_candidate(
                         UnresolvedCandidateRecord {
@@ -157,7 +157,7 @@ fn test_scoped_witness_and_sidecar_isolation_across_concurrent_rayon_slots() {
                     let sidecars = sidecar_guard.take();
 
                     assert_eq!(comp.len(), 1);
-                    assert_eq!(comp[0].candidate, 1000 + slot_id as u64);
+                    assert_eq!(comp[0].candidate, (1000 + slot_id as u64).to_string());
                     assert_eq!(comp[0].witness_type, format!("slot_{}", slot_id));
 
                     assert_eq!(sidecars.len(), 1);
@@ -768,19 +768,19 @@ fn test_single_pass_witness_and_sidecar_batch_encoding_matches_serde_json_and_ro
     ];
     let comp = vec![
         CompositenessWitness {
-            candidate: 15,
+            candidate: "15".to_string(),
             witness_type: "factor".to_string(),
-            witness: 3,
+            witness: "3".to_string(),
         },
         CompositenessWitness {
-            candidate: 21,
+            candidate: "21".to_string(),
             witness_type: "factor".to_string(),
-            witness: 3,
+            witness: "3".to_string(),
         },
         CompositenessWitness {
-            candidate: 35,
+            candidate: "35".to_string(),
             witness_type: "factor".to_string(),
-            witness: 5,
+            witness: "5".to_string(),
         },
     ];
 

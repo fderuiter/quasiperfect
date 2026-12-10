@@ -174,6 +174,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Certificate/Core.lean`
 - `UALBF/Certificate/Schema.lean`
 - `UALBF/Certificate/Soundness.lean`
+- `UALBF/Certificate/WitnessCore.lean`
+- `UALBF/Certificate/WitnessSoundness.lean`
 - `UALBF/Engine/Bipartition.lean`
 - `UALBF/Engine/CyclotomicGraph.lean`
 - `UALBF/Engine/Mod1155Bridge.lean`

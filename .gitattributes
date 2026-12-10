@@ -36,6 +36,7 @@ ualbf-project/lean4-proofs/UALBF/QPN/Div3Omega*Cert*.lean linguist-generated=tru
 ualbf-project/lean4-proofs/UALBF/QPN/Div3Omega*/*.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/QPN/Coprime3Omega*Cert*.lean linguist-generated=true
 ualbf-project/lean4-proofs/UALBF/QPN/Coprime3Omega*/*.lean linguist-generated=true
+ualbf-project/lean4-proofs/UALBF/QPN/HagisCohenCert*.lean linguist-generated=true
 ualbf-project/lean4-proofs/include/verification_lib.h linguist-generated=true
 ualbf-project/lean4-proofs/schema_generated.h linguist-generated=true
 ualbf-project/rust-engine/src/manifest_constants.rs linguist-generated=true

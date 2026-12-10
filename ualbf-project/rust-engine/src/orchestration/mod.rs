@@ -120,7 +120,7 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
 
     sieve::finalize_sidecar_logger();
 
-    let sidecar_hash = if mode != "worker" {
+    let (sidecar_hash, sidecar_resolution_hash) = if mode != "worker" {
         if let Err(e) = distributed::merge_committed_sidecars(
             &outcome.committed_sidecar_paths,
             &config.sidecar_path,
@@ -142,20 +142,24 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             None,
             &mut outcome.telemetry_data,
         );
+        let resolution_hash = summary_opt
+            .as_ref()
+            .and_then(|s| s.resolution_bundle_sha256.clone());
         if let Some(summary) = summary_opt {
-            if summary.total_candidates > 0 {
+            if summary.total_candidates > 0 || summary.overflow_count > 0 {
                 println!(
-                    "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={} ===",
+                    "=== Sidecar Post-Pass Summary: total={}, resolved_non_matches={}, matches={}, unresolved={}, overflows={} ===",
                     summary.total_candidates,
                     summary.resolved_non_matches,
                     summary.matches_found,
-                    summary.unresolved_count
+                    summary.unresolved_count,
+                    summary.overflow_count
                 );
             }
         }
-        hash
+        (hash, resolution_hash)
     } else {
-        String::new()
+        (String::new(), None)
     };
 
     #[cfg(not(feature = "signing"))]
@@ -244,6 +248,7 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             &total_start,
             &bootstrap.verified_extension_hash,
             &sidecar_hash,
+            &sidecar_resolution_hash,
             &trace_hash,
             &bootstrap.manifest_hash,
             &bootstrap.verified_logic_hash,
@@ -263,6 +268,7 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             &phase1,
             outcome,
             sidecar_hash,
+            sidecar_resolution_hash,
             bounds_exceeded,
             phase2_elapsed,
             total_start,

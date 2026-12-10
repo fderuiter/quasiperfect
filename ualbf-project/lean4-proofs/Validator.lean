@@ -3,6 +3,7 @@ import Std.Data.HashSet
 import Std.Data.HashMap
 import UALBF.Certificate.Schema
 import UALBF.Certificate.Checker
+import UALBF.Certificate.WitnessCore
 
 open Lean
 open UALBF.Certificate
@@ -483,10 +484,332 @@ def usageText : String :=
     "  validator --proof-tree-skeleton <manifest-path>         Verify only the root skeleton and root SHA-256 of a sharded bundle",
     "  validator --proof-tree-shard <manifest-path> <shard-id> Verify a single shard (SHA-256 + expected_ctx + subtree) of a sharded bundle",
     "  validator --proof-tree-shards-batch <manifest-path>     Verify shard IDs read line-by-line from stdin (JSON-line output)",
+    "  validator --primality-witness <path> [--expected-sha256 <hex>]",
+    "                                                          Verify Pocklington/BLS primality certificate(s)",
+    "  validator --compositeness-witness <path> [--expected-sha256 <hex>]",
+    "                                                          Verify arbitrary-precision compositeness witness(es)",
+    "  validator --sidecar-resolution <bundle-path> [--raw-sidecar <sidecar-path>] [--expected-sha256 <hex>]",
+    "                                                          Verify a sidecar resolution witness bundle and optional raw sidecar log",
     "  validator <certificate-json>                            Verify a signed certificate JSON string against proof_manifest.json",
     "  validator --help | -h                                   Show this help message and exit",
     "  validator --version                                     Show validator version and exit"
   ]
+
+/-! ## Primality, Compositeness, and Sidecar Resolution Witness Decoders & Verifiers -/
+
+private def factorEntryFromJson (j : Json) : Except String (Nat × Nat) := do
+  match j with
+  | Json.arr arr =>
+    if arr.size == 2 then
+      let p ← natFromJson arr[0]!
+      let e ← natFromJson arr[1]!
+      pure (p, e)
+    else
+      Except.error s!"Expected 2-element array for factor entry, got {j}"
+  | _ =>
+    let p ← getNatField j "p"
+    let e ← getNatField j "e"
+    pure (p, e)
+
+private def getFactorListField (j : Json) (field : String) : Except String (List (Nat × Nat)) := do
+  let v ← j.getObjVal? field
+  match v with
+  | Json.arr arr => arr.toList.mapM factorEntryFromJson
+  | _ => Except.error s!"Expected JSON array for field '{field}'"
+
+partial def primalityCertFromJson (j : Json) : Except String PrimalityCert := do
+  let kind ← j.getObjValAs? String "kind"
+  match kind with
+  | "small_prime" =>
+    let n ← getNatField j "n"
+    pure (.smallPrime n)
+  | "pocklington" =>
+    let n ← getNatField j "n"
+    let a ← getNatField j "a"
+    let f ← getNatField j "f"
+    let r ← getNatField j "r"
+    let factors ← getFactorListField j "factors"
+    let subJson ← j.getObjVal? "sub_certs"
+    let subCerts ← match subJson with
+      | Json.arr arr => arr.toList.mapM primalityCertFromJson
+      | _ => Except.error "Expected JSON array for 'sub_certs' in pocklington certificate"
+    pure (.pocklington n a f r factors subCerts)
+  | "bls" =>
+    let n ← getNatField j "n"
+    let a ← getNatField j "a"
+    let f ← getNatField j "f"
+    let r ← getNatField j "r"
+    let blsS ← getNatField j "bls_s"
+    let blsR ← getNatField j "bls_r"
+    let factors ← getFactorListField j "factors"
+    let subJson ← j.getObjVal? "sub_certs"
+    let subCerts ← match subJson with
+      | Json.arr arr => arr.toList.mapM primalityCertFromJson
+      | _ => Except.error "Expected JSON array for 'sub_certs' in bls certificate"
+    pure (.bls n a f r blsS blsR factors subCerts)
+  | other => Except.error s!"Unknown primality certificate kind: '{other}'"
+
+instance : FromJson PrimalityCert where
+  fromJson? := primalityCertFromJson
+
+instance : FromJson CompositenessWitness where
+  fromJson? j := do
+    let candidate ← getNatField j "candidate"
+    let witnessType ← j.getObjValAs? String "witness_type"
+    let kind ← match witnessType with
+      | "divisor" => pure CompositenessKind.divisor
+      | "miller_rabin" => pure CompositenessKind.millerRabin
+      | other => Except.error s!"Unknown compositeness witness_type: '{other}'"
+    let witness ← getNatField j "witness"
+    pure { candidate := candidate, kind := kind, witness := witness }
+
+instance : FromJson SidecarResolutionEntry where
+  fromJson? j := do
+    let kind ← j.getObjValAs? String "kind"
+    match kind with
+    | "unresolved_candidate" =>
+      let nL ← getNatField j "n_l"
+      let z ← getNatField j "z"
+      let requiredSR ← getNatField j "required_s_r"
+      let factors ← getFactorListField j "factors"
+      let certsJson ← j.getObjVal? "prime_certs"
+      let primeCerts ← match certsJson with
+        | Json.arr arr => arr.toList.mapM primalityCertFromJson
+        | _ => Except.error "Expected JSON array for 'prime_certs'"
+      let computedSR ← getNatField j "computed_s_r"
+      pure (.unresolved {
+        nL := nL
+        z := z
+        requiredSR := requiredSR
+        factors := factors
+        primeCerts := primeCerts
+        computedSR := computedSR
+      })
+    | "overflow" =>
+      let p ← getNatField j "p"
+      let pow ← getNatField j "pow"
+      let pPow ← getNatField j "p_pow"
+      let sigmaPPow ← getNatField j "sigma_p_pow"
+      let thresholdBound ← getNatField j "threshold_bound"
+      pure (.overflow {
+        p := p
+        pow := pow
+        pPow := pPow
+        sigmaPPow := sigmaPPow
+        thresholdBound := thresholdBound
+      })
+    | other => Except.error s!"Unknown sidecar resolution entry kind: '{other}'"
+
+structure SidecarResolutionBundleFile where
+  rawSidecarSha256 : String
+  entries : List SidecarResolutionEntry
+  deriving Repr, BEq, Inhabited
+
+instance : FromJson SidecarResolutionBundleFile where
+  fromJson? j := do
+    let rawSha ← j.getObjValAs? String "raw_sidecar_sha256"
+    let entriesJson ← j.getObjVal? "entries"
+    let entries ← match entriesJson with
+      | Json.arr arr => arr.toList.mapM (fun item => (fromJson? item : Except String SidecarResolutionEntry))
+      | _ => Except.error "Expected JSON array for 'entries' in sidecar resolution bundle"
+    pure { rawSidecarSha256 := rawSha, entries := entries }
+
+private def verifyOptionalFileDigest (filePath : String) (expectedSha : Option String) :
+    IO (Except String String) := do
+  let path : System.FilePath := filePath
+  if !(← path.pathExists) then
+    return Except.error s!"ERROR: File not found: {filePath}"
+  if ← path.isDir then
+    return Except.error s!"ERROR: Path is a directory, not a file: {filePath}"
+  let bytes ←
+    try
+      IO.FS.readBinFile path
+    catch e =>
+      return Except.error s!"ERROR: Failed to read file '{filePath}': {e}"
+  let computedSha := sha256 bytes
+  match expectedSha with
+  | some exp =>
+    if computedSha != exp then
+      return Except.error s!"ERROR: SHA-256 digest mismatch for '{filePath}'. Expected: {exp}, Computed: {computedSha}"
+    return Except.ok computedSha
+  | none =>
+    return Except.ok computedSha
+
+private def decodePrimalityCertList (j : Json) : Except String (List PrimalityCert) :=
+  match j with
+  | Json.arr arr => arr.toList.mapM primalityCertFromJson
+  | _ =>
+    match j.getObjVal? "primality_witnesses" with
+    | Except.ok (Json.arr arr) => arr.toList.mapM primalityCertFromJson
+    | Except.ok _ => Except.error "Expected JSON array for 'primality_witnesses'"
+    | Except.error _ =>
+      match j.getObjVal? "certificates" with
+      | Except.ok (Json.arr arr) => arr.toList.mapM primalityCertFromJson
+      | Except.ok _ => Except.error "Expected JSON array for 'certificates'"
+      | Except.error _ => do
+        let single ← primalityCertFromJson j
+        pure [single]
+
+private def decodeCompositenessList (j : Json) : Except String (List CompositenessWitness) :=
+  match j with
+  | Json.arr arr => arr.toList.mapM (fun item => (fromJson? item : Except String CompositenessWitness))
+  | _ =>
+    match j.getObjVal? "compositeness_witnesses" with
+    | Except.ok (Json.arr arr) =>
+      arr.toList.mapM (fun item => (fromJson? item : Except String CompositenessWitness))
+    | Except.ok Json.null => pure []
+    | Except.ok _ => Except.error "Expected JSON array for 'compositeness_witnesses'"
+    | Except.error _ => do
+      let single ← (fromJson? j : Except String CompositenessWitness)
+      pure [single]
+
+/-- Verify one or more Pocklington/BLS primality certificates from a JSON file. -/
+def verifyPrimalityWitnessFile (filePath : String) (expectedSha : Option String) :
+    IO (Except String String) := do
+  match ← verifyOptionalFileDigest filePath expectedSha with
+  | Except.error err => return Except.error err
+  | Except.ok computedSha =>
+    let content ←
+      try
+        IO.FS.readFile filePath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read primality witness file '{filePath}': {e}"
+    match Json.parse content with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to parse primality witness JSON in '{filePath}': {err}"
+    | Except.ok json =>
+      match decodePrimalityCertList json with
+      | Except.error err =>
+        return Except.error s!"ERROR: Failed to decode primality witness schema in '{filePath}': {err}"
+      | Except.ok certs =>
+        if certs.isEmpty then
+          return Except.error s!"ERROR: Primality witness file '{filePath}' contains no certificates."
+        let mut idx : Nat := 0
+        for cert in certs do
+          if !checkPrimalityCert cert then
+            return Except.error s!"ERROR: Primality certificate #{idx} (target n={cert.target}) failed verification."
+          idx := idx + 1
+        return Except.ok s!"✓ Verified {certs.length} primality certificate(s) (sha256={computedSha})."
+
+/-- Verify arbitrary-precision compositeness witness(es) from a JSON file. -/
+def verifyCompositenessWitnessFile (filePath : String) (expectedSha : Option String) :
+    IO (Except String String) := do
+  match ← verifyOptionalFileDigest filePath expectedSha with
+  | Except.error err => return Except.error err
+  | Except.ok computedSha =>
+    let content ←
+      try
+        IO.FS.readFile filePath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read compositeness witness file '{filePath}': {e}"
+    match Json.parse content with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to parse compositeness witness JSON in '{filePath}': {err}"
+    | Except.ok json =>
+      match decodeCompositenessList json with
+      | Except.error err =>
+        return Except.error s!"ERROR: Failed to decode compositeness witness schema in '{filePath}': {err}"
+      | Except.ok witnesses =>
+        let mut idx : Nat := 0
+        for w in witnesses do
+          if !checkCompositenessWitness w then
+            return Except.error s!"ERROR: Compositeness witness #{idx} (candidate={w.candidate}, witness={w.witness}) failed verification."
+          idx := idx + 1
+        return Except.ok s!"✓ Verified {witnesses.length} compositeness witness(es) (sha256={computedSha})."
+
+/-- Check that every raw sidecar JSONL record is covered by a verified entry in `entries`. -/
+private def verifyRawSidecarCoverage (rawPath : String) (expectedRawSha : String)
+    (entries : List SidecarResolutionEntry) : IO (Except String Nat) := do
+  match ← verifyOptionalFileDigest rawPath (some expectedRawSha) with
+  | Except.error err => return Except.error err
+  | Except.ok _ =>
+    let content ←
+      try
+        IO.FS.readFile rawPath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read raw sidecar file '{rawPath}': {e}"
+    let lines := content.splitOn "\n"
+    let mut lineNum : Nat := 0
+    let mut checkedCount : Nat := 0
+    for line in lines do
+      lineNum := lineNum + 1
+      let trimmed := line.trimAscii.toString
+      if trimmed.isEmpty then
+        continue
+      match Json.parse trimmed with
+      | Except.error err =>
+        return Except.error s!"ERROR: Invalid JSON on line {lineNum} of raw sidecar '{rawPath}': {err}"
+      | Except.ok j =>
+        match j.getObjValAs? String "event" with
+        | Except.error err =>
+          return Except.error s!"ERROR: Missing 'event' on line {lineNum} of raw sidecar '{rawPath}': {err}"
+        | Except.ok "unresolved_candidate" =>
+          match (do
+            let nL ← getNatField j "n_l"
+            let z ← getNatField j "z"
+            let req ← getNatField j "required_s_r"
+            pure (nL, z, req)) with
+          | Except.error err =>
+            return Except.error s!"ERROR: Malformed unresolved_candidate on line {lineNum} of '{rawPath}': {err}"
+          | Except.ok (nL, z, req) =>
+            let covered := entries.any fun e =>
+              match e with
+              | .unresolved w => w.nL == nL && w.z == z && w.requiredSR == req
+              | .overflow _ => false
+            if !covered then
+              return Except.error s!"ERROR: Raw sidecar unresolved_candidate on line {lineNum} (z={z}) has no matching resolution witness."
+            checkedCount := checkedCount + 1
+        | Except.ok "overflow" =>
+          match (do
+            let p ← getNatField j "p"
+            let pow ← getNatField j "pow"
+            pure (p, pow)) with
+          | Except.error err =>
+            return Except.error s!"ERROR: Malformed overflow record on line {lineNum} of '{rawPath}': {err}"
+          | Except.ok (p, pow) =>
+            let covered := entries.any fun e =>
+              match e with
+              | .overflow w => w.p == p && w.pow == pow
+              | .unresolved _ => false
+            if !covered then
+              return Except.error s!"ERROR: Raw sidecar overflow record on line {lineNum} (p={p}, pow={pow}) has no matching resolution witness."
+            checkedCount := checkedCount + 1
+        | Except.ok other =>
+          return Except.error s!"ERROR: Unexpected event '{other}' on line {lineNum} of raw sidecar '{rawPath}'."
+    return Except.ok checkedCount
+
+/-- Verify a sidecar resolution witness bundle (and optional raw sidecar log coverage + SHA-256). -/
+def verifySidecarResolutionFile (bundlePath : String) (rawSidecarPath : Option String)
+    (expectedSha : Option String) : IO (Except String String) := do
+  match ← verifyOptionalFileDigest bundlePath expectedSha with
+  | Except.error err => return Except.error err
+  | Except.ok computedSha =>
+    let content ←
+      try
+        IO.FS.readFile bundlePath
+      catch e =>
+        return Except.error s!"ERROR: Failed to read sidecar resolution bundle '{bundlePath}': {e}"
+    match Json.parse content with
+    | Except.error err =>
+      return Except.error s!"ERROR: Failed to parse sidecar resolution JSON in '{bundlePath}': {err}"
+    | Except.ok json =>
+      match (fromJson? json : Except String SidecarResolutionBundleFile) with
+      | Except.error err =>
+        return Except.error s!"ERROR: Failed to decode sidecar resolution schema in '{bundlePath}': {err}"
+      | Except.ok bundle =>
+        let mut idx : Nat := 0
+        for entry in bundle.entries do
+          if !checkSidecarResolution entry then
+            return Except.error s!"ERROR: Sidecar resolution entry #{idx} failed mathematical verification."
+          idx := idx + 1
+        match rawSidecarPath with
+        | some rawPath =>
+          match ← verifyRawSidecarCoverage rawPath bundle.rawSidecarSha256 bundle.entries with
+          | Except.error err => return Except.error err
+          | Except.ok covered =>
+            return Except.ok s!"✓ Verified sidecar resolution bundle ({bundle.entries.length} witness(es), {covered} raw record(s) covered, sha256={computedSha})."
+        | none =>
+          return Except.ok s!"✓ Verified sidecar resolution bundle ({bundle.entries.length} witness(es), sha256={computedSha})."
 
 /-- Reject absolute paths, empty paths, and parent-directory traversal (`..`) in bundle manifest file references. -/
 private def isSafeRelativeBundlePath (relPath : String) : Bool :=
@@ -841,6 +1164,51 @@ def main (args : List String) : IO UInt32 := do
     return 1
   | "--proof-tree-shards-batch" :: _ :: _ :: _ =>
     IO.eprintln "ERROR: Unexpected extra arguments after '--proof-tree-shards-batch <manifest-path>'."
+    IO.eprintln usageText
+    return 1
+  | ["--primality-witness", path] =>
+    match ← verifyPrimalityWitnessFile path none with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | ["--primality-witness", path, "--expected-sha256", expSha] =>
+    match ← verifyPrimalityWitnessFile path (some expSha) with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | "--primality-witness" :: _ =>
+    IO.eprintln "ERROR: Invalid arguments for '--primality-witness <path> [--expected-sha256 <hex>]'."
+    IO.eprintln usageText
+    return 1
+  | ["--compositeness-witness", path] =>
+    match ← verifyCompositenessWitnessFile path none with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | ["--compositeness-witness", path, "--expected-sha256", expSha] =>
+    match ← verifyCompositenessWitnessFile path (some expSha) with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | "--compositeness-witness" :: _ =>
+    IO.eprintln "ERROR: Invalid arguments for '--compositeness-witness <path> [--expected-sha256 <hex>]'."
+    IO.eprintln usageText
+    return 1
+  | ["--sidecar-resolution", bundlePath] =>
+    match ← verifySidecarResolutionFile bundlePath none none with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | ["--sidecar-resolution", bundlePath, "--raw-sidecar", rawPath] =>
+    match ← verifySidecarResolutionFile bundlePath (some rawPath) none with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | ["--sidecar-resolution", bundlePath, "--expected-sha256", expSha] =>
+    match ← verifySidecarResolutionFile bundlePath none (some expSha) with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | ["--sidecar-resolution", bundlePath, "--raw-sidecar", rawPath, "--expected-sha256", expSha]
+  | ["--sidecar-resolution", bundlePath, "--expected-sha256", expSha, "--raw-sidecar", rawPath] =>
+    match ← verifySidecarResolutionFile bundlePath (some rawPath) (some expSha) with
+    | Except.ok msg => IO.println msg; return 0
+    | Except.error err => IO.eprintln err; return 1
+  | "--sidecar-resolution" :: _ =>
+    IO.eprintln "ERROR: Invalid arguments for '--sidecar-resolution <bundle-path> [--raw-sidecar <sidecar-path>] [--expected-sha256 <hex>]'."
     IO.eprintln usageText
     return 1
   | flag :: _ =>

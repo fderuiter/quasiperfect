@@ -307,6 +307,17 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     summary: 'Standalone proof-tree certificate checker soundness (checkCert_sound), removing Rust from the TCB.',
     imports: ['BasicProperties', 'Valuation', 'AbundancyBound', 'SearchMonad', 'SieveSoundness', 'Bipartition'],
   },
+  {
+    id: 'WitnessSoundness',
+    label: 'Certificate.WitnessSoundness',
+    file: 'UALBF/Certificate/WitnessSoundness.lean',
+    layer: 'FFI & Cert',
+    col: 4,
+    row: 5,
+    summary:
+      'Soundness proofs for pure-Init primality (Pocklington/BLS), compositeness (divisor/MR), and sidecar resolution witness checkers.',
+    imports: ['Basic', 'Arithmetic'],
+  },
 ]);
 
 export const EXTRA_FFI_FILES = new Set([
