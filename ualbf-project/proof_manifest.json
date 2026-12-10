@@ -280,13 +280,15 @@
       "name": "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional_sq",
       "file": "UALBF/QPN/AnalyticalLowerBound.lean",
       "status": "proven",
-      "checksum": "7e739fc64c5fa3d4cc7caa7372137e1e46fa6d653829cd13f0c2e68d857eaf5f"
+      "checksum": "7e739fc64c5fa3d4cc7caa7372137e1e46fa6d653829cd13f0c2e68d857eaf5f",
+      "note": "Pure odd-square baseline lower bound (N >= 23520996524025); superseded by valuation-floor bound qpn_lower_bound_unconditional (N >= 556558500778302984129)."
     },
     {
       "name": "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15_sq",
       "file": "UALBF/QPN/AnalyticalLowerBound.lean",
       "status": "proven",
-      "checksum": "7e739fc64c5fa3d4cc7caa7372137e1e46fa6d653829cd13f0c2e68d857eaf5f"
+      "checksum": "7e739fc64c5fa3d4cc7caa7372137e1e46fa6d653829cd13f0c2e68d857eaf5f",
+      "note": "Pure odd-square baseline lower bound for gcd(N, 15) = 1 (N >= 15285071557677427358507559514565648611799881); superseded by valuation-floor bound qpn_lower_bound_coprime_15."
     },
     {
       "name": "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3",
@@ -401,6 +403,30 @@
       "file": "UALBF/QPN/SmallestPrimeBound.lean",
       "status": "proven",
       "checksum": "b234b41115543f4c54d0dbb036a557e855b32a5609ae39fdad9a2b24657c9660"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_of_valuation",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_19",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43_of_val3_ge_12",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_29",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
     },
     {
       "name": "UALBF.Engine.TouchardBridge.touchard_bridge",
@@ -816,7 +842,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "22a543d71253fb92f0272c84c8ea50a875247fe4aaa1a199369e5b8013378856"
+      "checksum": "693e2e956afe975aaca30ed0edd83272f5d552c392c69027b7fc941b48235f05"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -1013,6 +1039,10 @@
     {
       "file": "UALBF/QPN/HagisCohenVerifier.lean",
       "checksum": "823dc7978c1a32d60ebf65f934e1f983ae84b754ecbfd627d54716cee7f8930d"
+    },
+    {
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
     },
     {
       "file": "UALBF/QPN/Obstruction.lean",
@@ -1671,6 +1701,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "92fe0af0cb2b8ff40fb49f68546dcc1cb5ca7ff3e77447f1d4f525eb8c8f8ca5",
+  "verified_logic_hash": "41b4f5cdf4fb823be7e560d314662d0654c41a9c1d9f9cf96c00e50a7b12234f",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
