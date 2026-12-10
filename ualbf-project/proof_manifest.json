@@ -405,6 +405,30 @@
       "checksum": "b234b41115543f4c54d0dbb036a557e855b32a5609ae39fdad9a2b24657c9660"
     },
     {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_of_valuation",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_19",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43_of_val3_ge_12",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_29",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
+    },
+    {
       "name": "UALBF.Engine.TouchardBridge.touchard_bridge",
       "file": "UALBF/Engine/TouchardBridge.lean",
       "status": "proven",
@@ -818,7 +842,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "cc4a05d90468123c0e871da7436415f9c29d447eea2a6445e0ccf097a27808a9"
+      "checksum": "0d4de28b4b17e8e80d80979d547c185525a6f7de6fd47f77534e627439677601"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -1015,6 +1039,10 @@
     {
       "file": "UALBF/QPN/HagisCohenVerifier.lean",
       "checksum": "a96a4b3dca4ee897e6f30b1cd93f5ed91ae91c8d3fd70c49ea4f6282055641ff"
+    },
+    {
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "checksum": "73b9d4c80a045e0462f48f761ed6c0d6c8859928bad75dae4728cbf2d8239383"
     },
     {
       "file": "UALBF/QPN/Obstruction.lean",
@@ -1681,6 +1709,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "3489ae89b4bfd2b6987476132d2707d1f59414a7d5732f1a060e616b8e0d8ecf",
+  "verified_logic_hash": "66993051709ae1216cf008aaef5344292862e896d89eaa2f3b8d3a5de01048bd",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

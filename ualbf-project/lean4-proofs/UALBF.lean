@@ -25,6 +25,7 @@ import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.ReflectiveCertCore
 import UALBF.QPN.ReflectiveCertSoundness
+import UALBF.QPN.LargestPrimeFactor
 import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.Div3Omega8Core
 import UALBF.QPN.Div3Omega8Verifier
