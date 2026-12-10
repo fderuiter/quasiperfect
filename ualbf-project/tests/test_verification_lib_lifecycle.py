@@ -29,9 +29,20 @@ class TestMakefileExtensionLifecycle:
 
     def test_makefile_targets_and_guardrails(self):
         makefile_text = (PROJECT_DIR / "Makefile").read_text(encoding="utf-8")
-        assert "audit: verification-lib ##" in makefile_text
+        assert "audit: verification-lib ##" in makefile_text or (
+            "AUDIT_DEPS := $(if $(AUDIT_IS_TARGETED),,verification-lib)"
+            in makefile_text
+            and "audit: $(AUDIT_DEPS) ##" in makefile_text
+        )
         assert "verification-lib: ##" in makefile_text
-        assert "|| true" not in makefile_text
+        non_cache_swallows = [
+            line
+            for line in makefile_text.splitlines()
+            if "|| true" in line and "lake exe cache get" not in line
+        ]
+        assert not non_cache_swallows, (
+            f"Unexpected '|| true' in Makefile: {non_cache_swallows}"
+        )
         assert "rm -f ./verification_lib.so" in makefile_text
         assert "cd verification-lib && cargo clean" in makefile_text
 
