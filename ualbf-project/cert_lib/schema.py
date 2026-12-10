@@ -236,6 +236,8 @@ CORE_THEOREMS = [
     "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
     "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
+    "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
     "UALBF.QPN.SmallestPrimeBound.qpn_minPrime_ge_3",
     "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_minPrime_eq_3",
     "UALBF.QPN.SmallestPrimeBound.qpn_omega_le_14_minPrime_le_5",

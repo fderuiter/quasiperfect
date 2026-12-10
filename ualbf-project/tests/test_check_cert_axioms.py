@@ -7,31 +7,48 @@ import check_cert_axioms
 
 
 def _valid_lean_output() -> str:
-    return (
+    lines = [
         "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : "
-        "∀ N < 10 ^ 10, ¬IsQuasiperfect N\n"
-        "'UALBF.Certificate.Soundness.checkCert_sound' depends on axioms: "
-        "[propext, Classical.choice, Quot.sound]\n"
-        "'UALBF.Certificate.Soundness.checkShardedCert_sound' depends on axioms: "
-        "[propext, Classical.choice, Quot.sound]\n"
-        "'UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10' depends on axioms: "
-        "[propext, Classical.choice, Quot.sound]\n"
-    )
+        "∀ N < 10 ^ 10, ¬IsQuasiperfect N",
+        *(
+            f"'{thm}' depends on axioms: [propext, Classical.choice, Quot.sound]"
+            for thm in check_cert_axioms.TARGET_THEOREMS
+        ),
+    ]
+    return "\n".join(lines) + "\n"
 
 
-def test_build_lean_check_input_checks_type_and_all_three_theorems() -> None:
+def test_build_lean_check_input_checks_type_and_all_theorems() -> None:
     script = check_cert_axioms.build_lean_check_input()
-    assert "import UALBF.Certificate.Bound10Cert" in script
+    for mod in check_cert_axioms.AUDIT_MODULES:
+        assert f"import {mod}" in script
     assert (
         "#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : "
         "∀ N < 10 ^ 10, ¬ UALBF.IsQuasiperfect N)"
     ) in script
     for thm in check_cert_axioms.TARGET_THEOREMS:
         assert f"#print axioms {thm}" in script
+    assert "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound" in script
+    assert "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19" in script
+    assert "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3" in script
+    assert "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3" in script
+    assert (
+        "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional"
+        in script
+    )
 
 
 def test_validate_axiom_output_accepts_standard_axioms() -> None:
     assert check_cert_axioms.validate_axiom_output(_valid_lean_output()) == []
+
+
+def test_validate_axiom_output_accepts_multiline_wrapped_axioms() -> None:
+    wrapped = _valid_lean_output().replace(
+        "[propext, Classical.choice, Quot.sound]",
+        "[propext,\n Classical.choice,\n Quot.sound]",
+        2,
+    )
+    assert check_cert_axioms.validate_axiom_output(wrapped) == []
 
 
 def test_validate_axiom_output_rejects_forbidden_axioms() -> None:
@@ -58,7 +75,11 @@ def test_validate_axiom_output_rejects_sorry_and_custom_axioms() -> None:
 def test_validate_axiom_output_rejects_missing_theorem() -> None:
     incomplete = "\n".join(_valid_lean_output().splitlines()[:-1]) + "\n"
     errors = check_cert_axioms.validate_axiom_output(incomplete)
-    assert any("Expected 3 axiom reports, got 2" in err for err in errors)
+    expected = len(check_cert_axioms.TARGET_THEOREMS)
+    assert any(
+        f"Expected {expected} axiom reports, got {expected - 1}" in err
+        for err in errors
+    )
 
 
 def test_main_propagates_lean_nonzero_exit() -> None:
