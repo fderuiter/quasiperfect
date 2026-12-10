@@ -105,9 +105,19 @@ jobs:
         uses: ./.github/actions/setup-python
 
       - name: Install actionlint
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
-        with:
-          tool: actionlint
+        run: |
+          set -euo pipefail
+          ACTIONLINT_VERSION="1.7.12"
+          ACTIONLINT_SHA256="8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          curl -fsSL \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            -o "${TMP_DIR}/actionlint.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${TMP_DIR}/actionlint.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/actionlint-bin"
+          tar -xzf "${TMP_DIR}/actionlint.tar.gz" -C "${RUNNER_TEMP}/actionlint-bin" actionlint
+          echo "${RUNNER_TEMP}/actionlint-bin" >> "${GITHUB_PATH}"
 
       - name: Run Shell, Action, and YAML Linters
         run: |
