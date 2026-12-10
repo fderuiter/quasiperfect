@@ -1,0 +1,26 @@
+import UALBF.QPN.Div3Omega8Verifier
+import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.Div3Omega8CertAssembly
+
+/-! Pure-kernel sharded certificate theorem for `3 ∣ N, ω(N) = 7` outside the
+    explicitly isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`.
+    All 79 shard modules (`Div3Omega8CertShard0..78`) and `Div3Omega8CertAssembly`
+    are Mathlib-free and verified strictly by Lean 4 kernel reduction (zero `sorry`,
+    zero `native_decide`). -/
+
+namespace UALBF.QPN.Div3Omega8.Div3Omega8Cert
+
+open UALBF.QPN.Div3Omega8
+
+/-- Conditional pure-kernel machine-checked lower bound: every 3-divisible quasiperfect
+    number outside the isolated high-exponent Fermat-stem predicate `FermatStemHighExp N`
+    has at least `8` distinct prime factors. -/
+theorem qpn_div_3_omega_ge_8_outside_fermat_high_exp {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N) (hnot : ¬ FermatStemHighExp N) :
+    8 ≤ N.primeFactors.card := by
+  have hge7 : 7 ≤ N.primeFactors.card := UALBF.QPN.PrasadSunitha.qpn_omega_bound h_qpn
+  have hne7 : N.primeFactors.card ≠ 7 :=
+    checkDiv3Omega8_conditional_sound rootSkeleton shardSpecs shardMap cert_ok N h_qpn h3 hnot
+  omega
+
+end UALBF.QPN.Div3Omega8.Div3Omega8Cert

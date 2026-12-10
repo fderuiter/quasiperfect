@@ -98,6 +98,7 @@ struct BundleControllerState {
     root_eliminated: u64,
     pending: VecDeque<ShardChildTask>,
     in_flight: HashMap<usize, InFlightShard>, // worker_id -> InFlightShard
+    completing_shards: usize,
     completed: HashMap<String, DistributedCompletedShard>,
     retry_counts: HashMap<String, usize>,
     next_work_unit_id: usize,
@@ -140,7 +141,7 @@ impl BundleControllerState {
     }
 
     fn is_all_done(&self) -> bool {
-        self.pending.is_empty() && self.in_flight.is_empty()
+        self.pending.is_empty() && self.in_flight.is_empty() && self.completing_shards == 0
     }
 }
 
@@ -217,6 +218,7 @@ fn initialize_bundle_state(
             root_eliminated: ckpt.root_eliminated,
             pending,
             in_flight: HashMap::new(),
+            completing_shards: 0,
             completed,
             retry_counts: HashMap::new(),
             next_work_unit_id: 1,
@@ -251,6 +253,7 @@ fn initialize_bundle_state(
         root_eliminated: init.eliminated_branches,
         pending,
         in_flight: HashMap::new(),
+        completing_shards: 0,
         completed: HashMap::new(),
         retry_counts: HashMap::new(),
         next_work_unit_id: 1,
@@ -398,6 +401,8 @@ fn handle_bundle_worker_connection(
     }
 
     let _ = reader.set_read_timeout(Some(Duration::from_millis(250)));
+    let mut finished_since: Option<Instant> = None;
+    let finished_grace = Duration::from_millis(DEFAULT_WAIT_FOR_WORK_RETRY_MS * 5);
 
     loop {
         match recv_message::<_, Message>(&mut reader) {
@@ -454,7 +459,7 @@ fn handle_bundle_worker_connection(
                             },
                         );
                         Message::ShardWorkUnit(assignment)
-                    } else if !st.in_flight.is_empty() {
+                    } else if !st.in_flight.is_empty() || st.completing_shards > 0 {
                         Message::WaitForWork {
                             retry_after_ms: DEFAULT_WAIT_FOR_WORK_RETRY_MS,
                         }
@@ -526,6 +531,7 @@ fn handle_bundle_worker_connection(
                                 && inf.attempt_id == attempt_id
                                 && inf.task.shard_id == shard_id =>
                         {
+                            st.completing_shards += 1;
                             st.in_flight.remove(&worker_id)
                         }
                         _ => None,
@@ -557,6 +563,7 @@ fn handle_bundle_worker_connection(
                     let mut st = state
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    st.completing_shards = st.completing_shards.saturating_sub(1);
                     st.in_flight.insert(worker_id, inflight);
                     requeue_worker_inflight(
                         &mut st,
@@ -572,6 +579,7 @@ fn handle_bundle_worker_connection(
                     let mut st = state
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    st.completing_shards = st.completing_shards.saturating_sub(1);
                     st.failed_error = Some(format!(
                         "Failed to write shard '{}': {}",
                         shard_path.display(),
@@ -603,6 +611,7 @@ fn handle_bundle_worker_connection(
                         st.pending.push_back(child);
                     }
                 }
+                st.completing_shards = st.completing_shards.saturating_sub(1);
                 if let Err(e) = st.save_checkpoint(&checkpoint_path) {
                     st.failed_error = Some(e);
                     is_finished.store(true, Ordering::Release);
@@ -654,7 +663,10 @@ fn handle_bundle_worker_connection(
                     || e.kind() == std::io::ErrorKind::TimedOut =>
             {
                 if is_finished.load(Ordering::Acquire) {
-                    break;
+                    let started = *finished_since.get_or_insert_with(Instant::now);
+                    if started.elapsed() >= finished_grace {
+                        break;
+                    }
                 }
                 continue;
             }
@@ -764,7 +776,7 @@ pub fn run_bundle_controller(
                     let st = state
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    st.in_flight.is_empty()
+                    st.in_flight.is_empty() && st.completing_shards == 0
                 };
                 if in_flight_empty || started.elapsed() >= options.drain_timeout {
                     break;

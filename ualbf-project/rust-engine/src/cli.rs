@@ -314,6 +314,11 @@ pub struct EngineCli {
     #[arg(long = "coprime-3", requires = "emit_omega_cert")]
     pub coprime_3: bool,
 
+    /// In `3 | N, omega(N) = 7` mode, isolate the residual high-exponent Fermat-stem predicate
+    /// via `Div3Cert.assumeNotFermatHighExp` (verified by `checkDiv3Omega8_conditional_sound`).
+    #[arg(long = "isolate-fermat-high-exp", requires = "emit_omega_cert")]
+    pub isolate_fermat_high_exp: bool,
+
     /// Maximum AST node budget per emitted shard (used with `--emit-omega-cert`, `--emit-proof-tree-bundle`, or `--proof-tree-bundle-dir`; env: UALBF_MAX_SHARD_NODES).
     #[arg(long = "max-shard-nodes", requires = "shard_budget_owner")]
     pub max_shard_nodes: Option<usize>,
@@ -1075,6 +1080,7 @@ mod tests {
             "threads",
             "shard_depth",
             "coprime_3",
+            "isolate_fermat_high_exp",
             "max_shard_nodes",
             "max_shard_bytes",
         ];

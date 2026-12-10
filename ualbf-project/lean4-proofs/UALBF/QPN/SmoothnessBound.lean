@@ -79,7 +79,7 @@ private lemma sigma_pp_mul_sub_one' {p e : ℕ} (hp : p.Prime) :
   linarith
 
 /-- If `a ∣ b` with `1 ≤ a` and `1 ≤ b`, then `σ(p^(a - 1)) ∣ σ(p^(b - 1))`. -/
-private lemma sigma_pp_dvd_sigma_pp_of_dvd {p a b : ℕ} (hp : p.Prime)
+lemma sigma_pp_dvd_sigma_pp_of_dvd {p a b : ℕ} (hp : p.Prime)
     (ha : 1 ≤ a) (hb : 1 ≤ b) (hdvd : a ∣ b) :
     sigma (p ^ (a - 1)) ∣ sigma (p ^ (b - 1)) := by
   have hp_sub : 0 < p - 1 := by have := hp.two_le; omega

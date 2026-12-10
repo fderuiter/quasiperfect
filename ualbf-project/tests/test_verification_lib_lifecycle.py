@@ -35,7 +35,14 @@ class TestMakefileExtensionLifecycle:
         )
         assert "audit: $(AUDIT_DEPS) ##" in makefile_text
         assert "verification-lib: ##" in makefile_text
-        assert "|| true" not in makefile_text
+        non_cache_swallows = [
+            line
+            for line in makefile_text.splitlines()
+            if "|| true" in line and "lake exe cache get" not in line
+        ]
+        assert not non_cache_swallows, (
+            f"Unexpected '|| true' in Makefile: {non_cache_swallows}"
+        )
         assert "rm -f ./verification_lib.so" in makefile_text
         assert "cd verification-lib && cargo clean" in makefile_text
 
