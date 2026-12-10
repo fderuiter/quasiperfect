@@ -1,14 +1,19 @@
 """Lean 4 compiled proof-tree validator discovery and execution."""
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import queue
+import select
 import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -16,6 +21,8 @@ import cli_util
 from verifier_lib import resolve_verify_cert_attr
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CHECKPOINT_FSYNC_BATCH_SIZE = 64
+_CHECKPOINT_FSYNC_INTERVAL_SEC = 1.0
 
 
 def find_lean_validator(base_dir: str | None = None) -> str | None:
@@ -141,31 +148,186 @@ def _write_json_atomic(path: str, payload: dict) -> None:
         raise
 
 
+def _checkpoint_journal_path(checkpoint_path: str) -> str:
+    return f"{checkpoint_path}.journal"
+
+
+def _replay_ndjson_journal(
+    path: str,
+    manifest_sha256: str,
+    root_sha256: str,
+    verified: dict[str, str],
+) -> None:
+    """Replay complete, newline-terminated NDJSON journal records matching
+    `(manifest_sha256, root_sha256)`. Partial/unterminated or malformed lines
+    are silently ignored so crash recovery never trusts torn writes."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            header_matches = False
+            for raw_line in handle:
+                if not raw_line.endswith("\n"):
+                    continue
+                stripped = raw_line.strip()
+                if not stripped:
+                    continue
+                try:
+                    entry = json.loads(stripped)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                rec_type = entry.get("type")
+                if rec_type == "header":
+                    header_matches = (
+                        entry.get("manifest_sha256") == manifest_sha256
+                        and entry.get("root_sha256") == root_sha256
+                    )
+                elif header_matches and rec_type == "shard":
+                    sid = entry.get("shard_id")
+                    sha = entry.get("sha256")
+                    if isinstance(sid, str) and isinstance(sha, str):
+                        verified[sid] = sha
+    except (OSError, UnicodeDecodeError):
+        return
+
+
 def _load_bundle_checkpoint(
     checkpoint_path: str, manifest_sha256: str, root_sha256: str
 ) -> dict[str, str]:
-    if not os.path.isfile(checkpoint_path):
-        return {}
-    try:
-        with open(checkpoint_path, encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    if (
-        data.get("manifest_sha256") != manifest_sha256
-        or data.get("root_sha256") != root_sha256
-    ):
-        return {}
-    verified = data.get("verified_shards")
-    if not isinstance(verified, dict):
-        return {}
-    return {
-        str(k): str(v)
-        for k, v in verified.items()
-        if isinstance(k, str) and isinstance(v, str)
-    }
+    verified: dict[str, str] = {}
+    if os.path.isfile(checkpoint_path):
+        try:
+            with open(checkpoint_path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except json.JSONDecodeError:
+            _replay_ndjson_journal(
+                checkpoint_path, manifest_sha256, root_sha256, verified
+            )
+        except (OSError, UnicodeDecodeError):
+            data = None
+        else:
+            if (
+                isinstance(data, dict)
+                and data.get("manifest_sha256") == manifest_sha256
+                and data.get("root_sha256") == root_sha256
+                and isinstance(data.get("verified_shards"), dict)
+            ):
+                for k, v in data["verified_shards"].items():
+                    if isinstance(k, str) and isinstance(v, str):
+                        verified[k] = v
+
+    journal_path = _checkpoint_journal_path(checkpoint_path)
+    if os.path.isfile(journal_path):
+        _replay_ndjson_journal(journal_path, manifest_sha256, root_sha256, verified)
+    return verified
+
+
+class _CheckpointJournal:
+    """Append-only NDJSON checkpoint journal with batched `os.fsync` and final
+    atomic compaction into the target checkpoint path."""
+
+    def __init__(
+        self,
+        checkpoint_path: str,
+        manifest_sha256: str,
+        root_sha256: str,
+        bound: str,
+        total_shards: int,
+        batch_size: int = _CHECKPOINT_FSYNC_BATCH_SIZE,
+        fsync_interval_sec: float = _CHECKPOINT_FSYNC_INTERVAL_SEC,
+    ) -> None:
+        self.checkpoint_path = checkpoint_path
+        self.journal_path = _checkpoint_journal_path(checkpoint_path)
+        self.batch_size = max(1, batch_size)
+        self.fsync_interval_sec = fsync_interval_sec
+        self._unflushed = 0
+        self._last_fsync = time.monotonic()
+
+        parent = os.path.dirname(os.path.abspath(self.journal_path))
+        os.makedirs(parent, exist_ok=True)
+        self._stack = contextlib.ExitStack()
+        fd = os.open(
+            self.journal_path,
+            os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+            0o644,
+        )
+        self._handle: Any = self._stack.enter_context(
+            os.fdopen(fd, "w", encoding="utf-8")
+        )
+        header = {
+            "type": "header",
+            "manifest_sha256": manifest_sha256,
+            "root_sha256": root_sha256,
+            "bound": bound,
+            "total_shards": total_shards,
+        }
+        self._handle.write(json.dumps(header, separators=(",", ":")) + "\n")
+        self._unflushed += 1
+
+    def record_shard(self, shard_id: str, sha256: str) -> None:
+        if self._handle is None:
+            return
+        line = (
+            json.dumps(
+                {"type": "shard", "shard_id": shard_id, "sha256": sha256},
+                separators=(",", ":"),
+            )
+            + "\n"
+        )
+        self._handle.write(line)
+        self._unflushed += 1
+        now = time.monotonic()
+        if (
+            self._unflushed >= self.batch_size
+            or (now - self._last_fsync) >= self.fsync_interval_sec
+        ):
+            self.sync()
+
+    def sync(self) -> None:
+        if self._handle is None:
+            return
+        self._handle.flush()
+        os.fsync(self._handle.fileno())
+        self._unflushed = 0
+        self._last_fsync = time.monotonic()
+
+    def close(self) -> None:
+        if self._handle is None:
+            return
+        try:
+            if self._unflushed > 0:
+                self.sync()
+        finally:
+            self._stack.close()
+            self._handle = None
+
+    def compact_and_remove(self, payload: dict[str, Any]) -> None:
+        self.close()
+        _write_json_atomic(self.checkpoint_path, payload)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(self.journal_path)
+
+
+def _read_line_bytes_with_timeout(stream: Any, timeout: float | None) -> bytes | None:
+    """Read a single newline-terminated line from an unbuffered binary stream.
+    Returns `None` on timeout, `b""` on EOF."""
+    if timeout is None:
+        return bytes(stream.readline())
+    deadline = time.monotonic() + timeout
+    buf = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        ready, _, _ = select.select([stream], [], [], remaining)
+        if not ready:
+            return None
+        chunk = stream.read(1)
+        if not chunk:
+            return bytes(buf)
+        buf.extend(chunk)
+        if chunk == b"\n":
+            return bytes(buf)
 
 
 def _resolve_validator_binary(validator_bin: str | None = None) -> tuple[str, str]:
@@ -427,50 +589,173 @@ def verify_proof_tree_bundle(
             f"Resuming sharded verification: {resumed_count}/{len(shards)} shard(s) already verified with matching on-disk SHA-256."
         )
 
-    def _verify_one_shard(
-        spec: dict,
-    ) -> tuple[str, str, subprocess.CompletedProcess[str]]:
-        sid = spec["shard_id"]
-        proc = _run_validator_cmd(
-            [validator_path, "--proof-tree-shard", manifest_path, sid],
-            env=env,
-            timeout=timeout,
-            context_label=f"shard '{sid}' in '{manifest_path}'",
-        )
-        return sid, spec["sha256"], proc
-
     newly_verified_count = 0
     if pending_specs:
         pool_workers = min(effective_workers, len(pending_specs))
-        with ThreadPoolExecutor(max_workers=pool_workers) as executor:
-            futures = {
-                executor.submit(_verify_one_shard, spec): spec for spec in pending_specs
-            }
-            for future in as_completed(futures):
-                sid, expected_sha, proc = future.result()
-                if proc.stdout:
-                    print(proc.stdout.rstrip())
-                if proc.returncode != 0:
-                    if proc.stderr:
-                        print(proc.stderr.rstrip(), file=sys.stderr)
-                    raise cli_util.CLIInputError(
-                        f"ERROR: Lean 4 shard checker rejected shard '{sid}' in '{manifest_path}' (exit code {proc.returncode}).",
-                        error_code="proof_tree_shard_rejected",
-                        exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
-                    )
-                verified_shards[sid] = expected_sha
-                newly_verified_count += 1
-                if checkpoint_path:
-                    _write_json_atomic(
-                        checkpoint_path,
-                        {
-                            "manifest_sha256": manifest_sha256,
-                            "root_sha256": root_sha256,
-                            "bound": str(manifest["bound"]),
-                            "total_shards": len(shards),
-                            "verified_shards": verified_shards,
-                        },
-                    )
+        work_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+        for spec in pending_specs:
+            work_queue.put(spec)
+        stop_event = threading.Event()
+        state_lock = threading.Lock()
+        subproc_mod = resolve_verify_cert_attr("subprocess", subprocess)
+        journal: _CheckpointJournal | None = (
+            _CheckpointJournal(
+                checkpoint_path=checkpoint_path,
+                manifest_sha256=manifest_sha256,
+                root_sha256=root_sha256,
+                bound=str(manifest["bound"]),
+                total_shards=len(shards),
+            )
+            if checkpoint_path
+            else None
+        )
+
+        def _worker_loop() -> None:
+            nonlocal newly_verified_count
+            try:
+                proc = subproc_mod.Popen(
+                    [validator_path, "--proof-tree-shards-batch", manifest_path],
+                    env=env,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    bufsize=0,
+                )
+            except OSError as exc:
+                stop_event.set()
+                raise cli_util.CLIInputError(
+                    f"ERROR: Failed to execute Lean 4 validator '{validator_path}': {exc}",
+                    error_code="proof_tree_exec_error",
+                    exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                ) from exc
+
+            try:
+                assert proc.stdin is not None
+                assert proc.stdout is not None
+                assert proc.stderr is not None
+                while not stop_event.is_set():
+                    try:
+                        spec = work_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    sid = spec["shard_id"]
+                    expected_sha = spec["sha256"]
+                    try:
+                        proc.stdin.write(f"{sid}\n".encode())
+                        proc.stdin.flush()
+                    except OSError as exc:
+                        stop_event.set()
+                        stderr_text = proc.stderr.read().decode(
+                            "utf-8", errors="replace"
+                        )
+                        if stderr_text:
+                            print(stderr_text.rstrip(), file=sys.stderr)
+                        raise cli_util.CLIInputError(
+                            f"ERROR: Lean 4 batch validator terminated while dispatching shard '{sid}' in '{manifest_path}': {exc}",
+                            error_code="proof_tree_shard_rejected",
+                            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                        ) from exc
+
+                    raw_line = _read_line_bytes_with_timeout(proc.stdout, timeout)
+                    if raw_line is None:
+                        stop_event.set()
+                        proc.kill()
+                        raise cli_util.CLIInputError(
+                            f"ERROR: Lean 4 proof-tree checker timed out after {timeout}s while verifying shard '{sid}' in '{manifest_path}'.",
+                            error_code="proof_tree_timeout",
+                            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                        )
+                    if not raw_line:
+                        stop_event.set()
+                        stderr_text = proc.stderr.read().decode(
+                            "utf-8", errors="replace"
+                        )
+                        if stderr_text:
+                            print(stderr_text.rstrip(), file=sys.stderr)
+                        rc = proc.wait()
+                        raise cli_util.CLIInputError(
+                            f"ERROR: Lean 4 shard checker exited unexpectedly while verifying shard '{sid}' in '{manifest_path}' (exit code {rc}).",
+                            error_code="proof_tree_shard_rejected",
+                            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                        )
+
+                    try:
+                        resp = json.loads(raw_line.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                        stop_event.set()
+                        raise cli_util.CLIInputError(
+                            f"ERROR: Malformed response from Lean 4 batch validator for shard '{sid}': {exc}",
+                            error_code="proof_tree_shard_rejected",
+                            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                        ) from exc
+
+                    if not isinstance(resp, dict) or not resp.get("ok"):
+                        raw_err = resp.get("error") if isinstance(resp, dict) else None
+                        err_msg = (
+                            raw_err
+                            if isinstance(raw_err, str)
+                            else f"Shard '{sid}' rejected."
+                        )
+                        print(err_msg.rstrip(), file=sys.stderr)
+                        stop_event.set()
+                        raise cli_util.CLIInputError(
+                            f"ERROR: Lean 4 shard checker rejected shard '{sid}' in '{manifest_path}'.",
+                            error_code="proof_tree_shard_rejected",
+                            exit_code=cli_util.EXIT_RUNTIME_IO_ERROR,
+                        )
+
+                    msg = resp.get("message")
+                    with state_lock:
+                        if isinstance(msg, str) and msg:
+                            print(msg.rstrip())
+                        verified_shards[sid] = expected_sha
+                        newly_verified_count += 1
+                        if journal is not None:
+                            journal.record_shard(sid, expected_sha)
+            finally:
+                try:
+                    if proc.stdin is not None:
+                        proc.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    if stop_event.is_set():
+                        proc.terminate()
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                for pipe in (proc.stdout, proc.stderr):
+                    if pipe is not None:
+                        with contextlib.suppress(OSError):
+                            pipe.close()
+
+        try:
+            with ThreadPoolExecutor(max_workers=pool_workers) as executor:
+                futures = [executor.submit(_worker_loop) for _ in range(pool_workers)]
+                first_exc: BaseException | None = None
+                for future in as_completed(futures):
+                    worker_exc = future.exception()
+                    if worker_exc is not None and first_exc is None:
+                        first_exc = worker_exc
+                        stop_event.set()
+                if first_exc is not None:
+                    raise first_exc
+        except BaseException:
+            if journal is not None:
+                journal.close()
+            raise
+
+        if journal is not None:
+            journal.compact_and_remove(
+                {
+                    "manifest_sha256": manifest_sha256,
+                    "root_sha256": root_sha256,
+                    "bound": str(manifest["bound"]),
+                    "total_shards": len(shards),
+                    "verified_shards": verified_shards,
+                }
+            )
     elif checkpoint_path:
         _write_json_atomic(
             checkpoint_path,
@@ -482,6 +767,8 @@ def verify_proof_tree_bundle(
                 "verified_shards": verified_shards,
             },
         )
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(_checkpoint_journal_path(checkpoint_path))
 
     print(
         f"✓ Sharded proof-tree bundle verified: no quasiperfect number exists for N ≤ {manifest['bound']} "

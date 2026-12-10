@@ -828,13 +828,13 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "7f1303713bf9fa02040e2db5cccc136a96b5ff5502f514d78b026d69300d9002"
+      "checksum": "69c5b05c902f0a8f2a53a6459d72b59eb9b8090e11b432686f2323f479161a44"
     },
     {
       "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "7f1303713bf9fa02040e2db5cccc136a96b5ff5502f514d78b026d69300d9002"
+      "checksum": "69c5b05c902f0a8f2a53a6459d72b59eb9b8090e11b432686f2323f479161a44"
     },
     {
       "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
@@ -878,11 +878,11 @@
     },
     {
       "file": "UALBF/Certificate/Checker.lean",
-      "checksum": "a190edcc62a0f48a358e8c04a16c94d0dfd9f72a32bcc11f82e715182a4dc90f"
+      "checksum": "ae2f57e2b767bc884459668f126e23c5f49c6d3059cd2f33f9ca2fbebd5e849c"
     },
     {
       "file": "UALBF/Certificate/Core.lean",
-      "checksum": "830089608102f718be1ad5be9e9fffd74dc2e36500da1b8c9d3f2f1a0607baa6"
+      "checksum": "6d1ad04b873ab2a6d4e457f10bcf57e4f59290885abf1c383c724794bd95a19e"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
@@ -890,7 +890,7 @@
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "7f1303713bf9fa02040e2db5cccc136a96b5ff5502f514d78b026d69300d9002"
+      "checksum": "69c5b05c902f0a8f2a53a6459d72b59eb9b8090e11b432686f2323f479161a44"
     },
     {
       "file": "UALBF/Engine/Bipartition.lean",
@@ -1482,7 +1482,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree/bundle.rs",
-      "checksum": "0a81ffec923a97214ba90a00625a6a0107d9b5ed04cd97576d67845a401c6f27"
+      "checksum": "1290ae4b1ed9782477f22117216ba98ea3f96928f948792d3e3bec0dc5cc1d80"
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree/leaves.rs",
@@ -1638,7 +1638,7 @@
     },
     {
       "file": "rust-engine/src/proof_tree_io.rs",
-      "checksum": "053e2e04ff793f9c42d719889cccda2a1b5b8e859ab52d2e9c8bb0290587354f"
+      "checksum": "7eb1e152b243fc3516970043cf9f2a4e0cfbea94b91643694b75e3f45103b100"
     },
     {
       "file": "rust-engine/src/pruning_dispatch.rs",
@@ -1709,6 +1709,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "de442f94d1b92b6b9140692a39df11ce609db13571698ad478a73e064910e67f",
+  "verified_logic_hash": "3f5210a09ef0a7893def0eb4207693159367e3bbf175b9ad496b09772e44f87d",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

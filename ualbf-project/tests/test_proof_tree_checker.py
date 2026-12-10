@@ -770,6 +770,191 @@ class TestShardedProofTreeBundleVerification:
         assert proc.returncode != 0
         assert "shard_ref" in (proc.stdout + proc.stderr)
 
+    def test_shards_batch_mode_verifies_and_rejects_missing_tampered_and_invalid_utf8(
+        self, tmp_path
+    ):
+        validator_bin = find_lean_validator()
+        if not validator_bin:
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        env = _build_validator_env(base_dir)
+
+        bundle_dir = tmp_path / "bundle_batch"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+
+        # 1. Verify multiple shards in a single persistent process
+        proc_ok = subprocess.run(
+            [validator_bin, "--proof-tree-shards-batch", str(manifest_path)],
+            input="shard_000000\nshard_000001\n",
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert proc_ok.returncode == 0, f"stderr:\n{proc_ok.stderr}"
+        lines = [json.loads(line) for line in proc_ok.stdout.splitlines() if line]
+        assert [r["shard_id"] for r in lines] == ["shard_000000", "shard_000001"]
+        assert all(r["ok"] is True for r in lines)
+
+        # 2. Missing shard ID is rejected with ok=false and non-zero exit code
+        proc_missing = subprocess.run(
+            [validator_bin, "--proof-tree-shards-batch", str(manifest_path)],
+            input="shard_000000\nshard_missing\n",
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert proc_missing.returncode == 1
+        missing_lines = [
+            json.loads(line) for line in proc_missing.stdout.splitlines() if line
+        ]
+        assert missing_lines[0]["ok"] is True
+        assert missing_lines[1]["ok"] is False
+        assert "not found" in missing_lines[1]["error"]
+
+        # 3. Invalid UTF-8 bytes in a shard (even with matching SHA-256) fail closed
+        invalid_utf8 = b"\xff\xfe\xfd\x80"
+        shard0_path = bundle_dir / "shards" / "shard_000000.json"
+        shard0_path.write_bytes(invalid_utf8)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["shards"][0]["sha256"] = hashlib.sha256(invalid_utf8).hexdigest()
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+        proc_utf8_shard = subprocess.run(
+            [validator_bin, "--proof-tree-shards-batch", str(manifest_path)],
+            input="shard_000000\n",
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert proc_utf8_shard.returncode == 1
+        utf8_res = json.loads(proc_utf8_shard.stdout.strip())
+        assert utf8_res["ok"] is False
+        assert "Invalid UTF-8" in utf8_res["error"]
+
+        # 4. Invalid UTF-8 bytes in root skeleton (even with matching SHA-256) fail closed
+        root_path = bundle_dir / "root.json"
+        root_path.write_bytes(invalid_utf8)
+        manifest["root_sha256"] = hashlib.sha256(invalid_utf8).hexdigest()
+        manifest_path.write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+        proc_utf8_root = _run_validator(["--proof-tree-skeleton", str(manifest_path)])
+        assert proc_utf8_root.returncode == 1
+        assert "Invalid UTF-8" in proc_utf8_root.stderr
+
+    def test_persistent_worker_count_and_legacy_and_journal_resume(
+        self, tmp_path, monkeypatch
+    ):
+        if not find_lean_validator():
+            pytest.skip("Compiled Lean 4 validator binary not built")
+
+        bundle_dir = tmp_path / "bundle_workers"
+        manifest_path = _write_valid_sharded_bundle(bundle_dir)
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+        root_sha = manifest["root_sha256"]
+
+        real_popen = subprocess.Popen
+        spawned_cmds: list[list[str]] = []
+
+        def _counting_popen(cmd, *args, **kwargs):
+            cmd_list = list(cmd)
+            if "--proof-tree-shards-batch" in cmd_list:
+                spawned_cmds.append(cmd_list)
+            return real_popen(cmd, *args, **kwargs)
+
+        monkeypatch.setattr(verify_cert.subprocess, "Popen", _counting_popen)
+
+        # 1. workers=1 spawns at most 1 batch worker for 2 pending shards
+        ckpt_path = tmp_path / "workers_ckpt.json"
+        summary1 = verify_proof_tree_bundle(
+            str(bundle_dir), workers=1, checkpoint_path=str(ckpt_path)
+        )
+        assert summary1["newly_verified_shards"] == 2
+        assert len(spawned_cmds) == 1
+        assert "--proof-tree-shards-batch" in spawned_cmds[0]
+        assert ckpt_path.is_file()
+        assert not (tmp_path / "workers_ckpt.json.journal").exists()
+
+        # 2. workers=4 with 2 pending shards spawns at most min(4, 2) = 2 workers
+        spawned_cmds.clear()
+        ckpt_path.unlink()
+        summary2 = verify_proof_tree_bundle(
+            str(bundle_dir), workers=4, checkpoint_path=str(ckpt_path)
+        )
+        assert summary2["newly_verified_shards"] == 2
+        assert len(spawned_cmds) == 2
+
+        # 3. Resume from legacy JSON checkpoint with 1 verified shard spawns 1 worker
+        spawned_cmds.clear()
+        legacy_ckpt = tmp_path / "legacy_ckpt.json"
+        legacy_ckpt.write_text(
+            json.dumps(
+                {
+                    "manifest_sha256": manifest_sha,
+                    "root_sha256": root_sha,
+                    "bound": "100",
+                    "total_shards": 2,
+                    "verified_shards": {
+                        "shard_000000": manifest["shards"][0]["sha256"]
+                    },
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        summary_legacy = verify_proof_tree_bundle(
+            str(bundle_dir), workers=4, checkpoint_path=str(legacy_ckpt)
+        )
+        assert summary_legacy["resumed_shards"] == 1
+        assert summary_legacy["newly_verified_shards"] == 1
+        assert len(spawned_cmds) == 1
+
+        # 4. Resume from NDJSON journal with a truncated partial trailing line
+        spawned_cmds.clear()
+        journal_ckpt = tmp_path / "journal_ckpt.json"
+        journal_file = tmp_path / "journal_ckpt.json.journal"
+        journal_file.write_text(
+            json.dumps(
+                {
+                    "type": "header",
+                    "manifest_sha256": manifest_sha,
+                    "root_sha256": root_sha,
+                    "bound": "100",
+                    "total_shards": 2,
+                }
+            )
+            + "\n"
+            + json.dumps(
+                {
+                    "type": "shard",
+                    "shard_id": "shard_000000",
+                    "sha256": manifest["shards"][0]["sha256"],
+                }
+            )
+            + "\n"
+            + '{"type":"shard","shard_id":"shard_000001","sha256":"truncated',
+            encoding="utf-8",
+        )
+        summary_journal = verify_proof_tree_bundle(
+            str(bundle_dir), workers=4, checkpoint_path=str(journal_ckpt)
+        )
+        assert summary_journal["resumed_shards"] == 1
+        assert summary_journal["newly_verified_shards"] == 1
+        assert len(spawned_cmds) == 1
+        assert journal_ckpt.is_file()
+        assert not journal_file.exists()
+        compacted = json.loads(journal_ckpt.read_text(encoding="utf-8"))
+        assert set(compacted["verified_shards"].keys()) == {
+            "shard_000000",
+            "shard_000001",
+        }
+
 
 class TestValidatorDiscovery:
     @staticmethod
