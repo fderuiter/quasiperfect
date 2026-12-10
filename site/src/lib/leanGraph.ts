@@ -205,6 +205,17 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
   },
   {
+    id: 'MultiplicityBounds',
+    label: 'QPN.MultiplicityBounds',
+    file: 'UALBF/QPN/MultiplicityBounds.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 10,
+    summary:
+      'Partitioned and unconditional bounds on omega(2N+1), Omega(2N+1) (>= 7/8/15), Omega(N) (>= 16/20/30), and tau(N) (>= 3645/15309/14348907).',
+    imports: ['Basic', 'BasicProperties', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
     id: 'Bipartition',
     label: 'Engine.Bipartition',
     file: 'UALBF/Engine/Bipartition.lean',
