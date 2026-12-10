@@ -774,36 +774,35 @@ fn execute_worker_assignment(
         s.begin_unit();
     }
 
-    crate::dfs_tree::explore_prefix_with_shutdown(
+    crate::dfs_tree::explore_prefix_with_shutdown(crate::dfs_tree::ExploreParams {
         start_bound,
         end_bound,
-        &mut prefix,
-        part_ctx.components,
+        curr: &mut prefix,
+        components: part_ctx.components,
         stop_threshold,
         target_min,
         target_bound,
         illegal_valuations,
-        part_ctx.suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &boundary_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        part_ctx.total_weight_scaled,
+        suffix_abundance: part_ctx.suffix_abundance,
+        count: &count,
+        pruned_count: &pruned_count,
+        abundance_pruned: &abundance_pruned,
+        boundary_pruned: &boundary_pruned,
+        completed_weight_scaled: &completed_weight_scaled,
+        math_interruptions: &math_interruptions,
+        total_weight_scaled: part_ctx.total_weight_scaled,
         active_primes,
-        0,
-        part_ctx.sigma_cache,
-        session.map(|s| s.event_sender()),
-        part_ctx.max_idx_3,
-        part_ctx.max_idx_5,
+        sigma_cache: part_ctx.sigma_cache,
+        reporter: session.map(|s| s.event_sender()),
+        max_idx_3: part_ctx.max_idx_3,
+        max_idx_5: part_ctx.max_idx_5,
         lazy_cache,
         backbone,
         trace_sink,
         work_unit_id,
-        range_bound.partition,
-        Some(shutdown_flag),
-    );
+        partition: range_bound.partition,
+        shutdown_flag: Some(shutdown_flag),
+    });
     let sidecar_candidates = sidecar_guard.take();
     let compositeness_witnesses = comp_guard.take();
     #[cfg(feature = "lattice")]

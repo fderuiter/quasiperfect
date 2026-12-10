@@ -264,31 +264,21 @@ fn test_raycast_inconclusive_fallback_to_dfs_search() {
     curr_inconclusive.sigma_mod5 = 1;
     curr_inconclusive.special_factor_parity = 1;
 
-    let res_inconclusive = check_and_evaluate_node(
-        &mut curr_inconclusive,
-        &comps,
-        &stop_threshold_zero,
-        &target_min,
-        &tb,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &pruned_count,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &math_interruptions,
-        1,
-        &active_primes,
-        &sigma_cache,
-        None,
-        100,
-        100,
-        &backbone,
-        None,
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx_inc = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold_zero)
+        .target_min(&target_min)
+        .target_bound(&tb)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .pruned_count(&pruned_count)
+        .math_interruptions(&math_interruptions)
+        .total_weight_scaled(1)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(100)
+        .max_idx_5(100)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let res_inconclusive = check_and_evaluate_node(&curr_inconclusive, &eval_ctx_inc.build());
     assert!(
         res_inconclusive,
         "Inconclusive raycasting must return true for DFS fallback"
@@ -300,31 +290,21 @@ fn test_raycast_inconclusive_fallback_to_dfs_search() {
     curr_handled.factors = vec![3, 5, 7, 11, 13, 17, 19];
     curr_handled.sigma_mod24 = 3;
 
-    let res_handled = check_and_evaluate_node(
-        &mut curr_handled,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &tb,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &pruned_count,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &math_interruptions,
-        1,
-        &active_primes,
-        &sigma_cache,
-        None,
-        100,
-        100,
-        &backbone,
-        None,
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx_handled = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&tb)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .pruned_count(&pruned_count)
+        .math_interruptions(&math_interruptions)
+        .total_weight_scaled(1)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(100)
+        .max_idx_5(100)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let res_handled = check_and_evaluate_node(&curr_handled, &eval_ctx_handled.build());
     assert!(
         !res_handled,
         "Handled raycasting must return false to conclude branch search"

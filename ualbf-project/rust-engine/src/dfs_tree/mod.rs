@@ -6,7 +6,9 @@ pub mod omega_cert;
 pub mod proof_tree;
 
 pub use bounds::{init_bounds, DfsTelemetry};
-pub use eval::{explore_prefix_with_shutdown, resolve_lazy_factors, LazyFactorError};
+pub use eval::{
+    explore_prefix_with_shutdown, resolve_lazy_factors, ExploreParams, LazyFactorError,
+};
 pub use lean_cert::emit_lean_sharded_cert;
 pub use omega_cert::{
     emit_omega_sharded_cert, OmegaCertError, OmegaSearchConfig, DEFAULT_OMEGA_MAX_SHARD_NODES,

@@ -1575,7 +1575,7 @@
       "rust_files": [
         "rust-engine/src/lean_ffi.rs",
         "rust-engine/src/obstruction.rs",
-        "rust-engine/src/dfs_tree/eval.rs"
+        "rust-engine/src/dfs_tree/eval/mod.rs"
       ],
       "component_hashes": {
         "rust_sieve_soundness_mod_3": "67d88ee21df0fb68bf35c482439e4c9d56c04d0a2cfd43acb55244cbf09a9819",
@@ -1589,7 +1589,7 @@
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod3Bridge.lean": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "67d88ee21df0fb68bf35c482439e4c9d56c04d0a2cfd43acb55244cbf09a9819",
-        "rust-engine/src/dfs_tree/eval.rs": "4186a66c746d630aa5202bfe3e9905fdb0ce9a0501156cce1df5cfe0e85970ff",
+        "rust-engine/src/dfs_tree/eval/mod.rs": "bcb705ca662392d10ad503e738d5918e9e0d9f31ce58e4db79614ae76840f0e8",
         "rust-engine/src/lean_ffi.rs": "607094eec2325dc26147064158a1a8cd5151abfb621d584a082f2fac93b13d65",
         "rust-engine/src/obstruction.rs": "190be08a2cc703dff9bfc17ab9773b3f48610ccf529188f6d597256c80055ea6"
       }
@@ -1650,15 +1650,27 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/bounds.rs",
-      "checksum": "a119f830dad7247f66e2334a395d8dd9ec02316cbd66ad9ae1600b5b051850c1"
+      "checksum": "08a732e14e91c886db4e7f8148749c22e795ec307587cb5fa742440ccaef2094"
     },
     {
-      "file": "rust-engine/src/dfs_tree/eval.rs",
-      "checksum": "4186a66c746d630aa5202bfe3e9905fdb0ce9a0501156cce1df5cfe0e85970ff"
+      "file": "rust-engine/src/dfs_tree/eval/driver.rs",
+      "checksum": "c6b0a69193277825f418589f6b02c06e47f468aed5f65d75162cbcdab64838e2"
+    },
+    {
+      "file": "rust-engine/src/dfs_tree/eval/lazy_factors.rs",
+      "checksum": "3e6a9e917a28e931fa953f73e499602c7d6b87f077755f75173c8e8544e16fa2"
+    },
+    {
+      "file": "rust-engine/src/dfs_tree/eval/mod.rs",
+      "checksum": "bcb705ca662392d10ad503e738d5918e9e0d9f31ce58e4db79614ae76840f0e8"
+    },
+    {
+      "file": "rust-engine/src/dfs_tree/eval/stages.rs",
+      "checksum": "38da90ec26c5725ddbda500880b0b3c56da22905a409e573bac8907c752c7ee3"
     },
     {
       "file": "rust-engine/src/dfs_tree/lean_callbacks.rs",
-      "checksum": "5dc03b4d235ec4c64996d360716a04cb0e55fef8e2c3b33533825960d250218b"
+      "checksum": "8222cb48d097c482e8e5bd7ba45c26528a08ab2c4957048d12a702a6c30f682a"
     },
     {
       "file": "rust-engine/src/dfs_tree/lean_cert.rs",
@@ -1666,7 +1678,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/mod.rs",
-      "checksum": "5a4f2b9f1555b7c6aa0c7143baf15ee50e7aced7789790db91baad55b220674a"
+      "checksum": "efd6fa05ddd438dce3a5cdf1ab14643c111672a2ad40e673a930609967404c3f"
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert.rs",
@@ -1730,7 +1742,7 @@
     },
     {
       "file": "rust-engine/src/distributed/worker.rs",
-      "checksum": "6753dfd7a50298ccee45f5e3466127900b3a91b9b8b3a2f2873ee07299aad701"
+      "checksum": "bce6960284648bbf489f844c20090f64650008c261d628d1fe08982f5cb9b4d7"
     },
     {
       "file": "rust-engine/src/distributed_sidecar.rs",
@@ -1738,7 +1750,7 @@
     },
     {
       "file": "rust-engine/src/events.rs",
-      "checksum": "8cefa1d570430e8181639c30f4405e34390c3b40b44bd7a77ba63962e830b17a"
+      "checksum": "27dc2cd073f7522c973561fc8631bc03b44fa5d1e3efbcb83c5c048c818c9056"
     },
     {
       "file": "rust-engine/src/ffi_boundary.rs",
@@ -1866,11 +1878,11 @@
     },
     {
       "file": "rust-engine/src/sieve.rs",
-      "checksum": "6c3d4828507f659c2c82d3f986ec62bab40ddab1bc27b5949a23e3bc4600e0a0"
+      "checksum": "942b262281a0a4012b8c99d7178d831af8933f5a7260cfcd14b88747832055a1"
     },
     {
       "file": "rust-engine/src/standalone.rs",
-      "checksum": "2995e1fe1b456baf9782789c5491ae23d054b1fd4e92e96ea7e49337a50bc814"
+      "checksum": "66cffb98191100e20a44c39ff29e34906028f68f64972d519350df59536abd11"
     },
     {
       "file": "rust-engine/src/startup.rs",
@@ -1905,6 +1917,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "6c62f909abd78f846a205bbe69826971f154929883510aeece11e14509496dd8",
+  "verified_logic_hash": "3096d6213aee821737442b4ef93fb1ffcfc3e8190019a6511822fac1a8879ac0",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
