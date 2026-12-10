@@ -1,9 +1,23 @@
+use crate::math::factorization::PrimalityCertificate;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Complete prime-power factorization witness for a composite suffix root `z`
+/// matching `UALBF.Certificate.FactorizationWitness` in Lean 4.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CertFactorizationWitness {
+    pub z: String,
+    pub factors: Vec<(u64, u32)>,
+    pub prime_certs: Vec<PrimalityCertificate>,
+}
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
 
 /// Sound leaf refutation reason matching `UALBF.Certificate.LeafReason` in Lean 4.
 /// Unsound or unproven prune rules (such as `cdg_forced_cascade` or `ruleB_pruning`)
@@ -16,6 +30,8 @@ pub enum CertLeafReason {
         p: u64,
         e: u32,
         q: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        q_cert: Option<PrimalityCertificate>,
     },
     SieveMod3 {
         p: u64,
@@ -25,10 +41,22 @@ pub enum CertLeafReason {
         p: u64,
         e: u32,
     },
-    TouchardMod24,
-    TouchardMod72,
-    Mod5Reachability,
-    SpecialFactorParity,
+    TouchardMod24 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
+    TouchardMod72 {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
+    Mod5Reachability {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
+    SpecialFactorParity {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
     PrasadSunitha {
         prime_limit: u64,
         components: Vec<u64>,
@@ -49,7 +77,10 @@ pub enum CertLeafReason {
         e: u32,
     },
     SuffixCongruence,
-    DirectCheck,
+    DirectCheck {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
     AbundancyOverflow,
     AbundancyStarvation {
         k_max: u32,
@@ -93,6 +124,8 @@ pub enum CertTreeNode {
     SplitPrimePower {
         p: u64,
         e: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        p_cert: Option<PrimalityCertificate>,
         not_div: Box<CertTreeNode>,
         exact: Box<CertTreeNode>,
         higher: Box<CertTreeNode>,
@@ -139,6 +172,8 @@ pub struct ProofTreeShardSpec {
     pub file: String,
     pub sha256: String,
     pub expected_ctx: CertBranchCtx,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub level: u32,
 }
 
 /// Sharded bundle manifest matching `UALBF.Certificate.BundleManifest` in Lean 4.
@@ -404,6 +439,37 @@ pub fn write_shard_json_atomic_with_sha256<T: Serialize>(
     value: &T,
 ) -> std::io::Result<String> {
     write_json_atomic_with_sha256_impl(file_path, value, false, false)
+}
+
+/// Atomically writes pre-serialized shard bytes to `file_path`, verifying and returning
+/// the lowercase hex SHA-256 digest of the exact bytes written to disk.
+pub fn write_raw_shard_bytes_atomic(file_path: &Path, bytes: &[u8]) -> std::io::Result<String> {
+    let path_str = file_path.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("non-UTF-8 output path '{}'", file_path.display()),
+        )
+    })?;
+    let (path, parent, filename) = resolve_proof_tree_output_target(path_str)?;
+    let digest_hex = hex::encode(Sha256::digest(bytes));
+
+    let temp_path = next_sibling_temp_path(parent, &filename, "tmp");
+    let mut guard = ProofTreeTempFileGuard {
+        path: temp_path.clone(),
+        committed: false,
+    };
+
+    {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp_path)?;
+        file.write_all(bytes)?;
+    }
+
+    std::fs::rename(&temp_path, path)?;
+    guard.committed = true;
+    Ok(digest_hex)
 }
 
 /// Flushes directory metadata to disk after batched file writes.

@@ -748,6 +748,8 @@ fn test_eliminated_branches_counts_algebraic_terminal_leaves_and_zero_node_ratio
     let empty_summary = ShardedBundleSummary {
         bound: "0".to_string(),
         shard_count: 0,
+        sub_skeleton_shards: 0,
+        max_level: 0,
         total_nodes: 0,
         total_leaves: 0,
         eliminated_branches: 0,
@@ -836,12 +838,14 @@ fn reconstruct_sharded_tree(
             not_div,
             exact,
             higher,
+            p_cert,
         } => CertTreeNode::SplitPrimePower {
             p: *p,
             e: *e,
             not_div: Box::new(reconstruct_sharded_tree(not_div, shards)),
             exact: Box::new(reconstruct_sharded_tree(exact, shards)),
             higher: Box::new(reconstruct_sharded_tree(higher, shards)),
+            p_cert: p_cert.clone(),
         },
         CertTreeNode::SplitMinPrime {
             p_max,
@@ -988,7 +992,7 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
         .expect("fixed suffix mod72 leaf reason should succeed");
     assert_eq!(
         fixed_reason,
-        CertLeafReason::TouchardMod72,
+        CertLeafReason::TouchardMod72 { z_witness: None },
         "expected TouchardMod72 for 3^4 * 167^2 (sigma % 72 = 25 != 19), got {:?}",
         fixed_reason
     );
@@ -1003,10 +1007,12 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
         .expect("7^2 fits");
     let mod5_reason = cert_bipartition_leaf_reason_with_state(&state_mod5, 2969)
         .expect("fixed suffix mod5 leaf reason should succeed");
-    assert_eq!(
-        mod5_reason,
-        CertLeafReason::Mod5Reachability,
-        "expected Mod5Reachability for 7^2 * 2969^2 (sigma % 24 = 3, sigma % 5 = 2), got {:?}",
+    assert!(
+        matches!(
+            mod5_reason,
+            CertLeafReason::Mod5Reachability { z_witness: Some(_) }
+        ),
+        "expected Mod5Reachability with z_witness for 7^2 * 2969^2 (z > 1026), got {:?}",
         mod5_reason
     );
 
@@ -1029,7 +1035,7 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
     assert_eq!(
         node_parity,
         CertTreeNode::Leaf {
-            reason: CertLeafReason::SpecialFactorParity,
+            reason: CertLeafReason::SpecialFactorParity { z_witness: None },
         },
         "expected SpecialFactorParity when even special factors and 13^2 exceeds bound, got {:?}",
         node_parity
@@ -1038,17 +1044,17 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
     // 4. Verify JSON serialization and Lean AST rendering for all 3 new constructors.
     for (reason, expected_json_tag, expected_lean_ctor) in [
         (
-            CertLeafReason::TouchardMod72,
+            CertLeafReason::TouchardMod72 { z_witness: None },
             "\"touchard_mod72\"",
             ".touchardMod72",
         ),
         (
-            CertLeafReason::Mod5Reachability,
+            CertLeafReason::Mod5Reachability { z_witness: None },
             "\"mod5_reachability\"",
             ".mod5Reachability",
         ),
         (
-            CertLeafReason::SpecialFactorParity,
+            CertLeafReason::SpecialFactorParity { z_witness: None },
             "\"special_factor_parity\"",
             ".specialFactorParity",
         ),
@@ -1072,4 +1078,282 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
             lean_rendered, expected_lean_ctor
         );
     }
+}
+
+#[test]
+fn test_adaptive_sharded_bundle_splits_hot_shards_and_reconstructs_monolithic() {
+    use crate::dfs_tree::proof_tree::{
+        emit_adaptive_sharded_proof_tree_bundle, AdaptiveShardConfig,
+    };
+    use crate::proof_tree_io::{ProofTreeBundleManifest, ProofTreeCertificate, ProofTreeShardFile};
+
+    let bound = 1_000_000_000_000u128; // 10^12 (118 total nodes)
+    let dir = TempTestDir::new("adaptive_sharded_1e12");
+    let cfg = AdaptiveShardConfig {
+        initial_shard_depth: 1,
+        max_shard_nodes: 25,
+        max_shard_bytes: 64 * 1024,
+        split_depth_step: 2,
+    };
+    let summary = emit_adaptive_sharded_proof_tree_bundle(
+        Uint::from_u128(bound),
+        dir.path(),
+        cfg,
+        None,
+        false,
+    )
+    .expect("adaptive sharded bundle emission should succeed");
+
+    assert!(
+        summary.sub_skeleton_shards > 0,
+        "tight adaptive budget must split hot shards into sub-skeletons, got {:?}",
+        summary
+    );
+    assert!(
+        summary.max_level >= 1,
+        "multi-level adaptive bundle must have max_level >= 1, got {}",
+        summary.max_level
+    );
+    assert!(
+        !dir.path().join(".bundle_checkpoint.json").exists(),
+        "completed adaptive bundle must clean up .bundle_checkpoint.json"
+    );
+
+    let manifest: ProofTreeBundleManifest =
+        serde_json::from_slice(&std::fs::read(&summary.manifest_path).unwrap()).unwrap();
+    let root_cert: ProofTreeCertificate =
+        serde_json::from_slice(&std::fs::read(dir.path().join(&manifest.root_file)).unwrap())
+            .unwrap();
+
+    let level_by_id: std::collections::HashMap<String, u32> = manifest
+        .shards
+        .iter()
+        .map(|s| (s.shard_id.clone(), s.level))
+        .collect();
+
+    let mut shard_map = std::collections::HashMap::with_capacity(manifest.shards.len());
+    for spec in &manifest.shards {
+        let raw = std::fs::read(dir.path().join(&spec.file)).unwrap();
+        let shard: ProofTreeShardFile = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(shard.shard_id, spec.shard_id);
+        if spec.level == 0 {
+            assert!(
+                (raw.len() as u64) <= cfg.max_shard_bytes,
+                "leaf shard {} exceeded max_shard_bytes ({} > {})",
+                spec.shard_id,
+                raw.len(),
+                cfg.max_shard_bytes
+            );
+        }
+        shard_map.insert(shard.shard_id, shard.tree);
+    }
+
+    // Recursively expand multi-level ShardRef DAG and check strict level ordering.
+    fn expand_multilevel(
+        node: &crate::proof_tree_io::CertTreeNode,
+        parent_level: Option<u32>,
+        level_by_id: &std::collections::HashMap<String, u32>,
+        shards: &mut std::collections::HashMap<String, crate::proof_tree_io::CertTreeNode>,
+    ) -> crate::proof_tree_io::CertTreeNode {
+        use crate::proof_tree_io::{CertBipartitionChild, CertMinPrimeChild, CertTreeNode};
+        match node {
+            CertTreeNode::Leaf { reason } => CertTreeNode::Leaf {
+                reason: reason.clone(),
+            },
+            CertTreeNode::ShardRef { shard_id } => {
+                let child_level = *level_by_id
+                    .get(shard_id)
+                    .unwrap_or_else(|| panic!("missing shard_id '{}' in manifest", shard_id));
+                if let Some(pl) = parent_level {
+                    assert!(
+                        child_level < pl,
+                        "child shard {} level {} must be strictly less than parent level {}",
+                        shard_id,
+                        child_level,
+                        pl
+                    );
+                }
+                let subtree = shards
+                    .remove(shard_id)
+                    .unwrap_or_else(|| panic!("missing or duplicate shard_id '{}'", shard_id));
+                expand_multilevel(&subtree, Some(child_level), level_by_id, shards)
+            }
+            CertTreeNode::SplitPrimePower {
+                p,
+                e,
+                not_div,
+                exact,
+                higher,
+                p_cert,
+            } => CertTreeNode::SplitPrimePower {
+                p: *p,
+                e: *e,
+                not_div: Box::new(expand_multilevel(
+                    not_div,
+                    parent_level,
+                    level_by_id,
+                    shards,
+                )),
+                exact: Box::new(expand_multilevel(exact, parent_level, level_by_id, shards)),
+                higher: Box::new(expand_multilevel(higher, parent_level, level_by_id, shards)),
+                p_cert: p_cert.clone(),
+            },
+            CertTreeNode::SplitMinPrime {
+                p_max,
+                no_more,
+                children,
+                tail,
+            } => CertTreeNode::SplitMinPrime {
+                p_max: *p_max,
+                no_more: Box::new(expand_multilevel(
+                    no_more,
+                    parent_level,
+                    level_by_id,
+                    shards,
+                )),
+                children: children
+                    .iter()
+                    .map(|c| CertMinPrimeChild {
+                        p: c.p,
+                        tree: expand_multilevel(&c.tree, parent_level, level_by_id, shards),
+                    })
+                    .collect(),
+                tail: Box::new(expand_multilevel(tail, parent_level, level_by_id, shards)),
+            },
+            CertTreeNode::BranchNextPrime {
+                p_max,
+                no_more,
+                children,
+                tail,
+            } => CertTreeNode::BranchNextPrime {
+                p_max: *p_max,
+                no_more: Box::new(expand_multilevel(
+                    no_more,
+                    parent_level,
+                    level_by_id,
+                    shards,
+                )),
+                children: children
+                    .iter()
+                    .map(|c| CertMinPrimeChild {
+                        p: c.p,
+                        tree: expand_multilevel(&c.tree, parent_level, level_by_id, shards),
+                    })
+                    .collect(),
+                tail: Box::new(expand_multilevel(tail, parent_level, level_by_id, shards)),
+            },
+            CertTreeNode::SplitBipartition { z_max, children } => CertTreeNode::SplitBipartition {
+                z_max: *z_max,
+                children: children
+                    .iter()
+                    .map(|c| CertBipartitionChild {
+                        z: c.z,
+                        tree: expand_multilevel(&c.tree, parent_level, level_by_id, shards),
+                    })
+                    .collect(),
+            },
+        }
+    }
+
+    let reconstructed = expand_multilevel(&root_cert.tree, None, &level_by_id, &mut shard_map);
+    assert!(
+        shard_map.is_empty(),
+        "every shard in adaptive manifest must be referenced"
+    );
+
+    let monolithic = emit_bounded_proof_tree(bound);
+    assert_eq!(
+        reconstructed, monolithic.tree,
+        "reconstructed multi-level adaptive bundle must match monolithic tree identically"
+    );
+}
+
+#[test]
+fn test_witness_helpers_emit_pocklington_and_factorization_witnesses() {
+    use crate::dfs_tree::proof_tree::{
+        build_factorization_witness_if_needed, build_primality_cert_if_needed,
+    };
+
+    // Small primes <= 1026^2 need no witness.
+    assert!(build_primality_cert_if_needed(17).unwrap().is_none());
+    assert!(build_primality_cert_if_needed(1_048_573).unwrap().is_none());
+
+    // Prime > 2^32 gets a Pocklington/BLS primality certificate.
+    let big_prime = 4_294_967_311u64;
+    let cert = build_primality_cert_if_needed(big_prime)
+        .unwrap()
+        .expect("prime > 1026^2 must emit a primality certificate");
+    let cert_json = serde_json::to_string(&cert).unwrap();
+    assert!(
+        cert_json.contains("\"pocklington\"") || cert_json.contains("\"bls\""),
+        "expected Pocklington or BLS cert for {}, got {}",
+        big_prime,
+        cert_json
+    );
+
+    // Small suffixes z <= 1026 need no factorization witness.
+    assert!(build_factorization_witness_if_needed(1025)
+        .unwrap()
+        .is_none());
+
+    // Composite z = 1155 = 3 * 5 * 7 * 11 (> 1026) emits factorization witness with 4 prime certs.
+    let wit_1155 = build_factorization_witness_if_needed(1155)
+        .unwrap()
+        .expect("z = 1155 > 1026 must emit FactorizationWitness");
+    assert_eq!(wit_1155.factors, vec![(3, 1), (5, 1), (7, 1), (11, 1)]);
+    assert_eq!(wit_1155.prime_certs.len(), 4);
+
+    // Large prime z = 4294967311 emits factorization witness WITH prime_certs entry.
+    let wit_big = build_factorization_witness_if_needed(big_prime)
+        .unwrap()
+        .expect("z = 4294967311 must emit FactorizationWitness");
+    assert_eq!(wit_big.factors, vec![(big_prime, 1)]);
+    assert_eq!(wit_big.prime_certs.len(), 1);
+    let wit_big_cert_json = serde_json::to_string(&wit_big.prime_certs[0]).unwrap();
+    assert!(wit_big_cert_json.contains(&big_prime.to_string()));
+}
+
+#[test]
+fn test_adaptive_sharded_bundle_local_checkpoint_resume() {
+    use crate::dfs_tree::proof_tree::{
+        emit_adaptive_sharded_proof_tree_bundle, AdaptiveShardConfig,
+    };
+
+    let bound = Uint::from_u128(100_000_000_000u128);
+    let cfg = AdaptiveShardConfig {
+        initial_shard_depth: 1,
+        max_shard_nodes: 250,
+        max_shard_bytes: 64 * 1024,
+        split_depth_step: 2,
+    };
+
+    // Baseline fresh run
+    let dir_fresh = TempTestDir::new("adaptive_resume_fresh");
+    let fresh = emit_adaptive_sharded_proof_tree_bundle(bound, dir_fresh.path(), cfg, None, false)
+        .expect("fresh adaptive run should succeed");
+
+    // Simulated interrupted run: stop immediately after first wave by passing a pre-set flag,
+    // then resume with shutdown_flag = None.
+    let dir_resume = TempTestDir::new("adaptive_resume_ckpt");
+    let stop_flag = std::sync::atomic::AtomicBool::new(true);
+    let interrupted = emit_adaptive_sharded_proof_tree_bundle(
+        bound,
+        dir_resume.path(),
+        cfg,
+        Some(&stop_flag),
+        false,
+    );
+    assert!(
+        matches!(interrupted, Err(ProofTreeError::Interrupted { .. })),
+        "expected Interrupted with pre-set stop flag"
+    );
+
+    let resumed =
+        emit_adaptive_sharded_proof_tree_bundle(bound, dir_resume.path(), cfg, None, false)
+            .expect("resumed adaptive run should succeed");
+    assert_eq!(resumed.manifest_sha256, fresh.manifest_sha256);
+    assert_eq!(resumed.root_sha256, fresh.root_sha256);
+    assert_eq!(resumed.shard_count, fresh.shard_count);
+    assert_eq!(resumed.max_level, fresh.max_level);
+    assert!(!dir_resume.path().join(".bundle_checkpoint.json").exists());
 }

@@ -25,13 +25,17 @@ To regenerate after updating `env_manifest.json`, run `make verify-sync` from th
 | `UALBF_IN_STAGING_WORKSPACE` | boolean | `null` | Active | Flag indicating execution within a staging workspace for audit checks |
 | `UALBF_MAX_CERT_SIZE_MB` | float | `10.0` | Active | Maximum allowed formal certificate file size in megabytes |
 | `UALBF_MAX_EXPONENT` | integer | `0` | Active | Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound) |
+| `UALBF_MAX_SHARD_BYTES` | integer | `33554432` | Active | Maximum target serialized byte size per adaptive proof-tree shard before splitting into a sub-skeleton |
+| `UALBF_MAX_SHARD_NODES` | integer | `200000` | Active | Maximum node count per adaptive proof-tree shard before splitting into a sub-skeleton |
 | `UALBF_MIN_RIGOR` | float | `0.0` | Active | Minimum acceptable rigor level ratio required during certificate verification |
 | `UALBF_MODE` | string | `"standalone"` | Active | Execution mode for the Rust search engine (standalone, controller, or worker) |
 | `UALBF_NO_RESUME` | boolean | `false` | Active | Disables automatic resume from an existing standalone or controller checkpoint file and starts a fresh search |
 | `UALBF_PREFIX_STOP_THRESHOLD` | integer | `100000000000` | Active | DFS search threshold where prefix construction stops when n_L exceeds this value |
 | `UALBF_PROOF_MANIFEST` | path | `null` | Active | Custom path to the proof manifest JSON file containing theorem verification checksums |
 | `UALBF_PROOF_MODE` | string | `"pure"` | Active | Proof enforcement mode for prime-factor lower bounds (pure or axiomatic) |
+| `UALBF_PROOF_TREE_BUNDLE_DIR` | path | `null` | Active | Output directory for distributed or standalone adaptive proof-tree certificate bundles |
 | `UALBF_SAMPLING_RATE` | float | `null` | Active | Optional sampling rate for probabilistic trace event recording |
+| `UALBF_SHARD_DEPTH` | integer | `2` | Active | Initial skeleton split depth used when emitting adaptive proof-tree certificate bundles |
 | `UALBF_SIDECAR_PATH` | path | `"overflow_sidecar.log"` | Active | Path to the overflow sidecar log file hashed into the formal exhaustion certificate |
 | `UALBF_SIDECAR_RHO_BUDGET` | integer | `200000` | Active | Maximum Pollard's rho iterations per restart during bounded sidecar resolution |
 | `UALBF_SIEVE_LIMIT` | integer | `0` | Active | Number of primes evaluated in Phase 1 CRT tensor sieve (0 = dynamically derived from prefix_stop_threshold and target_bound) |

@@ -259,10 +259,12 @@ fn run_omega_cert_emission_mode(
 
 fn format_sharded_bundle_summary(summary: &dfs_tree::ShardedBundleSummary) -> String {
     format!(
-        "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, total_nodes={}, total_leaves={}, eliminated_branches={}, compression_ratio={:.2}, root_sha256={}, manifest_sha256={})",
+        "Emitted sharded proof-tree bundle for N <= {} to {} (shards={}, sub_skeleton_shards={}, max_level={}, total_nodes={}, total_leaves={}, eliminated_branches={}, compression_ratio={:.2}, root_sha256={}, manifest_sha256={})",
         summary.bound,
         summary.manifest_path.display(),
         summary.shard_count,
+        summary.sub_skeleton_shards,
+        summary.max_level,
         summary.total_nodes,
         summary.total_leaves,
         summary.eliminated_branches,
@@ -275,6 +277,8 @@ fn format_sharded_bundle_summary(summary: &dfs_tree::ShardedBundleSummary) -> St
 fn run_proof_tree_bundle_mode(
     bundle_args: Vec<String>,
     shard_depth: Option<usize>,
+    max_shard_nodes: Option<usize>,
+    max_shard_bytes: Option<u64>,
     threads: Option<usize>,
 ) -> ! {
     let bound = parse_proof_tree_bundle_bound(
@@ -286,8 +290,24 @@ fn run_proof_tree_bundle_mode(
         eprintln!("ERROR: {}", msg);
         std::process::exit(EXIT_CONFIG_ERROR);
     });
+    if let Err(msg) = validate_omega_max_shard_nodes(max_shard_nodes) {
+        eprintln!("ERROR: {}", msg);
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
+    if max_shard_bytes == Some(0) {
+        eprintln!("ERROR: Invalid --max-shard-bytes value '0': must be at least 1.");
+        std::process::exit(EXIT_CONFIG_ERROR);
+    }
     let out_dir = std::path::Path::new(&bundle_args[1]);
     let shard_depth = shard_depth.unwrap_or(dfs_tree::DEFAULT_SHARD_DEPTH);
+    let adaptive_cfg = dfs_tree::AdaptiveShardConfig {
+        initial_shard_depth: shard_depth,
+        max_shard_nodes: max_shard_nodes
+            .map(|n| n as u64)
+            .unwrap_or(dfs_tree::DEFAULT_MAX_SHARD_NODES),
+        max_shard_bytes: max_shard_bytes.unwrap_or(dfs_tree::DEFAULT_MAX_SHARD_BYTES),
+        split_depth_step: dfs_tree::DEFAULT_ADAPTIVE_SPLIT_DEPTH_STEP,
+    };
     let bound_log10 = proof_tree_uint_bound_log10(bound);
 
     run_certificate_emission_mode(
@@ -296,11 +316,11 @@ fn run_proof_tree_bundle_mode(
         bound_log10,
         threads,
         |shutdown_flag| {
-            dfs_tree::emit_sharded_proof_tree_bundle(
+            dfs_tree::emit_adaptive_sharded_proof_tree_bundle(
                 bound,
                 out_dir,
-                shard_depth,
-                Some(shutdown_flag),
+                adaptive_cfg,
+                Some(shutdown_flag.as_ref()),
                 true,
             )
         },
@@ -368,7 +388,13 @@ pub(crate) fn try_run_certificate_emission_mode(cli: &mut EngineCli) {
     }
 
     if let Some(bundle_args) = cli.emit_proof_tree_bundle.take() {
-        run_proof_tree_bundle_mode(bundle_args, cli.shard_depth, cli.threads);
+        run_proof_tree_bundle_mode(
+            bundle_args,
+            cli.shard_depth,
+            cli.max_shard_nodes,
+            cli.max_shard_bytes,
+            cli.threads,
+        );
     }
 
     if let Some(proof_tree_args) = cli.emit_proof_tree.take() {
@@ -385,6 +411,8 @@ mod tests {
         let summary = dfs_tree::ShardedBundleSummary {
             bound: "10000".to_string(),
             shard_count: 2,
+            sub_skeleton_shards: 0,
+            max_level: 0,
             total_nodes: 10,
             total_leaves: 6,
             eliminated_branches: 25,

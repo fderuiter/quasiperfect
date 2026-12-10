@@ -752,6 +752,97 @@ theorem checkSidecarResolutionBundle_sound (entries : List SidecarResolutionEntr
       · exact ih h x hrest
     · simp at h
 
+/-! ## Witness-Checked Primality & Suffix Divisor-Sum Soundness -/
+
+/-- Soundness of fast small-threshold trial division `isPrimeSmall`. -/
+theorem isPrimeSmall_sound (n : Nat) (h : isPrimeSmall n = true) : n.Prime := by
+  unfold isPrimeSmall TRIAL_DIV_PRIME_THRESHOLD at h
+  rw [cond_eq_ite, nat_blt_eq_decide] at h
+  split at h
+  · simp at h
+  · rename_i hge2
+    simp only [decide_eq_true_eq, not_lt] at hge2
+    rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq] at h
+    split at h
+    · rename_i hsmall
+      simp only [decide_eq_true_eq] at hsmall
+      have hprime : isPrimeBool n = true := by
+        unfold isPrimeBool
+        rw [cond_eq_ite, nat_blt_eq_decide]
+        have hnotlt : ¬ (n < 2) := by omega
+        simp only [decide_eq_true_eq, hnotlt, ↓reduceIte]
+        rw [cond_eq_ite, nat_blt_eq_decide, nat_mul_eq]
+        simp only [decide_eq_true_eq, hsmall, ↓reduceIte]
+        exact h
+      exact isPrimeBool_sound n hprime
+    · simp at h
+
+/-- Soundness of witness-checked primality verifier `isPrimeWithWitness`. -/
+theorem isPrimeWithWitness_sound (n : Nat) (cert : Option PrimalityCert)
+    (h : isPrimeWithWitness n cert = true) : n.Prime := by
+  cases cert with
+  | none =>
+    exact isPrimeSmall_sound n h
+  | some c =>
+    unfold isPrimeWithWitness at h
+    simp only [Bool.and_eq_true, nat_beq_eq_beq, beq_iff_eq] at h
+    rw [← h.1]
+    exact checkPrimalityCert_sound c h.2
+
+/-- Soundness of `checkFactorizationWitness`: proves `w.z > 0` and
+    `sigmaSquareFromFactors w.factors = sigma (w.z ^ 2)`. -/
+theorem checkFactorizationWitness_sound (w : FactorizationWitness)
+    (h : checkFactorizationWitness w = true) :
+    w.z > 0 ∧ sigmaSquareFromFactors w.factors = sigma (w.z ^ 2) := by
+  unfold checkFactorizationWitness at h
+  simp only [cond_eq_ite, nat_blt_eq_decide, nat_beq_eq_beq, decide_eq_true_eq, beq_iff_eq] at h
+  split at h
+  · rename_i hz_pos
+    split at h
+    · rename_i hinc
+      split at h
+      · rename_i hprod
+        have hprimes := checkPrimeFactorCerts_sound w.factors w.primeCerts h
+        refine ⟨hz_pos, ?_⟩
+        rw [← hprod]
+        exact sigmaSquareFromFactors_eq_sigma 0 w.factors hinc hprimes
+      · simp at h
+    · simp at h
+  · simp at h
+
+/-- Soundness of `sigmaSquareWithWitness`: whenever `sigmaSquareWithWitness z witness = some s`,
+    `s = sigma (z * z)` (using `hsigmaNat` for the small-threshold `z < 1026` fallback). -/
+theorem sigmaSquareWithWitness_sound (z : Nat) (witness : Option FactorizationWitness) (s : Nat)
+    (h : sigmaSquareWithWitness z witness = some s)
+    (hsigmaNat : ∀ k, sigmaNat k = sigma k) :
+    s = sigma (z * z) := by
+  unfold sigmaSquareWithWitness at h
+  rw [cond_eq_ite, nat_beq_eq_beq] at h
+  split at h
+  · rename_i hz1
+    have hz1' : z = 1 := beq_iff_eq.mp hz1
+    subst hz1'
+    cases h
+    simp [sigma]
+  · cases witness with
+    | some w =>
+      dsimp only at h
+      rw [cond_eq_ite] at h
+      split at h
+      · rename_i hok
+        cases h
+        simp only [Bool.and_eq_true, nat_beq_eq_beq, beq_iff_eq] at hok
+        have hsig := (checkFactorizationWitness_sound w hok.2).2
+        rw [hsig, hok.1, sq]
+      · simp at h
+    | none =>
+      dsimp only at h
+      rw [cond_eq_ite] at h
+      split at h
+      · cases h
+        exact hsigmaNat (z * z)
+      · simp at h
+
 /-! ## Pure-Kernel `decide` Sanity Checks (Zero `native_decide`) -/
 
 private def samplePocklingtonCert101 : PrimalityCert :=

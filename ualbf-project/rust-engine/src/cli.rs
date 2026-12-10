@@ -46,6 +46,18 @@ impl ProofModeArg {
         clap::ArgGroup::new("search_flags")
             .multiple(true)
             .conflicts_with("sharded_emit")
+    ),
+    group(
+        clap::ArgGroup::new("shard_depth_owner")
+            .args(["emit_proof_tree_bundle", "emit_lean_cert", "emit_omega_cert", "proof_tree_bundle_dir"])
+    ),
+    group(
+        clap::ArgGroup::new("shard_budget_owner")
+            .args(["emit_proof_tree_bundle", "emit_omega_cert", "proof_tree_bundle_dir"])
+    ),
+    group(
+        clap::ArgGroup::new("bundle_budget_owner")
+            .args(["emit_proof_tree_bundle", "proof_tree_bundle_dir"])
     )
 )]
 pub struct EngineCli {
@@ -290,6 +302,14 @@ pub struct EngineCli {
     )]
     pub emit_omega_cert: Option<Vec<String>>,
 
+    /// Emit an adaptive, SHA-256-indexed proof-tree certificate bundle into DIR during standalone or controller runs (requires --proof-mode pure; env: UALBF_PROOF_TREE_BUNDLE_DIR)
+    #[arg(
+        long = "proof-tree-bundle-dir",
+        value_name = "DIR",
+        group = "search_flags"
+    )]
+    pub proof_tree_bundle_dir: Option<String>,
+
     /// Target `gcd(N, 3) = 1` instead of `3 | N` when used with `--emit-omega-cert`.
     #[arg(long = "coprime-3", requires = "emit_omega_cert")]
     pub coprime_3: bool,
@@ -299,12 +319,16 @@ pub struct EngineCli {
     #[arg(long = "isolate-fermat-high-exp", requires = "emit_omega_cert")]
     pub isolate_fermat_high_exp: bool,
 
-    /// Maximum AST node budget per emitted Lean 4 shard module (used with `--emit-omega-cert`; default: 64).
-    #[arg(long = "max-shard-nodes", requires = "emit_omega_cert")]
+    /// Maximum AST node budget per emitted shard (used with `--emit-omega-cert`, `--emit-proof-tree-bundle`, or `--proof-tree-bundle-dir`; env: UALBF_MAX_SHARD_NODES).
+    #[arg(long = "max-shard-nodes", requires = "shard_budget_owner")]
     pub max_shard_nodes: Option<usize>,
 
-    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle, --emit-lean-cert, or --emit-omega-cert; default: 2)
-    #[arg(long = "shard-depth", requires = "sharded_emit")]
+    /// Maximum serialized JSON byte budget per emitted proof-tree shard (used with `--emit-proof-tree-bundle` or `--proof-tree-bundle-dir`; default: 33554432; env: UALBF_MAX_SHARD_BYTES).
+    #[arg(long = "max-shard-bytes", requires = "bundle_budget_owner")]
+    pub max_shard_bytes: Option<u64>,
+
+    /// Skeleton split depth before transitioning to independent shards (used with --emit-proof-tree-bundle, --emit-lean-cert, --emit-omega-cert, or --proof-tree-bundle-dir; default: 2; env: UALBF_SHARD_DEPTH)
+    #[arg(long = "shard-depth", requires = "shard_depth_owner")]
     pub shard_depth: Option<usize>,
 }
 
@@ -417,6 +441,18 @@ impl EngineCli {
         }
         if let Some(v) = self.no_resume {
             map.insert("--no-resume".to_string(), v.to_string());
+        }
+        if let Some(v) = self.proof_tree_bundle_dir {
+            map.insert("--proof-tree-bundle-dir".to_string(), v);
+        }
+        if let Some(v) = self.max_shard_nodes {
+            map.insert("--max-shard-nodes".to_string(), v.to_string());
+        }
+        if let Some(v) = self.max_shard_bytes {
+            map.insert("--max-shard-bytes".to_string(), v.to_string());
+        }
+        if let Some(v) = self.shard_depth {
+            map.insert("--shard-depth".to_string(), v.to_string());
         }
         map
     }
@@ -1046,6 +1082,7 @@ mod tests {
             "coprime_3",
             "isolate_fermat_high_exp",
             "max_shard_nodes",
+            "max_shard_bytes",
         ];
         const SHARDED_EMIT_MODES: &[&str] = &[
             "emit_proof_tree_bundle",
@@ -1135,6 +1172,10 @@ mod tests {
             (
                 "emit_proof_tree",
                 &["--emit-proof-tree", "1000", "out.json"],
+            ),
+            (
+                "proof_tree_bundle_dir",
+                &["--proof-tree-bundle-dir", "bundle_out"],
             ),
         ];
 

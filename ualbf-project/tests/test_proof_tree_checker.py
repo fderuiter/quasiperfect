@@ -240,20 +240,15 @@ class TestProofTreeWorkflowDiscovery:
         readme_path = self._project_root().parent / "README.md"
         content = readme_path.read_text(encoding="utf-8")
 
-        assert (
-            "- [Proof-Tree Certificate Quickstart](#proof-tree-certificate-quickstart)"
-            in content
-        )
-        assert "## Proof-Tree Certificate Quickstart" in content
+        assert '<a href="#quick-start">Quick Start</a>' in content
+        assert "## Quick Start" in content
+        assert "make reference-proof-tree" in content
         assert "make proof-tree" in content
-        assert "PROOF_TREE_BOUND" in content
-        assert "PROOF_TREE_OUT" in content
+        assert "make proof-tree-bundle" in content
         assert "--emit-proof-tree" in content
-        assert "verify_cert.py --proof-tree" in content
+        assert "verify_cert.py" in content
         assert "ualbf-project/TCB.md" in content
-        assert content.index("## Proof-Tree Certificate Quickstart") < content.index(
-            "## Running"
-        )
+        assert content.index("## Quick Start") < content.index("## Architecture")
 
 
 def _run_validator(

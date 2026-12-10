@@ -106,7 +106,7 @@ fn write_branch_ctx(out: &mut String, ctx: &CertBranchCtx, indent: usize) {
 pub(crate) fn write_leaf_reason(out: &mut String, reason: &CertLeafReason) {
     match reason {
         CertLeafReason::TargetBound => out.push_str(".targetBound"),
-        CertLeafReason::SieveMod8 { p, e, q } => {
+        CertLeafReason::SieveMod8 { p, e, q, .. } => {
             let _ = write!(out, "(.sieveMod8 {} {} {})", p, e, q);
         }
         CertLeafReason::SieveMod3 { p, e } => {
@@ -115,10 +115,10 @@ pub(crate) fn write_leaf_reason(out: &mut String, reason: &CertLeafReason) {
         CertLeafReason::SieveMod5 { p, e } => {
             let _ = write!(out, "(.sieveMod5 {} {})", p, e);
         }
-        CertLeafReason::TouchardMod24 => out.push_str(".touchardMod24"),
-        CertLeafReason::TouchardMod72 => out.push_str(".touchardMod72"),
-        CertLeafReason::Mod5Reachability => out.push_str(".mod5Reachability"),
-        CertLeafReason::SpecialFactorParity => out.push_str(".specialFactorParity"),
+        CertLeafReason::TouchardMod24 { .. } => out.push_str(".touchardMod24"),
+        CertLeafReason::TouchardMod72 { .. } => out.push_str(".touchardMod72"),
+        CertLeafReason::Mod5Reachability { .. } => out.push_str(".mod5Reachability"),
+        CertLeafReason::SpecialFactorParity { .. } => out.push_str(".specialFactorParity"),
         CertLeafReason::PrasadSunitha {
             prime_limit,
             components,
@@ -148,7 +148,7 @@ pub(crate) fn write_leaf_reason(out: &mut String, reason: &CertLeafReason) {
             let _ = write!(out, "(.mod8ExpBound {} {})", p, e);
         }
         CertLeafReason::SuffixCongruence => out.push_str(".suffixCongruence"),
-        CertLeafReason::DirectCheck => out.push_str(".directCheck"),
+        CertLeafReason::DirectCheck { .. } => out.push_str(".directCheck"),
         CertLeafReason::AbundancyOverflow => out.push_str(".abundancyOverflow"),
         CertLeafReason::AbundancyStarvation { k_max } => {
             let _ = write!(out, "(.abundancyStarvation {})", k_max);
@@ -184,6 +184,7 @@ fn write_cert_tree(out: &mut String, node: &CertTreeNode, indent: usize) {
             not_div,
             exact,
             higher,
+            ..
         } => {
             let _ = writeln!(out, "{}(.splitPrimePower {} {}", pad, p, e);
             write_cert_tree(out, not_div, indent + 2);

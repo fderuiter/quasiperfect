@@ -15,9 +15,12 @@ pub use omega_cert::{
     DEFAULT_OMEGA_SHARD_DEPTH, MAX_SUPPORTED_OMEGA, OMEGA_CHECKPOINT_DIR_NAME,
 };
 pub use proof_tree::{
-    emit_bounded_proof_tree_checked, emit_sharded_proof_tree_bundle, proof_tree_bundle_max_bound,
-    ProofTreeError, ShardedBundleSummary, DEFAULT_SHARD_DEPTH, PROOF_TREE_BUNDLE_MAX_LOG10,
-    PROOF_TREE_MAX_BOUND,
+    build_adaptive_shard_unit, build_initial_skeleton_shards, compute_shard_levels,
+    emit_adaptive_sharded_proof_tree_bundle, emit_bounded_proof_tree_checked,
+    proof_tree_bundle_max_bound, AdaptiveShardConfig, AdaptiveShardOutcome, CertBranchState,
+    ProofTreeError, ShardedBundleSummary, DEFAULT_ADAPTIVE_SPLIT_DEPTH_STEP,
+    DEFAULT_MAX_SHARD_BYTES, DEFAULT_MAX_SHARD_NODES, DEFAULT_SHARD_DEPTH,
+    PROOF_TREE_BUNDLE_MAX_LOG10, PROOF_TREE_MAX_BOUND,
 };
 
 #[cfg(test)]

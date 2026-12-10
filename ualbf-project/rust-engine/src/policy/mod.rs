@@ -251,6 +251,14 @@ pub(crate) struct ConfigFile {
     no_resume: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proof_tree_bundle_dir: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_shard_nodes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_shard_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shard_depth: Option<usize>,
 }
 
 impl ConfigFile {
@@ -296,6 +304,10 @@ impl ConfigFile {
             checkpoint_interval_sec: uses_checkpoints_and_certs.then_some(30),
             no_resume: uses_checkpoints_and_certs.then_some(false),
             threads: None,
+            proof_tree_bundle_dir: None,
+            max_shard_nodes: None,
+            max_shard_bytes: None,
+            shard_depth: None,
         }
     }
 
@@ -381,6 +393,13 @@ impl ConfigFile {
         if self.deterministic_seed.is_some() {
             keys.insert("deterministic_seed");
         }
+        if self
+            .proof_tree_bundle_dir
+            .as_deref()
+            .is_some_and(|v| !v.trim().is_empty())
+        {
+            keys.insert("proof_tree_bundle_dir");
+        }
         keys
     }
 }
@@ -434,6 +453,14 @@ struct RedactedEngineConfig<'a> {
     no_resume: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     threads: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    proof_tree_bundle_dir: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_shard_nodes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_shard_bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shard_depth: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -474,6 +501,10 @@ pub struct EngineConfig {
     pub no_resume: bool,
     pub threads: Option<usize>,
     pub dry_run: bool,
+    pub proof_tree_bundle_dir: Option<String>,
+    pub max_shard_nodes: Option<u64>,
+    pub max_shard_bytes: Option<u64>,
+    pub shard_depth: Option<usize>,
 }
 
 impl EngineConfig {
@@ -529,6 +560,12 @@ impl EngineConfig {
                 .then_some(self.checkpoint_interval_sec),
             no_resume: uses_checkpoints_and_certs.then_some(self.no_resume),
             threads: self.threads,
+            proof_tree_bundle_dir: uses_checkpoints_and_certs
+                .then_some(self.proof_tree_bundle_dir.as_deref())
+                .flatten(),
+            max_shard_nodes: self.max_shard_nodes,
+            max_shard_bytes: self.max_shard_bytes,
+            shard_depth: self.shard_depth,
         };
         serde_json::to_string_pretty(&view)
     }
@@ -547,11 +584,15 @@ const ENGINE_VALUE_FLAGS: &[&str] = &[
     "--heartbeat-timeout-sec",
     "--inspect-checkpoint",
     "--max-exponent",
+    "--max-shard-bytes",
+    "--max-shard-nodes",
     "--mode",
     "--prefix-stop",
     "--proof-manifest",
     "--proof-mode",
+    "--proof-tree-bundle-dir",
     "--sampling-rate",
+    "--shard-depth",
     "--sidecar-path",
     "--sieve-limit",
     "--signing-key-path",

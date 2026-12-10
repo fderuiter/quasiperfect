@@ -3,7 +3,7 @@ use super::ProofTreeError;
 use crate::types::{Uint, UintExt};
 
 #[derive(Clone, Debug)]
-pub(in crate::dfs_tree) struct CertBranchState {
+pub struct CertBranchState {
     pub(super) exact_vals: Vec<(u64, u32)>,
     pub(in crate::dfs_tree) prefix_prod: Uint,
     pub(super) sigma_prefix: Uint,
@@ -13,7 +13,7 @@ pub(in crate::dfs_tree) struct CertBranchState {
 }
 
 impl CertBranchState {
-    pub(in crate::dfs_tree) fn root() -> Self {
+    pub fn root() -> Self {
         Self {
             exact_vals: Vec::new(),
             prefix_prod: Uint::one(),
@@ -24,7 +24,35 @@ impl CertBranchState {
         }
     }
 
-    pub(in crate::dfs_tree) fn to_cert_branch_ctx(&self) -> crate::proof_tree_io::CertBranchCtx {
+    pub fn from_cert_branch_ctx(
+        ctx: &crate::proof_tree_io::CertBranchCtx,
+    ) -> Result<Self, ProofTreeError> {
+        let prefix_prod = ctx
+            .prefix_prod
+            .parse::<Uint>()
+            .map_err(|_| ProofTreeError::IoError {
+                message: format!("invalid prefix_prod '{}' in CertBranchCtx", ctx.prefix_prod),
+            })?;
+        let sigma_prefix =
+            ctx.sigma_prefix
+                .parse::<Uint>()
+                .map_err(|_| ProofTreeError::IoError {
+                    message: format!(
+                        "invalid sigma_prefix '{}' in CertBranchCtx",
+                        ctx.sigma_prefix
+                    ),
+                })?;
+        Ok(Self {
+            exact_vals: ctx.exact_vals.clone(),
+            prefix_prod,
+            sigma_prefix,
+            excluded: ctx.excluded.clone(),
+            higher_divs: ctx.higher_divs.clone(),
+            min_prime: ctx.min_prime,
+        })
+    }
+
+    pub fn to_cert_branch_ctx(&self) -> crate::proof_tree_io::CertBranchCtx {
         crate::proof_tree_io::CertBranchCtx {
             exact_vals: self.exact_vals.clone(),
             prefix_prod: self.prefix_prod.to_string(),

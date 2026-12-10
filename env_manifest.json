@@ -204,6 +204,20 @@
     "status": "active",
     "description": "Maximum prime-power exponent considered in Phase 1 search space (0 = dynamically derived from target_bound)."
   },
+  "UALBF_MAX_SHARD_BYTES": {
+    "type": "integer",
+    "default": 33554432,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Maximum target serialized byte size per adaptive proof-tree shard before splitting into a sub-skeleton."
+  },
+  "UALBF_MAX_SHARD_NODES": {
+    "type": "integer",
+    "default": 200000,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Maximum node count per adaptive proof-tree shard before splitting into a sub-skeleton."
+  },
   "UALBF_MIN_RIGOR": {
     "type": "float",
     "default": 0.0,
@@ -258,12 +272,26 @@
     "status": "active",
     "description": "Proof enforcement mode for prime-factor lower bounds (pure or axiomatic)."
   },
+  "UALBF_PROOF_TREE_BUNDLE_DIR": {
+    "type": "path",
+    "default": null,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Output directory for distributed or standalone adaptive proof-tree certificate bundles."
+  },
   "UALBF_SAMPLING_RATE": {
     "type": "float",
     "default": null,
     "allowed_values": null,
     "status": "active",
     "description": "Optional sampling rate for probabilistic trace event recording."
+  },
+  "UALBF_SHARD_DEPTH": {
+    "type": "integer",
+    "default": 2,
+    "allowed_values": null,
+    "status": "active",
+    "description": "Initial skeleton split depth used when emitting adaptive proof-tree certificate bundles."
   },
   "UALBF_SIDECAR_PATH": {
     "type": "path",

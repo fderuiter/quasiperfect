@@ -176,6 +176,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/dfs_tree/tests/trace_gating.rs`
 - `src/distributed/artifacts.rs`
 - `src/distributed/batching.rs`
+- `src/distributed/bundle_controller.rs`
 - `src/distributed/checkpoint.rs`
 - `src/distributed/controller.rs`
 - `src/distributed/mod.rs`

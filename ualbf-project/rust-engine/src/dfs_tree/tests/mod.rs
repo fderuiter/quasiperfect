@@ -342,6 +342,7 @@ pub(super) fn collect_tree_stats(
             not_div,
             exact,
             higher,
+            ..
         } => {
             let entry = max_exp_by_prime.entry(*p).or_insert(0);
             if *e > *entry {

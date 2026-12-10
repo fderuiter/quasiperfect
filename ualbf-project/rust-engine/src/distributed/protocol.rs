@@ -140,6 +140,26 @@ pub struct WorkAssignment {
     pub range: RangeWorkUnit,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ShardWorkAssignment {
+    pub work_unit_id: usize,
+    pub attempt_id: u64,
+    pub shard_id: String,
+    pub rel_file: String,
+    pub bound: String,
+    pub expected_ctx: crate::proof_tree_io::CertBranchCtx,
+    pub max_shard_nodes: u64,
+    pub max_shard_bytes: u64,
+    pub split_depth_step: usize,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ShardChildTask {
+    pub shard_id: String,
+    pub rel_file: String,
+    pub expected_ctx: crate::proof_tree_io::CertBranchCtx,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ControllerExecutionState {
     Uninitialized,
@@ -366,10 +386,37 @@ pub enum Message {
         work_unit_id: usize,
         attempt_id: u64,
     },
+    ShardWorkUnit(ShardWorkAssignment),
+    ShardJsonChunk {
+        work_unit_id: usize,
+        attempt_id: u64,
+        shard_id: String,
+        seq: u64,
+        total_chunks: u64,
+        data: String,
+    },
+    ShardCompleted {
+        work_unit_id: usize,
+        attempt_id: u64,
+        shard_id: String,
+        sha256: String,
+        total_bytes: u64,
+        children: Vec<ShardChildTask>,
+        nodes_visited: u64,
+        leaves_pruned: u64,
+        eliminated_branches: u64,
+    },
+    ShardFailed {
+        work_unit_id: usize,
+        attempt_id: u64,
+        shard_id: String,
+        error: String,
+    },
 }
 
 pub const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024; // 16 MB limit
 pub(super) const STREAM_CHUNK_TARGET_BYTES: usize = 1024 * 1024; // 1 MiB target chunk size (< MAX_FRAME_SIZE)
+pub(super) const SHARD_JSON_CHUNK_BYTES: usize = 512 * 1024; // 512 KiB JSON chunk (< STREAM_CHUNK_TARGET_BYTES)
 pub(super) const DEFAULT_WAIT_FOR_WORK_RETRY_MS: u64 = 100;
 
 /// Computes RFC 2104 HMAC-SHA256 using the existing `sha2` crate.

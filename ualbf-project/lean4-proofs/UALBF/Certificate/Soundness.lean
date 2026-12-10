@@ -14,6 +14,7 @@ import UALBF.Engine.TouchardBridge
 import UALBF.Engine.Bipartition
 import UALBF.Certificate.Schema
 import UALBF.Certificate.Checker
+import UALBF.Certificate.WitnessSoundness
 
 /-!
 # UALBF Proof-Tree Certificate Soundness
@@ -1448,7 +1449,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         sigma_mod24 := 0, sigma_mod72 := 0, sigma_mod5 := 0, special_factor_parity := 0 }
     have hgt : bound < N := ruleA_safe s bound N hleaf (forcedDiv_dvd hctx) h_qpn.1
     omega
-  | sieveMod8 p e q =>
+  | sieveMod8 p e q qCert =>
     simp only [checkLeaf, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true,
       Bool.or_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, beq_iff_eq] at hleaf
     rcases hleaf with ⟨⟨⟨⟨hhas, hq_prime_b⟩, hq_ne2⟩, hq_mod⟩, hdiv_mod⟩
@@ -1458,7 +1459,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
     simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpe
     rcases hpe with ⟨rfl, rfl⟩
     rcases hctx.exact_valid p' e' hmem with ⟨hp_prime, _, _, hexact⟩
-    have hq_prime : q.Prime := isPrimeBool_sound hq_prime_b
+    have hq_prime : q.Prime := WitnessSoundness.isPrimeWithWitness_sound q qCert hq_prime_b
     have hq_dvd : q ∣ sigma (p' ^ (2 * e')) := by
       rw [← sigmaPrimePow_eq_sigma hp_prime (2 * e')]
       exact Nat.dvd_of_mod_eq_zero hdiv_mod
@@ -1498,7 +1499,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       rw [← sigmaPrimePow_eq_sigma hp_prime (2 * e')]
       exact hmod5
     exact rust_sieve_soundness_mod_5 h_qpn hp_prime hbad hexact
-  | touchardMod24 =>
+  | touchardMod24 zWitness =>
     have hreach := reachability_soundness h_qpn
     have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
       (Nat.mul_div_cancel' hctx.prefix_dvd).symm
@@ -1507,6 +1508,10 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       conv_lhs => rw [hN_eq]
       unfold sigma
       exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+    have hsigmaNat_all : ∀ k, sigmaNat k = sigma k := fun k => by
+      cases k with
+      | zero => rfl
+      | succ k' => exact sigmaNat_eq_sigma (Nat.succ_pos k')
     unfold checkLeaf at hleaf
     cases hfs : ctx.fixedSuffix with
     | none =>
@@ -1525,35 +1530,26 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       · exact hbad.2 h19
     | some z =>
       rw [hfs] at hleaf
-      simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq] at hleaf
-      have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-      have hdiv_eq : N / ctx.prefixProd = z * z := by
-        rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-      rw [hdiv_eq] at hsigma_mul
-      by_cases hz1 : z = 1
-      · subst hz1
-        simp only [beq_self_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
+      dsimp only at hleaf
+      cases hsig : sigmaSquareWithWitness z zWitness with
+      | none =>
+        rw [hsig] at hleaf
+        simp at hleaf
+      | some sigZ2 =>
+        rw [hsig] at hleaf
+        simp only [nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true, Bool.not_eq_true',
           beq_eq_false_iff_ne] at hleaf
-        have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-        rw [hs1, Nat.mul_one] at hsigma_mul
-        rw [hsigma_mul] at hreach
+        have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+        have hdiv_eq : N / ctx.prefixProd = z * z := by
+          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+        rw [hdiv_eq] at hsigma_mul
+        have hsig_eq : sigZ2 = sigma (z * z) :=
+          WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+        rw [hsig_eq, ← hsigma_mul] at hleaf
         rcases hreach with h3 | h19
         · exact hleaf.1 h3
         · exact hleaf.2 h19
-      · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true',
-          beq_eq_false_iff_ne] at hleaf
-        have hz_pos : 0 < z * z := by
-          by_contra h0
-          have : z * z = 0 := by omega
-          rw [this, Nat.mul_zero] at hNz
-          have := h_qpn.1
-          omega
-        rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
-        rcases hreach with h3 | h19
-        · exact hleaf.1 h3
-        · exact hleaf.2 h19
-  | touchardMod72 =>
+  | touchardMod72 zWitness =>
     have hreach := reachability_soundness h_qpn
     have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
       (Nat.mul_div_cancel' hctx.prefix_dvd).symm
@@ -1562,6 +1558,10 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       conv_lhs => rw [hN_eq]
       unfold sigma
       exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+    have hsigmaNat_all : ∀ k, sigmaNat k = sigma k := fun k => by
+      cases k with
+      | zero => rfl
+      | succ k' => exact sigmaNat_eq_sigma (Nat.succ_pos k')
     dsimp only [checkLeaf] at hleaf
     rw [cond_eq_ite] at hleaf
     split at hleaf
@@ -1597,28 +1597,22 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         exact hbad hmod72
       | some z =>
         rw [hfs] at hleaf
-        simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true',
-          beq_eq_false_iff_ne] at hleaf
-        have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-        have hdiv_eq : N / ctx.prefixProd = z * z := by
-          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-        rw [hdiv_eq] at hsigma_mul
-        by_cases hz1 : z = 1
-        · subst hz1
-          simp only [beq_self_eq_true, ↓reduceIte] at hleaf
-          have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-          rw [hs1, Nat.mul_one] at hsigma_mul
-          rw [← hsigma_mul] at hleaf
-          exact hleaf hmod72
-        · have hz_beq : (z == 1) = false := by simp [hz1]
-          simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
-          have hz_pos : 0 < z * z := by
-            by_contra h0
-            have : z * z = 0 := by omega
-            rw [this, Nat.mul_zero] at hNz
-            have := h_qpn.1
-            omega
-          rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
+        dsimp only at hleaf
+        cases hsig : sigmaSquareWithWitness z zWitness with
+        | none =>
+          rw [hsig] at hleaf
+          simp at hleaf
+        | some sigZ2 =>
+          rw [hsig] at hleaf
+          simp only [nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true',
+            beq_eq_false_iff_ne] at hleaf
+          have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+          have hdiv_eq : N / ctx.prefixProd = z * z := by
+            rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+          rw [hdiv_eq] at hsigma_mul
+          have hsig_eq : sigZ2 = sigma (z * z) :=
+            WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+          rw [hsig_eq, ← hsigma_mul] at hleaf
           exact hleaf hmod72
     · rw [cond_eq_ite] at hleaf
       split at hleaf
@@ -1660,28 +1654,22 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           exact hbad hmod24_3
         | some z =>
           rw [hfs] at hleaf
-          simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true',
-            beq_eq_false_iff_ne] at hleaf
-          have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-          have hdiv_eq : N / ctx.prefixProd = z * z := by
-            rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-          rw [hdiv_eq] at hsigma_mul
-          by_cases hz1 : z = 1
-          · subst hz1
-            simp only [beq_self_eq_true, ↓reduceIte] at hleaf
-            have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-            rw [hs1, Nat.mul_one] at hsigma_mul
-            rw [← hsigma_mul] at hleaf
-            exact hleaf hmod24_3
-          · have hz_beq : (z == 1) = false := by simp [hz1]
-            simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
-            have hz_pos : 0 < z * z := by
-              by_contra h0
-              have : z * z = 0 := by omega
-              rw [this, Nat.mul_zero] at hNz
-              have := h_qpn.1
-              omega
-            rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
+          dsimp only at hleaf
+          cases hsig : sigmaSquareWithWitness z zWitness with
+          | none =>
+            rw [hsig] at hleaf
+            simp at hleaf
+          | some sigZ2 =>
+            rw [hsig] at hleaf
+            simp only [nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true',
+              beq_eq_false_iff_ne] at hleaf
+            have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+            have hdiv_eq : N / ctx.prefixProd = z * z := by
+              rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+            rw [hdiv_eq] at hsigma_mul
+            have hsig_eq : sigZ2 = sigma (z * z) :=
+              WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+            rw [hsig_eq, ← hsigma_mul] at hleaf
             exact hleaf hmod24_3
       · cases hfs : ctx.fixedSuffix with
         | none =>
@@ -1700,34 +1688,26 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
           · exact hbad.2 h19
         | some z =>
           rw [hfs] at hleaf
-          simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true,
-            Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
-          have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-          have hdiv_eq : N / ctx.prefixProd = z * z := by
-            rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-          rw [hdiv_eq] at hsigma_mul
-          by_cases hz1 : z = 1
-          · subst hz1
-            simp only [beq_self_eq_true, ↓reduceIte] at hleaf
-            have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-            rw [hs1, Nat.mul_one] at hsigma_mul
-            rw [← hsigma_mul] at hleaf
+          dsimp only at hleaf
+          cases hsig : sigmaSquareWithWitness z zWitness with
+          | none =>
+            rw [hsig] at hleaf
+            simp at hleaf
+          | some sigZ2 =>
+            rw [hsig] at hleaf
+            simp only [nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.and_eq_true,
+              Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
+            have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+            have hdiv_eq : N / ctx.prefixProd = z * z := by
+              rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+            rw [hdiv_eq] at hsigma_mul
+            have hsig_eq : sigZ2 = sigma (z * z) :=
+              WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+            rw [hsig_eq, ← hsigma_mul] at hleaf
             rcases hreach with h3 | h19
             · exact hleaf.1 h3
             · exact hleaf.2 h19
-          · have hz_beq : (z == 1) = false := by simp [hz1]
-            simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
-            have hz_pos : 0 < z * z := by
-              by_contra h0
-              have : z * z = 0 := by omega
-              rw [this, Nat.mul_zero] at hNz
-              have := h_qpn.1
-              omega
-            rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
-            rcases hreach with h3 | h19
-            · exact hleaf.1 h3
-            · exact hleaf.2 h19
-  | mod5Reachability =>
+  | mod5Reachability zWitness =>
     have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
       (Nat.mul_div_cancel' hctx.prefix_dvd).symm
     have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (N / ctx.prefixProd) := by
@@ -1735,6 +1715,10 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       conv_lhs => rw [hN_eq]
       unfold sigma
       exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+    have hsigmaNat_all : ∀ k, sigmaNat k = sigma k := fun k => by
+      cases k with
+      | zero => rfl
+      | succ k' => exact sigmaNat_eq_sigma (Nat.succ_pos k')
     have htarget : isTargetMod5 (ctx.primeDivides 5) (sigma N % 5) = true := by
       unfold isTargetMod5
       rw [cond_eq_ite]
@@ -1771,31 +1755,24 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       exact Bool.false_ne_true htarget
     | some z =>
       rw [hfs] at hleaf
-      simp only [cond_eq_ite, nat_beq_eq_beq, nat_mod_eq, nat_mul_eq, Bool.not_eq_true'] at hleaf
-      have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-      have hdiv_eq : N / ctx.prefixProd = z * z := by
-        rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-      rw [hdiv_eq] at hsigma_mul
-      by_cases hz1 : z = 1
-      · subst hz1
-        simp only [beq_self_eq_true, ↓reduceIte] at hleaf
-        have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-        rw [hs1, Nat.mul_one] at hsigma_mul
-        rw [← hsigma_mul] at hleaf
+      dsimp only at hleaf
+      cases hsig : sigmaSquareWithWitness z zWitness with
+      | none =>
+        rw [hsig] at hleaf
+        simp at hleaf
+      | some sigZ2 =>
+        rw [hsig] at hleaf
+        simp only [nat_mod_eq, nat_mul_eq, Bool.not_eq_true'] at hleaf
+        have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+        have hdiv_eq : N / ctx.prefixProd = z * z := by
+          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+        rw [hdiv_eq] at hsigma_mul
+        have hsig_eq : sigZ2 = sigma (z * z) :=
+          WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+        rw [hsig_eq, ← hsigma_mul] at hleaf
         rw [hleaf] at htarget
         exact Bool.false_ne_true htarget
-      · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
-        have hz_pos : 0 < z * z := by
-          by_contra h0
-          have : z * z = 0 := by omega
-          rw [this, Nat.mul_zero] at hNz
-          have := h_qpn.1
-          omega
-        rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
-        rw [hleaf] at htarget
-        exact Bool.false_ne_true htarget
-  | specialFactorParity =>
+  | specialFactorParity zWitness =>
     have hodd_special : Odd (UALBF.QPN.PrasadSunitha.specialFactors N).card :=
       UALBF.QPN.PrasadSunitha.qpn_odd_special_factors h_qpn
     have hcount_eq_filter :
@@ -1885,26 +1862,32 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         rcases hodd_special with ⟨k, hk⟩
         omega
       · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true',
-          beq_eq_false_iff_ne] at hleaf
-        have hz_pos : 0 < z * z := by
-          by_contra h0
-          have : z * z = 0 := by omega
-          rw [this, Nat.mul_zero] at hNz
-          have := h_qpn.1
-          omega
-        have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
-          (Nat.mul_div_cancel' hctx.prefix_dvd).symm
-        have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (z * z) := by
-          have hdiv_eq : N / ctx.prefixProd = z * z := by
-            rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-          rw [hctx.prefix_sigma, ← hdiv_eq]
-          conv_lhs => rw [hN_eq]
-          unfold sigma
-          exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
-        rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul] at hleaf
-        have hmod4 : sigma N % 4 = 3 := UALBF.QPN.Obstruction.qpn_mod_4_eq_3 h_qpn
-        exact hleaf hmod4
+        simp only [hz_beq, Bool.false_eq_true, ↓reduceIte] at hleaf
+        cases hsig : sigmaSquareWithWitness z zWitness with
+        | none =>
+          rw [hsig] at hleaf
+          simp at hleaf
+        | some sigZ2 =>
+          rw [hsig] at hleaf
+          simp only [Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
+          have hsigmaNat_all : ∀ k, sigmaNat k = sigma k := fun k => by
+            cases k with
+            | zero => rfl
+            | succ k' => exact sigmaNat_eq_sigma (Nat.succ_pos k')
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (z * z) := by
+            have hdiv_eq : N / ctx.prefixProd = z * z := by
+              rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+            rw [hctx.prefix_sigma, ← hdiv_eq]
+            conv_lhs => rw [hN_eq]
+            unfold sigma
+            exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+          have hsig_eq : sigZ2 = sigma (z * z) :=
+            WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+          rw [hsig_eq, ← hsigma_mul] at hleaf
+          have hmod4 : sigma N % 4 = 3 := UALBF.QPN.Obstruction.qpn_mod_4_eq_3 h_qpn
+          exact hleaf hmod4
     | none =>
       rw [hfs] at hleaf
       simp only [Bool.and_eq_true, nat_beq_eq_beq, nat_mod_eq, beq_iff_eq] at hleaf
@@ -2468,7 +2451,7 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
         rw [hcast]
         exact zmod_mul_ne_neg_one_of_mod_ne_zero hsp_pos hmod_ne
       exact no_solution_no_qpn b hne h_qpn
-  | directCheck =>
+  | directCheck zWitness =>
     unfold checkLeaf at hleaf
     cases hfs : ctx.fixedSuffix with
     | none =>
@@ -2476,34 +2459,32 @@ theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
       simp at hleaf
     | some z =>
       rw [hfs] at hleaf
-      have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
-      have hdiv_eq : N / ctx.prefixProd = z * z := by
-        rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
-      have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (z * z) := by
-        rw [hctx.prefix_sigma, ← hdiv_eq]
-        have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
-          (Nat.mul_div_cancel' hctx.prefix_dvd).symm
-        conv_lhs => rw [hN_eq]
-        unfold sigma
-        exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
-      by_cases hz1 : z = 1
-      · subst hz1
-        simp only [cond_eq_ite, nat_beq_eq_beq, nat_mul_eq, nat_add_eq, beq_self_eq_true,
-          ↓reduceIte, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
-        have hs1 : sigma (1 * 1) = 1 := by unfold sigma; decide
-        rw [hs1, Nat.mul_one] at hsigma_mul
-        rw [← hsigma_mul, ← hNz] at hleaf
-        exact hleaf h_qpn.2
-      · have hz_beq : (z == 1) = false := by simp [hz1]
-        simp only [cond_eq_ite, nat_beq_eq_beq, nat_mul_eq, nat_add_eq, hz_beq,
-          Bool.false_eq_true, ↓reduceIte, Bool.not_eq_true', beq_eq_false_iff_ne] at hleaf
-        have hz_pos : 0 < z * z := by
-          by_contra h0
-          have : z * z = 0 := by omega
-          rw [this, Nat.mul_zero] at hNz
-          have := h_qpn.1
-          omega
-        rw [sigmaNat_eq_sigma hz_pos, ← hsigma_mul, ← hNz] at hleaf
+      dsimp only at hleaf
+      cases hsig : sigmaSquareWithWitness z zWitness with
+      | none =>
+        rw [hsig] at hleaf
+        simp at hleaf
+      | some sigZ2 =>
+        rw [hsig] at hleaf
+        simp only [nat_beq_eq_beq, nat_mul_eq, nat_add_eq, Bool.not_eq_true',
+          beq_eq_false_iff_ne] at hleaf
+        have hsigmaNat_all : ∀ k, sigmaNat k = sigma k := fun k => by
+          cases k with
+          | zero => rfl
+          | succ k' => exact sigmaNat_eq_sigma (Nat.succ_pos k')
+        have hNz : N = ctx.prefixProd * (z * z) := hctx.fixed_suffix z hfs
+        have hdiv_eq : N / ctx.prefixProd = z * z := by
+          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+        have hsigma_mul : sigma N = ctx.sigmaPrefix * sigma (z * z) := by
+          rw [hctx.prefix_sigma, ← hdiv_eq]
+          have hN_eq : N = ctx.prefixProd * (N / ctx.prefixProd) :=
+            (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+          conv_lhs => rw [hN_eq]
+          unfold sigma
+          exact Nat.Coprime.sum_divisors_mul hctx.prefix_coprime
+        have hsig_eq : sigZ2 = sigma (z * z) :=
+          WitnessSoundness.sigmaSquareWithWitness_sound z zWitness sigZ2 hsig hsigmaNat_all
+        rw [hsig_eq, ← hsigma_mul, ← hNz] at hleaf
         exact hleaf h_qpn.2
   | abundancyOverflow =>
     simp only [checkLeaf, nat_blt_eq_decide, nat_add_eq, nat_mul_eq, Bool.or_eq_true,
@@ -3137,24 +3118,24 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     exact checkLeaf_sound hcheck hctx hN_le h_qpn
   | .shardRef _ =>
     simp [checkNode] at hcheck
-  | .splitPrimePower p e notDiv exact higher =>
+  | .splitPrimePower p e notDiv exact higher pCert =>
     unfold checkNode at hcheck
     simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hcheck
     split at hcheck
     · simp at hcheck
     · rename_i hcond
       simp only [Bool.not_eq_true'] at hcond
-      have hpre : isPrimeBool p = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
+      have hpre : isPrimeWithWitness p pCert = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
           ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
         by_contra hneg
-        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (1 ≤ e) &&
+        have hfalse : (isPrimeWithWitness p pCert && (p % 2 == 1) && decide (1 ≤ e) &&
             !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
-          cases h1 : isPrimeBool p <;> cases h2 : (p % 2 == 1) <;>
+          cases h1 : isPrimeWithWitness p pCert <;> cases h2 : (p % 2 == 1) <;>
             cases h3 : decide (1 ≤ e) <;> cases h4 : ctx.hasExactPrime p <;>
             cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
         simp [hfalse] at hcond
       rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
-      have hp_prime : p.Prime := isPrimeBool_sound hp_prime_b
+      have hp_prime : p.Prime := WitnessSoundness.isPrimeWithWitness_sound p pCert hp_prime_b
       split at hcheck
       · rename_i hhas_hi_true
         simp only [Bool.and_eq_true] at hcheck
@@ -3594,13 +3575,386 @@ private lemma checkSkeletonMinPrimeChildren_mem {children : List (Nat × CertTre
       simp only [List.cons.sizeOf_spec]
       omega
 
+private lemma checkShardWithSpecsChildren_mem {children : List (Nat × CertTree)} {ctx : BranchCtx}
+    {bound z : Nat} {specs : Array ShardSpec} {level : Nat}
+    (hch : checkShardTreeWithSpecs.checkChildren children ctx bound specs level = true)
+    (hz : z ∈ children.map Prod.fst) :
+    ∃ child, sizeOf child < sizeOf children ∧
+      checkShardTreeWithSpecs child (ctx.withFixedSuffix z) bound specs level = true := by
+  induction children with
+  | nil => simp at hz
+  | cons p rest ih =>
+    rcases p with ⟨z', t⟩
+    simp only [checkShardTreeWithSpecs.checkChildren, Bool.and_eq_true] at hch
+    simp only [List.map_cons, List.mem_cons] at hz
+    rcases hz with rfl | hmem
+    · refine ⟨t, ?_, hch.1⟩
+      simp +arith
+    · rcases ih hch.2 hmem with ⟨child, hsz, hok⟩
+      refine ⟨child, ?_, hok⟩
+      simp only [List.cons.sizeOf_spec]
+      omega
+
+private lemma checkShardWithSpecsMinPrimeChildren_mem {children : List (Nat × CertTree)}
+    {ctx : BranchCtx} {bound m pMax p : Nat} {specs : Array ShardSpec} {level : Nat}
+    (hch : checkShardTreeWithSpecs.checkMinPrimeChildren children ctx bound specs level m pMax = true)
+    (hp : p ∈ children.map Prod.fst) :
+    ∃ child, sizeOf child < sizeOf children ∧
+      checkShardTreeWithSpecs child (ctx.withMinPrimeChoice p) bound specs level = true := by
+  induction children with
+  | nil => simp at hp
+  | cons pair rest ih =>
+    rcases pair with ⟨p', t⟩
+    simp only [checkShardTreeWithSpecs.checkMinPrimeChildren, Bool.and_eq_true] at hch
+    simp only [List.map_cons, List.mem_cons] at hp
+    rcases hp with rfl | hmem
+    · refine ⟨t, ?_, hch.1.2⟩
+      simp +arith
+    · rcases ih hch.2 hmem with ⟨child, hsz, hok⟩
+      refine ⟨child, ?_, hok⟩
+      simp only [List.cons.sizeOf_spec]
+      omega
+
+/-- Structural step for `checkShardTreeWithSpecs`: given a refutation oracle `href` for all
+    strictly lower-level shards in `specs`, any accepted shard tree at `level` refutes `N`. -/
+private theorem checkShardTreeWithSpecs_step (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+    (specs : Array ShardSpec) (level : Nat)
+    (hcheck : checkShardTreeWithSpecs tree ctx bound specs level = true)
+    (href : ∀ spec ∈ specs.toList, spec.level < level → CtxHolds spec.expectedCtx N → False)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    False := by
+  have hodd_N : Odd N := (qpn_is_odd_square h_qpn).1
+  match tree with
+  | .leaf reason =>
+    exact checkLeaf_sound hcheck hctx hN_le h_qpn
+  | .shardRef shardId =>
+    unfold checkShardTreeWithSpecs at hcheck
+    rw [cond_eq_ite, nat_beq_eq_beq] at hcheck
+    split at hcheck
+    · simp at hcheck
+    · cases hfind : findShardSpecSorted specs shardId with
+      | none =>
+        rw [hfind] at hcheck
+        simp at hcheck
+      | some spec =>
+        rw [hfind] at hcheck
+        simp only [Bool.and_eq_true, nat_blt_eq_decide, decide_eq_true_eq] at hcheck
+        have hctx_eq : spec.expectedCtx = ctx := branchCtx_beq_eq hcheck.1
+        have hmem : spec ∈ specs.toList := (findShardSpecSorted_mem hfind).1
+        exact href spec hmem hcheck.2 (by rw [hctx_eq]; exact hctx)
+  | .splitPrimePower p e notDiv exact higher pCert =>
+    unfold checkShardTreeWithSpecs at hcheck
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hcheck
+    split at hcheck
+    · simp at hcheck
+    · rename_i hcond
+      simp only [Bool.not_eq_true'] at hcond
+      have hpre : isPrimeWithWitness p pCert = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
+          ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
+        by_contra hneg
+        have hfalse : (isPrimeWithWitness p pCert && (p % 2 == 1) && decide (1 ≤ e) &&
+            !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
+          cases h1 : isPrimeWithWitness p pCert <;> cases h2 : (p % 2 == 1) <;>
+            cases h3 : decide (1 ≤ e) <;> cases h4 : ctx.hasExactPrime p <;>
+            cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
+        simp [hfalse] at hcond
+      rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
+      have hp_prime : p.Prime := WitnessSoundness.isPrimeWithWitness_sound p pCert hp_prime_b
+      split at hcheck
+      · rename_i hhas_hi_true
+        simp only [Bool.and_eq_true] at hcheck
+        rcases hcheck with ⟨h_ex, h_hi⟩
+        have hp2e_dvd : p ^ (2 * e) ∣ N := by
+          unfold BranchCtx.hasHigherDiv at hhas_hi_true
+          rw [List.any_eq_true] at hhas_hi_true
+          rcases hhas_hi_true with ⟨⟨p', k'⟩, hmem, hpk⟩
+          simp only [nat_beq_eq_beq, Bool.and_eq_true, beq_iff_eq] at hpk
+          rcases hpk with ⟨hp_eq, hk_eq⟩
+          rw [← hp_eq, ← hk_eq]
+          exact (hctx.higher_valid p' k' hmem).2.2.1
+        rcases qpn_prime_power_step h_qpn hp_prime hp2e_dvd with h_exact | h_higher
+        · exact checkShardTreeWithSpecs_step exact (ctx.withExact p e) bound N specs level h_ex href
+            (ctxHolds_withExact hctx hodd_N hp_prime hp_odd he1 hp_not_exact h_exact) hN_le h_qpn
+        · exact checkShardTreeWithSpecs_step higher (ctx.withHigher p e) bound N specs level h_hi href
+            (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h_higher) hN_le h_qpn
+      · split at hcheck
+        · rename_i heq1
+          simp only [beq_iff_eq] at heq1
+          subst heq1
+          split at hcheck
+          · simp at hcheck
+          · simp only [Bool.and_eq_true] at hcheck
+            rcases hcheck with ⟨⟨h_nd, h_ex⟩, h_hi⟩
+            rcases qpn_prime_power_trichotomy h_qpn hp_prime with h1 | h2 | h3
+            · exact checkShardTreeWithSpecs_step notDiv (ctx.withExcluded p) bound N specs level h_nd
+                href (ctxHolds_withExcluded hctx hodd_N hp_odd h1) hN_le h_qpn
+            · exact checkShardTreeWithSpecs_step exact (ctx.withExact p 1) bound N specs level h_ex
+                href (ctxHolds_withExact hctx hodd_N hp_prime hp_odd (by decide) hp_not_exact h2)
+                hN_le h_qpn
+            · exact checkShardTreeWithSpecs_step higher (ctx.withHigher p 1) bound N specs level h_hi
+                href (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h3) hN_le h_qpn
+        · simp at hcheck
+  | .splitMinPrime pMax noMore children tail
+  | .branchNextPrime pMax noMore children tail =>
+    unfold checkShardTreeWithSpecs at hcheck
+    simp only [cond_eq_ite, nat_blt_eq_decide, nat_ble_eq_decide, nat_add_eq] at hcheck
+    split at hcheck
+    · simp at hcheck
+    · rename_i hpre_neg
+      have hpre : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
+          decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime)) = true := by
+        cases h : (ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone &&
+            decide (0 < ctx.prefixProd) && decide (3 ≤ nextOdd ctx.minPrime))
+        · simp [h] at hpre_neg
+        · rfl
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hpre
+      rcases hpre with ⟨⟨⟨hhi_empty, _⟩, _⟩, hm3⟩
+      have hhi_nil : ctx.higherDivs = [] := List.isEmpty_iff.mp hhi_empty
+      simp only [Bool.and_eq_true] at hcheck
+      rcases hcheck with ⟨⟨⟨h_nomore, hall_pres⟩, hch_ok⟩, h_tail⟩
+      set m := nextOdd ctx.minPrime
+      have hm_odd : m % 2 = 1 := nextOdd_odd ctx.minPrime
+      set R := N / ctx.prefixProd
+      have hN_eq : N = ctx.prefixProd * R := (Nat.mul_div_cancel' hctx.prefix_dvd).symm
+      by_cases hR1 : R = 1
+      · have hNz1 : N = ctx.prefixProd * (1 * 1) := by rw [hN_eq, hR1, Nat.mul_one]
+        have hctx1 : CtxHolds (ctx.withFixedSuffix 1) N :=
+          { hctx with
+            fixed_suffix := by
+              intro z0 hz0
+              simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
+              subst hz0
+              exact hNz1 }
+        exact checkShardTreeWithSpecs_step noMore (ctx.withFixedSuffix 1) bound N specs level h_nomore
+          href hctx1 hN_le h_qpn
+      · have hR_pos : 0 < R := by
+          by_contra h0
+          have h0' : R = 0 := Nat.eq_zero_of_not_pos h0
+          rw [h0', Nat.mul_zero] at hN_eq
+          have := h_qpn.1
+          omega
+        have hR_gt1 : 1 < R := by omega
+        set p := R.minFac
+        have hp_prime : p.Prime := Nat.minFac_prime (Nat.ne_of_gt hR_gt1)
+        have hp_dvd_R : p ∣ R := Nat.minFac_dvd R
+        have hp_dvd_N : p ∣ N := by rw [hN_eq]; exact dvd_mul_of_dvd_right hp_dvd_R _
+        have hp_odd : p % 2 = 1 := odd_prime_of_dvd_odd hodd_N hp_prime hp_dvd_N
+        have hp_not_pref : ¬ (p ∣ ctx.prefixProd) := by
+          intro hd
+          have hgcd : p ∣ Nat.gcd ctx.prefixProd R := Nat.dvd_gcd hd hp_dvd_R
+          rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+          exact hp_prime.not_dvd_one hgcd
+        have hp_ge_m : m ≤ p := by
+          have hp_min := hctx.min_prime_le p hp_prime hp_dvd_N hp_not_pref (by simp [hhi_nil])
+          exact nextOdd_le_of_odd hp_odd hp_min
+        by_cases hp_le : p ≤ pMax
+        · have hnot_lt : ¬ (pMax < m) := by omega
+          unfold allUnassignedPrimesPresent at hall_pres
+          simp only [cond_eq_ite, nat_blt_eq_decide, nat_add_eq, nat_div_eq, nat_sub_eq,
+            hnot_lt, decide_false, Bool.false_eq_true, ↓reduceIte] at hall_pres
+          have hp_not_exact : ctx.hasExactPrime p = false := by
+            cases h : ctx.hasExactPrime p
+            · rfl
+            · exfalso
+              unfold BranchCtx.hasExactPrime at h
+              rw [List.any_eq_true] at h
+              rcases h with ⟨⟨p', e'⟩, hm, heq⟩
+              simp only [nat_beq_eq_beq, beq_iff_eq] at heq
+              rw [heq] at hm
+              exact hp_not_pref ((hctx.prefix_prime_dvd p hp_prime).mpr ⟨e', hm⟩)
+          have hp_not_excl : ctx.excluded.any (fun r => r == p) = false := by
+            cases h : ctx.excluded.any (fun r => r == p)
+            · rfl
+            · exfalso
+              rw [List.any_eq_true] at h
+              rcases h with ⟨r, hm, heq⟩
+              simp only [beq_iff_eq] at heq
+              rw [heq] at hm
+              exact hctx.excluded_not_dvd p hm hp_dvd_N
+          have hp_in := allUnassignedPrimesPresentLoop_at hall_pres hp_ge_m hp_le
+            (by omega) (by omega) (isPrimeBool_complete hp_prime) hp_odd hp_not_exact hp_not_excl
+          rcases checkShardWithSpecsMinPrimeChildren_mem hch_ok hp_in with ⟨child, hsz, hchild_ok⟩
+          rcases qpn_is_odd_square h_qpn with ⟨_, rootN, hrootN⟩
+          have hp2_dvd_N : p ^ 2 ∣ N := by
+            have hp_root : p ∣ rootN := hp_prime.dvd_of_dvd_pow (by rw [← hrootN]; exact hp_dvd_N)
+            rcases hp_root with ⟨u, hu⟩
+            exact ⟨u ^ 2, by rw [hrootN, hu]; ring⟩
+          have hctx_p : CtxHolds (ctx.withMinPrimeChoice p) N :=
+            { exact_valid := hctx.exact_valid
+              exact_nodup := hctx.exact_nodup
+              prefix_pos := hctx.prefix_pos
+              prefix_sq := hctx.prefix_sq
+              prefix_dvd := hctx.prefix_dvd
+              prefix_coprime := hctx.prefix_coprime
+              prefix_sigma := hctx.prefix_sigma
+              prefix_prime_dvd := hctx.prefix_prime_dvd
+              excluded_not_dvd := hctx.excluded_not_dvd
+              higher_valid := by
+                intro q k hmem
+                simp only [BranchCtx.withMinPrimeChoice, setHigherDiv, hhi_nil, removeHigherPrime,
+                  List.filter_nil, List.mem_singleton] at hmem
+                rcases Prod.mk.inj hmem with ⟨rfl, rfl⟩
+                exact ⟨hp_prime, by decide, hp2_dvd_N, hp_not_pref⟩
+              higher_nodup := by
+                simp [BranchCtx.withMinPrimeChoice, setHigherDiv, hhi_nil, removeHigherPrime]
+              min_prime_le := by
+                intro q hq hqdvd hqnotpref hqnothi
+                have hq_ne_p : q ≠ p := by
+                  intro h
+                  subst h
+                  exact hqnothi 2 (by simp [BranchCtx.withMinPrimeChoice, setHigherDiv])
+                have hq_dvd_R : q ∣ R := by
+                  have hcop_q : q.Coprime ctx.prefixProd := hq.coprime_iff_not_dvd.mpr hqnotpref
+                  rw [hN_eq] at hqdvd
+                  exact hcop_q.dvd_of_dvd_mul_left hqdvd
+                have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
+                have hq_odd := odd_prime_of_dvd_odd hodd_N hq hqdvd
+                have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref (by simp [hhi_nil])
+                simp only [BranchCtx.withMinPrimeChoice, nat_add_eq, Nat.max_le]
+                exact ⟨hq_min, by omega⟩
+              fixed_suffix := hctx.fixed_suffix }
+          exact checkShardTreeWithSpecs_step child (ctx.withMinPrimeChoice p) bound N specs level
+            hchild_ok href hctx_p hN_le h_qpn
+        · have hctx_tail : CtxHolds (ctx.withMinPrime (pMax + 1)) N :=
+            { hctx with
+              min_prime_le := by
+                intro q hq hqdvd hqnotpref hqnothi
+                have hq_dvd_R : q ∣ R := by
+                  have hcop_q : q.Coprime ctx.prefixProd := hq.coprime_iff_not_dvd.mpr hqnotpref
+                  rw [hN_eq] at hqdvd
+                  exact hcop_q.dvd_of_dvd_mul_left hqdvd
+                have hp_le_q : p ≤ q := Nat.minFac_le_of_dvd hq.two_le hq_dvd_R
+                have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref hqnothi
+                simp only [BranchCtx.withMinPrime, Nat.max_le]
+                exact ⟨hq_min, by omega⟩ }
+          exact checkShardTreeWithSpecs_step tail (ctx.withMinPrime (pMax + 1)) bound N specs level
+            h_tail href hctx_tail hN_le h_qpn
+  | .splitBipartition zMax children =>
+    unfold checkShardTreeWithSpecs at hcheck
+    simp only [cond_eq_ite, nat_beq_eq_beq, nat_add_eq, nat_blt_eq_decide, nat_div_eq,
+      nat_mul_eq] at hcheck
+    split at hcheck
+    · simp at hcheck
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at hcheck
+      rcases hcheck with ⟨⟨hzmax_ok, hall_adm⟩, hch_ok⟩
+      rcases qpn_is_odd_square h_qpn with ⟨hodd_N, m, hm⟩
+      rcases hctx.prefix_sq with ⟨a, ha⟩
+      have ha2_dvd_m2 : a ^ 2 ∣ m ^ 2 := by
+        rw [← ha, ← hm]
+        exact hctx.prefix_dvd
+      have ha_dvd_m : a ∣ m := (Nat.pow_dvd_pow_iff (by decide : 2 ≠ 0)).mp ha2_dvd_m2
+      rcases ha_dvd_m with ⟨z, hz⟩
+      have hNz : N = ctx.prefixProd * (z * z) := by
+        rw [hm, hz, ha]
+        ring
+      have hz_pos : 1 ≤ z := by
+        by_contra h0
+        have : z = 0 := by omega
+        rw [this] at hNz
+        simp at hNz
+        have := h_qpn.1
+        omega
+      have hz_odd : z % 2 = 1 := by
+        rcases hodd_N with ⟨k, hk⟩
+        by_contra hne
+        have hev : 2 ∣ z := by omega
+        rcases hev with ⟨r, hr⟩
+        have h2N : 2 ∣ N := ⟨ctx.prefixProd * (r * (2 * r)), by rw [hNz, hr]; ring⟩
+        rcases h2N with ⟨j, hj⟩
+        omega
+      have hz_exact : ctx.exactVals.all (fun pe => !(z % pe.1 == 0)) = true := by
+        rw [List.all_eq_true]
+        intro ⟨p, e⟩ hmem
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
+        intro hmod0
+        have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
+        have hp_prime : p.Prime := (hctx.exact_valid p e hmem).1
+        have hp_dvd_pref : p ∣ ctx.prefixProd := (hctx.prefix_prime_dvd p hp_prime).mpr ⟨e, hmem⟩
+        have hdiv_eq : N / ctx.prefixProd = z * z := by
+          rw [hNz, Nat.mul_div_cancel_left _ hctx.prefix_pos]
+        have hp_dvd_NR : p ∣ N / ctx.prefixProd := by
+          rw [hdiv_eq]
+          exact dvd_mul_of_dvd_left hp_dvd_z z
+        have hgcd : p ∣ Nat.gcd ctx.prefixProd (N / ctx.prefixProd) :=
+          Nat.dvd_gcd hp_dvd_pref hp_dvd_NR
+        rw [hctx.prefix_coprime.gcd_eq_one] at hgcd
+        exact hp_prime.not_dvd_one hgcd
+      have hz_excl : ctx.excluded.all (fun p => !(z % p == 0)) = true := by
+        rw [List.all_eq_true]
+        intro p hmem
+        simp only [Bool.not_eq_true', beq_eq_false_iff_ne]
+        intro hmod0
+        have hp_dvd_z : p ∣ z := Nat.dvd_of_mod_eq_zero hmod0
+        have hp_dvd_N : p ∣ N := by
+          rw [hNz]
+          exact dvd_mul_of_dvd_right (dvd_mul_of_dvd_left hp_dvd_z z) _
+        exact hctx.excluded_not_dvd p hmem hp_dvd_N
+      have hz_adm : isAdmissibleSuffixRoot ctx z = true := by
+        unfold isAdmissibleSuffixRoot
+        simp only [nat_ble_eq_decide, nat_beq_eq_beq, nat_mod_eq, Bool.and_eq_true,
+          decide_eq_true_eq, beq_iff_eq]
+        exact ⟨⟨⟨hz_pos, hz_odd⟩, hz_exact⟩, hz_excl⟩
+      have hz_le : z ≤ zMax := by
+        have h1 : ctx.prefixProd * (z * z) ≤ bound := by rw [← hNz]; exact hN_le
+        have h2 : z * z ≤ bound / ctx.prefixProd :=
+          (Nat.le_div_iff_mul_le hctx.prefix_pos).mpr (by rw [Nat.mul_comm]; exact h1)
+        by_contra hgt
+        have h3 : zMax + 1 ≤ z := by omega
+        have h4 : (zMax + 1) * (zMax + 1) ≤ z * z := Nat.mul_le_mul h3 h3
+        omega
+      unfold allAdmissiblePresent at hall_adm
+      rw [List.all_eq_true] at hall_adm
+      have hz_in := hall_adm z (List.mem_range.mpr (by rw [nat_add_eq]; omega))
+      simp only [cond_eq_ite, nat_beq_eq_beq, hz_adm, ↓reduceIte, List.any_eq_true,
+        beq_iff_eq] at hz_in
+      rcases hz_in with ⟨z', hz'mem, rfl⟩
+      rcases checkShardWithSpecsChildren_mem hch_ok hz'mem with ⟨child, hsz, hchild_ok⟩
+      have hctx_z : CtxHolds (ctx.withFixedSuffix z') N :=
+        { hctx with
+          fixed_suffix := by
+            intro z0 hz0
+            simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
+            subst hz0
+            exact hNz }
+      exact checkShardTreeWithSpecs_step child (ctx.withFixedSuffix z') bound N specs level
+        hchild_ok href hctx_z hN_le h_qpn
+termination_by sizeOf tree
+decreasing_by
+  all_goals simp_wf
+  all_goals try omega
+
+/-- Multi-level adaptive sharded soundness by strong induction on hierarchy `level`:
+    every shard in `specs` verified at `spec.level` refutes any QPN `N ≤ bound`
+    satisfying `spec.expectedCtx`. -/
+theorem checkShardTreeWithSpecs_sound (maxLevel : Nat) (bound N : Nat)
+    (specs : Array ShardSpec) (shards : String → Option CertTree)
+    (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
+      checkShardTreeWithSpecs shardTree spec.expectedCtx bound specs spec.level = true)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    ∀ spec ∈ specs.toList, spec.level ≤ maxLevel → CtxHolds spec.expectedCtx N → False := by
+  induction maxLevel with
+  | zero =>
+    intro spec hmem hle hctx
+    rcases hshards spec hmem with ⟨shardTree, _, hok⟩
+    exact checkShardTreeWithSpecs_step shardTree spec.expectedCtx bound N specs spec.level hok
+      (fun _ _ hlt _ => by omega) hctx hN_le h_qpn
+  | succ k ih =>
+    intro spec hmem hle hctx
+    rcases hshards spec hmem with ⟨shardTree, _, hok⟩
+    exact checkShardTreeWithSpecs_step shardTree spec.expectedCtx bound N specs spec.level hok
+      (fun childSpec hcmem hclt hcctx => ih childSpec hcmem (by omega) hcctx)
+      hctx hN_le h_qpn
+
 /-- Structural compositional soundness of `checkSkeletonNodeSorted` given valid shards
-    for every `ShardSpec` in `specs`. -/
+    (at any adaptive hierarchy level) for every `ShardSpec` in `specs`. -/
 theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (specs : Array ShardSpec) (shards : String → Option CertTree)
     (hskel : checkSkeletonNodeSorted tree ctx bound specs = true)
     (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
-      checkShardTree shardTree spec.expectedCtx bound = true)
+      checkShardTreeWithSpecs shardTree spec.expectedCtx bound specs spec.level = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
@@ -3619,27 +3973,26 @@ theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound
       rw [hfind] at hskel
       have hctx_eq : spec.expectedCtx = ctx := branchCtx_beq_eq hskel
       have hmem : spec ∈ specs.toList := (findShardSpecSorted_mem hfind).1
-      rcases hshards spec hmem with ⟨shardTree, _, hshard_ok⟩
-      rw [hctx_eq] at hshard_ok
-      exact checkNode_sound shardTree ctx bound N hshard_ok hctx hN_le h_qpn
-  | .splitPrimePower p e notDiv exact higher =>
+      exact checkShardTreeWithSpecs_sound spec.level bound N specs shards hshards hN_le h_qpn
+        spec hmem (le_refl _) (by rw [hctx_eq]; exact hctx)
+  | .splitPrimePower p e notDiv exact higher pCert =>
     unfold checkSkeletonNodeSorted at hskel
     simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hskel
     split at hskel
     · simp at hskel
     · rename_i hcond
       simp only [Bool.not_eq_true'] at hcond
-      have hpre : isPrimeBool p = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
+      have hpre : isPrimeWithWitness p pCert = true ∧ p % 2 = 1 ∧ 1 ≤ e ∧
           ctx.hasExactPrime p = false ∧ ctx.excluded.any (fun q => q == p) = false := by
         by_contra hneg
-        have hfalse : (isPrimeBool p && (p % 2 == 1) && decide (1 ≤ e) &&
+        have hfalse : (isPrimeWithWitness p pCert && (p % 2 == 1) && decide (1 ≤ e) &&
             !ctx.hasExactPrime p && !ctx.excluded.any (fun q => q == p)) = false := by
-          cases h1 : isPrimeBool p <;> cases h2 : (p % 2 == 1) <;>
+          cases h1 : isPrimeWithWitness p pCert <;> cases h2 : (p % 2 == 1) <;>
             cases h3 : decide (1 ≤ e) <;> cases h4 : ctx.hasExactPrime p <;>
             cases h5 : ctx.excluded.any (fun q => q == p) <;> simp_all
         simp [hfalse] at hcond
       rcases hpre with ⟨hp_prime_b, hp_odd, he1, hp_not_exact, _⟩
-      have hp_prime : p.Prime := isPrimeBool_sound hp_prime_b
+      have hp_prime : p.Prime := WitnessSoundness.isPrimeWithWitness_sound p pCert hp_prime_b
       split at hskel
       · rename_i hhas_hi_true
         simp only [Bool.and_eq_true] at hskel
@@ -3909,7 +4262,7 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
     (specs : List ShardSpec) (shards : String → Option CertTree)
     (hskel : checkSkeletonNode tree ctx bound specs = true)
     (hshards : ∀ spec ∈ specs, ∃ shardTree, shards spec.shardId = some shardTree ∧
-      checkShardTree shardTree spec.expectedCtx bound = true)
+      checkShardTreeWithSpecs shardTree spec.expectedCtx bound (sortShardSpecs specs) spec.level = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
@@ -3918,8 +4271,150 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
   exact checkSkeletonNodeSorted_sound tree ctx bound N (sortShardSpecs specs) shards hskel
     (fun spec hmem => hshards spec (sortShardSpecs_mem hmem)) hctx hN_le h_qpn
 
+private lemma checkShardTree_imp_withSpecs (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : Array ShardSpec) (level : Nat)
+    (h : checkShardTree tree ctx bound = true) :
+    checkShardTreeWithSpecs tree ctx bound specs level = true := by
+  unfold checkShardTree at h
+  match htree : tree with
+  | .leaf reason =>
+    simpa [checkShardTreeWithSpecs, checkNode] using h
+  | .shardRef _ =>
+    simp [checkNode] at h
+  | .splitPrimePower p e notDiv exact higher pCert =>
+    simp only [checkNode, checkShardTreeWithSpecs, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      split at h
+      · rename_i h2
+        rw [if_pos h2]
+        simp only [Bool.and_eq_true] at h ⊢
+        exact ⟨checkShardTree_imp_withSpecs exact _ bound specs level h.1,
+               checkShardTree_imp_withSpecs higher _ bound specs level h.2⟩
+      · rename_i h2
+        rw [if_neg h2]
+        split at h
+        · rename_i h3
+          rw [if_pos h3]
+          split at h
+          · exact False.elim (Bool.false_ne_true h)
+          · rename_i h4
+            rw [if_neg h4]
+            simp only [Bool.and_eq_true] at h ⊢
+            rcases h with ⟨⟨hnd, hex⟩, hhi⟩
+            exact ⟨⟨checkShardTree_imp_withSpecs notDiv _ bound specs level hnd,
+                    checkShardTree_imp_withSpecs exact _ bound specs level hex⟩,
+                   checkShardTree_imp_withSpecs higher _ bound specs level hhi⟩
+        · exact False.elim (Bool.false_ne_true h)
+  | .splitMinPrime pMax noMore children tail =>
+    simp only [checkNode, checkShardTreeWithSpecs, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      simp only [Bool.and_eq_true] at h ⊢
+      rcases h with ⟨⟨⟨hnm, hall⟩, hch⟩, htl⟩
+      refine ⟨⟨⟨checkShardTree_imp_withSpecs noMore _ bound specs level hnm, hall⟩, ?_⟩,
+              checkShardTree_imp_withSpecs tail _ bound specs level htl⟩
+      have hmem_sz : ∀ pc ∈ children, sizeOf pc.2 < sizeOf (CertTree.splitMinPrime pMax noMore children tail) := by
+        intro pc hmem
+        have h1' : sizeOf pc.2 < sizeOf pc := by cases pc; simp
+        have h2' : sizeOf pc < sizeOf children := List.sizeOf_lt_of_mem hmem
+        simp only [CertTree.splitMinPrime.sizeOf_spec]
+        omega
+      have hloop : ∀ cs, (∀ pc ∈ cs, sizeOf pc.2 < sizeOf (CertTree.splitMinPrime pMax noMore children tail)) →
+          checkNode.checkMinPrimeChildren cs ctx bound (nextOdd ctx.minPrime) pMax = true →
+          checkShardTreeWithSpecs.checkMinPrimeChildren cs ctx bound specs level (nextOdd ctx.minPrime) pMax = true := by
+        intro cs hsz hcs
+        induction cs with
+        | nil => rfl
+        | cons pc rest ih =>
+          rcases pc with ⟨p, child⟩
+          simp only [checkNode.checkMinPrimeChildren, checkShardTreeWithSpecs.checkMinPrimeChildren,
+            Bool.and_eq_true] at hcs ⊢
+          rcases hcs with ⟨⟨⟨⟨⟨⟨⟨hp1, hp2⟩, hp3⟩, hp4⟩, hp5⟩, hp6⟩, hchild⟩, hrest⟩
+          have hlt : sizeOf child < sizeOf (CertTree.splitMinPrime pMax noMore children tail) :=
+            hsz (p, child) (List.mem_cons_self ..)
+          exact ⟨⟨⟨⟨⟨⟨⟨hp1, hp2⟩, hp3⟩, hp4⟩, hp5⟩, hp6⟩,
+            checkShardTree_imp_withSpecs child _ bound specs level hchild⟩,
+            ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hrest⟩
+      exact hloop children hmem_sz hch
+  | .branchNextPrime pMax noMore children tail =>
+    simp only [checkNode, checkShardTreeWithSpecs, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      simp only [Bool.and_eq_true] at h ⊢
+      rcases h with ⟨⟨⟨hnm, hall⟩, hch⟩, htl⟩
+      refine ⟨⟨⟨checkShardTree_imp_withSpecs noMore _ bound specs level hnm, hall⟩, ?_⟩,
+              checkShardTree_imp_withSpecs tail _ bound specs level htl⟩
+      have hmem_sz : ∀ pc ∈ children, sizeOf pc.2 < sizeOf (CertTree.branchNextPrime pMax noMore children tail) := by
+        intro pc hmem
+        have h1' : sizeOf pc.2 < sizeOf pc := by cases pc; simp
+        have h2' : sizeOf pc < sizeOf children := List.sizeOf_lt_of_mem hmem
+        simp only [CertTree.branchNextPrime.sizeOf_spec]
+        omega
+      have hloop : ∀ cs, (∀ pc ∈ cs, sizeOf pc.2 < sizeOf (CertTree.branchNextPrime pMax noMore children tail)) →
+          checkNode.checkMinPrimeChildren cs ctx bound (nextOdd ctx.minPrime) pMax = true →
+          checkShardTreeWithSpecs.checkMinPrimeChildren cs ctx bound specs level (nextOdd ctx.minPrime) pMax = true := by
+        intro cs hsz hcs
+        induction cs with
+        | nil => rfl
+        | cons pc rest ih =>
+          rcases pc with ⟨p, child⟩
+          simp only [checkNode.checkMinPrimeChildren, checkShardTreeWithSpecs.checkMinPrimeChildren,
+            Bool.and_eq_true] at hcs ⊢
+          rcases hcs with ⟨⟨⟨⟨⟨⟨⟨hp1, hp2⟩, hp3⟩, hp4⟩, hp5⟩, hp6⟩, hchild⟩, hrest⟩
+          have hlt : sizeOf child < sizeOf (CertTree.branchNextPrime pMax noMore children tail) :=
+            hsz (p, child) (List.mem_cons_self ..)
+          exact ⟨⟨⟨⟨⟨⟨⟨hp1, hp2⟩, hp3⟩, hp4⟩, hp5⟩, hp6⟩,
+            checkShardTree_imp_withSpecs child _ bound specs level hchild⟩,
+            ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hrest⟩
+      exact hloop children hmem_sz hch
+  | .splitBipartition zMax children =>
+    simp only [checkNode, checkShardTreeWithSpecs, cond_eq_ite] at h ⊢
+    split at h
+    · exact False.elim (Bool.false_ne_true h)
+    · rename_i h1
+      rw [if_neg h1]
+      simp only [Bool.and_eq_true] at h ⊢
+      rcases h with ⟨⟨hb, hall⟩, hch⟩
+      refine ⟨⟨hb, hall⟩, ?_⟩
+      have hmem_sz : ∀ zc ∈ children, sizeOf zc.2 < sizeOf (CertTree.splitBipartition zMax children) := by
+        intro zc hmem
+        have h1' : sizeOf zc.2 < sizeOf zc := by cases zc; simp
+        have h2' : sizeOf zc < sizeOf children := List.sizeOf_lt_of_mem hmem
+        simp only [CertTree.splitBipartition.sizeOf_spec]
+        omega
+      have hloop : ∀ cs, (∀ zc ∈ cs, sizeOf zc.2 < sizeOf (CertTree.splitBipartition zMax children)) →
+          checkNode.checkChildren cs ctx bound = true →
+          checkShardTreeWithSpecs.checkChildren cs ctx bound specs level = true := by
+        intro cs hsz hcs
+        induction cs with
+        | nil => rfl
+        | cons zc rest ih =>
+          rcases zc with ⟨z, child⟩
+          simp only [checkNode.checkChildren, checkShardTreeWithSpecs.checkChildren,
+            Bool.and_eq_true] at hcs ⊢
+          have hlt : sizeOf child < sizeOf (CertTree.splitBipartition zMax children) :=
+            hsz (z, child) (List.mem_cons_self ..)
+          exact ⟨checkShardTree_imp_withSpecs child _ bound specs level hcs.1,
+            ih (fun x hx => hsz x (List.mem_cons_of_mem _ hx)) hcs.2⟩
+      exact hloop children hmem_sz hch
+termination_by sizeOf tree
+decreasing_by
+  all_goals
+    simp_wf
+    try simp only [CertTree.splitMinPrime.sizeOf_spec, CertTree.branchNextPrime.sizeOf_spec,
+      CertTree.splitBipartition.sizeOf_spec] at *
+    try omega
+
 /--
-  Global Compositional Soundness Theorem for Sharded Proof-Tree Certificate Bundles.
+  Global Compositional Soundness Theorem for Sharded Proof-Tree Certificate Bundles
+  (covering witness-checked primality/divisor-sum evaluation and multi-level adaptive skeletons).
   If `checkShardedCert root bound specs shards = true`, then no quasiperfect
   number `N ≤ bound` exists.
 -/
@@ -3931,7 +4426,7 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
   simp only [Bool.and_eq_true, List.all_eq_true] at h
   rcases h with ⟨hskel, hspecs⟩
   have hshards : ∀ spec ∈ specs, ∃ shardTree, shards spec.shardId = some shardTree ∧
-      checkShardTree shardTree spec.expectedCtx bound = true := by
+      checkShardTreeWithSpecs shardTree spec.expectedCtx bound (sortShardSpecs specs) spec.level = true := by
     intro spec hmem
     have hsp := hspecs spec hmem
     cases hlookup : shards spec.shardId with
@@ -3940,7 +4435,11 @@ theorem checkShardedCert_sound (root : CertTree) (bound : Nat)
       simp at hsp
     | some st =>
       rw [hlookup] at hsp
-      exact ⟨st, rfl, hsp⟩
+      dsimp only at hsp
+      rw [cond_eq_ite] at hsp
+      split at hsp
+      · exact ⟨st, rfl, checkShardTree_imp_withSpecs st spec.expectedCtx bound (sortShardSpecs specs) spec.level hsp⟩
+      · exact ⟨st, rfl, hsp⟩
   intro N hN_le h_qpn
   exact checkSkeletonNode_sound root BranchCtx.root bound N specs shards hskel hshards
     (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
@@ -4365,6 +4864,135 @@ theorem negative_specialFactorParity_higher_mod4_eq1_rejected :
       { exactVals := [(3, 2)], prefixProd := 81, sigmaPrefix := 121,
         higherDivs := [(5, 4)], minPrime := 7, fixedSuffix := none }
       100000 = false := by
+  decide
+
+/-! ## Witness-Checked Primality, Factorization & Adaptive Multi-Level Shard Kernel Tests -/
+
+/-- Valid Pocklington primality certificate for `4294967311 = 2^32 + 15 > 2^32`. -/
+private def samplePocklingtonPrimeAbove2Pow32 : PrimalityCert :=
+  .pocklington 4294967311 3 95443718 45
+    [(2, 1), (131, 1), (364289, 1)]
+    [.smallPrime 2, .smallPrime 131, .smallPrime 364289]
+
+/-- Positive kernel test: `isPrimeWithWitness` accepts Pocklington witness for prime `> 2^32`. -/
+theorem positive_pocklington_prime_above_2pow32 :
+    isPrimeWithWitness 4294967311 (some samplePocklingtonPrimeAbove2Pow32) = true := by
+  decide
+
+/-- Positive kernel theorem: `4294967311 > 2^32` is prime via `isPrimeWithWitness_sound`. -/
+theorem prime_4294967311_via_pocklington : Nat.Prime 4294967311 :=
+  WitnessSoundness.isPrimeWithWitness_sound 4294967311
+    (some samplePocklingtonPrimeAbove2Pow32) positive_pocklington_prime_above_2pow32
+
+/-- Negative kernel test: large prime `> 2^32` without witness is rejected by `isPrimeWithWitness`. -/
+theorem negative_large_prime_without_witness_rejected :
+    isPrimeWithWitness 4294967311 none = false := by
+  decide
+
+/-- Negative kernel test: forged Pocklington witness for composite `4294967313 = 3 * 1431655771` is rejected. -/
+theorem negative_forged_pocklington_witness_rejected :
+    isPrimeWithWitness 4294967313
+      (some (.pocklington 4294967313 3 95443718 45
+        [(2, 1), (131, 1), (364289, 1)]
+        [.smallPrime 2, .smallPrime 131, .smallPrime 364289])) = false := by
+  decide
+
+/-- Valid factorization witness for composite suffix root `z = 1155 = 3 * 5 * 7 * 11 > 1026`. -/
+private def sampleFactorizationWitness1155 : FactorizationWitness :=
+  { z := 1155
+    factors := [(3, 1), (5, 1), (7, 1), (11, 1)]
+    primeCerts := [.smallPrime 3, .smallPrime 5, .smallPrime 7, .smallPrime 11] }
+
+/-- Positive kernel test: `directCheck` with valid `FactorizationWitness` verifies `z = 1155 > 1026`. -/
+theorem positive_factorization_witness_1155_directCheck :
+    checkLeaf (.directCheck (some sampleFactorizationWitness1155))
+      { exactVals := [], prefixProd := 1, sigmaPrefix := 1, fixedSuffix := some 1155 }
+      2000000 = true := by
+  decide
+
+/-- Negative kernel test: large suffix `z = 1155 > 1026` without witness is rejected. -/
+theorem negative_large_suffix_without_witness_rejected :
+    checkLeaf (.directCheck none)
+      { exactVals := [], prefixProd := 1, sigmaPrefix := 1, fixedSuffix := some 1155 }
+      2000000 = false := by
+  decide
+
+/-- Negative kernel test: forged factorization witness (claiming `1155 = 1155^1` is prime) is rejected. -/
+theorem negative_forged_factorization_witness_rejected :
+    checkLeaf (.directCheck (some {
+      z := 1155
+      factors := [(1155, 1)]
+      primeCerts := [.smallPrime 1155]
+    }))
+      { exactVals := [], prefixProd := 1, sigmaPrefix := 1, fixedSuffix := some 1155 }
+      2000000 = false := by
+  decide
+
+/-- Multi-level adaptive sharded certificate for `N ≤ 100` where `shard_0000` (level 1)
+    is an adaptive sub-skeleton referencing leaf shards `shard_0000_0` and `shard_0000_1` (level 0). -/
+private def sampleAdaptiveSpecs100 : List ShardSpec :=
+  [ { shardId := "shard_0000"
+      file := "shards/shard_0000.json"
+      sha256 := ""
+      expectedCtx := BranchCtx.root.withExcluded 3
+      level := 1 },
+    { shardId := "shard_0000_0"
+      file := "shards/shard_0000_0.json"
+      sha256 := ""
+      expectedCtx := (BranchCtx.root.withExcluded 3).withExcluded 5
+      level := 0 },
+    { shardId := "shard_0000_1"
+      file := "shards/shard_0000_1.json"
+      sha256 := ""
+      expectedCtx := (BranchCtx.root.withExcluded 3).withHigher 5 1
+      level := 0 },
+    { shardId := "shard_0001"
+      file := "shards/shard_0001.json"
+      sha256 := ""
+      expectedCtx := BranchCtx.root.withHigher 3 1
+      level := 0 } ]
+
+private def sampleAdaptiveMap100 : String → Option CertTree
+  | "shard_0000" =>
+    some (.splitPrimePower 5 1
+      (.shardRef "shard_0000_0")
+      (.leaf (.sieveMod8 5 1 31))
+      (.shardRef "shard_0000_1"))
+  | "shard_0000_0" => some (.leaf (.abundancyTailBound 1))
+  | "shard_0000_1" => some (.leaf .targetBound)
+  | "shard_0001" =>
+    some (.splitPrimePower 3 2
+      (.leaf .targetBound)
+      (.leaf (.abundancyTailBound 0))
+      (.leaf .targetBound))
+  | _ => none
+
+/-- Positive kernel test: multi-level adaptive sharded bundle passes `checkShardedCert`. -/
+theorem positive_adaptive_multilevel_sharded100_passes :
+    checkShardedCert sampleShardedSkeleton100 100 sampleAdaptiveSpecs100 sampleAdaptiveMap100 = true := by
+  decide
+
+/-- Positive kernel theorem derived from `checkShardedCert_sound` on the multi-level adaptive bundle. -/
+theorem no_qpn_le_100_adaptive_sharded : ∀ N ≤ 100, ¬ IsQuasiperfect N :=
+  checkShardedCert_sound sampleShardedSkeleton100 100 sampleAdaptiveSpecs100 sampleAdaptiveMap100
+    positive_adaptive_multilevel_sharded100_passes
+
+/-- Negative kernel test: equal-level/cyclic shard reference (`child.level >= parent.level`) is rejected. -/
+theorem negative_adaptive_cyclic_level_rejected :
+    checkShardedCert sampleShardedSkeleton100 100
+      [ { shardId := "shard_0000"
+          file := "shards/shard_0000.json"
+          sha256 := ""
+          expectedCtx := BranchCtx.root.withExcluded 3
+          level := 1 },
+        { shardId := "shard_0001"
+          file := "shards/shard_0001.json"
+          sha256 := ""
+          expectedCtx := BranchCtx.root.withHigher 3 1
+          level := 0 } ]
+      (fun id =>
+        if id == "shard_0000" then some (.shardRef "shard_0000")
+        else sampleAdaptiveMap100 id) = false := by
   decide
 
 end UALBF.Certificate.Soundness
