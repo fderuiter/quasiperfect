@@ -138,7 +138,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 2: QPN',
     col: 2,
     row: 3,
-    summary: 'Factor lower bounds: omega(N) >= 7 unconditionally (Hagis-Cohen) and >= 15 when gcd(N, 15) = 1.',
+    summary:
+      'Factor lower bounds: omega(N) >= 7 unconditionally (Hagis-Cohen), p_1(N) = 3 when omega(N) = 7 (qpn_omega7_minFac_eq_3), and >= 15 when gcd(N, 15) = 1.',
     imports: ['BasicProperties'],
   },
   {
@@ -148,7 +149,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 2: QPN',
     col: 2,
     row: 4,
-    summary: 'Integrated abundancy bound N/phi(N) < 2.0442, starvation pruning, and overflow kill soundness.',
+    summary:
+      'Integrated abundancy bounds N/phi(N) < 2.0442 (coprime-to-15) and < 2.0522 (div_3), offset Fixed64 starvation pruning, and overflow kill soundness.',
     imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
   },
   {
@@ -205,12 +207,34 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
   },
   {
+    id: 'Div3Omega8Core',
+    label: 'QPN.Div3Omega8Core',
+    file: 'UALBF/QPN/Div3Omega8Core.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 10,
+    summary:
+      'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
+    imports: [],
+  },
+  {
+    id: 'Div3Omega8Verifier',
+    label: 'QPN.Div3Omega8Verifier',
+    file: 'UALBF/QPN/Div3Omega8Verifier.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 11,
+    summary:
+      'Pure-kernel soundness proofs checkSkeletonNode_sound and checkDiv3Omega8_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
+    imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
+  },
+  {
     id: 'ValuationObstruction',
     label: 'QPN.ValuationObstruction',
     file: 'UALBF/QPN/ValuationObstruction.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 10,
+    row: 12,
     summary:
       'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
     imports: ['Obstruction', 'Valuation'],
