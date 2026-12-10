@@ -532,7 +532,7 @@ Hence $N/\varphi(N) < (20001/10000)(1022/1000) = 20441022/10^7 < 2.0442$.
 \end{proof}
 
 This bound constrains the Euler product of any QPN candidate; in the
-current Rust engine (\texttt{dfs\_\allowbreak{}tree/eval.rs}), branches whose
+current Rust engine (\texttt{dfs\_\allowbreak{}tree/eval/stages.rs}), branches whose
 accumulated $\prod p/(p-1)$ exceeds $2.0442$ are logged as diagnostic
 telemetry events rather than pruned.
 The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean},
