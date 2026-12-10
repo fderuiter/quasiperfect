@@ -16,6 +16,7 @@ from auditor_lib.manifest import (  # noqa: E402
     _populate_bindings,
     _populate_proof_files,
     _populate_tcb_files,
+    _sync_theorem_checksums,
 )
 
 
@@ -35,6 +36,7 @@ def main() -> int:
         raise RuntimeError(f"Binding refresh failed: {failures}")
 
     _populate_proof_files(manifest, str(PROJECT_ROOT))
+    _sync_theorem_checksums(manifest)
     _populate_tcb_files(manifest, str(PROJECT_ROOT))
     manifest["verified_logic_hash"] = "0" * 64
     with manifest_path.open("w", encoding="utf-8") as handle:

@@ -22,7 +22,21 @@ def test_refresh_tcb_hashes_two_pass_flow(
 ) -> None:
     manifest_path = tmp_path / "proof_manifest.json"
     manifest_path.write_text(
-        json.dumps({"verified_logic_hash": "old", "tcb_files": []}) + "\n",
+        json.dumps(
+            {
+                "theorems": [
+                    {
+                        "name": "UALBF.demo",
+                        "file": "UALBF.lean",
+                        "status": "proven",
+                        "checksum": "stale",
+                    }
+                ],
+                "verified_logic_hash": "old",
+                "tcb_files": [],
+            }
+        )
+        + "\n",
         encoding="utf-8",
     )
 
@@ -74,6 +88,7 @@ def test_refresh_tcb_hashes_two_pass_flow(
     assert final_manifest["verified_logic_hash"] == "1" * 64
     assert final_manifest["verified_extension_hash"] == "2" * 64
     assert final_manifest["proof_files"] == [{"file": "UALBF.lean", "checksum": "def"}]
+    assert final_manifest["theorems"][0]["checksum"] == "def"
     assert final_manifest["tcb_files"] == [
         {"file": "rust-engine/build.rs", "checksum": "abc"}
     ]

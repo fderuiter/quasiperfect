@@ -142,6 +142,23 @@ def _populate_proof_files(manifest: dict[str, Any], repo_root: str) -> None:
     manifest["proof_files"] = sorted(proof_files, key=lambda x: x["file"])
 
 
+def _sync_theorem_checksums(manifest: dict[str, Any]) -> None:
+    """Sync theorem file checksums from the refreshed proof_files inventory."""
+    proof_checksums = {
+        entry["file"]: entry["checksum"]
+        for entry in manifest.get("proof_files", [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("file"), str)
+        and isinstance(entry.get("checksum"), str)
+    }
+    for theorem in manifest.get("theorems", []):
+        if not isinstance(theorem, dict):
+            continue
+        rel_file = theorem.get("file")
+        if isinstance(rel_file, str) and rel_file in proof_checksums:
+            theorem["checksum"] = proof_checksums[rel_file]
+
+
 def _validate_bounds_manifest(manifest: dict[str, Any], repo_root: str) -> None:
     bounds_manifest_path = os.path.join(repo_root, "bounds_manifest.json")
     if not os.path.exists(bounds_manifest_path):
