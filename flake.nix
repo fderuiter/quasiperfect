@@ -171,7 +171,7 @@
             cp -r ${leanDeps}/.lake .lake
             chmod -R +w .lake
             ${rewriteManifest}
-            lake build -Kwarnings_as_errors UALBF
+            lake build -Kwarnings_as_errors UALBF UALBF.Certificate.SoundnessTests
           '';
 
           installPhase = ''

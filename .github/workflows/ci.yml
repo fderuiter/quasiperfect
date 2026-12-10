@@ -407,6 +407,7 @@ jobs:
           nix develop --command bash -euo pipefail -c '
             cd ualbf-project/lean4-proofs
             lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true
+            lake build UALBF.Certificate.SoundnessTests -K warnings_as_errors=true
             python3 ../scripts/check_cert_axioms.py
           '
 

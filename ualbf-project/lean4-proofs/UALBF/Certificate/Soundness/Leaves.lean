@@ -1,0 +1,71 @@
+import UALBF.Certificate.Soundness.Context
+import UALBF.Certificate.Soundness.LeafModular
+import UALBF.Certificate.Soundness.LeafAbundancy
+
+/-!
+# Certificate Soundness: Leaf Rule Dispatcher
+
+Dispatches `checkLeaf_sound` across all 22 formally verified `LeafReason`
+refutation rules and the unconditionally rejected `unsound` constructor.
+-/
+
+namespace UALBF.Certificate.Soundness
+
+open UALBF UALBF.Certificate
+
+/-- Soundness of every accepted leaf refutation rule. -/
+theorem checkLeaf_sound {reason : LeafReason} {ctx : BranchCtx} {bound N : Nat}
+    (hleaf : checkLeaf reason ctx bound = true)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    False := by
+  cases reason with
+  | targetBound =>
+    exact checkLeaf_targetBound_sound hleaf hctx hN_le h_qpn
+  | sieveMod8 _ _ _ =>
+    exact checkLeaf_sieveMod8_sound hleaf hctx h_qpn
+  | sieveMod3 _ _ =>
+    exact checkLeaf_sieveMod3_sound hleaf hctx h_qpn
+  | sieveMod5 _ _ =>
+    exact checkLeaf_sieveMod5_sound hleaf hctx h_qpn
+  | touchardMod24 =>
+    exact checkLeaf_touchardMod24_sound hleaf hctx h_qpn
+  | touchardMod72 =>
+    exact checkLeaf_touchardMod72_sound hleaf hctx h_qpn
+  | mod5Reachability =>
+    exact checkLeaf_mod5Reachability_sound hleaf hctx h_qpn
+  | specialFactorParity =>
+    exact checkLeaf_specialFactorParity_sound hleaf hctx hN_le h_qpn
+  | prasadSunitha _ _ =>
+    exact checkLeaf_prasadSunitha_sound hleaf hctx hN_le h_qpn
+  | eulerCeiling =>
+    exact checkLeaf_eulerCeiling_sound hleaf hctx h_qpn
+  | coprime3Omega8 _ _ =>
+    exact checkLeaf_coprime3Omega8_sound hleaf hctx hN_le h_qpn
+  | div3Omega7 _ _ =>
+    exact checkLeaf_div3Omega7_sound hleaf hctx hN_le h_qpn
+  | mod8ExpBound _ _ =>
+    exact checkLeaf_mod8ExpBound_sound hleaf hctx h_qpn
+  | suffixCongruence =>
+    exact checkLeaf_suffixCongruence_sound hleaf hctx h_qpn
+  | directCheck =>
+    exact checkLeaf_directCheck_sound hleaf hctx h_qpn
+  | abundancyOverflow =>
+    exact checkLeaf_abundancyOverflow_sound hleaf hctx h_qpn
+  | abundancyStarvation _ =>
+    exact checkLeaf_abundancyStarvation_sound hleaf hctx hN_le h_qpn
+  | abundancyTailBound _ =>
+    exact checkLeaf_abundancyTailBound_sound hleaf hctx hN_le h_qpn
+  | prefixSigmaCoprime _ =>
+    exact checkLeaf_prefixSigmaCoprime_sound hleaf hctx h_qpn
+  | lastPrimeDiscriminant =>
+    exact checkLeaf_lastPrimeDiscriminant_sound hleaf hctx hN_le h_qpn
+  | singlePrimeQuadratic =>
+    exact checkLeaf_singlePrimeQuadratic_sound hleaf hctx hN_le h_qpn
+  | twoPrimeTerminal _ =>
+    exact checkLeaf_twoPrimeTerminal_sound hleaf hctx hN_le h_qpn
+  | unsound _ =>
+    simp [checkLeaf] at hleaf
+
+end UALBF.Certificate.Soundness
