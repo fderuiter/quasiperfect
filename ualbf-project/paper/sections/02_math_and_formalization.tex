@@ -37,10 +37,13 @@ reflecting the logical dependency structure of the proofs:
     (\texttt{QPN/TouchardQPN.lean}), smoothness bounds
     (\texttt{QPN/SmoothnessBound.lean}), abundancy and Euler-ceiling
     bounds (\texttt{QPN/AbundancyBound.lean}), the Prasad--Sunitha bound
-    (\texttt{QPN/PrasadSunitha.lean}), and pure-kernel factor-count
+    (\texttt{QPN/PrasadSunitha.lean}), pure-kernel factor-count
     certificates (\texttt{QPN/HagisCohenCert.lean} and
     \texttt{QPN/Coprime3Omega8Cert.lean}, verified without
-    \texttt{sorry}, custom axioms, or \texttt{native\_decide}).
+    \texttt{sorry}, custom axioms, or \texttt{native\_decide}), and the
+    pure-kernel sharded 7-prime reflective verifier
+    (\texttt{QPN/Div3Omega8Core.lean} and
+    \texttt{QPN/Div3Omega8Verifier.lean}).
 
   \item \textbf{Engine and Certificate layers:}
     Soundness proofs governing the computational search space---including
@@ -138,7 +141,9 @@ $m \bmod 3$ that $4m^{2}+1 \not\equiv 0 \pmod{3}$---a contradiction.
 
 \begin{theorem}[QPNs are Odd Perfect Squares \cite{cattaneo1951}]\label{thm:qpn-odd-sq}
 Every quasiperfect number $N$ is an odd perfect square: $N$ is odd and
-$N = m^{2}$ for some $m \in \mathbb{N}$.
+$N = m^{2}$ for some $m \in \mathbb{N}$
+(\texttt{qpn\_\allowbreak{}is\_\allowbreak{}odd\_\allowbreak{}square} in
+\texttt{QPN/BasicProperties.lean}).
 \end{theorem}
 
 \begin{proof}
@@ -345,6 +350,44 @@ In our Lean codebase this is
 \texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}15\_\allowbreak{}omega\_\allowbreak{}bound}
 in \texttt{QPN/PrasadSunitha.lean}.
 
+Combining the unconditional odd-square property (\cref{thm:qpn-odd-sq})
+with the kernel-checked coprime-to-3 bound $\omega(N) \ge 8$
+(\texttt{qpn\_\allowbreak{}coprime\_\allowbreak{}3\_\allowbreak{}omega\_\allowbreak{}bound})
+immediately pins down the smallest prime factor of any hypothetical
+7-factor quasiperfect number:
+
+\begin{theorem}[Smallest Prime Factor for $\omega(N) = 7$]\label{thm:qpn-omega7-minfac}
+  Let $N$ be a quasiperfect number with $\omega(N) = 7$.  Then
+  $3 \mid N$ and its smallest prime factor is $p_1(N) = 3$.
+\end{theorem}
+
+\noindent
+In Lean~4 this is verified as
+\texttt{qpn\_\allowbreak{}omega7\_\allowbreak{}minFac\_\allowbreak{}eq\_\allowbreak{}3}
+in \texttt{QPN/PrasadSunitha.lean}.  Consequently, eliminating the
+$\omega(N) = 7$ case reduces entirely to the 3-divisible branch
+$3 \mid N$, which is targeted by the pure-kernel reflective verifier
+in \texttt{QPN/Div3Omega8Verifier.lean} (\cref{subsec:div3_omega8_verifier}).
+
+\paragraph{Smoothness lower bound on $\sigma(N) = 2N + 1$.}
+Combining the Legendre--Cattaneo modulo-8 obstruction (\cref{thm:mod8}),
+Zsigmondy primitive prime divisors (\cref{thm:zsigmondy-props}), and the
+Touchard modulo-24 congruence ($\sigma(N) \equiv 3 \text{ or } 19 \pmod{24}$,
+\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}mod\_\allowbreak{}24})
+excludes 18-smooth values of $\sigma(N) = 2N+1$:
+
+\begin{theorem}[Smoothness Lower Bound on $2N + 1$]\label{thm:smoothness-ge-19}
+  For every quasiperfect number $N$, $\sigma(N) = 2N + 1$ is not
+  18-smooth; equivalently, there exists a prime factor $q \mid (2N+1)$
+  with $q \ge 19$, so $P^{+}(2N+1) \ge 19$.
+\end{theorem}
+
+\noindent
+This unconditional bound is formalized in \texttt{QPN/SmoothnessBound.lean}
+as \texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}not\_\allowbreak{}18\_\allowbreak{}smooth},
+\texttt{qpn\_\allowbreak{}sigma\_\allowbreak{}largest\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19},
+and \texttt{qpn\_\allowbreak{}two\_\allowbreak{}mul\_\allowbreak{}add\_\allowbreak{}one\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19}.
+
 
 %% -------------------------------------------------------------------
 \subsection{The Abundancy Index and the Euler Ceiling}
@@ -538,7 +581,26 @@ telemetry events rather than pruned.
 The head--tail split proof path is formalised in \texttt{QPN/AbundancyBound.lean},
 where \texttt{correction\_\allowbreak{}factor\_\allowbreak{}bound}
 establishes $C < 1.022$ via \texttt{decide} and \texttt{norm\_\allowbreak{}num} for the
-head product and the Weierstrass inequality for the tail.
+head product and the Weierstrass inequality for the tail, yielding
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound}.  For the
+complementary 3-divisible branch ($3 \mid N$), combining the forced
+valuations $v_3(N) \ge 4$ (\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4})
+and $v_5(N) \ge 6$ (\texttt{val\_\allowbreak{}5\_\allowbreak{}ge\_\allowbreak{}6})
+with the same pure-$\mathbb{Q}$ tail machinery yields a partitioned
+Euler ceiling:
+
+\begin{theorem}[Partitioned Euler Ceiling for $3 \mid N$]\label{thm:totient-bound-div-3}
+  For any quasiperfect number $N$ with $3 \mid N$,
+  \[
+    \frac{N}{\varphi(N)} \;<\; \frac{20094}{10000} \;=\; 2.0094.
+  \]
+\end{theorem}
+
+\noindent
+This theorem is verified in \texttt{QPN/AbundancyBound.lean} as
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3},
+matching \texttt{euler\_\allowbreak{}ceiling.div\_\allowbreak{}3} in
+\texttt{bounds\_\allowbreak{}manifest.json}.
 
 
 %% -------------------------------------------------------------------
@@ -892,6 +954,61 @@ at every DFS node.  By explicitly separating the logical arithmetic implication
 verified in Lean from the computational state maintained in Rust, this design
 achieves a rigorous separation of concerns between
 formal deduction and high-performance search execution.
+
+To tighten static suffix starvation bounds when the smallest admissible
+suffix prime is bounded below by $p_{\mathrm{offset}}$, we further
+formalize an unconditional offset-indexed Q64.64 fixed-point table
+(\texttt{static\_\allowbreak{}suffix\_\allowbreak{}bounds\_\allowbreak{}offset}
+in \texttt{bounds\_\allowbreak{}manifest.json}):
+
+\begin{theorem}[Offset-Indexed Fixed64 Starvation Pruning]\label{thm:starvation-offset-fixed64}
+  Let $b = (N_L, N_R)$ be a coprime bipartition with $N_R$ odd, every
+  prime factor $q \mid N_R$ satisfying $q \ge p_{\mathrm{offset}}$, and
+  $\omega(N_R) \le k$.  If
+  \[
+    H(N_L) \cdot \frac{\mathrm{getStaticSuffixBoundFrom}(\mathrm{offset}, k)}{2^{64}} \;\le\; 2,
+  \]
+  then $H(N_L N_R) \le 2$, so $N = N_L N_R$ cannot be quasiperfect.
+\end{theorem}
+
+\noindent
+This is proven unconditionally in \texttt{QPN/AbundancyBound.lean} as
+\texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}offset\_\allowbreak{}fixed64\_\allowbreak{}unconditional}.
+
+%% -------------------------------------------------------------------
+\subsection{Pure-Kernel 7-Prime Reflective Verifier (\texorpdfstring{$3 \mid N \wedge \omega(N) = 7$}{3 | N and omega(N) = 7})}
+\label{subsec:div3_omega8_verifier}
+
+By \cref{thm:qpn-omega7-minfac}, any quasiperfect number with
+$\omega(N) = 7$ satisfies $3 \mid N$.  To verify sharded refutation
+trees for the 3-divisible 7-factor partition problem directly inside
+the Lean~4 kernel without importing Mathlib into shard modules,
+\texttt{QPN/Div3Omega8Core.lean} defines pure-\texttt{Init} certificate
+types (\texttt{Div3Cert}, \texttt{ShardSpec}) and executable checkers
+(\texttt{checkSkeletonNode}, \texttt{checkShardTree},
+\texttt{checkDiv3Omega8}), and \texttt{QPN/Div3Omega8Verifier.lean}
+proves their soundness purely from standard Lean axioms (zero
+\texttt{sorry}, zero custom axioms, zero \texttt{native\_decide}):
+
+\begin{theorem}[Pure-Kernel 7-Prime Verifier Soundness]\label{thm:div3-omega8-sound}
+  Let \texttt{root} be a skeleton certificate tree, \texttt{specs} a list
+  of shard specifications, and \texttt{shards} a map from shard
+  identifiers to certificate trees.  If
+  $\texttt{checkDiv3Omega8}(\texttt{root}, \texttt{specs}, \texttt{shards}) = \texttt{true}$,
+  then no quasiperfect number $N$ satisfies $3 \mid N$ and $\omega(N) = 7$.
+\end{theorem}
+
+\noindent
+The structural induction step is proved as
+\texttt{UALBF.QPN.Div3Omega8.checkSkeletonNode\_\allowbreak{}sound}, and
+the top-level soundness theorem is
+\texttt{UALBF.QPN.Div3Omega8.checkDiv3Omega8\_\allowbreak{}sound} in
+\texttt{QPN/Div3Omega8Verifier.lean}.  Every rule accepted by the
+checker is backed by an existing kernel-verified Lean~4 theorem,
+including $v_3(N) \ge 4$ (\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4}),
+Cattaneo modulo-8 and Hagis--Cohen modulo-3 valuation obstructions,
+Touchard modulo-24 congruences, odd special factors, coprimality
+$\gcd(N, \sigma(N)) = 1$, and abundancy overflow/starvation leaves.
 
 
 This component heavily relies on our core software dependencies, specifically Lean 4~\cite{moura2021}, Mathlib~\cite{mathlib2020}, Rayon~\cite{rayon2024}, bnum~\cite{bnum2024}, and ed25519-dalek~\cite{ed25519dalek2024}.

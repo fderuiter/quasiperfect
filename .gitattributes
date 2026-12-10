@@ -13,6 +13,8 @@
 *.css diff=css
 *.html diff=html
 *.astro diff=html
+*.js diff=javascript
+*.mjs diff=javascript
 
 # Unordered append-only Lean root import registry (lake build UALBF validates all imports)
 ualbf-project/lean4-proofs/UALBF.lean merge=union

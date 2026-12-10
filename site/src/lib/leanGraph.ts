@@ -40,7 +40,18 @@ interface ModuleSpec {
   imports: string[];
 }
 
-export const MODULE_SPECS: ModuleSpec[] = [
+type AutoRowModuleSpec = Omit<ModuleSpec, 'row'> & { row?: number };
+
+function withAutoRows(specs: AutoRowModuleSpec[]): ModuleSpec[] {
+  const nextRowByCol = new Map<number, number>();
+  return specs.map((spec) => {
+    const row = spec.row ?? nextRowByCol.get(spec.col) ?? 0;
+    nextRowByCol.set(spec.col, Math.max(nextRowByCol.get(spec.col) ?? 0, row + 1));
+    return { ...spec, row };
+  });
+}
+
+export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
   {
     id: 'Basic',
     label: 'Basic',
@@ -57,7 +68,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Pure/Arithmetic.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    row: 0,
     summary: 'Primality, multiplicative order, Fermat little theorem, and Pocklington certificate lemmas.',
     imports: ['Basic'],
   },
@@ -67,7 +77,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Pure/Cyclotomic.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    row: 1,
     summary: 'Cyclotomic polynomial divisibility, LTE lemma, and primitive prime divisor structure.',
     imports: ['Arithmetic'],
   },
@@ -77,7 +86,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Pure/Zsigmondy.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    row: 2,
     summary: "Complete 7-sub-lemma formalization of Zsigmondy's theorem in Lean 4 / Mathlib.",
     imports: ['Cyclotomic'],
   },
@@ -87,7 +95,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Pure/Fixed64.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    row: 3,
     summary: 'Conservative 64-bit fixed-point scaling upper bounds for suffix abundancy checks.',
     imports: [],
   },
@@ -97,7 +104,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Pure/ABCConjecture.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    row: 4,
     summary: 'Conjectural ceiling theorems conditioned on ABCConjectureStatement (disabled in engine).',
     imports: [],
   },
@@ -107,7 +113,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/BasicProperties.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 0,
     summary: 'Cattaneo (1951): every quasiperfect number is an odd perfect square with odd sigma(N).',
     imports: ['Basic', 'Arithmetic'],
   },
@@ -117,7 +122,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/Obstruction.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 1,
     summary: 'Legendre-Cattaneo modulo-8 filter: odd prime factors q of sigma(N) satisfy q = 1 or 3 (mod 8).',
     imports: ['BasicProperties'],
   },
@@ -127,8 +131,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/TouchardQPN.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 2,
-    summary: 'Touchard-style congruence: sigma(N) = 3 or 19 (mod 24) and mod-8 screening.',
+    summary: 'Touchard-style congruence: sigma(N) = 3 (mod 16), 3 or 19 (mod 48), and mod-8 screening.',
     imports: ['Basic', 'BasicProperties'],
   },
   {
@@ -137,8 +140,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/PrasadSunitha.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 3,
-    summary: 'Factor lower bounds: omega(N) >= 7 unconditionally (Hagis-Cohen) and >= 15 when gcd(N, 15) = 1.',
+    summary:
+      'Factor lower bounds: omega(N) >= 7 unconditionally (Hagis-Cohen), p_1(N) = 3 when omega(N) = 7 (qpn_omega7_minFac_eq_3), and >= 15 when gcd(N, 15) = 1.',
     imports: ['BasicProperties'],
   },
   {
@@ -147,8 +150,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/AbundancyBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 4,
-    summary: 'Integrated abundancy bound N/phi(N) < 2.0442, starvation pruning, and overflow kill soundness.',
+    summary:
+      'Integrated abundancy bounds N/phi(N) < 2.0069 (coprime to 3) and < 2.0094 (3 | N), offset Fixed64 starvation pruning, and overflow kill soundness.',
     imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
   },
   {
@@ -157,7 +160,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/Valuation.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 5,
     summary: 'Cattaneo mod-8 and Hagis-Cohen mod-3 exponent valuation rules (val_3..val_13 >= 4).',
     imports: ['BasicProperties', 'Obstruction', 'SieveSoundness'],
   },
@@ -167,7 +169,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/SmoothnessBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 6,
     summary: 'Unconditional lower bound P^+(2N+1) >= 19 via 18-smoothness exclusion, Zsigmondy, and Touchard mod-24.',
     imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
   },
@@ -177,7 +178,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/AnalyticalLowerBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 7,
     summary:
       'Pure odd-square and valuation-floor analytical lower bounds (N >= 5.56e20 unconditionally, >= 1.06e52 when gcd(N,15)=1).',
     imports: ['Basic', 'BasicProperties', 'Valuation', 'PrasadSunitha'],
@@ -188,7 +188,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/SmallestPrimeBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 8,
     summary:
       'Unconditional smallest-prime bounds: p1 = 3 and p2 <= 13 when omega = 7, p1 <= 5 when omega <= 14, and 385 | N when 3 ∤ N and omega = 8.',
     imports: ['PrasadSunitha'],
@@ -199,10 +198,39 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/LargestPrimeFactor.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 9,
     summary:
       'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
     imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
+    id: 'Div3Omega8Core',
+    label: 'QPN.Div3Omega8Core',
+    file: 'UALBF/QPN/Div3Omega8Core.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
+    imports: [],
+  },
+  {
+    id: 'Div3Omega8Verifier',
+    label: 'QPN.Div3Omega8Verifier',
+    file: 'UALBF/QPN/Div3Omega8Verifier.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Pure-kernel soundness proofs checkSkeletonNode_sound and checkDiv3Omega8_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
+    imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
+  },
+  {
+    id: 'ValuationObstruction',
+    label: 'QPN.ValuationObstruction',
+    file: 'UALBF/QPN/ValuationObstruction.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
+    imports: ['Obstruction', 'Valuation'],
   },
   {
     id: 'MultiplicityBounds',
@@ -210,7 +238,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/MultiplicityBounds.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 10,
     summary:
       'Partitioned and unconditional bounds on omega(2N+1), Omega(2N+1) (>= 7/8/15), Omega(N) (>= 16/20/30), and tau(N) (>= 3645/15309/14348907).',
     imports: ['Basic', 'BasicProperties', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
@@ -221,7 +248,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Engine/Bipartition.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    row: 0,
     summary: 'Prefix-suffix coprime multiplicativity and bipartition congruence lemma no_solution_no_qpn.',
     imports: ['Basic'],
   },
@@ -231,8 +257,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Engine/SieveSoundness.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    row: 1,
-    summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 8, 9) and Phase 4 raycast valuation filter.',
+    summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 7, 8, 9, 13) and Phase 4 raycast valuation filter.',
     imports: ['Basic', 'Bipartition', 'Obstruction', 'EngineObstruction'],
   },
   {
@@ -241,7 +266,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Engine/CyclotomicGraph.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    row: 2,
     summary: 'Zsigmondy preconditions and cyclotomic prime-divisor inclusion properties for sigma(N).',
     imports: ['Basic', 'Cyclotomic', 'Zsigmondy', 'SieveSoundness'],
   },
@@ -251,7 +275,6 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Engine/SearchMonad.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    row: 3,
     summary: 'Pruning rule safety (ruleA_safe, ruleB_safe) and component lower-bound invariants.',
     imports: ['Basic', 'CyclotomicGraph', 'PrasadSunitha'],
   },
@@ -261,8 +284,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/Engine/Obstruction.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    row: 4,
-    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 9) backing Phase 1 engine sieves.',
+    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 7, 9, 11, 13) backing Phase 1 engine sieves.',
     imports: ['BasicProperties', 'Obstruction', 'Zsigmondy'],
   },
   {
@@ -273,7 +295,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 4,
     row: 1,
     summary: 'C-exported verified U512 arithmetic, modular inverse, and Mod3/Mod5/Mod1155/Touchard FFI bridges.',
-    imports: ['Fixed64', 'Arithmetic', 'Cyclotomic', 'SieveSoundness', 'TouchardQPN'],
+    imports: ['Fixed64', 'Arithmetic', 'Cyclotomic', 'SieveSoundness', 'TouchardQPN', 'EngineObstruction'],
   },
   {
     id: 'Soundness',
@@ -285,7 +307,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     summary: 'Standalone proof-tree certificate checker soundness (checkCert_sound), removing Rust from the TCB.',
     imports: ['BasicProperties', 'Valuation', 'AbundancyBound', 'SearchMonad', 'SieveSoundness', 'Bipartition'],
   },
-];
+]);
 
 export const EXTRA_FFI_FILES = new Set([
   'UALBF/FFI.lean',
