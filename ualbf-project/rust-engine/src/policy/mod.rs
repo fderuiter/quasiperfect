@@ -581,7 +581,7 @@ pub mod validate;
 
 #[cfg(test)]
 pub use parse::parse_config_from;
-pub use parse::{get_proof_mode, get_safe_config, init_config_from_cli_map};
+pub use parse::{get_proof_mode, get_safe_config, init_config_from_cli_map, is_pure_proof_mode};
 
 #[cfg(test)]
 mod tests;
