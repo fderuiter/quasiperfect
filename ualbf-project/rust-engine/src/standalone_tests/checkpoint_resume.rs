@@ -38,9 +38,9 @@ fn test_standalone_interrupt_and_resume_matches_uninterrupted_byte_for_byte() {
             math_interruptions: 0,
             lattice_witnesses: vec![],
             compositeness_witnesses: vec![CompositenessWitness {
-                candidate: (unit_id as u64) * 10 + 9,
+                candidate: ((unit_id as u64) * 10 + 9).to_string(),
                 witness_type: "factor".to_string(),
-                witness: 3,
+                witness: "3".to_string(),
             }],
             unresolved_candidates: vec![],
         }
@@ -295,13 +295,13 @@ fn test_run_standalone_with_checkpoint_direct_and_scoped_witnesses() {
     {
         let guard = ScopedCompositenessWitnessGuard::begin();
         crate::math::factorization::add_compositeness_witness(CompositenessWitness {
-            candidate: 15,
+            candidate: "15".to_string(),
             witness_type: "factor".to_string(),
-            witness: 3,
+            witness: "3".to_string(),
         });
         let captured = guard.take();
         assert_eq!(captured.len(), 1);
-        assert_eq!(captured[0].candidate, 15);
+        assert_eq!(captured[0].candidate, "15");
     }
 
     // Verify stale staged trace cleanup preserves committed traces
