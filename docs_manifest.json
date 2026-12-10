@@ -1,5 +1,7 @@
 {
   "README.md": "authoritative",
+  "CONTRIBUTING.md": "authoritative",
+  "SECURITY.md": "authoritative",
   "AGENTS.md": "authoritative",
   "ualbf-project/TCB.md": "authoritative",
   "ualbf-project/TUNING.md": "authoritative",

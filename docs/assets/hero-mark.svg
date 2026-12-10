@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 160" width="640" height="160" role="img" aria-label="UALBF Unified Algebraic-Lattice Bipartition Framework mark">
+  <title>UALBF Unified Algebraic-Lattice Bipartition Framework</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8fafc;
+      --surface-alt: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #1d4ed8;
+      --accent-soft: #dbeafe;
+      --accent-text: #1e40af;
+      --grid: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0d1117;
+        --surface: #161b22;
+        --surface-alt: #21262d;
+        --border: #30363d;
+        --text: #f0f6fc;
+        --muted: #8b949e;
+        --accent: #58a6ff;
+        --accent-soft: #1f3557;
+        --accent-text: #79c0ff;
+        --grid: #21262d;
+      }
+    }
+    .card { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+    .emblem-bg { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+    .lattice { stroke: var(--accent); stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .node { fill: var(--accent); }
+    .node-ring { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+    .wordmark { fill: var(--text); font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 38px; letter-spacing: 0.04em; }
+    .subtitle { fill: var(--muted); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-weight: 500; font-size: 14.5px; }
+    .pill-bg { fill: var(--surface-alt); stroke: var(--border); stroke-width: 1; }
+    .pill-text { fill: var(--accent-text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 700; font-size: 12px; }
+    .grid-line { stroke: var(--grid); stroke-width: 1; }
+  </style>
+
+  <rect class="card" x="2" y="2" width="636" height="156" rx="16" />
+
+  <!-- Subtle lattice grid backdrop -->
+  <g opacity="0.55">
+    <line class="grid-line" x1="500" y1="18" x2="622" y2="18" />
+    <line class="grid-line" x1="500" y1="52" x2="622" y2="52" />
+    <line class="grid-line" x1="500" y1="86" x2="622" y2="86" />
+    <line class="grid-line" x1="500" y1="120" x2="622" y2="120" />
+    <line class="grid-line" x1="525" y1="10" x2="525" y2="148" />
+    <line class="grid-line" x1="565" y1="10" x2="565" y2="148" />
+    <line class="grid-line" x1="605" y1="10" x2="605" y2="148" />
+  </g>
+
+  <!-- Bipartition lattice emblem -->
+  <g transform="translate(28, 28)">
+    <rect class="emblem-bg" x="0" y="0" width="104" height="104" rx="14" />
+    <path class="lattice" d="M24 76 L52 24 L80 76 Z" />
+    <path class="lattice" d="M24 76 L52 58 L80 76" />
+    <line class="lattice" x1="52" y1="24" x2="52" y2="82" stroke-dasharray="3 3" />
+    <circle class="node-ring" cx="52" cy="24" r="5" />
+    <circle class="node" cx="24" cy="76" r="4.5" />
+    <circle class="node" cx="80" cy="76" r="4.5" />
+    <circle class="node-ring" cx="52" cy="58" r="4" />
+  </g>
+
+  <!-- Wordmark and equation -->
+  <text class="wordmark" x="156" y="70">UALBF</text>
+  <text class="subtitle" x="156" y="96">Unified Algebraic-Lattice Bipartition Framework</text>
+
+  <!-- Formula and verification pills -->
+  <g transform="translate(156, 112)">
+    <rect class="pill-bg" x="0" y="0" width="132" height="24" rx="12" />
+    <text class="pill-text" x="66" y="16" text-anchor="middle">sigma(N) = 2N + 1</text>
+
+    <rect class="pill-bg" x="142" y="0" width="118" height="24" rx="12" />
+    <text class="pill-text" x="201" y="16" text-anchor="middle">Lean 4 Kernel</text>
+
+    <rect class="pill-bg" x="270" y="0" width="154" height="24" rx="12" />
+    <text class="pill-text" x="347" y="16" text-anchor="middle">180 Proven Theorems</text>
+  </g>
+</svg>

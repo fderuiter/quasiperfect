@@ -36,6 +36,7 @@
       "scripts/check_coverage_gates.py": 85.0,
       "scripts/check_literals.py": 84.0,
       "scripts/check_python_quality.py": 85.0,
+      "scripts/check_readme_humanization.py": 85.0,
       "scripts/classify_ci_paths.py": 90.0,
       "scripts/export_lean_specs.py": 65.0,
       "scripts/parse_latex_log.py": 43.0,
