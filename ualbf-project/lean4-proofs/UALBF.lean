@@ -6,6 +6,7 @@ import UALBF.Basic
 
 -- Layer 1: Pure Mathematics (no QPN hypothesis)
 import UALBF.Pure.Arithmetic
+import UALBF.Pure.MultiplicativeOrder
 import UALBF.Pure.RationalBounds
 import UALBF.Pure.EulerProduct
 import UALBF.Pure.Cyclotomic
@@ -18,6 +19,8 @@ import UALBF.Pure.ABCConjecture
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
+import UALBF.QPN.ValuationOrderCore
+import UALBF.QPN.ValuationOrderCert
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound

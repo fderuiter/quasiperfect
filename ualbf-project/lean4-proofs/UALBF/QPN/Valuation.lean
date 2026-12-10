@@ -1,3 +1,4 @@
+import UALBF.Pure.MultiplicativeOrder
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.Engine.SieveSoundness
@@ -22,6 +23,7 @@ Consolidated algebraic valuation constraints for quasiperfect numbers:
 namespace UALBF.QPN.Valuation
 
 open UALBF
+open UALBF.Pure.MultiplicativeOrder
 open UALBF.QPN.BasicProperties
 open UALBF.QPN.Obstruction
 open UALBF.Engine.SieveSoundness
@@ -296,5 +298,180 @@ theorem val_13_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_13 : 13 ∈ N.primeF
     N.factorization 13 ≥ 4 := by
   have h6 := val_13_ge_6 h_qpn h_13
   omega
+
+/-! ### Part 4: Universal Multiplicative-Order Obstructions -/
+
+/-- Helper: for any prime factor `p` of a QPN `N`, `σ(p^(v_p(N))) ∣ σ(N)`. -/
+lemma qpn_sigma_pp_dvd {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) :
+    sigma (p ^ (N.factorization p)) ∣ sigma N := by
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have hexact : ExactValuation p (2 * k) N := by
+    rw [← hk]; exact qpn_exact_val h_qpn hp
+  have hdvd := exact_val_sigma_dvd hprime hexact
+  rwa [← hk] at hdvd
+
+/-- Universal multiplicative-order obstruction: if `p ∣ N` for a QPN `N` and `q` is a prime
+    with `q ≡ 5` or `7 (mod 8)`, `q ≠ p`, and `¬ (q ∣ p - 1)`, then
+    `¬ (orderOf (p : ZMod q) ∣ v_p(N) + 1)`. -/
+theorem qpn_not_orderOf_dvd_val_succ {N p q : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (hq : q.Prime) (hq_mod : q % 8 = 5 ∨ q % 8 = 7)
+    (hne : q ≠ p) (hndvd : ¬ (q ∣ p - 1)) :
+    ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1) := by
+  intro hord
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hq_sig_pp : q ∣ sigma (p ^ (N.factorization p)) :=
+    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hprime hq hne hndvd).mpr hord
+  have hq_sig_N : q ∣ sigma N := dvd_trans hq_sig_pp (qpn_sigma_pp_dvd h_qpn hp)
+  have hq_ne2 : q ≠ 2 := by omega
+  have h_obs := legendre_cattaneo_obstruction h_qpn hq hq_ne2 hq_sig_N
+  omega
+
+/-- Universal order-1 obstruction: if `p ∣ N` for a QPN `N` and `q` is a prime with
+    `q ≡ 5` or `7 (mod 8)` and `q ∣ p - 1`, then `¬ (q ∣ v_p(N) + 1)`. -/
+theorem qpn_not_prime_dvd_val_succ_of_dvd_sub_one {N p q : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (hq : q.Prime) (hq_mod : q % 8 = 5 ∨ q % 8 = 7)
+    (hdvd : q ∣ p - 1) :
+    ¬ (q ∣ N.factorization p + 1) := by
+  intro hq_succ
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hq_sig_pp : q ∣ sigma (p ^ (N.factorization p)) :=
+    (prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one hprime hq hdvd).mpr hq_succ
+  have hq_sig_N : q ∣ sigma N := dvd_trans hq_sig_pp (qpn_sigma_pp_dvd h_qpn hp)
+  have hq_ne2 : q ≠ 2 := by omega
+  have h_obs := legendre_cattaneo_obstruction h_qpn hq hq_ne2 hq_sig_N
+  omega
+
+/-- Coprimality multiplicative-order obstruction: if `p ∣ N` and `q ∣ N` for a QPN `N`
+    with `q ≠ p` and `¬ (q ∣ p - 1)`, then `¬ (orderOf (p : ZMod q) ∣ v_p(N) + 1)`. -/
+theorem qpn_not_orderOf_dvd_val_succ_of_dvd_N {N p q : ℕ}
+    (h_qpn : IsQuasiperfect N) (hp : p ∈ N.primeFactors)
+    (hq : q.Prime) (hqN : q ∣ N)
+    (hne : q ≠ p) (hndvd : ¬ (q ∣ p - 1)) :
+    ¬ (orderOf (p : ZMod q) ∣ N.factorization p + 1) := by
+  intro hord
+  have hprime := Nat.prime_of_mem_primeFactors hp
+  have hq_sig_pp : q ∣ sigma (p ^ (N.factorization p)) :=
+    (prime_dvd_sigma_prime_pow_iff_orderOf_dvd hprime hq hne hndvd).mpr hord
+  have hq_sig_N : q ∣ sigma N := dvd_trans hq_sig_pp (qpn_sigma_pp_dvd h_qpn hp)
+  exact qpn_dvd_sigma_not_dvd h_qpn hq hq_sig_N hqN
+
+/-! ### Part 5: Infinite Arithmetic-Progression Families and Periodic Congruence Rules -/
+
+/-- Infinite progression family (`q = 7`): if `p ∣ N` with `p ≡ 2` or `4 (mod 7)`,
+    then `v_p(N) ≥ 4`. Includes `p ≡ 7 (mod 8)` primes such as `23, 79, 151, 263, 359`. -/
+theorem val_ge_4_of_mod7_2_or_4 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod : p % 7 = 2 ∨ p % 7 = 4) :
+    N.factorization p ≥ 4 := by
+  have hge2 := qpn_factorization_ge_two h_qpn hp
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have h7 : Nat.Prime 7 := by decide
+  have hne : (7 : ℕ) ≠ p := by omega
+  have hndvd : ¬ (7 ∣ p - 1) := by omega
+  have hnot := qpn_not_orderOf_dvd_val_succ h_qpn hp h7 (Or.inr (by decide)) hne hndvd
+  have hpow : (p : ZMod 7) ^ 3 = 1 := by
+    rw [← ZMod.natCast_mod p 7]
+    rcases hmod with h | h <;> rw [h] <;> decide
+  have hord3 : orderOf (p : ZMod 7) ∣ 3 := orderOf_dvd_iff_pow_eq_one.mpr hpow
+  have hne2 : N.factorization p ≠ 2 := by
+    intro h2
+    rw [h2] at hnot
+    exact hnot hord3
+  omega
+
+/-- Infinite progression family (`q = 13`): if `p ∣ N` with `p ≡ 3` or `9 (mod 13)`,
+    then `v_p(N) ≥ 4`. -/
+theorem val_ge_4_of_mod13_3_or_9 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod : p % 13 = 3 ∨ p % 13 = 9) :
+    N.factorization p ≥ 4 := by
+  have hge2 := qpn_factorization_ge_two h_qpn hp
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have h13 : Nat.Prime 13 := by decide
+  have hne : (13 : ℕ) ≠ p := by omega
+  have hndvd : ¬ (13 ∣ p - 1) := by omega
+  have hnot := qpn_not_orderOf_dvd_val_succ h_qpn hp h13 (Or.inl (by decide)) hne hndvd
+  have hpow : (p : ZMod 13) ^ 3 = 1 := by
+    rw [← ZMod.natCast_mod p 13]
+    rcases hmod with h | h <;> rw [h] <;> decide
+  have hord3 : orderOf (p : ZMod 13) ∣ 3 := orderOf_dvd_iff_pow_eq_one.mpr hpow
+  have hne2 : N.factorization p ≠ 2 := by
+    intro h2
+    rw [h2] at hnot
+    exact hnot hord3
+  omega
+
+/-- Infinite progression family (`p ≡ 11 mod 40`): `p ≡ 3 (mod 8)` gives `4 ∣ v_p(N)`
+    and `5 ∣ p - 1` with `5 ≡ 5 (mod 8)` rules out `v_p(N) = 4`, so `v_p(N) ≥ 8`. -/
+theorem val_ge_8_of_mod40_11 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod : p % 40 = 11) :
+    N.factorization p ≥ 8 := by
+  have hge2 := qpn_factorization_ge_two h_qpn hp
+  have h4 := qpn_exp_mod8_3 h_qpn hp (by omega)
+  have h5 : Nat.Prime 5 := by decide
+  have hdvd5 : 5 ∣ p - 1 := by omega
+  have hnot5 := qpn_not_prime_dvd_val_succ_of_dvd_sub_one h_qpn hp h5 (Or.inl (by decide)) hdvd5
+  have hne4 : N.factorization p ≠ 4 := by
+    intro h_eq
+    rw [h_eq] at hnot5
+    exact hnot5 (dvd_refl 5)
+  omega
+
+/-- Infinite progression family (`p ≡ 29 mod 56`): `p ≡ 5 (mod 8)` gives `v_p(N) ≥ 6`
+    and `7 ∣ p - 1` with `7 ≡ 7 (mod 8)` rules out `v_p(N) = 6`, so `v_p(N) ≥ 8`. -/
+theorem val_ge_8_of_mod56_29 {N p : ℕ} (h_qpn : IsQuasiperfect N)
+    (hp : p ∈ N.primeFactors) (hmod : p % 56 = 29) :
+    N.factorization p ≥ 8 := by
+  have hge6 := val_ge_6_of_mod8_5 h_qpn hp (by omega)
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn p
+  have h7 : Nat.Prime 7 := by decide
+  have hdvd7 : 7 ∣ p - 1 := by omega
+  have hnot7 := qpn_not_prime_dvd_val_succ_of_dvd_sub_one h_qpn hp h7 (Or.inr (by decide)) hdvd7
+  have hne6 : N.factorization p ≠ 6 := by
+    intro h_eq
+    rw [h_eq] at hnot7
+    exact hnot7 (dvd_refl 7)
+  omega
+
+/-- Periodic congruence rule for `v_3(N)` via `q = 13`:
+    `3 ≡ 3 (mod 8)` gives `4 ∣ v_3(N)` and `orderOf (3 : ZMod 13) = 3` forbids `3 ∣ v_3(N) + 1`,
+    leaving `v_3(N) ≡ 0` or `4 (mod 12)`. -/
+theorem val_3_mod_12 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_3 : 3 ∈ N.primeFactors) :
+    N.factorization 3 % 12 = 0 ∨ N.factorization 3 % 12 = 4 := by
+  have h4 := qpn_exp_mod8_3 h_qpn h_3 (by decide)
+  have h13 : Nat.Prime 13 := by decide
+  have hnot := qpn_not_orderOf_dvd_val_succ h_qpn h_3 h13 (Or.inl (by decide))
+    (by decide) (by decide)
+  have hord3 : orderOf (3 : ZMod 13) ∣ 3 :=
+    orderOf_dvd_iff_pow_eq_one.mpr (by decide)
+  have hnot3 : ¬ (3 ∣ N.factorization 3 + 1) := fun h3 => hnot (dvd_trans hord3 h3)
+  omega
+
+/-- Periodic congruence rule for `v_5(N)` via `q = 31` (`orderOf = 3`) and `q = 71`
+    (`orderOf = 5`), combined with Cattaneo's `v_5(N) % 8 ∈ {0, 6}`:
+    only 16 residues modulo 120 survive. -/
+theorem val_5_mod_120 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5 : 5 ∈ N.primeFactors) :
+    N.factorization 5 % 120 ∈
+      ([0, 6, 16, 22, 30, 40, 46, 48, 70, 72, 78, 88, 96, 102, 112, 118] : List ℕ) := by
+  have h8 := qpn_exp_mod8_5 h_qpn h_5 (by decide)
+  have h31 : Nat.Prime 31 := by decide
+  have hnot31 := qpn_not_orderOf_dvd_val_succ h_qpn h_5 h31 (Or.inr (by decide))
+    (by decide) (by decide)
+  have hord3 : orderOf (5 : ZMod 31) ∣ 3 :=
+    orderOf_dvd_iff_pow_eq_one.mpr (by decide)
+  have hnot3 : ¬ (3 ∣ N.factorization 5 + 1) := fun h3 => hnot31 (dvd_trans hord3 h3)
+  have h71 : Nat.Prime 71 := by decide
+  have hnot71 := qpn_not_orderOf_dvd_val_succ h_qpn h_5 h71 (Or.inr (by decide))
+    (by decide) (by decide)
+  have hord5 : orderOf (5 : ZMod 71) ∣ 5 :=
+    orderOf_dvd_iff_pow_eq_one.mpr (by decide)
+  have hnot5 : ¬ (5 ∣ N.factorization 5 + 1) := fun h5 => hnot71 (dvd_trans hord5 h5)
+  have hmem : ∀ r : Fin 120, (r.val % 8 = 0 ∨ r.val % 8 = 6) → r.val % 3 ≠ 2 → r.val % 5 ≠ 4 →
+      r.val ∈ ([0, 6, 16, 22, 30, 40, 46, 48, 70, 72, 78, 88, 96, 102, 112, 118] : List ℕ) := by
+    decide
+  exact hmem ⟨N.factorization 5 % 120, Nat.mod_lt _ (by decide)⟩
+    (by dsimp; omega) (by dsimp; omega) (by dsimp; omega)
 
 end UALBF.QPN.Valuation

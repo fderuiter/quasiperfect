@@ -102,6 +102,16 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: [],
   },
   {
+    id: 'MultiplicativeOrder',
+    label: 'Pure.MultiplicativeOrder',
+    file: 'UALBF/Pure/MultiplicativeOrder.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    row: 5,
+    summary: 'Multiplicative-order equivalence for prime divisors of sigma(p^k) in ZMod q.',
+    imports: ['Basic', 'Arithmetic'],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -158,8 +168,9 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 2: QPN',
     col: 2,
     row: 5,
-    summary: 'Cattaneo mod-8 and Hagis-Cohen mod-3 exponent valuation rules (val_3..val_13 >= 4).',
-    imports: ['BasicProperties', 'Obstruction', 'SieveSoundness'],
+    summary:
+      'Cattaneo mod-8, Hagis-Cohen mod-3, universal multiplicative-order obstructions, and periodic valuation rules.',
+    imports: ['MultiplicativeOrder', 'BasicProperties', 'Obstruction', 'SieveSoundness'],
   },
   {
     id: 'SmoothnessBound',
@@ -203,6 +214,17 @@ export const MODULE_SPECS: ModuleSpec[] = [
     summary:
       'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
     imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
+    id: 'ValuationOrderCert',
+    label: 'QPN.ValuationOrderCert',
+    file: 'UALBF/QPN/ValuationOrderCert.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 10,
+    summary:
+      'Pure-kernel reflective table certifying all 70 improved manifest prime valuation floors via trial division and Pocklington certificates.',
+    imports: ['Arithmetic', 'MultiplicativeOrder', 'BasicProperties', 'Obstruction', 'Valuation'],
   },
   {
     id: 'Bipartition',
