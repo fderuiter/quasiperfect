@@ -18,6 +18,7 @@ import UALBF.Pure.ABCConjecture
 import UALBF.QPN.BasicProperties
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
+import UALBF.QPN.ValuationObstruction
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound
@@ -50,3 +51,5 @@ import UALBF.Certificate.Core
 import UALBF.Certificate.Checker
 import UALBF.Certificate.Soundness
 import UALBF.Certificate.Bound10Cert
+import UALBF.Certificate.WitnessCore
+import UALBF.Certificate.WitnessSoundness

@@ -1,9 +1,11 @@
 use crate::biguint_verify::{sigma_square_from_sorted_factors_biguint, CandidateCheckOutcome};
 use crate::events::SearchEvent;
+use crate::math::factorization::{PrimalityCertificate, PrimeFactorPower};
 use num_bigint::BigUint;
 use num_traits::{One, Zero};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::sync::{Mutex, OnceLock};
@@ -59,6 +61,50 @@ pub struct SidecarResolutionSummary {
     pub resolved_non_matches: usize,
     pub matches_found: usize,
     pub unresolved_count: usize,
+    pub overflow_count: usize,
+    pub resolution_bundle_path: Option<String>,
+    pub resolution_bundle_sha256: Option<String>,
+}
+
+/// Machine-checkable witness discharging an `unresolved_candidate` record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnresolvedResolutionWitness {
+    pub n_l: String,
+    pub z: String,
+    pub required_s_r: String,
+    pub factors: Vec<PrimeFactorPower>,
+    pub prime_certs: Vec<PrimalityCertificate>,
+    pub computed_s_r: String,
+}
+
+/// Machine-checkable witness discharging an `overflow` record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OverflowWitness {
+    pub p: String,
+    pub pow: u32,
+    pub p_pow: String,
+    pub sigma_p_pow: String,
+    pub threshold_bound: String,
+}
+
+/// Union of deterministic sidecar resolution witness entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SidecarResolutionEntry {
+    UnresolvedCandidate(UnresolvedResolutionWitness),
+    Overflow(OverflowWitness),
+}
+
+/// Deterministic sidecar resolution witness bundle bound to the raw sidecar log digest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidecarResolutionBundle {
+    pub raw_sidecar_sha256: String,
+    pub entries: Vec<SidecarResolutionEntry>,
+}
+
+/// Canonical path for the sidecar resolution witness bundle emitted alongside `sidecar_path`.
+pub fn sidecar_resolution_bundle_path(sidecar_path: &str) -> String {
+    format!("{}.resolution.json", sidecar_path)
 }
 
 /// Result of bounded `BigUint` factorization.
@@ -541,52 +587,67 @@ pub fn biguint_pollard_rho_brent(
     None
 }
 
+const BIGUINT_SMALL_PRIME_CERT_LIMIT: u64 = 1026 * 1026;
+
+/// Certify primality of an arbitrary-precision `BigUint` using Pocklington's theorem
+/// (`F^2 > n - 1`) or Brillhart-Lehmer-Selfridge (`F^3 > n - 1`), returning an explicit,
+/// machine-checkable `PrimalityCertificate` tree.
+pub fn biguint_pocklington_prove_prime_cert(
+    n: &BigUint,
+    budget: SidecarResolutionBudget,
+) -> Option<PrimalityCertificate> {
+    let mut rem = budget.pollard_rho_max_iterations;
+    biguint_pocklington_prove_prime_cert_internal(n, budget, &mut rem, 0)
+}
+
 /// Certify primality of an arbitrary-precision `BigUint` using Pocklington's theorem
 /// (when factored part `F` of `n - 1` satisfies `F^2 > n - 1`) or Brillhart-Lehmer-Selfridge
 /// (when `F^3 > n - 1`).
 pub fn biguint_pocklington_prove_prime(n: &BigUint, budget: SidecarResolutionBudget) -> bool {
-    let mut rem = budget.pollard_rho_max_iterations;
-    biguint_pocklington_prove_prime_internal(n, budget, &mut rem, 0)
+    biguint_pocklington_prove_prime_cert(n, budget).is_some()
 }
 
-fn biguint_pocklington_prove_prime_internal(
+fn biguint_pocklington_prove_prime_cert_internal(
     n: &BigUint,
     budget: SidecarResolutionBudget,
     remaining_iters: &mut u64,
     depth: u32,
-) -> bool {
+) -> Option<PrimalityCertificate> {
     let one = BigUint::one();
     let two = BigUint::from(2u32);
     if n <= &one {
-        return false;
+        return None;
     }
     if n == &two {
-        return true;
+        return Some(PrimalityCertificate::SmallPrime { n: "2".to_string() });
     }
     if !biguint_miller_rabin_screen(n) {
-        return false;
+        return None;
     }
 
-    // For n < 2^64, the deterministic 12-base Miller-Rabin test in biguint_miller_rabin_screen
-    // is mathematically complete (Sorenson & Webster 2015).
     if n.bits() <= 64 {
-        return true;
+        let n_u64 = biguint_to_u128(n) as u64;
+        if n_u64 < BIGUINT_SMALL_PRIME_CERT_LIMIT {
+            return Some(PrimalityCertificate::SmallPrime {
+                n: n_u64.to_string(),
+            });
+        }
     }
 
-    if depth >= 16 {
-        return false;
+    if depth >= 24 {
+        return None;
     }
 
     let n_minus_1 = n - &one;
     let mut f = one.clone();
-    let mut unique_prime_factors: Vec<BigUint> = Vec::new();
+    let mut factor_powers: Vec<(BigUint, u32)> = Vec::new();
     let mut rem_n_minus_1 = n_minus_1.clone();
 
     // Trial divide n - 1 by small primes up to min(trial_division_limit, 10_000)
     let td_limit = budget.trial_division_limit.min(10_000);
     let rem_is_prime = trial_divide_primes(&mut rem_n_minus_1, 2, td_limit, |p, mult| {
         let p_big = BigUint::from(p);
-        unique_prime_factors.push(p_big.clone());
+        factor_powers.push((p_big.clone(), mult));
         if mult == 1 {
             f *= &p_big;
         } else {
@@ -596,12 +657,15 @@ fn biguint_pocklington_prove_prime_internal(
     });
     if rem_is_prime && rem_n_minus_1 > one {
         f *= &rem_n_minus_1;
-        unique_prime_factors.push(rem_n_minus_1);
+        factor_powers.push((rem_n_minus_1, 1));
         rem_n_minus_1 = one.clone();
     }
 
     let mut is_pocklington = &f * &f > n_minus_1;
-    let mut is_bls = !is_pocklington && (&f * &f * &f > n_minus_1);
+    let mut is_bls = !is_pocklington
+        && (&f % &two).is_zero()
+        && ((&n_minus_1 / &f) % &two == one)
+        && (&f * &f * &f > n_minus_1);
 
     if rem_n_minus_1 > one && !is_pocklington && !is_bls {
         let sub_fact = biguint_factor_internal(
@@ -611,24 +675,43 @@ fn biguint_pocklington_prove_prime_internal(
             depth + 1,
             td_limit.saturating_add(1),
         );
-        let found = match sub_fact {
+        let mut found = match sub_fact {
             BigUintFactorization::Complete(v) => v,
             BigUintFactorization::Incomplete { known_factors, .. } => known_factors,
         };
-        let mut last: Option<BigUint> = None;
-        for p in found {
-            f *= &p;
-            if last.as_ref() != Some(&p) {
-                unique_prime_factors.push(p.clone());
-                last = Some(p);
+        found.sort();
+        let mut idx = 0;
+        while idx < found.len() {
+            let p = found[idx].clone();
+            let mut mult = 0u32;
+            while idx < found.len() && found[idx] == p {
+                f *= &p;
+                mult += 1;
+                idx += 1;
             }
+            factor_powers.push((p, mult));
         }
         is_pocklington = &f * &f > n_minus_1;
-        is_bls = !is_pocklington && (&f * &f * &f > n_minus_1);
+        is_bls = !is_pocklington
+            && (&f % &two).is_zero()
+            && ((&n_minus_1 / &f) % &two == one)
+            && (&f * &f * &f > n_minus_1);
     }
 
     if !is_pocklington && !is_bls {
-        return false;
+        return None;
+    }
+
+    let r_val = &n_minus_1 / &f;
+    if &f * &r_val != n_minus_1 {
+        return None;
+    }
+
+    let mut sub_certs = Vec::with_capacity(factor_powers.len());
+    for (q, _) in &factor_powers {
+        let cert =
+            biguint_pocklington_prove_prime_cert_internal(q, budget, remaining_iters, depth + 1)?;
+        sub_certs.push(cert);
     }
 
     let max_bases = (budget.pocklington_max_bases as usize).min(MR_BASES.len());
@@ -638,13 +721,17 @@ fn biguint_pocklington_prove_prime_internal(
             continue;
         }
         if a.modpow(&n_minus_1, n) != one {
-            return false;
+            return None;
         }
 
         let mut valid_a = true;
-        for q in &unique_prime_factors {
+        for (q, _) in &factor_powers {
             let exp = &n_minus_1 / q;
             let a_pow = a.modpow(&exp, n);
+            if a_pow == one {
+                valid_a = false;
+                break;
+            }
             let a_pow_minus_1 = if a_pow.is_zero() {
                 n - &one
             } else {
@@ -657,38 +744,59 @@ fn biguint_pocklington_prove_prime_internal(
         }
 
         if valid_a {
+            let factors_json: Vec<PrimeFactorPower> = factor_powers
+                .iter()
+                .map(|(q, e)| PrimeFactorPower {
+                    p: q.to_string(),
+                    e: *e,
+                })
+                .collect();
             if is_pocklington {
-                return true;
+                return Some(PrimalityCertificate::Pocklington {
+                    n: n.to_string(),
+                    a: a.to_string(),
+                    f: f.to_string(),
+                    r: r_val.to_string(),
+                    factors: factors_json,
+                    sub_certs,
+                });
             }
             if is_bls {
-                let r_val = &n_minus_1 / &f;
                 let double_f = &f << 1usize;
-                let q_div = &r_val / &double_f;
-                let r_rem = &r_val % &double_f;
-                let (q, r, r_is_negative) = if r_rem <= f {
-                    (q_div, r_rem, false)
-                } else {
-                    (q_div + &one, double_f - r_rem, true)
-                };
+                let bls_s = &r_val / &double_f;
+                let bls_r = &r_val % &double_f;
 
-                let mut is_composite = false;
-                if !r_is_negative {
-                    let r_sq = &r * &r;
-                    let eight_q = &q * BigUint::from(8u32);
-                    if r_sq >= eight_q {
-                        let diff = r_sq - eight_q;
-                        let s = diff.sqrt();
-                        if &s * &s == diff && r >= &s + &two {
-                            is_composite = true;
-                        }
+                let bls_ok = if bls_s.is_zero() || bls_r > f {
+                    true
+                } else {
+                    let r_sq = &bls_r * &bls_r;
+                    let eight_s = &bls_s * BigUint::from(8u32);
+                    if r_sq < eight_s {
+                        true
+                    } else {
+                        let diff = r_sq - eight_s;
+                        let t = diff.sqrt();
+                        &t * &t != diff
                     }
+                };
+                if bls_ok {
+                    return Some(PrimalityCertificate::Bls {
+                        n: n.to_string(),
+                        a: a.to_string(),
+                        f: f.to_string(),
+                        r: r_val.to_string(),
+                        bls_s: bls_s.to_string(),
+                        bls_r: bls_r.to_string(),
+                        factors: factors_json,
+                        sub_certs,
+                    });
                 }
-                return !is_composite;
+                return None;
             }
         }
     }
 
-    false
+    None
 }
 
 /// Factor an arbitrary-precision `BigUint` using trial division, Pocklington primality proof,
@@ -752,7 +860,9 @@ fn biguint_factor_internal(
         if curr <= one {
             continue;
         }
-        if biguint_pocklington_prove_prime_internal(&curr, budget, remaining_iters, depth + 1) {
+        if biguint_pocklington_prove_prime_cert_internal(&curr, budget, remaining_iters, depth + 1)
+            .is_some()
+        {
             factors.push(curr);
             continue;
         }
@@ -795,48 +905,135 @@ fn biguint_factor_internal(
     }
 }
 
+/// Resolve a single `UnresolvedCandidateRecord` and emit a machine-checkable
+/// `UnresolvedResolutionWitness` containing the complete prime factorization of `z`,
+/// recursive primality certificates for every prime factor, and the exact `sigma(z^2)`.
+pub fn resolve_candidate_with_witness(
+    rec: &UnresolvedCandidateRecord,
+    budget: SidecarResolutionBudget,
+) -> (CandidateCheckOutcome, Option<UnresolvedResolutionWitness>) {
+    let z = match rec.z.parse::<BigUint>() {
+        Ok(v) if !v.is_zero() => v,
+        _ => {
+            return (
+                CandidateCheckOutcome::Unresolved {
+                    z: rec.z.clone(),
+                    required_s_r: rec.required_s_r.clone(),
+                    reason: "invalid_z_in_sidecar".to_string(),
+                },
+                None,
+            );
+        }
+    };
+    let required_s_r = match rec.required_s_r.parse::<BigUint>() {
+        Ok(v) => v,
+        Err(_) => {
+            return (
+                CandidateCheckOutcome::Unresolved {
+                    z: rec.z.clone(),
+                    required_s_r: rec.required_s_r.clone(),
+                    reason: "invalid_required_s_r_in_sidecar".to_string(),
+                },
+                None,
+            );
+        }
+    };
+
+    match biguint_factor_with_budget(&z, budget) {
+        BigUintFactorization::Complete(factors) => {
+            // Group sorted factors into strictly increasing (p, e) pairs and certify every prime factor.
+            let mut factor_powers: Vec<PrimeFactorPower> = Vec::new();
+            let mut prime_certs: Vec<PrimalityCertificate> = Vec::new();
+            let mut idx = 0;
+            while idx < factors.len() {
+                let p = &factors[idx];
+                let mut mult = 0u32;
+                while idx < factors.len() && &factors[idx] == p {
+                    mult += 1;
+                    idx += 1;
+                }
+                let Some(cert) = biguint_pocklington_prove_prime_cert(p, budget) else {
+                    return (
+                        CandidateCheckOutcome::Unresolved {
+                            z: rec.z.clone(),
+                            required_s_r: rec.required_s_r.clone(),
+                            reason: format!("primality_cert_failed:p={}", p),
+                        },
+                        None,
+                    );
+                };
+                factor_powers.push(PrimeFactorPower {
+                    p: p.to_string(),
+                    e: mult,
+                });
+                prime_certs.push(cert);
+            }
+
+            let s_r = sigma_square_from_sorted_factors_biguint(&factors);
+            if s_r == required_s_r {
+                (CandidateCheckOutcome::Match, None)
+            } else {
+                let witness = UnresolvedResolutionWitness {
+                    n_l: rec.n_l.clone(),
+                    z: rec.z.clone(),
+                    required_s_r: rec.required_s_r.clone(),
+                    factors: factor_powers,
+                    prime_certs,
+                    computed_s_r: s_r.to_string(),
+                };
+                (CandidateCheckOutcome::ProvenNonMatch, Some(witness))
+            }
+        }
+        BigUintFactorization::Incomplete { remaining, .. } => (
+            CandidateCheckOutcome::Unresolved {
+                z: rec.z.clone(),
+                required_s_r: rec.required_s_r.clone(),
+                reason: format!("sidecar_budget_exhausted:remaining={}", remaining),
+            },
+            None,
+        ),
+    }
+}
+
 /// Resolve a single `UnresolvedCandidateRecord` using extended `BigUint` factoring and Pocklington
 /// primality verification within the configured iteration budget.
 pub fn resolve_candidate(
     rec: &UnresolvedCandidateRecord,
     budget: SidecarResolutionBudget,
 ) -> CandidateCheckOutcome {
-    let z = match rec.z.parse::<BigUint>() {
-        Ok(v) if !v.is_zero() => v,
-        _ => {
-            return CandidateCheckOutcome::Unresolved {
-                z: rec.z.clone(),
-                required_s_r: rec.required_s_r.clone(),
-                reason: "invalid_z_in_sidecar".to_string(),
-            };
-        }
-    };
-    let required_s_r = match rec.required_s_r.parse::<BigUint>() {
-        Ok(v) => v,
-        Err(_) => {
-            return CandidateCheckOutcome::Unresolved {
-                z: rec.z.clone(),
-                required_s_r: rec.required_s_r.clone(),
-                reason: "invalid_required_s_r_in_sidecar".to_string(),
-            };
-        }
-    };
+    resolve_candidate_with_witness(rec, budget).0
+}
 
-    match biguint_factor_with_budget(&z, budget) {
-        BigUintFactorization::Complete(factors) => {
-            let s_r = sigma_square_from_sorted_factors_biguint(&factors);
-            if s_r == required_s_r {
-                CandidateCheckOutcome::Match
-            } else {
-                CandidateCheckOutcome::ProvenNonMatch
-            }
-        }
-        BigUintFactorization::Incomplete { remaining, .. } => CandidateCheckOutcome::Unresolved {
-            z: rec.z.clone(),
-            required_s_r: rec.required_s_r.clone(),
-            reason: format!("sidecar_budget_exhausted:remaining={}", remaining),
-        },
+/// Build an `OverflowWitness` for an overflow record `(p, pow)` against `threshold_bound`.
+pub fn build_overflow_witness(
+    p_str: &str,
+    pow: u32,
+    threshold_bound: &BigUint,
+) -> Result<(OverflowWitness, bool), String> {
+    let p: BigUint = p_str
+        .parse()
+        .map_err(|e| format!("Invalid prime value in overflow record: {}", e))?;
+    if p <= BigUint::one() {
+        return Err(format!("Invalid prime value in overflow record: {}", p));
     }
+    if pow == 0 {
+        return Err("Invalid exponent pow=0 in overflow record".to_string());
+    }
+    let p_pow = p.pow(pow);
+    let p_pow_plus_1 = &p_pow * &p;
+    let numerator = p_pow_plus_1 - BigUint::one();
+    let denominator = &p - BigUint::one();
+    let sigma = numerator / denominator;
+    let exceeds_512 = p_pow.bits() >= 512 || sigma.bits() >= 512;
+    let exceeds_bound = &p_pow > threshold_bound;
+    let witness = OverflowWitness {
+        p: p.to_string(),
+        pow,
+        p_pow: p_pow.to_string(),
+        sigma_p_pow: sigma.to_string(),
+        threshold_bound: threshold_bound.to_string(),
+    };
+    Ok((witness, exceeds_512 || exceeds_bound))
 }
 
 /// Deterministically resolve a slice of unresolved candidate records, emitting
@@ -846,6 +1043,14 @@ pub fn resolve_unresolved_candidates(
     budget: SidecarResolutionBudget,
     reporter: Option<&crossbeam_channel::Sender<SearchEvent>>,
 ) -> SidecarResolutionSummary {
+    resolve_unresolved_candidates_with_witnesses(candidates, budget, reporter).0
+}
+
+fn resolve_unresolved_candidates_with_witnesses(
+    candidates: &[UnresolvedCandidateRecord],
+    budget: SidecarResolutionBudget,
+    reporter: Option<&crossbeam_channel::Sender<SearchEvent>>,
+) -> (SidecarResolutionSummary, Vec<UnresolvedResolutionWitness>) {
     let mut sorted = candidates.to_vec();
     sorted.sort();
     sorted.dedup();
@@ -855,19 +1060,21 @@ pub fn resolve_unresolved_candidates(
         ..Default::default()
     };
 
-    let outcomes: Vec<CandidateCheckOutcome> = if sorted.len() <= 1 {
-        sorted
-            .iter()
-            .map(|rec| resolve_candidate(rec, budget))
-            .collect()
-    } else {
-        sorted
-            .par_iter()
-            .map(|rec| resolve_candidate(rec, budget))
-            .collect()
-    };
+    let results: Vec<(CandidateCheckOutcome, Option<UnresolvedResolutionWitness>)> =
+        if sorted.len() <= 1 {
+            sorted
+                .iter()
+                .map(|rec| resolve_candidate_with_witness(rec, budget))
+                .collect()
+        } else {
+            sorted
+                .par_iter()
+                .map(|rec| resolve_candidate_with_witness(rec, budget))
+                .collect()
+        };
 
-    for (rec, outcome) in sorted.iter().zip(outcomes) {
+    let mut witnesses = Vec::new();
+    for (rec, (outcome, witness_opt)) in sorted.iter().zip(results) {
         match outcome {
             CandidateCheckOutcome::Match => {
                 summary.matches_found += 1;
@@ -888,6 +1095,9 @@ pub fn resolve_unresolved_candidates(
             }
             CandidateCheckOutcome::ProvenNonMatch => {
                 summary.resolved_non_matches += 1;
+                if let Some(w) = witness_opt {
+                    witnesses.push(w);
+                }
             }
             CandidateCheckOutcome::Unresolved { .. } => {
                 summary.unresolved_count += 1;
@@ -895,21 +1105,36 @@ pub fn resolve_unresolved_candidates(
         }
     }
 
-    summary
+    (summary, witnesses)
 }
 
-/// Deterministic post-pass that reads unresolved candidate records from the finalized sidecar log
-/// (plus any in-memory pending records), resolves them within `budget`, emits `SearchEvent::Candidate`
-/// for any match, and returns a `SidecarResolutionSummary` whose `unresolved_count` must be added to
-/// `math_interruptions`.
+/// Deterministic post-pass that reads unresolved candidate and overflow records from the finalized
+/// sidecar log (plus any in-memory pending records), resolves them within `budget`, emits
+/// `SearchEvent::Candidate` for any match, writes a deterministic `SidecarResolutionBundle` JSON
+/// next to `sidecar_path`, and returns a `SidecarResolutionSummary` whose `unresolved_count` must
+/// be added to `math_interruptions`.
 pub fn run_sidecar_post_pass(
     sidecar_path: &str,
     budget: SidecarResolutionBudget,
     reporter: Option<&crossbeam_channel::Sender<SearchEvent>>,
 ) -> Result<SidecarResolutionSummary, String> {
     let mut records = drain_pending_unresolved_candidates();
+    let mut overflow_records: Vec<(String, u32)> = Vec::new();
+    let sidecar_exists = std::path::Path::new(sidecar_path).exists();
 
-    if std::path::Path::new(sidecar_path).exists() {
+    let raw_sidecar_sha256 = if sidecar_exists {
+        let raw_bytes = std::fs::read(sidecar_path)
+            .map_err(|e| format!("Failed to read sidecar log '{}': {}", sidecar_path, e))?;
+        let mut hasher = Sha256::new();
+        hasher.update(&raw_bytes);
+        hex::encode(hasher.finalize())
+    } else {
+        let mut hasher = Sha256::new();
+        hasher.update(b"");
+        hex::encode(hasher.finalize())
+    };
+
+    if sidecar_exists {
         let file = File::open(sidecar_path)
             .map_err(|e| format!("Failed to open sidecar log '{}': {}", sidecar_path, e))?;
         let reader = BufReader::new(file);
@@ -934,24 +1159,76 @@ pub fn run_sidecar_post_pass(
                     e
                 )
             })?;
-            if let SearchEvent::UnresolvedCandidate {
-                n_l,
-                z,
-                required_s_r,
-                reason,
-            } = event
-            {
-                records.push(UnresolvedCandidateRecord {
+            match event {
+                SearchEvent::UnresolvedCandidate {
                     n_l,
                     z,
                     required_s_r,
                     reason,
-                });
+                } => {
+                    records.push(UnresolvedCandidateRecord {
+                        n_l,
+                        z,
+                        required_s_r,
+                        reason,
+                    });
+                }
+                SearchEvent::Overflow { p, pow } => {
+                    overflow_records.push((p, pow));
+                }
+                _ => {}
             }
         }
     }
 
-    Ok(resolve_unresolved_candidates(&records, budget, reporter))
+    overflow_records.sort();
+    overflow_records.dedup();
+
+    let (mut summary, unresolved_witnesses) =
+        resolve_unresolved_candidates_with_witnesses(&records, budget, reporter);
+    summary.overflow_count = overflow_records.len();
+
+    let target_max_log10 = crate::policy::get_safe_config().target_max_log10;
+    let threshold_bound = BigUint::from(10u32).pow(target_max_log10);
+
+    let mut entries: Vec<SidecarResolutionEntry> = Vec::new();
+    for (p_str, pow) in &overflow_records {
+        let (ow, valid) = build_overflow_witness(p_str, *pow, &threshold_bound)?;
+        if !valid {
+            return Err(format!(
+                "Overflow record (p={}, pow={}) failed both 512-bit and target_bound (10^{}) checks.",
+                p_str, pow, target_max_log10
+            ));
+        }
+        entries.push(SidecarResolutionEntry::Overflow(ow));
+    }
+    for uw in unresolved_witnesses {
+        entries.push(SidecarResolutionEntry::UnresolvedCandidate(uw));
+    }
+
+    if sidecar_exists || !entries.is_empty() {
+        let bundle = SidecarResolutionBundle {
+            raw_sidecar_sha256,
+            entries,
+        };
+        let bundle_json = serde_json::to_string_pretty(&bundle)
+            .map_err(|e| format!("Failed to serialize sidecar resolution bundle: {}", e))?;
+        let mut hasher = Sha256::new();
+        hasher.update(bundle_json.as_bytes());
+        let bundle_sha256 = hex::encode(hasher.finalize());
+
+        let bundle_path = sidecar_resolution_bundle_path(sidecar_path);
+        std::fs::write(&bundle_path, bundle_json.as_bytes()).map_err(|e| {
+            format!(
+                "Failed to write sidecar resolution bundle '{}': {}",
+                bundle_path, e
+            )
+        })?;
+        summary.resolution_bundle_path = Some(bundle_path);
+        summary.resolution_bundle_sha256 = Some(bundle_sha256);
+    }
+
+    Ok(summary)
 }
 
 #[cfg(test)]

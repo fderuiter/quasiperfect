@@ -193,4 +193,133 @@ theorem is_valid_mod_8 (q : ℕ) (_hq : q.Prime) (_hq_odd : q ≠ 2) (h_mod : q 
     q % 8 ≠ 5 ∧ q % 8 ≠ 7 := by
   rcases h_mod with h1 | h3 <;> omega
 
+theorem qpn_mod_8_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) : N % 8 = 1 := by
+  have ⟨h_odd, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+  have hn1 : N % 2 = 1 := by rcases h_odd with ⟨k, rfl⟩; omega
+  have hm1 : m % 2 = 1 := by
+    have h_m2 : (m : ZMod 2) ^ 2 = 1 := by
+      have h1 : (N : ZMod 2) = 1 := by rw [← ZMod.natCast_mod N 2, hn1]; rfl
+      have h_cast : (N : ZMod 2) = (m : ZMod 2) ^ 2 := by rw [hm_sq]; push_cast; rfl
+      rw [← h_cast, h1]
+    have h_decide2 : ∀ (x : ZMod 2), x ^ 2 = 1 → x = 1 := by decide
+    have h_m2_1 : (m : ZMod 2) = 1 := h_decide2 (m : ZMod 2) h_m2
+    have h_m_val2 : (m : ZMod 2).val = (1 : ZMod 2).val := by rw [h_m2_1]
+    rw [ZMod.val_natCast] at h_m_val2
+    exact h_m_val2
+  have h_zmod : (N : ZMod 8) = 1 := by
+    rw [hm_sq]
+    push_cast
+    have h_decide : ∀ (x : ZMod 8), x.val % 2 = 1 → x ^ 2 = 1 := by decide
+    apply h_decide
+    rw [ZMod.val_natCast]
+    omega
+  have h_val : (N : ZMod 8).val = (1 : ZMod 8).val := by rw [h_zmod]
+  rw [ZMod.val_natCast] at h_val
+  exact h_val
+
+theorem qpn_mod_81_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_81_dvd : 81 ∣ N) :
+    sigma N % 81 = 1 := by
+  have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
+  rcases h_81_dvd with ⟨k, rfl⟩
+  omega
+
+theorem qpn_sigma_mod_1296_of_81_dvd {N : ℕ} (h_qpn : IsQuasiperfect N) (h_81_dvd : 81 ∣ N) :
+    sigma N % 1296 = 163 := by
+  have _h_mod8 : N % 8 = 1 := qpn_mod_8_eq_1 h_qpn
+  have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
+  rcases h_81_dvd with ⟨k, rfl⟩
+  omega
+
+theorem qpn_mod_15625_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_15625_dvd : 15625 ∣ N) :
+    sigma N % 15625 = 1 := by
+  have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
+  rcases h_15625_dvd with ⟨k, rfl⟩
+  omega
+
+theorem qpn_sigma_mod_250000_of_15625_dvd {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h_15625_dvd : 15625 ∣ N) : sigma N % 250000 = 31251 := by
+  have _h_mod8 : N % 8 = 1 := qpn_mod_8_eq_1 h_qpn
+  have _h_sigma : sigma N = 2 * N + 1 := h_qpn.2
+  rcases h_15625_dvd with ⟨k, rfl⟩
+  omega
+
+theorem qpn_mod_7_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 7 ≠ 0 ∧ sigma N % 7 ≠ 4 ∧ sigma N % 7 ≠ 6 := by
+  have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+  have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
+  have h_decide : ∀ (x : ZMod 7),
+      2 * x ^ 2 + 1 ≠ 0 ∧ 2 * x ^ 2 + 1 ≠ 4 ∧ 2 * x ^ 2 + 1 ≠ 6 := by decide
+  have h_sigma_zmod := h_decide (m : ZMod 7)
+  have h_sigma_eq : (sigma N : ZMod 7) = 2 * (m : ZMod 7) ^ 2 + 1 := by push_cast [h_sigma]; rfl
+  rw [← h_sigma_eq] at h_sigma_zmod
+  refine ⟨?_, ?_, ?_⟩
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 7) = 0 := by rw [← ZMod.natCast_mod (sigma N) 7, h_eq]; rfl
+    exact h_sigma_zmod.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 7) = 4 := by rw [← ZMod.natCast_mod (sigma N) 7, h_eq]; rfl
+    exact h_sigma_zmod.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 7) = 6 := by rw [← ZMod.natCast_mod (sigma N) 7, h_eq]; rfl
+    exact h_sigma_zmod.2.2 h_zmod
+
+theorem qpn_mod_11_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 11 ≠ 2 ∧ sigma N % 11 ≠ 4 ∧ sigma N % 11 ≠ 5 ∧
+      sigma N % 11 ≠ 6 ∧ sigma N % 11 ≠ 10 := by
+  have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+  have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
+  have h_decide : ∀ (x : ZMod 11),
+      2 * x ^ 2 + 1 ≠ 2 ∧ 2 * x ^ 2 + 1 ≠ 4 ∧ 2 * x ^ 2 + 1 ≠ 5 ∧
+        2 * x ^ 2 + 1 ≠ 6 ∧ 2 * x ^ 2 + 1 ≠ 10 := by decide
+  have h_sigma_zmod := h_decide (m : ZMod 11)
+  have h_sigma_eq : (sigma N : ZMod 11) = 2 * (m : ZMod 11) ^ 2 + 1 := by push_cast [h_sigma]; rfl
+  rw [← h_sigma_eq] at h_sigma_zmod
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 11) = 2 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
+    exact h_sigma_zmod.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 11) = 4 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
+    exact h_sigma_zmod.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 11) = 5 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
+    exact h_sigma_zmod.2.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 11) = 6 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
+    exact h_sigma_zmod.2.2.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 11) = 10 := by rw [← ZMod.natCast_mod (sigma N) 11, h_eq]; rfl
+    exact h_sigma_zmod.2.2.2.2 h_zmod
+
+theorem qpn_mod_13_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 13 ≠ 0 ∧ sigma N % 13 ≠ 2 ∧ sigma N % 13 ≠ 4 ∧
+      sigma N % 13 ≠ 5 ∧ sigma N % 13 ≠ 10 ∧ sigma N % 13 ≠ 11 := by
+  have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+  have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
+  have h_decide : ∀ (x : ZMod 13),
+      2 * x ^ 2 + 1 ≠ 0 ∧ 2 * x ^ 2 + 1 ≠ 2 ∧ 2 * x ^ 2 + 1 ≠ 4 ∧
+        2 * x ^ 2 + 1 ≠ 5 ∧ 2 * x ^ 2 + 1 ≠ 10 ∧ 2 * x ^ 2 + 1 ≠ 11 := by decide
+  have h_sigma_zmod := h_decide (m : ZMod 13)
+  have h_sigma_eq : (sigma N : ZMod 13) = 2 * (m : ZMod 13) ^ 2 + 1 := by push_cast [h_sigma]; rfl
+  rw [← h_sigma_eq] at h_sigma_zmod
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 0 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 2 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 4 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.2.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 5 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.2.2.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 10 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.2.2.2.2.1 h_zmod
+  · intro h_eq
+    have h_zmod : (sigma N : ZMod 13) = 11 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
+    exact h_sigma_zmod.2.2.2.2.2 h_zmod
+
 end UALBF.QPN.Obstruction

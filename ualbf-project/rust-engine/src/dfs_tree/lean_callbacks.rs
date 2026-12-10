@@ -482,12 +482,12 @@ pub(crate) fn try_push_child(dfs_ctx: &mut DfsContext<'_>, i: usize) -> bool {
     dfs_ctx.curr.s_l = next_s_l;
     let comp_sigma_mod24 = dfs_ctx.backbone.sigma_mod24[i] as u32;
     dfs_ctx.curr.sigma_mod24 = (dfs_ctx.curr.sigma_mod24 * comp_sigma_mod24) % 24;
-    let comp_sigma_mod72 = (comp.sigma % Uint::from_u64(72)).as_u32() as u8;
+    let comp_sigma_mod72 = dfs_ctx.backbone.sigma_mod72[i];
     dfs_ctx.curr.sigma_mod72 =
         ((dfs_ctx.curr.sigma_mod72 as u16 * comp_sigma_mod72 as u16) % 72) as u8;
-    let comp_sigma_mod5 = (comp.sigma % Uint::from_u64(5)).as_u32() as u8;
+    let comp_sigma_mod5 = dfs_ctx.backbone.sigma_mod5[i];
     dfs_ctx.curr.sigma_mod5 = (dfs_ctx.curr.sigma_mod5 * comp_sigma_mod5) % 5;
-    let comp_chi16 = crate::pruning_dispatch::chi16_from_sigma(&comp.sigma);
+    let comp_chi16 = dfs_ctx.backbone.sigma_chi16[i];
     dfs_ctx.curr.sigma_chi16 = (dfs_ctx.curr.sigma_chi16 + comp_chi16) & 3;
     if !dfs_ctx.curr.euler_overflowed {
         match (

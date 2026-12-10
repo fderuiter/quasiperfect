@@ -166,7 +166,7 @@ pub fn dispatch_touchard_reachability_check_internal(
     }
 
     // In pure proof mode, unproven reachability calculations must never execute hard branch elimination.
-    if crate::policy::get_proof_mode() == "pure" && !is_verified {
+    if !is_verified && crate::policy::is_pure_proof_mode() {
         return false;
     }
 
@@ -190,7 +190,8 @@ pub fn dispatch_conditioned_mod72_reachability_check(
     omitted_prime_fits: bool,
     active_mask: &crate::state::BitSet,
     start_idx: usize,
-    components: &[crate::types::PrimePower],
+    sigma_mod72_table: &[u8],
+    sigma_mod24_table: &[u8],
 ) -> bool {
     let r72 = sigma_mod72 % 72;
     match partition {
@@ -205,10 +206,10 @@ pub fn dispatch_conditioned_mod72_reachability_check(
                 let mut reachable: u128 = 1u128 << r72;
                 let mut idx = start_idx;
                 while let Some(next_i) = active_mask.next_set_bit(idx) {
-                    if next_i >= components.len() {
+                    if next_i >= sigma_mod72_table.len() {
                         break;
                     }
-                    let c_mod72 = (components[next_i].sigma % Uint::from_u64(72)).as_u32() as u8;
+                    let c_mod72 = sigma_mod72_table[next_i];
                     if c_mod72 != 1 {
                         let mut next_mask = reachable;
                         let mut bits = reachable;
@@ -237,10 +238,10 @@ pub fn dispatch_conditioned_mod72_reachability_check(
                 let mut reachable: u32 = 1u32 << r24;
                 let mut idx = start_idx;
                 while let Some(next_i) = active_mask.next_set_bit(idx) {
-                    if next_i >= components.len() {
+                    if next_i >= sigma_mod24_table.len() {
                         break;
                     }
-                    let c_mod24 = (components[next_i].sigma % Uint::from_u64(24)).as_u32();
+                    let c_mod24 = sigma_mod24_table[next_i] as u32;
                     if c_mod24 != 1 {
                         let mut next_mask = reachable;
                         let mut bits = reachable;
@@ -274,7 +275,7 @@ pub fn dispatch_mod5_reachability_check(
     omitted_prime_fits: bool,
     active_mask: &crate::state::BitSet,
     start_idx: usize,
-    components: &[crate::types::PrimePower],
+    sigma_mod5_table: &[u8],
 ) -> bool {
     let r5 = sigma_mod5 % 5;
     if r5 == 0 {
@@ -291,17 +292,17 @@ pub fn dispatch_mod5_reachability_check(
     let mut reachable: u8 = 1u8 << r5;
     let mut idx = start_idx;
     while let Some(next_i) = active_mask.next_set_bit(idx) {
-        if next_i >= components.len() {
+        if next_i >= sigma_mod5_table.len() {
             break;
         }
-        let c_mod5 = (components[next_i].sigma % Uint::from_u64(5)).as_u32() as u8;
+        let c_mod5 = sigma_mod5_table[next_i];
         if c_mod5 != 1 {
             let mut next_mask = reachable;
             let mut bits = reachable;
             while bits != 0 {
-                let res = bits.trailing_zeros() as u8;
+                let res = bits.trailing_zeros() as u16;
                 bits &= bits - 1;
-                let prod = (res * c_mod5) % 5;
+                let prod = ((res * c_mod5 as u16) % 5) as u8;
                 next_mask |= 1u8 << prod;
             }
             reachable = next_mask;
@@ -335,7 +336,7 @@ pub fn dispatch_mod16_conservation_check(
     omitted_mod4_eq1_fits: bool,
     active_mask: &crate::state::BitSet,
     start_idx: usize,
-    components: &[crate::types::PrimePower],
+    sigma_chi16_table: &[u8],
 ) -> bool {
     if omitted_mod4_eq1_fits {
         return false;
@@ -350,10 +351,10 @@ pub fn dispatch_mod16_conservation_check(
     }
     let mut idx = start_idx;
     while let Some(next_i) = active_mask.next_set_bit(idx) {
-        if next_i >= components.len() {
+        if next_i >= sigma_chi16_table.len() {
             break;
         }
-        let delta = chi16_from_sigma(&components[next_i].sigma);
+        let delta = sigma_chi16_table[next_i];
         if delta != 0 {
             let shifted = ((reachable << delta) | (reachable >> (4 - delta))) & 0x0F;
             reachable |= shifted;

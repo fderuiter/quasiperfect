@@ -171,9 +171,9 @@ pub(super) fn phase2_and_4_fused_with_trace(
             },
             active_mask: backbone.compatibility_matrix[i].clone().into(),
             sigma_mod24: backbone.sigma_mod24[i] as u32,
-            sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
-            sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
-            sigma_chi16: crate::pruning_dispatch::chi16_from_sigma(&comp.sigma),
+            sigma_mod72: backbone.sigma_mod72[i],
+            sigma_mod5: backbone.sigma_mod5[i],
+            sigma_chi16: backbone.sigma_chi16[i],
             euler_num: Uint::from_u64(comp.p),
             euler_den: Uint::from_u64(comp.p - 1),
             euler_overflowed: false,
@@ -477,7 +477,8 @@ fn stage_touchard_and_mod3_reachability(
         omitted_prime_fits,
         &curr.active_mask,
         curr.last_idx,
-        components,
+        &backbone.sigma_mod72,
+        &backbone.sigma_mod24,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         emit_node_trace_event(
@@ -502,7 +503,7 @@ fn stage_touchard_and_mod3_reachability(
         omitted_prime_fits,
         &curr.active_mask,
         curr.last_idx,
-        components,
+        &backbone.sigma_mod5,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         emit_node_trace_event(
@@ -542,7 +543,7 @@ fn stage_touchard_and_mod3_reachability(
         omitted_mod4_eq1_fits,
         &curr.active_mask,
         curr.last_idx,
-        components,
+        &backbone.sigma_chi16,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         emit_node_trace_event(

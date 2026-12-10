@@ -12,6 +12,11 @@ import hash_util
 import time_utils
 from cert_lib import resolve_cert_util_attr
 from cert_lib.json_loader import BoundedJSONLoader, CertificateValidationError
+from cert_lib.theorems import (  # noqa: F401
+    ALLOWED_AXIOMS,
+    CONJECTURAL_THEOREMS,
+    CORE_THEOREMS,
+)
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -115,6 +120,150 @@ def validate_sidecar_schema(sidecar_path: str) -> None:
         ) from e
 
 
+def _validate_nonneg_int_or_decimal(val: Any, field_name: str, path: str) -> None:
+    if isinstance(val, bool):
+        raise CertificateValidationError(
+            f"{path}.{field_name}: boolean is not a valid non-negative integer"
+        )
+    if isinstance(val, int):
+        if val < 0:
+            raise CertificateValidationError(
+                f"{path}.{field_name}: expected non-negative integer, got {val}"
+            )
+        return
+    if isinstance(val, str) and val.isdigit():
+        return
+    raise CertificateValidationError(
+        f"{path}.{field_name}: expected non-negative integer or decimal string, got {type(val).__name__}"
+    )
+
+
+def _validate_factor_power_list(factors: Any, path: str) -> None:
+    if not isinstance(factors, list) or not factors:
+        raise CertificateValidationError(
+            f"{path}: expected non-empty list of prime factor powers"
+        )
+    for idx, fac in enumerate(factors):
+        fpath = f"{path}[{idx}]"
+        if isinstance(fac, list) and len(fac) == 2:
+            _validate_nonneg_int_or_decimal(fac[0], "0", fpath)
+            _validate_nonneg_int_or_decimal(fac[1], "1", fpath)
+            continue
+        if not isinstance(fac, dict):
+            raise CertificateValidationError(
+                f"{fpath}: factor entry must be a JSON object or 2-element array"
+            )
+        for req in ("p", "e"):
+            if req not in fac:
+                raise CertificateValidationError(
+                    f"{fpath}: missing required field '{req}'"
+                )
+            _validate_nonneg_int_or_decimal(fac[req], req, fpath)
+
+
+def validate_primality_cert_schema(cert_obj: Any, path: str = "$") -> None:
+    """Validate the JSON schema of a Lean 4 PrimalityCert witness object."""
+    if not isinstance(cert_obj, dict):
+        raise CertificateValidationError(
+            f"{path}: primality certificate must be a JSON object"
+        )
+    kind = cert_obj.get("kind")
+    if kind == "small_prime":
+        if "n" not in cert_obj:
+            raise CertificateValidationError(f"{path}: small_prime missing 'n' field")
+        _validate_nonneg_int_or_decimal(cert_obj["n"], "n", path)
+        return
+    if kind in ("pocklington", "bls"):
+        req_nums: tuple[str, ...] = ("n", "a", "f", "r")
+        if kind == "bls":
+            req_nums = ("n", "a", "f", "r", "bls_s", "bls_r")
+        for req in req_nums:
+            if req not in cert_obj:
+                raise CertificateValidationError(
+                    f"{path}: {kind} certificate missing '{req}' field"
+                )
+            _validate_nonneg_int_or_decimal(cert_obj[req], req, path)
+        if "factors" not in cert_obj:
+            raise CertificateValidationError(
+                f"{path}: {kind} certificate missing 'factors' field"
+            )
+        _validate_factor_power_list(cert_obj["factors"], f"{path}.factors")
+        sub_certs = cert_obj.get("sub_certs")
+        if not isinstance(sub_certs, list):
+            raise CertificateValidationError(
+                f"{path}.sub_certs: expected JSON array of sub-certificates"
+            )
+        for idx, sub in enumerate(sub_certs):
+            validate_primality_cert_schema(sub, f"{path}.sub_certs[{idx}]")
+        return
+    raise CertificateValidationError(
+        f"{path}.kind: expected 'small_prime', 'pocklington', or 'bls', got {kind!r}"
+    )
+
+
+def validate_sidecar_resolution_bundle_schema(bundle_path: str) -> dict[str, Any]:
+    """Load and validate the JSON schema of a sidecar resolution witness bundle."""
+    if not os.path.exists(bundle_path):
+        raise CertificateValidationError(
+            f"Sidecar resolution bundle not found: {bundle_path}"
+        )
+    data = BoundedJSONLoader(max_depth=128).load_file(bundle_path)
+    if not isinstance(data, dict):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle root must be a JSON object"
+        )
+    raw_sha = data.get("raw_sidecar_sha256")
+    if (
+        not isinstance(raw_sha, str)
+        or len(raw_sha) != 64
+        or any(c not in "0123456789abcdefABCDEF" for c in raw_sha)
+    ):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle 'raw_sidecar_sha256' must be a 64-character hex string"
+        )
+    entries = data.get("entries")
+    if not isinstance(entries, list):
+        raise CertificateValidationError(
+            "Sidecar resolution bundle 'entries' must be a JSON array"
+        )
+    for idx, entry in enumerate(entries):
+        epath = f"$.entries[{idx}]"
+        if not isinstance(entry, dict):
+            raise CertificateValidationError(f"{epath}: entry must be a JSON object")
+        kind = entry.get("kind")
+        if kind == "unresolved_candidate":
+            for req in ("n_l", "z", "required_s_r", "computed_s_r"):
+                if req not in entry:
+                    raise CertificateValidationError(
+                        f"{epath}: unresolved_candidate missing '{req}'"
+                    )
+                _validate_nonneg_int_or_decimal(entry[req], req, epath)
+            if "factors" not in entry:
+                raise CertificateValidationError(
+                    f"{epath}: unresolved_candidate missing 'factors'"
+                )
+            _validate_factor_power_list(entry["factors"], f"{epath}.factors")
+            prime_certs = entry.get("prime_certs")
+            if not isinstance(prime_certs, list):
+                raise CertificateValidationError(
+                    f"{epath}.prime_certs: expected JSON array of primality certificates"
+                )
+            for pidx, pcert in enumerate(prime_certs):
+                validate_primality_cert_schema(pcert, f"{epath}.prime_certs[{pidx}]")
+        elif kind == "overflow":
+            for req in ("p", "pow", "p_pow", "sigma_p_pow", "threshold_bound"):
+                if req not in entry:
+                    raise CertificateValidationError(
+                        f"{epath}: overflow missing '{req}'"
+                    )
+                _validate_nonneg_int_or_decimal(entry[req], req, epath)
+        else:
+            raise CertificateValidationError(
+                f"{epath}.kind: expected 'unresolved_candidate' or 'overflow', got {kind!r}"
+            )
+    return data
+
+
 @dataclasses.dataclass(frozen=True)
 class VerifiedManifestContext:
     """
@@ -168,159 +317,6 @@ class VerifiedManifestContext:
                     object.__setattr__(self, "_ext_hash_error", ext_e)
             object.__setattr__(self, "_ext_hash_checked", True)
         return self.computed_ext_hash, self._ext_hash_error
-
-
-CORE_THEOREMS = [
-    "UALBF.Engine.ruleA_safe",
-    "UALBF.Engine.ruleB_safe",
-    "UALBF.Engine.prasad_sunitha_component_bound",
-    "UALBF.Engine.prasad_sunitha_component_bound_qpn",
-    "UALBF.Engine.coprime_3_component_bound_qpn",
-    "UALBF.Engine.baseline_component_bound_qpn",
-    "UALBF.Engine.prasad_sunitha_component_bound_div_5_coprime_3",
-    "UALBF.Engine.prasad_sunitha_component_bound_hagis1982",
-    "UALBF.Engine.CyclotomicGraph.forced_inclusion",
-    "UALBF.Engine.CyclotomicGraph.transitive_forced_inclusion",
-    "UALBF.Engine.CyclotomicGraph.transitive_reachability_soundness",
-    "UALBF.Engine.SieveSoundness.rust_sieve_soundness",
-    "UALBF.Engine.Bipartition.prefix_sigma_coprime",
-    "UALBF.Engine.Bipartition.ambs_suffix_target",
-    "UALBF.Engine.Bipartition.no_solution_no_qpn",
-    "UALBF.QPN.AbundancyBound.qpn_abundancy_target",
-    "UALBF.QPN.AbundancyBound.qpn_totient_bound",
-    "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_5_coprime_3",
-    "UALBF.QPN.AbundancyBound.qpn_totient_bound_coprime_3",
-    "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
-    "UALBF.QPN.AbundancyBound.qpn_totient_bound_unconditional",
-    "UALBF.QPN.AbundancyBound.prefix_euler_prod_le_totient_ratio",
-    "UALBF.QPN.AbundancyBound.abundancy_starvation",
-    "UALBF.QPN.AbundancyBound.abundancy_starvation_unconditional",
-    "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
-    "UALBF.QPN.AbundancyBound.abundancy_starvation_omitted_tail_unconditional",
-    "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
-    "UALBF.QPN.Obstruction.qpn_mod_16_eq_3",
-    "UALBF.QPN.BasicProperties.qpn_is_odd_square",
-    "UALBF.QPN.BasicProperties.qpn_coprime_sigma",
-    "UALBF.QPN.BasicProperties.qpn_exact_val_sigma_not_dvd",
-    "UALBF.QPN.Valuation.val_3_ge_4",
-    "UALBF.QPN.Valuation.val_ge_6_of_mod8_5",
-    "UALBF.QPN.Valuation.val_5_ge_6",
-    "UALBF.QPN.Valuation.val_5_ge_4",
-    "UALBF.QPN.Valuation.val_7_ge_4",
-    "UALBF.QPN.Valuation.val_11_ge_4",
-    "UALBF.QPN.Valuation.val_13_ge_6",
-    "UALBF.QPN.Valuation.val_13_ge_4",
-    "UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
-    "UALBF.QPN.PrasadSunitha.qpn_mod16_conservation",
-    "UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound",
-    "UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound",
-    "UALBF.QPN.PrasadSunitha.qpn_div_5_coprime_3_omega_bound",
-    "UALBF.QPN.PrasadSunitha.qpn_omega_bound",
-    "UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound",
-    "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
-    "UALBF.QPN.PrasadSunitha.qpn_omega7_p1_le_3",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional_sq",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15_sq",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_3",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_div_5_coprime_3",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_15",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_coprime_3",
-    "UALBF.QPN.AnalyticalLowerBound.qpn_lower_bound_unconditional",
-    "UALBF.Engine.Obstruction.qpn_sigma_mod_3",
-    "UALBF.Engine.Obstruction.qpn_sigma_mod_9",
-    "UALBF.QPN.TouchardQPN.qpn_sigma_mod_24",
-    "UALBF.QPN.SmoothnessBound.qpn_sigma_prime_factor_mod_8",
-    "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
-    "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
-    "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
-    "UALBF.QPN.SmallestPrimeBound.qpn_minPrime_ge_3",
-    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_minPrime_eq_3",
-    "UALBF.QPN.SmallestPrimeBound.qpn_omega_le_14_minPrime_le_5",
-    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_secondPrime_le_13",
-    "UALBF.QPN.SmallestPrimeBound.qpn_omega_eq_7_bounds",
-    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_8_dvd_385",
-    "UALBF.QPN.SmallestPrimeBound.qpn_coprime_3_omega_eq_8_primes",
-    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_of_valuation",
-    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_19",
-    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43_of_val3_ge_12",
-    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_29",
-    "UALBF.Engine.TouchardBridge.touchard_bridge",
-    "UALBF.Engine.TouchardBridge.reachability_soundness",
-    "UALBF.FFI.fromU512_toU512",
-    "UALBF.FFI.toU512_fromU512",
-    "UALBF.FFI.fromU512_eq_fromU512Fast",
-    "UALBF.FFI.modInverse_spec",
-    "UALBF.FFI.ualbf_mod_inverse_opt_eq",
-    "UALBF.FFI.ualbf_mod_inverse_ok_limbs_eq",
-    "UALBF.FFI.ualbf_mod_inverse_limb_eq",
-    "UALBF.FFI.ualbf_check_crt_1155_limbs_eq",
-    "UALBF.FFI.U512.w0_mk",
-    "UALBF.FFI.U512.w1_mk",
-    "UALBF.FFI.U512.w2_mk",
-    "UALBF.FFI.U512.w3_mk",
-    "UALBF.FFI.U512.w4_mk",
-    "UALBF.FFI.U512.w5_mk",
-    "UALBF.FFI.U512.w6_mk",
-    "UALBF.FFI.U512.w7_mk",
-    "UALBF.Engine.Mod1155Bridge.mod_eq_of_mod_eq_of_dvd",
-    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod3",
-    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod5",
-    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod7",
-    "UALBF.Engine.Mod1155Bridge.mod1155_to_mod11",
-    "UALBF.Engine.Mod1155Bridge.mod1155_soundness",
-    "UALBF.Engine.Mod1155Bridge.ualbf_check_crt_1155_sound",
-    "UALBF.Fixed64.scaleBoundCeil_conservative",
-    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_3",
-    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_5",
-    "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9",
-    "UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
-    "UALBF.Engine.Mod3Bridge.qpn_coprime_3_sigma_mod_3",
-    "UALBF.Engine.Mod3Bridge.coprime_3_reachability_soundness",
-    "UALBF.Engine.Mod5Bridge.ualbf_check_mod_5_soundness_ffi",
-    "UALBF.Engine.SieveSoundness.ModularSieve",
-    "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
-    "UALBF.QPN.AbundancyBound.verify_starvation_pruning",
-    "UALBF.QPN.AbundancyBound.is_starved_bound",
-    "UALBF.QPN.AbundancyBound.abundancy_overflow_kill_sound",
-    "UALBF.QPN.AbundancyBound.correction_factor_bound_div_5_coprime_3",
-    "UALBF.QPN.AbundancyBound.correction_factor_bound_div_3",
-    "UALBF.Engine.CyclotomicGraph.is_cdg_forced_pruned",
-    "UALBF.Engine.Bipartition.coprime_multiplicative_nonlinear",
-    "UALBF.Engine.Bipartition.coprime_multiplicative",
-    "UALBF.Engine.Bipartition.disjoint_by_construction",
-    "UALBF.QPN.PrasadSunitha.verify_prasad_sunitha",
-    "UALBF.QPN.TouchardQPN.screen_mod_8",
-    "UALBF.QPN.Obstruction.is_valid_mod_8",
-    "UALBF.Engine.SieveSoundness.passes_raycast_sieve_spec",
-    "UALBF.Engine.SieveSoundness.verified_passes_raycast_sieve",
-    "UALBF.Engine.CyclotomicGraph.zsigmondy_preconditions_satisfied",
-    "UALBF.Engine.CyclotomicGraph.proof_verify_zsigmondy_preconditions",
-    "UALBF.Pure.Arithmetic.lemma_composite_has_prime_factor_le_sqrt",
-    "UALBF.Pure.Arithmetic.lemma_smallest_factor_is_prime",
-    "UALBF.Pure.Arithmetic.lemma_modpow_mod_divisibility",
-    "UALBF.Pure.Arithmetic.lemma_modpow_add_mul",
-    "UALBF.Pure.Arithmetic.lemma_order_exists",
-    "UALBF.Pure.Arithmetic.lemma_order_prime_factor",
-    "UALBF.Pure.Arithmetic.lemma_divisibility_bounds",
-    "UALBF.Pure.Arithmetic.lemma_fermat_little_theorem",
-    "UALBF.Pure.Arithmetic.lemma_order_le_p_minus_1",
-    "UALBF.Pure.Arithmetic.lemma_square_comparison_contradiction",
-    "UALBF.Pure.Arithmetic.lemma_f_squared_gt_n_minus_1",
-    "UALBF.Pure.Arithmetic.lemma_pocklington_certificate",
-    "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
-    "UALBF.Pure.Arithmetic.chi16_mul_hom",
-    "UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8",
-    "UALBF.Certificate.Soundness.checkCert_sound",
-    "UALBF.Certificate.Soundness.checkShardedCert_sound",
-]
-
-CONJECTURAL_THEOREMS = [
-    "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
-    "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
-]
-
-# No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.
-ALLOWED_AXIOMS: set[str] = set()
 
 
 def format_duration(seconds: float, style: str = "short") -> str:

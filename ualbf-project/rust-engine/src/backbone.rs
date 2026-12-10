@@ -65,6 +65,9 @@ pub struct SearchBackbone {
     pub num_unique_primes: usize,
     pub tail_multiplier_fp: Uint,
     pub sigma_mod24: Vec<u8>,
+    pub sigma_mod72: Vec<u8>,
+    pub sigma_mod5: Vec<u8>,
+    pub sigma_chi16: Vec<u8>,
     pub sigma_div_by_3_mask: Vec<u64>,
 }
 
@@ -269,12 +272,22 @@ impl SearchBackbone {
         let tail_frac = (one_fp + p_sieve - Uint::one()) / p_sieve;
         let tail_multiplier_fp = one_fp + tail_frac;
 
-        let twenty_four = Uint::from_u64(24);
+        let seventy_two = Uint::from_u64(72);
+        let five = Uint::from_u64(5);
         let mut sigma_mod24 = Vec::with_capacity(n);
+        let mut sigma_mod72 = Vec::with_capacity(n);
+        let mut sigma_mod5 = Vec::with_capacity(n);
+        let mut sigma_chi16 = Vec::with_capacity(n);
         let mut sigma_div_by_3_mask = vec![0u64; num_u64];
         for (i, comp) in components.iter().enumerate() {
-            let m24 = (comp.sigma % twenty_four).as_u32() as u8;
+            let m72 = (comp.sigma % seventy_two).as_u32() as u8;
+            let m24 = m72 % 24;
+            let m5 = (comp.sigma % five).as_u32() as u8;
+            let chi16 = crate::pruning_dispatch::chi16_from_sigma(&comp.sigma);
+            sigma_mod72.push(m72);
             sigma_mod24.push(m24);
+            sigma_mod5.push(m5);
+            sigma_chi16.push(chi16);
             if m24.is_multiple_of(3) {
                 sigma_div_by_3_mask[i / 64] |= 1u64 << (i % 64);
             }
@@ -291,6 +304,9 @@ impl SearchBackbone {
             num_unique_primes,
             tail_multiplier_fp,
             sigma_mod24,
+            sigma_mod72,
+            sigma_mod5,
+            sigma_chi16,
             sigma_div_by_3_mask,
         }
     }
@@ -1064,5 +1080,52 @@ mod tests {
         // Past the end of components: max_prime_in_sieve = 19 -> next odd integer is 21.
         assert_eq!(backbone.min_suffix_prime(5), 21);
         assert_eq!(backbone.min_suffix_prime(99), 21);
+    }
+
+    #[test]
+    fn test_precomputed_sigma_mod_tables_parity() {
+        let large_sigma = (Uint::one() << 128) + Uint::from_u64(987_654_321);
+        let cases: Vec<(u64, Uint)> = vec![
+            (3, Uint::from_u64(13)),
+            (5, Uint::from_u64(31)),
+            (7, Uint::from_u64(57)),
+            (11, Uint::from_u64(133)),
+            (13, Uint::from_u64(183)),
+            (17, large_sigma),
+        ];
+        let comps: Vec<PrimePower> = cases
+            .iter()
+            .map(|&(p, sigma)| PrimePower {
+                p,
+                two_e: 2,
+                val: Uint::from_u64(p * p),
+                sigma,
+                abundance_fp: 1u128 << 64,
+                sigma_factors: vec![],
+                needs_rho: vec![],
+            })
+            .collect();
+        let lazy_cache: LazyFactorCache = Arc::new(
+            std::iter::repeat_with(std::sync::OnceLock::new)
+                .take(comps.len())
+                .collect(),
+        );
+        let backbone = SearchBackbone::new(&comps, &lazy_cache);
+
+        assert_eq!(backbone.sigma_mod72.len(), comps.len());
+        assert_eq!(backbone.sigma_mod24.len(), comps.len());
+        assert_eq!(backbone.sigma_mod5.len(), comps.len());
+
+        for (i, comp) in comps.iter().enumerate() {
+            let expected_mod72 = (comp.sigma % Uint::from_u64(72)).as_u32() as u8;
+            let expected_mod24 = (comp.sigma % Uint::from_u64(24)).as_u32() as u8;
+            let expected_mod5 = (comp.sigma % Uint::from_u64(5)).as_u32() as u8;
+            assert_eq!(backbone.sigma_mod72[i], expected_mod72);
+            assert_eq!(backbone.sigma_mod24[i], expected_mod24);
+            assert_eq!(backbone.sigma_mod24[i], backbone.sigma_mod72[i] % 24);
+            assert_eq!(backbone.sigma_mod5[i], expected_mod5);
+            let div3_bit = (backbone.sigma_div_by_3_mask[i / 64] >> (i % 64)) & 1;
+            assert_eq!(div3_bit, u64::from(expected_mod24.is_multiple_of(3)));
+        }
     }
 }
