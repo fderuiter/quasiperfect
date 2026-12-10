@@ -196,12 +196,23 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['PrasadSunitha'],
   },
   {
+    id: 'LargestPrimeFactor',
+    label: 'QPN.LargestPrimeFactor',
+    file: 'UALBF/QPN/LargestPrimeFactor.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 9,
+    summary:
+      'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
+    imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
     id: 'Div3Omega8Core',
     label: 'QPN.Div3Omega8Core',
     file: 'UALBF/QPN/Div3Omega8Core.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 9,
+    row: 10,
     summary:
       'Zero-Mathlib pure-kernel 7-prime reflective verifier types and executable sharded checker (checkSkeletonNode, checkDiv3Omega8).',
     imports: [],
@@ -212,7 +223,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     file: 'UALBF/QPN/Div3Omega8Verifier.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 10,
+    row: 11,
     summary:
       'Pure-kernel soundness proofs checkSkeletonNode_sound and checkDiv3Omega8_sound for the 3-divisible 7-factor partition problem (3 | N, omega(N) = 7).',
     imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
