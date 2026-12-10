@@ -1438,7 +1438,7 @@
   "conjectural_bounds": {
     "active": false,
     "conjecture_name": "ABC Conjecture",
-    "target_max_log10_ceiling": 30
+    "target_max_log10_ceiling": 0
   },
   "crt_obstruction": {
     "moduli": [

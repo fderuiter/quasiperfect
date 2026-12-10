@@ -90,7 +90,7 @@ def _populate_manifest_theorems(
 
     for thm in conjectural_theorems:
         rel_file = lean_util.resolve_theorem_file(
-            thm, cwd, proof_dir, disk_proof_files, "UALBF/Pure/ABCConjecture.lean"
+            thm, cwd, proof_dir, disk_proof_files, "UALBF/QPN/RadicalBridge.lean"
         )
         status = "conjectural"
         existing_entry = existing_entries.get(thm, {})

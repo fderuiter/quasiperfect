@@ -329,11 +329,19 @@ CORE_THEOREMS = [
     "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_7",
     "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_13",
     "UALBF.Engine.Mod1155Bridge.qpn_sigma_mod_1155_exclusions",
+    "UALBF.Pure.ABCConjecture.radical_pos",
+    "UALBF.Pure.ABCConjecture.radical_le_self",
+    "UALBF.Pure.ABCConjecture.radical_mul_of_coprime",
+    "UALBF.Pure.ABCConjecture.radical_pow_two",
+    "UALBF.Pure.ABCConjecture.prime_dvd_radical_of_dvd",
+    "UALBF.QPN.RadicalBridge.qpn_radical_sq_le",
+    "UALBF.QPN.RadicalBridge.qpn_radical_triple_eq",
+    "UALBF.QPN.RadicalBridge.qpn_zsigmondy_sigma_smoothness_obstruction",
 ]
 
 CONJECTURAL_THEOREMS = [
-    "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
-    "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+    "UALBF.QPN.RadicalBridge.qpn_abc_radical_sigma_lower_bound",
+    "UALBF.QPN.RadicalBridge.qpn_abc_powerful_finiteness",
 ]
 
 # No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.

@@ -364,9 +364,9 @@
     },
     {
       "name": "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
-      "file": "UALBF/Certificate/Soundness.lean",
+      "file": "UALBF/QPN/Div3Omega8Verifier.lean",
       "status": "proven",
-      "checksum": "5c355d02f5ef6083dd2365dada8c20f73585ab5f99286fd162a0704d84f4c526"
+      "checksum": "85be5ff377e487363d1f9b1040d1b9e5e76df526aec9b23785546d45e1463c1f"
     },
     {
       "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
@@ -951,24 +951,72 @@
       "checksum": "ba245f71dffe34dfde7b458c8f1b5a1e3622839e589e3dadf5c414db0552278b"
     },
     {
-      "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
+      "name": "UALBF.Pure.ABCConjecture.radical_pos",
       "file": "UALBF/Pure/ABCConjecture.lean",
-      "status": "conjectural",
-      "hypothesis_dependency": "ABCConjectureStatement",
-      "checksum": "e22eaa1a38904f80693db2f12ceddc0e3c5b45a413341ae500a22c092ae69415"
+      "status": "proven",
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
     },
     {
-      "name": "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+      "name": "UALBF.Pure.ABCConjecture.radical_le_self",
       "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.radical_mul_of_coprime",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.radical_pow_two",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
+    },
+    {
+      "name": "UALBF.Pure.ABCConjecture.prime_dvd_radical_of_dvd",
+      "file": "UALBF/Pure/ABCConjecture.lean",
+      "status": "proven",
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
+    },
+    {
+      "name": "UALBF.QPN.RadicalBridge.qpn_radical_sq_le",
+      "file": "UALBF/QPN/RadicalBridge.lean",
+      "status": "proven",
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
+    },
+    {
+      "name": "UALBF.QPN.RadicalBridge.qpn_radical_triple_eq",
+      "file": "UALBF/QPN/RadicalBridge.lean",
+      "status": "proven",
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
+    },
+    {
+      "name": "UALBF.QPN.RadicalBridge.qpn_zsigmondy_sigma_smoothness_obstruction",
+      "file": "UALBF/QPN/RadicalBridge.lean",
+      "status": "proven",
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
+    },
+    {
+      "name": "UALBF.QPN.RadicalBridge.qpn_abc_radical_sigma_lower_bound",
+      "file": "UALBF/QPN/RadicalBridge.lean",
       "status": "conjectural",
       "hypothesis_dependency": "ABCConjectureStatement",
-      "checksum": "e22eaa1a38904f80693db2f12ceddc0e3c5b45a413341ae500a22c092ae69415"
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
+    },
+    {
+      "name": "UALBF.QPN.RadicalBridge.qpn_abc_powerful_finiteness",
+      "file": "UALBF/QPN/RadicalBridge.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "ABCConjectureStatement",
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
     }
   ],
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "9504fcf8e47785f0995c211ca17925b8684d96dce1ea9032707c24be802ca7d7"
+      "checksum": "125169ecd6b993a6e703f8155d4105819ad89a3496c20fb6eb506082b68d654a"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -1060,11 +1108,11 @@
     },
     {
       "file": "UALBF/ManifestConstants.lean",
-      "checksum": "f5587e5b1ebdacb38564863c8413ca34b7f9e853e2cfb6e2692ca77d78a51669"
+      "checksum": "d4ee6a6a313c95fb2740b75d87cd6e31d6c56ec0f2c733d7f561c3d3d44df93c"
     },
     {
       "file": "UALBF/Pure/ABCConjecture.lean",
-      "checksum": "e22eaa1a38904f80693db2f12ceddc0e3c5b45a413341ae500a22c092ae69415"
+      "checksum": "5702f0da16c12b41904336fe6cdb491c39da0f7b2d40e30cebbdce97fb4f6724"
     },
     {
       "file": "UALBF/Pure/Arithmetic.lean",
@@ -1179,6 +1227,10 @@
       "checksum": "8df83bd29a266bcc1023614eb1ca2e933e1dbd1fcc54795dc134eb03ccdab1bf"
     },
     {
+      "file": "UALBF/QPN/RadicalBridge.lean",
+      "checksum": "21432eb241c8fb47a5cbef746d74d2fee16805b2fc2c98fd373df42ff00a211d"
+    },
+    {
       "file": "UALBF/QPN/SmallestPrimeBound.lean",
       "checksum": "b234b41115543f4c54d0dbb036a557e855b32a5609ae39fdad9a2b24657c9660"
     },
@@ -1199,7 +1251,7 @@
       "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
     }
   ],
-  "bounds_manifest_hash": "b6552ab8d4fdff7887628f492e4ec7b123d18cd96f8f3c883eb10a914e140162",
+  "bounds_manifest_hash": "45c77e212e9687fa32b2dbd1b37e8e79ff22e06f76fc2aa4db6093a269284177",
   "ghost_pruning_bindings": {
     "ruleA_safe": {
       "lean_theorem": "UALBF.Engine.ruleA_safe",
@@ -1524,7 +1576,7 @@
   "tcb_files": [
     {
       "file": "bounds_manifest.json",
-      "checksum": "b6552ab8d4fdff7887628f492e4ec7b123d18cd96f8f3c883eb10a914e140162"
+      "checksum": "45c77e212e9687fa32b2dbd1b37e8e79ff22e06f76fc2aa4db6093a269284177"
     },
     {
       "file": "rust-engine/Cargo.toml",
@@ -1688,7 +1740,7 @@
     },
     {
       "file": "rust-engine/src/manifest_constants.rs",
-      "checksum": "d53d3f82672bc7a59ffea85b57aa1daa9c289da88001d640dab0fe4e9d1c68dd"
+      "checksum": "6c336d2c118ac3babf54b068767b3634c1606c376ff5aecbbd3a5c3bd838c5d9"
     },
     {
       "file": "rust-engine/src/math/factorization.rs",
@@ -1831,6 +1883,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "dfb4db47d1d5c0de75ecae644f7bc9c5cbd0d752b3186f4ade1575e1e83d4a5e",
+  "verified_logic_hash": "70333e0add5804f473ae8cfd2ce5380b31aefa48af045ed7956c726e7ef01dd2",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

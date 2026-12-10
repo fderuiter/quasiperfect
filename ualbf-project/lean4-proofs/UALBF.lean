@@ -24,6 +24,7 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.SmoothnessBound
+import UALBF.QPN.RadicalBridge
 import UALBF.QPN.LargestPrimeFactor
 import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.Div3Omega8Core

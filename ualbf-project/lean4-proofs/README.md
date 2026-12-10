@@ -213,6 +213,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/LargestPrimeFactor.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/RadicalBridge.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`
