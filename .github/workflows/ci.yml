@@ -1,6 +1,7 @@
 name: Unified Publication & Verification Build
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
@@ -95,8 +96,6 @@ jobs:
     name: Verify Static Linters & Docs
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
     needs: [detect-changes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -143,8 +142,6 @@ jobs:
     name: Core Nix Verification Gating
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
@@ -242,8 +239,6 @@ jobs:
     name: Build verification-lib Extension
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.python == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
@@ -281,8 +276,6 @@ jobs:
     name: Verify Rust Quality & Sync
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
     needs: [detect-changes, core-gating, build-verification-lib]
     if: needs.detect-changes.outputs.core == 'true'
     env:
@@ -367,8 +360,6 @@ jobs:
     name: Run Rust Release Tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      contents: read
     needs: [detect-changes, core-gating, build-verification-lib]
     if: needs.detect-changes.outputs.core == 'true'
     env:
@@ -443,8 +434,6 @@ jobs:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
     needs: [build-verification-lib, detect-changes]
     if: needs.detect-changes.outputs.python == 'true'
     steps:
@@ -480,8 +469,6 @@ jobs:
     name: Verify Paper Macros & Compliance
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    permissions:
-      contents: read
     needs: [detect-changes, build-verification-lib]
     if: needs.detect-changes.outputs.paper == 'true'
     steps:
@@ -509,8 +496,6 @@ jobs:
     name: Verify Frontend (Static, Playwright Axe, Lighthouse)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
     needs: [detect-changes]
     if: needs.detect-changes.outputs.frontend == 'true'
     steps:
@@ -649,7 +634,6 @@ jobs:
     name: Verification Gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions: {}
     needs:
       - detect-changes
       - verify-static-linters

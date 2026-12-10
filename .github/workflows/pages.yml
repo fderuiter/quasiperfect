@@ -1,6 +1,7 @@
 name: Build and Deploy GitHub Pages Site
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: pages-${{ github.ref }}
