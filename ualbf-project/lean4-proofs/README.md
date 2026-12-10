@@ -117,6 +117,9 @@ lean4-proofs/
 - **`UALBF/QPN/SmallestPrimeBound.lean`**
   Establishes upper bounds on the smallest prime factors and forced prime prefixes of quasiperfect numbers (`qpn_minPrime_ge_3`, `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`, `qpn_omega_eq_7_bounds`, `qpn_omega_le_14_minPrime_le_5`, `qpn_coprime_3_omega_eq_8_dvd_385`, `qpn_coprime_3_omega_eq_8_primes`): $p_1(N) = 3 \land p_2(N) \le 13$ when $\omega(N) = 7$, $p_1(N) \le 5$ when $\omega(N) \le 14$, and $385 \mid N$ with $(p_1, p_2, p_3) = (5, 7, 11)$ when $\gcd(N, 3) = 1 \land \omega(N) = 8$.
 
+- **`UALBF/QPN/LargestPrimeFactor.lean`**
+  Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), and the unconditional $P^+(N) \ge 29$ bound (`largestPrimeFactor_ge_29`).
+
 ---
 
 ### Layer 3: Engine Verification (`UALBF/Engine/`)
@@ -203,6 +206,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/HagisCohenCert8.lean`
 - `UALBF/QPN/HagisCohenCore.lean`
 - `UALBF/QPN/HagisCohenVerifier.lean`
+- `UALBF/QPN/LargestPrimeFactor.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
