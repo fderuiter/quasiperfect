@@ -656,7 +656,7 @@ macro_rules! define_verified_getter {
     ($fn_name:ident, $static_name:ident, bit: $bit:literal, usize, pure_fallback: $fallback:expr) => {
         pub fn $fn_name() -> usize {
             initialize_lean_runtime();
-            if crate::policy::get_proof_mode() == "pure" {
+            if crate::policy::is_pure_proof_mode() {
                 return $fallback;
             }
             unsafe {
@@ -1230,9 +1230,23 @@ define_verified_getter!(
 );
 
 pub fn is_conjectural_active() -> bool {
-    if crate::policy::get_proof_mode() == "pure" {
-        false
-    } else {
-        get_conjectural_active()
+    #[cfg(test)]
+    {
+        if crate::policy::is_pure_proof_mode() {
+            false
+        } else {
+            get_conjectural_active()
+        }
+    }
+    #[cfg(not(test))]
+    {
+        static IS_CONJECTURAL_ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *IS_CONJECTURAL_ACTIVE.get_or_init(|| {
+            if crate::policy::is_pure_proof_mode() {
+                false
+            } else {
+                get_conjectural_active()
+            }
+        })
     }
 }

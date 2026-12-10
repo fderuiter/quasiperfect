@@ -569,14 +569,14 @@ fn test_build_witness_batches_pure_chunking_and_empty_short_circuit() {
     ];
     let comp = vec![
         CompositenessWitness {
-            candidate: 91,
+            candidate: "91".to_string(),
             witness_type: "miller_rabin".to_string(),
-            witness: 2,
+            witness: "2".to_string(),
         },
         CompositenessWitness {
-            candidate: 143,
+            candidate: "143".to_string(),
             witness_type: "miller_rabin".to_string(),
-            witness: 3,
+            witness: "3".to_string(),
         },
     ];
 

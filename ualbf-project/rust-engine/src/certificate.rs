@@ -43,6 +43,8 @@ pub(crate) struct SearchTelemetry {
     pub(crate) trace_hash: String,
     #[serde(alias = "sidecar_log_digest")]
     pub(crate) sidecar_hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) sidecar_resolution_hash: Option<String>,
     pub(crate) factorization_depth: u32,
     pub(crate) bounds_exceeded: bool,
     pub explored_ranges: Vec<crate::distributed::RangeWorkUnit>,

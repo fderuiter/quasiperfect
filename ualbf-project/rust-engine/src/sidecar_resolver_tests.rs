@@ -503,3 +503,53 @@ fn test_scoped_unresolved_candidate_guard_isolates_across_rayon_and_drops_cleanl
         "Scoped Rayon tasks must not populate global PENDING_UNRESOLVED"
     );
 }
+
+#[test]
+fn test_run_sidecar_post_pass_emits_resolution_bundle_with_overflow_and_unresolved() {
+    clear_pending_unresolved_candidates();
+    let dir = std::env::temp_dir().join(format!(
+        "ualbf_resolution_bundle_test_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    let sidecar_path = dir.join("sidecar_bundle.log");
+
+    // 1 unresolved non-match (z = 10007 * (2^64 + 13), required_s_r = 999) + 1 valid 512-bit overflow
+    let p_above_64 = BigUint::from(18_446_744_073_709_551_629u128);
+    let z = &p_above_64 * BigUint::from(10_007u64);
+    let content = format!(
+        "{{\"event\":\"unresolved_candidate\",\"n_l\":\"9\",\"z\":\"{}\",\"required_s_r\":\"999\",\"reason\":\"test_high_bit\"}}\n{{\"event\":\"overflow\",\"p\":\"1000003\",\"pow\":30}}\n",
+        z
+    );
+    std::fs::write(&sidecar_path, &content).unwrap();
+
+    let summary = run_sidecar_post_pass(
+        &sidecar_path.to_string_lossy(),
+        SidecarResolutionBudget::default(),
+        None,
+    )
+    .expect("run_sidecar_post_pass must succeed");
+
+    assert_eq!(summary.total_candidates, 1);
+    assert_eq!(summary.resolved_non_matches, 1);
+    assert_eq!(summary.unresolved_count, 0);
+    assert_eq!(summary.overflow_count, 1);
+
+    let bundle_path = summary
+        .resolution_bundle_path
+        .expect("resolution_bundle_path must be emitted");
+    let bundle_sha256 = summary
+        .resolution_bundle_sha256
+        .expect("resolution_bundle_sha256 must be emitted");
+    assert_eq!(bundle_sha256.len(), 64);
+
+    let bundle_bytes = std::fs::read(&bundle_path).unwrap();
+    let actual_sha = hex::encode(Sha256::digest(&bundle_bytes));
+    assert_eq!(actual_sha, bundle_sha256);
+
+    let parsed: SidecarResolutionBundle = serde_json::from_slice(&bundle_bytes).unwrap();
+    assert_eq!(parsed.entries.len(), 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

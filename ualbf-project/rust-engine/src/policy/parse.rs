@@ -76,6 +76,18 @@ pub fn get_proof_mode() -> String {
     get_proof_mode_from(args_vec, env::vars()).unwrap_or_else(|e| panic!("{}", e))
 }
 
+pub fn is_pure_proof_mode() -> bool {
+    #[cfg(test)]
+    {
+        get_proof_mode() == "pure"
+    }
+    #[cfg(not(test))]
+    {
+        static IS_PURE_PROOF_MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *IS_PURE_PROOF_MODE.get_or_init(|| get_proof_mode() == "pure")
+    }
+}
+
 #[cfg(test)]
 pub fn init_safe_config() -> Result<&'static EngineConfig, ConfigError> {
     if let Some(cfg) = CONFIG.get() {

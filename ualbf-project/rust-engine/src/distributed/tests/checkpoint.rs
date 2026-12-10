@@ -192,9 +192,9 @@ fn test_checkpoint_restart_preserves_committed_telemetry_and_artifacts() {
     let u0_witnesses = StagedAttemptWitnesses {
         lattice_witnesses: vec![serde_json::json!({"dimension": 3, "t": "pre_restart"})],
         compositeness_witnesses: vec![CompositenessWitness {
-            candidate: 21,
+            candidate: "21".to_string(),
             witness_type: "factor".to_string(),
-            witness: 3,
+            witness: "3".to_string(),
         }],
     };
     fs::write(&u0_witness_path, serde_json::to_vec(&u0_witnesses).unwrap()).unwrap();
