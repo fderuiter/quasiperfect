@@ -332,8 +332,8 @@ CORE_THEOREMS = [
 ]
 
 CONJECTURAL_THEOREMS = [
-    "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
-    "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+    "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
+    "UALBF.QPN.ABCBridge.qpn_abc_powerful_finiteness",
 ]
 
 # No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.

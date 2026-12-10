@@ -98,7 +98,8 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 1: Pure',
     col: 1,
     row: 4,
-    summary: 'Conjectural ceiling theorems conditioned on ABCConjectureStatement (disabled in engine).',
+    summary:
+      'Pure radical lemmas and rational ABC inequalities on (2m^2, 1, 2m^2 + 1) conditioned on ABCConjectureStatement.',
     imports: [],
   },
   {
@@ -238,6 +239,17 @@ export const MODULE_SPECS: ModuleSpec[] = [
     summary:
       'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
     imports: ['Obstruction', 'Valuation'],
+  },
+  {
+    id: 'ABCBridge',
+    label: 'QPN.ABCBridge',
+    file: 'UALBF/QPN/ABCBridge.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 13,
+    summary:
+      'Conditional ABC-to-QPN bridge: radical(sigma(N)) lower bound and (alpha, beta)-powerful QPN finiteness (disabled in engine).',
+    imports: ['Basic', 'ABCConjecture', 'BasicProperties'],
   },
   {
     id: 'Bipartition',

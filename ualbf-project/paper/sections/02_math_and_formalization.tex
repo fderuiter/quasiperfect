@@ -22,16 +22,18 @@ reflecting the logical dependency structure of the proofs:
     sub-lemmas (\texttt{Pure/Cyclotomic.lean}), Pocklington primality
     certification (\texttt{Pure/Arithmetic.lean}), fixed-point arithmetic
     (\texttt{Pure/Fixed64.lean}), pure-$\mathbb{Q}$ tail bounds
-    (\texttt{Pure/RationalBounds.lean}), and explicitly conditional
-    conjectural bounds (\texttt{Pure/ABCConjecture.lean}, parameterized
-    by \texttt{ABCConjectureStatement} and never treated as unconditional
-    proofs)---that are independent of the QPN problem and suitable for
-    contribution to Mathlib.
+    (\texttt{Pure/RationalBounds.lean}), and pure radical and rational ABC
+    inequalities (\texttt{Pure/ABCConjecture.lean}, parameterized by
+    \texttt{ABCConjectureStatement})---that are independent of the QPN
+    problem and suitable for contribution to Mathlib.
 
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
     $\sigma(N) = 2N+1$, including parity and basic properties
-    (\texttt{QPN/BasicProperties.lean}), exact prime-power valuations
+    (\texttt{QPN/BasicProperties.lean}), explicitly conditional
+    ABC-to-QPN bridge theorems (\texttt{QPN/ABCBridge.lean}, parameterized
+    by \texttt{ABCConjectureStatement} and never treated as unconditional
+    proofs), exact prime-power valuations
     (\texttt{QPN/Valuation.lean}), the modulo-8 obstruction
     (\texttt{QPN/Obstruction.lean}), Touchard modulo-24 congruences
     (\texttt{QPN/TouchardQPN.lean}), smoothness bounds

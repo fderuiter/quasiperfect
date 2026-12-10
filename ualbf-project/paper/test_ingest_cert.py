@@ -1210,8 +1210,8 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
                     "checksum": "bbb2",
                 },
                 {
-                    "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
-                    "file": "UALBF/Pure/ABCConjecture.lean",
+                    "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
+                    "file": "UALBF/QPN/ABCBridge.lean",
                     "status": "conjectural",
                     "hypothesis_dependency": "ABCConjectureStatement",
                     "checksum": "ccc3",
@@ -1277,7 +1277,7 @@ class TestManifestMacrosAndGuardrails(unittest.TestCase):
             self.assertIn("\\label{tab:module_manifest}", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/Valuation.lean} & 1 & 0", verif_tex)
             self.assertIn("\\texttt{UALBF/QPN/TouchardQPN.lean} & 1 & 0", verif_tex)
-            self.assertIn("\\texttt{UALBF/Pure/ABCConjecture.lean} & 0 & 1", verif_tex)
+            self.assertIn("\\texttt{UALBF/QPN/ABCBridge.lean} & 0 & 1", verif_tex)
             self.assertIn(
                 "\\textbf{Total (3 modules)} & \\textbf{2} & \\textbf{1}", verif_tex
             )
