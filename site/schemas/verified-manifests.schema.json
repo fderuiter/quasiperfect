@@ -63,6 +63,10 @@
         "miller_rabin_20_base_sufficiency",
         "conjectural_bounds",
         "prime_factor_list",
+        "static_suffix_bounds",
+        "static_suffix_bounds_offset",
+        "lattice_target_penalty_base",
+        "lattice_precision_tolerance",
         "verified_bounds"
       ],
       "properties": {
@@ -268,6 +272,34 @@
             "type": "integer",
             "minimum": 2
           }
+        },
+        "static_suffix_bounds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "static_suffix_bounds_offset": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "lattice_target_penalty_base": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lattice_precision_tolerance": {
+          "type": "number",
+          "minimum": 0
         },
         "verified_bounds": {
           "type": "object",

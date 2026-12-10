@@ -12,6 +12,7 @@ const provenCount = proofs.theorems.filter((t) => t.status === 'proven').length;
 const conjecturalCount = proofs.theorems.filter((t) => t.status === 'conjectural').length;
 const proofFileCount = proofs.proof_files.length;
 const eulerRatio = (bounds.euler_ceiling.num / bounds.euler_ceiling.den).toFixed(4);
+const eulerDiv3Ratio = (bounds.euler_ceiling.div_3.num / bounds.euler_ceiling.div_3.den).toFixed(4);
 const hagisBound = bounds.omega_bounds.hagis1982;
 const prasadBound = bounds.omega_bounds.prasad_sunitha;
 
@@ -32,14 +33,31 @@ const keyClaims = [
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_hagis1982_omega_bound',
   },
   {
+    claim: 'Smallest prime factor for omega(N) = 7 (p_1(N) = 3)',
+    statement:
+      'Any quasiperfect number with exactly 7 distinct prime factors satisfies 3 | N and smallest prime factor p_1(N) = 3.',
+    theorem: 'UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3',
+  },
+  {
     claim: `Coprime-to-15 factor bound (omega(N) >= ${prasadBound.proof_bound})`,
     statement: `Any quasiperfect number with gcd(N, 15) = 1 has at least ${prasadBound.proof_bound} distinct prime factors (${prasadBound.citation.author}, ${prasadBound.citation.year}).`,
     theorem: 'UALBF.QPN.PrasadSunitha.qpn_coprime_15_omega_bound',
   },
   {
+    claim: 'Smoothness lower bound (P^+(2N+1) >= 19)',
+    statement:
+      'Unconditional smoothness exclusion: sigma(N) = 2N + 1 cannot be 18-smooth, so 2N + 1 has a prime factor q >= 19.',
+    theorem: 'UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19',
+  },
+  {
     claim: `Abundancy ceiling (N / phi(N) < ${eulerRatio})`,
     statement: `Verified head-tail rational bound ${bounds.euler_ceiling.num}/${bounds.euler_ceiling.den} and starvation pruning.`,
     theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound',
+  },
+  {
+    claim: `3-divisible abundancy ceiling (N / phi(N) < ${eulerDiv3Ratio})`,
+    statement: `Partitioned Euler ceiling ${bounds.euler_ceiling.div_3.num}/${bounds.euler_ceiling.div_3.den} (euler_ceiling.div_3) for 3 | N.`,
+    theorem: 'UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3',
   },
   {
     claim: 'Touchard-style mod-24 congruence',
@@ -50,6 +68,12 @@ const keyClaims = [
     claim: 'Bipartition congruence lemma',
     statement: 'Any suffix N_R failing N_R * 2 N_L = -1 (mod sigma(N_L)) cannot complete a quasiperfect number.',
     theorem: 'UALBF.Engine.Bipartition.no_solution_no_qpn',
+  },
+  {
+    claim: 'Pure-kernel 7-prime reflective verifier (Div3Omega8)',
+    statement:
+      'Kernel-verified soundness for sharded 3-divisible 7-prime refutation trees (3 | N, omega(N) = 7); certificates emitted by the untrusted Rust generator remain outside the TCB.',
+    theorem: 'UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound',
   },
 ];
 
@@ -186,5 +210,21 @@ const milestoneReferences = bounds.verified_bounds.milestones.map((m) => m.refer
         </tbody>
       </table>
     </div>
+
+    <article class="card" style={{ marginTop: '1.25rem' }} aria-labelledby="tcb-boundary-heading">
+      <h3 id="tcb-boundary-heading">Sharded 7-Prime Certificate Pipeline &amp; TCB Boundary</h3>
+      <p>
+        Kernel-verified Lean 4 soundness theorems (such as{' '}
+        <a href={`${withBase('/proofs/')}#${theoremSlug('UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound')}`}>
+          <code>UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound</code>
+        </a>{' '}
+        and <code>checkSkeletonNode_sound</code>) live inside the Trusted Computing Base and depend only on standard
+        Lean axioms (<code>propext</code>, <code>Classical.choice</code>, <code>Quot.sound</code>). By contrast, the
+        sharded 7-prime certificate generator in{' '}
+        <code>ualbf-project/rust-engine/src/dfs_tree/omega_cert/</code> is an untrusted Rust producer that remains
+        explicitly <strong>outside the Trusted Computing Base</strong>: any emitted certificate shard is accepted only
+        after deterministic verification by the pure-kernel Lean 4 checker.
+      </p>
+    </article>
   </section>
 </BaseLayout>

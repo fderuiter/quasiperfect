@@ -142,3 +142,20 @@ manifest-recorded certified bound is currently
 \VerifiedMilestoneOneStatus, and Milestone~2
 ($10^{\VerifiedMilestoneTwoLog}$) is currently
 \VerifiedMilestoneTwoStatus.
+
+\paragraph{Sharded 7-prime certificate pipeline and TCB separation.}
+In parallel with bounded proof-tree certificates, the repository
+implements an untrusted Rust sharded 7-prime certificate generator in
+\texttt{rust-engine/src/dfs\_\allowbreak{}tree/omega\_\allowbreak{}cert/mod.rs}
+targeting the 3-divisible $\omega(N) = 7$ partition problem (which, by
+\texttt{qpn\_\allowbreak{}omega7\_\allowbreak{}minFac\_\allowbreak{}eq\_\allowbreak{}3},
+covers the only remaining 7-factor case).  Crucially, the
+\texttt{omega\_\allowbreak{}cert} module remains explicitly \emph{outside}
+the Trusted Computing Base: any emitted sharded certificate is accepted
+only if it passes deterministic reduction under the pure-kernel Lean~4
+verifier (\texttt{UALBF.QPN.Div3Omega8.checkDiv3Omega8\_\allowbreak{}sound}
+and \texttt{checkSkeletonNode\_\allowbreak{}sound} in
+\texttt{QPN/Div3Omega8Verifier.lean}), audited with only standard Lean
+axioms alongside \texttt{qpn\_\allowbreak{}two\_\allowbreak{}mul\_\allowbreak{}add\_\allowbreak{}one\_\allowbreak{}prime\_\allowbreak{}factor\_\allowbreak{}ge\_\allowbreak{}19},
+\texttt{qpn\_\allowbreak{}totient\_\allowbreak{}bound\_\allowbreak{}div\_\allowbreak{}3},
+and \texttt{abundancy\_\allowbreak{}starvation\_\allowbreak{}offset\_\allowbreak{}fixed64\_\allowbreak{}unconditional}.
