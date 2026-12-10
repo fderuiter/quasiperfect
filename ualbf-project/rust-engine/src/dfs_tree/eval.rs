@@ -477,7 +477,8 @@ fn stage_touchard_and_mod3_reachability(
         omitted_prime_fits,
         &curr.active_mask,
         curr.last_idx,
-        components,
+        &backbone.sigma_mod72,
+        &backbone.sigma_mod24,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         emit_node_trace_event(
@@ -502,7 +503,7 @@ fn stage_touchard_and_mod3_reachability(
         omitted_prime_fits,
         &curr.active_mask,
         curr.last_idx,
-        components,
+        &backbone.sigma_mod5,
     ) {
         abundance_pruned.fetch_add(1, Ordering::Relaxed);
         emit_node_trace_event(

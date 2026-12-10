@@ -668,3 +668,27 @@ fn test_bottom_up_cyclotomic_eval_and_batch_divisors_parity() {
         }
     }
 }
+
+#[test]
+fn test_proof_mode_toggling_is_dynamic_under_cfg_test() {
+    let _guard = ENV_LOCK.lock().unwrap();
+    setup();
+    let prev = std::env::var("UALBF_PROOF_MODE").ok();
+
+    std::env::set_var("UALBF_PROOF_MODE", "pure");
+    assert!(crate::policy::is_pure_proof_mode());
+    assert!(!is_conjectural_active());
+
+    std::env::set_var("UALBF_PROOF_MODE", "axiomatic");
+    assert!(!crate::policy::is_pure_proof_mode());
+    assert_eq!(is_conjectural_active(), get_conjectural_active());
+
+    std::env::set_var("UALBF_PROOF_MODE", "pure");
+    assert!(crate::policy::is_pure_proof_mode());
+    assert!(!is_conjectural_active());
+
+    match prev {
+        Some(v) => std::env::set_var("UALBF_PROOF_MODE", v),
+        None => std::env::remove_var("UALBF_PROOF_MODE"),
+    }
+}
