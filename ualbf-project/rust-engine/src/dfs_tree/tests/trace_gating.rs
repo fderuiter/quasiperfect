@@ -120,63 +120,40 @@ fn test_phase2_and_4_fused_trace_gating_regression() {
     };
 
     let none_ab = AtomicUsize::new(0);
-    let mut curr_none = make_overflow_prefix();
-    let explore_none = check_and_evaluate_node(
-        &mut curr_none,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &none_ab,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        None,
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_none = make_overflow_prefix();
+    let eval_ctx_none = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .abundance_pruned(&none_ab)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_none = check_and_evaluate_node(&curr_none, &eval_ctx_none.build());
 
     let direct_trace_path = tmp_dir.path().join("direct_trace.jsonl");
     let tw = crate::trace::TraceWriter::new(direct_trace_path.to_str().unwrap());
     let tx = tw.sender.clone();
     let some_ab = AtomicUsize::new(0);
-    let mut curr_some = make_overflow_prefix();
-    let explore_some = check_and_evaluate_node(
-        &mut curr_some,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &some_ab,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_some = make_overflow_prefix();
+    let eval_ctx_some = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .abundance_pruned(&some_ab)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_some = check_and_evaluate_node(&curr_some, &eval_ctx_some.build());
     drop(tx);
     let _ = tw.finish();
 
@@ -390,62 +367,32 @@ fn bench_check_and_evaluate_node_throughput() {
     let math_interruptions = AtomicUsize::new(0);
     let step_counter = AtomicU64::new(0);
 
-    let mut curr = base_prefix.clone();
+    let curr = base_prefix.clone();
+    let eval_ctx_builder = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .step_counter(&step_counter)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let eval_ctx = eval_ctx_builder.build();
     // Warm up once
-    let _ = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        None,
-        0,
-        &step_counter,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let _ = check_and_evaluate_node(&curr, &eval_ctx);
 
     let start = std::time::Instant::now();
     let mut explored = 0usize;
     for _ in 0..iterations {
-        if check_and_evaluate_node(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &illegal_valuations,
-            &suffix_abundance,
-            &count,
-            &pruned_count,
-            &abundance_pruned,
-            &completed_weight_scaled,
-            &math_interruptions,
-            1000,
-            &active_primes,
-            &sigma_cache,
-            None,
-            max_idx_3,
-            max_idx_5,
-            &backbone,
-            None,
-            0,
-            &step_counter,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-        ) {
+        if check_and_evaluate_node(&curr, &eval_ctx) {
             explored += 1;
         }
     }

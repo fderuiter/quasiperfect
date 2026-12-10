@@ -80,7 +80,7 @@ fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
         let ab_pruned = AtomicUsize::new(0);
         let steps = AtomicU64::new(0);
         let (euler_num, euler_den, euler_overflowed) = Prefix::compute_euler_product(&factors);
-        let mut curr = Prefix {
+        let curr = Prefix {
             n_l: Uint::from_u64(1000),
             s_l: Uint::from_u64(1500),
             last_idx,
@@ -96,31 +96,23 @@ fn test_euler_ceiling_prunes_across_all_partitions_with_lean_status() {
             euler_den,
             euler_overflowed,
         };
-        let keep_exploring = check_and_evaluate_node(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &illegal_valuations,
-            &suffix_abundance,
-            &count,
-            &pruned,
-            &ab_pruned,
-            &AtomicUsize::new(0),
-            &AtomicUsize::new(0),
-            1000,
-            &active_primes,
-            &sigma_cache,
-            None,
-            max_idx_3,
-            max_idx_5,
-            &backbone,
-            Some(&tx),
-            0,
-            &steps,
-            partition,
-        );
+        let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+            .stop_threshold(&stop_threshold)
+            .target_min(&target_min)
+            .target_bound(&target_bound)
+            .illegal_valuations(&illegal_valuations)
+            .suffix_abundance(&suffix_abundance)
+            .count(&count)
+            .pruned_count(&pruned)
+            .abundance_pruned(&ab_pruned)
+            .active_primes(&active_primes)
+            .sigma_cache(&sigma_cache)
+            .max_idx_3(max_idx_3)
+            .max_idx_5(max_idx_5)
+            .trace_tx(Some(&tx))
+            .step_counter(&steps)
+            .partition(partition);
+        let keep_exploring = check_and_evaluate_node(&curr, &eval_ctx.build());
         drop(tx);
         let _ = tw.finish();
 
@@ -374,32 +366,20 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
     let trace_static_path = tmp_dir_static.path().join("trace.jsonl");
     let tw_static = crate::trace::TraceWriter::new(trace_static_path.to_str().unwrap());
     let tx_static = tw_static.sender.clone();
-    let mut curr_static = make_prefix_case();
-    let explore_static = check_and_evaluate_node(
-        &mut curr_static,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx_static),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_static = make_prefix_case();
+    let eval_ctx_static = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx_static))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_static = check_and_evaluate_node(&curr_static, &eval_ctx_static.build());
     drop(tx_static);
     let _ = tw_static.finish();
     assert!(!explore_static, "Static starvation must prune in pure mode");
@@ -427,32 +407,20 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
     let trace_pure_dyn_path = tmp_dir_pure_dyn.path().join("trace.jsonl");
     let tw_pure_dyn = crate::trace::TraceWriter::new(trace_pure_dyn_path.to_str().unwrap());
     let tx_pure_dyn = tw_pure_dyn.sender.clone();
-    let mut curr_pure_dyn = make_prefix_case();
-    let _explore_pure_dyn = check_and_evaluate_node(
-        &mut curr_pure_dyn,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &huge_suffix,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx_pure_dyn),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_pure_dyn = make_prefix_case();
+    let eval_ctx_pure_dyn = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&huge_suffix)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx_pure_dyn))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let _explore_pure_dyn = check_and_evaluate_node(&curr_pure_dyn, &eval_ctx_pure_dyn.build());
     drop(tx_pure_dyn);
     let _ = tw_pure_dyn.finish();
     let pure_dyn_lines: Vec<serde_json::Value> = std::fs::read_to_string(&trace_pure_dyn_path)
@@ -476,32 +444,20 @@ fn test_static_starvation_unconditional_lean_tag_and_pure_gates_dynamic_starvati
     let trace_ax_dyn_path = tmp_dir_ax_dyn.path().join("trace.jsonl");
     let tw_ax_dyn = crate::trace::TraceWriter::new(trace_ax_dyn_path.to_str().unwrap());
     let tx_ax_dyn = tw_ax_dyn.sender.clone();
-    let mut curr_ax_dyn = make_prefix_case();
-    let explore_ax_dyn = check_and_evaluate_node(
-        &mut curr_ax_dyn,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &huge_suffix,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx_ax_dyn),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_ax_dyn = make_prefix_case();
+    let eval_ctx_ax_dyn = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&huge_suffix)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx_ax_dyn))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_ax_dyn = check_and_evaluate_node(&curr_ax_dyn, &eval_ctx_ax_dyn.build());
     drop(tx_ax_dyn);
     let _ = tw_ax_dyn.finish();
     assert!(

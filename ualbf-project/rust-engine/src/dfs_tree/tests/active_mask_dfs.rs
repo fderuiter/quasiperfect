@@ -169,36 +169,35 @@ fn test_active_mask_enforced_in_try_push_and_explore_prefix_sequential() {
         let trace_sink = crate::trace::TraceSink::Channel(trace_tx);
 
         reset_ffi_dfs_callback_counters();
-        explore_prefix_sequential(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &[],
-            &suffix_abundance,
-            &count,
-            &pruned_count,
-            &abundance_pruned,
-            &boundary_pruned,
-            &completed_weight_scaled,
-            &math_interruptions,
-            1,
-            &active_primes,
-            0,
-            &sigma_cache,
-            None,
-            0,
-            1,
-            &trap_cache,
-            &backbone,
-            Some(&trace_sink),
-            None,
-            None,
-            0,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-            None,
-        );
+        explore_prefix_with_shutdown(ExploreParams {
+            start_bound: None,
+            end_bound: None,
+            curr: &mut curr,
+            components: &comps,
+            stop_threshold: &stop_threshold,
+            target_min: &target_min,
+            target_bound: &target_bound,
+            illegal_valuations: &[],
+            suffix_abundance: &suffix_abundance,
+            count: &count,
+            pruned_count: &pruned_count,
+            abundance_pruned: &abundance_pruned,
+            boundary_pruned: &boundary_pruned,
+            completed_weight_scaled: &completed_weight_scaled,
+            math_interruptions: &math_interruptions,
+            total_weight_scaled: 1,
+            active_primes: &active_primes,
+            sigma_cache: &sigma_cache,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 1,
+            lazy_cache: &trap_cache,
+            backbone: &backbone,
+            trace_sink: Some(&trace_sink),
+            work_unit_id: 0,
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            shutdown_flag: None,
+        });
         drop(trace_sink);
 
         assert_eq!(
@@ -275,36 +274,35 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
         let trace_sink_seq = crate::trace::TraceSink::Channel(trace_tx_seq);
 
         reset_ffi_dfs_callback_counters();
-        explore_prefix_sequential(
-            &mut curr_seq,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &[],
-            &suffix_abundance,
-            &count_seq,
-            &pruned_seq,
-            &abundance_seq,
-            &boundary_seq,
-            &completed_seq,
-            &interruptions_seq,
-            1,
-            &active_primes_seq,
-            0,
-            &sigma_cache,
-            None,
-            0,
-            1,
-            &lazy_cache,
-            &backbone,
-            Some(&trace_sink_seq),
-            None,
-            None,
-            0,
+        explore_prefix_with_shutdown(ExploreParams {
+            start_bound: None,
+            end_bound: None,
+            curr: &mut curr_seq,
+            components: &comps,
+            stop_threshold: &stop_threshold,
+            target_min: &target_min,
+            target_bound: &target_bound,
+            illegal_valuations: &[],
+            suffix_abundance: &suffix_abundance,
+            count: &count_seq,
+            pruned_count: &pruned_seq,
+            abundance_pruned: &abundance_seq,
+            boundary_pruned: &boundary_seq,
+            completed_weight_scaled: &completed_seq,
+            math_interruptions: &interruptions_seq,
+            total_weight_scaled: 1,
+            active_primes: &active_primes_seq,
+            sigma_cache: &sigma_cache,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 1,
+            lazy_cache: &lazy_cache,
+            backbone: &backbone,
+            trace_sink: Some(&trace_sink_seq),
+            work_unit_id: 0,
             partition,
-            None,
-        );
+            shutdown_flag: None,
+        });
         drop(trace_sink_seq);
         assert_eq!(get_ffi_dfs_callback_counters(), (0, 0));
         let events_seq: Vec<crate::trace::TraceEvent> = trace_rx_seq.try_iter().collect();
@@ -409,31 +407,24 @@ fn test_explore_prefix_sequential_parity_with_reference_dfs() {
                     euler_den,
                     euler_overflowed,
                 };
-                let should_explore = check_and_evaluate_node(
-                    &mut next_prefix,
-                    comps,
-                    stop_threshold,
-                    target_min,
-                    target_bound,
-                    &[],
-                    suffix_abundance,
-                    count,
-                    pruned_count,
-                    abundance_pruned,
-                    completed_weight_scaled,
-                    math_interruptions,
-                    1,
-                    active_primes,
-                    sigma_cache,
-                    None,
-                    0,
-                    1,
-                    backbone,
-                    trace_emitter,
-                    0,
-                    step_counter,
-                    partition,
-                );
+                let eval_ctx = TestEvalContextBuilder::new(comps, backbone)
+                    .stop_threshold(stop_threshold)
+                    .target_min(target_min)
+                    .target_bound(target_bound)
+                    .suffix_abundance(suffix_abundance)
+                    .count(count)
+                    .pruned_count(pruned_count)
+                    .abundance_pruned(abundance_pruned)
+                    .completed_weight_scaled(completed_weight_scaled)
+                    .math_interruptions(math_interruptions)
+                    .total_weight_scaled(1)
+                    .active_primes(active_primes)
+                    .sigma_cache(sigma_cache)
+                    .max_idx_5(1)
+                    .trace_tx(trace_emitter)
+                    .step_counter(step_counter)
+                    .partition(partition);
+                let should_explore = check_and_evaluate_node(&next_prefix, &eval_ctx.build());
                 if should_explore {
                     run_ref_dfs(
                         &mut next_prefix,
@@ -632,36 +623,35 @@ fn test_explore_prefix_sequential_shutdown_and_empty_mask_compatibility() {
         let interruptions = AtomicUsize::new(0);
         let active_primes = make_active_primes();
 
-        explore_prefix_sequential(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &[],
-            &suffix_abundance,
-            &count,
-            &pruned,
-            &abundance,
-            &boundary,
-            &completed,
-            &interruptions,
-            1,
-            &active_primes,
-            0,
-            &sigma_cache,
-            None,
-            0,
-            1,
-            &lazy_cache,
-            &backbone,
-            None,
-            None,
-            None,
-            0,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-            Some(&shutdown),
-        );
+        explore_prefix_with_shutdown(ExploreParams {
+            start_bound: None,
+            end_bound: None,
+            curr: &mut curr,
+            components: &comps,
+            stop_threshold: &stop_threshold,
+            target_min: &target_min,
+            target_bound: &target_bound,
+            illegal_valuations: &[],
+            suffix_abundance: &suffix_abundance,
+            count: &count,
+            pruned_count: &pruned,
+            abundance_pruned: &abundance,
+            boundary_pruned: &boundary,
+            completed_weight_scaled: &completed,
+            math_interruptions: &interruptions,
+            total_weight_scaled: 1,
+            active_primes: &active_primes,
+            sigma_cache: &sigma_cache,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 1,
+            lazy_cache: &lazy_cache,
+            backbone: &backbone,
+            trace_sink: None,
+            work_unit_id: 0,
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            shutdown_flag: Some(&shutdown),
+        });
         assert_eq!(count.load(Ordering::Relaxed), 0);
         assert_eq!(pruned.load(Ordering::Relaxed), 0);
         assert!(curr.factors.is_empty());
@@ -683,36 +673,35 @@ fn test_explore_prefix_sequential_shutdown_and_empty_mask_compatibility() {
         let (trace_tx, trace_rx) = crossbeam_channel::unbounded();
         let trace_sink = crate::trace::TraceSink::Channel(trace_tx);
 
-        explore_prefix_sequential(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &[],
-            &suffix_abundance,
-            &count,
-            &pruned,
-            &abundance,
-            &boundary,
-            &completed,
-            &interruptions,
-            1,
-            &active_primes,
-            0,
-            &sigma_cache,
-            None,
-            0,
-            1,
-            &lazy_cache,
-            &backbone,
-            Some(&trace_sink),
-            None,
-            None,
-            0,
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-            None,
-        );
+        explore_prefix_with_shutdown(ExploreParams {
+            start_bound: None,
+            end_bound: None,
+            curr: &mut curr,
+            components: &comps,
+            stop_threshold: &stop_threshold,
+            target_min: &target_min,
+            target_bound: &target_bound,
+            illegal_valuations: &[],
+            suffix_abundance: &suffix_abundance,
+            count: &count,
+            pruned_count: &pruned,
+            abundance_pruned: &abundance,
+            boundary_pruned: &boundary,
+            completed_weight_scaled: &completed,
+            math_interruptions: &interruptions,
+            total_weight_scaled: 1,
+            active_primes: &active_primes,
+            sigma_cache: &sigma_cache,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 1,
+            lazy_cache: &lazy_cache,
+            backbone: &backbone,
+            trace_sink: Some(&trace_sink),
+            work_unit_id: 0,
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+            shutdown_flag: None,
+        });
         drop(trace_sink);
         let events: Vec<crate::trace::TraceEvent> = trace_rx.try_iter().collect();
         assert!(

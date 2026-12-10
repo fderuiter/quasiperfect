@@ -5,11 +5,10 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use super::bounds::{
-    get_conjectural_limit, get_div_5_coprime_3_bound, get_min_prime_factors,
-    get_min_prime_factors_proof_bound, get_prasad_sunitha_bound, get_target_abundance_den,
-    get_target_abundance_num,
+    get_conjectural_limit, get_target_abundance_den, get_target_abundance_num,
+    select_min_factor_bound_and_status,
 };
-use super::eval::{check_and_evaluate_node, resolve_lazy_factors, LazyFactorError};
+use super::eval::{check_and_evaluate_node, resolve_lazy_factors, EvalContext, LazyFactorError};
 use crate::raycast::phase4_exact_ray_casting;
 
 #[no_mangle]
@@ -654,30 +653,10 @@ pub(crate) fn evaluate_omitted_tail(dfs_ctx: &mut DfsContext<'_>) {
         || (!factor_3_present && max_p >= 3);
     let factor_5_starved = !factor_5_present && max_p >= 5;
 
-    let prasad_sunitha_bound = get_prasad_sunitha_bound();
-    let baseline_proof_bound = get_min_prime_factors_proof_bound();
-    let baseline_min_val = get_min_prime_factors();
-    let div_5_coprime_3_bound = get_div_5_coprime_3_bound();
-
-    let (baseline_min, is_coprime_15, is_coprime_3) = if factor_3_starved && factor_5_starved {
-        (prasad_sunitha_bound, true, true)
-    } else if factor_3_starved {
-        (div_5_coprime_3_bound, false, true)
-    } else {
-        (baseline_min_val, false, false)
-    };
-
     let hypothetical_len = curr.factors.len() + k_tail;
-    if hypothetical_len < baseline_min {
-        let verification_status = if is_coprime_15 {
-            "lean: UALBF.Engine.prasad_sunitha_component_bound_qpn"
-        } else if is_coprime_3 {
-            "lean: UALBF.Engine.coprime_3_component_bound_qpn"
-        } else if hypothetical_len < baseline_proof_bound {
-            "lean: UALBF.Engine.baseline_component_bound_qpn"
-        } else {
-            "unproven: Hagis & Cohen (1982) 7-factor bound assumed for 3 | N"
-        };
+    if let Some((baseline_min, verification_status)) =
+        select_min_factor_bound_and_status(factor_3_starved, factor_5_starved, hypothetical_len)
+    {
         if let Some(tx) = trace_emitter {
             let mut f_vec = smallvec::SmallVec::new();
             f_vec.extend_from_slice(&curr.factors);
@@ -790,37 +769,15 @@ pub fn __rust_dfs_check_evaluate(ctx: u64, _baseline_min: u32) -> bool {
         return false;
     }
 
-    check_and_evaluate_node(
-        dfs_ctx.curr,
-        dfs_ctx.components,
-        dfs_ctx.stop_threshold,
-        dfs_ctx.target_min,
-        dfs_ctx.target_bound,
-        dfs_ctx.illegal_valuations,
-        dfs_ctx.suffix_abundance,
-        dfs_ctx.count,
-        dfs_ctx.pruned_count,
-        dfs_ctx.abundance_pruned,
-        dfs_ctx.completed_weight_scaled,
-        dfs_ctx.math_interruptions,
-        dfs_ctx.total_weight_scaled,
-        dfs_ctx.active_primes,
-        dfs_ctx.sigma_cache,
-        dfs_ctx.reporter,
-        dfs_ctx.max_idx_3,
-        dfs_ctx.max_idx_5,
-        dfs_ctx.backbone,
-        dfs_ctx
-            .trace_sink
-            .map(|s| s as &dyn crate::trace::TraceEmitter)
-            .or_else(|| {
-                dfs_ctx
-                    .trace_tx
-                    .as_ref()
-                    .map(|tx| tx as &dyn crate::trace::TraceEmitter)
-            }),
-        dfs_ctx.work_unit_id,
-        &dfs_ctx.step_counter,
-        dfs_ctx.partition,
-    )
+    let trace_tx: Option<&dyn crate::trace::TraceEmitter> = dfs_ctx
+        .trace_sink
+        .map(|s| s as &dyn crate::trace::TraceEmitter)
+        .or_else(|| {
+            dfs_ctx
+                .trace_tx
+                .as_ref()
+                .map(|tx| tx as &dyn crate::trace::TraceEmitter)
+        });
+    let eval_ctx = EvalContext::from_dfs_context(dfs_ctx, trace_tx);
+    check_and_evaluate_node(dfs_ctx.curr, &eval_ctx)
 }

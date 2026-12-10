@@ -100,32 +100,27 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
         stack.push((prefix, i + 1));
     }
 
-    while let Some((mut curr, next_start)) = stack.pop() {
-        let should_explore = check_and_evaluate_node(
-            &mut curr,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &illegal_valuations,
-            &suffix_abundance,
-            &count,
-            &pruned_count,
-            &abundance_pruned,
-            &completed_weight_scaled,
-            &math_interruptions,
-            1000,
-            &active_primes,
-            &sigma_cache,
-            None,
-            max_idx_3,
-            max_idx_5,
-            &backbone,
-            None,
-            0,
-            &step_counter,
-            partition,
-        );
+    let eval_ctx_builder = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .step_counter(&step_counter)
+        .partition(partition);
+    let eval_ctx = eval_ctx_builder.build();
+
+    while let Some((curr, next_start)) = stack.pop() {
+        let should_explore = check_and_evaluate_node(&curr, &eval_ctx);
         if !should_explore {
             continue;
         }
@@ -366,32 +361,23 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     let none_pruned = AtomicUsize::new(0);
     let none_ab = AtomicUsize::new(0);
     let none_steps = AtomicU64::new(0);
-    let mut curr_none = make_prefix_case();
-    let explore_none = check_and_evaluate_node(
-        &mut curr_none,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &none_count,
-        &none_pruned,
-        &none_ab,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        None,
-        0,
-        &none_steps,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_none = make_prefix_case();
+    let eval_ctx_none = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&none_count)
+        .pruned_count(&none_pruned)
+        .abundance_pruned(&none_ab)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .step_counter(&none_steps)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_none = check_and_evaluate_node(&curr_none, &eval_ctx_none.build());
 
     let tmp_dir = TempTestDir::new("trace_equiv_euler_dyn");
     let trace_path = tmp_dir.path().join("trace.jsonl");
@@ -402,32 +388,24 @@ fn test_check_and_evaluate_node_trace_equivalence_euler_and_dynamic_starvation()
     let some_pruned = AtomicUsize::new(0);
     let some_ab = AtomicUsize::new(0);
     let some_steps = AtomicU64::new(0);
-    let mut curr_some = make_prefix_case();
-    let explore_some = check_and_evaluate_node(
-        &mut curr_some,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &some_count,
-        &some_pruned,
-        &some_ab,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx),
-        0,
-        &some_steps,
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let curr_some = make_prefix_case();
+    let eval_ctx_some = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&some_count)
+        .pruned_count(&some_pruned)
+        .abundance_pruned(&some_ab)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx))
+        .step_counter(&some_steps)
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore_some = check_and_evaluate_node(&curr_some, &eval_ctx_some.build());
     drop(tx);
     let _ = tw.finish();
 
@@ -839,7 +817,7 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
     let lazy_cache = make_lazy_cache(comps.len());
     let backbone = crate::backbone::SearchBackbone::new(&comps, &lazy_cache);
     let (qpn_en, qpn_ed, qpn_eo) = Prefix::compute_euler_product(&[3, 5, 7, 11]);
-    let mut qpn_depth4 = Prefix {
+    let qpn_depth4 = Prefix {
         n_l: Uint::from_u64(225),
         s_l: Uint::from_u64(451), // 2 * 225 + 1
         last_idx: 0,
@@ -861,31 +839,22 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
     let abundance_pruned = AtomicUsize::new(0);
     let completed_weight_scaled = AtomicUsize::new(0);
     let math_interruptions = AtomicUsize::new(0);
-    let _ = check_and_evaluate_node(
-        &mut qpn_depth4,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        Some(&tx),
-        0,
-        0,
-        &backbone,
-        None,
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx_qpn = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .reporter(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let _ = check_and_evaluate_node(&qpn_depth4, &eval_ctx_qpn.build());
 
     // Also verify leaf count >= 1024 triggers StatusUpdate even if the small DFS had fewer leaves.
     if tel.total_branches < 1024 {
@@ -893,7 +862,7 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
         let leaf_count = AtomicUsize::new(1023);
         let leaf_factors = vec![3, 101, 103, 107, 109, 113, 127];
         let (leaf_en, leaf_ed, leaf_eo) = Prefix::compute_euler_product(&leaf_factors);
-        let mut leaf_node = Prefix {
+        let leaf_node = Prefix {
             n_l: stop_threshold,
             s_l: Uint::from_u64(19_993),
             last_idx: comps.len(),
@@ -909,31 +878,22 @@ fn test_standalone_dfs_emits_zero_prefix_events_and_preserves_core_events() {
             euler_den: leaf_ed,
             euler_overflowed: leaf_eo,
         };
-        let _ = check_and_evaluate_node(
-            &mut leaf_node,
-            &comps,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &illegal_valuations,
-            &suffix_abundance,
-            &leaf_count,
-            &pruned_count,
-            &abundance_pruned,
-            &completed_weight_scaled,
-            &math_interruptions,
-            1000,
-            &active_primes,
-            &sigma_cache,
-            Some(&tx),
-            0,
-            0,
-            &backbone,
-            None,
-            0,
-            &AtomicU64::new(0),
-            crate::obstruction::Mod3Partition::DivisibleBy3,
-        );
+        let eval_ctx_leaf = TestEvalContextBuilder::new(&comps, &backbone)
+            .stop_threshold(&stop_threshold)
+            .target_min(&target_min)
+            .target_bound(&target_bound)
+            .illegal_valuations(&illegal_valuations)
+            .suffix_abundance(&suffix_abundance)
+            .count(&leaf_count)
+            .pruned_count(&pruned_count)
+            .abundance_pruned(&abundance_pruned)
+            .completed_weight_scaled(&completed_weight_scaled)
+            .math_interruptions(&math_interruptions)
+            .active_primes(&active_primes)
+            .sigma_cache(&sigma_cache)
+            .reporter(Some(&tx))
+            .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+        let _ = check_and_evaluate_node(&leaf_node, &eval_ctx_leaf.build());
     }
 
     drop(tx);

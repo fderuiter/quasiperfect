@@ -63,7 +63,7 @@ fn test_prefix_5_squared_not_starved_under_10_43() {
         .map(|k| crate::lean_ffi::get_static_suffix_bound(k as u32))
         .collect();
 
-    let mut curr = Prefix {
+    let curr = Prefix {
         n_l: Uint::from_u64(25),
         s_l: Uint::from_u64(31),
         last_idx: idx_after_5,
@@ -90,31 +90,24 @@ fn test_prefix_5_squared_not_starved_under_10_43() {
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
     let (tx, rx) = crossbeam_channel::bounded(16);
 
-    let should_explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let should_explore = check_and_evaluate_node(&curr, &eval_ctx.build());
 
     assert!(
         should_explore,
@@ -167,31 +160,18 @@ fn test_coprime_to_3_reachability_prune_and_bounds() {
     curr.sigma_mod24 = 31 % 24; // 7 (odd => Touchard reachable, 7 % 3 == 1 => Mod3Reachability fires)
 
     let (tx, rx) = crossbeam_channel::bounded(16);
-    let should_explore = check_and_evaluate_node(
-        &mut curr,
-        &comps_no_div3,
-        &stop_threshold,
-        &target_min,
-        &tight_target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        100,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps_no_div3, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&tight_target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .total_weight_scaled(100)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::CoprimeTo3);
+    let should_explore = check_and_evaluate_node(&curr, &eval_ctx.build());
     assert!(
         !should_explore,
         "CoprimeTo3 must prune when 3 ∤ s_l, no omitted prime fits, and no remaining active component has 3 | sigma"
@@ -228,31 +208,18 @@ fn test_coprime_to_3_reachability_prune_and_bounds() {
     curr2.sigma_mod24 = 49 % 24;
 
     let (tx2, rx2) = crossbeam_channel::bounded(16);
-    let should_explore2 = check_and_evaluate_node(
-        &mut curr2,
-        &comps_with_div3,
-        &stop_threshold,
-        &target_min,
-        &mid_target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        100,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone2,
-        Some(&tx2),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-    );
+    let eval_ctx2 = TestEvalContextBuilder::new(&comps_with_div3, &backbone2)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&mid_target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .total_weight_scaled(100)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx2))
+        .partition(crate::obstruction::Mod3Partition::CoprimeTo3);
+    let should_explore2 = check_and_evaluate_node(&curr2, &eval_ctx2.build());
     assert!(!should_explore2);
     let ev2 = rx2.recv().expect("Expected MinFactors trace event");
     assert_eq!(
@@ -276,7 +243,7 @@ fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
     // Synthetic leaf node satisfying sigma(N) == 2N + 1 within [target_min, target_bound]
     let n_l = Uint::from_u64(225);
     let s_l = Uint::from_u64(451); // 2 * 225 + 1
-    let mut curr = Prefix {
+    let curr = Prefix {
         n_l,
         s_l,
         last_idx: 0,
@@ -303,31 +270,22 @@ fn test_check_and_evaluate_node_emits_direct_qpn_leaf_candidate() {
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
     let (event_tx, event_rx) = crossbeam_channel::bounded(16);
 
-    let should_explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        Some(&event_tx),
-        0,
-        0,
-        &backbone,
-        None,
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .reporter(Some(&event_tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let should_explore = check_and_evaluate_node(&curr, &eval_ctx.build());
     assert!(!should_explore);
 
     let received = event_rx
@@ -391,7 +349,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
     // Choose n_l = 9 so s_l = 19 ≡ 19 (mod 24), passing the Touchard mod-24 filter.
     let n_l = Uint::from_u64(9);
     let s_l = Uint::from_u64(19);
-    let mut curr = Prefix {
+    let curr = Prefix {
         n_l,
         s_l,
         last_idx: 0,
@@ -419,31 +377,27 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
     let (event_tx, event_rx) = crossbeam_channel::bounded(16);
     let (trace_tx, trace_rx) = crossbeam_channel::bounded(16);
 
-    let should_explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        Some(&event_tx),
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&trace_tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx_builder = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .count(&count)
+        .pruned_count(&pruned_count)
+        .abundance_pruned(&abundance_pruned)
+        .completed_weight_scaled(&completed_weight_scaled)
+        .math_interruptions(&math_interruptions)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .reporter(Some(&event_tx))
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&trace_tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let eval_ctx = eval_ctx_builder.build();
+
+    let should_explore = check_and_evaluate_node(&curr, &eval_ctx);
 
     assert!(
         !should_explore,
@@ -473,7 +427,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
     }
 
     // Strict overflow (s_l == 2 * n_l + 2) must trigger PruneReason::OverflowKill.
-    let mut overflow_curr = Prefix {
+    let overflow_curr = Prefix {
         n_l: Uint::from_u64(9),
         s_l: Uint::from_u64(20),
         last_idx: 0,
@@ -489,31 +443,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         euler_den: Uint::from_u64(8),
         euler_overflowed: false,
     };
-    let overflow_explore = check_and_evaluate_node(
-        &mut overflow_curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        Some(&event_tx),
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&trace_tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let overflow_explore = check_and_evaluate_node(&overflow_curr, &eval_ctx);
 
     assert!(!overflow_explore);
     assert_eq!(abundance_pruned.load(Ordering::Relaxed), 1);
@@ -537,7 +467,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
 
     // 512-bit overflow edge case: when 2 * curr.n_l + 1 overflows Uint,
     // check_and_evaluate_node must skip OverflowKill conservatively without panicking.
-    let mut u512_overflow_curr = Prefix {
+    let u512_overflow_curr = Prefix {
         n_l: Uint::one() << 511,
         s_l: Uint::MAX,
         last_idx: 0,
@@ -554,31 +484,7 @@ fn test_check_and_evaluate_node_exact_qpn_prefix_emits_candidate_not_overflow_ki
         euler_overflowed: false,
     };
     let prev_abundance_pruned = abundance_pruned.load(Ordering::Relaxed);
-    let _ = check_and_evaluate_node(
-        &mut u512_overflow_curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &illegal_valuations,
-        &suffix_abundance,
-        &count,
-        &pruned_count,
-        &abundance_pruned,
-        &completed_weight_scaled,
-        &math_interruptions,
-        1000,
-        &active_primes,
-        &sigma_cache,
-        Some(&event_tx),
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&trace_tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let _ = check_and_evaluate_node(&u512_overflow_curr, &eval_ctx);
     assert!(
         event_rx.try_recv().is_err(),
         "512-bit overflow prefix must not emit a false SearchEvent::Candidate"
@@ -617,31 +523,19 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     curr_mod72.sigma_mod5 = 1;
     curr_mod72.sigma_chi16 = 1;
     let (tx1, rx1) = crossbeam_channel::bounded(8);
-    let explore1 = check_and_evaluate_node(
-        &mut curr_mod72,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &Uint::from_u64(1_000_000_000),
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        100,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone,
-        Some(&tx1),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let tb_1b = Uint::from_u64(1_000_000_000);
+    let eval_ctx1 = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&tb_1b)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .total_weight_scaled(100)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx1))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore1 = check_and_evaluate_node(&curr_mod72, &eval_ctx1.build());
     assert!(!explore1);
     let ev1 = rx1
         .try_recv()
@@ -663,31 +557,18 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     curr_mod5.sigma_mod5 = 0; // 5 | sigma(N_L) -> obstructed mod 5
     curr_mod5.sigma_chi16 = 1;
     let (tx2, rx2) = crossbeam_channel::bounded(8);
-    let explore2 = check_and_evaluate_node(
-        &mut curr_mod5,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &Uint::from_u64(1_000_000_000),
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        100,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone,
-        Some(&tx2),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx2 = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&tb_1b)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .total_weight_scaled(100)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx2))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore2 = check_and_evaluate_node(&curr_mod5, &eval_ctx2.build());
     assert!(!explore2);
     let ev2 = rx2
         .try_recv()
@@ -709,31 +590,19 @@ fn test_stage_touchard_and_mod3_emits_mod72_mod5_and_parity_prunes() {
     curr_parity.sigma_mod5 = 4;
     curr_parity.sigma_chi16 = 0;
     let (tx3, rx3) = crossbeam_channel::bounded(8);
-    let explore3 = check_and_evaluate_node(
-        &mut curr_parity,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &Uint::from_u64(500 * 24), // 5^2 = 25 does not fit
-        &illegal_valuations,
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        100,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone,
-        Some(&tx3),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let tb_parity = Uint::from_u64(500 * 24); // 5^2 = 25 does not fit
+    let eval_ctx3 = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&tb_parity)
+        .illegal_valuations(&illegal_valuations)
+        .suffix_abundance(&suffix_abundance)
+        .total_weight_scaled(100)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx3))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore3 = check_and_evaluate_node(&curr_parity, &eval_ctx3.build());
     assert!(!explore3);
     let ev3 = rx3
         .try_recv()

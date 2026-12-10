@@ -34,7 +34,7 @@ fn test_pure_mode_prunes_coprime_to_3_prefix_with_max_allowed_ge_3() {
     let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
     let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-    let mut curr = Prefix::root(comps.len().div_ceil(64));
+    let curr = Prefix::root(comps.len().div_ceil(64));
 
     let max_allowed = backbone.max_allowed_factors(curr.last_idx, curr.n_l, target_bound);
     assert!(
@@ -53,31 +53,18 @@ fn test_pure_mode_prunes_coprime_to_3_prefix_with_max_allowed_ge_3() {
     let trace_path = tmp_dir.path().join("trace.jsonl");
     let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
     let tx = tw.sender.clone();
-    let explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &[],
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::CoprimeTo3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .suffix_abundance(&suffix_abundance)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::CoprimeTo3);
+    let explore = check_and_evaluate_node(&curr, &eval_ctx.build());
     drop(tx);
     let _ = tw.finish();
 
@@ -137,7 +124,7 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_11_and_max_allowed_ge_3() {
     let max_idx_3 = comps.iter().rposition(|c| c.p == 3).unwrap_or(0);
     let max_idx_5 = comps.iter().rposition(|c| c.p == 5).unwrap_or(0);
 
-    let mut curr = Prefix {
+    let curr = Prefix {
         n_l: Uint::from_u64(1000),
         s_l: Uint::from_u64(1500), // abundancy 1.5; 1.5 * offset(p>=11, k=3 ≈ 1.266) ≈ 1.899 < 2.0
         last_idx: 3,
@@ -165,31 +152,18 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_11_and_max_allowed_ge_3() {
     let trace_path = tmp_dir.path().join("trace.jsonl");
     let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
     let tx = tw.sender.clone();
-    let explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &[],
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        max_idx_3,
-        max_idx_5,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .suffix_abundance(&suffix_abundance)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .max_idx_3(max_idx_3)
+        .max_idx_5(max_idx_5)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore = check_and_evaluate_node(&curr, &eval_ctx.build());
     drop(tx);
     let _ = tw.finish();
 
@@ -245,7 +219,7 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_61_via_omitted_tail_fallback()
     let sigma_cache: crate::math_utils::SigmaCache = HashMap::new();
     let active_primes = make_active_primes();
 
-    let mut curr = Prefix {
+    let curr = Prefix {
         n_l: Uint::from_u64(100),
         s_l: Uint::from_u64(150),
         last_idx: 1,
@@ -269,31 +243,16 @@ fn test_pure_mode_prunes_deep_prefix_min_prime_ge_61_via_omitted_tail_fallback()
     let trace_path = tmp_dir.path().join("trace.jsonl");
     let tw = crate::trace::TraceWriter::new(trace_path.to_str().unwrap());
     let tx = tw.sender.clone();
-    let explore = check_and_evaluate_node(
-        &mut curr,
-        &comps,
-        &stop_threshold,
-        &target_min,
-        &target_bound,
-        &[],
-        &suffix_abundance,
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        &AtomicUsize::new(0),
-        1000,
-        &active_primes,
-        &sigma_cache,
-        None,
-        0,
-        0,
-        &backbone,
-        Some(&tx),
-        0,
-        &AtomicU64::new(0),
-        crate::obstruction::Mod3Partition::DivisibleBy3,
-    );
+    let eval_ctx = TestEvalContextBuilder::new(&comps, &backbone)
+        .stop_threshold(&stop_threshold)
+        .target_min(&target_min)
+        .target_bound(&target_bound)
+        .suffix_abundance(&suffix_abundance)
+        .active_primes(&active_primes)
+        .sigma_cache(&sigma_cache)
+        .trace_tx(Some(&tx))
+        .partition(crate::obstruction::Mod3Partition::DivisibleBy3);
+    let explore = check_and_evaluate_node(&curr, &eval_ctx.build());
     drop(tx);
     let _ = tw.finish();
 

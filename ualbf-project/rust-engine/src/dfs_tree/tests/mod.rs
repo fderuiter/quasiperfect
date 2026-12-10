@@ -483,6 +483,230 @@ pub(super) fn make_sigma_conflict_fixture() -> Vec<PrimePower> {
         .collect()
 }
 
+pub(super) struct TestEvalContextBuilder<'a> {
+    components: &'a [PrimePower],
+    backbone: &'a crate::backbone::SearchBackbone,
+    default_stop_threshold: Uint,
+    default_target_min: Uint,
+    default_target_bound: Uint,
+    default_illegal_valuations: Vec<(Int, Int)>,
+    default_suffix_abundance: Vec<u128>,
+    default_count: AtomicUsize,
+    default_pruned_count: AtomicUsize,
+    default_abundance_pruned: AtomicUsize,
+    default_completed_weight_scaled: AtomicUsize,
+    default_math_interruptions: AtomicUsize,
+    default_active_primes: Arc<[AtomicU64]>,
+    default_sigma_cache: crate::math_utils::SigmaCache,
+    default_step_counter: AtomicU64,
+    stop_threshold: Option<&'a Uint>,
+    target_min: Option<&'a Uint>,
+    target_bound: Option<&'a Uint>,
+    illegal_valuations: Option<&'a [(Int, Int)]>,
+    suffix_abundance: Option<&'a [u128]>,
+    count: Option<&'a AtomicUsize>,
+    pruned_count: Option<&'a AtomicUsize>,
+    abundance_pruned: Option<&'a AtomicUsize>,
+    completed_weight_scaled: Option<&'a AtomicUsize>,
+    math_interruptions: Option<&'a AtomicUsize>,
+    total_weight_scaled: usize,
+    active_primes: Option<&'a Arc<[AtomicU64]>>,
+    sigma_cache: Option<&'a crate::math_utils::SigmaCache>,
+    reporter: Option<&'a crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    max_idx_3: usize,
+    max_idx_5: usize,
+    trace_tx: Option<&'a dyn crate::trace::TraceEmitter>,
+    work_unit_id: usize,
+    step_counter: Option<&'a AtomicU64>,
+    partition: crate::obstruction::Mod3Partition,
+}
+
+#[allow(dead_code)]
+impl<'a> TestEvalContextBuilder<'a> {
+    pub(super) fn new(
+        components: &'a [PrimePower],
+        backbone: &'a crate::backbone::SearchBackbone,
+    ) -> Self {
+        Self {
+            components,
+            backbone,
+            default_stop_threshold: Uint::from_u128(u128::MAX),
+            default_target_min: Uint::from_u64(1),
+            default_target_bound: Uint::from_u128(u128::MAX),
+            default_illegal_valuations: Vec::new(),
+            default_suffix_abundance: vec![3u128 << 64; 129],
+            default_count: AtomicUsize::new(0),
+            default_pruned_count: AtomicUsize::new(0),
+            default_abundance_pruned: AtomicUsize::new(0),
+            default_completed_weight_scaled: AtomicUsize::new(0),
+            default_math_interruptions: AtomicUsize::new(0),
+            default_active_primes: make_active_primes(),
+            default_sigma_cache: HashMap::new(),
+            default_step_counter: AtomicU64::new(0),
+            stop_threshold: None,
+            target_min: None,
+            target_bound: None,
+            illegal_valuations: None,
+            suffix_abundance: None,
+            count: None,
+            pruned_count: None,
+            abundance_pruned: None,
+            completed_weight_scaled: None,
+            math_interruptions: None,
+            total_weight_scaled: 1000,
+            active_primes: None,
+            sigma_cache: None,
+            reporter: None,
+            max_idx_3: 0,
+            max_idx_5: 0,
+            trace_tx: None,
+            work_unit_id: 0,
+            step_counter: None,
+            partition: crate::obstruction::Mod3Partition::DivisibleBy3,
+        }
+    }
+
+    pub(super) fn stop_threshold(mut self, v: &'a Uint) -> Self {
+        self.stop_threshold = Some(v);
+        self
+    }
+
+    pub(super) fn target_min(mut self, v: &'a Uint) -> Self {
+        self.target_min = Some(v);
+        self
+    }
+
+    pub(super) fn target_bound(mut self, v: &'a Uint) -> Self {
+        self.target_bound = Some(v);
+        self
+    }
+
+    pub(super) fn illegal_valuations(mut self, v: &'a [(Int, Int)]) -> Self {
+        self.illegal_valuations = Some(v);
+        self
+    }
+
+    pub(super) fn suffix_abundance(mut self, v: &'a [u128]) -> Self {
+        self.suffix_abundance = Some(v);
+        self
+    }
+
+    pub(super) fn count(mut self, v: &'a AtomicUsize) -> Self {
+        self.count = Some(v);
+        self
+    }
+
+    pub(super) fn pruned_count(mut self, v: &'a AtomicUsize) -> Self {
+        self.pruned_count = Some(v);
+        self
+    }
+
+    pub(super) fn abundance_pruned(mut self, v: &'a AtomicUsize) -> Self {
+        self.abundance_pruned = Some(v);
+        self
+    }
+
+    pub(super) fn completed_weight_scaled(mut self, v: &'a AtomicUsize) -> Self {
+        self.completed_weight_scaled = Some(v);
+        self
+    }
+
+    pub(super) fn math_interruptions(mut self, v: &'a AtomicUsize) -> Self {
+        self.math_interruptions = Some(v);
+        self
+    }
+
+    pub(super) fn total_weight_scaled(mut self, v: usize) -> Self {
+        self.total_weight_scaled = v;
+        self
+    }
+
+    pub(super) fn active_primes(mut self, v: &'a Arc<[AtomicU64]>) -> Self {
+        self.active_primes = Some(v);
+        self
+    }
+
+    pub(super) fn sigma_cache(mut self, v: &'a crate::math_utils::SigmaCache) -> Self {
+        self.sigma_cache = Some(v);
+        self
+    }
+
+    pub(super) fn reporter(
+        mut self,
+        v: Option<&'a crossbeam_channel::Sender<crate::events::SearchEvent>>,
+    ) -> Self {
+        self.reporter = v;
+        self
+    }
+
+    pub(super) fn max_idx_3(mut self, v: usize) -> Self {
+        self.max_idx_3 = v;
+        self
+    }
+
+    pub(super) fn max_idx_5(mut self, v: usize) -> Self {
+        self.max_idx_5 = v;
+        self
+    }
+
+    pub(super) fn trace_tx(mut self, v: Option<&'a dyn crate::trace::TraceEmitter>) -> Self {
+        self.trace_tx = v;
+        self
+    }
+
+    pub(super) fn work_unit_id(mut self, v: usize) -> Self {
+        self.work_unit_id = v;
+        self
+    }
+
+    pub(super) fn step_counter(mut self, v: &'a AtomicU64) -> Self {
+        self.step_counter = Some(v);
+        self
+    }
+
+    pub(super) fn partition(mut self, v: crate::obstruction::Mod3Partition) -> Self {
+        self.partition = v;
+        self
+    }
+
+    pub(super) fn build(&self) -> EvalContext<'_> {
+        EvalContext {
+            components: self.components,
+            stop_threshold: self.stop_threshold.unwrap_or(&self.default_stop_threshold),
+            target_min: self.target_min.unwrap_or(&self.default_target_min),
+            target_bound: self.target_bound.unwrap_or(&self.default_target_bound),
+            illegal_valuations: self
+                .illegal_valuations
+                .unwrap_or(&self.default_illegal_valuations),
+            suffix_abundance: self
+                .suffix_abundance
+                .unwrap_or(&self.default_suffix_abundance),
+            count: self.count.unwrap_or(&self.default_count),
+            pruned_count: self.pruned_count.unwrap_or(&self.default_pruned_count),
+            abundance_pruned: self
+                .abundance_pruned
+                .unwrap_or(&self.default_abundance_pruned),
+            completed_weight_scaled: self
+                .completed_weight_scaled
+                .unwrap_or(&self.default_completed_weight_scaled),
+            math_interruptions: self
+                .math_interruptions
+                .unwrap_or(&self.default_math_interruptions),
+            total_weight_scaled: self.total_weight_scaled,
+            active_primes: self.active_primes.unwrap_or(&self.default_active_primes),
+            sigma_cache: self.sigma_cache.unwrap_or(&self.default_sigma_cache),
+            reporter: self.reporter,
+            max_idx_3: self.max_idx_3,
+            max_idx_5: self.max_idx_5,
+            backbone: self.backbone,
+            trace_tx: self.trace_tx,
+            work_unit_id: self.work_unit_id,
+            step_counter: self.step_counter.unwrap_or(&self.default_step_counter),
+            partition: self.partition,
+        }
+    }
+}
+
 mod active_mask_dfs;
 mod bounds_ffi;
 mod candidate_and_raycast;
