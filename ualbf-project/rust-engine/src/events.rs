@@ -135,6 +135,48 @@ pub fn send_event(sender: &crossbeam_channel::Sender<SearchEvent>, event: Search
     }
 }
 
+pub const TELEMETRY_UNINITIALIZED: u64 = u64::MAX;
+
+static TELEMETRY_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+pub fn telemetry_now_ms() -> u64 {
+    TELEMETRY_EPOCH
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// Rate-limited telemetry sampling gate shared by DFS leaf and sieve progress reporting.
+///
+/// Evaluates `now_ms_fn` only when `count` is a multiple of `sample_stride`, and atomically
+/// advances `last_telemetry` when uninitialized or at least `interval_ms` has elapsed.
+pub fn should_emit_rate_limited_telemetry<F>(
+    count: usize,
+    sample_stride: usize,
+    last_telemetry: &std::sync::atomic::AtomicU64,
+    interval_ms: u64,
+    now_ms_fn: F,
+) -> bool
+where
+    F: FnOnce() -> u64,
+{
+    if !count.is_multiple_of(sample_stride) {
+        return false;
+    }
+    let now_ms = now_ms_fn();
+    let last = last_telemetry.load(std::sync::atomic::Ordering::Relaxed);
+    let elapsed_ok = last == TELEMETRY_UNINITIALIZED || now_ms.saturating_sub(last) >= interval_ms;
+    elapsed_ok
+        && last_telemetry
+            .compare_exchange(
+                last,
+                now_ms,
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+            .is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -148,7 +148,10 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `src/checkpoint.rs`
 - `src/cli.rs`
 - `src/dfs_tree/bounds.rs`
-- `src/dfs_tree/eval.rs`
+- `src/dfs_tree/eval/driver.rs`
+- `src/dfs_tree/eval/lazy_factors.rs`
+- `src/dfs_tree/eval/mod.rs`
+- `src/dfs_tree/eval/stages.rs`
 - `src/dfs_tree/lean_callbacks.rs`
 - `src/dfs_tree/lean_cert.rs`
 - `src/dfs_tree/mod.rs`
