@@ -6,9 +6,9 @@ import UALBF.Certificate.Soundness.Leaves
 # Certificate Soundness: Unified Tree-Induction Proof
 
 Establishes case-split exhaustiveness, proves `checkNode` equals
-`checkSkeletonNode` with `specs = []`, and derives monolithic and sharded
+`checkSkeletonNodeSorted` with `specs = #[]`, and derives monolithic and sharded
 certificate soundness from a single unified induction theorem
-`checkSkeletonNode_sound_of`.
+`checkSkeletonNodeSorted_sound_of`.
 -/
 
 namespace UALBF.Certificate.Soundness.Tree
@@ -81,92 +81,92 @@ private lemma qpn_prime_power_step {N p e : Nat}
 
 /-! ## Equivalence Between Monolithic and Empty-Spec Skeleton Checkers -/
 
-/-- `checkNode` is identical to `checkSkeletonNode` with an empty shard-spec list. -/
-theorem checkNode_eq_checkSkeletonNode_nil (tree : CertTree) (ctx : BranchCtx) (bound : Nat) :
-    checkNode tree ctx bound = checkSkeletonNode tree ctx bound [] := by
+/-- `checkNode` is identical to `checkSkeletonNodeSorted` with an empty shard-spec array. -/
+theorem checkNode_eq_checkSkeletonNodeSorted_empty (tree : CertTree) (ctx : BranchCtx) (bound : Nat) :
+    checkNode tree ctx bound = checkSkeletonNodeSorted tree ctx bound #[] := by
   match tree with
   | .leaf _ => rfl
   | .shardRef _ =>
-    simp [checkNode, checkSkeletonNode, findShardSpec]
+    simp [checkNode, checkSkeletonNodeSorted, findShardSpecSorted, findShardSpecSortedAux]
   | .splitPrimePower p e notDiv exact higher =>
-    unfold checkNode checkSkeletonNode
-    have hnd := checkNode_eq_checkSkeletonNode_nil notDiv (ctx.withExcluded p) bound
-    have hex1 := checkNode_eq_checkSkeletonNode_nil exact (ctx.withExact p e) bound
-    have hhi1 := checkNode_eq_checkSkeletonNode_nil higher (ctx.withHigher p e) bound
-    have hex2 := checkNode_eq_checkSkeletonNode_nil exact (ctx.withExact p 1) bound
-    have hhi2 := checkNode_eq_checkSkeletonNode_nil higher (ctx.withHigher p 1) bound
+    unfold checkNode checkSkeletonNodeSorted
+    have hnd := checkNode_eq_checkSkeletonNodeSorted_empty notDiv (ctx.withExcluded p) bound
+    have hex1 := checkNode_eq_checkSkeletonNodeSorted_empty exact (ctx.withExact p e) bound
+    have hhi1 := checkNode_eq_checkSkeletonNodeSorted_empty higher (ctx.withHigher p e) bound
+    have hex2 := checkNode_eq_checkSkeletonNodeSorted_empty exact (ctx.withExact p 1) bound
+    have hhi2 := checkNode_eq_checkSkeletonNodeSorted_empty higher (ctx.withHigher p 1) bound
     rw [hnd, hex1, hhi1, hex2, hhi2]
   | .splitMinPrime pMax noMore children tail =>
-    unfold checkNode checkSkeletonNode
-    have hnm := checkNode_eq_checkSkeletonNode_nil noMore (ctx.withFixedSuffix 1) bound
-    have htl := checkNode_eq_checkSkeletonNode_nil tail (ctx.withMinPrime (Nat.add pMax 1)) bound
+    unfold checkNode checkSkeletonNodeSorted
+    have hnm := checkNode_eq_checkSkeletonNodeSorted_empty noMore (ctx.withFixedSuffix 1) bound
+    have htl := checkNode_eq_checkSkeletonNodeSorted_empty tail (ctx.withMinPrime (Nat.add pMax 1)) bound
     have hch :
         ∀ (cs : List (Nat × CertTree)),
           sizeOf cs ≤ sizeOf children →
           checkNode.checkMinPrimeChildren cs ctx bound (nextOdd ctx.minPrime) pMax =
-            checkSkeletonNode.checkMinPrimeChildren cs ctx bound [] (nextOdd ctx.minPrime) pMax := by
+            checkSkeletonNodeSorted.checkMinPrimeChildren cs ctx bound #[] (nextOdd ctx.minPrime) pMax := by
       intro cs
       induction cs with
       | nil => intro _; rfl
       | cons pair rest ih =>
         intro hsz
         rcases pair with ⟨p, child⟩
-        simp only [checkNode.checkMinPrimeChildren, checkSkeletonNode.checkMinPrimeChildren]
+        simp only [checkNode.checkMinPrimeChildren, checkSkeletonNodeSorted.checkMinPrimeChildren]
         have hchild_sz : sizeOf child < sizeOf (CertTree.splitMinPrime pMax noMore children tail) := by
           simp only [List.cons.sizeOf_spec, Prod.mk.sizeOf_spec, CertTree.splitMinPrime.sizeOf_spec] at hsz ⊢
           omega
         have hrest_sz : sizeOf rest ≤ sizeOf children := by
           simp only [List.cons.sizeOf_spec] at hsz
           omega
-        rw [checkNode_eq_checkSkeletonNode_nil child (ctx.withMinPrimeChoice p) bound, ih hrest_sz]
+        rw [checkNode_eq_checkSkeletonNodeSorted_empty child (ctx.withMinPrimeChoice p) bound, ih hrest_sz]
     dsimp only
     rw [hnm, htl, hch children (le_refl _)]
   | .branchNextPrime pMax noMore children tail =>
-    unfold checkNode checkSkeletonNode
-    have hnm := checkNode_eq_checkSkeletonNode_nil noMore (ctx.withFixedSuffix 1) bound
-    have htl := checkNode_eq_checkSkeletonNode_nil tail (ctx.withMinPrime (Nat.add pMax 1)) bound
+    unfold checkNode checkSkeletonNodeSorted
+    have hnm := checkNode_eq_checkSkeletonNodeSorted_empty noMore (ctx.withFixedSuffix 1) bound
+    have htl := checkNode_eq_checkSkeletonNodeSorted_empty tail (ctx.withMinPrime (Nat.add pMax 1)) bound
     have hch :
         ∀ (cs : List (Nat × CertTree)),
           sizeOf cs ≤ sizeOf children →
           checkNode.checkMinPrimeChildren cs ctx bound (nextOdd ctx.minPrime) pMax =
-            checkSkeletonNode.checkMinPrimeChildren cs ctx bound [] (nextOdd ctx.minPrime) pMax := by
+            checkSkeletonNodeSorted.checkMinPrimeChildren cs ctx bound #[] (nextOdd ctx.minPrime) pMax := by
       intro cs
       induction cs with
       | nil => intro _; rfl
       | cons pair rest ih =>
         intro hsz
         rcases pair with ⟨p, child⟩
-        simp only [checkNode.checkMinPrimeChildren, checkSkeletonNode.checkMinPrimeChildren]
+        simp only [checkNode.checkMinPrimeChildren, checkSkeletonNodeSorted.checkMinPrimeChildren]
         have hchild_sz : sizeOf child < sizeOf (CertTree.branchNextPrime pMax noMore children tail) := by
           simp only [List.cons.sizeOf_spec, Prod.mk.sizeOf_spec, CertTree.branchNextPrime.sizeOf_spec] at hsz ⊢
           omega
         have hrest_sz : sizeOf rest ≤ sizeOf children := by
           simp only [List.cons.sizeOf_spec] at hsz
           omega
-        rw [checkNode_eq_checkSkeletonNode_nil child (ctx.withMinPrimeChoice p) bound, ih hrest_sz]
+        rw [checkNode_eq_checkSkeletonNodeSorted_empty child (ctx.withMinPrimeChoice p) bound, ih hrest_sz]
     dsimp only
     rw [hnm, htl, hch children (le_refl _)]
   | .splitBipartition zMax children =>
-    unfold checkNode checkSkeletonNode
+    unfold checkNode checkSkeletonNodeSorted
     have hch :
         ∀ (cs : List (Nat × CertTree)),
           sizeOf cs ≤ sizeOf children →
           checkNode.checkChildren cs ctx bound =
-            checkSkeletonNode.checkChildren cs ctx bound [] := by
+            checkSkeletonNodeSorted.checkChildren cs ctx bound #[] := by
       intro cs
       induction cs with
       | nil => intro _; rfl
       | cons pair rest ih =>
         intro hsz
         rcases pair with ⟨z, child⟩
-        simp only [checkNode.checkChildren, checkSkeletonNode.checkChildren]
+        simp only [checkNode.checkChildren, checkSkeletonNodeSorted.checkChildren]
         have hchild_sz : sizeOf child < sizeOf (CertTree.splitBipartition zMax children) := by
           simp only [List.cons.sizeOf_spec, Prod.mk.sizeOf_spec, CertTree.splitBipartition.sizeOf_spec] at hsz ⊢
           omega
         have hrest_sz : sizeOf rest ≤ sizeOf children := by
           simp only [List.cons.sizeOf_spec] at hsz
           omega
-        rw [checkNode_eq_checkSkeletonNode_nil child (ctx.withFixedSuffix z) bound, ih hrest_sz]
+        rw [checkNode_eq_checkSkeletonNodeSorted_empty child (ctx.withFixedSuffix z) bound, ih hrest_sz]
     rw [hch children (le_refl _)]
 termination_by sizeOf tree
 decreasing_by
@@ -174,6 +174,14 @@ decreasing_by
   all_goals try simp only [CertTree.splitMinPrime.sizeOf_spec, CertTree.branchNextPrime.sizeOf_spec,
     CertTree.splitBipartition.sizeOf_spec] at *
   all_goals try omega
+
+/-- `checkNode` is identical to `checkSkeletonNode` with an empty shard-spec list. -/
+theorem checkNode_eq_checkSkeletonNode_nil (tree : CertTree) (ctx : BranchCtx) (bound : Nat) :
+    checkNode tree ctx bound = checkSkeletonNode tree ctx bound [] := by
+  unfold checkSkeletonNode
+  have hsort : sortShardSpecs [] = #[] := rfl
+  rw [hsort]
+  exact checkNode_eq_checkSkeletonNodeSorted_empty tree ctx bound
 
 /-! ## Unified Tree Soundness Theorem -/
 
@@ -190,26 +198,131 @@ private lemma branchCtx_beq_eq {a b : BranchCtx} (h : (a == b) = true) : a = b :
   subst h1' h2 h3 h4' h5' h6 h7'
   rfl
 
-private lemma findShardSpec_mem {specs : List ShardSpec} {shardId : String} {spec : ShardSpec}
-    (h : findShardSpec specs shardId = some spec) :
-    spec ∈ specs ∧ spec.shardId = shardId := by
-  unfold findShardSpec at h
-  have hmem := List.mem_of_find?_eq_some h
-  have hpred := List.find?_some h
-  simp only [beq_iff_eq] at hpred
-  exact ⟨hmem, hpred⟩
+private lemma findShardSpecSortedAux_mem {specs : Array ShardSpec} {shardId : String}
+    {lo hi fuel : Nat} {spec : ShardSpec}
+    (h : findShardSpecSortedAux specs shardId lo hi fuel = some spec) :
+    spec ∈ specs.toList ∧ spec.shardId = shardId := by
+  induction fuel generalizing lo hi with
+  | zero => simp [findShardSpecSortedAux] at h
+  | succ fuel ih =>
+    unfold findShardSpecSortedAux at h
+    split at h
+    · dsimp only at h
+      split at h
+      · rename_i hmid
+        split at h
+        · rename_i heq
+          cases h
+          exact ⟨Array.getElem_mem_toList hmid, beq_iff_eq.mp heq⟩
+        · split at h
+          · exact ih h
+          · exact ih h
+      · simp at h
+    · simp at h
+
+/-- Pure membership lemma for `findShardSpecSorted`: any returned `ShardSpec` belongs to `specs`
+    and carries the requested `shardId`. -/
+theorem findShardSpecSorted_mem {specs : Array ShardSpec} {shardId : String} {spec : ShardSpec}
+    (h : findShardSpecSorted specs shardId = some spec) :
+    spec ∈ specs.toList ∧ spec.shardId = shardId :=
+  findShardSpecSortedAux_mem h
+
+private lemma mergeShardSpecs_mem {fuel : Nat} {xs ys : List ShardSpec} {spec : ShardSpec}
+    (h : spec ∈ mergeShardSpecs fuel xs ys) :
+    spec ∈ xs ∨ spec ∈ ys := by
+  induction fuel generalizing xs ys with
+  | zero =>
+    unfold mergeShardSpecs at h
+    exact List.mem_append.mp h
+  | succ fuel ih =>
+    match xs, ys with
+    | [], ys =>
+      unfold mergeShardSpecs at h
+      exact Or.inr h
+    | x :: xs, [] =>
+      unfold mergeShardSpecs at h
+      exact Or.inl h
+    | x :: xs, y :: ys =>
+      unfold mergeShardSpecs at h
+      split at h
+      · rcases List.mem_cons.mp h with rfl | hrest
+        · exact Or.inr (List.mem_cons_self ..)
+        · rcases ih hrest with hx | hy
+          · exact Or.inl hx
+          · exact Or.inr (List.mem_cons_of_mem _ hy)
+      · rcases List.mem_cons.mp h with rfl | hrest
+        · exact Or.inl (List.mem_cons_self ..)
+        · rcases ih hrest with hx | hy
+          · exact Or.inl (List.mem_cons_of_mem _ hx)
+          · exact Or.inr hy
+
+private lemma splitShardSpecs_mem {xs l r : List ShardSpec}
+    (hsplit : splitShardSpecs xs = (l, r)) :
+    ∀ spec, (spec ∈ l → spec ∈ xs) ∧ (spec ∈ r → spec ∈ xs) := by
+  match xs with
+  | [] =>
+    simp only [splitShardSpecs, Prod.mk.injEq] at hsplit
+    rcases hsplit with ⟨rfl, rfl⟩
+    intro spec
+    exact ⟨fun h => h, fun h => h⟩
+  | [x] =>
+    simp only [splitShardSpecs, Prod.mk.injEq] at hsplit
+    rcases hsplit with ⟨rfl, rfl⟩
+    intro spec
+    exact ⟨fun h => h, fun h => by simp at h⟩
+  | x :: y :: rest =>
+    unfold splitShardSpecs at hsplit
+    rcases hrec : splitShardSpecs rest with ⟨l', r'⟩
+    rw [hrec] at hsplit
+    simp only [Prod.mk.injEq] at hsplit
+    rcases hsplit with ⟨rfl, rfl⟩
+    have ih := splitShardSpecs_mem hrec
+    intro spec
+    constructor
+    · intro hm
+      rcases List.mem_cons.mp hm with rfl | hrest
+      · exact List.mem_cons_self ..
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ((ih spec).1 hrest))
+    · intro hm
+      rcases List.mem_cons.mp hm with rfl | hrest
+      · exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
+      · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ ((ih spec).2 hrest))
+
+private lemma mergeSortShardSpecsAux_mem {fuel : Nat} {xs : List ShardSpec} {spec : ShardSpec}
+    (h : spec ∈ mergeSortShardSpecsAux fuel xs) :
+    spec ∈ xs := by
+  induction fuel generalizing xs with
+  | zero => exact h
+  | succ fuel ih =>
+    match xs with
+    | [] => exact h
+    | [x] => exact h
+    | x :: y :: rest =>
+      unfold mergeSortShardSpecsAux at h
+      rcases hsplit : splitShardSpecs (x :: y :: rest) with ⟨l, r⟩
+      rw [hsplit] at h
+      rcases mergeShardSpecs_mem h with hl | hr
+      · exact (splitShardSpecs_mem hsplit spec).1 (ih hl)
+      · exact (splitShardSpecs_mem hsplit spec).2 (ih hr)
+
+private lemma sortShardSpecs_mem {specs : List ShardSpec} {spec : ShardSpec}
+    (h : spec ∈ (sortShardSpecs specs).toList) :
+    spec ∈ specs := by
+  unfold sortShardSpecs at h
+  rw [List.toList_toArray] at h
+  exact mergeSortShardSpecsAux_mem h
 
 private lemma checkSkeletonChildren_mem {children : List (Nat × CertTree)} {ctx : BranchCtx}
-    {bound z : Nat} {specs : List ShardSpec}
-    (hch : checkSkeletonNode.checkChildren children ctx bound specs = true)
+    {bound z : Nat} {specs : Array ShardSpec}
+    (hch : checkSkeletonNodeSorted.checkChildren children ctx bound specs = true)
     (hz : z ∈ children.map Prod.fst) :
     ∃ child, sizeOf child < sizeOf children ∧
-      checkSkeletonNode child (ctx.withFixedSuffix z) bound specs = true := by
+      checkSkeletonNodeSorted child (ctx.withFixedSuffix z) bound specs = true := by
   induction children with
   | nil => simp at hz
   | cons p rest ih =>
     rcases p with ⟨z', t⟩
-    simp only [checkSkeletonNode.checkChildren, Bool.and_eq_true] at hch
+    simp only [checkSkeletonNodeSorted.checkChildren, Bool.and_eq_true] at hch
     simp only [List.map_cons, List.mem_cons] at hz
     rcases hz with rfl | hmem
     · refine ⟨t, ?_, hch.1⟩
@@ -220,16 +333,16 @@ private lemma checkSkeletonChildren_mem {children : List (Nat × CertTree)} {ctx
       omega
 
 private lemma checkSkeletonMinPrimeChildren_mem {children : List (Nat × CertTree)} {ctx : BranchCtx}
-    {bound m pMax p : Nat} {specs : List ShardSpec}
-    (hch : checkSkeletonNode.checkMinPrimeChildren children ctx bound specs m pMax = true)
+    {bound m pMax p : Nat} {specs : Array ShardSpec}
+    (hch : checkSkeletonNodeSorted.checkMinPrimeChildren children ctx bound specs m pMax = true)
     (hp : p ∈ children.map Prod.fst) :
     ∃ child, sizeOf child < sizeOf children ∧
-      checkSkeletonNode child (ctx.withMinPrimeChoice p) bound specs = true := by
+      checkSkeletonNodeSorted child (ctx.withMinPrimeChoice p) bound specs = true := by
   induction children with
   | nil => simp at hp
   | cons pair rest ih =>
     rcases pair with ⟨p', t⟩
-    simp only [checkSkeletonNode.checkMinPrimeChildren, Bool.and_eq_true] at hch
+    simp only [checkSkeletonNodeSorted.checkMinPrimeChildren, Bool.and_eq_true] at hch
     simp only [List.map_cons, List.mem_cons] at hp
     rcases hp with rfl | hmem
     · refine ⟨t, ?_, hch.1.2⟩
@@ -241,15 +354,15 @@ private lemma checkSkeletonMinPrimeChildren_mem {children : List (Nat × CertTre
 
 
 
-/-- Unified structural soundness of `checkSkeletonNode` parameterized by a
+/-- Unified structural soundness of `checkSkeletonNodeSorted` parameterized by a
     shard-refutation hypothesis `hshardRef`. Both `checkNode_sound` (with
-    `specs = []`) and `checkSkeletonNode_sound` derive directly from this theorem. -/
-theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
-    (specs : List ShardSpec)
+    `specs = #[]`) and `checkSkeletonNodeSorted_sound` derive directly from this theorem. -/
+theorem checkSkeletonNodeSorted_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+    (specs : Array ShardSpec)
     (hshardRef : ∀ shardId ctx',
-      checkSkeletonNode (.shardRef shardId) ctx' bound specs = true →
+      checkSkeletonNodeSorted (.shardRef shardId) ctx' bound specs = true →
       CtxHolds ctx' N → N ≤ bound → IsQuasiperfect N → False)
-    (hskel : checkSkeletonNode tree ctx bound specs = true)
+    (hskel : checkSkeletonNodeSorted tree ctx bound specs = true)
     (hctx : CtxHolds ctx N)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
@@ -261,7 +374,7 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
   | .shardRef shardId =>
     exact hshardRef shardId ctx hskel hctx hN_le h_qpn
   | .splitPrimePower p e notDiv exact higher =>
-    unfold checkSkeletonNode at hskel
+    unfold checkSkeletonNodeSorted at hskel
     simp only [cond_eq_ite, nat_beq_eq_beq, nat_ble_eq_decide, nat_mod_eq, nat_mul_eq] at hskel
     split at hskel
     · simp at hskel
@@ -291,9 +404,9 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
           rw [← hp_eq, ← hk_eq]
           exact (hctx.higher_valid p' k' hmem).2.2.1
         rcases qpn_prime_power_step h_qpn hp_prime hp2e_dvd with h_exact | h_higher
-        · exact checkSkeletonNode_sound_of exact (ctx.withExact p e) bound N specs hshardRef h_ex
+        · exact checkSkeletonNodeSorted_sound_of exact (ctx.withExact p e) bound N specs hshardRef h_ex
             (ctxHolds_withExact hctx hodd_N hp_prime hp_odd he1 hp_not_exact h_exact) hN_le h_qpn
-        · exact checkSkeletonNode_sound_of higher (ctx.withHigher p e) bound N specs hshardRef h_hi
+        · exact checkSkeletonNodeSorted_sound_of higher (ctx.withHigher p e) bound N specs hshardRef h_hi
             (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h_higher) hN_le h_qpn
       · split at hskel
         · rename_i heq1
@@ -304,17 +417,17 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
           · simp only [Bool.and_eq_true] at hskel
             rcases hskel with ⟨⟨h_nd, h_ex⟩, h_hi⟩
             rcases qpn_prime_power_trichotomy h_qpn hp_prime with h1 | h2 | h3
-            · exact checkSkeletonNode_sound_of notDiv (ctx.withExcluded p) bound N specs hshardRef h_nd
+            · exact checkSkeletonNodeSorted_sound_of notDiv (ctx.withExcluded p) bound N specs hshardRef h_nd
                 (ctxHolds_withExcluded hctx hodd_N hp_odd h1) hN_le h_qpn
-            · exact checkSkeletonNode_sound_of exact (ctx.withExact p 1) bound N specs hshardRef h_ex
+            · exact checkSkeletonNodeSorted_sound_of exact (ctx.withExact p 1) bound N specs hshardRef h_ex
                 (ctxHolds_withExact hctx hodd_N hp_prime hp_odd (by decide) hp_not_exact h2)
                 hN_le h_qpn
-            · exact checkSkeletonNode_sound_of higher (ctx.withHigher p 1) bound N specs hshardRef h_hi
+            · exact checkSkeletonNodeSorted_sound_of higher (ctx.withHigher p 1) bound N specs hshardRef h_hi
                 (ctxHolds_withHigher hctx hodd_N hp_prime hp_odd hp_not_exact h3) hN_le h_qpn
         · simp at hskel
   | .splitMinPrime pMax noMore children tail
   | .branchNextPrime pMax noMore children tail =>
-    unfold checkSkeletonNode at hskel
+    unfold checkSkeletonNodeSorted at hskel
     simp only [cond_eq_ite, nat_blt_eq_decide, nat_ble_eq_decide, nat_add_eq] at hskel
     split at hskel
     · simp at hskel
@@ -343,7 +456,7 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
               simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
               subst hz0
               exact hNz1 }
-        exact checkSkeletonNode_sound_of noMore (ctx.withFixedSuffix 1) bound N specs hshardRef h_nomore
+        exact checkSkeletonNodeSorted_sound_of noMore (ctx.withFixedSuffix 1) bound N specs hshardRef h_nomore
           hctx1 hN_le h_qpn
       · have hR_pos : 0 < R := by
           by_contra h0
@@ -431,7 +544,7 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
                 simp only [BranchCtx.withMinPrimeChoice, nat_add_eq, Nat.max_le]
                 exact ⟨hq_min, by omega⟩
               fixed_suffix := hctx.fixed_suffix }
-          exact checkSkeletonNode_sound_of child (ctx.withMinPrimeChoice p) bound N specs hshardRef
+          exact checkSkeletonNodeSorted_sound_of child (ctx.withMinPrimeChoice p) bound N specs hshardRef
             hchild_ok hctx_p hN_le h_qpn
         · have hctx_tail : CtxHolds (ctx.withMinPrime (pMax + 1)) N :=
             { hctx with
@@ -445,10 +558,10 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
                 have hq_min := hctx.min_prime_le q hq hqdvd hqnotpref hqnothi
                 simp only [BranchCtx.withMinPrime, Nat.max_le]
                 exact ⟨hq_min, by omega⟩ }
-          exact checkSkeletonNode_sound_of tail (ctx.withMinPrime (pMax + 1)) bound N specs hshardRef
+          exact checkSkeletonNodeSorted_sound_of tail (ctx.withMinPrime (pMax + 1)) bound N specs hshardRef
             h_tail hctx_tail hN_le h_qpn
   | .splitBipartition zMax children =>
-    unfold checkSkeletonNode at hskel
+    unfold checkSkeletonNodeSorted at hskel
     simp only [cond_eq_ite, nat_beq_eq_beq, nat_add_eq, nat_blt_eq_decide, nat_div_eq,
       nat_mul_eq] at hskel
     split at hskel
@@ -534,7 +647,7 @@ theorem checkSkeletonNode_sound_of (tree : CertTree) (ctx : BranchCtx) (bound N 
             simp only [BranchCtx.withFixedSuffix, Option.some.injEq] at hz0
             subst hz0
             exact hNz }
-      exact checkSkeletonNode_sound_of child (ctx.withFixedSuffix z') bound N specs hshardRef hchild_ok
+      exact checkSkeletonNodeSorted_sound_of child (ctx.withFixedSuffix z') bound N specs hshardRef hchild_ok
         hctx_z hN_le h_qpn
 termination_by sizeOf tree
 decreasing_by
@@ -552,9 +665,10 @@ theorem checkNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
-  rw [checkNode_eq_checkSkeletonNode_nil] at hcheck
-  exact checkSkeletonNode_sound_of tree ctx bound N []
-    (fun shardId ctx' h _ _ _ => by simp [checkSkeletonNode, findShardSpec] at h)
+  rw [checkNode_eq_checkSkeletonNodeSorted_empty] at hcheck
+  exact checkSkeletonNodeSorted_sound_of tree ctx bound N #[]
+    (fun shardId ctx' h _ _ _ => by
+      simp [checkSkeletonNodeSorted, findShardSpecSorted, findShardSpecSortedAux] at h)
     hcheck hctx hN_le h_qpn
 
 /--
@@ -568,6 +682,32 @@ theorem checkCert_sound (tree : CertTree) (bound : Nat)
   exact checkNode_sound tree BranchCtx.root bound N h
     (ctxHolds_root (qpn_is_odd_square h_qpn).1) hN_le h_qpn
 
+/-- Structural compositional soundness of `checkSkeletonNodeSorted` given valid shards
+    for every `ShardSpec` in `specs`. -/
+theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+    (specs : Array ShardSpec) (shards : String → Option CertTree)
+    (hskel : checkSkeletonNodeSorted tree ctx bound specs = true)
+    (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
+      checkShardTree shardTree spec.expectedCtx bound = true)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    False := by
+  refine checkSkeletonNodeSorted_sound_of tree ctx bound N specs ?_ hskel hctx hN_le h_qpn
+  intro shardId ctx' href hctx' hN_le' h_qpn'
+  unfold checkSkeletonNodeSorted at href
+  cases hfind : findShardSpecSorted specs shardId with
+  | none =>
+    rw [hfind] at href
+    simp at href
+  | some spec =>
+    rw [hfind] at href
+    have hctx_eq : spec.expectedCtx = ctx' := branchCtx_beq_eq href
+    have hmem : spec ∈ specs.toList := (findShardSpecSorted_mem hfind).1
+    rcases hshards spec hmem with ⟨shardTree, _, hshard_ok⟩
+    rw [hctx_eq] at hshard_ok
+    exact checkNode_sound shardTree ctx' bound N hshard_ok hctx' hN_le' h_qpn'
+
 /-- Structural compositional soundness of `checkSkeletonNode` given valid shards
     for every `ShardSpec` in `specs`. -/
 theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
@@ -579,20 +719,9 @@ theorem checkSkeletonNode_sound (tree : CertTree) (ctx : BranchCtx) (bound N : N
     (hN_le : N ≤ bound)
     (h_qpn : IsQuasiperfect N) :
     False := by
-  refine checkSkeletonNode_sound_of tree ctx bound N specs ?_ hskel hctx hN_le h_qpn
-  intro shardId ctx' href hctx' hN_le' h_qpn'
-  unfold checkSkeletonNode at href
-  cases hfind : findShardSpec specs shardId with
-  | none =>
-    rw [hfind] at href
-    simp at href
-  | some spec =>
-    rw [hfind] at href
-    have hctx_eq : spec.expectedCtx = ctx' := branchCtx_beq_eq href
-    have hmem : spec ∈ specs := (findShardSpec_mem hfind).1
-    rcases hshards spec hmem with ⟨shardTree, _, hshard_ok⟩
-    rw [hctx_eq] at hshard_ok
-    exact checkNode_sound shardTree ctx' bound N hshard_ok hctx' hN_le' h_qpn'
+  unfold checkSkeletonNode at hskel
+  exact checkSkeletonNodeSorted_sound tree ctx bound N (sortShardSpecs specs) shards hskel
+    (fun spec hmem => hshards spec (sortShardSpecs_mem hmem)) hctx hN_le h_qpn
 
 /--
   Global Compositional Soundness Theorem for Sharded Proof-Tree Certificate Bundles.

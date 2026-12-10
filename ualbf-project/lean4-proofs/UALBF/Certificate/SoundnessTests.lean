@@ -308,6 +308,15 @@ theorem negative_sharded_unsound_leaf_rejected :
         else sampleShardMap100 id) = false := by
   decide
 
+/-- Positive kernel test: `findShardSpecSorted` locates entries in `O(log S)` and returns `none` when absent,
+    and `checkShardedCert` succeeds even when `specs` is supplied in unsorted order. -/
+theorem positive_findShardSpecSorted_binary_search :
+    (findShardSpecSorted (sortShardSpecs sampleShardSpecs100.reverse) "shard_0000").isSome = true ∧
+    (findShardSpecSorted (sortShardSpecs sampleShardSpecs100.reverse) "shard_0001").isSome = true ∧
+    (findShardSpecSorted (sortShardSpecs sampleShardSpecs100.reverse) "shard_9999").isNone = true ∧
+    checkShardedCert sampleShardedSkeleton100 100 sampleShardSpecs100.reverse sampleShardMap100 = true := by
+  decide
+
 /-! ## Conditioned Mod-72, Mod-5, and Special-Factor Parity Kernel Self-Tests -/
 
 /-- Positive kernel test: `touchardMod72` with `3 ∣ N` refutes `σ(N) ≡ 43 (mod 72)`

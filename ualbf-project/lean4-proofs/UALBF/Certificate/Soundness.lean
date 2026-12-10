@@ -9,6 +9,8 @@ import UALBF.Certificate.Soundness.Tree
 
 Thin public facade re-exporting the global monolithic and sharded proof-tree
 certificate soundness theorems:
+- `UALBF.Certificate.Soundness.findShardSpecSorted_mem`
+- `UALBF.Certificate.Soundness.checkSkeletonNodeSorted_sound`
 - `UALBF.Certificate.Soundness.checkCert_sound`
 - `UALBF.Certificate.Soundness.checkShardedCert_sound`
 
@@ -17,7 +19,7 @@ Implementation is modularized across `UALBF/Certificate/Soundness/`:
 - `LeafModular.lean`: modular, sieve, valuation, congruence, and direct-check leaf lemmas
 - `LeafAbundancy.lean`: abundancy, component-bound, and 1-to-2-prime terminal leaf lemmas
 - `Leaves.lean`: `checkLeaf_sound` dispatcher over all 23 `LeafReason` constructors
-- `Tree.lean`: unified tree-induction proof `checkSkeletonNode_sound_of` and corollaries
+- `Tree.lean`: unified tree-induction proof `checkSkeletonNodeSorted_sound_of` and corollaries
 
 Zero custom axioms, zero `sorry`, and zero `native_decide` are used.
 -/
@@ -25,6 +27,26 @@ Zero custom axioms, zero `sorry`, and zero `native_decide` are used.
 namespace UALBF.Certificate.Soundness
 
 open UALBF UALBF.Certificate
+
+/-- Pure membership lemma for `findShardSpecSorted`: any returned `ShardSpec` belongs to `specs`
+    and carries the requested `shardId`. -/
+theorem findShardSpecSorted_mem {specs : Array ShardSpec} {shardId : String} {spec : ShardSpec}
+    (h : findShardSpecSorted specs shardId = some spec) :
+    spec ∈ specs.toList ∧ spec.shardId = shardId :=
+  Tree.findShardSpecSorted_mem h
+
+/-- Structural compositional soundness of `checkSkeletonNodeSorted` given valid shards
+    for every `ShardSpec` in `specs`. -/
+theorem checkSkeletonNodeSorted_sound (tree : CertTree) (ctx : BranchCtx) (bound N : Nat)
+    (specs : Array ShardSpec) (shards : String → Option CertTree)
+    (hskel : checkSkeletonNodeSorted tree ctx bound specs = true)
+    (hshards : ∀ spec ∈ specs.toList, ∃ shardTree, shards spec.shardId = some shardTree ∧
+      checkShardTree shardTree spec.expectedCtx bound = true)
+    (hctx : CtxHolds ctx N)
+    (hN_le : N ≤ bound)
+    (h_qpn : IsQuasiperfect N) :
+    False :=
+  Tree.checkSkeletonNodeSorted_sound tree ctx bound N specs shards hskel hshards hctx hN_le h_qpn
 
 /--
   Global Soundness Theorem for the UALBF Proof-Tree Certificate Checker.
