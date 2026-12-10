@@ -167,7 +167,7 @@
             cp -r ${leanDeps}/.lake .lake
             chmod -R +w .lake
             ${rewriteManifest}
-            lake build -Kwarnings_as_errors UALBF UALBF:static validator
+            lake build -Kwarnings_as_errors UALBF UALBF:static
           '';
 
           installPhase = ''

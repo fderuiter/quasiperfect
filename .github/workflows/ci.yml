@@ -422,6 +422,7 @@ jobs:
           nix develop --command bash -euo pipefail -c "
             cd ualbf-project
             cargo build --release --bin ualbf_engine
+            (cd lean4-proofs && lake build validator)
             TMP_BUNDLE=\$(mktemp -d)
             trap 'rm -rf \"\$TMP_BUNDLE\"' EXIT
             ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 \"\$TMP_BUNDLE/bundle\" --shard-depth 2 --threads 2
