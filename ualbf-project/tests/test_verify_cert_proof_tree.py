@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile  # noqa: F401
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -332,7 +333,7 @@ class TestProofTreeVerification:
                 "/fake/validator",
             ]
         )
-        run_state = {"mode": "single_certificate", "summary": {}}
+        run_state: dict[str, Any] = {"mode": "single_certificate", "summary": {}}
         verifier_cli._execute_verify_cli(args, run_state)
         assert len(bundle_calls) == 1
         assert bundle_calls[-1] == {
@@ -380,7 +381,7 @@ class TestProofTreeVerification:
                 "12",
             ]
         )
-        meta_state = {"mode": "single_certificate", "summary": {}}
+        meta_state: dict[str, Any] = {"mode": "single_certificate", "summary": {}}
         with pytest.raises(SystemExit) as meta_exit:
             verifier_cli._execute_verify_cli(meta_args, meta_state)
         assert meta_exit.value.code == 0
