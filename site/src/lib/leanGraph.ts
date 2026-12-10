@@ -128,7 +128,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 2: QPN',
     col: 2,
     row: 2,
-    summary: 'Touchard-style congruence: sigma(N) = 3 or 19 (mod 24) and mod-8 screening.',
+    summary: 'Touchard-style congruence: sigma(N) = 3 (mod 16), 3 or 19 (mod 48), and mod-8 screening.',
     imports: ['Basic', 'BasicProperties'],
   },
   {
@@ -229,6 +229,17 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['Div3Omega8Core', 'TouchardQPN', 'PrasadSunitha'],
   },
   {
+    id: 'ValuationObstruction',
+    label: 'QPN.ValuationObstruction',
+    file: 'UALBF/QPN/ValuationObstruction.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 12,
+    summary:
+      'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
+    imports: ['Obstruction', 'Valuation'],
+  },
+  {
     id: 'Bipartition',
     label: 'Engine.Bipartition',
     file: 'UALBF/Engine/Bipartition.lean',
@@ -245,7 +256,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 3: Engine',
     col: 3,
     row: 1,
-    summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 8, 9) and Phase 4 raycast valuation filter.',
+    summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 7, 8, 9, 13) and Phase 4 raycast valuation filter.',
     imports: ['Basic', 'Bipartition', 'Obstruction', 'EngineObstruction'],
   },
   {
@@ -275,7 +286,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     layer: 'Layer 3: Engine',
     col: 3,
     row: 4,
-    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 9) backing Phase 1 engine sieves.',
+    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 7, 9, 11, 13) backing Phase 1 engine sieves.',
     imports: ['BasicProperties', 'Obstruction', 'Zsigmondy'],
   },
   {
@@ -286,7 +297,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 4,
     row: 1,
     summary: 'C-exported verified U512 arithmetic, modular inverse, and Mod3/Mod5/Mod1155/Touchard FFI bridges.',
-    imports: ['Fixed64', 'Arithmetic', 'Cyclotomic', 'SieveSoundness', 'TouchardQPN'],
+    imports: ['Fixed64', 'Arithmetic', 'Cyclotomic', 'SieveSoundness', 'TouchardQPN', 'EngineObstruction'],
   },
   {
     id: 'Soundness',
