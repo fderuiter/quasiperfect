@@ -170,14 +170,21 @@ jobs:
       - name: Run Formatting Check
         run: nix build ".#checks.${NIX_ARCH}.formatting"
 
-      - name: Run Warnings Check
-        run: nix build ".#checks.${NIX_ARCH}.warnings"
-
       - name: Run Rust Literals Check
         run: nix build ".#checks.${NIX_ARCH}.rust-literals"
 
       - name: Run LaTeX Paper Verification
-        run: nix build ".#checks.${NIX_ARCH}.latex-paper"
+        run: |
+          set -o pipefail
+          if ! nix build ".#checks.${NIX_ARCH}.latex-paper" > /tmp/latex-paper.log 2>&1; then
+            cat /tmp/latex-paper.log
+            ERR_SUMMARY=$(tail -n 25 /tmp/latex-paper.log | tr '\n' ' ' | sed 's/  */ /g')
+            echo "::error title=LaTeX Paper Verification Failed::${ERR_SUMMARY}"
+            exit 1
+          fi
+
+      - name: Run Warnings Check
+        run: nix build ".#checks.${NIX_ARCH}.warnings"
 
       - name: Prepare Lean Artifact
         if: success()
