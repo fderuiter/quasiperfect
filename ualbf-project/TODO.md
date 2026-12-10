@@ -6,7 +6,7 @@ Open work is tracked in [GitHub issues](https://github.com/fderuiter/quasiperfec
 
 ## What is established
 
-- The Lean library builds with warnings as errors. Of the 135 theorems registered in `proof_manifest.json`, 133 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/QPN/ABCBridge.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
+- The Lean library builds with warnings as errors. Of the 139 theorems registered in `proof_manifest.json`, 137 are `proven` and 2 are `conjectural` (conditional on `ABCConjectureStatement` in `UALBF/QPN/ABCBridge.lean`), and no axioms are whitelisted (see `TCB.md` §4a).
 - Proven results about a quasiperfect number N include:
   - N is an odd perfect square.
   - N satisfies the mod-8 and mod-24 (Touchard) residue constraints on σ(N).

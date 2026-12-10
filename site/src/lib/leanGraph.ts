@@ -194,12 +194,23 @@ export const MODULE_SPECS: ModuleSpec[] = [
     imports: ['PrasadSunitha'],
   },
   {
+    id: 'LargestPrimeFactor',
+    label: 'QPN.LargestPrimeFactor',
+    file: 'UALBF/QPN/LargestPrimeFactor.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    row: 9,
+    summary:
+      'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
+    imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
     id: 'ABCBridge',
     label: 'QPN.ABCBridge',
     file: 'UALBF/QPN/ABCBridge.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    row: 9,
+    row: 10,
     summary:
       'Conditional ABC-to-QPN bridge proving radical(sigma(N)) lower bound and (alpha,beta)-powerful finiteness.',
     imports: ['Basic', 'ABCConjecture', 'BasicProperties'],
