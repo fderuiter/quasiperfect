@@ -4,9 +4,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use smallvec::SmallVec;
 use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
 use std::fs::File;
-use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -511,6 +514,7 @@ pub(crate) fn canonicalize_pass_count() -> usize {
     CANONICALIZE_PASS_COUNT.with(|c| c.get())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct TraceSortKey {
     partition_rank: u8,
     work_unit_id: usize,
@@ -798,99 +802,435 @@ impl<'de> Deserialize<'de> for TraceSortKey {
     }
 }
 
-pub fn canonicalize_trace_content_to_file(
-    content: &str,
-    file_path: &str,
-) -> std::io::Result<String> {
-    #[cfg(all(test, feature = "signing"))]
-    CANONICALIZE_PASS_COUNT.with(|c| c.set(c.get() + 1));
+const DEFAULT_TRACE_MERGE_CHUNK_BUDGET_BYTES: usize = 64 * 1024 * 1024;
+const DEFAULT_TRACE_MERGE_MAX_FAN_IN: usize = 64;
+const TRACE_READER_BUF_CAPACITY: usize = 64 * 1024;
+const TRACE_WRITER_BUF_CAPACITY: usize = 256 * 1024;
 
-    let path = Path::new(file_path);
+static TRACE_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-    struct Record<'a> {
-        partition_rank: u8,
-        work_unit_id: usize,
-        step_index: u64,
-        line: &'a str,
+#[derive(Debug, PartialEq, Eq)]
+struct TraceRecord {
+    key: TraceSortKey,
+    line: String,
+}
+
+impl Ord for TraceRecord {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key
+            .cmp(&other.key)
+            .then_with(|| self.line.cmp(&other.line))
+    }
+}
+
+impl PartialOrd for TraceRecord {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct HeapEntry {
+    key: TraceSortKey,
+    line: String,
+    reader_idx: usize,
+}
+
+impl Ord for HeapEntry {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.key
+            .cmp(&other.key)
+            .then_with(|| self.line.cmp(&other.line))
+            .then_with(|| self.reader_idx.cmp(&other.reader_idx))
+    }
+}
+
+impl PartialOrd for HeapEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+enum RunSource {
+    DirectInput(PathBuf),
+    TempRun(PathBuf),
+}
+
+impl RunSource {
+    fn path(&self) -> &Path {
+        match self {
+            RunSource::DirectInput(p) | RunSource::TempRun(p) => p.as_path(),
+        }
+    }
+}
+
+struct TempRunsGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl TempRunsGuard {
+    fn new() -> Self {
+        Self { paths: Vec::new() }
     }
 
-    let mut records: Vec<Record<'_>> = Vec::new();
-    if !content.trim().is_empty() {
-        for line in content.lines() {
-            let trimmed = line.trim();
+    fn register(&mut self, path: PathBuf) {
+        self.paths.push(path);
+    }
+
+    fn remove_now(&mut self, path: &Path) {
+        let _ = std::fs::remove_file(path);
+        self.paths.retain(|p| p != path);
+    }
+}
+
+impl Drop for TempRunsGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+struct TempFileGuard {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+struct RunReader {
+    reader: BufReader<File>,
+    line_buf: String,
+}
+
+impl RunReader {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        let file = File::open(path)?;
+        Ok(Self {
+            reader: BufReader::with_capacity(TRACE_READER_BUF_CAPACITY, file),
+            line_buf: String::new(),
+        })
+    }
+
+    fn next_record(&mut self) -> std::io::Result<Option<TraceRecord>> {
+        loop {
+            self.line_buf.clear();
+            let n = self.reader.read_line(&mut self.line_buf)?;
+            if n == 0 {
+                return Ok(None);
+            }
+            let trimmed = self.line_buf.trim();
             if trimmed.is_empty() {
                 continue;
             }
             if let Ok(key) = serde_json::from_str::<TraceSortKey>(trimmed) {
-                records.push(Record {
-                    partition_rank: key.partition_rank,
-                    work_unit_id: key.work_unit_id,
-                    step_index: key.step_index,
-                    line: trimmed,
-                });
-            }
-        }
-
-        records.sort_by(|a, b| {
-            a.partition_rank
-                .cmp(&b.partition_rank)
-                .then_with(|| a.work_unit_id.cmp(&b.work_unit_id))
-                .then_with(|| a.step_index.cmp(&b.step_index))
-                .then_with(|| a.line.cmp(b.line))
-        });
-    }
-
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let filename = path
-        .file_name()
-        .and_then(|f| f.to_str())
-        .unwrap_or("trace.jsonl");
-    let temp_path = parent.join(format!(".{}.tmp.{}", filename, std::process::id()));
-
-    struct TempFileGuard<'a> {
-        path: &'a Path,
-        committed: bool,
-    }
-    impl<'a> Drop for TempFileGuard<'a> {
-        fn drop(&mut self) {
-            if !self.committed {
-                let _ = std::fs::remove_file(self.path);
+                return Ok(Some(TraceRecord {
+                    key,
+                    line: trimmed.to_string(),
+                }));
             }
         }
     }
+}
 
-    let mut guard = TempFileGuard {
-        path: &temp_path,
-        committed: false,
-    };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileOrderStatus {
+    Empty,
+    Monotonic,
+    Unsorted,
+}
 
-    let mut hasher = Sha256::new();
-    {
-        let file = File::create(&temp_path)?;
-        let mut writer = BufWriter::with_capacity(256 * 1024, file);
-        for r in &records {
-            let bytes = r.line.as_bytes();
-            writer.write_all(bytes)?;
-            writer.write_all(b"\n")?;
-            hasher.update(bytes);
-            hasher.update(b"\n");
+fn check_file_monotonic(path: &Path) -> std::io::Result<FileOrderStatus> {
+    let mut reader = RunReader::open(path)?;
+    let mut prev: Option<TraceRecord> = None;
+    let mut saw_any = false;
+    while let Some(rec) = reader.next_record()? {
+        saw_any = true;
+        if let Some(prev_rec) = &prev {
+            if rec < *prev_rec {
+                return Ok(FileOrderStatus::Unsorted);
+            }
         }
-        writer.flush()?;
+        prev = Some(rec);
+    }
+    if saw_any {
+        Ok(FileOrderStatus::Monotonic)
+    } else {
+        Ok(FileOrderStatus::Empty)
+    }
+}
+
+fn output_parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    }
+}
+
+fn next_temp_path(parent: &Path, filename: &str, tag: &str) -> PathBuf {
+    let seq = TRACE_TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    parent.join(format!(
+        ".{}.{}.{}.{}",
+        filename,
+        tag,
+        std::process::id(),
+        seq
+    ))
+}
+
+fn write_sorted_chunk(
+    chunk: &mut Vec<TraceRecord>,
+    parent: &Path,
+    filename: &str,
+    temp_runs: &mut TempRunsGuard,
+) -> std::io::Result<RunSource> {
+    chunk.sort();
+    let run_path = next_temp_path(parent, filename, "run");
+    temp_runs.register(run_path.clone());
+    let file = File::create(&run_path)?;
+    let mut writer = BufWriter::with_capacity(TRACE_WRITER_BUF_CAPACITY, file);
+    for rec in chunk.iter() {
+        writer.write_all(rec.line.as_bytes())?;
+        writer.write_all(b"\n")?;
+    }
+    writer.flush()?;
+    chunk.clear();
+    Ok(RunSource::TempRun(run_path))
+}
+
+fn spill_sorted_runs_from_file(
+    path: &Path,
+    chunk_budget_bytes: usize,
+    parent: &Path,
+    filename: &str,
+    temp_runs: &mut TempRunsGuard,
+    runs_out: &mut VecDeque<RunSource>,
+) -> std::io::Result<()> {
+    let mut reader = RunReader::open(path)?;
+    let mut chunk: Vec<TraceRecord> = Vec::new();
+    let mut chunk_bytes: usize = 0;
+
+    while let Some(rec) = reader.next_record()? {
+        let rec_bytes = rec
+            .line
+            .len()
+            .saturating_add(std::mem::size_of::<TraceRecord>());
+        if !chunk.is_empty() && chunk_bytes.saturating_add(rec_bytes) > chunk_budget_bytes {
+            let run = write_sorted_chunk(&mut chunk, parent, filename, temp_runs)?;
+            runs_out.push_back(run);
+            chunk_bytes = 0;
+        }
+        chunk_bytes = chunk_bytes.saturating_add(rec_bytes);
+        chunk.push(rec);
+    }
+
+    if !chunk.is_empty() {
+        let run = write_sorted_chunk(&mut chunk, parent, filename, temp_runs)?;
+        runs_out.push_back(run);
+    }
+    Ok(())
+}
+
+fn merge_run_batch(
+    batch: &[RunSource],
+    dest_path: &Path,
+    compute_hash: bool,
+    sync_output: bool,
+) -> std::io::Result<Option<String>> {
+    let mut readers: Vec<RunReader> = Vec::with_capacity(batch.len());
+    let mut heap: BinaryHeap<Reverse<HeapEntry>> = BinaryHeap::with_capacity(batch.len());
+
+    for (idx, source) in batch.iter().enumerate() {
+        let mut rr = RunReader::open(source.path())?;
+        if let Some(rec) = rr.next_record()? {
+            heap.push(Reverse(HeapEntry {
+                key: rec.key,
+                line: rec.line,
+                reader_idx: idx,
+            }));
+        }
+        readers.push(rr);
+    }
+
+    let file = File::create(dest_path)?;
+    let mut writer = BufWriter::with_capacity(TRACE_WRITER_BUF_CAPACITY, file);
+    let mut hasher = compute_hash.then(Sha256::new);
+
+    while let Some(Reverse(entry)) = heap.pop() {
+        let bytes = entry.line.as_bytes();
+        writer.write_all(bytes)?;
+        writer.write_all(b"\n")?;
+        if let Some(h) = hasher.as_mut() {
+            h.update(bytes);
+            h.update(b"\n");
+        }
+        if let Some(next_rec) = readers[entry.reader_idx].next_record()? {
+            heap.push(Reverse(HeapEntry {
+                key: next_rec.key,
+                line: next_rec.line,
+                reader_idx: entry.reader_idx,
+            }));
+        }
+    }
+
+    writer.flush()?;
+    if sync_output {
         writer.get_ref().sync_all()?;
     }
 
-    std::fs::rename(&temp_path, path)?;
-    guard.committed = true;
-    Ok(hex::encode(hasher.finalize()))
+    Ok(hasher.map(|h| hex::encode(h.finalize())))
+}
+
+fn canonicalize_trace_files_with_config(
+    input_paths: &[&Path],
+    output_path: &Path,
+    chunk_budget_bytes: usize,
+    max_fan_in: usize,
+) -> std::io::Result<String> {
+    let effective_budget = chunk_budget_bytes.max(1);
+    let effective_fan_in = max_fan_in.max(2);
+    let parent = output_parent_dir(output_path);
+    let filename = output_path
+        .file_name()
+        .and_then(|f| f.to_str())
+        .unwrap_or("trace.jsonl");
+
+    let mut temp_runs = TempRunsGuard::new();
+    let mut runs: VecDeque<RunSource> = VecDeque::new();
+
+    for &input_path in input_paths {
+        match check_file_monotonic(input_path)? {
+            FileOrderStatus::Empty => {}
+            FileOrderStatus::Monotonic => {
+                runs.push_back(RunSource::DirectInput(input_path.to_path_buf()));
+            }
+            FileOrderStatus::Unsorted => {
+                spill_sorted_runs_from_file(
+                    input_path,
+                    effective_budget,
+                    parent,
+                    filename,
+                    &mut temp_runs,
+                    &mut runs,
+                )?;
+            }
+        }
+    }
+
+    while runs.len() > effective_fan_in {
+        let batch_len = runs.len().min(effective_fan_in);
+        let batch: Vec<RunSource> = runs.drain(..batch_len).collect();
+        let merged_run_path = next_temp_path(parent, filename, "merge");
+        temp_runs.register(merged_run_path.clone());
+        merge_run_batch(&batch, &merged_run_path, false, false)?;
+        for source in batch {
+            if let RunSource::TempRun(p) = source {
+                temp_runs.remove_now(&p);
+            }
+        }
+        runs.push_back(RunSource::TempRun(merged_run_path));
+    }
+
+    let final_batch: Vec<RunSource> = runs.into_iter().collect();
+    let temp_output_path = next_temp_path(parent, filename, "tmp");
+    let mut output_guard = TempFileGuard {
+        path: temp_output_path.clone(),
+        committed: false,
+    };
+
+    let digest = merge_run_batch(&final_batch, &temp_output_path, true, true)?
+        .unwrap_or_else(|| hex::encode(Sha256::digest(b"")));
+
+    // Drop any remaining temporary run files before atomic rename (also ensured on error via Drop).
+    drop(final_batch);
+    drop(temp_runs);
+
+    std::fs::rename(&temp_output_path, output_path)?;
+    output_guard.committed = true;
+    Ok(digest)
+}
+
+pub fn canonicalize_trace_files_with_hash(
+    input_paths: &[&Path],
+    output_path: &str,
+) -> std::io::Result<String> {
+    #[cfg(all(test, feature = "signing"))]
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(c.get() + 1));
+
+    canonicalize_trace_files_with_config(
+        input_paths,
+        Path::new(output_path),
+        DEFAULT_TRACE_MERGE_CHUNK_BUDGET_BYTES,
+        DEFAULT_TRACE_MERGE_MAX_FAN_IN,
+    )
+}
+
+fn verify_canonical_and_hash_single_pass(path: &Path) -> std::io::Result<Option<String>> {
+    let file = File::open(path)?;
+    let mut reader = BufReader::with_capacity(TRACE_READER_BUF_CAPACITY, file);
+    let mut raw_line = String::new();
+    let mut prev: Option<TraceRecord> = None;
+    let mut hasher = Sha256::new();
+
+    loop {
+        raw_line.clear();
+        let n = reader.read_line(&mut raw_line)?;
+        if n == 0 {
+            break;
+        }
+        if !raw_line.ends_with('\n') {
+            return Ok(None);
+        }
+        let without_lf = &raw_line[..raw_line.len() - 1];
+        let trimmed = without_lf.trim();
+        if trimmed.is_empty() || trimmed != without_lf {
+            return Ok(None);
+        }
+        let Ok(key) = serde_json::from_str::<TraceSortKey>(trimmed) else {
+            return Ok(None);
+        };
+        if let Some(prev_rec) = &prev {
+            if key
+                .cmp(&prev_rec.key)
+                .then_with(|| trimmed.cmp(prev_rec.line.as_str()))
+                .is_lt()
+            {
+                return Ok(None);
+            }
+        }
+        hasher.update(raw_line.as_bytes());
+        prev = Some(TraceRecord {
+            key,
+            line: trimmed.to_string(),
+        });
+    }
+
+    Ok(Some(hex::encode(hasher.finalize())))
 }
 
 pub fn canonicalize_trace_file_with_hash(file_path: &str) -> std::io::Result<String> {
+    #[cfg(all(test, feature = "signing"))]
+    CANONICALIZE_PASS_COUNT.with(|c| c.set(c.get() + 1));
+
     let path = Path::new(file_path);
     if !path.exists() {
         return Ok(hex::encode(Sha256::digest(b"")));
     }
-    let content = std::fs::read_to_string(path)?;
-    canonicalize_trace_content_to_file(&content, file_path)
+    if let Some(digest) = verify_canonical_and_hash_single_pass(path)? {
+        return Ok(digest);
+    }
+    canonicalize_trace_files_with_config(
+        &[path],
+        path,
+        DEFAULT_TRACE_MERGE_CHUNK_BUDGET_BYTES,
+        DEFAULT_TRACE_MERGE_MAX_FAN_IN,
+    )
 }
 
 #[cfg(test)]
