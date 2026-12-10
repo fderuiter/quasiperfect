@@ -26,6 +26,10 @@ export const GET: APIRoute = () => {
       miller_rabin_20_base_sufficiency: bounds.miller_rabin_20_base_sufficiency,
       conjectural_bounds: bounds.conjectural_bounds,
       prime_factor_list: bounds.prime_factor_list,
+      static_suffix_bounds: bounds.static_suffix_bounds,
+      static_suffix_bounds_offset: bounds.static_suffix_bounds_offset,
+      lattice_target_penalty_base: bounds.lattice_target_penalty_base,
+      lattice_precision_tolerance: bounds.lattice_precision_tolerance,
       verified_bounds: bounds.verified_bounds,
     },
     theorems: proofs.theorems.map((t) => ({
