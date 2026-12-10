@@ -433,7 +433,7 @@ jobs:
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     needs: [build-verification-lib, detect-changes]
     if: needs.detect-changes.outputs.python == 'true'
     steps:
@@ -447,6 +447,12 @@ jobs:
           cache-role: devshell
           gc-max-store-size-linux: 4G
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          workspaces: ualbf-project
+          shared-key: verification-lib
 
       - name: Download Pre-built verification-lib
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

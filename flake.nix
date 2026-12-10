@@ -51,6 +51,11 @@
             patchShebangs .
             ./install.sh --prefix=$out --disable-ldconfig
           '';
+          passthru = {
+            targetPlatforms = pkgs.rustc.targetPlatforms or pkgs.lib.platforms.all;
+            badTargetPlatforms = pkgs.rustc.badTargetPlatforms or [ ];
+            tier1TargetPlatforms = pkgs.rustc.tier1TargetPlatforms or pkgs.lib.platforms.all;
+          };
         };
 
         rustPlatform = pkgs.makeRustPlatform {
