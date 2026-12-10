@@ -150,7 +150,7 @@ export const MODULE_SPECS: ModuleSpec[] = [
     col: 2,
     row: 4,
     summary:
-      'Integrated abundancy bounds N/phi(N) < 2.0442 (coprime-to-15) and < 2.0522 (div_3), offset Fixed64 starvation pruning, and overflow kill soundness.',
+      'Integrated abundancy bounds N/phi(N) < 2.0069 (coprime to 3) and < 2.0094 (3 | N), offset Fixed64 starvation pruning, and overflow kill soundness.',
     imports: ['BasicProperties', 'PrasadSunitha', 'AnalyticalLowerBound'],
   },
   {

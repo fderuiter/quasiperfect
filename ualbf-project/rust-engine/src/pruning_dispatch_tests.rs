@@ -245,7 +245,8 @@ fn test_conditioned_mod72_reachability_dispatch() {
     use crate::state::BitSet;
 
     let empty_mask = BitSet::new();
-    let empty_comps: Vec<crate::types::PrimePower> = vec![];
+    let empty_mod72: Vec<u8> = vec![];
+    let empty_mod24: Vec<u8> = vec![];
 
     // DivisibleBy3 with 3 committed: 3 | sigma_mod72 is globally obstructed even if omitted primes fit.
     assert!(dispatch_conditioned_mod72_reachability_check(
@@ -255,7 +256,8 @@ fn test_conditioned_mod72_reachability_dispatch() {
         true,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
     ));
     // DivisibleBy3 with 3 committed, odd & coprime to 3, omitted primes fit -> not pruned.
     assert!(!dispatch_conditioned_mod72_reachability_check(
@@ -265,7 +267,8 @@ fn test_conditioned_mod72_reachability_dispatch() {
         true,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
     ));
     // Terminal (!omitted_prime_fits) with 3 committed and no active components:
     // only sigma_mod72 == 19 survives; 43 (≡ 19 mod 24, != 19 mod 72) is pruned.
@@ -276,7 +279,8 @@ fn test_conditioned_mod72_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
     ));
     assert!(!dispatch_conditioned_mod72_reachability_check(
         19,
@@ -285,7 +289,48 @@ fn test_conditioned_mod72_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
+    ));
+
+    // DivisibleBy3 with non-empty active mask: 13 * 7 = 91 ≡ 19 (mod 72) -> reachable (not pruned).
+    let active_two: BitSet = vec![0b11u64].into();
+    let mod72_reachable = [1u8, 7u8];
+    let mod24_reachable = [1u8, 7u8];
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        13,
+        Mod3Partition::DivisibleBy3,
+        true,
+        false,
+        &active_two,
+        0,
+        &mod72_reachable,
+        &mod24_reachable,
+    ));
+    // Active mask with residue 5: {13, 65} mod 72 cannot reach 19 -> pruned.
+    let mod72_unreachable = [1u8, 5u8];
+    let mod24_unreachable = [1u8, 5u8];
+    assert!(dispatch_conditioned_mod72_reachability_check(
+        13,
+        Mod3Partition::DivisibleBy3,
+        true,
+        false,
+        &active_two,
+        0,
+        &mod72_unreachable,
+        &mod24_unreachable,
+    ));
+    // Active mask with out-of-bounds bit set must not panic.
+    let active_oob: BitSet = vec![(1u64 << 10) | 0b10u64].into();
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        13,
+        Mod3Partition::DivisibleBy3,
+        true,
+        false,
+        &active_oob,
+        0,
+        &mod72_reachable,
+        &mod24_reachable,
     ));
 
     // CoprimeTo3: terminal (!omitted_prime_fits) with empty active components:
@@ -297,7 +342,8 @@ fn test_conditioned_mod72_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
     ));
     assert!(!dispatch_conditioned_mod72_reachability_check(
         3,
@@ -306,7 +352,32 @@ fn test_conditioned_mod72_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps,
+        &empty_mod72,
+        &empty_mod24,
+    ));
+    // CoprimeTo3 with non-empty active mask: 19 * 3 = 57 ≡ 9 (mod 24), 19 * 9 = 171 ≡ 3 (mod 24).
+    let mod72_coprime = [3u8, 3u8];
+    let mod24_coprime = [3u8, 3u8];
+    assert!(!dispatch_conditioned_mod72_reachability_check(
+        19,
+        Mod3Partition::CoprimeTo3,
+        false,
+        false,
+        &active_two,
+        0,
+        &mod72_coprime,
+        &mod24_coprime,
+    ));
+    // Only single residue 5 available: {19, 23} mod 24 cannot reach 3 -> pruned (with OOB bit guard).
+    assert!(dispatch_conditioned_mod72_reachability_check(
+        19,
+        Mod3Partition::CoprimeTo3,
+        false,
+        false,
+        &active_oob,
+        0,
+        &mod72_unreachable,
+        &mod24_unreachable,
     ));
 }
 
@@ -315,7 +386,7 @@ fn test_mod5_reachability_dispatch() {
     use crate::state::BitSet;
 
     let empty_mask = BitSet::new();
-    let empty_comps: Vec<crate::types::PrimePower> = vec![];
+    let empty_mod5: Vec<u8> = vec![];
 
     // r5 == 0 is always globally obstructed regardless of omitted_prime_fits.
     assert!(dispatch_mod5_reachability_check(
@@ -324,7 +395,7 @@ fn test_mod5_reachability_dispatch() {
         true,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
     ));
     assert!(dispatch_mod5_reachability_check(
         0,
@@ -332,7 +403,7 @@ fn test_mod5_reachability_dispatch() {
         true,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
     ));
 
     // Nonzero r5 with omitted primes fitting -> never pruned.
@@ -343,7 +414,7 @@ fn test_mod5_reachability_dispatch() {
             true,
             &empty_mask,
             0,
-            &empty_comps
+            &empty_mod5
         ));
     }
 
@@ -355,7 +426,7 @@ fn test_mod5_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
     ));
     assert!(dispatch_mod5_reachability_check(
         3,
@@ -363,7 +434,7 @@ fn test_mod5_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
     ));
     assert!(!dispatch_mod5_reachability_check(
         3,
@@ -371,7 +442,7 @@ fn test_mod5_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
     ));
     assert!(dispatch_mod5_reachability_check(
         2,
@@ -379,7 +450,40 @@ fn test_mod5_reachability_dispatch() {
         false,
         &empty_mask,
         0,
-        &empty_comps
+        &empty_mod5
+    ));
+
+    // Non-empty active mask: 3 * 2 = 6 ≡ 1 (mod 5) reaches target {1} when 5 | N.
+    let active_two: BitSet = vec![0b11u64].into();
+    let mod5_with_two = [1u8, 2u8];
+    assert!(!dispatch_mod5_reachability_check(
+        3,
+        true,
+        false,
+        &active_two,
+        0,
+        &mod5_with_two
+    ));
+    // Non-empty active mask with only residue 4: 3 * 4 = 12 ≡ 2 (mod 5) -> {3, 2} misses {1}.
+    let mod5_with_four = [1u8, 4u8];
+    assert!(dispatch_mod5_reachability_check(
+        3,
+        true,
+        false,
+        &active_two,
+        0,
+        &mod5_with_four
+    ));
+    // Active mask with out-of-bounds bit set must not panic and still reach target {1, 3, 4}:
+    // 2 * 2 = 4 (mod 5) -> survives.
+    let active_oob: BitSet = vec![(1u64 << 12) | 0b10u64].into();
+    assert!(!dispatch_mod5_reachability_check(
+        2,
+        false,
+        false,
+        &active_oob,
+        0,
+        &mod5_with_two
     ));
 }
 

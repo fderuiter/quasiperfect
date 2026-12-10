@@ -152,7 +152,8 @@ impl<'a> EvalContext<'a> {
             omitted_prime_fits,
             mask,
             last,
-            comps,
+            &self.backbone.sigma_mod72,
+            &self.backbone.sigma_mod24,
         ) {
             return self.prune_abundance(
                 curr,
@@ -171,7 +172,7 @@ impl<'a> EvalContext<'a> {
             omitted_prime_fits,
             mask,
             last,
-            comps,
+            &self.backbone.sigma_mod5,
         ) {
             return self.prune_abundance(
                 curr,
