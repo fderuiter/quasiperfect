@@ -363,6 +363,18 @@
       "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
     },
     {
+      "name": "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
+      "file": "UALBF/QPN/Div3Omega8Verifier.lean",
+      "status": "proven",
+      "checksum": "85be5ff377e487363d1f9b1040d1b9e5e76df526aec9b23785546d45e1463c1f"
+    },
+    {
+      "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
+      "file": "UALBF/QPN/Div3Omega8Verifier.lean",
+      "status": "proven",
+      "checksum": "85be5ff377e487363d1f9b1040d1b9e5e76df526aec9b23785546d45e1463c1f"
+    },
+    {
       "name": "UALBF.QPN.SmallestPrimeBound.qpn_minPrime_ge_3",
       "file": "UALBF/QPN/SmallestPrimeBound.lean",
       "status": "proven",
@@ -1705,6 +1717,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "982fd8823477f7bd140bc87da2abdbc8a21ed7b4076fcecb594743050925e9d6",
+  "verified_logic_hash": "4cf2fd2ec384711a21caa91d1927ee342be42aa8082b2f03d09663a72221b7b8",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
