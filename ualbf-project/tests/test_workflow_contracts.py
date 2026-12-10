@@ -171,12 +171,28 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     for step_pattern in (
         r"- name: Setup Node\.js\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Build and Check Static Site\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Python\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Rust & Cache\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build verification-lib\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Generate Publication-Mode Telemetry Macros\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Build Compiled LaTeX Paper\n        if: github\.event_name == 'workflow_dispatch'",
         r"- name: Verify LaTeX Logs and Bundle main\.pdf\n        if: github\.event_name == 'workflow_dispatch'",
     ):
         assert re.search(step_pattern, build_block) is not None
     assert "uses: ./.github/actions/setup-node" in build_block
+    assert "uses: ./.github/actions/setup-python" in build_block
+    assert "uses: ./.github/actions/setup-rust" in build_block
+    assert "workspaces: ualbf-project" in build_block
+    assert "shared-key: verification-lib" in build_block
+    assert "make verification-lib" in build_block
+    assert "ingest_cert.py --publication-mode" in build_block
     assert re.search(r"uses: xu-cheng/latex-action@[0-9a-f]{40}", build_block)
+
+    # Verification library & publication-mode macros must be built before LaTeX compilation
+    vlib_idx = build_block.index("make verification-lib")
+    ingest_idx = build_block.index("ingest_cert.py --publication-mode")
+    latex_idx = build_block.index("uses: xu-cheng/latex-action@")
+    assert vlib_idx < ingest_idx < latex_idx
 
     # SHA256SUMS step must run after assembling/bundling main.pdf and before uploading Pages artifact
     assemble_idx = build_block.index(

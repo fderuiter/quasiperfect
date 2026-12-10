@@ -98,6 +98,30 @@ jobs:
           chmod -R u+w _site
           touch _site/.nojekyll
 
+      - name: Setup Python
+        if: github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/setup-python
+        with:
+          install-dev: "false"
+
+      - name: Setup Rust & Cache
+        if: github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/setup-rust
+        with:
+          workspaces: ualbf-project
+          shared-key: verification-lib
+
+      - name: Build verification-lib
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: ualbf-project
+        run: make verification-lib
+
+      - name: Generate Publication-Mode Telemetry Macros
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          (cd ualbf-project/paper && PYTHONPATH="..:${PYTHONPATH:-}" python3 ingest_cert.py --publication-mode)
+
       - name: Build Compiled LaTeX Paper
         if: github.event_name == 'workflow_dispatch'
         uses: xu-cheng/latex-action@6549dc21effb2730855a1281407ecfcececc6c1b # 4.1.0
