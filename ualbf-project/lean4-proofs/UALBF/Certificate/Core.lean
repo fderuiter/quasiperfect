@@ -576,48 +576,108 @@ def checkCert (tree : CertTree) (bound : Nat) : Bool :=
 
 /-! ### Part 5: Pure-Kernel Sharded Proof-Tree Composition Checkers -/
 
-/-- Look up a shard specification by `shardId`. -/
+/-- Look up a shard specification by `shardId` via linear scan. -/
 def findShardSpec (specs : List ShardSpec) (shardId : String) : Option ShardSpec :=
   specs.find? (fun s => s.shardId == shardId)
 
-/-- Total recursive skeleton checker accepting `.shardRef shardId` leaves whose
-    expected `BranchCtx` in `specs` matches the current branch context. -/
-def checkSkeletonNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
-    (specs : List ShardSpec) : Bool :=
+/-- Fuel-bounded pure-`Init` binary search over a sorted `Array ShardSpec` in `O(log S)` time. -/
+def findShardSpecSortedAux (specs : Array ShardSpec) (shardId : String)
+    (lo hi : Nat) : Nat → Option ShardSpec
+  | 0 => none
+  | fuel + 1 =>
+    if _ : lo < hi then
+      let mid := Nat.div (Nat.add lo hi) 2
+      if hmid : mid < specs.size then
+        let spec := specs[mid]'hmid
+        if spec.shardId == shardId then
+          some spec
+        else if decide (spec.shardId < shardId) then
+          findShardSpecSortedAux specs shardId (Nat.add mid 1) hi fuel
+        else
+          findShardSpecSortedAux specs shardId lo mid fuel
+      else
+        none
+    else
+      none
+
+/-- Pure-`Init` `O(log S)` binary search for `shardId` in an `Array ShardSpec` sorted by `shardId`. -/
+def findShardSpecSorted (specs : Array ShardSpec) (shardId : String) : Option ShardSpec :=
+  findShardSpecSortedAux specs shardId 0 specs.size specs.size
+
+/-- Fuel-bounded merge of two `ShardSpec` lists ordered by `shardId`, structurally
+    recursive on `fuel` so Lean's kernel reduces it cleanly under `decide`. -/
+def mergeShardSpecs : Nat → List ShardSpec → List ShardSpec → List ShardSpec
+  | 0, xs, ys => xs ++ ys
+  | _ + 1, [], ys => ys
+  | _ + 1, xs, [] => xs
+  | fuel + 1, x :: xs, y :: ys =>
+    if decide (y.shardId < x.shardId) then
+      y :: mergeShardSpecs fuel (x :: xs) ys
+    else
+      x :: mergeShardSpecs fuel xs (y :: ys)
+
+/-- Split a list of `ShardSpec` entries into two halves by alternating elements in `O(S)` time. -/
+def splitShardSpecs : List ShardSpec → List ShardSpec × List ShardSpec
+  | [] => ([], [])
+  | [x] => ([x], [])
+  | x :: y :: rest =>
+    let (l, r) := splitShardSpecs rest
+    (x :: l, y :: r)
+
+/-- Fuel-bounded pure-`Init` `O(S log S)` merge sort over `List ShardSpec`, structurally
+    recursive on `fuel` so Lean's kernel reduces it cleanly under `decide`. -/
+def mergeSortShardSpecsAux : Nat → List ShardSpec → List ShardSpec
+  | 0, xs => xs
+  | _ + 1, [] => []
+  | _ + 1, [x] => [x]
+  | fuel + 1, xs =>
+    let (l, r) := splitShardSpecs xs
+    let sl := mergeSortShardSpecsAux fuel l
+    let sr := mergeSortShardSpecsAux fuel r
+    mergeShardSpecs (Nat.add sl.length sr.length) sl sr
+
+/-- Pure-`Init` total `O(S log S)` sort of `ShardSpec` entries by `shardId` into an `Array`. -/
+def sortShardSpecs (specs : List ShardSpec) : Array ShardSpec :=
+  (mergeSortShardSpecsAux specs.length specs).toArray
+
+/-- Total recursive skeleton checker over a pre-sorted `Array ShardSpec`,
+    accepting `.shardRef shardId` leaves in `O(log S)` time via `findShardSpecSorted`. -/
+def checkSkeletonNodeSorted (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : Array ShardSpec) : Bool :=
   match tree with
   | .leaf reason => checkLeaf reason ctx bound
   | .shardRef shardId =>
-    match findShardSpec specs shardId with
+    match findShardSpecSorted specs shardId with
     | some spec => spec.expectedCtx == ctx
     | none => false
   | .splitPrimePower p e notDiv exact higher =>
     cond (!(isPrimeBool p && Nat.beq (Nat.mod p 2) 1 && Nat.ble 1 e &&
         !ctx.hasExactPrime p && !(ctx.excluded.any (fun q => Nat.beq q p)))) false
       (cond (ctx.hasHigherDiv p (Nat.mul 2 e))
-        (checkSkeletonNode exact (ctx.withExact p e) bound specs &&
-         checkSkeletonNode higher (ctx.withHigher p e) bound specs)
+        (checkSkeletonNodeSorted exact (ctx.withExact p e) bound specs &&
+         checkSkeletonNodeSorted higher (ctx.withHigher p e) bound specs)
         (cond (Nat.beq e 1)
           (cond (ctx.hasAnyHigherPrime p) false
-            (checkSkeletonNode notDiv (ctx.withExcluded p) bound specs &&
-             checkSkeletonNode exact (ctx.withExact p 1) bound specs &&
-             checkSkeletonNode higher (ctx.withHigher p 1) bound specs))
+            (checkSkeletonNodeSorted notDiv (ctx.withExcluded p) bound specs &&
+             checkSkeletonNodeSorted exact (ctx.withExact p 1) bound specs &&
+             checkSkeletonNodeSorted higher (ctx.withHigher p 1) bound specs))
           false))
   | .splitMinPrime pMax noMore children tail =>
     let m := nextOdd ctx.minPrime
     cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
         Nat.ble 3 m)) false
-      (checkSkeletonNode noMore (ctx.withFixedSuffix 1) bound specs &&
+      (checkSkeletonNodeSorted noMore (ctx.withFixedSuffix 1) bound specs &&
        allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
        checkMinPrimeChildren children ctx bound specs m pMax &&
-       checkSkeletonNode tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs)
+       checkSkeletonNodeSorted tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs)
   | .branchNextPrime pMax noMore children tail =>
     let m := nextOdd ctx.minPrime
     cond (!(ctx.higherDivs.isEmpty && ctx.fixedSuffix.isNone && Nat.blt 0 ctx.prefixProd &&
         Nat.ble 3 m)) false
-      (checkSkeletonNode noMore (ctx.withFixedSuffix 1) bound specs &&
+      (checkSkeletonNodeSorted noMore (ctx.withFixedSuffix 1) bound specs &&
        allUnassignedPrimesPresent (children.map Prod.fst) ctx m pMax &&
        checkMinPrimeChildren children ctx bound specs m pMax &&
-       checkSkeletonNode tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs)
+       checkSkeletonNodeSorted tail (ctx.withMinPrime (Nat.add pMax 1)) bound specs)
   | .splitBipartition zMax children =>
     cond (Nat.beq ctx.prefixProd 0) false
       (let zm1 := Nat.add zMax 1
@@ -626,7 +686,7 @@ def checkSkeletonNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
        checkChildren children ctx bound specs)
 where
   checkMinPrimeChildren :
-      List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → Nat → Nat → Bool
+      List (Nat × CertTree) → BranchCtx → Nat → Array ShardSpec → Nat → Nat → Bool
     | [], _, _, _, _, _ => true
     | (p, child) :: rest, ctx, bound, specs, m, pMax =>
       isPrimeBool p &&
@@ -635,13 +695,20 @@ where
       Nat.ble p pMax &&
       !ctx.hasExactPrime p &&
       !(ctx.excluded.any (fun q => Nat.beq q p)) &&
-      checkSkeletonNode child (ctx.withMinPrimeChoice p) bound specs &&
+      checkSkeletonNodeSorted child (ctx.withMinPrimeChoice p) bound specs &&
       checkMinPrimeChildren rest ctx bound specs m pMax
-  checkChildren : List (Nat × CertTree) → BranchCtx → Nat → List ShardSpec → Bool
+  checkChildren : List (Nat × CertTree) → BranchCtx → Nat → Array ShardSpec → Bool
     | [], _, _, _ => true
     | (z, child) :: rest, ctx, bound, specs =>
-      checkSkeletonNode child (ctx.withFixedSuffix z) bound specs &&
+      checkSkeletonNodeSorted child (ctx.withFixedSuffix z) bound specs &&
       checkChildren rest ctx bound specs
+
+/-- Total recursive skeleton checker accepting `.shardRef shardId` leaves whose
+    expected `BranchCtx` in `specs` matches the current branch context.
+    Sorts `specs` once in `O(S log S)` and performs `O(log S)` binary search per leaf. -/
+def checkSkeletonNode (tree : CertTree) (ctx : BranchCtx) (bound : Nat)
+    (specs : List ShardSpec) : Bool :=
+  checkSkeletonNodeSorted tree ctx bound (sortShardSpecs specs)
 
 /-- Verify a single shard tree under its expected `BranchCtx` (rejects nested `.shardRef`). -/
 def checkShardTree (tree : CertTree) (ctx : BranchCtx) (bound : Nat) : Bool :=
