@@ -102,8 +102,8 @@ lean4-proofs/
 - **`UALBF/QPN/HagisCohen.lean`**, **`UALBF/QPN/HagisCohenCore.lean`**, **`UALBF/QPN/HagisCohenVerifier.lean`**, **`UALBF/QPN/HagisCohenCert.lean`**, **`UALBF/QPN/HagisCohenCert1.lean`**..**`UALBF/QPN/HagisCohenCert8.lean`**, **`UALBF/QPN/Coprime3Omega8Cert.lean`**
   Formalizes the 3-divisible Hagis & Cohen (1982) 7-factor lower bound (`qpn_div_3_omega_bound`) and the coprime-to-3 8-factor lower bound (`qpn_coprime_3_omega_ge_8`) via a generalized pure-kernel certificate verifier (with last-prime discriminant witness and multilinear resolver) and independently kernel-checked certificate modules (zero axioms, zero sorry, zero native_decide).
 
-- **`UALBF/QPN/Div3Omega8Core.lean`**, **`UALBF/QPN/Div3Omega8Verifier.lean`**
-  Pure-kernel 7-prime reflective verifier for the 3-divisible 7-factor partition problem ($3 \mid N$ and $\omega(N) = 7$). `Div3Omega8Core.lean` has zero Mathlib imports (pure Lean 4 Init primitives) and supports sharded tree verification, `val_3_ge_4`, `qpn_exp_ge_four_of_mod`, Cattaneo mod-8, Touchard mod-24, odd special factors, coprimality, and abundancy starvation leaves so shard modules verify deterministically via kernel decide. `Div3Omega8Verifier.lean` proves `checkDiv3Omega8_sound` (zero custom axioms, zero sorry, zero native_decide).
+- **`UALBF/QPN/Div3Omega8Core.lean`**, **`UALBF/QPN/Div3Omega8Verifier.lean`**, **`UALBF/QPN/Div3Omega8Cert.lean`**, **`UALBF/QPN/Div3Omega8CertShard0.lean`**..**`UALBF/QPN/Div3Omega8CertShard76.lean`**
+  Pure-kernel 7-prime reflective verifier and sharded certificate for the 3-divisible 7-factor partition problem ($3 \mid N$ and $\omega(N) = 7$). `Div3Omega8Core.lean` has zero Mathlib imports (pure Lean 4 Init primitives) and supports sharded tree verification, `val_3_ge_4`, `minExpForDiv3` (`val_ge_6_of_mod8_5`, `qpn_exp_ge_four_of_mod`), Cattaneo mod-8, cyclotomic prime-order divisor witnesses (`ExpWitness`), tightened $N / \varphi(N)$ Euler-ceiling pruning (`LeafReason`), generalized two-prime wheel sweeps (`Div3Cert`), Touchard mod-24, odd special factors, coprimality, and abundancy starvation leaves so shard modules verify deterministically via kernel decide. `Div3Omega8Verifier.lean` proves strictly unconditional `checkDiv3Omega8_sound` as well as the separately isolated conditional wrapper `checkDiv3Omega8_conditional_sound` (zero custom axioms, zero sorry, zero native_decide). `Div3Omega8Cert.lean` assembles the Mathlib-free shards to prove the explicitly conditional theorem `qpn_div_3_omega_ge_8_outside_fermat_high_exp` ($3 \mid N \to \neg \text{FermatStemHighExp } N \to 8 \le \omega(N)$), keeping the unconditional `qpn_omega_bound` at $7$.
 
 - **`UALBF/QPN/AbundancyBound.lean`**
   Integrates the generalized Rational Bounds with the specific QPN hypothesis, cementing the cross-multiplied abundancy upper and lower bounds utilized throughout the paper's theory.
@@ -183,6 +183,87 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/AbundancyBound.lean`
 - `UALBF/QPN/BasicProperties.lean`
 - `UALBF/QPN/Coprime3Omega8Cert.lean`
+- `UALBF/QPN/Div3Omega8Cert.lean`
+- `UALBF/QPN/Div3Omega8CertAssembly.lean`
+- `UALBF/QPN/Div3Omega8CertShard0.lean`
+- `UALBF/QPN/Div3Omega8CertShard1.lean`
+- `UALBF/QPN/Div3Omega8CertShard10.lean`
+- `UALBF/QPN/Div3Omega8CertShard11.lean`
+- `UALBF/QPN/Div3Omega8CertShard12.lean`
+- `UALBF/QPN/Div3Omega8CertShard13.lean`
+- `UALBF/QPN/Div3Omega8CertShard14.lean`
+- `UALBF/QPN/Div3Omega8CertShard15.lean`
+- `UALBF/QPN/Div3Omega8CertShard16.lean`
+- `UALBF/QPN/Div3Omega8CertShard17.lean`
+- `UALBF/QPN/Div3Omega8CertShard18.lean`
+- `UALBF/QPN/Div3Omega8CertShard19.lean`
+- `UALBF/QPN/Div3Omega8CertShard2.lean`
+- `UALBF/QPN/Div3Omega8CertShard20.lean`
+- `UALBF/QPN/Div3Omega8CertShard21.lean`
+- `UALBF/QPN/Div3Omega8CertShard22.lean`
+- `UALBF/QPN/Div3Omega8CertShard23.lean`
+- `UALBF/QPN/Div3Omega8CertShard24.lean`
+- `UALBF/QPN/Div3Omega8CertShard25.lean`
+- `UALBF/QPN/Div3Omega8CertShard26.lean`
+- `UALBF/QPN/Div3Omega8CertShard27.lean`
+- `UALBF/QPN/Div3Omega8CertShard28.lean`
+- `UALBF/QPN/Div3Omega8CertShard29.lean`
+- `UALBF/QPN/Div3Omega8CertShard3.lean`
+- `UALBF/QPN/Div3Omega8CertShard30.lean`
+- `UALBF/QPN/Div3Omega8CertShard31.lean`
+- `UALBF/QPN/Div3Omega8CertShard32.lean`
+- `UALBF/QPN/Div3Omega8CertShard33.lean`
+- `UALBF/QPN/Div3Omega8CertShard34.lean`
+- `UALBF/QPN/Div3Omega8CertShard35.lean`
+- `UALBF/QPN/Div3Omega8CertShard36.lean`
+- `UALBF/QPN/Div3Omega8CertShard37.lean`
+- `UALBF/QPN/Div3Omega8CertShard38.lean`
+- `UALBF/QPN/Div3Omega8CertShard39.lean`
+- `UALBF/QPN/Div3Omega8CertShard4.lean`
+- `UALBF/QPN/Div3Omega8CertShard40.lean`
+- `UALBF/QPN/Div3Omega8CertShard41.lean`
+- `UALBF/QPN/Div3Omega8CertShard42.lean`
+- `UALBF/QPN/Div3Omega8CertShard43.lean`
+- `UALBF/QPN/Div3Omega8CertShard44.lean`
+- `UALBF/QPN/Div3Omega8CertShard45.lean`
+- `UALBF/QPN/Div3Omega8CertShard46.lean`
+- `UALBF/QPN/Div3Omega8CertShard47.lean`
+- `UALBF/QPN/Div3Omega8CertShard48.lean`
+- `UALBF/QPN/Div3Omega8CertShard49.lean`
+- `UALBF/QPN/Div3Omega8CertShard5.lean`
+- `UALBF/QPN/Div3Omega8CertShard50.lean`
+- `UALBF/QPN/Div3Omega8CertShard51.lean`
+- `UALBF/QPN/Div3Omega8CertShard52.lean`
+- `UALBF/QPN/Div3Omega8CertShard53.lean`
+- `UALBF/QPN/Div3Omega8CertShard54.lean`
+- `UALBF/QPN/Div3Omega8CertShard55.lean`
+- `UALBF/QPN/Div3Omega8CertShard56.lean`
+- `UALBF/QPN/Div3Omega8CertShard57.lean`
+- `UALBF/QPN/Div3Omega8CertShard58.lean`
+- `UALBF/QPN/Div3Omega8CertShard59.lean`
+- `UALBF/QPN/Div3Omega8CertShard6.lean`
+- `UALBF/QPN/Div3Omega8CertShard60.lean`
+- `UALBF/QPN/Div3Omega8CertShard61.lean`
+- `UALBF/QPN/Div3Omega8CertShard62.lean`
+- `UALBF/QPN/Div3Omega8CertShard63.lean`
+- `UALBF/QPN/Div3Omega8CertShard64.lean`
+- `UALBF/QPN/Div3Omega8CertShard65.lean`
+- `UALBF/QPN/Div3Omega8CertShard66.lean`
+- `UALBF/QPN/Div3Omega8CertShard67.lean`
+- `UALBF/QPN/Div3Omega8CertShard68.lean`
+- `UALBF/QPN/Div3Omega8CertShard69.lean`
+- `UALBF/QPN/Div3Omega8CertShard7.lean`
+- `UALBF/QPN/Div3Omega8CertShard70.lean`
+- `UALBF/QPN/Div3Omega8CertShard71.lean`
+- `UALBF/QPN/Div3Omega8CertShard72.lean`
+- `UALBF/QPN/Div3Omega8CertShard73.lean`
+- `UALBF/QPN/Div3Omega8CertShard74.lean`
+- `UALBF/QPN/Div3Omega8CertShard75.lean`
+- `UALBF/QPN/Div3Omega8CertShard76.lean`
+- `UALBF/QPN/Div3Omega8CertShard77.lean`
+- `UALBF/QPN/Div3Omega8CertShard78.lean`
+- `UALBF/QPN/Div3Omega8CertShard8.lean`
+- `UALBF/QPN/Div3Omega8CertShard9.lean`
 - `UALBF/QPN/Div3Omega8Core.lean`
 - `UALBF/QPN/Div3Omega8Verifier.lean`
 - `UALBF/QPN/HagisCohen.lean`

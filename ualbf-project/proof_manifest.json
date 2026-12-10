@@ -298,25 +298,25 @@
       "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_prime_factor_mod_8",
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "status": "proven",
-      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+      "checksum": "c5567e2e8dd1b25eaf6a96c064632f2fb4fc13736950904cfcbaaee087ff3ed0"
     },
     {
       "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_not_18_smooth",
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "status": "proven",
-      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+      "checksum": "c5567e2e8dd1b25eaf6a96c064632f2fb4fc13736950904cfcbaaee087ff3ed0"
     },
     {
       "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_19",
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "status": "proven",
-      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+      "checksum": "c5567e2e8dd1b25eaf6a96c064632f2fb4fc13736950904cfcbaaee087ff3ed0"
     },
     {
       "name": "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_19",
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "status": "proven",
-      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+      "checksum": "c5567e2e8dd1b25eaf6a96c064632f2fb4fc13736950904cfcbaaee087ff3ed0"
     },
     {
       "name": "UALBF.Engine.TouchardBridge.touchard_bridge",
@@ -346,7 +346,7 @@
       "name": "UALBF.FFI.fromU512_eq_fromU512Fast",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.modInverse_spec",
@@ -382,49 +382,49 @@
       "name": "UALBF.FFI.U512.w0_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w1_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w2_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w3_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w4_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w5_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w6_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.FFI.U512.w7_mk",
       "file": "UALBF/FFI_generated.lean",
       "status": "proven",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "name": "UALBF.Engine.Mod1155Bridge.mod_eq_of_mod_eq_of_dvd",
@@ -706,13 +706,25 @@
       "name": "UALBF.Certificate.Soundness.checkCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "143d4f75372c95a18f3880e8f003042af766d8a0cb70c6845f85da90a8545a0f"
+      "checksum": "991b64aeeff749bedfed150b39d7aa000b84ee406822ba140da2cd13b46e0c3e"
     },
     {
       "name": "UALBF.Certificate.Soundness.checkShardedCert_sound",
       "file": "UALBF/Certificate/Soundness.lean",
       "status": "proven",
-      "checksum": "143d4f75372c95a18f3880e8f003042af766d8a0cb70c6845f85da90a8545a0f"
+      "checksum": "991b64aeeff749bedfed150b39d7aa000b84ee406822ba140da2cd13b46e0c3e"
+    },
+    {
+      "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
+      "file": "UALBF/QPN/Div3Omega8Verifier.lean",
+      "status": "proven",
+      "checksum": "6abd3865b0febba4d56dc94b80405f0bc7c8fc0285b4d473066b2d251c9b85bd"
+    },
+    {
+      "name": "UALBF.QPN.Div3Omega8.checkDiv3Omega8_conditional_sound",
+      "file": "UALBF/QPN/Div3Omega8Verifier.lean",
+      "status": "proven",
+      "checksum": "6abd3865b0febba4d56dc94b80405f0bc7c8fc0285b4d473066b2d251c9b85bd"
     },
     {
       "name": "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
@@ -727,12 +739,19 @@
       "status": "conjectural",
       "hypothesis_dependency": "ABCConjectureStatement",
       "checksum": "e22eaa1a38904f80693db2f12ceddc0e3c5b45a413341ae500a22c092ae69415"
+    },
+    {
+      "name": "UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_omega_ge_8_outside_fermat_high_exp",
+      "file": "UALBF/QPN/Div3Omega8Cert.lean",
+      "status": "conjectural",
+      "hypothesis_dependency": "\u00ac FermatStemHighExp N",
+      "checksum": "b1eeea3afd483e2e9b88c921f243081505c094165959910c2a1c59d45dd4b415"
     }
   ],
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "f0ee5221ff83632ee7ea64178bcd1e32594787d6b8b9f41c120a568c23cd3c62"
+      "checksum": "2202be9538a9aafffba1fdee337443899f29f0e68f1e29cc0c68a68dd61a9e0a"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -760,19 +779,19 @@
     },
     {
       "file": "UALBF/Certificate/Checker.lean",
-      "checksum": "1ae488da23f98512198a553b708aecf3f943ed7196f12141cb0eb69a182b0484"
+      "checksum": "f2ebd48378a70a93279dd9965ad1c7c9bcfd970517c8388388b89e3c28249e52"
     },
     {
       "file": "UALBF/Certificate/Core.lean",
-      "checksum": "6dd5dc6293d45ce54f39eb61d1d419f5c59b73ae77d68213ed7236b9f720f74b"
+      "checksum": "a9dcdb0ee1ac8d2b874fd51a9836dc7d8a3779ae5ad3f2acd3c27e8d9ccd1e9f"
     },
     {
       "file": "UALBF/Certificate/Schema.lean",
-      "checksum": "eb53a055227ff8d19ee29ddf14a46b9d47307186e73b87f1ef11af214a108226"
+      "checksum": "0eace5bd6850bc7e3fdbff9302663f66cc060ea529d81f64a20d5084795c074c"
     },
     {
       "file": "UALBF/Certificate/Soundness.lean",
-      "checksum": "143d4f75372c95a18f3880e8f003042af766d8a0cb70c6845f85da90a8545a0f"
+      "checksum": "991b64aeeff749bedfed150b39d7aa000b84ee406822ba140da2cd13b46e0c3e"
     },
     {
       "file": "UALBF/Engine/Bipartition.lean",
@@ -804,7 +823,7 @@
     },
     {
       "file": "UALBF/Engine/SearchState.lean",
-      "checksum": "a8b5a5ff9747f00f682bfcc9a79d99e260d902bc7bd0e988d755438cef385c68"
+      "checksum": "e94f98e23827ca2e44abe60488de4a896e2cadfac44ff9eba266cc3fb6c6dbaa"
     },
     {
       "file": "UALBF/Engine/SieveSoundness.lean",
@@ -820,7 +839,7 @@
     },
     {
       "file": "UALBF/FFI_generated.lean",
-      "checksum": "fa0bbb03d187d5524ad162e199049d726fe8973d7bdfbebb400daaf515729866"
+      "checksum": "9a6a5e7d09f21bb6f9c4e85f89be5b31dd8653213e48b840407e1f39d43665a6"
     },
     {
       "file": "UALBF/ManifestConstants.lean",
@@ -871,12 +890,336 @@
       "checksum": "e22e107517cdf10a7c6a8a5e5779f8f3a30189b6d0cdef04795b1268051ef19b"
     },
     {
+      "file": "UALBF/QPN/Div3Omega8Cert.lean",
+      "checksum": "b1eeea3afd483e2e9b88c921f243081505c094165959910c2a1c59d45dd4b415"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertAssembly.lean",
+      "checksum": "ec0c02a2d9b4427622f68a78c5584539a57c516e5a7e6a76b314c21e7509cbff"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard0.lean",
+      "checksum": "60216f2b295c9a2df23655b2ffc97c151b3bb5176829090868759f65b34bd5b4"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard1.lean",
+      "checksum": "6bff7b0247ff02f2d902d1f1f88d65a7825bfa14d6509ca15def2eb1e62b0613"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard10.lean",
+      "checksum": "da6103284295983fa67b9925458fdf7dfbf34f7670d3af18bf89332140933281"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard11.lean",
+      "checksum": "153d08b802228fcc08fa04dcc64cbb9eddb89965267bbb75d462d31e2489ac5b"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard12.lean",
+      "checksum": "4be93843770a84b6ed1b5aa30cab98cf670a30ca56312404e373870fac267597"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard13.lean",
+      "checksum": "759005f37f4a0a5787c1474257431c47b36f328e0eb54ec4828ada211f1c5d65"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard14.lean",
+      "checksum": "0f4fc8f223c090656920396c5389cb3e3235ae974da6f8f3dd4d0dd5f8b3da45"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard15.lean",
+      "checksum": "4a2d4d991284fa3e538ea3660091172c9285a6437e9d0b4ae3438ff81a8033cf"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard16.lean",
+      "checksum": "b9052802e23ac86152a4ea5b73e3f0c7b17228a5c0eb6b9e22feed142e298530"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard17.lean",
+      "checksum": "9d70de88464ae1067b39415ce953dbefa287fd6db2016286e7fe6f89e333fcc3"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard18.lean",
+      "checksum": "e4558cc2504486dc95d991ea5190cf883e91cfd7b901ff3ed5556458dada04b3"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard19.lean",
+      "checksum": "205056418607bc5bf91e4b52ffeafe4fb11decac449281d42222291a86e925d2"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard2.lean",
+      "checksum": "ad97edad564afdacd54743d0da2f01bf31e94a8ddb0a6ebdcc4123c7dc4d674a"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard20.lean",
+      "checksum": "d3eed7cfc5c42073dfbbfb9934db4360b418acb3888303e58a19d7fdb51f1c3d"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard21.lean",
+      "checksum": "52a2f14157aef3667974ae771bf6453b3029cd55838b25b5c5a6f58662925bd7"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard22.lean",
+      "checksum": "e71275ddfb096ccfa0e60feda28770f413d86f08a48038cca5809aae5a9641dc"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard23.lean",
+      "checksum": "597ec1acc41aec1f74e59cc36650f287c364821bbb350b426614c376f1906016"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard24.lean",
+      "checksum": "1ec94ceacd18482a8044cacc4f290abf2c4eb06dcf6c1f141965b99c16dc7135"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard25.lean",
+      "checksum": "4a2a3cf9424ed1fb1f61d9423d64e9c5fc1eb538e363c97a8a2a5c6a69ad587e"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard26.lean",
+      "checksum": "39c9b64e36487e284904fc79b539d43d4845dcbfa68db7313c84d25345d294fa"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard27.lean",
+      "checksum": "dbf80cd6a6085396c8b758f5188c09040ff851961bc4d38f6d6a48273c9f4eaf"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard28.lean",
+      "checksum": "2ab0852fcc2055fe3f7141927fe4f524b87d61ce861bfbc5089fe911e85731d2"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard29.lean",
+      "checksum": "3efa4a7ac5e35c8f328b062e012618d5518295ba6c3bbe8d341d7dac1a371e93"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard3.lean",
+      "checksum": "5f1b3d9d9d808cdc619bed0a89dc86d6ae71eb7c40ab76a3477382a906c47762"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard30.lean",
+      "checksum": "df3aa9c00e30be6bcbc69d54ff6e1e1329a2eaf627095918bae4b200d3a400b1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard31.lean",
+      "checksum": "59f00821c6a8666cd37d335cbdade394c6b0efa865beb43917bfc90870daba5b"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard32.lean",
+      "checksum": "8c613d01ba94c7940527a298bba251615f015d0ddad9dfab0d0c5a29e2c0e062"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard33.lean",
+      "checksum": "3e9b3eb3620e2e658d704412435317d15a54360d43b8772c4bacf25180f019c8"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard34.lean",
+      "checksum": "220ca8f86ed18168650d30d43ad9758da4a23b7921d215d7587a95925ee436ba"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard35.lean",
+      "checksum": "17f6f6cf231180dc50165e5bda6f8ef4c7aafedcf271897e7ae2cb2a9d7be2c1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard36.lean",
+      "checksum": "af9db43c78b6b4af16cc889fa32d48674b4113b35a02387f03d9b4376e4a9f4e"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard37.lean",
+      "checksum": "0d1e6d9796554532bafe948e194afba45ef47933bef42f332ef31be1ac91e0fa"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard38.lean",
+      "checksum": "8e66d8c22ada102b357aecbe4ed65b1d01d730a19c05ede16399f4369c70f45d"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard39.lean",
+      "checksum": "584408a0711114780b376abefbbdbbc9459078fa53211c0ef36dadfca38304ca"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard4.lean",
+      "checksum": "4f49f0605e0361c94dd693111a58724fa6553db42cc4a566e6c0a82d6d4c6f5d"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard40.lean",
+      "checksum": "1226d78bfc5ddbbce1bb148f0fe76e14d104c0acf601c710adcdef1b8c731efe"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard41.lean",
+      "checksum": "eabff3498dba0b1483b06ac467cae04cab79231a2702f28fb52dc28dfb19a7e1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard42.lean",
+      "checksum": "dcf59e701a40d8a5b59305fc2b63b9b0ec2a8f6ea42d9bf04d3f4bbc6bfe80ca"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard43.lean",
+      "checksum": "edbe7ea447b3d812223dd83d25118e238a081e91d40234d3530ac744290c82af"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard44.lean",
+      "checksum": "f65e10eaaf9edc356d555029ad45ab8ec5eaf2780bde6549200b97c1be2e48b1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard45.lean",
+      "checksum": "7c37f04aef1e0823387f186f923f167499f2dd8284c1e726e1b7a93303729d6b"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard46.lean",
+      "checksum": "31e8e907c57233497a8a486a9a4ad80cfc9afab1eff678c83544b39a91153490"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard47.lean",
+      "checksum": "d84d701df7d8114f125bbc21ecc3d38e1adde22254713ca3f3779a68c2b1d73e"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard48.lean",
+      "checksum": "068f6c45381bcc7101f3c778f664a65cd268c7c2e3092754864a1229afe57981"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard49.lean",
+      "checksum": "249e8f25b713c08d983a6e63fae5d1066b58b4cf8620cf3719475c8f7ccc6d2b"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard5.lean",
+      "checksum": "dfd42a9ddc241fe71d00ea8eedf8f515b0f667ed5532a7eea17f965310d874e9"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard50.lean",
+      "checksum": "02c5d6fc07bee5dabad1ca77ec5c0c2649ebfb3c30b8afe175520cab7f23aebd"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard51.lean",
+      "checksum": "bb9d7a7a4f3defde85b0cd2fe52ceae0b8a9c41b7c6e861a810b61512f727e9d"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard52.lean",
+      "checksum": "72c97d33063b62adb1c80d1ca4ac578df1c1ad99168d665343b55b84270a1bb4"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard53.lean",
+      "checksum": "de55a6e0ccd742c8e68f1857a79c495a6bf446035f866d594a634e906cec55c0"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard54.lean",
+      "checksum": "1ddb082a91110f0ee4544e84aeb471349ce8c0c9a9d35d1f60e5cd70516812dc"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard55.lean",
+      "checksum": "8e2dba13f8a0f2e14c95d5bc60681ad26451e36dfddbe19b0c9d416e50960059"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard56.lean",
+      "checksum": "a48aa41b607e8f0c6df3d657aba8139fd5bbde7f64f591e5b6aad1647a5c9945"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard57.lean",
+      "checksum": "e7e980802e377ac7260b9aea1c68e326213686c61f9eed6ef04f402bd75c4391"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard58.lean",
+      "checksum": "6cc8e19a6386e148e9ab58b3f34e85d30335745efe359571fa5617f06e07d6dc"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard59.lean",
+      "checksum": "3f60ee4806d01798ddc4177c4eedab24bdd3db396ab751629d0117939fdd6337"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard6.lean",
+      "checksum": "831f7b9cd0126b9832e517812b4bc8ce618f9dfbd74c6d2dfb589b0583077811"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard60.lean",
+      "checksum": "a2a092b5796118bcaf81b9887b91a39a9d0fa9d8af413362958f1c2dd16737c1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard61.lean",
+      "checksum": "56c03c49ce55359377c68cc646981be42a227a17afcb6b8950d6b559a5b72a37"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard62.lean",
+      "checksum": "57fe513e85cf83748fbe92c65250a9fb2eb4c4a29c92e3d0754bafa6c22f628d"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard63.lean",
+      "checksum": "96e51a0d59b953dc23c82f98a8037d38c24f7a6ea935e1d52c954b2492932afe"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard64.lean",
+      "checksum": "72018b461a5e24e8b2ac4576ab3d05c51b0001df5fd28f04c68df2321304328c"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard65.lean",
+      "checksum": "f6051bfc1335adc509abe8bc149d9c473da4a68dc9145bf57b1b88120713cb7b"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard66.lean",
+      "checksum": "955d3c37dd5ccbd4cb06ce59a2c514c77692c5f2c3340eb95e8ed2f4d908a4c7"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard67.lean",
+      "checksum": "2ae2bd4a5a6186a877d559ede6c96852c42b98e7c2b53a73bf5dd3f4a3d4da35"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard68.lean",
+      "checksum": "5da39f7963c72ed15c85e2effb2d888178ac4ac2cc1cbc8a756cb5c96343d207"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard69.lean",
+      "checksum": "76aaf6e599f76304dd674e34b23e04136a682ffb4478c5134ea49968421b00d4"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard7.lean",
+      "checksum": "fd9aa5eee479cf653d8e153b9340568982f04b29f393350a8dc2c2d235810c26"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard70.lean",
+      "checksum": "8887f85a321a629546053e37154ab325d3944f84a8430bc3e8507c9a1086f7bf"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard71.lean",
+      "checksum": "0af4356a4369d896ff2c1bea5c422f49d595cebf4449a6416fbfaf5077d6327e"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard72.lean",
+      "checksum": "0d951c95e35ceb46ce1fac59830e28c6f922be1abc06a8ad0c8453a5041665f6"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard73.lean",
+      "checksum": "181847306e9d713365c6100978d43efe3be0ce2810e5261fa2719898e4c4ad49"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard74.lean",
+      "checksum": "22813f8220727df6dfc34d3821c4ec0651c1ce64d1f7e5545d4f53126b76d202"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard75.lean",
+      "checksum": "71cef385158eebdb9c7dd5141f98414947f3b04bcfda432298ab6258d1b799ae"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard76.lean",
+      "checksum": "6b37ee3e59110f3bb4fa70273424af142ef6b17166fcd706f177d8d51c38d7fa"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard77.lean",
+      "checksum": "337689f7b5731cd93116f8b9c04c3cdd5f2f5f906b168608127b1e7e8e3c222e"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard78.lean",
+      "checksum": "b307fb7e92e2495f8650acd32704cb3e2127b2512a7b70bb00632bc94a584104"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard8.lean",
+      "checksum": "e1c734c5cde6dd87a455160f0206211d80ebc28c3b3acbd60fa9e27d9bc797f1"
+    },
+    {
+      "file": "UALBF/QPN/Div3Omega8CertShard9.lean",
+      "checksum": "0cd5c090c89f67fac8af56ae1362cc8ef63758d22235738d9e40b2d7baa13367"
+    },
+    {
       "file": "UALBF/QPN/Div3Omega8Core.lean",
-      "checksum": "de7ebd40bfba70eecade0a9b1e8fadb421d2912027b87cb878446de1dfd29584"
+      "checksum": "4a9baafc577bbfb248a5e9701bd9f5365b1b5ffccc95fc970587dcf6a7f36747"
     },
     {
       "file": "UALBF/QPN/Div3Omega8Verifier.lean",
-      "checksum": "85be5ff377e487363d1f9b1040d1b9e5e76df526aec9b23785546d45e1463c1f"
+      "checksum": "6abd3865b0febba4d56dc94b80405f0bc7c8fc0285b4d473066b2d251c9b85bd"
     },
     {
       "file": "UALBF/QPN/HagisCohen.lean",
@@ -936,7 +1279,7 @@
     },
     {
       "file": "UALBF/QPN/SmoothnessBound.lean",
-      "checksum": "9f85c5cb95196b37908c235aad28a1babb5c5605db8663edfdfb9188c872871d"
+      "checksum": "c5567e2e8dd1b25eaf6a96c064632f2fb4fc13736950904cfcbaaee087ff3ed0"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -1308,7 +1651,7 @@
     },
     {
       "file": "rust-engine/src/cert_modes.rs",
-      "checksum": "0aacfe5b01823f58a6173e16cee2010bb79a6354a05753a7d6fb697fc52df8d7"
+      "checksum": "99fd43548e1b97a07d3bb7e4296b8d26d27ba241b775d0c079b80b098423a47b"
     },
     {
       "file": "rust-engine/src/certificate.rs",
@@ -1320,7 +1663,7 @@
     },
     {
       "file": "rust-engine/src/cli.rs",
-      "checksum": "1868f60415b8734d5e518aebc5d03afdcd6e80c03e1385b078387573e43fceb1"
+      "checksum": "bbec74476b827299757989f92bf58509624d237186856be1a9d9aea831fb6859"
     },
     {
       "file": "rust-engine/src/dfs_tree/bounds.rs",
@@ -1344,7 +1687,7 @@
     },
     {
       "file": "rust-engine/src/dfs_tree/omega_cert.rs",
-      "checksum": "d02c072305e4831272dfcfbd987fe32b56d1476910a1f7f95d3366a8437a8d51"
+      "checksum": "73a89cff33d93ad77b4f04ebfac70a937296d4a15dbd5f8d165f1e09502d12f5"
     },
     {
       "file": "rust-engine/src/dfs_tree/proof_tree/builder.rs",
@@ -1543,6 +1886,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "0efc9c8a83917d67ac5fc9aa06e52be0e62a64021188173ee06f0fde00f27942",
+  "verified_logic_hash": "25bcff143c2e94d1cad385541d1c03d7bdbb58648d0cd31987e026bd130a5792",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

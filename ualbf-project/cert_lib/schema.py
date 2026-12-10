@@ -290,11 +290,14 @@ CORE_THEOREMS = [
     "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
     "UALBF.Certificate.Soundness.checkCert_sound",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_sound",
+    "UALBF.QPN.Div3Omega8.checkDiv3Omega8_conditional_sound",
 ]
 
 CONJECTURAL_THEOREMS = [
     "UALBF.Pure.ABCConjecture.derive_conjectural_ceiling",
     "UALBF.Pure.ABCConjecture.conjectural_ceiling_size_exclusion",
+    "UALBF.QPN.Div3Omega8.Div3Omega8Cert.qpn_div_3_omega_ge_8_outside_fermat_high_exp",
 ]
 
 # No Lean axioms are whitelisted: any `axiom` reached by a core theorem fails the audit.

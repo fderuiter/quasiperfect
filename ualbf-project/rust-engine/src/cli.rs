@@ -261,6 +261,11 @@ pub struct EngineCli {
     #[arg(long = "coprime-3", requires = "emit_omega_cert")]
     pub coprime_3: bool,
 
+    /// In `3 | N, omega(N) = 7` mode, isolate the residual high-exponent Fermat-stem predicate
+    /// via `Div3Cert.assumeNotFermatHighExp` (verified by `checkDiv3Omega8_conditional_sound`).
+    #[arg(long = "isolate-fermat-high-exp", requires = "emit_omega_cert")]
+    pub isolate_fermat_high_exp: bool,
+
     /// Maximum AST node budget per emitted Lean 4 shard module (used with `--emit-omega-cert`; default: 64).
     #[arg(long = "max-shard-nodes", requires = "emit_omega_cert")]
     pub max_shard_nodes: Option<usize>,
