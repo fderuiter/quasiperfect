@@ -134,46 +134,32 @@ def test_every_package_and_paper_file_routes_to_exact_required_flags() -> None:
         assert classify_ci_paths.classify_path(path).flags == CORE_PYTHON_PAPER, path
 
 
-def test_rust_and_lean_paths_decoupled_from_paper_while_vlib_and_cargo_trigger_paper() -> (
-    None
-):
-    for path in (
+def test_rust_and_lean_paths_trigger_core_python_and_paper_without_frontend() -> None:
+    core_config_paths = [
         "ualbf-project/Cargo.toml",
         "ualbf-project/Cargo.lock",
-    ):
-        match = classify_ci_paths.classify_path(path)
-        assert match.flags == CORE_PYTHON_PAPER, path
-        assert match.flags.frontend is False
-
-    for tracked_path in _tracked_files_under("ualbf-project/verification-lib/"):
-        match = classify_ci_paths.classify_path(tracked_path)
-        assert match.flags == CORE_PYTHON_PAPER, (
-            f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
-        )
-        assert match.flags.frontend is False
-
-    decoupled_core_paths = [
         "ualbf-project/clippy.toml",
         "ualbf-project/rustfmt.toml",
         "ualbf-project/coverage_ratchet.json",
         "ualbf-project/profile.json",
     ]
-    for path in decoupled_core_paths:
+    for path in core_config_paths:
         match = classify_ci_paths.classify_path(path)
-        assert match.flags == CORE_PYTHON, path
-        assert match.flags.paper is False
+        assert match.flags == CORE_PYTHON_PAPER, path
+        assert match.flags.paper is True
         assert match.flags.frontend is False
 
     for rel_dir in (
         "ualbf-project/rust-engine/",
         "ualbf-project/lean4-proofs/",
+        "ualbf-project/verification-lib/",
     ):
         for tracked_path in _tracked_files_under(rel_dir):
             match = classify_ci_paths.classify_path(tracked_path)
-            assert match.flags == CORE_PYTHON, (
-                f"{tracked_path}: expected {CORE_PYTHON}, got {match.flags}"
+            assert match.flags == CORE_PYTHON_PAPER, (
+                f"{tracked_path}: expected {CORE_PYTHON_PAPER}, got {match.flags}"
             )
-            assert match.flags.paper is False
+            assert match.flags.paper is True
             assert match.flags.frontend is False
 
 

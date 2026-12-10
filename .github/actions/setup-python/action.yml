@@ -19,6 +19,7 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
         enable-cache: true
+        cache-dependency-glob: ".github/actions/setup-python/requirements-*.txt"
         activate-environment: true
         no-project: true
 
@@ -29,16 +30,8 @@ runs:
       run: |
         set -euo pipefail
         if [ "${INSTALL_DEV}" = "true" ]; then
-          uv pip install \
-            cryptography \
-            ruff \
-            mypy \
-            pytest \
-            pytest-cov \
-            pytest-mock \
-            pygments \
-            yamllint
+          uv pip install --require-hashes -r "${GITHUB_ACTION_PATH}/requirements-dev.txt"
         else
-          uv pip install cryptography pygments
+          uv pip install --require-hashes -r "${GITHUB_ACTION_PATH}/requirements-runtime.txt"
         fi
         python3 --version

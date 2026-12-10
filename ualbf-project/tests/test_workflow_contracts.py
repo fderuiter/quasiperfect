@@ -216,7 +216,7 @@ def test_pages_workflow_checksums_and_provenance() -> None:
 
 
 def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
-    """Verify readme-maintenance.yml is workflow_dispatch-only without duplicate readme-lint or Nix."""
+    """Verify readme-maintenance.yml separates read-only capture from main-only PR publication."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "readme-maintenance.yml"
     content = workflow_path.read_text(encoding="utf-8")
@@ -225,26 +225,77 @@ def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
     assert "\n  pull_request:" not in content
     assert "\n  push:" not in content
     assert "\n  readme-lint:" not in content
-    assert "\n  refresh-readme-assets:" in content
-    assert "uses: ./.github/actions/setup-node" in content
+
+    capture_idx = content.index("\n  capture-readme-assets:\n")
+    publish_idx = content.index("\n  publish-readme-assets:\n")
+    assert capture_idx < publish_idx
+    capture_block = content[capture_idx:publish_idx]
+    publish_block = content[publish_idx:]
+
+    # Capture job is strictly read-only with credential persistence disabled
+    assert "contents: read" in capture_block
+    assert "write" not in capture_block
+    assert "persist-credentials: false" in capture_block
+    assert "uses: ./.github/actions/setup-node" in capture_block
+    assert "assets.sha256" in capture_block
+    assert "name: readme-assets" in capture_block
+    assert re.search(r"uses: actions/upload-artifact@[0-9a-f]{40}", capture_block)
+
+    # Publish job is restricted to refs/heads/main, never runs npm/node, and verifies checksums
+    assert "needs: [capture-readme-assets]" in publish_block
+    assert (
+        "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+        in publish_block
+    )
+    assert "contents: write" in publish_block
+    assert "pull-requests: write" in publish_block
+    assert "ref: main" in publish_block
+    assert "persist-credentials: false" in publish_block
+    assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40}", publish_block)
+    assert "sha256sum -c --quiet ../assets.sha256" in publish_block
+    assert "npm " not in publish_block
+    assert "node " not in publish_block
+
+
+def test_setup_python_action_uses_hash_locked_requirements_and_cache_glob() -> None:
+    """Verify setup-python installs hash-verified lockfiles and keys uv cache to them."""
+    repo_root = Path(__file__).resolve().parents[2]
+    action_dir = repo_root / ".github" / "actions" / "setup-python"
+    action_content = (action_dir / "action.yml").read_text(encoding="utf-8")
+
+    assert (
+        'cache-dependency-glob: ".github/actions/setup-python/requirements-*.txt"'
+        in action_content
+    )
+    assert "--require-hashes" in action_content
+    assert "requirements-dev.txt" in action_content
+    assert "requirements-runtime.txt" in action_content
+
+    for lock_name in ("requirements-runtime.txt", "requirements-dev.txt"):
+        lock_path = action_dir / lock_name
+        assert lock_path.is_file(), f"Missing committed lockfile: {lock_path}"
+        lock_text = lock_path.read_text(encoding="utf-8")
+        assert "--hash=sha256:" in lock_text, (
+            f"Lockfile {lock_name} missing SHA-256 hashes"
+        )
 
 
 def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
-    """Verify ci.yml streamlined 7 native jobs, no nightly cron, Lean/Rust/Paper decoupling, and static-site upload."""
+    """Verify ci.yml 7 native jobs, daily schedule, cross-trigger coverage, and static-site upload."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
     content = workflow_path.read_text(encoding="utf-8")
 
-    # Triggers: push(main), pull_request, merge_group, workflow_dispatch; NO daily schedule cron
+    # Triggers: push(main), pull_request, merge_group, daily schedule cron, workflow_dispatch
     on_match = re.search(r"^on:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE)
     assert on_match is not None
     on_block = on_match.group(1)
     assert "\n  push:\n" in f"\n{on_block}"
     assert "\n  pull_request:\n" in f"\n{on_block}"
     assert "\n  merge_group:\n" in f"\n{on_block}"
+    assert "\n  schedule:\n" in f"\n{on_block}"
+    assert 'cron: "0 0 * * *"' in on_block
     assert "\n  workflow_dispatch:\n" in f"\n{on_block}"
-    assert "schedule:" not in on_block
-    assert "cron:" not in on_block
 
     # detect-changes outputs exactly core, python, paper, frontend
     detect_idx = content.index("\n  detect-changes:\n")
@@ -308,9 +359,12 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     ):
         assert expected_check in lint_block
 
-    # lean job runs only when core == 'true' (decoupled from paper) and enforces strict Lean 4 gates
+    # lean job runs when core == 'true' || paper == 'true' and enforces strict Lean 4 gates
     lean_block = content[lean_idx:vlib_idx]
-    assert "if: needs.detect-changes.outputs.core == 'true'" in lean_block
+    assert (
+        "if: needs.detect-changes.outputs.core == 'true' || "
+        "needs.detect-changes.outputs.paper == 'true'"
+    ) in lean_block
     assert "uses: ./.github/actions/setup-lean" in lean_block
     assert "lake build -Kwarnings_as_errors UALBF UALBF:static" in lean_block
     assert (
@@ -551,30 +605,35 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     }
     assert run_gate(docs_only).returncode == 0
 
-    # 3. Paper-only PR: paper + build-vlib succeed, lean & rust skipped
+    # 3. Paper-only PR: lean + paper + python + build-vlib succeed, rust & frontend skipped
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_PAPER": "true",
+                "OUT_PYTHON": "true",
+                "LEAN_RESULT": "success",
                 "PAPER_RESULT": "success",
+                "PYTHON_RESULT": "success",
                 "BUILD_VLIB_RESULT": "success",
             }
         ).returncode
         == 0
     )
 
-    # 4. Core-only PR (e.g. rust-engine/lean4-proofs): lean + rust + python + build-vlib succeed, paper skipped
+    # 4. Core-only PR (e.g. rust-engine/lean4-proofs): lean + rust + python + paper + build-vlib succeed, frontend skipped
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_CORE": "true",
                 "OUT_PYTHON": "true",
+                "OUT_PAPER": "true",
                 "LEAN_RESULT": "success",
                 "BUILD_VLIB_RESULT": "success",
                 "RUST_RESULT": "success",
                 "PYTHON_RESULT": "success",
+                "PAPER_RESULT": "success",
             }
         ).returncode
         == 0
@@ -595,9 +654,10 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         != 0
     )
 
-    # 6. Fail if lint fails or is skipped
+    # 6. Fail if lint fails, is skipped, or is missing
     assert run_gate({"LINT_RESULT": "failure"}).returncode != 0
     assert run_gate({"LINT_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LINT_RESULT": ""}).returncode != 0
 
     # 7. Fail if any upstream job fails or is cancelled
     assert run_gate({"RUST_RESULT": "failure"}).returncode != 0
@@ -605,15 +665,32 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert run_gate({"FRONTEND_RESULT": "cancelled"}).returncode != 0
     assert run_gate({**docs_only, "FRONTEND_RESULT": "cancelled"}).returncode != 0
 
-    # 8. Fail if an enabled pipeline job is unexpectedly skipped
+    # 8. Fail if an enabled pipeline job is unexpectedly skipped or missing (empty)
     assert run_gate({"RUST_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"RUST_RESULT": ""}).returncode != 0
     assert run_gate({"LEAN_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LEAN_RESULT": ""}).returncode != 0
     assert run_gate({"PYTHON_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"PAPER_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"PAPER_RESULT": ""}).returncode != 0
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_PAPER": "true",
+                "LEAN_RESULT": "skipped",
+                "PAPER_RESULT": "success",
+                "BUILD_VLIB_RESULT": "success",
+            }
+        ).returncode
+        != 0
+    )
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PAPER": "true",
+                "LEAN_RESULT": "success",
                 "PAPER_RESULT": "success",
                 "BUILD_VLIB_RESULT": "skipped",
             }

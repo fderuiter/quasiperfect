@@ -120,21 +120,12 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         ),
     ),
     PathRule(
-        name="verification_lib_and_cargo",
+        name="rust_and_lean_core",
         flags=CORE_PYTHON_PAPER_FLAGS,
         exact=frozenset(
             {
                 "ualbf-project/Cargo.toml",
                 "ualbf-project/Cargo.lock",
-            }
-        ),
-        prefixes=("ualbf-project/verification-lib/",),
-    ),
-    PathRule(
-        name="rust_and_lean_core",
-        flags=CORE_PYTHON_FLAGS,
-        exact=frozenset(
-            {
                 "ualbf-project/clippy.toml",
                 "ualbf-project/rustfmt.toml",
                 "ualbf-project/coverage_ratchet.json",
@@ -144,6 +135,7 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         prefixes=(
             "ualbf-project/rust-engine/",
             "ualbf-project/lean4-proofs/",
+            "ualbf-project/verification-lib/",
         ),
     ),
     PathRule(

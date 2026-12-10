@@ -847,8 +847,72 @@ pub fn run_bundle_controller(
             }
         }
 
-        // Wait for worker handler threads to exit cleanly.
-        for h in handles {
+        // Keep accepting and cleanly rejecting queued/late worker connections while
+        // existing handler threads exit and during a brief post-completion grace
+        // window before closing the listener, so backlog connections receive a
+        // draining HelloAck rather than an abrupt TCP RST.
+        let mut reject_handles: Vec<thread::JoinHandle<()>> = Vec::new();
+        let mut post_active_deadline: Option<Instant> = None;
+        let mut idle_since: Option<Instant> = None;
+        let idle_grace = Duration::from_millis(50);
+        let max_post_active_drain = Duration::from_millis(250);
+
+        loop {
+            let mut accepted_any = false;
+            while let Ok((stream, _peer)) = listener.accept() {
+                accepted_any = true;
+                let _ = stream.set_nonblocking(false);
+                let wid = worker_id_counter.fetch_add(1, Ordering::Relaxed);
+                let st_c = Arc::clone(&state);
+                let hb_c = Arc::clone(&worker_heartbeats);
+                let fin_c = Arc::clone(&is_finished);
+                let drain_c = Arc::clone(&is_draining);
+                let cfg_c = Arc::clone(&expected_config);
+                let tok_c = Arc::clone(&shared_token);
+                let out_c = Arc::clone(&out_dir_arc);
+                let ckpt_c = Arc::clone(&checkpoint_path);
+                let adaptive_cfg = options.adaptive_config;
+                reject_handles.push(thread::spawn(move || {
+                    handle_bundle_worker_connection(
+                        stream,
+                        wid,
+                        st_c,
+                        hb_c,
+                        fin_c,
+                        drain_c,
+                        cfg_c,
+                        tok_c,
+                        adaptive_cfg,
+                        out_c,
+                        ckpt_c,
+                    );
+                }));
+            }
+
+            if handles.iter().any(|h| !h.is_finished()) {
+                idle_since = None;
+                thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+
+            let deadline =
+                *post_active_deadline.get_or_insert_with(|| Instant::now() + max_post_active_drain);
+            if accepted_any {
+                idle_since = Some(Instant::now());
+            } else {
+                let idle_start = *idle_since.get_or_insert_with(Instant::now);
+                if idle_start.elapsed() >= idle_grace {
+                    break;
+                }
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        // Wait for all worker handler threads to exit cleanly.
+        for h in handles.into_iter().chain(reject_handles) {
             let _ = h.join();
         }
     }

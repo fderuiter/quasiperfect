@@ -16,6 +16,8 @@ on:
       - main
   pull_request:
   merge_group:
+  schedule:
+    - cron: "0 0 * * *"
   workflow_dispatch:
 
 jobs:
@@ -157,7 +159,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: [detect-changes]
-    if: needs.detect-changes.outputs.core == 'true'
+    if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -662,12 +664,17 @@ jobs:
             fi
           done
 
+          req_lean="false"
+          if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PAPER}" = "true" ]; then
+            req_lean="true"
+          fi
+
           req_build_vlib="false"
           if [ "${OUT_CORE}" = "true" ] || [ "${OUT_PYTHON}" = "true" ] || [ "${OUT_PAPER}" = "true" ]; then
             req_build_vlib="true"
           fi
 
-          check_job "lean" "${OUT_CORE}" "${LEAN_RESULT}"
+          check_job "lean" "${req_lean}" "${LEAN_RESULT}"
           check_job "build-vlib" "${req_build_vlib}" "${BUILD_VLIB_RESULT}"
           check_job "rust" "${OUT_CORE}" "${RUST_RESULT}"
           check_job "python" "${OUT_PYTHON}" "${PYTHON_RESULT}"
