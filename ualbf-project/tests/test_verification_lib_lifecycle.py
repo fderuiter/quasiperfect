@@ -29,7 +29,11 @@ class TestMakefileExtensionLifecycle:
 
     def test_makefile_targets_and_guardrails(self):
         makefile_text = (PROJECT_DIR / "Makefile").read_text(encoding="utf-8")
-        assert "audit: verification-lib ##" in makefile_text
+        assert (
+            "AUDIT_DEPS := $(if $(AUDIT_IS_TARGETED),,verification-lib)"
+            in makefile_text
+        )
+        assert "audit: $(AUDIT_DEPS) ##" in makefile_text
         assert "verification-lib: ##" in makefile_text
         assert "|| true" not in makefile_text
         assert "rm -f ./verification_lib.so" in makefile_text

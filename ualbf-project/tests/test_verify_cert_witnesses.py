@@ -7,7 +7,7 @@ import os
 import subprocess  # noqa: F401
 import sys  # noqa: F401
 import tempfile  # noqa: F401
-from unittest import mock  # noqa: F401
+from unittest import mock
 
 import pytest
 
@@ -89,6 +89,8 @@ def test_compositeness_witness_certification(tmp_path):
         }
         if "path_ranges" in tel:
             map_obj["path_ranges"] = tel["path_ranges"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -135,7 +137,7 @@ def test_compositeness_witness_certification(tmp_path):
         verify_certificate(cert_invalid_mr_path, manifest_path)
     assert excinfo.value.code == 1
 
-    # Case 4: Candidate >= 2^64 is rejected
+    # Case 4: Candidate >= 2^64 is rejected when Lean 4 validator is unavailable
     out_of_bounds_witnesses = [
         {"candidate": 18446744073709551616, "witness_type": "divisor", "witness": 2}
     ]
@@ -144,7 +146,12 @@ def test_compositeness_witness_certification(tmp_path):
     with open(cert_oob_path, "w") as f:
         json.dump(cert_oob, f)
 
-    with pytest.raises(SystemExit) as excinfo:
+    with (
+        mock.patch(
+            "verifier_lib.witnesses._run_lean_witness_validator", return_value=False
+        ),
+        pytest.raises(SystemExit) as excinfo,
+    ):
         verify_certificate(cert_oob_path, manifest_path)
     assert excinfo.value.code == 1
 

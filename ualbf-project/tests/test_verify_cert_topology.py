@@ -186,6 +186,8 @@ class TestDirectMappingAndSchemaEnforcement:
             "factorization_depth": tel.get("factorization_depth", 0),
             "path_ranges": tel["path_ranges"],
         }
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -239,6 +241,8 @@ class TestDirectMappingAndSchemaEnforcement:
         }
         if "path_ranges" in tel:
             map_obj["path_ranges"] = tel["path_ranges"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex
@@ -283,6 +287,8 @@ class TestDirectMappingAndSchemaEnforcement:
         }
         if "path_ranges" in tel:
             map_obj["path_ranges"] = tel["path_ranges"]
+        if "math_interruptions" in tel:
+            map_obj["math_interruptions"] = tel["math_interruptions"]
         payload = json.dumps(map_obj, separators=(",", ":"), sort_keys=True)
         pub_hex, sig_hex = sign_payload(payload)
         cert["signature"] = sig_hex

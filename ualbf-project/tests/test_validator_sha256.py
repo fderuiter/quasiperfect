@@ -224,16 +224,20 @@ def test_pure_specification_matches_proof_manifest():
     theorems = manifest.get("theorems", [])
     assert len(theorems) > 0, "No theorems found in proof_manifest.json"
 
+    computed_by_file: dict[str, str] = {}
     for thm in theorems:
-        proof_file = base_dir / "lean4-proofs" / thm["file"]
-        assert proof_file.exists(), f"Proof file missing: {proof_file}"
-
-        file_bytes = proof_file.read_bytes()
+        rel_file = thm["file"]
+        if rel_file not in computed_by_file:
+            proof_file = base_dir / "lean4-proofs" / rel_file
+            assert proof_file.exists(), f"Proof file missing: {proof_file}"
+            computed_by_file[rel_file] = pure_lean_sha256_emulated(
+                proof_file.read_bytes()
+            )
 
         # Pure specification payload computation
-        computed_hash = pure_lean_sha256_emulated(file_bytes)
+        computed_hash = computed_by_file[rel_file]
         expected_hash = thm["checksum"]
 
         assert computed_hash == expected_hash, (
-            f"Mismatch for theorem {thm['name']} in file {thm['file']}: computed {computed_hash}, expected {expected_hash}"
+            f"Mismatch for theorem {thm['name']} in file {rel_file}: computed {computed_hash}, expected {expected_hash}"
         )

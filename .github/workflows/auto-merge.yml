@@ -18,6 +18,7 @@ jobs:
   classify:
     name: Classify PR Eligibility
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
@@ -29,15 +30,18 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
 
       - name: Fetch PR files
         id: files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
           gh api --paginate \
-            "repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100" \
+            "repos/${REPO}/pulls/${PR_NUMBER}/files?per_page=100" \
             --jq '.[] | .filename, (.previous_filename // empty)' > pr_files.txt
           if [ ! -s pr_files.txt ] || ! grep -q '[^[:space:]]' pr_files.txt; then
             echo "ERROR: PR file list is empty; failing closed and blocking auto-merge." >&2
@@ -87,6 +91,7 @@ jobs:
   auto-approve-merge:
     name: Auto Approve and Merge
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: classify
     if: needs.classify.outputs.eligible == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     permissions:

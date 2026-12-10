@@ -30,33 +30,33 @@ reflecting the logical dependency structure of the proofs:
   \item \textbf{QPN layer:}
     Domain-specific theorems that depend on the QPN equation
     $\sigma(N) = 2N+1$, including parity and basic properties
-    (\texttt{QPN/BasicProperties.lean}), explicitly conditional
-    ABC-to-QPN bridge theorems (\texttt{QPN/ABCBridge.lean}, parameterized
+    (\texttt{QPN/\allowbreak{}BasicProperties.\allowbreak{}lean}), explicitly conditional
+    ABC-to-QPN bridge theorems (\texttt{QPN/\allowbreak{}ABCBridge.\allowbreak{}lean}, parameterized
     by \texttt{ABCConjectureStatement} and never treated as unconditional
     proofs), exact prime-power valuations
-    (\texttt{QPN/Valuation.lean}), the modulo-8 obstruction
-    (\texttt{QPN/Obstruction.lean}), Touchard modulo-24 congruences
-    (\texttt{QPN/TouchardQPN.lean}), smoothness bounds
-    (\texttt{QPN/SmoothnessBound.lean}), abundancy and Euler-ceiling
-    bounds (\texttt{QPN/AbundancyBound.lean}), the Prasad--Sunitha bound
-    (\texttt{QPN/PrasadSunitha.lean}), pure-kernel factor-count
-    certificates (\texttt{QPN/HagisCohenCert.lean} and
-    \texttt{QPN/Coprime3Omega8Cert.lean}, verified without
-    \texttt{sorry}, custom axioms, or \texttt{native\_decide}), and the
+    (\texttt{QPN/\allowbreak{}Valuation.\allowbreak{}lean}), the modulo-8 obstruction
+    (\texttt{QPN/\allowbreak{}Obstruction.\allowbreak{}lean}), Touchard modulo-24 congruences
+    (\texttt{QPN/\allowbreak{}TouchardQPN.\allowbreak{}lean}), smoothness bounds
+    (\texttt{QPN/\allowbreak{}SmoothnessBound.\allowbreak{}lean}), abundancy and Euler-ceiling
+    bounds (\texttt{QPN/\allowbreak{}AbundancyBound.\allowbreak{}lean}), the Prasad--Sunitha bound
+    (\texttt{QPN/\allowbreak{}PrasadSunitha.\allowbreak{}lean}), pure-kernel factor-count
+    certificates (\texttt{QPN/\allowbreak{}HagisCohenCert.\allowbreak{}lean} and
+    \texttt{QPN/\allowbreak{}Coprime3Omega8Cert.\allowbreak{}lean}, verified without
+    \texttt{sorry}, custom axioms, or \texttt{native\_\allowbreak{}decide}), and the
     pure-kernel sharded 7-prime reflective verifier
-    (\texttt{QPN/Div3Omega8Core.lean} and
-    \texttt{QPN/Div3Omega8Verifier.lean}).
+    (\texttt{QPN/\allowbreak{}Div3Omega8Core.\allowbreak{}lean} and
+    \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}).
 
   \item \textbf{Engine and Certificate layers:}
     Soundness proofs governing the computational search space---including
-    \texttt{Engine/Bipartition.lean}, \texttt{Engine/SieveSoundness.lean},
-    \texttt{Engine/Obstruction.lean}, \texttt{Engine/CyclotomicGraph.lean},
-    \texttt{Engine/SearchMonad.lean}, and the modular congruence bridges
-    (\texttt{Engine/Mod3Bridge.lean}, \texttt{Engine/Mod5Bridge.lean},
-    \texttt{Engine/Mod1155Bridge.lean}, and
-    \texttt{Engine/TouchardBridge.lean})---together with the compositional
+    \texttt{Engine/\allowbreak{}Bipartition.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}SieveSoundness.\allowbreak{}lean},
+    \texttt{Engine/\allowbreak{}Obstruction.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}CyclotomicGraph.\allowbreak{}lean},
+    \texttt{Engine/\allowbreak{}SearchMonad.\allowbreak{}lean}, and the modular congruence bridges
+    (\texttt{Engine/\allowbreak{}Mod3Bridge.\allowbreak{}lean}, \texttt{Engine/\allowbreak{}Mod5Bridge.\allowbreak{}lean},
+    \texttt{Engine/\allowbreak{}Mod1155Bridge.\allowbreak{}lean}, and
+    \texttt{Engine/\allowbreak{}TouchardBridge.\allowbreak{}lean})---together with the compositional
     sharded proof-tree certificate checker in
-    \texttt{Certificate/Soundness.lean}.
+    \texttt{Certificate/\allowbreak{}Soundness.\allowbreak{}lean}.
 \end{enumerate}
 Finally, root-level \texttt{FFI.lean} and \texttt{FFI\_\allowbreak{}generated.lean}
 modules expose the executable definitions
@@ -366,10 +366,10 @@ immediately pins down the smallest prime factor of any hypothetical
 \noindent
 In Lean~4 this is verified as
 \texttt{qpn\_\allowbreak{}omega7\_\allowbreak{}minFac\_\allowbreak{}eq\_\allowbreak{}3}
-in \texttt{QPN/PrasadSunitha.lean}.  Consequently, eliminating the
+in \texttt{QPN/\allowbreak{}PrasadSunitha.\allowbreak{}lean}.  Consequently, eliminating the
 $\omega(N) = 7$ case reduces entirely to the 3-divisible branch
 $3 \mid N$, which is targeted by the pure-kernel reflective verifier
-in \texttt{QPN/Div3Omega8Verifier.lean} (\cref{subsec:div3_omega8_verifier}).
+in \texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean} (\cref{subsec:div3_omega8_verifier}).
 
 \paragraph{Smoothness lower bound on $\sigma(N) = 2N + 1$.}
 Combining the Legendre--Cattaneo modulo-8 obstruction (\cref{thm:mod8}),
@@ -1002,10 +1002,10 @@ proves their soundness purely from standard Lean axioms (zero
 
 \noindent
 The structural induction step is proved as
-\texttt{UALBF.QPN.Div3Omega8.checkSkeletonNode\_\allowbreak{}sound}, and
+\texttt{UALBF.\allowbreak{}QPN.\allowbreak{}Div3Omega8.\allowbreak{}checkSkeletonNode\_\allowbreak{}sound}, and
 the top-level soundness theorem is
-\texttt{UALBF.QPN.Div3Omega8.checkDiv3Omega8\_\allowbreak{}sound} in
-\texttt{QPN/Div3Omega8Verifier.lean}.  Every rule accepted by the
+\texttt{UALBF.\allowbreak{}QPN.\allowbreak{}Div3Omega8.\allowbreak{}checkDiv3Omega8\_\allowbreak{}sound} in
+\texttt{QPN/\allowbreak{}Div3Omega8Verifier.\allowbreak{}lean}.  Every rule accepted by the
 checker is backed by an existing kernel-verified Lean~4 theorem,
 including $v_3(N) \ge 4$ (\texttt{val\_\allowbreak{}3\_\allowbreak{}ge\_\allowbreak{}4}),
 Cattaneo modulo-8 and Hagis--Cohen modulo-3 valuation obstructions,

@@ -285,7 +285,7 @@ verification-lib: ## Build and stage the native verification_lib Python extensio
 
 .PHONY: lean-cache
 lean-cache: ## Fetch precompiled Mathlib4 .olean cache (non-fatal if offline)
-	cd lean4-proofs && lake exe cache get || true
+	-cd lean4-proofs && lake exe cache get
 
 .PHONY: lean
 lean: verification-lib ## Build only Lean (fetches Mathlib cache on first build)

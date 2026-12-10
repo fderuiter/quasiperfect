@@ -25,6 +25,7 @@ jobs:
   detect-changes:
     name: Detect Changed Paths
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -40,6 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
 
       - name: Classify Changed Files
         id: changes
@@ -53,11 +55,13 @@ jobs:
           enable_full_verification() {
             local reason="$1"
             echo "${reason}"
-            echo "core=true" >> "$GITHUB_OUTPUT"
-            echo "python=true" >> "$GITHUB_OUTPUT"
-            echo "paper=true" >> "$GITHUB_OUTPUT"
-            echo "frontend=true" >> "$GITHUB_OUTPUT"
-            echo "site_lockfile_without_flake=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "core=true"
+              echo "python=true"
+              echo "paper=true"
+              echo "frontend=true"
+              echo "site_lockfile_without_flake=false"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           }
 
@@ -91,9 +95,12 @@ jobs:
   verify-static-linters:
     name: Verify Static Linters & Docs
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [detect-changes]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Verify GitHub Action SHA Pins
         run: python3 ualbf-project/scripts/check_action_pins.py
@@ -134,10 +141,13 @@ jobs:
   core-gating:
     name: Core Nix Verification Gating
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -160,20 +170,27 @@ jobs:
       - name: Run Formatting Check
         run: nix build ".#checks.${NIX_ARCH}.formatting"
 
-      - name: Run Warnings Check
-        run: nix build ".#checks.${NIX_ARCH}.warnings"
-
       - name: Run Rust Literals Check
         run: nix build ".#checks.${NIX_ARCH}.rust-literals"
 
       - name: Run LaTeX Paper Verification
-        run: nix build ".#checks.${NIX_ARCH}.latex-paper"
+        run: |
+          set -o pipefail
+          if ! nix build ".#checks.${NIX_ARCH}.latex-paper" > /tmp/latex-paper.log 2>&1; then
+            cat /tmp/latex-paper.log
+            ERR_SUMMARY=$(tail -n 25 /tmp/latex-paper.log | tr '\n' ' ' | sed 's/  */ /g')
+            echo "::error title=LaTeX Paper Verification Failed::${ERR_SUMMARY}"
+            exit 1
+          fi
+
+      - name: Run Warnings Check
+        run: nix build ".#checks.${NIX_ARCH}.warnings"
 
       - name: Prepare Lean Artifact
         if: success()
         run: |
           OUT_PATH=$(nix build ".#checks.${NIX_ARCH}.warnings" --no-link --print-out-paths)
-          tar -czf "${{ runner.temp }}/lean-lake.tar.gz" -C "$OUT_PATH" .lake
+          tar -czf "${RUNNER_TEMP}/lean-lake.tar.gz" -C "$OUT_PATH" .lake
 
       - name: Upload Pre-built Lean Objects
         if: success()
@@ -204,6 +221,7 @@ jobs:
   attest-paper:
     name: Attest Compiled Paper Provenance
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [core-gating]
     if: github.event_name != 'pull_request'
     permissions:
@@ -227,10 +245,13 @@ jobs:
   build-verification-lib:
     name: Build verification-lib Extension
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [detect-changes]
     if: needs.detect-changes.outputs.core == 'true' || needs.detect-changes.outputs.python == 'true' || needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -261,6 +282,7 @@ jobs:
   verify-rust-quality:
     name: Verify Rust Quality & Sync
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: [detect-changes, core-gating, build-verification-lib]
     if: needs.detect-changes.outputs.core == 'true'
     env:
@@ -270,6 +292,8 @@ jobs:
       GIT_HASH: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -342,6 +366,7 @@ jobs:
   verify-rust-release-tests:
     name: Run Rust Release Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: [detect-changes, core-gating, build-verification-lib]
     if: needs.detect-changes.outputs.core == 'true'
     env:
@@ -351,6 +376,8 @@ jobs:
       GIT_HASH: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -395,6 +422,7 @@ jobs:
           nix develop --command bash -euo pipefail -c "
             cd ualbf-project
             cargo build --release --bin ualbf_engine
+            (cd lean4-proofs && lake build validator)
             TMP_BUNDLE=\$(mktemp -d)
             trap 'rm -rf \"\$TMP_BUNDLE\"' EXIT
             ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 \"\$TMP_BUNDLE/bundle\" --shard-depth 2 --threads 2
@@ -413,10 +441,13 @@ jobs:
   verify-python:
     name: Run Python Quality Checks
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     needs: [build-verification-lib, detect-changes]
     if: needs.detect-changes.outputs.python == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -424,6 +455,12 @@ jobs:
           cache-role: devshell
           gc-max-store-size-linux: 4G
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust Cache
+        uses: ./.github/actions/setup-rust-cache
+        with:
+          workspaces: ualbf-project
+          shared-key: verification-lib
 
       - name: Download Pre-built verification-lib
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -445,10 +482,13 @@ jobs:
   verify-paper-sync:
     name: Verify Paper Macros & Compliance
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [detect-changes, build-verification-lib]
     if: needs.detect-changes.outputs.paper == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -469,10 +509,13 @@ jobs:
   verify-frontend:
     name: Verify Frontend (Static, Playwright Axe, Lighthouse)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: [detect-changes]
     if: needs.detect-changes.outputs.frontend == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Nix & Cache
         uses: ./.github/actions/setup-nix
@@ -555,11 +598,11 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
-          rm -rf "${{ runner.temp }}/static-site"
-          mkdir -p "${{ runner.temp }}/static-site/dist"
-          cp -a site/dist/. "${{ runner.temp }}/static-site/dist/"
+          rm -rf "${RUNNER_TEMP}/static-site"
+          mkdir -p "${RUNNER_TEMP}/static-site/dist"
+          cp -a site/dist/. "${RUNNER_TEMP}/static-site/dist/"
           (
-            cd "${{ runner.temp }}/static-site/dist"
+            cd "${RUNNER_TEMP}/static-site/dist"
             find . -type f -print0 \
               | LC_ALL=C sort -z \
               | xargs -0 -r sha256sum \
@@ -604,6 +647,7 @@ jobs:
   ci-gate:
     name: Verification Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs:
       - detect-changes
       - verify-static-linters
