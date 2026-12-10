@@ -155,9 +155,9 @@ export function checkRaycastPresets({ siteDir, ualbfDir, foundationsHtml, bigint
     } else {
       const tcbSrc = fs.readFileSync(tcbMdPath, 'utf-8');
       for (const requiredMarker of [
-        '## 3. Miller-Rabin Verification Boundaries',
-        'Inputs Below 2^64',
-        '12-base screening assumption',
+        '## 3. Formally Verified Primality, Compositeness, and Sidecar Resolution Witness Checking',
+        'checkPrimalityCert_sound',
+        'checkCompositenessWitness_sound',
       ]) {
         if (!tcbSrc.includes(requiredMarker)) {
           fail(`Missing expected TCB.md §3 marker "${requiredMarker}" in ${tcbMdPath}`);
