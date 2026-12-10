@@ -668,6 +668,72 @@ def _generate_manifest_impl(
         )
 
 
+_ROOT_UALBF_IMPORT_RE = re.compile(
+    r"^\s*import\s+(UALBF(?:\.[A-Za-z0-9_']+)+)\b", re.MULTILINE
+)
+
+
+def _extract_root_ualbf_imports(proof_dir: str) -> list[str]:
+    """Extract relative .lean file paths for all `import UALBF.*` modules in UALBF.lean."""
+    root_lean_path = os.path.join(proof_dir, "UALBF.lean")
+    if not os.path.exists(root_lean_path):
+        return []
+    with open(root_lean_path, encoding="utf-8") as f:
+        content = f.read()
+    modules: list[str] = []
+    seen: set[str] = set()
+    for match in _ROOT_UALBF_IMPORT_RE.finditer(content):
+        rel_path = match.group(1).replace(".", "/") + ".lean"
+        if rel_path not in seen:
+            seen.add(rel_path)
+            modules.append(rel_path)
+    return modules
+
+
+def _check_root_imports_parity(
+    proof_dir: str,
+    existing_registered_files: set[str],
+    old_manifest: dict[str, Any],
+    *,
+    check_mode: bool = False,
+    json_mode: bool = False,
+    json_out: TextIO | None = None,
+) -> None:
+    """Verify every module imported in lean4-proofs/UALBF.lean is registered in proof_manifest.json."""
+    if not (existing_registered_files and old_manifest.get("proof_files")):
+        return
+    imported_files = _extract_root_ualbf_imports(proof_dir)
+    if not imported_files:
+        return
+    normalized_registered = {
+        _normalize_lean_rel_path(path) for path in existing_registered_files
+    }
+    missing = [
+        rel_path
+        for rel_path in imported_files
+        if _normalize_lean_rel_path(rel_path) not in normalized_registered
+    ]
+    if not missing:
+        return
+    for rel_path in missing:
+        print(
+            f"ERROR: Lean module imported in UALBF.lean is missing from proof_manifest.json: {rel_path}",
+            file=sys.stderr,
+        )
+    if json_mode:
+        payload = _build_audit_json_payload(
+            check_mode=check_mode,
+            exit_code=cli_util.EXIT_MANIFEST_ERROR,
+            theorem_count=None,
+            verified_logic_hash=None,
+            verified_extension_hash=None,
+            failure_categories={"unmanifested_root_import": list(missing)},
+        )
+        cli_util.emit_json_result(payload, stream=json_out)
+        sys.exit(cli_util.EXIT_MANIFEST_ERROR)
+    sys.exit(1)
+
+
 def _check_unmanifested_proof_files(
     existing_registered_files: set[str],
     old_manifest: dict[str, Any],
@@ -747,6 +813,15 @@ def _generate_manifest_body(
     disk_proof_files = [
         rel_path for _, rel_path in lean_util.iter_lean_proof_files(proof_dir)
     ]
+
+    _check_root_imports_parity(
+        proof_dir,
+        existing_registered_files,
+        old_manifest,
+        check_mode=check_mode,
+        json_mode=json_mode,
+        json_out=json_out,
+    )
 
     _check_unmanifested_proof_files(
         existing_registered_files,
