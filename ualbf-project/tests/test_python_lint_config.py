@@ -62,6 +62,7 @@ EXPECTED_RUFF_SRC = [
 
 EXPECTED_E402_PER_FILE_IGNORES = {
     "ualbf-project/paper/ingest_cert.py": ["E402"],
+    "ualbf-project/rust-engine/run_gui.py": ["E402"],
     "ualbf-project/scripts/export_lean_specs.py": ["E402"],
     "ualbf-project/scripts/validate_docs.py": ["E402"],
     "ualbf-project/scripts/validate_paper.py": ["E402"],

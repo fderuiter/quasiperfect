@@ -3,6 +3,8 @@ Modular unit and headless pipeline integration tests for terminal dashboard (run
 """
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -700,3 +702,48 @@ def test_trace_helpers_handle_ndjson_search_events(monkeypatch, tmp_path):
     assert "SEARCH SUMMARY (NON-EXHAUSTIVE PROTOTYPE)" in output
     assert "Search Complete (Non-Exhaustive)" in output
     assert "10^35 < N < 10^37" in output
+
+
+# ==============================================================================
+# 5. Standalone CLI Subprocess Bootstrap Tests
+# ==============================================================================
+
+
+@pytest.mark.parametrize("flag", ["--version", "--help"])
+@pytest.mark.parametrize("cwd_kind", ["rust_engine", "project_root", "tmp_path"])
+def test_run_gui_standalone_subprocess_without_pythonpath(tmp_path, cwd_kind, flag):
+    """Invoke run_gui.py directly without PYTHONPATH from multiple working directories."""
+    script_path = rust_engine_dir / "run_gui.py"
+    if cwd_kind == "rust_engine":
+        cwd = rust_engine_dir
+        script_arg = "run_gui.py"
+    elif cwd_kind == "project_root":
+        cwd = rust_engine_dir.parent
+        script_arg = str(Path("rust-engine") / "run_gui.py")
+    else:
+        cwd = tmp_path
+        script_arg = str(script_path)
+
+    clean_env = os.environ.copy()
+    clean_env.pop("PYTHONPATH", None)
+
+    result = subprocess.run(
+        [sys.executable, script_arg, flag],
+        cwd=cwd,
+        env=clean_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, (
+        f"run_gui.py {flag} failed from {cwd} (exit {result.returncode}):\n"
+        f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
+    )
+    assert "ModuleNotFoundError" not in result.stderr
+    if flag == "--version":
+        assert run_gui.__version__ in result.stdout
+        assert run_gui._ENGINE_NAME in result.stdout
+    else:
+        assert "UALBF Engine Dashboard" in result.stdout
+        assert "--headless" in result.stdout

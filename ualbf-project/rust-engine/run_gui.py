@@ -44,6 +44,11 @@ import threading
 import time
 from typing import Any
 
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_SCRIPT_DIR)
+if _PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, _PROJECT_ROOT)
+
 from dashboard import cli as _dashboard_cli
 from dashboard.cli import (
     _ENGINE_NAME,
@@ -94,8 +99,6 @@ from dashboard.rendering import (
 )
 from dashboard.telemetry import TelemetryMixin
 from dashboard.trace_writer import TraceWriterMixin
-
-_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def get_dashboard_telemetry_interval() -> int:
