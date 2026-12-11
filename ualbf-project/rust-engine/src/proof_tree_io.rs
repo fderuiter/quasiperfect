@@ -57,6 +57,10 @@ pub enum CertLeafReason {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         z_witness: Option<CertFactorizationWitness>,
     },
+    Mod16Conservation {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        z_witness: Option<CertFactorizationWitness>,
+    },
     PrasadSunitha {
         prime_limit: u64,
         components: Vec<u64>,

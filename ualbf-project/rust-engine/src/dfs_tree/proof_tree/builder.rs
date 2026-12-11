@@ -3,8 +3,8 @@ use super::leaves::{
     ProofTreeBuildCtx,
 };
 use super::math::{
-    cert_count_special_exact, cert_dynamic_next_prime_upper_bound, cert_is_prime, cert_next_odd,
-    cert_sigma_nat_u128, cert_uint_isqrt,
+    cert_dynamic_next_prime_upper_bound, cert_is_prime, cert_next_odd, cert_sigma_nat_u128,
+    cert_uint_isqrt,
 };
 use super::state::CertBranchState;
 use super::ProofTreeError;
@@ -342,13 +342,8 @@ pub(in crate::dfs_tree) fn cert_bipartition_leaf_reason_with_state(
         return Ok(CertLeafReason::Mod5Reachability { z_witness });
     }
 
-    let parity_dead = if z == 1 {
-        cert_count_special_exact(&state.exact_vals).is_multiple_of(2)
-    } else {
-        (s_total % Uint::from_u64(4)).as_u64() != 3
-    };
-    if parity_dead {
-        return Ok(CertLeafReason::SpecialFactorParity { z_witness });
+    if (s_total % Uint::from_u64(16)).as_u64() != 3 {
+        return Ok(CertLeafReason::Mod16Conservation { z_witness });
     }
 
     Ok(CertLeafReason::DirectCheck { z_witness })

@@ -119,6 +119,7 @@ pub(crate) fn write_leaf_reason(out: &mut String, reason: &CertLeafReason) {
         CertLeafReason::TouchardMod72 { .. } => out.push_str(".touchardMod72"),
         CertLeafReason::Mod5Reachability { .. } => out.push_str(".mod5Reachability"),
         CertLeafReason::SpecialFactorParity { .. } => out.push_str(".specialFactorParity"),
+        CertLeafReason::Mod16Conservation { .. } => out.push_str(".mod16Conservation"),
         CertLeafReason::PrasadSunitha {
             prime_limit,
             components,

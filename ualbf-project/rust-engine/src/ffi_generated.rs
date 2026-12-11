@@ -1,7 +1,7 @@
 // AUTO-GENERATED from Lean metadata. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1";
+    "e21a2d5793af672a2c158b83f70059b9f4b7acee9e9e96ccfa8811895d5e0381";
 
 pub const LIMB_COUNT: usize = 8;
 

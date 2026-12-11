@@ -183,7 +183,7 @@ impl<'a> EvalContext<'a> {
             );
         }
 
-        // Special-factor parity check backed by `qpn_odd_special_factors`.
+        // ℤ/4ℤ mod-16 conservation check backed by `qpn_mod16_conservation`.
         let next_omitted_mod4_eq1_val = match next_omitted_p_val.max(5) % 4 {
             1 => next_omitted_p_val.max(5),
             0 => next_omitted_p_val.max(5).saturating_add(1),
@@ -195,8 +195,9 @@ impl<'a> EvalContext<'a> {
             .checked_mul(next_omitted_mod4_eq1)
             .and_then(|sq| curr.n_l.checked_mul(sq))
             .is_some_and(|prod| prod <= *self.target_bound);
-        if pd::dispatch_special_factor_parity_check(
-            curr.special_factor_parity,
+        if pd::dispatch_mod16_conservation_check(
+            curr.sigma_chi16,
+            omitted_prime_fits,
             omitted_mod4_eq1_fits,
             mask,
             last,
@@ -204,8 +205,8 @@ impl<'a> EvalContext<'a> {
         ) {
             return self.prune_abundance(
                 curr,
-                crate::trace::PruneReason::SpecialFactorParity,
-                "lean: UALBF.QPN.PrasadSunitha.qpn_odd_special_factors",
+                crate::trace::PruneReason::Mod16Conservation,
+                "lean: UALBF.QPN.PrasadSunitha.qpn_mod16_conservation",
             );
         }
         true

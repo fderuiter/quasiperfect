@@ -11,7 +11,9 @@ FORBIDDEN_TOKENS = ("Lean.ofReduceBool", "sorryAx", "native_decide")
 CERT_MODULE = "UALBF.Certificate.Bound10Cert"
 AUDIT_MODULES = (
     CERT_MODULE,
+    "UALBF.Pure.Arithmetic",
     "UALBF.Pure.MultiplicativeOrder",
+    "UALBF.QPN.Obstruction",
     "UALBF.QPN.Valuation",
     "UALBF.QPN.ValuationOrderCert",
     "UALBF.QPN.Div3Omega8Verifier",
@@ -28,6 +30,10 @@ TARGET_THEOREMS = (
     "UALBF.Certificate.Soundness.checkCert_sound",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
     "UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10",
+    "UALBF.Pure.Arithmetic.chi16_mul_hom",
+    "UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8",
+    "UALBF.QPN.Obstruction.qpn_mod_16_eq_3",
+    "UALBF.QPN.PrasadSunitha.qpn_mod16_conservation",
     "UALBF.Pure.MultiplicativeOrder.prime_dvd_sigma_prime_pow_iff_dvd_of_dvd_sub_one",
     "UALBF.Pure.MultiplicativeOrder.prime_dvd_sigma_prime_pow_iff_orderOf_dvd",
     "UALBF.Pure.MultiplicativeOrder.prime_dvd_sigma_prime_pow_of_mod_pow_eq_one",

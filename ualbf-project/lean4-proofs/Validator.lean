@@ -497,6 +497,9 @@ instance : FromJson LeafReason where
     | "special_factor_parity" =>
       let zWitness ← getOptFactorizationWitnessField j "z_witness"
       pure (.specialFactorParity zWitness)
+    | "mod16_conservation" =>
+      let zWitness ← getOptFactorizationWitnessField j "z_witness"
+      pure (.mod16Conservation zWitness)
     | "prasad_sunitha" =>
       let primeLimit ← getNatField j "prime_limit"
       let components ← getNatListField j "components"

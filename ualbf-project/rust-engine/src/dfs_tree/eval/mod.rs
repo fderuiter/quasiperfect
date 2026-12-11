@@ -268,7 +268,7 @@ pub(super) fn phase2_and_4_fused_with_trace(
             sigma_mod24: backbone.sigma_mod24[i] as u32,
             sigma_mod72: (comp.sigma % Uint::from_u64(72)).as_u32() as u8,
             sigma_mod5: (comp.sigma % Uint::from_u64(5)).as_u32() as u8,
-            special_factor_parity: u8::from(comp.p % 4 == 1 && comp.two_e % 4 == 2),
+            sigma_chi16: crate::pruning_dispatch::chi16_of_sigma(comp.sigma).unwrap_or(0),
             euler_num: Uint::from_u64(comp.p),
             euler_den: Uint::from_u64(comp.p - 1),
             euler_overflowed: false,

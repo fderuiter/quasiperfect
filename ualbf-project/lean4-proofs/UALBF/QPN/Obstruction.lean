@@ -140,30 +140,24 @@ theorem legendre_cattaneo_obstruction {n q : ℕ}
     exact h_val
 
 
-theorem qpn_mod_4_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 4 = 3 := by
+theorem qpn_mod_16_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 16 = 3 := by
   have ⟨h_odd, m, hm_sq⟩ := qpn_is_odd_square h_qpn
   have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
-  have h_decide : ∀ (x : ZMod 4), x.val % 2 = 1 → 2 * x ^ 2 + 1 = 3 := by decide
-  have h_m_val : (m : ZMod 4).val % 2 = 1 := by
-    rw [ZMod.val_natCast]
-    have hn1 : N % 2 = 1 := by rcases h_odd with ⟨k, rfl⟩; omega
-    have _hm1 : m % 2 = 1 := by
-      have h_m2 : (m : ZMod 2)^2 = 1 := by
-        have h1 : (N : ZMod 2) = 1 := by rw [←ZMod.natCast_mod N 2, hn1]; rfl
-        have h_cast : (N : ZMod 2) = (m : ZMod 2)^2 := by rw [hm_sq]; push_cast; rfl
-        rw [←h_cast, h1]
-      have h_decide2 : ∀ (x : ZMod 2), x^2 = 1 → x = 1 := by decide
-      have h_m2_1 : (m : ZMod 2) = 1 := h_decide2 (m : ZMod 2) h_m2
-      have h_m_val2 : (m : ZMod 2).val = (1 : ZMod 2).val := by rw [h_m2_1]
-      rw [ZMod.val_natCast] at h_m_val2
-      exact h_m_val2
-    omega
-  have h_sigma_zmod : (sigma N : ZMod 4) = 3 := by
-    push_cast [h_sigma]
-    exact h_decide (m : ZMod 4) h_m_val
-  have h_val : (sigma N : ZMod 4).val = (3 : ZMod 4).val := by rw [h_sigma_zmod]
-  rw [ZMod.val_natCast] at h_val
-  exact h_val
+  have hm1 : m % 2 = 1 := by
+    rcases h_odd with ⟨k, hk⟩
+    have h_mod2 : m ^ 2 % 2 = 1 := by omega
+    have hm_cases : m % 2 = 0 ∨ m % 2 = 1 := by omega
+    rcases hm_cases with h0 | h1
+    · exfalso
+      have : m ^ 2 % 2 = 0 := by rw [pow_two, Nat.mul_mod, h0]
+      omega
+    · exact h1
+  rw [h_sigma]
+  exact UALBF.Pure.Arithmetic.two_mul_odd_sq_add_one_mod_16 hm1
+
+theorem qpn_mod_4_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N) : sigma N % 4 = 3 := by
+  have h16 := qpn_mod_16_eq_3 h_qpn
+  omega
 
 theorem qpn_mod_5_eq_1 {N : ℕ} (h_qpn : IsQuasiperfect N) (h_5_dvd : 5 ∣ N) : sigma N % 5 = 1 := by
   have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn

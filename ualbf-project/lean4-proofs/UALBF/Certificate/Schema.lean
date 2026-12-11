@@ -52,6 +52,7 @@ inductive LeafReason where
   | touchardMod72 (zWitness : Option FactorizationWitness := none)
   | mod5Reachability (zWitness : Option FactorizationWitness := none)
   | specialFactorParity (zWitness : Option FactorizationWitness := none)
+  | mod16Conservation (zWitness : Option FactorizationWitness := none)
   | prasadSunitha (primeLimit : Nat) (components : List Nat)
   | eulerCeiling
   | coprime3Omega8 (primeLimit : Nat) (components : List Nat)
