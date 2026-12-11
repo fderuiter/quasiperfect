@@ -15,6 +15,7 @@ import UALBF.Pure.Fixed64
 import UALBF.Pure.ABCConjecture
 import UALBF.Pure.MultiplicativeOrder
 import UALBF.Pure.QuadraticObstruction
+import UALBF.Pure.DiophantinePower
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties
@@ -35,6 +36,7 @@ import UALBF.QPN.SmallestPrimeBound
 import UALBF.QPN.MultiplicityBounds
 import UALBF.QPN.Div3Omega8Core
 import UALBF.QPN.Div3Omega8Verifier
+import UALBF.QPN.SigmaDiophantine
 
 -- Layer 3: Engine Verification
 import UALBF.Engine.SearchState

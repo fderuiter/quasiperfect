@@ -600,6 +600,17 @@ CORE_THEOREMS = [
     "UALBF.Engine.Obstruction.qpn_sigma_mod_2565726409",
     "UALBF.Engine.Obstruction.qpn_sigma_mod_1681",
     "UALBF.Engine.Obstruction.qpn_sigma_mod_3418801",
+    "UALBF.Pure.DiophantinePower.isUnit_iff_eq_one_or_neg_one",
+    "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_cube_iff",
+    "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_five_iff",
+    "UALBF.Pure.DiophantinePower.sigma_prime_sq_not_square",
+    "UALBF.Pure.DiophantinePower.sigma_prime_pow_four_isSquare_iff",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_square",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_cube",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_fifth_power",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_mod_48",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_exp_dvd",
 ]
 
 CONJECTURAL_THEOREMS = [

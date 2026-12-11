@@ -140,7 +140,7 @@ def main():
                         ):
                             continue
                         if b == "43" and re.search(
-                            r"(\{|\[|/|P14|largestPrimeFactor|43\s*≤|quadResidues|quadResiduesNonzero|p\s*:=\s*43)",
+                            r"(\{|\[|/|P14|largestPrimeFactor|43\s*≤|quadResidues|quadResiduesNonzero|p\s*:=\s*43|%\s*48\s*=\s*43|hu43)",
                             code_line,
                         ):
                             continue
