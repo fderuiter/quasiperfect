@@ -135,12 +135,13 @@ def main():
                 for line_idx, code_line in enumerate(lines):
                     for b in bounds:
                         if b == "15" and re.search(
-                            r"(gcd\s*15|∣\s*15|\|\s*15|Coprime\s*15|coprime\s*to\s*15|P14)",
+                            r"(gcd\s*15|∣\s*15|\|\s*15|Coprime\s*15|coprime\s*to\s*15|P14|quadResidues\s*29)",
                             code_line,
                         ):
                             continue
                         if b == "43" and re.search(
-                            r"(\{|\[|/|P14|largestPrimeFactor|43\s*≤)", code_line
+                            r"(\{|\[|/|P14|largestPrimeFactor|43\s*≤|quadResidues|quadResiduesNonzero|p\s*:=\s*43)",
+                            code_line,
                         ):
                             continue
                         if b == "10000" and "/" in code_line:

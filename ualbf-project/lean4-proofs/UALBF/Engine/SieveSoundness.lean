@@ -3,7 +3,6 @@ import UALBF.Basic
 import UALBF.Pure.Arithmetic
 import UALBF.Engine.Bipartition
 import UALBF.QPN.Obstruction
-import UALBF.Engine.Obstruction
 
 /-!
 # Engine: Sieve Soundness
@@ -14,7 +13,7 @@ is mathematically sound. The ExactValuation definition lives in Basic.lean.
 
 namespace UALBF.Engine.SieveSoundness
 
-open UALBF UALBF.QPN.Obstruction UALBF.Engine.Bipartition UALBF.Engine.Obstruction
+open UALBF UALBF.QPN.Obstruction UALBF.Engine.Bipartition
 
 /--
   Exact Divisibility implies Sigma Divisibility.
@@ -96,8 +95,9 @@ instance : ModularSieve 3 where
   forbidden_implies_dvd _p _e h := Nat.dvd_of_mod_eq_zero h
   obstruction N h_qpn h_cond := by
     intro h_dvd
-    have h_mod_zero : sigma N % 3 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
-    exact qpn_sigma_mod_3 h_qpn (Nat.dvd_of_mod_eq_zero h_cond) h_mod_zero
+    have _h_mod_zero : sigma N % 3 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
+    have _h_eq := qpn_mod_3_eq_1 h_qpn (Nat.dvd_of_mod_eq_zero h_cond)
+    omega
 
 /--
   Soundness of the Rust Engine's Modulo-3 Sieve.
@@ -117,11 +117,8 @@ instance ModularSieve9 : ModularSieve 3 where
   obstruction N h_qpn h_cond := by
     intro h_dvd
     have h_9_dvd_N : 9 ∣ N := Nat.dvd_of_mod_eq_zero h_cond
-    have h_3_dvd_N : 3 ∣ N := dvd_trans (by decide : 3 ∣ 9) h_9_dvd_N
-    have h_mod : sigma N % 9 = 0 ∨ sigma N % 9 = 3 ∨ sigma N % 9 = 6 := by
-      have _h_mod_3 : sigma N % 3 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
-      omega
-    have ⟨_hn0, _hn3, _hn6⟩ := qpn_sigma_mod_9 h_qpn h_3_dvd_N
+    have _h_mod_3 : sigma N % 3 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
+    have _h_eq := qpn_mod_9_eq_1 h_qpn h_9_dvd_N
     omega
 
 /--
@@ -142,7 +139,7 @@ instance ModularSieve5 : ModularSieve 5 where
   obstruction N h_qpn _h_cond := by
     intro h_dvd
     have h_mod_zero : sigma N % 5 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
-    exact (qpn_sigma_mod_5 h_qpn).1 h_mod_zero
+    exact (qpn_mod_5_neq h_qpn).1 h_mod_zero
 
 /--
   Soundness of the Rust Engine's Modulo-5 Sieve.
@@ -161,7 +158,7 @@ instance ModularSieve7 : ModularSieve 7 where
   obstruction N h_qpn _h_cond := by
     intro h_dvd
     have h_mod_zero : sigma N % 7 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
-    exact (qpn_sigma_mod_7 h_qpn).1 h_mod_zero
+    exact (qpn_mod_7_neq h_qpn).1 h_mod_zero
 
 /--
   Soundness of the Rust Engine's Modulo-7 Sieve.
@@ -180,7 +177,7 @@ instance ModularSieve13 : ModularSieve 13 where
   obstruction N h_qpn _h_cond := by
     intro h_dvd
     have h_mod_zero : sigma N % 13 = 0 := Nat.mod_eq_zero_of_dvd h_dvd
-    exact (qpn_sigma_mod_13 h_qpn).1 h_mod_zero
+    exact (qpn_mod_13_neq h_qpn).1 h_mod_zero
 
 /--
   Soundness of the Rust Engine's Modulo-13 Sieve.

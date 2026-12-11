@@ -1,5 +1,6 @@
 import Mathlib.NumberTheory.LegendreSymbol.QuadraticReciprocity
 import Mathlib.Data.ZMod.Basic
+import UALBF.Pure.QuadraticObstruction
 import UALBF.QPN.BasicProperties
 
 /-!
@@ -11,6 +12,7 @@ The universal modulo-8 obstruction for sigma divisors of QPNs.
 namespace UALBF.QPN.Obstruction
 
 open UALBF
+open UALBF.Pure.QuadraticObstruction
 open UALBF.QPN.BasicProperties
 
 theorem qpn_mod_3_eq_1 {n : ℕ} (h_qpn : IsQuasiperfect n) (h_3_dvd : 3 ∣ n) :
@@ -323,5 +325,91 @@ theorem qpn_mod_13_neq {N : ℕ} (h_qpn : IsQuasiperfect N) :
   · intro h_eq
     have h_zmod : (sigma N : ZMod 13) = 11 := by rw [← ZMod.natCast_mod (sigma N) 13, h_eq]; rfl
     exact h_sigma_zmod.2.2.2.2.2 h_zmod
+
+/-- Parametric odd-prime quadratic-residue obstruction for QPNs:
+    for every odd prime `q`, `σ(N) % q` lies in the `(q + 1) / 2`-element image
+    `quadResidues q` of `m ↦ (2 * m^2 + 1) % q`, and when `q ≡ 5` or `7 (mod 8)`
+    residue `0` is excluded by `legendre_cattaneo_obstruction`. -/
+theorem qpn_sigma_mod_prime_qr {N q : ℕ} (h_qpn : IsQuasiperfect N)
+    (hq_prime : q.Prime) (hq_odd : q ≠ 2) :
+    sigma N % q ∈ quadResidues q ∧
+      ((q % 8 = 5 ∨ q % 8 = 7) → sigma N % q ≠ 0) := by
+  constructor
+  · have ⟨_, m, hm_sq⟩ := qpn_is_odd_square h_qpn
+    have h_sigma : sigma N = 2 * m ^ 2 + 1 := by rw [h_qpn.2, hm_sq]
+    rw [h_sigma]
+    exact two_mul_sq_add_one_mod_mem_quadResidues hq_prime.pos
+  · intro hmod h0
+    have hdvd : q ∣ sigma N := Nat.dvd_of_mod_eq_zero h0
+    have hgood := legendre_cattaneo_obstruction h_qpn hq_prime hq_odd hdvd
+    omega
+
+theorem qpn_sigma_mod_17_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 17 ∈ quadResidues 17 :=
+  (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
+
+theorem qpn_sigma_mod_17_survival_card :
+    (quadResidues 17).card = 9 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_19_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 19 ∈ quadResidues 19 :=
+  (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
+
+theorem qpn_sigma_mod_19_survival_card :
+    (quadResidues 19).card = 10 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_23_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 23 ∈ quadResidues 23 ∧ sigma N % 23 ≠ 0 :=
+  have h := qpn_sigma_mod_prime_qr h_qpn (q := 23) (by norm_num) (by decide)
+  ⟨h.1, h.2 (by decide)⟩
+
+theorem qpn_sigma_mod_23_survival_card :
+    (quadResidues 23).card = 12 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_29_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 29 ∈ quadResidues 29 ∧ sigma N % 29 ≠ 0 :=
+  have h := qpn_sigma_mod_prime_qr h_qpn (q := 29) (by norm_num) (by decide)
+  ⟨h.1, h.2 (by decide)⟩
+
+theorem qpn_sigma_mod_29_survival_card :
+    (quadResidues 29).card = 15 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_31_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 31 ∈ quadResidues 31 ∧ sigma N % 31 ≠ 0 :=
+  have h := qpn_sigma_mod_prime_qr h_qpn (q := 31) (by norm_num) (by decide)
+  ⟨h.1, h.2 (by decide)⟩
+
+theorem qpn_sigma_mod_31_survival_card :
+    (quadResidues 31).card = 16 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_37_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 37 ∈ quadResidues 37 ∧ sigma N % 37 ≠ 0 :=
+  have h := qpn_sigma_mod_prime_qr h_qpn (q := 37) (by norm_num) (by decide)
+  ⟨h.1, h.2 (by decide)⟩
+
+theorem qpn_sigma_mod_37_survival_card :
+    (quadResidues 37).card = 19 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_41_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 41 ∈ quadResidues 41 :=
+  (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
+
+theorem qpn_sigma_mod_41_survival_card :
+    (quadResidues 41).card = 21 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
+
+theorem qpn_sigma_mod_43_survival {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    sigma N % 43 ∈ quadResidues 43 :=
+  (qpn_sigma_mod_prime_qr h_qpn (by norm_num) (by decide)).1
+
+theorem qpn_sigma_mod_43_survival_card :
+    (quadResidues 43).card = 22 := by
+  rw [card_quadResidues (by norm_num) (by decide)]
 
 end UALBF.QPN.Obstruction

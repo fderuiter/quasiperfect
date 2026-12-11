@@ -81,6 +81,9 @@ lean4-proofs/
 - **`UALBF/Pure/Zsigmondy.lean`**
   The formalization of the classical Zsigmondy's Theorem. This file elegantly combines the cyclotomic machinery to formally prove the existence of primitive prime divisors for the expression $p^n - 1$. 
 
+- **`UALBF/Pure/QuadraticObstruction.lean`**
+  Pure quadratic-residue image and lifted prime-power survival cardinality library (`card_quadImage`, `card_quadImageNonzero`, `card_lifted_prime_pow_survival`, `card_crt_disjoint_union_survival`). Proves closed-form survival counts in constant kernel time without `IsQuasiperfect` hypotheses.
+
 ---
 
 ### Layer 2: QPN (`UALBF/QPN/`)
@@ -96,7 +99,7 @@ lean4-proofs/
   Consolidates Cattaneo (1951) and Hagis & Cohen (1982) algebraic valuation constraints (`qpn_exp_mod8_3`, `qpn_exp_mod8_5`, `qpn_exp_mod8_1`, `qpn_exp_mod3_rule`, `qpn_exp_ge_four_of_mod`) and prime-specific lower bounds (`val_3_ge_4`, `val_5_ge_4`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_4`).
 
 - **`UALBF/QPN/ValuationObstruction.lean`**
-  Layered bridge above `UALBF/QPN/Valuation.lean` combining valuation lower bounds (`val_3_ge_4`, `val_5_ge_6`) with prime-power modular obstructions to prove `qpn_sigma_mod_1296_of_3_dvd`, `qpn_sigma_mod_250000_of_5_dvd`, and unconditional survival sets modulo 81 and modulo 25 (`qpn_sigma_mod_81_survival`, `qpn_sigma_mod_25_survival`).
+  Layered bridge above `UALBF/QPN/Valuation.lean` combining valuation lower bounds (`val_3_ge_4`, `val_5_ge_6`, `val_7_ge_4`, `val_11_ge_4`, `val_13_ge_6`) with prime-power modular obstructions via `qpn_sigma_mod_prime_pow_survival` to prove `qpn_sigma_mod_1296_of_3_dvd`, `qpn_sigma_mod_250000_of_5_dvd`, backward-compatible mod-81/25 survival sets, and un-truncated prime-power survival sets (`qpn_sigma_mod_15625_survival`, `qpn_sigma_mod_14641_survival`, `qpn_sigma_mod_4826809_survival`, `qpn_sigma_mod_194481_survival`, and lifted primes 17 through 43).
 
 - **`UALBF/QPN/PrasadSunitha.lean`**
   Formalizes the Prasad & Sunitha (2017) odd special-factors theorem (`qpn_odd_special_factors`), the Prasad-Sunitha bound ($\omega(N) \ge 15$ when $\gcd(N, 15) = 1$), the kernel-checked coprime-to-3 bound ($\omega(N) \ge 8$ when $\gcd(N, 3) = 1$), and the unconditional Hagis & Cohen (1982) 7-factor lower bound (`qpn_hagis1982_omega_bound`, $\omega(N) \ge 7$ for all quasiperfect numbers including 3-divisible cases).
@@ -195,6 +198,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/EulerProduct.lean`
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/MultiplicativeOrder.lean`
+- `UALBF/Pure/QuadraticObstruction.lean`
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/ABCBridge.lean`

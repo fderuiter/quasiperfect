@@ -88,7 +88,7 @@
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.Bipartition.prefix_sigma_coprime",
@@ -178,7 +178,7 @@
       "name": "UALBF.QPN.Obstruction.legendre_cattaneo_obstruction",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.BasicProperties.qpn_is_odd_square",
@@ -418,7 +418,7 @@
       "name": "UALBF.QPN.Obstruction.qpn_mod_16_eq_3",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.PrasadSunitha.qpn_mod16_conservation",
@@ -528,13 +528,13 @@
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_3",
       "file": "UALBF/Engine/Obstruction.lean",
       "status": "proven",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_9",
       "file": "UALBF/Engine/Obstruction.lean",
       "status": "proven",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.QPN.TouchardQPN.qpn_sigma_mod_24",
@@ -918,19 +918,19 @@
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_3",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_5",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_9",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.Mod3Bridge.ualbf_check_mod_3_soundness_ffi",
@@ -960,7 +960,7 @@
       "name": "UALBF.Engine.SieveSoundness.ModularSieve",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.QPN.AbundancyBound.lean_abundancy_starvation_theorem",
@@ -1032,19 +1032,19 @@
       "name": "UALBF.QPN.Obstruction.is_valid_mod_8",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.passes_raycast_sieve_spec",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.verified_passes_raycast_sieve",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.CyclotomicGraph.zsigmondy_odd_prime_preconditions",
@@ -1200,103 +1200,517 @@
       "name": "UALBF.QPN.Obstruction.qpn_mod_81_eq_1",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_1296_of_81_dvd",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_mod_15625_eq_1",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_250000_of_15625_dvd",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_mod_7_neq",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_mod_11_neq",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.Obstruction.qpn_mod_13_neq",
       "file": "UALBF/QPN/Obstruction.lean",
       "status": "proven",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_1296_of_3_dvd",
       "file": "UALBF/QPN/ValuationObstruction.lean",
       "status": "proven",
-      "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
     },
     {
       "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_250000_of_5_dvd",
       "file": "UALBF/QPN/ValuationObstruction.lean",
       "status": "proven",
-      "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
     },
     {
       "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_81_survival",
       "file": "UALBF/QPN/ValuationObstruction.lean",
       "status": "proven",
-      "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
     },
     {
       "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_25_survival",
       "file": "UALBF/QPN/ValuationObstruction.lean",
       "status": "proven",
-      "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_7",
       "file": "UALBF/Engine/Obstruction.lean",
       "status": "proven",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_11",
       "file": "UALBF/Engine/Obstruction.lean",
       "status": "proven",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_13",
       "file": "UALBF/Engine/Obstruction.lean",
       "status": "proven",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_7",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.SieveSoundness.rust_sieve_soundness_mod_13",
       "file": "UALBF/Engine/SieveSoundness.lean",
       "status": "proven",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "name": "UALBF.Engine.Mod1155Bridge.qpn_sigma_mod_1155_exclusions",
       "file": "UALBF/Engine/Mod1155Bridge.lean",
       "status": "proven",
       "checksum": "ba245f71dffe34dfde7b458c8f1b5a1e3622839e589e3dadf5c414db0552278b"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_quadImage",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_quadImageNonzero",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_quadResidues",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_quadResiduesNonzero",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_lifted_prime_pow_survival_gen",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_lifted_prime_pow_survival",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.Pure.QuadraticObstruction.card_crt_disjoint_union_survival",
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "status": "proven",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_prime_qr",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_17_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_17_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_19_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_19_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_23_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_23_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_29_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_29_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_31_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_31_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_37_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_37_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_41_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_41_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_43_survival",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.Obstruction.qpn_sigma_mod_43_survival_card",
+      "file": "UALBF/QPN/Obstruction.lean",
+      "status": "proven",
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_prime_pow_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_15625_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_15625_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_14641_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_14641_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_4826809_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_4826809_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_194481_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_194481_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_289_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_289_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_130321_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_130321_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_529_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_529_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_594823321_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_594823321_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_961_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_961_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_2565726409_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_2565726409_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_1681_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_1681_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_3418801_survival",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_3418801_survival_card",
+      "file": "UALBF/QPN/ValuationObstruction.lean",
+      "status": "proven",
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_17",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_19",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_23",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_29",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_31",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_37",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_41",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_43",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_15625",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_14641",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_4826809",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_194481",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_289",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_130321",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_529",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_594823321",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_961",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_2565726409",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_1681",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
+    },
+    {
+      "name": "UALBF.Engine.Obstruction.qpn_sigma_mod_3418801",
+      "file": "UALBF/Engine/Obstruction.lean",
+      "status": "proven",
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
@@ -1323,7 +1737,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "9d80df52e70a761a891991c3944ac89b3d82013bcea4ef6500bc8458dc8b45d1"
+      "checksum": "e608357b5ecfee9908b3adbe603b3c83956b1d21d075b15a6f78da67729eb0aa"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -1395,7 +1809,7 @@
     },
     {
       "file": "UALBF/Engine/Obstruction.lean",
-      "checksum": "b94f470a7d013415c025eccf2015dcbbe3f1821446da44e78ad7afe827a0851d"
+      "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
       "file": "UALBF/Engine/SearchMonad.lean",
@@ -1407,7 +1821,7 @@
     },
     {
       "file": "UALBF/Engine/SieveSoundness.lean",
-      "checksum": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "checksum": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     {
       "file": "UALBF/Engine/TouchardBridge.lean",
@@ -1452,6 +1866,10 @@
     {
       "file": "UALBF/Pure/MultiplicativeOrder.lean",
       "checksum": "8fb9fc9e48d19b4e0263a6da802344f19d01c33c286a0a11691ae5d809c0013a"
+    },
+    {
+      "file": "UALBF/Pure/QuadraticObstruction.lean",
+      "checksum": "416fd2387d872628834d487f91b863960a952f1e4123e29f253483edb4189993"
     },
     {
       "file": "UALBF/Pure/RationalBounds.lean",
@@ -1875,7 +2293,7 @@
     },
     {
       "file": "UALBF/QPN/Obstruction.lean",
-      "checksum": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "checksum": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     {
       "file": "UALBF/QPN/PrasadSunitha.lean",
@@ -1899,7 +2317,7 @@
     },
     {
       "file": "UALBF/QPN/ValuationObstruction.lean",
-      "checksum": "c2c521d42b989b7a5015a03ab2257b38149c1f02efc1bcbbfbc32cf47294beee"
+      "checksum": "d8544020f2c5b79d8b9354ddb42e087c55c6dc6f3a35a17e9eff422570f29d86"
     },
     {
       "file": "UALBF/QPN/ValuationOrderCert.lean",
@@ -1990,15 +2408,15 @@
     },
     "is_valid_mod_8": {
       "lean_theorem": "UALBF.QPN.Obstruction.is_valid_mod_8",
-      "theorem_hash": "481825f2b8fe6ac0681e04b98e4eadf3615ddd7ab12844bcfdc8136a6a7506df"
+      "theorem_hash": "efaa28063ca06f02dce3dfcc330fbaa3df817a666614983ce2fb97f39e3f8f72"
     },
     "passes_raycast_sieve_spec": {
       "lean_theorem": "UALBF.Engine.SieveSoundness.passes_raycast_sieve_spec",
-      "theorem_hash": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "theorem_hash": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     "verified_passes_raycast_sieve": {
       "lean_theorem": "UALBF.Engine.SieveSoundness.verified_passes_raycast_sieve",
-      "theorem_hash": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e"
+      "theorem_hash": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137"
     },
     "zsigmondy_preconditions_satisfied": {
       "lean_theorem": "UALBF.Engine.CyclotomicGraph.zsigmondy_odd_prime_preconditions",
@@ -2178,14 +2596,14 @@
         "rust-engine/src/obstruction.rs"
       ],
       "component_hashes": {
-        "rust_sieve_soundness_mod_5": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e",
+        "rust_sieve_soundness_mod_5": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137",
         "ualbf_check_mod_5_soundness_ffi": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
         "check_mod_5": "607094eec2325dc26147064158a1a8cd5151abfb621d584a082f2fac93b13d65",
         "Mod5Obstruction": "607094eec2325dc26147064158a1a8cd5151abfb621d584a082f2fac93b13d65"
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod5Bridge.lean": "8a17fa66a83f4144afab96dc870dc7a5ede8413d686581bdb099d5dae0b5bbb9",
-        "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e",
+        "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137",
         "rust-engine/src/lean_ffi.rs": "607094eec2325dc26147064158a1a8cd5151abfb621d584a082f2fac93b13d65",
         "rust-engine/src/obstruction.rs": "190be08a2cc703dff9bfc17ab9773b3f48610ccf529188f6d597256c80055ea6"
       }
@@ -2215,7 +2633,7 @@
         "rust-engine/src/dfs_tree/eval/mod.rs"
       ],
       "component_hashes": {
-        "rust_sieve_soundness_mod_3": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e",
+        "rust_sieve_soundness_mod_3": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137",
         "ualbf_check_mod_3_soundness_ffi": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "qpn_coprime_3_sigma_mod_3": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
         "coprime_3_reachability_soundness": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
@@ -2225,7 +2643,7 @@
       },
       "file_checksums": {
         "lean4-proofs/UALBF/Engine/Mod3Bridge.lean": "cc5e85a0c8b4d01787be75032d140d00965a01048fa21418297236805d5a0ad1",
-        "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "3c3f0a0264bd1b382e87be8d007ae992e9feb77ad20399f713735b789d4d6b7e",
+        "lean4-proofs/UALBF/Engine/SieveSoundness.lean": "cd96eff1d718cf12781e0a2d7a1c1d5baf8f1939aed3dd3b85846b2d50ee7137",
         "rust-engine/src/dfs_tree/eval/mod.rs": "a70db5ebd050503b7febebb22954b8799753b6a3d1d8cf47e5939266c1abb7d5",
         "rust-engine/src/lean_ffi.rs": "607094eec2325dc26147064158a1a8cd5151abfb621d584a082f2fac93b13d65",
         "rust-engine/src/obstruction.rs": "190be08a2cc703dff9bfc17ab9773b3f48610ccf529188f6d597256c80055ea6"
@@ -2558,6 +2976,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "f9bb73789bd010899b62f60cb620833d7706bcf1d406cee35d5f6c6b5dc30982",
+  "verified_logic_hash": "8836f934ab7479e8451997d5e14d3111caa784b88eeced24d2956e213c8c3489",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }
