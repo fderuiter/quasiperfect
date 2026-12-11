@@ -1084,13 +1084,13 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
     assert_eq!(
         node_parity,
         CertTreeNode::Leaf {
-            reason: CertLeafReason::SpecialFactorParity { z_witness: None },
+            reason: CertLeafReason::Mod16Conservation { z_witness: None },
         },
-        "expected SpecialFactorParity when even special factors and 13^2 exceeds bound, got {:?}",
+        "expected Mod16Conservation when sigmaPrefix % 16 != 3, sigmaPrefix % 4 == 1 and 13^2 exceeds bound, got {:?}",
         node_parity
     );
 
-    // 4. Verify JSON serialization and Lean AST rendering for all 3 new constructors.
+    // 4. Verify JSON serialization and Lean AST rendering for constructors.
     for (reason, expected_json_tag, expected_lean_ctor) in [
         (
             CertLeafReason::TouchardMod72 { z_witness: None },
@@ -1106,6 +1106,11 @@ fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() 
             CertLeafReason::SpecialFactorParity { z_witness: None },
             "\"special_factor_parity\"",
             ".specialFactorParity",
+        ),
+        (
+            CertLeafReason::Mod16Conservation { z_witness: None },
+            "\"mod16_conservation\"",
+            ".mod16Conservation",
         ),
     ] {
         let json = serde_json::to_string(&reason).expect("serialize CertLeafReason");

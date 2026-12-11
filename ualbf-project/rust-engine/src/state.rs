@@ -138,7 +138,7 @@ pub struct PrefixStateSnapshot {
     pub sigma_mod24: u32,
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
-    pub special_factor_parity: u8,
+    pub sigma_chi16: u8,
     pub euler_num: Uint,
     pub euler_den: Uint,
     pub euler_overflowed: bool,
@@ -157,7 +157,7 @@ impl Default for Prefix {
             sigma_mod24: 1,
             sigma_mod72: 1,
             sigma_mod5: 1,
-            special_factor_parity: 0,
+            sigma_chi16: 0,
             euler_num: Uint::one(),
             euler_den: Uint::one(),
             euler_overflowed: false,
@@ -218,7 +218,7 @@ impl Prefix {
             sigma_mod24: self.sigma_mod24,
             sigma_mod72: self.sigma_mod72,
             sigma_mod5: self.sigma_mod5,
-            special_factor_parity: self.special_factor_parity,
+            sigma_chi16: self.sigma_chi16,
             euler_num: self.euler_num,
             euler_den: self.euler_den,
             euler_overflowed: self.euler_overflowed,
@@ -238,7 +238,7 @@ impl Prefix {
             sigma_mod24: self.sigma_mod24,
             sigma_mod72: self.sigma_mod72,
             sigma_mod5: self.sigma_mod5,
-            special_factor_parity: self.special_factor_parity,
+            sigma_chi16: self.sigma_chi16,
             euler_num: self.euler_num,
             euler_den: self.euler_den,
             euler_overflowed: self.euler_overflowed,
@@ -259,7 +259,7 @@ impl Prefix {
         self.sigma_mod24 = snap.sigma_mod24;
         self.sigma_mod72 = snap.sigma_mod72;
         self.sigma_mod5 = snap.sigma_mod5;
-        self.special_factor_parity = snap.special_factor_parity;
+        self.sigma_chi16 = snap.sigma_chi16;
         self.euler_num = snap.euler_num;
         self.euler_den = snap.euler_den;
         self.euler_overflowed = snap.euler_overflowed;
@@ -285,7 +285,7 @@ mod tests {
             sigma_mod24: 1,
             sigma_mod72: 49,
             sigma_mod5: 3,
-            special_factor_parity: 1,
+            sigma_chi16: 1,
             euler_num,
             euler_den,
             euler_overflowed,
@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(snap.sigma_mod24, 1);
         assert_eq!(snap.sigma_mod72, 49);
         assert_eq!(snap.sigma_mod5, 3);
-        assert_eq!(snap.special_factor_parity, 1);
+        assert_eq!(snap.sigma_chi16, 1);
         assert_eq!(snap.euler_num, Uint::from_u64(105));
         assert_eq!(snap.euler_den, Uint::from_u64(48));
         assert!(!snap.euler_overflowed);
@@ -322,7 +322,7 @@ mod tests {
         prefix.sigma_mod24 = 17;
         prefix.sigma_mod72 = 65;
         prefix.sigma_mod5 = 4;
-        prefix.special_factor_parity = 0;
+        prefix.sigma_chi16 = 0;
         prefix.euler_num = Uint::from_u64(105 * 11 * 13);
         prefix.euler_den = Uint::from_u64(48 * 10 * 12);
         prefix.euler_overflowed = true;
@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(prefix.sigma_mod24, 1);
         assert_eq!(prefix.sigma_mod72, 49);
         assert_eq!(prefix.sigma_mod5, 3);
-        assert_eq!(prefix.special_factor_parity, 1);
+        assert_eq!(prefix.sigma_chi16, 1);
         assert_eq!(prefix.euler_num, Uint::from_u64(105));
         assert_eq!(prefix.euler_den, Uint::from_u64(48));
         assert!(!prefix.euler_overflowed);
@@ -378,7 +378,7 @@ mod tests {
             sigma_mod24: 0,
             sigma_mod72: 0,
             sigma_mod5: 0,
-            special_factor_parity: 0,
+            sigma_chi16: 0,
             euler_num: Uint::one(),
             euler_den: Uint::one(),
             euler_overflowed: false,
@@ -398,7 +398,7 @@ mod tests {
             sigma_mod24: 1,
             sigma_mod72: 1,
             sigma_mod5: 1,
-            special_factor_parity: 0,
+            sigma_chi16: 0,
             euler_num: Uint::from_u64(3),
             euler_den: Uint::from_u64(2),
             euler_overflowed: false,
@@ -449,7 +449,7 @@ mod tests {
             sigma_mod24: 0,
             sigma_mod72: 0,
             sigma_mod5: 0,
-            special_factor_parity: 0,
+            sigma_chi16: 0,
             euler_num: Uint::from_u64(3),
             euler_den: Uint::from_u64(2),
             euler_overflowed: false,

@@ -312,19 +312,54 @@ pub fn dispatch_mod5_reachability_check(
     (reachable & target_mask) == 0
 }
 
-/// Special-factor parity check backed by `qpn_odd_special_factors`.
+/// Maps `x mod 16 ∈ {1, 3, 9, 11}` onto `ℤ/4ℤ` (`1 ↦ 0, 3 ↦ 1, 9 ↦ 2, 11 ↦ 3`).
+/// Returns `None` if `mod16` is outside the subgroup `{1, 3, 9, 11} ⊂ (ℤ/16ℤ)*`.
+#[inline]
+pub const fn chi16_of_mod16(mod16: u8) -> Option<u8> {
+    match mod16 {
+        1 => Some(0),
+        3 => Some(1),
+        9 => Some(2),
+        11 => Some(3),
+        _ => None,
+    }
+}
+
+/// Computes `χ₁₆(σ)` for an arbitrary `Uint` divisor sum `σ`.
+#[inline]
+pub fn chi16_of_sigma(sigma: crate::types::Uint) -> Option<u8> {
+    use crate::types::UintExt;
+    let mod16 = (sigma % crate::types::Uint::from_u64(16)).as_u32() as u8;
+    chi16_of_mod16(mod16)
+}
+
+/// ℤ/4ℤ mod-16 conservation check backed by `qpn_mod16_conservation` and `qpn_mod_16_eq_3`.
 ///
-/// Prunes when `special_factor_parity == 0` (even), no omitted prime `q ≡ 1 (mod 4)` fits
-/// below `target_bound`, and no remaining active component is a special factor
-/// (`p ≡ 1 (mod 4)` and `2e ≡ 2 (mod 4)`).
-pub fn dispatch_special_factor_parity_check(
-    special_factor_parity: u8,
+/// Tracks a 4-bit reachability mask over `ℤ/4ℤ` starting from `sigma_chi16 & 3`.
+/// - If an omitted prime `q ≡ 1 (mod 4)` fits below `target_bound`, all 4 residues are
+///   reachable so we cannot prune.
+/// - If only omitted primes `q ≡ 3 (mod 4)` fit (`omitted_prime_fits && !omitted_mod4_eq1_fits`),
+///   every even power of `q` satisfies `σ(q^(2e)) ≡ 1 (mod 4)`, contributing an even shift
+///   (`0` or `2` mod 4) in `ℤ/4ℤ`.
+/// - Each remaining active component `comp` shifts reachable residues by `χ₁₆(comp.sigma)`.
+///
+/// Prunes when target residue `1` (corresponding to `σ(N) ≡ 3 (mod 16)`) is unreachable.
+pub fn dispatch_mod16_conservation_check(
+    sigma_chi16: u8,
+    omitted_prime_fits: bool,
     omitted_mod4_eq1_fits: bool,
     active_mask: &crate::state::BitSet,
     start_idx: usize,
     components: &[crate::types::PrimePower],
 ) -> bool {
-    if (special_factor_parity & 1) == 1 || omitted_mod4_eq1_fits {
+    if omitted_mod4_eq1_fits {
+        return false;
+    }
+    let mut reachable: u8 = 1u8 << (sigma_chi16 & 3);
+    if omitted_prime_fits {
+        reachable |= ((reachable << 2) | (reachable >> 2)) & 0x0F;
+    }
+    if (reachable & (1u8 << 1)) != 0 {
         return false;
     }
     let mut idx = start_idx;
@@ -333,12 +368,17 @@ pub fn dispatch_special_factor_parity_check(
             break;
         }
         let comp = &components[next_i];
-        if comp.p % 4 == 1 && comp.two_e % 4 == 2 {
-            return false;
+        if let Some(c) = chi16_of_sigma(comp.sigma) {
+            if c != 0 {
+                reachable |= ((reachable << c) | (reachable >> (4 - c))) & 0x0F;
+                if (reachable & (1u8 << 1)) != 0 {
+                    return false;
+                }
+            }
         }
         idx = next_i + 1;
     }
-    true
+    (reachable & (1u8 << 1)) == 0
 }
 
 #[cfg(test)]

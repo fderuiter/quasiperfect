@@ -20,7 +20,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         curr_valid.sigma_mod24 = 3; // Touchard residue 3
         curr_valid.sigma_mod72 = 19;
         curr_valid.sigma_mod5 = 1;
-        curr_valid.special_factor_parity = 1;
+        curr_valid.sigma_chi16 = 1;
         curr_valid.active_mask = vec![0xFFFFF; 1].into();
         curr_valid.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -45,7 +45,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         curr_exact_abundancy.sigma_mod24 = 3;
         curr_exact_abundancy.sigma_mod72 = 19;
         curr_exact_abundancy.sigma_mod5 = 1;
-        curr_exact_abundancy.special_factor_parity = 1;
+        curr_exact_abundancy.sigma_chi16 = 1;
         curr_exact_abundancy.active_mask = vec![0xFFFFF; 1].into();
         curr_exact_abundancy.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -70,7 +70,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         curr_overflow.sigma_mod24 = 3;
         curr_overflow.sigma_mod72 = 19;
         curr_overflow.sigma_mod5 = 1;
-        curr_overflow.special_factor_parity = 1;
+        curr_overflow.sigma_chi16 = 1;
         curr_overflow.active_mask = vec![0xFFFFF; 1].into();
         curr_overflow.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -99,7 +99,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         curr_exact.sigma_mod24 = 19; // Touchard residue 19
         curr_exact.sigma_mod72 = 19;
         curr_exact.sigma_mod5 = 1;
-        curr_exact.special_factor_parity = 1;
+        curr_exact.sigma_chi16 = 1;
         curr_exact.active_mask = vec![0xFFFFF; 1].into();
         curr_exact.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -124,7 +124,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
         curr_exceeded.sigma_mod24 = 19;
         curr_exceeded.sigma_mod72 = 19;
         curr_exceeded.sigma_mod5 = 1;
-        curr_exceeded.special_factor_parity = 1;
+        curr_exceeded.sigma_chi16 = 1;
         curr_exceeded.active_mask = vec![0xFFFFF; 1].into();
         curr_exceeded.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -150,7 +150,7 @@ fn test_dfs_candidate_inclusion_boundary_conditions() {
             curr_touchard.sigma_mod24 = res;
             curr_touchard.sigma_mod72 = res as u8;
             curr_touchard.sigma_mod5 = 1;
-            curr_touchard.special_factor_parity = 1;
+            curr_touchard.sigma_chi16 = 1;
             curr_touchard.active_mask = vec![0xFFFFF; 1].into();
             curr_touchard.factors = vec![7, 11, 13, 17, 19, 23, 29];
 
@@ -262,7 +262,7 @@ fn test_raycast_inconclusive_fallback_to_dfs_search() {
     curr_inconclusive.sigma_mod24 = 3;
     curr_inconclusive.sigma_mod72 = 19;
     curr_inconclusive.sigma_mod5 = 1;
-    curr_inconclusive.special_factor_parity = 1;
+    curr_inconclusive.sigma_chi16 = 1;
 
     let eval_ctx_inc = TestEvalContextBuilder::new(&comps, &backbone)
         .stop_threshold(&stop_threshold_zero)
@@ -368,7 +368,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     curr_3_two.factors = vec![3];
     curr_3_two.sigma_mod72 = 19;
     curr_3_two.sigma_mod5 = 1;
-    curr_3_two.special_factor_parity = 1;
+    curr_3_two.sigma_chi16 = 1;
     curr_3_two.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_3_two, 0, 0, tb_1_rem);
     assert!(
@@ -492,7 +492,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
     curr_ax_proved.factors = vec![3];
     curr_ax_proved.sigma_mod72 = 19;
     curr_ax_proved.sigma_mod5 = 1;
-    curr_ax_proved.special_factor_parity = 1;
+    curr_ax_proved.sigma_chi16 = 1;
     curr_ax_proved.active_mask = vec![0x3FF; 1].into();
     let (explore, ev) = eval_with_trace(curr_ax_proved, 0, 0, tb_1_rem);
     assert!(!explore);

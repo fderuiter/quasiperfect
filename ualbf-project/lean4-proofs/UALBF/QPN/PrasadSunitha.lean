@@ -352,51 +352,82 @@ private lemma sigma_pp_mod_4_special {N p : ℕ} (h_qpn : IsQuasiperfect N)
     · omega
     · omega
 
-private lemma prod_mod_4_of_special (S : Finset ℕ) (f : ℕ → ℕ) (P : ℕ → Prop)
-    [DecidablePred P]
-    (hf : ∀ p ∈ S, f p % 4 = if P p then 3 else 1) :
-    (∏ p ∈ S, f p) % 4 = (3 ^ (S.filter P).card) % 4 := by
-  classical
-  induction S using Finset.induction with
-  | empty => simp
-  | @insert a s has ih =>
-    have ha := hf a (Finset.mem_insert_self a s)
-    have hs : ∀ p ∈ s, f p % 4 = if P p then 3 else 1 :=
-      fun p hp => hf p (Finset.mem_insert_of_mem hp)
-    rw [Finset.prod_insert has, Nat.mul_mod, ha, ih hs]
-    by_cases hPa : P a
-    · have ha_not : a ∉ s.filter P := fun h => has (Finset.mem_filter.mp h).1
-      rw [if_pos hPa, Finset.filter_insert, if_pos hPa, Finset.card_insert_of_notMem ha_not,
-        pow_succ, Nat.mul_comm (3 ^ (s.filter P).card) 3]
-      simp [Nat.mul_mod]
-    · rw [if_neg hPa, Finset.filter_insert, if_neg hPa]
-      simp
-
-/-- Prasad & Sunitha (2017), *On quasiperfect numbers*, NNTDM 23(3), pp. 73–78:
-    Every quasiperfect number has an odd number of special factors (primes `p ∣ N`
-    with `p ≡ 1 (mod 4)` and `v_p(N) ≡ 2 (mod 4)`). -/
-theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    Odd (specialFactors N).card := by
+/-- ℤ/4ℤ mod-16 conservation law: for every quasiperfect number `N`,
+    `(∑ p ∈ N.primeFactors, χ₁₆ (σ(p^(v_p(N))))) % 4 = 1`. -/
+theorem qpn_mod16_conservation {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 = 1 := by
   have h_sigma_prod : sigma N = ∏ p ∈ N.primeFactors, sigma (p ^ (N.factorization p)) := by
     have h1 := UALBF.QPN.HagisCohen.sigma_prodPow (N := N) (T := N.primeFactors) Finset.Subset.rfl
     rw [UALBF.QPN.HagisCohen.prodPow_full h_qpn.1.ne'] at h1
     exact h1
-  have h_mod4_prod : sigma N % 4 = (3 ^ (specialFactors N).card) % 4 := by
+  have h_chi_prod :
+      UALBF.Pure.Arithmetic.chi16 (sigma N) =
+        (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 4 := by
     rw [h_sigma_prod]
-    exact prod_mod_4_of_special N.primeFactors
+    exact UALBF.Pure.Arithmetic.prod_mod_16_of_mod_8 N.primeFactors
       (fun p => sigma (p ^ (N.factorization p)))
-      (fun p => p % 4 = 1 ∧ N.factorization p % 4 = 2)
-      (fun p hp => sigma_pp_mod_4_special h_qpn hp)
-  have h_qpn_mod4 : sigma N % 4 = 3 := qpn_mod_4_eq_3 h_qpn
-  have h_pow_mod4 : (3 ^ (specialFactors N).card) % 4 = 3 := by omega
-  rcases Nat.even_or_odd (specialFactors N).card with ⟨k, hk⟩ | hodd
-  · have h_even_pow : (3 ^ (k + k)) % 4 = 1 := by
-      have h2k : k + k = 2 * k := by omega
-      rw [h2k, pow_mul, Nat.pow_mod]
-      norm_num
-    rw [hk, h_even_pow] at h_pow_mod4
-    omega
-  · exact hodd
+      (fun p hp => qpn_sigma_pp_mod_8 h_qpn hp)
+  have h16 : sigma N % 16 = 3 := qpn_mod_16_eq_3 h_qpn
+  have hchi3 : UALBF.Pure.Arithmetic.chi16 (sigma N) = 1 := by
+    unfold UALBF.Pure.Arithmetic.chi16
+    rw [h16]
+  omega
+
+private lemma sum_mod_2_eq_card_filter {α : Type*} (S : Finset α) (f : α → ℕ) (P : α → Prop)
+    [DecidablePred P]
+    (hf : ∀ x ∈ S, f x % 2 = if P x then 1 else 0) :
+    (∑ x ∈ S, f x) % 2 = (S.filter P).card % 2 := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simp
+  | insert a s ha ih =>
+    have hfa := hf a (Finset.mem_insert_self a s)
+    have hfs : ∀ x ∈ s, f x % 2 = if P x then 1 else 0 :=
+      fun x hx => hf x (Finset.mem_insert_of_mem hx)
+    rw [Finset.sum_insert ha, Finset.filter_insert]
+    have hs := ih hfs
+    by_cases hPa : P a
+    · have ha_not : a ∉ s.filter P := fun h => ha (Finset.mem_filter.mp h).1
+      rw [if_pos hPa] at hfa
+      rw [if_pos hPa, Finset.card_insert_of_notMem ha_not]
+      omega
+    · rw [if_neg hPa] at hfa
+      rw [if_neg hPa]
+      omega
+
+/-- Prasad & Sunitha (2017), *On quasiperfect numbers*, NNTDM 23(3), pp. 73–78:
+    Every quasiperfect number has an odd number of special factors (primes `p ∣ N`
+    with `p ≡ 1 (mod 4)` and `v_p(N) ≡ 2 (mod 4)`), obtained as the mod-2 projection
+    of `qpn_mod16_conservation`. -/
+theorem qpn_odd_special_factors {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    Odd (specialFactors N).card := by
+  have h_cons := qpn_mod16_conservation h_qpn
+  have h_mod2 :
+      (∑ p ∈ N.primeFactors, UALBF.Pure.Arithmetic.chi16 (sigma (p ^ (N.factorization p)))) % 2 =
+        (specialFactors N).card % 2 := by
+    unfold specialFactors
+    apply sum_mod_2_eq_card_filter
+    intro p hp
+    have h4 := sigma_pp_mod_4_special h_qpn hp
+    have h8 := qpn_sigma_pp_mod_8 h_qpn hp
+    have h16 : sigma (p ^ (N.factorization p)) % 16 = 1 ∨
+        sigma (p ^ (N.factorization p)) % 16 = 3 ∨
+        sigma (p ^ (N.factorization p)) % 16 = 9 ∨
+        sigma (p ^ (N.factorization p)) % 16 = 11 := by omega
+    unfold UALBF.Pure.Arithmetic.chi16
+    split_ifs at h4 ⊢ with h
+    · rcases h16 with h1 | h3 | h9 | h11
+      · omega
+      · rw [h3]; rfl
+      · omega
+      · rw [h11]; rfl
+    · rcases h16 with h1 | h3 | h9 | h11
+      · rw [h1]; rfl
+      · omega
+      · rw [h9]; rfl
+      · omega
+  have hcard_odd : (specialFactors N).card % 2 = 1 := by omega
+  exact Nat.odd_iff.mpr hcard_odd
 
 /-- The six smallest primes other than 2 and 3: the extremal prime set for a
     quasiperfect number divisible by 5 and coprime to 3 with at most 6 prime factors. -/

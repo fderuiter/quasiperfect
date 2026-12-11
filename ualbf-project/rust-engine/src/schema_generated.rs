@@ -1,7 +1,7 @@
 // AUTO-GENERATED from schema_manifest.json. DO NOT EDIT.
 
 pub const EXPORTED_SCHEMA_MANIFEST_HASH: &str =
-    "026af890bdfd00f42bc668309a671dd0771116fb860bb79a81cbd933a68c37e1";
+    "e21a2d5793af672a2c158b83f70059b9f4b7acee9e9e96ccfa8811895d5e0381";
 
 use crate::state::BitSet;
 use crate::types::Uint;
@@ -20,7 +20,7 @@ pub struct Prefix {
     pub sigma_mod24: u32,
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
-    pub special_factor_parity: u8,
+    pub sigma_chi16: u8,
     pub euler_num: Uint,
     pub euler_den: Uint,
     pub euler_overflowed: bool,
@@ -38,7 +38,7 @@ pub struct SerializedPrefix {
     pub sigma_mod24: u32,
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
-    pub special_factor_parity: u8,
+    pub sigma_chi16: u8,
     pub euler_num: String,
     pub euler_den: String,
     pub euler_overflowed: bool,
@@ -57,7 +57,7 @@ impl SerializedPrefix {
             sigma_mod24: p.sigma_mod24.clone(),
             sigma_mod72: p.sigma_mod72.clone(),
             sigma_mod5: p.sigma_mod5.clone(),
-            special_factor_parity: p.special_factor_parity.clone(),
+            sigma_chi16: p.sigma_chi16.clone(),
             euler_num: p.euler_num.to_string(),
             euler_den: p.euler_den.to_string(),
             euler_overflowed: p.euler_overflowed.clone(),
@@ -80,7 +80,7 @@ impl SerializedPrefix {
             sigma_mod24: self.sigma_mod24.clone(),
             sigma_mod72: self.sigma_mod72.clone(),
             sigma_mod5: self.sigma_mod5.clone(),
-            special_factor_parity: self.special_factor_parity.clone(),
+            sigma_chi16: self.sigma_chi16.clone(),
             euler_num: Uint::from_str_radix(&self.euler_num, 10).unwrap(),
             euler_den: Uint::from_str_radix(&self.euler_den, 10).unwrap(),
             euler_overflowed: self.euler_overflowed.clone(),
@@ -105,7 +105,7 @@ pub struct PrefixTransport {
     pub sigma_mod24: u32,
     pub sigma_mod72: u8,
     pub sigma_mod5: u8,
-    pub special_factor_parity: u8,
+    pub sigma_chi16: u8,
 }
 
 impl Prefix {
@@ -137,7 +137,7 @@ impl Prefix {
             sigma_mod24: self.sigma_mod24.clone(),
             sigma_mod72: self.sigma_mod72.clone(),
             sigma_mod5: self.sigma_mod5.clone(),
-            special_factor_parity: self.special_factor_parity.clone(),
+            sigma_chi16: self.sigma_chi16.clone(),
         }
     }
 }
@@ -157,7 +157,7 @@ const _: () = {
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod24) == 200);
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod72) == 204);
     assert!(core::mem::offset_of!(PrefixTransport, sigma_mod5) == 205);
-    assert!(core::mem::offset_of!(PrefixTransport, special_factor_parity) == 206);
+    assert!(core::mem::offset_of!(PrefixTransport, sigma_chi16) == 206);
     assert!(core::mem::size_of::<PrefixTransport>() == 208);
 };
 

@@ -349,12 +349,33 @@ pub(in crate::dfs_tree) fn cert_dynamic_next_prime_upper_bound(
     }
 }
 
-#[inline]
-pub(super) fn cert_count_special_exact(exact_vals: &[(u64, u32)]) -> usize {
-    exact_vals
-        .iter()
-        .filter(|&&(p, e)| p % 4 == 1 && e % 2 == 1)
-        .count()
+/// Mirrors Lean 4 `noOddPrimeFitsAux` (fuel = 64) for `Mod16Conservation`.
+pub(super) fn cert_no_odd_prime_fits(state: &CertBranchState, bound: Uint) -> bool {
+    let Some(forced_div) = state.forced_div() else {
+        return true;
+    };
+    let mut q = cert_next_odd(state.min_prime.max(3));
+    for _ in 0..64 {
+        let fits = Uint::from_u64(q)
+            .checked_mul(Uint::from_u64(q))
+            .and_then(|q2| forced_div.checked_mul(q2))
+            .is_some_and(|prod| prod <= bound);
+        if !fits {
+            return true;
+        }
+        if cert_is_prime(q) && !state.has_exact_prime(q) && !state.has_excluded(q) {
+            return false;
+        }
+        match q.checked_add(2) {
+            Some(nq) => q = nq,
+            None => return true,
+        }
+    }
+    let fits = Uint::from_u64(q)
+        .checked_mul(Uint::from_u64(q))
+        .and_then(|q2| forced_div.checked_mul(q2))
+        .is_some_and(|prod| prod <= bound);
+    !fits
 }
 
 #[inline]

@@ -82,6 +82,7 @@ pub enum PruneReason {
         sigma_mod5: u8,
     },
     SpecialFactorParity,
+    Mod16Conservation,
     OmittedTailStarvation {
         tail_best_achievable_fp: u128,
         lhs: Uint,
@@ -430,6 +431,9 @@ pub fn serialize_trace_event_to_json_line(event: &TraceEvent) -> Result<String, 
         }
         PruneReason::SpecialFactorParity => {
             ser_event.reason = "special_factor_parity";
+        }
+        PruneReason::Mod16Conservation => {
+            ser_event.reason = "mod16_conservation";
         }
         PruneReason::OmittedTailStarvation {
             tail_best_achievable_fp,

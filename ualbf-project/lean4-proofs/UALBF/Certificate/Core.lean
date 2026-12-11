@@ -520,6 +520,16 @@ def noMod4Eq1PrimeFitsAux (ctx : BranchCtx) (bound forcedDiv q : Nat) : Nat → 
         false
         (noMod4Eq1PrimeFitsAux ctx bound forcedDiv (Nat.add q 4) fuel'))
 
+/-- Bounded check verifying no undecided odd prime `q ≥ q0`
+    satisfies `forcedDiv * q^2 ≤ bound`. -/
+def noOddPrimeFitsAux (ctx : BranchCtx) (bound forcedDiv q : Nat) : Nat → Bool
+  | 0 => Nat.blt bound (Nat.mul forcedDiv (Nat.mul q q))
+  | fuel' + 1 =>
+    cond (Nat.blt bound (Nat.mul forcedDiv (Nat.mul q q))) true
+      (cond (isPrimeBool q && !ctx.hasExactPrime q && !(ctx.excluded.any (fun r => Nat.beq r q)))
+        false
+        (noOddPrimeFitsAux ctx bound forcedDiv (Nat.add q 2) fuel'))
+
 /-- Check whether a leaf refutation is valid in the given branch context and bound. -/
 def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
   match reason with
@@ -607,6 +617,22 @@ def checkLeaf (reason : LeafReason) (ctx : BranchCtx) (bound : Nat) : Bool :=
       ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
       noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv q1 64 &&
       Nat.beq (Nat.mod (countSpecialExact ctx.exactVals) 2) 0
+  | .mod16Conservation zWitness =>
+    match ctx.fixedSuffix with
+    | some z =>
+      cond (Nat.beq z 1)
+        (!(Nat.beq (Nat.mod ctx.sigmaPrefix 16) 3))
+        (match sigmaSquareWithWitness z zWitness with
+         | some sigZ2 =>
+           !(Nat.beq (Nat.mod (Nat.mul ctx.sigmaPrefix sigZ2) 16) 3)
+         | none => false)
+    | none =>
+      !(Nat.beq (Nat.mod ctx.sigmaPrefix 16) 3) &&
+      ((ctx.higherDivs.isEmpty &&
+        noOddPrimeFitsAux ctx bound ctx.forcedDiv (nextOdd (max 3 ctx.minPrime)) 64) ||
+       (Nat.beq (Nat.mod ctx.sigmaPrefix 4) 1 &&
+        ctx.higherDivs.all (fun pk => !(Nat.beq (Nat.mod pk.1 4) 1)) &&
+        noMod4Eq1PrimeFitsAux ctx bound ctx.forcedDiv (nextMod4Eq1 (max 5 ctx.minPrime)) 64))
   | .prasadSunitha primeLimit components =>
     let pl1 := Nat.add primeLimit 1
     ctx.excluded.any (fun p => Nat.beq p 3) &&

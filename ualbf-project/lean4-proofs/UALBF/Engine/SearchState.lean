@@ -17,7 +17,7 @@ structure SearchState where
   sigma_mod24 : UInt32
   sigma_mod72 : UInt8
   sigma_mod5 : UInt8
-  special_factor_parity : UInt8
+  sigma_chi16 : UInt8
 deriving Inhabited, Repr
 
 structure SearchStateTransport where
@@ -31,7 +31,7 @@ structure SearchStateTransport where
   sigma_mod24 : UInt32
   sigma_mod72 : UInt8
   sigma_mod5 : UInt8
-  special_factor_parity : UInt8
+  sigma_chi16 : UInt8
 deriving Inhabited
 
 def SearchStateTransport.toNative (t : SearchStateTransport) : SearchState := {
@@ -45,7 +45,7 @@ def SearchStateTransport.toNative (t : SearchStateTransport) : SearchState := {
   sigma_mod24 := t.sigma_mod24,
   sigma_mod72 := t.sigma_mod72,
   sigma_mod5 := t.sigma_mod5,
-  special_factor_parity := t.special_factor_parity,
+  sigma_chi16 := t.sigma_chi16,
 }
 
 structure SidecarEvent where
