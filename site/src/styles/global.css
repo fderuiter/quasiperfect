@@ -551,10 +551,30 @@ code {
 
 .thm-tbl td:first-child,
 .thm-tbl td:nth-child(2) > a,
-.tcb-tbl td:first-child {
+.tcb-tbl td:first-child,
+.mod-tbl td:nth-child(2),
+.mod-tbl td:nth-child(3) {
   font-family: var(--font-mono);
   font-size: 0.86em;
   word-break: break-word;
+}
+
+.pg-edges path {
+  opacity: 0.65;
+}
+
+.pg-edges path[stroke] {
+  opacity: 1;
+}
+
+.pg-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.pg-tag {
+  font-size: 9.5px;
+  font-family: monospace;
 }
 
 .pill,
