@@ -194,6 +194,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/CyclotomicAlgebra.lean`
 - `UALBF/Pure/EulerProduct.lean`
 - `UALBF/Pure/Fixed64.lean`
+- `UALBF/Pure/MultiplicativeOrder.lean`
 - `UALBF/Pure/RationalBounds.lean`
 - `UALBF/Pure/Zsigmondy.lean`
 - `UALBF/QPN/ABCBridge.lean`
@@ -306,6 +307,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`
 - `UALBF/QPN/ValuationObstruction.lean`
+- `UALBF/QPN/ValuationOrderCert.lean`
+- `UALBF/QPN/ValuationOrderCore.lean`
 - `Validator.lean`
 - `lakefile.lean`
 

@@ -109,6 +109,15 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: [],
   },
   {
+    id: 'MultiplicativeOrder',
+    label: 'Pure.MultiplicativeOrder',
+    file: 'UALBF/Pure/MultiplicativeOrder.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary: 'Pure prime-power divisor-sum equivalences: q | sigma(p^k) iff q | (k+1) or ord_q(p) | (k+1).',
+    imports: ['Basic', 'Arithmetic'],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -161,8 +170,29 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/QPN/Valuation.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    summary: 'Cattaneo mod-8 and Hagis-Cohen mod-3 exponent valuation rules (val_3..val_13 >= 4).',
-    imports: ['BasicProperties', 'Obstruction', 'SieveSoundness'],
+    summary:
+      'Cattaneo mod-8, Hagis-Cohen mod-3, universal multiplicative-order obstructions, infinite progression families, and periodic v_3/v_5 rules.',
+    imports: ['BasicProperties', 'Obstruction', 'SieveSoundness', 'MultiplicativeOrder'],
+  },
+  {
+    id: 'ValuationOrderCore',
+    label: 'QPN.ValuationOrderCore',
+    file: 'UALBF/QPN/ValuationOrderCore.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Zero-Mathlib pure-kernel reflective witness checker and 70-prime improved valuation floor table with Pocklington primality certificates.',
+    imports: [],
+  },
+  {
+    id: 'ValuationOrderCert',
+    label: 'QPN.ValuationOrderCert',
+    file: 'UALBF/QPN/ValuationOrderCert.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Pure-kernel soundness checkFloorTable_sound and 70-prime certification (val_11_ge_16, val_19_ge_16, val_23_ge_4, val_29_ge_22, val_37_ge_30).',
+    imports: ['Arithmetic', 'MultiplicativeOrder', 'Valuation', 'ValuationOrderCore'],
   },
   {
     id: 'SmoothnessBound',

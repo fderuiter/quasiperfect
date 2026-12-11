@@ -13,6 +13,7 @@ import UALBF.Pure.CyclotomicAlgebra
 import UALBF.Pure.Zsigmondy
 import UALBF.Pure.Fixed64
 import UALBF.Pure.ABCConjecture
+import UALBF.Pure.MultiplicativeOrder
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties
@@ -20,6 +21,8 @@ import UALBF.QPN.ABCBridge
 import UALBF.QPN.Obstruction
 import UALBF.QPN.Valuation
 import UALBF.QPN.ValuationObstruction
+import UALBF.QPN.ValuationOrderCore
+import UALBF.QPN.ValuationOrderCert
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound
