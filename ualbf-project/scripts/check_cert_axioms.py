@@ -15,6 +15,7 @@ AUDIT_MODULES = (
     "UALBF.QPN.SmoothnessBound",
     "UALBF.QPN.PrasadSunitha",
     "UALBF.QPN.AbundancyBound",
+    "UALBF.QPN.Coprime3Omega9Cert",
 )
 TYPE_CHECK_STMT = (
     "#check (UALBF.Certificate.Bound10Cert.no_qpn_lt_10_10 : "
@@ -29,6 +30,7 @@ TARGET_THEOREMS = (
     "UALBF.QPN.PrasadSunitha.qpn_omega7_minFac_eq_3",
     "UALBF.QPN.AbundancyBound.qpn_totient_bound_div_3",
     "UALBF.QPN.AbundancyBound.abundancy_starvation_offset_fixed64_unconditional",
+    "UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9",
 )
 
 

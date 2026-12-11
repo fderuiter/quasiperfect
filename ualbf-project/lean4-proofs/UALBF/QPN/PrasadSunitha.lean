@@ -581,36 +581,18 @@ lemma qpn_prod_ratio_gt_two {N : ℕ} (h_qpn : IsQuasiperfect N) :
   rw [← h_N_phi]
   exact lt_of_lt_of_le h_abund_gt_2 h_abund_le
 
-/-- Proved purely by Lean 4 kernel reduction (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`):
-    a quasiperfect number `N` coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
-    distinct prime factors, with zero axioms, zero `sorry`, and zero `native_decide`. -/
-theorem qpn_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
-  UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
-
-/-- Proved here (not assumed) via `qpn_coprime_3_omega_bound`: a quasiperfect number `N`
-    divisible by 5 but coprime to 3 has at least `DIV_5_COPRIME_3_PROOF_BOUND` (= 8)
-    distinct prime factors. (The hypothesis `5 ∈ N.primeFactors` is kept for interface
-    compatibility but is not needed by the proof.) -/
-theorem qpn_div_5_coprime_3_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N)
-    (h_coprime : N.gcd 3 = 1) (_h_div_5 : 5 ∈ N.primeFactors) :
-    UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND ≤ N.primeFactors.card :=
-  qpn_coprime_3_omega_bound h_qpn h_coprime
-
 /-- Unconditional Hagis & Cohen (1982) 7-factor lower bound: every quasiperfect number
     has at least `BASELINE_MIN_PRIME_FACTORS` (= 7) distinct prime factors, whether or not
     it is divisible by 3. Combines the 3-divisible kernel-checked certificate proof
     (`UALBF.QPN.HagisCohen.qpn_div_3_omega_bound`) with the coprime-to-3 8-factor
-    kernel-checked certificate proof (`qpn_coprime_3_omega_bound`). -/
+    kernel-checked certificate proof (`UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8`). -/
 theorem qpn_hagis1982_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
     UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS ≤ N.primeFactors.card := by
   by_cases h3 : 3 ∣ N
   · exact UALBF.QPN.HagisCohen.qpn_div_3_omega_bound h_qpn h3
   · have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h3).symm
-    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    have h8 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
     simp only [UALBF.Manifest.BASELINE_MIN_PRIME_FACTORS]
     omega
 
@@ -621,7 +603,7 @@ theorem qpn_omega_bound {N : ℕ} (h_qpn : IsQuasiperfect N) :
   qpn_hagis1982_omega_bound h_qpn
 
 /-- Any quasiperfect number `N` with `ω(N) = 7` is divisible by 3 and has smallest
-    prime factor `p₁(N) = N.minFac = 3`. Combines `qpn_coprime_3_omega_bound`
+    prime factor `p₁(N) = N.minFac = 3`. Combines `qpn_coprime_3_omega_ge_8`
     (which forces `ω(N) ≥ 8` when `3 ∤ N`) with `qpn_is_odd_square` (which excludes
     `2 ∣ N`). -/
 theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
@@ -631,8 +613,7 @@ theorem qpn_omega7_minFac_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     by_contra h_not_dvd
     have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
-    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    have h8 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
     omega
   have h_le : N.minFac ≤ 3 := Nat.minFac_le_of_dvd (by decide : 2 ≤ 3) h3
   have hN_ne_1 : N ≠ 1 := by

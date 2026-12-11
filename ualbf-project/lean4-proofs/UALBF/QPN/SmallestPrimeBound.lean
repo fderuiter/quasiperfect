@@ -93,8 +93,7 @@ theorem qpn_omega_eq_7_minPrime_eq_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
     by_contra h_not_dvd
     have h_coprime : N.gcd 3 = 1 :=
       ((Nat.Prime.coprime_iff_not_dvd (by decide : Nat.Prime 3)).mpr h_not_dvd).symm
-    have h8 := qpn_coprime_3_omega_bound h_qpn h_coprime
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h8
+    have h8 := UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_coprime
     omega
   have h3_mem : 3 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h3_dvd, h_qpn.1.ne'⟩
