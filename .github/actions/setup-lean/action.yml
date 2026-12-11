@@ -14,6 +14,10 @@ inputs:
     description: Whether lean-action should fetch the Mathlib cache ("true", "false", or "auto")
     required: false
     default: "true"
+  use-github-cache:
+    description: Whether lean-action should restore/save the GitHub Actions cache ("true" or "false")
+    required: false
+    default: "true"
 
 runs:
   using: composite
@@ -26,7 +30,7 @@ runs:
         test: "false"
         lint: "false"
         use-mathlib-cache: ${{ inputs.use-mathlib-cache }}
-        use-github-cache: "true"
+        use-github-cache: ${{ inputs.use-github-cache }}
         lake-package-directory: ${{ inputs.lake-package-directory }}
 
     - name: Export LEAN_SYSROOT

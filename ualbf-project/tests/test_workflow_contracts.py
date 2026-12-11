@@ -405,6 +405,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     fe_block = content[fe_idx:rust_idx]
     assert "if: needs.detect-changes.outputs.frontend == 'true'" in fe_block
     assert "uses: ./.github/actions/setup-node" in fe_block
+    assert "tool: biome@2.5.0" in fe_block
     assert "npm run lint" in fe_block
     assert "npm run typecheck" in fe_block
     assert "npm run build" in fe_block
@@ -421,6 +422,7 @@ def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
     assert "needs: [detect-changes, lean, build-vlib]" in rust_block
     assert "if: needs.detect-changes.outputs.core == 'true'" in rust_block
     assert "uses: ./.github/actions/setup-rust" in rust_block
+    assert 'use-github-cache: "false"' in rust_block
     assert "uses: ./.github/actions/populate-lean-objects" in rust_block
     assert "make check-core SKIP_LEAN_FMT=1" in rust_block
     assert "make verify-sync SKIP_VERIFICATION_LIB=1" in rust_block
