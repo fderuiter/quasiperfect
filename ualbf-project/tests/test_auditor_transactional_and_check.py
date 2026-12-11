@@ -306,13 +306,21 @@ class TestFailureCategoriesAndOrdering:
     def test_lean_timeout_reports_exact_category_without_sorry_message(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
     ) -> None:
+        from auditor_lib.manifest_lean import LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS
+
         _setup_fake_workspace(tmp_path, with_cargo_toml=False)
+        observed_timeouts: list[int | None] = []
 
         def fake_subprocess_run(cmd, *args, **kwargs):
             if isinstance(cmd, list) and cmd[0] == "lean":
+                if any(str(arg).endswith("find_axioms.lean") for arg in cmd):
+                    observed_timeouts.append(kwargs.get("timeout"))
                 return mock.Mock(returncode=1, stdout="", stderr="direct lean failed")
             if isinstance(cmd, list) and cmd[:3] == ["lake", "env", "lean"]:
-                raise subprocess.TimeoutExpired(cmd=cmd, timeout=30)
+                observed_timeouts.append(kwargs.get("timeout"))
+                raise subprocess.TimeoutExpired(
+                    cmd=cmd, timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS
+                )
             return mock.Mock(returncode=0, stdout="", stderr="")
 
         monkeypatch.chdir(tmp_path)
@@ -327,8 +335,15 @@ class TestFailureCategoriesAndOrdering:
             auditor.generate_manifest()
 
         assert exc_info.value.code == 1
+        assert observed_timeouts == [
+            LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
+            LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
+        ]
         captured = capsys.readouterr()
-        assert "timed out after 30 seconds" in captured.err
+        assert (
+            f"timed out after {LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS} seconds"
+            in captured.err
+        )
         assert "sorry" not in captured.err
         assert "Lean theorem resolution failed" not in captured.err
 

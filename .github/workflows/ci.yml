@@ -457,7 +457,16 @@ jobs:
 
       - name: Verify Workspace Cleanliness & Spec Sync
         working-directory: ualbf-project
-        run: make verify-sync SKIP_VERIFICATION_LIB=1
+        run: |
+          set -euo pipefail
+          set +e
+          make verify-sync SKIP_VERIFICATION_LIB=1 2>&1 | tee /tmp/verify_sync.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=make verify-sync failed::$(tail -n 30 /tmp/verify_sync.log | tr '\n' ' ' | cut -c1-1200)"
+            exit "$rc"
+          fi
 
       - name: Upload Rust Coverage Report
         if: always()

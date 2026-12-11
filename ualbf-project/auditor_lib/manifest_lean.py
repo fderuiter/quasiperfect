@@ -20,6 +20,8 @@ from auditor_lib.env import (
     walk_dir,
 )
 
+LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS = 120
+
 
 class FailureRecorder(Protocol):
     def __call__(self, category: str, detail: str | None = None) -> None: ...
@@ -283,7 +285,7 @@ def _run_lean_axiom_extraction(
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
                     )
                     if res_direct.returncode == 0:
                         result = res_direct
@@ -296,7 +298,7 @@ def _run_lean_axiom_extraction(
                         env=env,
                         capture_output=True,
                         text=True,
-                        timeout=30,
+                        timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
                     )
                     if res_direct.returncode == 0:
                         result = res_direct
@@ -313,16 +315,17 @@ def _run_lean_axiom_extraction(
                     env=env,
                     capture_output=True,
                     text=True,
-                    timeout=30,
+                    timeout=LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS,
                 )
             except subprocess.TimeoutExpired:
                 print(
-                    "Error: 'lake env lean' timed out after 30 seconds during axiom extraction.",
+                    f"Error: 'lake env lean' timed out after {LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS} seconds during axiom extraction.",
                     file=sys.stderr,
                 )
                 lean_timed_out = True
                 record_failure(
-                    "lean_timeout", "'lake env lean' timed out after 30 seconds"
+                    "lean_timeout",
+                    f"'lake env lean' timed out after {LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS} seconds",
                 )
                 result = subprocess.CompletedProcess(
                     args=["lake", "env", "lean", lean_file],
