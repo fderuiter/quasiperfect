@@ -429,6 +429,8 @@ jobs:
           set -euo pipefail
           (cd ualbf-project && make check-core SKIP_LEAN_FMT=1) > make_check.log 2>&1 || {
             cat make_check.log
+            TAIL_MSG="$(tail -n 25 make_check.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=make check-core failed::${TAIL_MSG}"
             exit 1
           }
 

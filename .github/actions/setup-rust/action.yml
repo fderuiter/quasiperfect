@@ -69,4 +69,4 @@ runs:
       if: inputs.install-llvm-cov == 'true'
       uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
       with:
-        tool: cargo-llvm-cov
+        tool: cargo-llvm-cov@0.9.4
