@@ -846,3 +846,154 @@ fn test_distributed_adaptive_bundle_controller_multilevel_and_resume() {
         serde_json::from_slice(&fs::read(&resumed_summary.manifest_path).unwrap()).unwrap();
     assert_eq!(manifest.shards.len(), local_summary.shard_count);
 }
+
+#[test]
+fn test_bundle_controller_shutdown_bounded_with_unfinished_handshake() {
+    use crate::distributed::bundle_controller::{run_bundle_controller, BundleControllerOptions};
+
+    let dist_dir = TempTestDir::new("dist_bundle_bounded_shutdown");
+    let bound = crate::types::Uint::from_u64(10_000_000);
+    let adaptive_cfg = crate::dfs_tree::AdaptiveShardConfig {
+        initial_shard_depth: 1,
+        max_shard_nodes: 256,
+        max_shard_bytes: 128 * 1024,
+        split_depth_step: 1,
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    drop(listener);
+
+    let handshake_cfg = test_handshake_config();
+    let token = "bounded-shutdown-token".to_string();
+    let shutdown_flag = Arc::new(AtomicBool::new(false));
+
+    let ctrl_addr = addr.clone();
+    let ctrl_dir = dist_dir.path().to_path_buf();
+    let ctrl_hs = handshake_cfg.clone();
+    let ctrl_tok = token.clone();
+    let ctrl_shutdown = Arc::clone(&shutdown_flag);
+    let ctrl_handle = thread::spawn(move || {
+        run_bundle_controller(
+            &ctrl_addr,
+            bound,
+            &ctrl_dir,
+            &ctrl_hs,
+            &ctrl_tok,
+            BundleControllerOptions {
+                shutdown_flag: Some(&ctrl_shutdown),
+                drain_timeout: Duration::from_millis(50),
+                initial_shard_depth: adaptive_cfg.initial_shard_depth,
+                adaptive_config: adaptive_cfg,
+                no_resume: false,
+                heartbeat_timeout_override: Some(30),
+            },
+        )
+    });
+
+    // Connect a client BEFORE shutdown and stall after reading HelloChallenge (unfinished handshake).
+    let mut stalled_pre = {
+        let start = Instant::now();
+        loop {
+            match TcpStream::connect(&addr) {
+                Ok(s) => break s,
+                Err(_) if start.elapsed() < Duration::from_secs(2) => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("Failed to connect pre-shutdown stalled client: {}", e),
+            }
+        }
+    };
+    stalled_pre
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    match recv_message::<_, Message>(&mut stalled_pre).unwrap() {
+        Message::HelloChallenge { .. } => {}
+        other => panic!(
+            "Expected HelloChallenge for pre-shutdown client, got {:?}",
+            other
+        ),
+    }
+
+    // Trigger shutdown while stalled_pre is mid-handshake (never sends Hello).
+    let shutdown_started = Instant::now();
+    shutdown_flag.store(true, Ordering::Release);
+
+    // Wait briefly so the controller enters its shutdown drain loop.
+    thread::sleep(Duration::from_millis(25));
+
+    // Connect a second client DURING shutdown drain and leave its handshake unfinished too.
+    let mut stalled_during = TcpStream::connect(&addr).unwrap();
+    stalled_during
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    match recv_message::<_, Message>(&mut stalled_during).unwrap() {
+        Message::HelloChallenge { .. } => {}
+        other => panic!(
+            "Expected HelloChallenge for during-shutdown stalled client, got {:?}",
+            other
+        ),
+    }
+
+    // Connect a responsive late worker during shutdown drain and verify it still receives
+    // the clean draining HelloAck rather than an abrupt reset.
+    let mut responsive = TcpStream::connect(&addr).unwrap();
+    responsive
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    responsive
+        .set_write_timeout(Some(Duration::from_secs(1)))
+        .unwrap();
+    let nonce = match recv_message::<_, Message>(&mut responsive).unwrap() {
+        Message::HelloChallenge { nonce } => nonce,
+        other => panic!(
+            "Expected HelloChallenge for responsive worker, got {:?}",
+            other
+        ),
+    };
+    let auth_tag = compute_handshake_hmac(&token, &nonce, &handshake_cfg);
+    let responsive_mutex = Arc::new(Mutex::new(responsive.try_clone().unwrap()));
+    send_message(
+        &responsive_mutex,
+        &Message::Hello {
+            nonce,
+            auth_tag,
+            config: handshake_cfg.clone(),
+        },
+    )
+    .unwrap();
+    match recv_message::<_, Message>(&mut responsive).unwrap() {
+        Message::HelloAck {
+            accepted: false,
+            error: Some(err),
+        } => {
+            assert!(
+                err.to_lowercase().contains("draining"),
+                "Expected draining rejection reason, got: {}",
+                err
+            );
+        }
+        other => panic!(
+            "Expected draining HelloAck for responsive worker during shutdown, got {:?}",
+            other
+        ),
+    }
+
+    // Keep both stalled_pre and stalled_during open while joining controller to prove
+    // shutdown completes within its bound without waiting for stalled peers to close.
+    let ctrl_out = ctrl_handle
+        .join()
+        .unwrap()
+        .expect("bundle controller should shut down cleanly within bound");
+    let elapsed = shutdown_started.elapsed();
+    drop(stalled_pre);
+    drop(stalled_during);
+
+    assert!(ctrl_out.interrupted_by_signal);
+    assert!(!ctrl_out.is_complete);
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "Bundle controller shutdown with unfinished handshakes took {:?}, exceeding bound",
+        elapsed
+    );
+}

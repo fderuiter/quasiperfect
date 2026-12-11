@@ -20,11 +20,17 @@ use std::time::{Duration, Instant};
 use super::checkpoint::DEFAULT_MAX_RETRIES;
 use super::protocol::{
     compute_handshake_hmac, constant_time_eq, generate_controller_nonce, recv_message,
-    send_message, ControllerError, HandshakeConfig, Message, ShardChildTask, ShardWorkAssignment,
-    DEFAULT_WAIT_FOR_WORK_RETRY_MS,
+    send_message, write_framed_msg, ControllerError, HandshakeConfig, Message, ShardChildTask,
+    ShardWorkAssignment, DEFAULT_WAIT_FOR_WORK_RETRY_MS,
 };
 
 pub const DISTRIBUTED_BUNDLE_CHECKPOINT_FILE: &str = ".bundle_checkpoint.json";
+const HANDSHAKE_IO_TIMEOUT: Duration = Duration::from_secs(2);
+const HANDSHAKE_POLL_SLICE: Duration = Duration::from_millis(25);
+const SHUTDOWN_DRAIN_IDLE_GRACE: Duration = Duration::from_millis(50);
+const SHUTDOWN_DRAIN_MAX_WINDOW: Duration = Duration::from_millis(250);
+const SHUTDOWN_ACTIVE_JOIN_GRACE: Duration = Duration::from_millis(500);
+const SHUTDOWN_REJECT_MAX_CONCURRENCY: usize = 8;
 
 pub struct BundleControllerOptions<'a> {
     pub shutdown_flag: Option<&'a AtomicBool>,
@@ -296,6 +302,50 @@ fn requeue_worker_inflight(
     }
 }
 
+fn reject_draining_connection(mut stream: TcpStream, worker_id: usize, deadline: Instant) {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return;
+    }
+    if stream.set_nonblocking(false).is_err()
+        || stream.set_read_timeout(Some(remaining)).is_err()
+        || stream.set_write_timeout(Some(remaining)).is_err()
+    {
+        return;
+    }
+
+    let nonce = generate_controller_nonce(worker_id);
+    if write_framed_msg(&mut stream, &Message::HelloChallenge { nonce }).is_err() {
+        return;
+    }
+
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero()
+        || stream.set_read_timeout(Some(remaining)).is_err()
+        || stream.set_write_timeout(Some(remaining)).is_err()
+    {
+        return;
+    }
+
+    match recv_message::<_, Message>(&mut stream) {
+        Ok(Message::Hello { .. }) => {}
+        _ => return,
+    }
+
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() || stream.set_write_timeout(Some(remaining)).is_err() {
+        return;
+    }
+
+    let _ = write_framed_msg(
+        &mut stream,
+        &Message::HelloAck {
+            accepted: false,
+            error: Some("Controller is draining; no new workers accepted".to_string()),
+        },
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_bundle_worker_connection(
     stream: TcpStream,
@@ -310,6 +360,13 @@ fn handle_bundle_worker_connection(
     out_dir: Arc<std::path::PathBuf>,
     checkpoint_path: Arc<std::path::PathBuf>,
 ) {
+    if stream.set_read_timeout(Some(HANDSHAKE_IO_TIMEOUT)).is_err()
+        || stream
+            .set_write_timeout(Some(HANDSHAKE_IO_TIMEOUT))
+            .is_err()
+    {
+        return;
+    }
     let Ok(mut reader) = stream.try_clone() else {
         return;
     };
@@ -324,6 +381,42 @@ fn handle_bundle_worker_connection(
     )
     .is_err()
     {
+        return;
+    }
+
+    let mut handshake_deadline = Instant::now() + HANDSHAKE_IO_TIMEOUT;
+    let mut shutdown_deadline_tightened = false;
+    let mut peek_buf = [0u8; 1];
+    loop {
+        if !shutdown_deadline_tightened
+            && (is_draining.load(Ordering::Acquire) || is_finished.load(Ordering::Acquire))
+        {
+            handshake_deadline = handshake_deadline.min(Instant::now() + SHUTDOWN_DRAIN_MAX_WINDOW);
+            shutdown_deadline_tightened = true;
+        }
+        let remaining = handshake_deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return;
+        }
+        let slice = remaining.min(HANDSHAKE_POLL_SLICE);
+        if reader.set_read_timeout(Some(slice)).is_err() {
+            return;
+        }
+        match reader.peek(&mut peek_buf) {
+            Ok(0) => return,
+            Ok(_) => break,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(_) => return,
+        }
+    }
+
+    let remaining = handshake_deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() || reader.set_read_timeout(Some(remaining)).is_err() {
         return;
     }
 
@@ -662,7 +755,7 @@ fn handle_bundle_worker_connection(
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut =>
             {
-                if is_finished.load(Ordering::Acquire) {
+                if is_finished.load(Ordering::Acquire) || is_draining.load(Ordering::Acquire) {
                     let started = *finished_since.get_or_insert_with(Instant::now);
                     if started.elapsed() >= finished_grace {
                         break;
@@ -847,61 +940,74 @@ pub fn run_bundle_controller(
             }
         }
 
-        // Keep accepting and cleanly rejecting queued/late worker connections while
-        // existing handler threads exit and during a brief post-completion grace
-        // window before closing the listener, so backlog connections receive a
-        // draining HelloAck rather than an abrupt TCP RST.
+        // Keep accepting and cleanly rejecting queued/late worker connections through a
+        // dedicated bounded reject path with socket timeouts from the start, bounded
+        // concurrency, and a hard overall shutdown deadline covering both the drain
+        // window and thread joins.
+        is_draining.store(true, Ordering::Release);
+        let shutdown_deadline =
+            Instant::now() + SHUTDOWN_ACTIVE_JOIN_GRACE + SHUTDOWN_DRAIN_MAX_WINDOW;
         let mut reject_handles: Vec<thread::JoinHandle<()>> = Vec::new();
         let mut post_active_deadline: Option<Instant> = None;
         let mut idle_since: Option<Instant> = None;
-        let idle_grace = Duration::from_millis(50);
-        let max_post_active_drain = Duration::from_millis(250);
+
+        let reap_finished = |pool: &mut Vec<thread::JoinHandle<()>>| {
+            let mut still_running = Vec::with_capacity(pool.len());
+            for h in pool.drain(..) {
+                if h.is_finished() {
+                    let _ = h.join();
+                } else {
+                    still_running.push(h);
+                }
+            }
+            *pool = still_running;
+        };
 
         loop {
+            reap_finished(&mut handles);
+            reap_finished(&mut reject_handles);
+
             let mut accepted_any = false;
             while let Ok((stream, _peer)) = listener.accept() {
                 accepted_any = true;
-                let _ = stream.set_nonblocking(false);
+                if Instant::now() >= shutdown_deadline {
+                    drop(stream);
+                    break;
+                }
+                if reject_handles.len() >= SHUTDOWN_REJECT_MAX_CONCURRENCY {
+                    reap_finished(&mut reject_handles);
+                }
+                if reject_handles.len() >= SHUTDOWN_REJECT_MAX_CONCURRENCY {
+                    drop(stream);
+                    continue;
+                }
                 let wid = worker_id_counter.fetch_add(1, Ordering::Relaxed);
-                let st_c = Arc::clone(&state);
-                let hb_c = Arc::clone(&worker_heartbeats);
-                let fin_c = Arc::clone(&is_finished);
-                let drain_c = Arc::clone(&is_draining);
-                let cfg_c = Arc::clone(&expected_config);
-                let tok_c = Arc::clone(&shared_token);
-                let out_c = Arc::clone(&out_dir_arc);
-                let ckpt_c = Arc::clone(&checkpoint_path);
-                let adaptive_cfg = options.adaptive_config;
+                let reject_deadline = post_active_deadline
+                    .unwrap_or(shutdown_deadline)
+                    .min(shutdown_deadline);
                 reject_handles.push(thread::spawn(move || {
-                    handle_bundle_worker_connection(
-                        stream,
-                        wid,
-                        st_c,
-                        hb_c,
-                        fin_c,
-                        drain_c,
-                        cfg_c,
-                        tok_c,
-                        adaptive_cfg,
-                        out_c,
-                        ckpt_c,
-                    );
+                    reject_draining_connection(stream, wid, reject_deadline);
                 }));
             }
 
-            if handles.iter().any(|h| !h.is_finished()) {
+            if Instant::now() >= shutdown_deadline {
+                break;
+            }
+
+            if !handles.is_empty() {
                 idle_since = None;
                 thread::sleep(Duration::from_millis(10));
                 continue;
             }
 
-            let deadline =
-                *post_active_deadline.get_or_insert_with(|| Instant::now() + max_post_active_drain);
+            let deadline = *post_active_deadline.get_or_insert_with(|| {
+                (Instant::now() + SHUTDOWN_DRAIN_MAX_WINDOW).min(shutdown_deadline)
+            });
             if accepted_any {
                 idle_since = Some(Instant::now());
             } else {
                 let idle_start = *idle_since.get_or_insert_with(Instant::now);
-                if idle_start.elapsed() >= idle_grace {
+                if idle_start.elapsed() >= SHUTDOWN_DRAIN_IDLE_GRACE {
                     break;
                 }
             }
@@ -911,9 +1017,18 @@ pub fn run_bundle_controller(
             thread::sleep(Duration::from_millis(10));
         }
 
-        // Wait for all worker handler threads to exit cleanly.
-        for h in handles.into_iter().chain(reject_handles) {
-            let _ = h.join();
+        // Stop accepting new connections before waiting for remaining handlers within
+        // the overall shutdown deadline.
+        drop(listener);
+
+        let mut pending_joins: Vec<thread::JoinHandle<()>> =
+            handles.into_iter().chain(reject_handles).collect();
+        while !pending_joins.is_empty() {
+            reap_finished(&mut pending_joins);
+            if pending_joins.is_empty() || Instant::now() >= shutdown_deadline {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
