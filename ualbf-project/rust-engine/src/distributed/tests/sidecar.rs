@@ -561,18 +561,20 @@ fn test_distributed_e2e_real_worker_and_controller_raycast_sidecar_resolution() 
             max_idx_5: 0,
         };
         let shutdown = AtomicBool::new(false);
-        run_worker(
-            &w_addr,
-            &div3_ctx,
-            &cop3_ctx,
-            &stop_threshold,
-            &target_min,
-            &target_bound,
-            &[],
-            &w_cfg,
-            token,
-            &shutdown,
-        )
+        run_in_rayon_pool(1, || {
+            run_worker(
+                &w_addr,
+                &div3_ctx,
+                &cop3_ctx,
+                &stop_threshold,
+                &target_min,
+                &target_bound,
+                &[],
+                &w_cfg,
+                token,
+                &shutdown,
+            )
+        })
     });
 
     let worker_out = worker_handle

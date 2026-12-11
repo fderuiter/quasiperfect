@@ -475,19 +475,21 @@ fn test_controller_draining_rejects_new_connection_and_reconnecting_worker_exits
         };
         let worker_shutdown = std::sync::atomic::AtomicBool::new(false);
         let start = Instant::now();
-        let res = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &cfg,
-            token,
-            policy,
-            &worker_shutdown,
-        );
+        let res = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                token,
+                policy,
+                &worker_shutdown,
+            )
+        });
         let elapsed = start.elapsed();
         let out = res.expect("Worker connecting to draining controller should exit cleanly");
         assert!(!out.interrupted_by_signal);

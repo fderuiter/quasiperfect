@@ -680,25 +680,27 @@ fn test_distributed_adaptive_bundle_controller_multilevel_and_resume() {
             let stop_threshold = crate::types::Uint::from_u64(1);
             let target_min = crate::types::Uint::from_u64(1);
             let shutdown = AtomicBool::new(false);
-            run_worker_with_policy_and_trace(
-                &w_addr,
-                &div3_ctx,
-                &coprime3_ctx,
-                &stop_threshold,
-                &target_min,
-                &bound,
-                &[],
-                &w_hs,
-                &w_tok,
-                ReconnectPolicy {
-                    initial_backoff: Duration::from_millis(10),
-                    max_backoff: Duration::from_millis(50),
-                    max_consecutive_failures: 10,
-                },
-                Duration::from_secs(1),
-                false,
-                &shutdown,
-            )
+            run_in_rayon_pool(1, || {
+                run_worker_with_policy_and_trace(
+                    &w_addr,
+                    &div3_ctx,
+                    &coprime3_ctx,
+                    &stop_threshold,
+                    &target_min,
+                    &bound,
+                    &[],
+                    &w_hs,
+                    &w_tok,
+                    ReconnectPolicy {
+                        initial_backoff: Duration::from_millis(10),
+                        max_backoff: Duration::from_millis(50),
+                        max_consecutive_failures: 10,
+                    },
+                    Duration::from_secs(1),
+                    false,
+                    &shutdown,
+                )
+            })
             .expect("bundle worker should exit cleanly")
         }));
     }
@@ -806,25 +808,27 @@ fn test_distributed_adaptive_bundle_controller_multilevel_and_resume() {
     let stop_threshold = crate::types::Uint::from_u64(1);
     let target_min = crate::types::Uint::from_u64(1);
     let shutdown = AtomicBool::new(false);
-    run_worker_with_policy_and_trace(
-        &addr3,
-        &div3_ctx,
-        &coprime3_ctx,
-        &stop_threshold,
-        &target_min,
-        &bound,
-        &[],
-        &handshake_cfg,
-        &token,
-        ReconnectPolicy {
-            initial_backoff: Duration::from_millis(10),
-            max_backoff: Duration::from_millis(50),
-            max_consecutive_failures: 10,
-        },
-        Duration::from_secs(1),
-        false,
-        &shutdown,
-    )
+    run_in_rayon_pool(1, || {
+        run_worker_with_policy_and_trace(
+            &addr3,
+            &div3_ctx,
+            &coprime3_ctx,
+            &stop_threshold,
+            &target_min,
+            &bound,
+            &[],
+            &handshake_cfg,
+            &token,
+            ReconnectPolicy {
+                initial_backoff: Duration::from_millis(10),
+                max_backoff: Duration::from_millis(50),
+                max_consecutive_failures: 10,
+            },
+            Duration::from_secs(1),
+            false,
+            &shutdown,
+        )
+    })
     .expect("resume worker should exit cleanly");
 
     let resumed_out = resume_ctrl
