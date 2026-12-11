@@ -622,6 +622,11 @@ CORE_THEOREMS = [
     "UALBF.QPN.SmoothnessBound.qpn_sigma_not_42_smooth",
     "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_43",
     "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_43",
+    "UALBF.QPN.SmoothnessStraddle.verifySmoothnessBound_sound",
+    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_53",
+    "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_ge_53",
+    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_59",
+    "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_ge_59",
 ]
 
 CONJECTURAL_THEOREMS = [

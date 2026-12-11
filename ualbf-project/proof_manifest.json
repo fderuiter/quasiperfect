@@ -630,25 +630,25 @@
       "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_of_valuation",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_19",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43_of_val3_ge_12",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_29",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.Pure.Zsigmondy.sigma_prime_pow_omega_ge_tau_sub_one",
@@ -1818,13 +1818,13 @@
       "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_sigma_ge_43",
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
       "status": "proven",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.SmoothnessBound.qpn_sigma_not_42_smooth",
@@ -1843,6 +1843,36 @@
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "status": "proven",
       "checksum": "25c192bd25c9add5e46ec09e7f9be5bb575258ac03f61f6507f9767bed8122b9"
+    },
+    {
+      "name": "UALBF.QPN.SmoothnessStraddle.verifySmoothnessBound_sound",
+      "file": "UALBF/QPN/SmoothnessStraddleVerifier.lean",
+      "status": "proven",
+      "checksum": "b79cb5bbb3dc10b1bd272e839ef5eec868c6cc9ab5e415a2d0882018392b06b3"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_53",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_ge_53",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_ge_59",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
+    },
+    {
+      "name": "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_ge_59",
+      "file": "UALBF/QPN/LargestPrimeFactor.lean",
+      "status": "proven",
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
@@ -1869,7 +1899,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "953a2180715316e3939e904737d6bed8e35f9581d317e0de0d6daf5056c23187"
+      "checksum": "8c5cf0f9ce879a856df40e79a813ec1bf15975f7c1f465274d9850b6b399dcbe"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -2421,7 +2451,7 @@
     },
     {
       "file": "UALBF/QPN/LargestPrimeFactor.lean",
-      "checksum": "719e43c8bb71134ceba454d8bbe3a5b8b2f0dfeb5733c419d575003c35c2828f"
+      "checksum": "3bf1fcbf52e28a4b90b2dfeed70c6ee9bc8791afc553898803e6375d72cf3cd8"
     },
     {
       "file": "UALBF/QPN/MultiplicityBounds.lean",
@@ -2446,6 +2476,14 @@
     {
       "file": "UALBF/QPN/SmoothnessBound.lean",
       "checksum": "25c192bd25c9add5e46ec09e7f9be5bb575258ac03f61f6507f9767bed8122b9"
+    },
+    {
+      "file": "UALBF/QPN/SmoothnessStraddleCore.lean",
+      "checksum": "a1936608d5ea7c2c032a11698593deaee0bc585b4a2ec3138fcedd39ceb0b4ae"
+    },
+    {
+      "file": "UALBF/QPN/SmoothnessStraddleVerifier.lean",
+      "checksum": "b79cb5bbb3dc10b1bd272e839ef5eec868c6cc9ab5e415a2d0882018392b06b3"
     },
     {
       "file": "UALBF/QPN/TouchardQPN.lean",
@@ -3116,6 +3154,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "f732193895784daaebbfa2d4858b59fd1054e842ab8a5c5984771b754d35a69d",
+  "verified_logic_hash": "a7dda15720efd371d0cdc14ee5a270616059919c061d845eaea8fb201e1a0b54",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

@@ -255,13 +255,40 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: ['PrasadSunitha'],
   },
   {
+    id: 'SmoothnessStraddleCore',
+    label: 'QPN.SmoothnessStraddleCore',
+    file: 'UALBF/QPN/SmoothnessStraddleCore.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Zero-Mathlib pure-kernel reflective smoothness-straddle core (verifySmoothnessBound) with Euler-window pruning, omega bounds, mod-8/coprimality filters, and exponent straddling.',
+    imports: [],
+  },
+  {
+    id: 'SmoothnessStraddleVerifier',
+    label: 'QPN.SmoothnessStraddleVerifier',
+    file: 'UALBF/QPN/SmoothnessStraddleVerifier.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Pure-kernel soundness proof verifySmoothnessBound_sound bridging SmoothnessStraddleCore to unconditional P^+(N) >= B bounds for IsQuasiperfect N.',
+    imports: [
+      'SmoothnessStraddleCore',
+      'AbundancyBound',
+      'Coprime3Omega9Cert',
+      'Obstruction',
+      'PrasadSunitha',
+      'Valuation',
+    ],
+  },
+  {
     id: 'LargestPrimeFactor',
     label: 'QPN.LargestPrimeFactor',
     file: 'UALBF/QPN/LargestPrimeFactor.lean',
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Unconditional analytic lower bounds P^+(2N+1) >= 43 (largestPrimeFactor_sigma_ge_43, exists_prime_dvd_sigma_ge_43), >= 19, >= 2v_p(N)+3, and P^+(N) >= 29.',
+      'Unconditional lower bounds for IsQuasiperfect N: P^+(N) >= 59 (largestPrimeFactor_ge_59, largestPrimeFactor_ge_53, largestPrimeFactor_ge_29) and P^+(2N+1) >= 43 (largestPrimeFactor_sigma_ge_43).',
     imports: [
       'Basic',
       'Arithmetic',
@@ -272,6 +299,7 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
       'BasicProperties',
       'Obstruction',
       'PrasadSunitha',
+      'SmoothnessStraddleVerifier',
       'Valuation',
       'SieveSoundness',
     ],
