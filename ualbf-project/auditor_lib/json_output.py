@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from typing import Any, TextIO
 
 import cli_util
+from auditor_lib.manifest_lean import LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS
 
 MANIFEST_FAILURE_CATEGORIES = frozenset(
     {
@@ -27,7 +28,9 @@ POLICY_FAILURE_CATEGORIES = frozenset(
 CATEGORY_MESSAGES = {
     "missing_lean": "Error: Manifest generation failed / tainted due to missing Lean compiler.",
     "lean_build": "Error: Lean build failed during 'lake build UALBF'.",
-    "lean_timeout": "Error: Lean axiom extraction timed out after 30 seconds.",
+    "lean_timeout": (
+        f"Error: Lean axiom extraction timed out after {LEAN_AXIOM_EXTRACTION_TIMEOUT_SECS} seconds."
+    ),
     "lean_resolution": "Error: Lean theorem resolution failed for one or more CORE_THEOREMS.",
     "unapproved_axiom_or_sorry": "Error: Unproven placeholders ('sorry' or 'axiom') detected in CORE_THEOREMS.",
     "cross_language_bindings": "Error: Cross-language binding verification failed against semantic_verification_report.md.",

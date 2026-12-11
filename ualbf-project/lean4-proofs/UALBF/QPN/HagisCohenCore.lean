@@ -87,6 +87,14 @@ def uDenOf : List Entry → Nat
     let fac := cond x.fixed (Nat.pow x.p x.e) (Nat.sub x.p 1)
     Nat.mul fac (uDenOf xs)
 
+def eNumOf : List Entry → Nat
+  | [] => 1
+  | x :: xs => Nat.mul x.p (eNumOf xs)
+
+def eDenOf : List Entry → Nat
+  | [] => 1
+  | x :: xs => Nat.mul (Nat.sub x.p 1) (eDenOf xs)
+
 def hasPrime (p : Nat) : List Entry → Bool
   | [] => false
   | x :: xs => cond (Nat.beq x.p p) true (hasPrime p xs)
@@ -132,6 +140,7 @@ inductive Cert where
   | p5Sweep (ln ld un ud lo hi depth : Nat)
       (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert)) : Cert
   | multilinearResolve (lifts : List (Nat × Nat × List (Nat × ExpWitness))) : Cert
+  | eulerCeiling (ceilNum ceilDen : Nat) : Cert
 
 def checkExpWit (es : List Entry) (p k : Nat) : ExpWitness → Bool
   | .mod8 =>
@@ -363,6 +372,85 @@ def applyMultilinearLifts :
         (applyMultilinearLifts rest (updateEntry idx eNext false es))
         none
 
+def verifyCertWithCeiling (ceilNum ceilDen : Nat) : Nat → Cert → List Entry → Nat → Nat → Bool
+  | 0, _, _, _, _ => false
+  | fuel + 1, c, es, lastP, rem =>
+    match c with
+    | .abundant =>
+      isAbundantNat (lNumOf es) (lDenOf es) (lDenOf es)
+    | .deficient qs T =>
+      Nat.beq qs.length rem &&
+      Nat.blt lastP T &&
+      allInRange lastP T qs &&
+      checkCompOutside qs (Nat.sub (Nat.sub T lastP) 1) (Nat.add lastP 1) &&
+      Nat.ble (Nat.mul (uNumOf es) (prodList qs)) (Nat.mul (Nat.mul 2 (uDenOf es)) (prodPredList qs))
+    | .splitExp idx eNext wits cEq cGe =>
+      match es[idx]? with
+      | none => false
+      | some x =>
+        !x.fixed &&
+        Nat.beq (Nat.mod x.e 2) 0 &&
+        Nat.beq (Nat.mod eNext 2) 0 &&
+        Nat.blt x.e eNext &&
+        checkEvenRange es x.p wits (Nat.sub (Nat.div (Nat.sub eNext x.e) 2) 1) (Nat.add x.e 2) &&
+        verifyCertWithCeiling ceilNum ceilDen fuel cEq (updateEntry idx x.e true es) lastP rem &&
+        verifyCertWithCeiling ceilNum ceilDen fuel cGe (updateEntry idx eNext false es) lastP rem
+    | .branchNext ps T cTail =>
+      Nat.ble 1 rem &&
+      Nat.ble (uNumOf es) (Nat.mul 2 (uDenOf es)) &&
+      Nat.blt lastP T &&
+      checkCompOutside (ps.map (fun t => t.1)) (Nat.sub (Nat.sub T lastP) 1) (Nat.add lastP 1) &&
+      verifyBranchList (verifyCertWithCeiling ceilNum ceilDen fuel) ps es lastP T rem &&
+      verifyCertWithCeiling ceilNum ceilDen fuel cTail es (Nat.sub T 1) rem
+    | .lastPrimeRange lo hi wits =>
+      Nat.ble rem 1 &&
+      Nat.ble (uNumOf es) (Nat.mul 2 (uDenOf es)) &&
+      Nat.blt lastP lo &&
+      Nat.ble (Nat.mul (uNumOf es) (Nat.add hi 1)) (Nat.mul (Nat.mul 2 (uDenOf es)) hi) &&
+      (cond (Nat.blt hi lo)
+        (let h2 := Nat.mul hi hi
+         Nat.ble hi lastP || isAbundantNat (Nat.mul (lNumOf es) (Nat.add (Nat.add h2 hi) 1)) (Nat.mul (lDenOf es) h2) (lDenOf es))
+        (let lm := Nat.sub lo 1
+         let lm2 := Nat.mul lm lm
+         (Nat.ble lm lastP || isAbundantNat (Nat.mul (lNumOf es) (Nat.add (Nat.add lm2 lm) 1)) (Nat.mul (lDenOf es) lm2) (lDenOf es)) &&
+         checkP6Range es (lNumOf es) (lDenOf es) (uNumOf es) (uDenOf es) (lDenOf es) wits (Nat.add (Nat.sub hi lo) 1) lo))
+    | .p5Sweep ln ld un ud lo hi depth exceptions =>
+      let lN := lNumOf es
+      let lD := lDenOf es
+      let uN := uNumOf es
+      let uD := uDenOf es
+      let lm := Nat.sub lo 1
+      let lm2 := Nat.mul lm lm
+      let base0 := Nat.mul 30 (Nat.div lo 30)
+      let div3 := hasPrime 3 es
+      Nat.ble rem 2 &&
+      Nat.ble 7 lo &&
+      Nat.blt 0 ld && Nat.blt 0 ud &&
+      Nat.ble (Nat.mul ln lD) (Nat.mul lN ld) &&
+      Nat.ble (Nat.mul uN ud) (Nat.mul un uD) &&
+      Nat.ble uN (Nat.mul 2 uD) &&
+      Nat.blt lastP lo &&
+      Nat.ble lo hi &&
+      (Nat.ble lm lastP || isAbundantNat (Nat.mul ln (Nat.add (Nat.add lm2 lm) 1)) (Nat.mul ld lm2) lD) &&
+      Nat.ble (Nat.mul (Nat.mul un (Nat.add hi 1)) (Nat.add hi 1)) (Nat.mul (Nat.mul (Nat.mul 2 ud) hi) hi) &&
+      Nat.blt hi (Nat.add base0 (Nat.mul 30 (Nat.shiftLeft 1 depth))) &&
+      cond (Nat.blt 1000000000000000000 lD)
+        (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 1000000000000000000 es rem exceptions lo hi depth base0)
+        (cond (Nat.blt 1000000000000 lD)
+          (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 1000000000000 es rem exceptions lo hi depth base0)
+          (cond (Nat.blt 2000000 lD)
+            (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 2000000 es rem exceptions lo hi depth base0)
+            (sweepWheel (verifyCertWithCeiling ceilNum ceilDen fuel) div3 ln ld un ud 1 es rem exceptions lo hi depth base0)))
+    | .multilinearResolve lifts =>
+      match applyMultilinearLifts lifts es with
+      | none => false
+      | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
+    | .eulerCeiling cn cd =>
+      Nat.beq cn ceilNum &&
+      Nat.beq cd ceilDen &&
+      Nat.blt 0 ceilDen &&
+      Nat.ble (Nat.mul ceilNum (eDenOf es)) (Nat.mul ceilDen (eNumOf es))
+
 def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
   | 0, _, _, _, _ => false
   | fuel + 1, c, es, lastP, rem =>
@@ -436,5 +524,6 @@ def verifyCert : Nat → Cert → List Entry → Nat → Nat → Bool
       match applyMultilinearLifts lifts es with
       | none => false
       | some es' => isAbundantNat (lNumOf es') (lDenOf es') (lDenOf es')
+    | .eulerCeiling _ _ => false
 
 end UALBF.QPN.HagisCohen

@@ -362,146 +362,149 @@ export default function ProofGraphIsland({
           )}
 
           {/* Layer headers */}
-          {LAYER_HEADERS.map((hdr, idx) => (
-            <text key={hdr} x={COL_X[idx]} y="50" text-anchor="middle" font-size="11" font-weight="700" fill="#334155">
-              {hdr}
-            </text>
-          ))}
+          <g text-anchor="middle" font-size="11" font-weight="700" fill="#334155">
+            {LAYER_HEADERS.map((hdr, idx) => (
+              <text key={hdr} x={COL_X[idx]} y="50">
+                {hdr}
+              </text>
+            ))}
+          </g>
 
           {/* Edges */}
-          {nodes.flatMap((node) =>
-            node.imports.map((impId) => {
-              const src = nodeMap.get(impId);
-              if (!src) return null;
-              const x1 = src.col > node.col ? COL_X[src.col] - NODE_HALF_W : COL_X[src.col] + NODE_HALF_W;
-              const y1 = getRowY(src.row);
-              const x2 = src.col > node.col ? COL_X[node.col] + NODE_HALF_W : COL_X[node.col] - NODE_HALF_W;
-              const y2 = getRowY(node.row);
-              const isUp = node.id === selected.id;
-              const isDown = src.id === selected.id;
-              const stroke = isUp ? '#1d4ed8' : isDown ? '#15803d' : '#cbd5e1';
-              const width = isUp || isDown ? 2.4 : 1.2;
-              return (
-                <path
-                  key={`${src.id}->${node.id}`}
-                  d={`M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`}
-                  fill="none"
-                  stroke={stroke}
-                  stroke-width={width}
-                  opacity={isUp || isDown ? 1 : 0.65}
-                />
-              );
-            }),
-          )}
+          <g class="pg-edges" fill="none" stroke="#cbd5e1" stroke-width="1.2">
+            {nodes.flatMap((node) =>
+              node.imports.map((impId) => {
+                const src = nodeMap.get(impId);
+                if (!src) return null;
+                const x1 = src.col > node.col ? COL_X[src.col] - NODE_HALF_W : COL_X[src.col] + NODE_HALF_W;
+                const y1 = getRowY(src.row);
+                const x2 = src.col > node.col ? COL_X[node.col] + NODE_HALF_W : COL_X[node.col] - NODE_HALF_W;
+                const y2 = getRowY(node.row);
+                const isUp = node.id === selected.id;
+                const isDown = src.id === selected.id;
+                const highlighted = isUp || isDown;
+                return (
+                  <path
+                    key={`${src.id}->${node.id}`}
+                    d={`M ${x1} ${y1} C ${(x1 + x2) / 2} ${y1}, ${(x1 + x2) / 2} ${y2}, ${x2} ${y2}`}
+                    stroke={isUp ? '#1d4ed8' : isDown ? '#15803d' : undefined}
+                    stroke-width={highlighted ? 2.4 : undefined}
+                  />
+                );
+              }),
+            )}
+          </g>
 
           {/* Module Nodes */}
-          {nodes.map((node, idx) => {
-            const x = COL_X[node.col];
-            const y = getRowY(node.row);
-            const isSelected = idx === selectedIndex;
-            const isUp = upstream.has(node.id);
-            const isDown = downstream.has(node.id);
-            const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
-            const nodeInTcb = isInTcb(node.id);
-            const isFfiExcluded = mode === 'proof-tree' && node.id === 'FFI';
+          <g class="pg-nodes" text-anchor="middle">
+            {nodes.map((node, idx) => {
+              const x = COL_X[node.col];
+              const y = getRowY(node.row);
+              const isSelected = idx === selectedIndex;
+              const isUp = upstream.has(node.id);
+              const isDown = downstream.has(node.id);
+              const isConjectural = node.theorems.some((t) => t.status === 'conjectural');
+              const nodeInTcb = isInTcb(node.id);
+              const isFfiExcluded = mode === 'proof-tree' && node.id === 'FFI';
 
-            let fill = '#ffffff';
-            let stroke = '#64748b';
-            let textColor = '#0f172a';
-            let dash: string | undefined;
+              let fill = '#ffffff';
+              let stroke = '#64748b';
+              let textColor = '#0f172a';
+              let dash: string | undefined;
 
-            if (isConjectural) {
-              fill = '#f3e8ff';
-              stroke = '#7e22ce';
-              textColor = '#581c87';
-              dash = '4 3';
-            } else if (isFfiExcluded) {
-              fill = '#f1f5f9';
-              stroke = '#64748b';
-              textColor = '#334155';
-              dash = '5 3';
-            }
-            if (isUp) {
-              fill = '#dbeafe';
-              stroke = '#1d4ed8';
-              textColor = '#1e3a8a';
-            }
-            if (isDown) {
-              fill = '#dcfce7';
-              stroke = '#15803d';
-              textColor = '#14532d';
-            }
-            if (isSelected) {
-              fill = '#0f172a';
-              stroke = '#1d4ed8';
-              textColor = '#ffffff';
-            }
+              if (isConjectural) {
+                fill = '#f3e8ff';
+                stroke = '#7e22ce';
+                textColor = '#581c87';
+                dash = '4 3';
+              } else if (isFfiExcluded) {
+                fill = '#f1f5f9';
+                stroke = '#64748b';
+                textColor = '#334155';
+                dash = '5 3';
+              }
+              if (isUp) {
+                fill = '#dbeafe';
+                stroke = '#1d4ed8';
+                textColor = '#1e3a8a';
+              }
+              if (isDown) {
+                fill = '#dcfce7';
+                stroke = '#15803d';
+                textColor = '#14532d';
+              }
+              if (isSelected) {
+                fill = '#0f172a';
+                stroke = '#1d4ed8';
+                textColor = '#ffffff';
+              }
 
-            const statusTag = isConjectural
-              ? '◆ CONJ'
-              : isFfiExcluded
-                ? 'OUTSIDE TCB'
-                : node.id === 'Soundness'
-                  ? '✓ checkCert'
-                  : nodeInTcb
-                    ? `${node.theorems.length} thm${node.theorems.length === 1 ? '' : 's'}`
-                    : 'OUT';
+              const statusTag = isConjectural
+                ? '◆ CONJ'
+                : isFfiExcluded
+                  ? 'OUTSIDE TCB'
+                  : node.id === 'Soundness'
+                    ? '✓ checkCert'
+                    : nodeInTcb
+                      ? `${node.theorems.length} thm${node.theorems.length === 1 ? '' : 's'}`
+                      : 'OUT';
 
-            return (
-              <g
-                key={node.id}
-                ref={(el) => {
-                  nodeRefs.current[idx] = el;
-                }}
-                class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
-                role="button"
-                tabIndex={isSelected ? 0 : -1}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  setSelectedIndex(idx);
-                  setIsPlaying(false);
-                }}
-                onKeyDown={(e) => {
-                  const ev = e as unknown as KeyboardEvent;
-                  if (ev.key === 'Enter' || ev.key === ' ') {
-                    ev.preventDefault();
+              return (
+                <g
+                  key={node.id}
+                  ref={(el) => {
+                    nodeRefs.current[idx] = el;
+                  }}
+                  class={`svg-node ${isSelected ? 'svg-node-active' : ''}`}
+                  role="button"
+                  tabIndex={isSelected ? 0 : -1}
+                  aria-pressed={isSelected}
+                  onClick={() => {
                     setSelectedIndex(idx);
                     setIsPlaying(false);
-                  } else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') {
-                    ev.preventDefault();
-                    focusNode(idx + 1);
-                  } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') {
-                    ev.preventDefault();
-                    focusNode(idx - 1);
-                  } else if (ev.key === 'Home') {
-                    ev.preventDefault();
-                    focusNode(0);
-                  } else if (ev.key === 'End') {
-                    ev.preventDefault();
-                    focusNode(nodes.length - 1);
-                  }
-                }}
-              >
-                <rect
-                  x={x - NODE_HALF_W}
-                  y={y - 22}
-                  width={NODE_HALF_W * 2}
-                  height="44"
-                  rx="8"
-                  fill={fill}
-                  stroke={stroke}
-                  stroke-width={isSelected ? '3' : '1.75'}
-                  stroke-dasharray={dash}
-                />
-                <text x={x} y={y - 3} text-anchor="middle" font-size="10.5" font-weight="700" fill={textColor}>
-                  {node.label}
-                </text>
-                <text x={x} y={y + 13} text-anchor="middle" font-size="9.5" font-family="monospace" fill={textColor}>
-                  {statusTag}
-                </text>
-              </g>
-            );
-          })}
+                  }}
+                  onKeyDown={(e) => {
+                    const ev = e as unknown as KeyboardEvent;
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
+                      setSelectedIndex(idx);
+                      setIsPlaying(false);
+                    } else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') {
+                      ev.preventDefault();
+                      focusNode(idx + 1);
+                    } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') {
+                      ev.preventDefault();
+                      focusNode(idx - 1);
+                    } else if (ev.key === 'Home') {
+                      ev.preventDefault();
+                      focusNode(0);
+                    } else if (ev.key === 'End') {
+                      ev.preventDefault();
+                      focusNode(nodes.length - 1);
+                    }
+                  }}
+                >
+                  <rect
+                    x={x - NODE_HALF_W}
+                    y={y - 22}
+                    width={NODE_HALF_W * 2}
+                    height="44"
+                    rx="8"
+                    fill={fill}
+                    stroke={stroke}
+                    stroke-width={isSelected ? '3' : '1.75'}
+                    stroke-dasharray={dash}
+                  />
+                  <text class="pg-lbl" x={x} y={y - 3} fill={textColor}>
+                    {node.label}
+                  </text>
+                  <text class="pg-tag" x={x} y={y + 13} fill={textColor}>
+                    {statusTag}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
         </svg>
       </div>
 
@@ -606,7 +609,7 @@ export default function ProofGraphIsland({
 
       {/* Synchronized tabular inspection view */}
       <div class="table-wrap synced-table-wrap">
-        <table aria-label="Lean 4 architecture modules and TCB boundary status">
+        <table class="mod-tbl" aria-label="Lean 4 architecture modules and TCB boundary status">
           <thead>
             <tr>
               <th scope="col">Module</th>
@@ -635,12 +638,8 @@ export default function ProofGraphIsland({
                       {node.label}
                     </button>
                   </td>
-                  <td>
-                    <code>{node.layer}</code>
-                  </td>
-                  <td>
-                    <code>{node.theorems.length}</code>
-                  </td>
+                  <td>{node.layer}</td>
+                  <td>{node.theorems.length}</td>
                   <td>
                     {isConjectural ? (
                       <span class="pill pill-conjectural">◆ CONJECTURAL (DISABLED)</span>

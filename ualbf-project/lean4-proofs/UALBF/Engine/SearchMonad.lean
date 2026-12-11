@@ -4,6 +4,7 @@ import UALBF.Basic
 import UALBF.Engine.SearchState
 import UALBF.Engine.CyclotomicGraph
 import UALBF.QPN.PrasadSunitha
+import UALBF.QPN.Coprime3Omega9Cert
 
 namespace UALBF.Engine
 

@@ -301,10 +301,8 @@ theorem qpn_lower_bound_div_5_coprime_3 {N : ℕ} (h_qpn : IsQuasiperfect N)
   have hN_ne : N ≠ 0 := Nat.ne_of_gt h_qpn.1
   have h5_mem : 5 ∈ N.primeFactors :=
     Nat.mem_primeFactors.mpr ⟨by decide, h5, hN_ne⟩
-  have h_omega : 8 ≤ N.primeFactors.card := by
-    have h := qpn_coprime_3_omega_bound h_qpn h_cop3
-    simp only [UALBF.Manifest.DIV_5_COPRIME_3_PROOF_BOUND] at h
-    exact h
+  have h_omega : 8 ≤ N.primeFactors.card :=
+    UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 h_qpn h_cop3
   set S := N.primeFactors.erase 5
   have hS_card : W_div5_list.toFinset.card ≤ S.card := by
     rw [W_div5_card, Finset.card_erase_of_mem h5_mem]

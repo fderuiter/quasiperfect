@@ -257,7 +257,7 @@ jobs:
       - name: Install Biome
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: biome
+          tool: biome@2.5.0
 
       - name: Install Site Dependencies
         working-directory: site
@@ -399,6 +399,7 @@ jobs:
           lake-package-directory: ualbf-project/lean4-proofs
           build: "false"
           use-mathlib-cache: "false"
+          use-github-cache: "false"
 
       - name: Download Pre-built Lean Objects
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -428,6 +429,8 @@ jobs:
           set -euo pipefail
           (cd ualbf-project && make check-core SKIP_LEAN_FMT=1) > make_check.log 2>&1 || {
             cat make_check.log
+            TAIL_MSG="$(tail -n 25 make_check.log | sed 's/%/%25/g; s/\r/%0D/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=make check-core failed::${TAIL_MSG}"
             exit 1
           }
 
@@ -454,7 +457,16 @@ jobs:
 
       - name: Verify Workspace Cleanliness & Spec Sync
         working-directory: ualbf-project
-        run: make verify-sync SKIP_VERIFICATION_LIB=1
+        run: |
+          set -euo pipefail
+          set +e
+          make verify-sync SKIP_VERIFICATION_LIB=1 2>&1 | tee /tmp/verify_sync.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=make verify-sync failed::$(tail -n 15 /tmp/verify_sync.log | tr '\n' ' ' | tail -c 1200)"
+            exit "$rc"
+          fi
 
       - name: Upload Rust Coverage Report
         if: always()

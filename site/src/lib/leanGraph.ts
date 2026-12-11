@@ -234,6 +234,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: ['Div3Omega8Verifier', 'PrasadSunitha'],
   },
   {
+    id: 'Coprime3Omega9Cert',
+    label: 'QPN.Coprime3Omega9Cert',
+    file: 'UALBF/QPN/Coprime3Omega9Cert.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Pure-kernel certificate proving omega(N) >= 9 for all quasiperfect numbers coprime to 3 (3 ∤ N) via the Euler-ceiling leaf and multilinear resolution.',
+    imports: ['AbundancyBound', 'PrasadSunitha'],
+  },
+  {
     id: 'ValuationObstruction',
     label: 'QPN.ValuationObstruction',
     file: 'UALBF/QPN/ValuationObstruction.lean',

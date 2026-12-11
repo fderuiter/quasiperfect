@@ -13,9 +13,9 @@
       }
     },
     "div_5_coprime_3": {
-      "proof_bound": 8,
+      "proof_bound": 9,
       "engine_justified_gap": 0,
-      "justification": "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_8 / UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound): every quasiperfect number coprime to 3 has at least 8 distinct prime factors (zero axioms, zero sorry, zero native_decide).",
+      "justification": "Proved in Lean 4 by pure-kernel rfl reduction (UALBF.QPN.HagisCohen.qpn_coprime_3_omega_ge_9 / UALBF.QPN.PrasadSunitha.qpn_coprime_3_omega_bound) using Cert.eulerCeiling with the proven Euler ceiling N/phi(N) < 20069/10000: every quasiperfect number coprime to 3 has at least 9 distinct prime factors (zero custom axioms, zero sorry, zero native_decide).",
       "is_axiomatic": false,
       "citation": {
         "author": "Hagis & Cohen",

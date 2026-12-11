@@ -1,5 +1,6 @@
 import UALBF.QPN.HagisCohen
 import UALBF.QPN.HagisCohenCore
+import Mathlib.Data.Nat.Totient
 
 /-!
 # Soundness Proof for the Reflective Certificate Verifier (Hagis & Cohen 1982)
@@ -1648,25 +1649,118 @@ lemma applyMultilinearLifts_valid {N : ℕ} (h_qpn : IsQuasiperfect N)
            by rw [hmap']; exact hs.all_covered, by rw [hmap']; exact hs.rem_bound⟩
         exact ih h hs'
 
-lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+lemma eNumOf_eq_prod {N : ℕ} {es : List Entry} (h : ValidEntries N es) :
+    eNumOf es = ∏ p ∈ (es.map Entry.p).toFinset, p := by
+  induction es with
+  | nil => simp [eNumOf]
+  | cons x xs ih =>
+    have hnodup := List.nodup_cons.mp h.1
+    have hxs : ValidEntries N xs := ⟨hnodup.2, fun y hy => h.2 y (List.mem_cons_of_mem _ hy)⟩
+    have hx_not_mem : x.p ∉ (xs.map Entry.p).toFinset := by
+      simpa [List.mem_toFinset] using hnodup.1
+    simp only [eNumOf, nat_mul_eq, List.map_cons, List.toFinset_cons]
+    rw [Finset.prod_insert hx_not_mem, ih hxs]
+
+lemma eDenOf_eq_prod {N : ℕ} {es : List Entry} (h : ValidEntries N es) :
+    eDenOf es = ∏ p ∈ (es.map Entry.p).toFinset, (p - 1) := by
+  induction es with
+  | nil => simp [eDenOf]
+  | cons x xs ih =>
+    have hnodup := List.nodup_cons.mp h.1
+    have hxs : ValidEntries N xs := ⟨hnodup.2, fun y hy => h.2 y (List.mem_cons_of_mem _ hy)⟩
+    have hx_not_mem : x.p ∉ (xs.map Entry.p).toFinset := by
+      simpa [List.mem_toFinset] using hnodup.1
+    simp only [eDenOf, nat_mul_eq, nat_sub_eq, List.map_cons, List.toFinset_cons]
+    rw [Finset.prod_insert hx_not_mem, ih hxs]
+
+/-- Euler-ceiling refutation parameterized by an explicit `N / φ(N) < ceilNum / ceilDen`
+    hypothesis, avoiding any import of `AbundancyBound.lean`. -/
+lemma eulerCeiling_contra {N ceilNum ceilDen : ℕ} {T : Finset ℕ}
+    (h_qpn : IsQuasiperfect N) (hT : T ⊆ N.primeFactors)
+    (hden_c_pos : 0 < ceilDen)
+    (h_tot_bound : (N : ℚ) / (N.totient : ℚ) < (ceilNum : ℚ) / (ceilDen : ℚ))
+    (hcheck : ceilNum * (∏ p ∈ T, (p - 1)) ≤ ceilDen * (∏ p ∈ T, p)) :
+    False := by
+  have htot_eq : (N : ℚ) / (N.totient : ℚ) =
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    have htot := Nat.totient_eq_mul_prod_factors N
+    have hN_pos : (0 : ℚ) < (N : ℚ) := Nat.cast_pos.mpr h_qpn.1
+    have h_prod_pos : (0 : ℚ) < ∏ p ∈ N.primeFactors, (1 - (p : ℚ)⁻¹) := by
+      apply Finset.prod_pos
+      intro p hp
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.prime_of_mem_primeFactors hp).two_le
+      have hpinv : (p : ℚ)⁻¹ ≤ 1 / 2 := by
+        rw [inv_eq_one_div, one_div_le_one_div (by linarith) (by norm_num)]; linarith
+      linarith
+    have h_inv_eq : (N : ℚ) / (N.totient : ℚ) =
+        (∏ p ∈ N.primeFactors, (1 - (p : ℚ)⁻¹))⁻¹ := by
+      rw [htot]
+      field_simp [ne_of_gt hN_pos, ne_of_gt h_prod_pos]
+    rw [h_inv_eq, ← Finset.prod_inv_distrib]
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp2 : (2 : ℚ) ≤ (p : ℚ) := by exact_mod_cast (Nat.prime_of_mem_primeFactors hp).two_le
+    field_simp [show (p : ℚ) ≠ 0 by linarith, show (p : ℚ) - 1 ≠ 0 by linarith]
+  have hsub_le : ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) ≤
+      ∏ p ∈ N.primeFactors, ((p : ℚ) / ((p : ℚ) - 1)) := by
+    rw [← Finset.prod_sdiff hT]
+    have h1 : (1 : ℚ) ≤ ∏ p ∈ N.primeFactors \ T, ((p : ℚ) / ((p : ℚ) - 1)) := by
+      apply Finset.one_le_prod
+      intro p hp
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by
+        exact_mod_cast (Nat.prime_of_mem_primeFactors (Finset.mem_sdiff.mp hp).1).two_le
+      rw [one_le_div (by linarith)]; linarith
+    have h2 : (0 : ℚ) ≤ ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) := by
+      apply Finset.prod_nonneg
+      intro p hp
+      have hp2 : (2 : ℚ) ≤ (p : ℚ) := by
+        exact_mod_cast (Nat.prime_of_mem_primeFactors (hT hp)).two_le
+      exact div_nonneg (by linarith) (by linarith)
+    nlinarith
+  have hT_div : ∏ p ∈ T, ((p : ℚ) / ((p : ℚ) - 1)) =
+      ((∏ p ∈ T, p : ℕ) : ℚ) / ((∏ p ∈ T, (p - 1) : ℕ) : ℚ) := by
+    rw [Finset.prod_div_distrib, Nat.cast_prod, Nat.cast_prod]
+    congr 1
+    apply Finset.prod_congr rfl
+    intro p hp
+    have hp2 : 2 ≤ p := (Nat.prime_of_mem_primeFactors (hT hp)).two_le
+    rw [Nat.cast_sub (by omega), Nat.cast_one]
+  have hden_pos : (0 : ℚ) < ((∏ p ∈ T, (p - 1) : ℕ) : ℚ) := by
+    exact_mod_cast Finset.prod_pos (fun p hp => by have := (Nat.prime_of_mem_primeFactors (hT hp)).two_le; omega)
+  have hcheck_q : (ceilNum : ℚ) / (ceilDen : ℚ) ≤
+      ((∏ p ∈ T, p : ℕ) : ℚ) / ((∏ p ∈ T, (p - 1) : ℕ) : ℚ) := by
+    have hden_c : (0 : ℚ) < (ceilDen : ℚ) := Nat.cast_pos.mpr hden_c_pos
+    rw [div_le_div_iff₀ hden_c hden_pos]
+    have hq : ((ceilNum * ∏ p ∈ T, (p - 1) : ℕ) : ℚ) ≤
+        ((ceilDen * ∏ p ∈ T, p : ℕ) : ℚ) :=
+      Nat.cast_le.mpr hcheck
+    rw [Nat.cast_mul, Nat.cast_mul] at hq
+    linarith
+  rw [htot_eq] at h_tot_bound
+  rw [← hT_div] at hcheck_q
+  linarith
+
+lemma verifyCertWithCeiling_sound {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (ceilNum ceilDen : ℕ)
+    (h_ceil : 0 < ceilDen → (N : ℚ) / (N.totient : ℚ) < (ceilNum : ℚ) / (ceilDen : ℚ)) :
     ∀ fuel c es lastP rem,
-      verifyCert fuel c es lastP rem = true →
+      verifyCertWithCeiling ceilNum ceilDen fuel c es lastP rem = true →
       ValidState N es lastP rem → False := by
   intro fuel
   induction fuel with
-  | zero => intro c es lastP rem h _; simp [verifyCert] at h
+  | zero => intro c es lastP rem h _; simp [verifyCertWithCeiling] at h
   | succ fuel ih =>
     intro c es lastP rem hcheck hs
     cases c with
     | abundant =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       obtain ⟨hgt, hgap⟩ := isAbundantNat_sound hcheck
       have hsub := validEntries_subset hs.entries_valid
       have hlo := (validEntries_bounds hs.entries_valid).2.2.2.1
       have hpMin := validEntries_lDen_le_N h_qpn hs.entries_valid
       exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
     | deficient qs T =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       simp only [nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
       simp only [Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, Nat.ble_eq] at hcheck
       obtain ⟨⟨⟨⟨hlen, hlt⟩, hrange⟩, hcomp⟩, hbound⟩ := hcheck
@@ -1753,7 +1847,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
       have hqDen_pos : 0 < prodPredList qs := prodPredList_pos (fun q hq => (hqs_ge2 q hq).1)
       exact qpn_deficient_contra h_qpn hsub hb.2.1 hb.2.2.2.2 hqDen_pos htail hbound
     | splitExp idx eNext wits cEq cGe =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       simp only [nat_add_eq, nat_sub_eq, nat_div_eq, nat_mod_eq] at hcheck
       cases hget : es[idx]? with
       | none => rw [hget] at hcheck; cases hcheck
@@ -1786,7 +1880,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
              by rw [hmap']; exact hs.all_covered, by rw [hmap']; exact hs.rem_bound⟩
           exact ih cGe _ _ _ hGe hs'
     | branchNext ps T cTail =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       simp only [nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
       simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hcheck
       obtain ⟨⟨⟨⟨⟨hrem1, hu2⟩, hltT⟩, hcomp⟩, hbl⟩, htail⟩ := hcheck
@@ -1823,7 +1917,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
              hs.rem_bound⟩
           exact ih cTail es (T - 1) rem htail hs'
     | lastPrimeRange lo hi wits =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       simp only [cond_eq_ite, nat_add_eq, nat_sub_eq, nat_mul_eq] at hcheck
       simp only [Bool.and_eq_true, Nat.ble_eq, Nat.blt_eq] at hcheck
       obtain ⟨⟨⟨⟨hrem1, hu2⟩, hlt_lo⟩, hhi_def⟩, hbody⟩ := hcheck
@@ -1896,7 +1990,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
             · exact checkP6Range_sound h_qpn hs.entries_valid hb.2.2.2.1 hb.2.2.2.2 hb.2.1 hpMin
                 hp6_mem hp6_not hdiff (hi - lo + 1) lo (by omega) (by omega) hrange
     | p5Sweep ln ld un ud lo hi depth exceptions =>
-      unfold verifyCert at hcheck
+      unfold verifyCertWithCeiling at hcheck
       simp only [cond_eq_ite, nat_add_eq, nat_sub_eq, nat_mul_eq, nat_div_eq,
         Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq, Nat.blt_eq] at hcheck
       obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrem2, h7lo⟩, hld_pos⟩, hud_pos⟩, hln_le⟩, hun_ge⟩, hu2⟩, hlt_lo⟩, hlo_hi⟩, hlm⟩, hhi_def⟩, hdepth⟩, hsweep⟩ := hcheck
@@ -1997,7 +2091,7 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
                 hs hlo4 hhi4 hud_pos h1_le_N p5 hp5_mem hp5_not hp5_gt hp5_min hp5_ge7 hcard_rem hgt_rem
                 lo hi (by omega) (by omega) depth base0 hsweep hbase0_mod hbase0_le (by omega)
     | multilinearResolve lifts =>
-      simp only [verifyCert] at hcheck
+      simp only [verifyCertWithCeiling] at hcheck
       cases hml : applyMultilinearLifts lifts es with
       | none => rw [hml] at hcheck; cases hcheck
       | some es' =>
@@ -2009,6 +2103,90 @@ lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
         have hlo := (validEntries_bounds hs'.entries_valid).2.2.2.1
         have hpMin := validEntries_lDen_le_N h_qpn hs'.entries_valid
         exact qpn_abundant_contra h_qpn hsub hlo hpMin hgt hgap
+    | eulerCeiling cn cd =>
+      unfold verifyCertWithCeiling at hcheck
+      simp only [nat_mul_eq, Bool.and_eq_true, Nat.beq_eq, Nat.blt_eq, Nat.ble_eq] at hcheck
+      obtain ⟨⟨⟨_, _⟩, hden_pos⟩, hbound⟩ := hcheck
+      have hsub := validEntries_subset hs.entries_valid
+      rw [eNumOf_eq_prod hs.entries_valid, eDenOf_eq_prod hs.entries_valid] at hbound
+      exact eulerCeiling_contra h_qpn hsub hden_pos (h_ceil hden_pos) hbound
+
+private lemma verifyBranchList_congr {f g : Cert → List Entry → Nat → Nat → Bool}
+    (hfg : ∀ c es lp r, f c es lp r = g c es lp r)
+    (ps : List (Nat × Nat × List (Nat × ExpWitness) × Cert))
+    (es : List Entry) (lastP T rem : Nat) :
+    verifyBranchList f ps es lastP T rem = verifyBranchList g ps es lastP T rem := by
+  induction ps with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨p, eInit, wits, child⟩
+    simp only [verifyBranchList, hfg, ih]
+
+private lemma sweepWheel_congr {f g : Cert → List Entry → Nat → Nat → Bool}
+    (hfg : ∀ c es lp r, f c es lp r = g c es lp r)
+    (div3 : Bool) (ln ld un ud pMin : Nat) (es : List Entry) (rem : Nat)
+    (exceptions : BTree (Nat × List (Nat × ExpWitness) × Cert))
+    (lo hi depth base : Nat) :
+    sweepWheel f div3 ln ld un ud pMin es rem exceptions lo hi depth base =
+    sweepWheel g div3 ln ld un ud pMin es rem exceptions lo hi depth base := by
+  have hpw : ∀ x,
+      checkP5Wheel f div3 ln ld un ud pMin es rem exceptions lo hi x =
+      checkP5Wheel g div3 ln ld un ud pMin es rem exceptions lo hi x := by
+    intro x
+    unfold checkP5Wheel
+    cases lookupBTree x exceptions with
+    | none => rfl
+    | some v =>
+      rcases v with ⟨eInit, wits, child⟩
+      simp only [hfg]
+  have hwb : ∀ b,
+      checkWheelBlock f div3 ln ld un ud pMin es rem exceptions lo hi b =
+      checkWheelBlock g div3 ln ld un ud pMin es rem exceptions lo hi b := by
+    intro b
+    unfold checkWheelBlock
+    simp only [hpw]
+  induction depth generalizing base with
+  | zero =>
+    unfold sweepWheel
+    simp only [hwb]
+  | succ d ih =>
+    unfold sweepWheel
+    simp only [ih]
+
+private lemma verifyCert_eq_verifyCertWithCeiling_zero :
+    ∀ fuel c es lastP rem,
+      verifyCert fuel c es lastP rem = verifyCertWithCeiling 0 0 fuel c es lastP rem := by
+  intro fuel
+  induction fuel with
+  | zero => intro c es lastP rem; rfl
+  | succ fuel ih =>
+    intro c es lastP rem
+    cases c with
+    | abundant => rfl
+    | deficient qs T => rfl
+    | splitExp idx eNext wits cEq cGe =>
+      simp only [verifyCert, verifyCertWithCeiling]
+      cases es[idx]? with
+      | none => rfl
+      | some x => simp only [ih]
+    | branchNext ps T cTail =>
+      simp only [verifyCert, verifyCertWithCeiling]
+      rw [verifyBranchList_congr ih, ih]
+    | lastPrimeRange lo hi wits => rfl
+    | p5Sweep ln ld un ud lo hi depth exceptions =>
+      simp only [verifyCert, verifyCertWithCeiling]
+      simp only [sweepWheel_congr ih]
+    | multilinearResolve lifts => rfl
+    | eulerCeiling cn cd =>
+      simp [verifyCert, verifyCertWithCeiling]
+
+lemma verifyCert_sound {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∀ fuel c es lastP rem,
+      verifyCert fuel c es lastP rem = true →
+      ValidState N es lastP rem → False := by
+  intro fuel c es lastP rem hcheck hs
+  rw [verifyCert_eq_verifyCertWithCeiling_zero] at hcheck
+  exact verifyCertWithCeiling_sound h_qpn 0 0 (fun h => by omega) fuel c es lastP rem hcheck hs
 
 /-- Generalized 3-divisible soundness entry point: any verified certificate starting at
     `[{ p := 3, e := 4, fixed := false }]` with `lastP = 3` and `rem = k - 1`
@@ -2082,6 +2260,34 @@ theorem qpn_coprime_3_omega_bound_of_cert {N : ℕ}
       omega
     · simp [h_lek]
   exact verifyCert_sound h_qpn fuel c [] 3 k hcert hs
+
+/-- Top-level soundness entry point for quasiperfect numbers coprime to 3 with an
+    explicit Euler-ceiling hypothesis `(N : ℚ) / (N.totient : ℚ) < (ceilNum : ℚ) / (ceilDen : ℚ)`.
+    Allows `Cert.eulerCeiling ceilNum ceilDen` leaves without importing `AbundancyBound.lean`. -/
+theorem qpn_coprime_3_omega_bound_of_cert_with_ceiling {N : ℕ}
+    (h_qpn : IsQuasiperfect N) (h_cop : N.gcd 3 = 1)
+    (ceilNum ceilDen : ℕ)
+    (h_ceil : (N : ℚ) / (N.totient : ℚ) < (ceilNum : ℚ) / (ceilDen : ℚ))
+    (k : ℕ) (h_lek : N.primeFactors.card ≤ k)
+    (fuel : ℕ) (c : Cert)
+    (hcert : verifyCertWithCeiling ceilNum ceilDen fuel c [] 3 k = true) :
+    False := by
+  have hs : ValidState N [] 3 k := by
+    refine ⟨⟨by simp, fun x hx => by simp at hx⟩, fun x hx => by simp at hx, ?_, ?_⟩
+    · intro p hp
+      right
+      have hp_prime := Nat.prime_of_mem_primeFactors hp
+      have hp_odd := qpn_prime_odd h_qpn hp
+      have hp_ne3 : p ≠ 3 := by
+        rintro rfl
+        have h3dvd : 3 ∣ N := Nat.dvd_of_mem_primeFactors hp
+        have h3gcd : 3 ∣ N.gcd 3 := Nat.dvd_gcd h3dvd (dvd_refl 3)
+        rw [h_cop] at h3gcd
+        omega
+      have := hp_prime.two_le
+      omega
+    · simp [h_lek]
+  exact verifyCertWithCeiling_sound h_qpn ceilNum ceilDen (fun _ => h_ceil) fuel c [] 3 k hcert hs
 
 end UALBF.QPN.HagisCohen
 

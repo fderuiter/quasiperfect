@@ -35,26 +35,84 @@ BUILTIN_LEAN_AXIOMS: frozenset[str] = frozenset(
 )
 
 
+def _strip_lean_comments(content: str) -> str:
+    """Strip Lean line (`--`) and nested block (`/- ... -/`) comments while preserving string literals."""
+    out: list[str] = []
+    i = 0
+    n = len(content)
+    block_depth = 0
+    in_string = False
+
+    while i < n:
+        ch = content[i]
+        nxt = content[i + 1] if i + 1 < n else ""
+
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                i += 2
+            elif ch == "-" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+            continue
+
+        if ch == '"':
+            in_string = True
+            out.append(ch)
+            i += 1
+        elif ch == "-" and nxt == "-":
+            while i < n and content[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "-":
+            block_depth = 1
+            i += 2
+        else:
+            out.append(ch)
+            i += 1
+
+    return "".join(out)
+
+
 def iter_lean_proof_files(proof_dir: str | Path) -> Iterator[tuple[str, str]]:
     """
     Walk `.lean` proof source files under `proof_dir`, skipping `.lake`
     directories and excluded infrastructure files (`lakefile.lean`,
     `find_axioms.lean`, `Validator.lean`).
 
-    Yields `(full_path, rel_path)` pairs in `os.walk` traversal order.
+    Yields `(full_path, rel_path)` pairs in deterministic sorted order.
     """
     proof_dir_str = os.fspath(proof_dir)
     if not os.path.exists(proof_dir_str):
         return
 
-    for root, _, files in os.walk(proof_dir_str):
+    collected: list[tuple[str, str]] = []
+    for root, dirs, files in os.walk(proof_dir_str):
+        dirs[:] = sorted(d for d in dirs if d != ".lake")
         if ".lake" in root:
             continue
-        for file in files:
+        for file in sorted(files):
             if file.endswith(".lean") and file not in EXCLUDED_LEAN_FILES:
                 full_path = os.path.join(root, file)
                 rel_path = os.path.relpath(full_path, proof_dir_str)
-                yield full_path, rel_path
+                collected.append((full_path, rel_path))
+
+    collected.sort(key=lambda item: item[1])
+    yield from collected
 
 
 def scan_lean_scopes(
@@ -183,7 +241,8 @@ def resolve_theorem_file(
                 pass
 
     if not found_file or found_file == "UALBF.lean":
-        for pf in disk_proof_files:
+        candidates: list[tuple[str, str]] = []
+        for pf in sorted(disk_proof_files):
             pf_in_proof_dir = os.path.join(proof_dir_str, pf)
             pf_path = (
                 pf_in_proof_dir
@@ -195,9 +254,23 @@ def resolve_theorem_file(
                     with open(pf_path, encoding="utf-8") as f:
                         content = f.read()
                     if decl_pattern.search(content):
-                        found_file = pf
-                        break
+                        candidates.append((pf, content))
                 except Exception:
                     pass
+
+        if len(candidates) == 1:
+            found_file = candidates[0][0]
+        elif len(candidates) > 1:
+            scope_keywords = (
+                "theorem|def|class|structure|lemma|namespace|section|mutual|end"
+            )
+            for pf, content in candidates:
+                stripped = _strip_lean_comments(content)
+                scopes = scan_lean_scopes(stripped, scope_keywords, track_mutual=True)
+                if any(fqn == thm for _, _, fqn in scopes):
+                    found_file = pf
+                    break
+            if not found_file or found_file == "UALBF.lean":
+                found_file = candidates[0][0]
 
     return found_file if found_file else default_file

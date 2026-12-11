@@ -190,3 +190,60 @@ def test_resolve_theorem_file_direct_fallback_and_default(tmp_path: Path):
         )
         == "UALBF/Pure/ABCConjecture.lean"
     )
+
+
+def test_iter_lean_proof_files_is_sorted(tmp_path: Path):
+    (tmp_path / "UALBF" / "Z").mkdir(parents=True)
+    (tmp_path / "UALBF" / "A").mkdir(parents=True)
+    (tmp_path / "UALBF" / "Z" / "Beta.lean").write_text("")
+    (tmp_path / "UALBF" / "A" / "Alpha.lean").write_text("")
+    (tmp_path / "UALBF" / "A" / "Gamma.lean").write_text("")
+
+    rel_paths = [rel for _, rel in lean_util.iter_lean_proof_files(tmp_path)]
+    assert rel_paths == sorted(rel_paths)
+
+
+def test_resolve_theorem_file_disambiguates_duplicate_short_names_by_namespace(
+    tmp_path: Path,
+):
+    cwd = tmp_path / "lean4-proofs"
+    (cwd / "UALBF" / "Certificate").mkdir(parents=True)
+    (cwd / "UALBF" / "QPN").mkdir(parents=True)
+    (cwd / "UALBF" / "Certificate" / "Soundness.lean").write_text(
+        "namespace UALBF.Certificate.Soundness\n"
+        "theorem checkSkeletonNode_sound : True := trivial\n"
+        "end UALBF.Certificate.Soundness\n"
+    )
+    (cwd / "UALBF" / "QPN" / "Div3Omega8Verifier.lean").write_text(
+        "namespace UALBF.QPN.Div3Omega8\n"
+        "theorem checkSkeletonNode_sound : True := trivial\n"
+        "end UALBF.QPN.Div3Omega8\n"
+    )
+
+    forward_files = [
+        "UALBF/Certificate/Soundness.lean",
+        "UALBF/QPN/Div3Omega8Verifier.lean",
+    ]
+    reversed_files = list(reversed(forward_files))
+
+    for disk_files in (forward_files, reversed_files):
+        assert (
+            lean_util.resolve_theorem_file(
+                "UALBF.QPN.Div3Omega8.checkSkeletonNode_sound",
+                cwd,
+                cwd,
+                disk_files,
+                "UALBF.lean",
+            )
+            == "UALBF/QPN/Div3Omega8Verifier.lean"
+        )
+        assert (
+            lean_util.resolve_theorem_file(
+                "UALBF.Certificate.Soundness.checkSkeletonNode_sound",
+                cwd,
+                cwd,
+                disk_files,
+                "UALBF.lean",
+            )
+            == "UALBF/Certificate/Soundness.lean"
+        )
