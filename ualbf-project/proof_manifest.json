@@ -1713,6 +1713,72 @@
       "checksum": "ef498037968c018dcb1d150cd9151df60070b02a0f6590bf6d54debd0a8ea4ab"
     },
     {
+      "name": "UALBF.Pure.DiophantinePower.isUnit_iff_eq_one_or_neg_one",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
+    },
+    {
+      "name": "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_cube_iff",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
+    },
+    {
+      "name": "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_five_iff",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
+    },
+    {
+      "name": "UALBF.Pure.DiophantinePower.sigma_prime_sq_not_square",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
+    },
+    {
+      "name": "UALBF.Pure.DiophantinePower.sigma_prime_pow_four_isSquare_iff",
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "status": "proven",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_square",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_cube",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_fifth_power",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_mod_48",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
+      "name": "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_exp_dvd",
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "status": "proven",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
+    },
+    {
       "name": "UALBF.QPN.ABCBridge.qpn_abc_radical_sigma_lower_bound",
       "file": "UALBF/QPN/ABCBridge.lean",
       "status": "conjectural",
@@ -1737,7 +1803,7 @@
   "proof_files": [
     {
       "file": "UALBF.lean",
-      "checksum": "e608357b5ecfee9908b3adbe603b3c83956b1d21d075b15a6f78da67729eb0aa"
+      "checksum": "953a2180715316e3939e904737d6bed8e35f9581d317e0de0d6daf5056c23187"
     },
     {
       "file": "UALBF/Basic.lean",
@@ -1854,6 +1920,10 @@
     {
       "file": "UALBF/Pure/CyclotomicAlgebra.lean",
       "checksum": "7ed2c134112ceec8b1644624fe0380eef09ed7d7bf01186a2c249e64ec0017e8"
+    },
+    {
+      "file": "UALBF/Pure/DiophantinePower.lean",
+      "checksum": "f8f1d60e0b2080bc336a7861a86095cea5b16f85788cb544de07619cd5629cca"
     },
     {
       "file": "UALBF/Pure/EulerProduct.lean",
@@ -2298,6 +2368,10 @@
     {
       "file": "UALBF/QPN/PrasadSunitha.lean",
       "checksum": "7e3e0483e8541be12b5bb163981db648e01b2d30b1c8cf23f2d19ecf4afc15fa"
+    },
+    {
+      "file": "UALBF/QPN/SigmaDiophantine.lean",
+      "checksum": "78c8b77d12450b2c94acb158bd11d0f34fa2a4b21f099e9d6607856e5e336b30"
     },
     {
       "file": "UALBF/QPN/SmallestPrimeBound.lean",
@@ -2976,6 +3050,6 @@
       "checksum": "c73d732d307abea4866ead03a06c62e5a5589bede41b536654ec03c7031c4e98"
     }
   ],
-  "verified_logic_hash": "8836f934ab7479e8451997d5e14d3111caa784b88eeced24d2956e213c8c3489",
+  "verified_logic_hash": "f42d2a353020e0a463dbd70d1bf4f1b112ea80419b44d8ee1c6689281fd0cb89",
   "verified_extension_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 }

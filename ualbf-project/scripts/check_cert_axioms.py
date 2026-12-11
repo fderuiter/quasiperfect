@@ -14,6 +14,7 @@ AUDIT_MODULES = (
     "UALBF.Pure.Arithmetic",
     "UALBF.Pure.MultiplicativeOrder",
     "UALBF.Pure.QuadraticObstruction",
+    "UALBF.Pure.DiophantinePower",
     "UALBF.QPN.Obstruction",
     "UALBF.QPN.Valuation",
     "UALBF.QPN.ValuationObstruction",
@@ -23,6 +24,7 @@ AUDIT_MODULES = (
     "UALBF.QPN.PrasadSunitha",
     "UALBF.QPN.AbundancyBound",
     "UALBF.QPN.Coprime3Omega9Cert",
+    "UALBF.QPN.SigmaDiophantine",
     "UALBF.Engine.Obstruction",
 )
 TYPE_CHECK_STMT = (
@@ -87,6 +89,17 @@ TARGET_THEOREMS = (
     "UALBF.QPN.ValuationObstruction.qpn_sigma_mod_2565726409_survival_card",
     "UALBF.Engine.Obstruction.qpn_sigma_mod_15625",
     "UALBF.Engine.Obstruction.qpn_sigma_mod_194481",
+    "UALBF.Pure.DiophantinePower.isUnit_iff_eq_one_or_neg_one",
+    "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_cube_iff",
+    "UALBF.Pure.DiophantinePower.two_mul_sq_add_one_eq_pow_five_iff",
+    "UALBF.Pure.DiophantinePower.sigma_prime_sq_not_square",
+    "UALBF.Pure.DiophantinePower.sigma_prime_pow_four_isSquare_iff",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_prime",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_square",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_cube",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_fifth_power",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_mod_48",
+    "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_exp_dvd",
 )
 
 

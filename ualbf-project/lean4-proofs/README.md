@@ -84,6 +84,9 @@ lean4-proofs/
 - **`UALBF/Pure/QuadraticObstruction.lean`**
   Pure quadratic-residue image and lifted prime-power survival cardinality library (`card_quadImage`, `card_quadImageNonzero`, `card_lifted_prime_pow_survival`, `card_crt_disjoint_union_survival`). Proves closed-form survival counts in constant kernel time without `IsQuasiperfect` hypotheses.
 
+- **`UALBF/Pure/DiophantinePower.lean`**
+  Self-contained Euclidean domain (`instEuclideanDomainZsqrtdNegTwo`) and unique factorization monoid (`instUniqueFactorizationMonoidZsqrtdNegTwo`) instances on $\mathbb{Z}[\sqrt{-2}]$ via nearest-integer division, unit characterization (`isUnit_iff_eq_one_or_neg_one`), exact $\mathbb{N}$ solutions to $2m^2 + 1 = y^3$ (`two_mul_sq_add_one_eq_cube_iff`) and $2m^2 + 1 = y^5$ (`two_mul_sq_add_one_eq_pow_five_iff`), and local prime-power non-square theorems (`sigma_prime_sq_not_square`, `sigma_prime_pow_four_isSquare_iff`).
+
 ---
 
 ### Layer 2: QPN (`UALBF/QPN/`)
@@ -127,6 +130,9 @@ lean4-proofs/
 
 - **`UALBF/QPN/MultiplicityBounds.lean`**
   Proves partitioned and unconditional prime-multiplicity and divisor-count lower bounds for quasiperfect numbers: the Zsigmondy valuation-driven $\omega(2N+1) \ge \tau(v_p(N)+1)-1$ bound (`qpn_two_mul_add_one_omega_ge_tau_val_sub_one`), $\Omega(2N+1) \ge \omega(N)$ with branch/unconditional floors $7/9/15$ (`qpn_two_mul_add_one_bigOmega_ge_7`, `qpn_two_mul_add_one_bigOmega_ge_9_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_8_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`), $\Omega(N)$ floors $16/22/30$ (`qpn_bigOmega_ge_16_div_3`, `qpn_bigOmega_ge_22_div_5_coprime_3`, `qpn_bigOmega_ge_20_div_5_coprime_3`, `qpn_bigOmega_ge_30_coprime_15`, `qpn_bigOmega_ge_16`), and $\tau(N)$ floors $3645/45927/14348907$ (`qpn_tau_ge_3645_div_3`, `qpn_tau_ge_45927_div_5_coprime_3`, `qpn_tau_ge_15309_div_5_coprime_3`, `qpn_tau_ge_14348907_coprime_15`, `qpn_tau_ge_3645`).
+
+- **`UALBF/QPN/SigmaDiophantine.lean`**
+  Establishes unconditional Diophantine non-primality, non-power, and prime-power obstructions on $\sigma(N) = 2m^2 + 1$: `qpn_sigma_not_prime`, `qpn_sigma_not_square`, `qpn_sigma_not_cube`, `qpn_sigma_not_fifth_power`, `qpn_sigma_prime_power_mod_48` ($\sigma(N) = q^k$ forces $q \equiv 19 \pmod{48}, k \equiv 1 \pmod 4$ or $q \equiv 43 \pmod{48}, k \equiv 3 \pmod 4$ with $k \ge 7$), and `qpn_sigma_prime_power_exp_dvd` ($r \mid q - 1$ for every prime $r \mid v_p(N) + 1$).
 
 ---
 
@@ -195,6 +201,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/Pure/Arithmetic.lean`
 - `UALBF/Pure/Cyclotomic.lean`
 - `UALBF/Pure/CyclotomicAlgebra.lean`
+- `UALBF/Pure/DiophantinePower.lean`
 - `UALBF/Pure/EulerProduct.lean`
 - `UALBF/Pure/Fixed64.lean`
 - `UALBF/Pure/MultiplicativeOrder.lean`
@@ -306,6 +313,7 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/MultiplicityBounds.lean`
 - `UALBF/QPN/Obstruction.lean`
 - `UALBF/QPN/PrasadSunitha.lean`
+- `UALBF/QPN/SigmaDiophantine.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
 - `UALBF/QPN/TouchardQPN.lean`

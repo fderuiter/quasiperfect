@@ -128,6 +128,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: [],
   },
   {
+    id: 'DiophantinePower',
+    label: 'Pure.DiophantinePower',
+    file: 'UALBF/Pure/DiophantinePower.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary:
+      'Self-contained Z[sqrt(-2)] EuclideanDomain/UFD, exact N solutions to 2m^2 + 1 = y^3 and y^5, and local sigma(p^2)/sigma(p^4) non-square theorems.',
+    imports: ['Basic'],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -303,6 +313,25 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     summary:
       'Partitioned and unconditional bounds on omega(2N+1), Omega(2N+1) (>= 7/8/15), Omega(N) (>= 16/20/30), and tau(N) (>= 3645/15309/14348907).',
     imports: ['Basic', 'BasicProperties', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+  },
+  {
+    id: 'SigmaDiophantine',
+    label: 'QPN.SigmaDiophantine',
+    file: 'UALBF/QPN/SigmaDiophantine.lean',
+    layer: 'Layer 2: QPN',
+    col: 2,
+    summary:
+      'Unconditional Diophantine obstructions on sigma(N) = 2m^2 + 1: non-prime, non-square, non-cube, non-fifth-power, and mod-48 / Zsigmondy prime-power restrictions.',
+    imports: [
+      'Basic',
+      'DiophantinePower',
+      'Zsigmondy',
+      'BasicProperties',
+      'Obstruction',
+      'PrasadSunitha',
+      'SmoothnessBound',
+      'TouchardQPN',
+    ],
   },
   {
     id: 'ABCBridge',
