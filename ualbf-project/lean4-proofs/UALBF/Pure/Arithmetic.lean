@@ -1226,4 +1226,50 @@ theorem two_mul_odd_sq_add_one_mod_16 {m : ℕ} (hm : m % 2 = 1) :
     rcases hm8 with h | h | h | h <;> simp [h]
   omega
 
+/-- `9` never divides `p ^ 2 + p + 1` for any natural number `p`. -/
+theorem not_nine_dvd_sq_add_self_add_one (p : ℕ) : ¬ (9 ∣ p ^ 2 + p + 1) := by
+  intro h
+  have hmod : (p ^ 2 + p + 1) % 9 = 0 := Nat.mod_eq_zero_of_dvd h
+  have hr : p % 9 < 9 := Nat.mod_lt p (by decide)
+  have hdiv : p = 9 * (p / 9) + p % 9 := (Nat.div_add_mod p 9).symm
+  have hred : (p ^ 2 + p + 1) % 9 = ((p % 9) ^ 2 + (p % 9) + 1) % 9 := by
+    conv_lhs => rw [hdiv]
+    have hexp :
+        (9 * (p / 9) + p % 9) ^ 2 + (9 * (p / 9) + p % 9) + 1 =
+          ((p % 9) ^ 2 + (p % 9) + 1) + 9 * (9 * (p / 9) ^ 2 + 2 * (p / 9) * (p % 9) + (p / 9)) := by
+      ring
+    rw [hexp, Nat.add_mul_mod_self_left]
+  rw [hred] at hmod
+  generalize p % 9 = r at hr hmod
+  interval_cases r <;> simp at hmod
+
+/-- If `p ≥ 1` and `p ^ 2 + p + 1 = R`, then `Nat.sqrt R ≤ p` (in fact `Nat.sqrt R = p`). -/
+theorem nat_sqrt_le_of_sq_add_self_add_one_eq {p R : ℕ} (hp : 1 ≤ p)
+    (h : p ^ 2 + p + 1 = R) : Nat.sqrt R ≤ p := by
+  have hlt : R < (p + 1) * (p + 1) := by nlinarith
+  have hsqrt_lt : Nat.sqrt R < p + 1 := Nat.sqrt_lt.mpr hlt
+  omega
+
+/-- If `p ≥ 1`, `p ^ 2 + p + 1 = R`, and `M ^ 2 ≤ R`, then `M ≤ p`. -/
+theorem le_of_sq_le_sq_add_self_add_one {p R M : ℕ} (hp : 1 ≤ p)
+    (h : p ^ 2 + p + 1 = R) (hM : M ^ 2 ≤ R) : M ≤ p := by
+  have h1 : M ≤ Nat.sqrt R := Nat.le_sqrt.mpr (by rwa [← sq])
+  exact le_trans h1 (nat_sqrt_le_of_sq_add_self_add_one_eq hp h)
+
+/-- If `p ≥ 1` and `p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R`, then `Nat.sqrt (Nat.sqrt R) ≤ p`. -/
+theorem nat_sqrt_sqrt_le_of_pow_four_sum_eq {p R : ℕ} (hp : 1 ≤ p)
+    (h : p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R) : Nat.sqrt (Nat.sqrt R) ≤ p := by
+  have hlt1 : R < ((p + 1) ^ 2) * ((p + 1) ^ 2) := by nlinarith
+  have hsqrt1 : Nat.sqrt R < (p + 1) ^ 2 := Nat.sqrt_lt.mpr hlt1
+  have hlt2 : Nat.sqrt R < (p + 1) * (p + 1) := by rwa [sq] at hsqrt1
+  have hsqrt2 : Nat.sqrt (Nat.sqrt R) < p + 1 := Nat.sqrt_lt.mpr hlt2
+  omega
+
+/-- If `p ≥ 1`, `p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R`, and `M ^ 4 ≤ R`, then `M ≤ p`. -/
+theorem le_of_pow_four_le_pow_four_sum {p R M : ℕ} (hp : 1 ≤ p)
+    (h : p ^ 4 + p ^ 3 + p ^ 2 + p + 1 = R) (hM : M ^ 4 ≤ R) : M ≤ p := by
+  have h1 : M ^ 2 ≤ Nat.sqrt R := Nat.le_sqrt.mpr (by nlinarith)
+  have h2 : M ≤ Nat.sqrt (Nat.sqrt R) := Nat.le_sqrt.mpr (by rwa [← sq])
+  exact le_trans h2 (nat_sqrt_sqrt_le_of_pow_four_sum_eq hp h)
+
 end UALBF.Pure.Arithmetic

@@ -138,6 +138,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: ['Basic'],
   },
   {
+    id: 'RationalBounds',
+    label: 'Pure.RationalBounds',
+    file: 'UALBF/Pure/RationalBounds.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary:
+      'Pure rational inequalities, geometric-series upper bounds, and injective-map tail bounds over Finset.',
+    imports: [],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -221,8 +231,9 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/QPN/SmoothnessBound.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    summary: 'Unconditional lower bound P^+(2N+1) >= 19 via 18-smoothness exclusion, Zsigmondy, and Touchard mod-24.',
-    imports: ['BasicProperties', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
+    summary:
+      'Unconditional lower bounds P^+(2N+1) >= 19 (18-smoothness) and P^+(2N+1) >= 43 (42-smoothness exclusion, qpn_sigma_largest_prime_factor_ge_43).',
+    imports: ['BasicProperties', 'LargestPrimeFactor', 'Obstruction', 'TouchardQPN', 'Valuation', 'Zsigmondy'],
   },
   {
     id: 'AnalyticalLowerBound',
@@ -251,8 +262,20 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Direct analytic lower bounds on P^+(2N+1) (>= 19, >= 43 for v_3(N) >= 12, and >= 2v_p(N)+3) and P^+(N) >= 29.',
-    imports: ['Basic', 'BasicProperties', 'Obstruction', 'PrasadSunitha', 'Valuation', 'Zsigmondy', 'SieveSoundness'],
+      'Unconditional analytic lower bounds P^+(2N+1) >= 43 (largestPrimeFactor_sigma_ge_43, exists_prime_dvd_sigma_ge_43), >= 19, >= 2v_p(N)+3, and P^+(N) >= 29.',
+    imports: [
+      'Basic',
+      'Arithmetic',
+      'DiophantinePower',
+      'RationalBounds',
+      'Zsigmondy',
+      'AbundancyBound',
+      'BasicProperties',
+      'Obstruction',
+      'PrasadSunitha',
+      'Valuation',
+      'SieveSoundness',
+    ],
   },
   {
     id: 'Div3Omega8Core',
