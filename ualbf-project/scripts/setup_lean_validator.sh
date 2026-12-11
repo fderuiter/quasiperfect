@@ -116,7 +116,7 @@ ensure_verification_lib() {
     if command -v make >/dev/null 2>&1; then
         make -C "${PROJECT_DIR}" verification-lib
     elif command -v cargo >/dev/null 2>&1; then
-        (cd "${PROJECT_DIR}/verification-lib" && cargo build --release --features python,signing)
+        (cd "${PROJECT_DIR}/verification-lib" && cargo rustc --release --lib --features python,signing --crate-type cdylib)
     else
         echo "Error: Neither 'make' nor 'cargo' is available to build libverification_lib." >&2
         exit 1

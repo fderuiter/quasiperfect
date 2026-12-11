@@ -261,7 +261,7 @@ verify-sync: $(VERIFICATION_LIB_DEPS) ## Verify generated specifications alignme
 
 .PHONY: verification-lib
 verification-lib: ## Build and stage the native verification_lib Python extension
-	cd verification-lib && cargo build --release --features python,signing
+	cd verification-lib && cargo rustc --release --lib --features python,signing --crate-type cdylib
 	@set -eu; \
 	src=""; \
 	for candidate in \
