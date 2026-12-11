@@ -556,6 +556,10 @@ fn test_quick_factor_u256_single_witness_and_small_prime_short_circuit() {
 fn test_recording_gate_guard_and_sharded_parallel_witnesses() {
     use rayon::prelude::*;
 
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
+
     assert!(is_compositeness_witness_recording_enabled());
 
     // While disabled, witness recording skips shard mutex writes and restores on drop.

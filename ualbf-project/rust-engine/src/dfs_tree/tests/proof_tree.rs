@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let cert1 = emit_bounded_proof_tree(10_000);
     let cert2 = emit_bounded_proof_tree(10_000);
     assert_eq!(cert1, cert2, "Proof-tree emission must be deterministic");
@@ -38,6 +41,10 @@ fn test_emit_bounded_proof_tree_deterministic_and_sound_schema() {
 #[test]
 fn test_forced_div_overflow_returns_none_and_terminates_at_u128_max() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
 
     // 3^324 > Uint::MAX (512-bit), so checked_pow overflows and forced_div returns None.
     let mut overflow_pow_state = CertBranchState::root();
@@ -100,6 +107,9 @@ fn test_with_exact_and_bipartition_checked_arithmetic_no_panic_or_wrap() {
 
 #[test]
 fn test_emit_bounded_proof_tree_checked_respects_cancellation_flag() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let shutdown = std::sync::atomic::AtomicBool::new(true);
     let err = emit_bounded_proof_tree_checked(10_000, Some(&shutdown), false).unwrap_err();
     assert!(matches!(err, ProofTreeError::Interrupted { .. }));
@@ -108,6 +118,9 @@ fn test_emit_bounded_proof_tree_checked_respects_cancellation_flag() {
 
 #[test]
 fn test_complete_recursive_proof_tree_scales_past_10e12_deterministically() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let bound_13: u128 = 10_000_000_000_000;
     let cert_a = emit_bounded_proof_tree(bound_13);
     let cert_b = emit_bounded_proof_tree(bound_13);
@@ -201,6 +214,9 @@ fn test_generate_recursive_work_units_covers_both_partitions_without_components(
 
 #[test]
 fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     fn collect_reasons(node: &crate::proof_tree_io::CertTreeNode, out: &mut Vec<String>) {
         match node {
             crate::proof_tree_io::CertTreeNode::Leaf { reason } => {
@@ -339,6 +355,10 @@ fn test_emit_bounded_proof_tree_emits_new_leaf_reasons() {
 fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
     use sha2::{Digest, Sha256};
 
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+
     let bound_45 = proof_tree_bundle_max_bound();
     assert_eq!(bound_45.to_string().len(), 46); // 10^45 has 46 digits
 
@@ -414,12 +434,15 @@ fn test_emit_sharded_proof_tree_bundle_determinism_and_u512_support() {
 #[test]
 fn test_cert_find_bad_mod8_prime_factor_large_prime_powers() {
     use crate::math::factorization::{
-        clear_compositeness_witnesses, get_compositeness_witnesses,
         is_compositeness_witness_recording_enabled, quick_factor_u256,
+        reset_witness_shard_mutex_acquisitions, witness_shard_mutex_acquisitions,
     };
 
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .write()
+        .unwrap_or_else(|e| e.into_inner());
     let was_enabled = is_compositeness_witness_recording_enabled();
-    clear_compositeness_witnesses();
+    reset_witness_shard_mutex_acquisitions();
 
     for (p, two_e) in [(11u64, 16u32), (23u64, 12u32), (3u64, 36u32)] {
         let s = cert_sigma_prime_pow(p, two_e)
@@ -465,14 +488,18 @@ fn test_cert_find_bad_mod8_prime_factor_large_prime_powers() {
         was_enabled,
         "witness recording flag must be restored after cert_find_bad_mod8_prime_factor"
     );
-    assert!(
-        get_compositeness_witnesses().is_empty(),
+    assert_eq!(
+        witness_shard_mutex_acquisitions(),
+        0,
         "cert_find_bad_mod8_prime_factor must not leak compositeness witnesses globally"
     );
 }
 
 #[test]
 fn test_proof_tree_sieve_cache_reuse_across_descendants() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     // Full proof tree emission should populate and reuse the (p, e) sieve cache across descendants.
     let mut tree_ctx = ProofTreeBuildCtx::new(None, false);
     let _tree = build_proof_tree_node(
@@ -519,6 +546,9 @@ fn test_proof_tree_sieve_cache_reuse_across_descendants() {
 
 #[test]
 fn test_proof_tree_sieve_mod3_evaluation_when_3_divides_branch() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     // sigma(7^2) = 57 = 3 * 19: not divisible by 5, divisible by 3, and no prime factor 5 or 7 mod 8.
     let mut ctx = ProofTreeBuildCtx::new(None, false);
     let bound = Uint::from_u128(1_000_000_000_000);
@@ -642,6 +672,9 @@ fn count_cert_tree_nodes_and_leaves(node: &crate::proof_tree_io::CertTreeNode) -
 
 #[test]
 fn test_emit_sharded_proof_tree_bundle_telemetry_at_10000() {
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
     let pid = std::process::id();
     let dir_10k = std::env::temp_dir().join(format!("ualbf_bundle_telemetry_10k_{}", pid));
     let _ = std::fs::remove_dir_all(&dir_10k);
@@ -763,6 +796,10 @@ fn test_eliminated_branches_counts_algebraic_terminal_leaves_and_zero_node_ratio
 #[test]
 fn test_mod8_exp_bound_p_1_mod_8_emits_without_factorization() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
 
     // p = 17 ≡ 1 (mod 8): Cattaneo allows 2e ≡ 0 or 2 (mod 8), i.e., e ≡ 0 or 1 (mod 4).
     // Invalid exponents e = 2 (2e = 4) and e = 3 (2e = 6) must close immediately as
@@ -898,6 +935,10 @@ fn reconstruct_sharded_tree(
 fn test_sharded_bundle_reconstructs_monolithic_tree_identically() {
     use crate::proof_tree_io::{ProofTreeBundleManifest, ProofTreeCertificate, ProofTreeShardFile};
 
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+
     for (bound, shard_depth, expect_shards) in [
         (10_000u128, 2usize, false),
         (100_000u128, 1usize, true),
@@ -958,6 +999,10 @@ fn test_sharded_bundle_reconstructs_monolithic_tree_identically() {
 fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
 
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
+
     // 67^4 has sigma(67^4) = 20456441 = 761 * 26881, and 761^2 has sigma(761^2) = 579883 (prime ≡ 3 mod 8).
     // Both pass Mod8ExpBound, SieveMod5, SieveMod3, and SieveMod8; 761 | sigma_prefix closes as PrefixSigmaCoprime { d: 761 }.
     let state = CertBranchState::root()
@@ -982,6 +1027,10 @@ fn test_try_close_as_leaf_emits_prefix_sigma_coprime() {
 #[test]
 fn test_try_close_as_leaf_emits_touchard_mod72_mod5_and_special_factor_parity() {
     use crate::proof_tree_io::{CertLeafReason, CertTreeNode};
+
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
 
     // 1. TouchardMod72 on fixed suffix with 3 | N:
     //    3^4 = 81 (sigma = 121) and z = 167 satisfy 121 | (2 * 81 * 167^2 + 1) so
@@ -1086,6 +1135,10 @@ fn test_adaptive_sharded_bundle_splits_hot_shards_and_reconstructs_monolithic() 
         emit_adaptive_sharded_proof_tree_bundle, AdaptiveShardConfig,
     };
     use crate::proof_tree_io::{ProofTreeBundleManifest, ProofTreeCertificate, ProofTreeShardFile};
+
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
 
     let bound = 1_000_000_000_000u128; // 10^12 (118 total nodes)
     let dir = TempTestDir::new("adaptive_sharded_1e12");
@@ -1318,6 +1371,10 @@ fn test_adaptive_sharded_bundle_local_checkpoint_resume() {
     use crate::dfs_tree::proof_tree::{
         emit_adaptive_sharded_proof_tree_bundle, AdaptiveShardConfig,
     };
+
+    let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+        .read()
+        .unwrap_or_else(|e| e.into_inner());
 
     let bound = Uint::from_u128(100_000_000_000u128);
     let cfg = AdaptiveShardConfig {

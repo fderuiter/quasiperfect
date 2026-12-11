@@ -8,6 +8,15 @@ use std::fs;
 
 use serde_json::Value;
 
+/// Serializes tests that observe or toggle the global compositeness witness recording
+/// flag (`COMPOSITENESS_WITNESS_RECORDING_ENABLED` / `COMPOSITENESS_WITNESS_DISABLE_DEPTH`).
+///
+/// Tests asserting the value of `is_compositeness_witness_recording_enabled()` acquire an
+/// exclusive write lock, while tests that invoke `CompositenessWitnessRecordingGuard::disable()`
+/// (directly or via proof-tree builders) acquire a shared read lock so they remain parallel
+/// with each other while never overlapping with flag-observing assertions.
+pub(crate) static WITNESS_RECORDING_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
 fn sample_telemetry(baseline: usize, ps_bound: usize) -> SearchTelemetry {
     crate::lean_ffi::initialize_lean_runtime();
     SearchTelemetry {
