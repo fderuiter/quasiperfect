@@ -71,6 +71,42 @@ def test_auto_merge_workflow_split_and_core_file_rules() -> None:
     assert "--auto --squash" in merge_block
 
 
+def test_zero_nix_across_workflows_and_actions() -> None:
+    """Verify zero Nix references remain across .github/workflows/, .github/actions/, and repo root."""
+    repo_root = Path(__file__).resolve().parents[2]
+    assert not (repo_root / "flake.nix").exists()
+    assert not (repo_root / "flake.lock").exists()
+    assert not (repo_root / ".github" / "actions" / "setup-nix").exists()
+    assert not (repo_root / ".github" / "actions" / "setup-rust-cache").exists()
+
+    expected_actions = {
+        "populate-lean-objects",
+        "setup-lean",
+        "setup-node",
+        "setup-python",
+        "setup-rust",
+    }
+    actual_actions = {
+        p.name
+        for p in (repo_root / ".github" / "actions").iterdir()
+        if p.is_dir() and (p / "action.yml").is_file()
+    }
+    assert actual_actions == expected_actions
+
+    yaml_files = sorted((repo_root / ".github" / "workflows").glob("*.yml")) + sorted(
+        (repo_root / ".github" / "actions").glob("*/action.yml")
+    )
+    assert yaml_files
+    nix_pattern = re.compile(
+        r"\b(setup-nix|install-nix-action|cache-nix-action|nix develop|nix build|nix eval|flake\.nix|flake\.lock|NIX_ARCH|siteNpmDepsHash)\b"
+    )
+    for yaml_path in yaml_files:
+        text = yaml_path.read_text(encoding="utf-8")
+        assert nix_pattern.search(text) is None, (
+            f"Unexpected Nix reference in {yaml_path.relative_to(repo_root)}"
+        )
+
+
 def test_pages_workflow_checksums_and_provenance() -> None:
     """Verify pages.yml chains off workflow_run, verifies artifacts, generates SHA256SUMS, and attests provenance with least privilege."""
     repo_root = Path(__file__).resolve().parents[2]
@@ -131,19 +167,38 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "sha256sum -c --quiet ../site.sha256" in build_block
     assert "cp artifacts/compiled-paper/main.pdf _site/main.pdf" in build_block
 
-    # Nix build steps must be gated strictly on workflow_dispatch (never run on workflow_run)
+    # Native fallback build steps must be gated strictly on workflow_dispatch (never run on workflow_run)
     for step_pattern in (
-        r"- name: Setup Nix & Cache\n        if: github\.event_name == 'workflow_dispatch'",
-        r"- name: Build and Check Static Site \(Nix\)\n        if: github\.event_name == 'workflow_dispatch'",
-        r"- name: Build Compiled LaTeX Paper and Bundle main\.pdf\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Node\.js\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build and Check Static Site\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Python\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Setup Rust & Cache\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build verification-lib\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Generate Publication-Mode Telemetry Macros\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Build Compiled LaTeX Paper\n        if: github\.event_name == 'workflow_dispatch'",
+        r"- name: Verify LaTeX Logs and Bundle main\.pdf\n        if: github\.event_name == 'workflow_dispatch'",
     ):
         assert re.search(step_pattern, build_block) is not None
+    assert "uses: ./.github/actions/setup-node" in build_block
+    assert "uses: ./.github/actions/setup-python" in build_block
+    assert "uses: ./.github/actions/setup-rust" in build_block
+    assert "workspaces: ualbf-project" in build_block
+    assert "shared-key: verification-lib" in build_block
+    assert "make verification-lib" in build_block
+    assert "ingest_cert.py --publication-mode" in build_block
+    assert re.search(r"uses: xu-cheng/latex-action@[0-9a-f]{40}", build_block)
+
+    # Verification library & publication-mode macros must be built before LaTeX compilation
+    vlib_idx = build_block.index("make verification-lib")
+    ingest_idx = build_block.index("ingest_cert.py --publication-mode")
+    latex_idx = build_block.index("uses: xu-cheng/latex-action@")
+    assert vlib_idx < ingest_idx < latex_idx
 
     # SHA256SUMS step must run after assembling/bundling main.pdf and before uploading Pages artifact
     assemble_idx = build_block.index(
         "cp artifacts/compiled-paper/main.pdf _site/main.pdf"
     )
-    copy_pdf_idx = build_block.index('cp "$PAPER_OUT/main.pdf" _site/main.pdf')
+    copy_pdf_idx = build_block.index("cp ualbf-project/paper/main.pdf _site/main.pdf")
     checksum_idx = build_block.index("SHA256SUMS")
     upload_idx = build_block.index("actions/upload-pages-artifact@")
     assert assemble_idx < copy_pdf_idx < checksum_idx < upload_idx
@@ -176,121 +231,233 @@ def test_pages_workflow_checksums_and_provenance() -> None:
     assert "actions/deploy-pages@" in deploy_block
 
 
-def test_ci_workflow_decoupled_linters_caches_gating_and_static_site() -> None:
-    """Verify ci.yml Stage 1 linters, consolidated devshell caches, fail-closed gating, and static-site upload."""
+def test_readme_maintenance_workflow_is_dispatch_only_and_native() -> None:
+    """Verify readme-maintenance.yml separates read-only capture from main-only PR publication."""
+    repo_root = Path(__file__).resolve().parents[2]
+    workflow_path = repo_root / ".github" / "workflows" / "readme-maintenance.yml"
+    content = workflow_path.read_text(encoding="utf-8")
+
+    assert "workflow_dispatch:" in content
+    assert "\n  pull_request:" not in content
+    assert "\n  push:" not in content
+    assert "\n  readme-lint:" not in content
+
+    capture_idx = content.index("\n  capture-readme-assets:\n")
+    publish_idx = content.index("\n  publish-readme-assets:\n")
+    assert capture_idx < publish_idx
+    capture_block = content[capture_idx:publish_idx]
+    publish_block = content[publish_idx:]
+
+    # Capture job is strictly read-only with credential persistence disabled
+    assert "contents: read" in capture_block
+    assert "write" not in capture_block
+    assert "persist-credentials: false" in capture_block
+    assert "uses: ./.github/actions/setup-node" in capture_block
+    assert "assets.sha256" in capture_block
+    assert "name: readme-assets" in capture_block
+    assert re.search(r"uses: actions/upload-artifact@[0-9a-f]{40}", capture_block)
+
+    # Publish job is restricted to refs/heads/main, never runs npm/node, and verifies checksums
+    assert "needs: [capture-readme-assets]" in publish_block
+    assert (
+        "if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+        in publish_block
+    )
+    assert "contents: write" in publish_block
+    assert "pull-requests: write" in publish_block
+    assert "ref: main" in publish_block
+    assert "persist-credentials: false" in publish_block
+    assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40}", publish_block)
+    assert "sha256sum -c --quiet ../assets.sha256" in publish_block
+    assert "npm " not in publish_block
+    assert "node " not in publish_block
+
+
+def test_setup_python_action_uses_hash_locked_requirements_and_cache_glob() -> None:
+    """Verify setup-python installs hash-verified lockfiles and keys uv cache to them."""
+    repo_root = Path(__file__).resolve().parents[2]
+    action_dir = repo_root / ".github" / "actions" / "setup-python"
+    action_content = (action_dir / "action.yml").read_text(encoding="utf-8")
+
+    assert (
+        'cache-dependency-glob: ".github/actions/setup-python/requirements-*.txt"'
+        in action_content
+    )
+    assert "--require-hashes" in action_content
+    assert "requirements-dev.txt" in action_content
+    assert "requirements-runtime.txt" in action_content
+
+    for lock_name in ("requirements-runtime.txt", "requirements-dev.txt"):
+        lock_path = action_dir / lock_name
+        assert lock_path.is_file(), f"Missing committed lockfile: {lock_path}"
+        lock_text = lock_path.read_text(encoding="utf-8")
+        assert "--hash=sha256:" in lock_text, (
+            f"Lockfile {lock_name} missing SHA-256 hashes"
+        )
+
+
+def test_ci_workflow_native_pipeline_structure_and_gating() -> None:
+    """Verify ci.yml 7 native jobs, daily schedule, cross-trigger coverage, and static-site upload."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
     content = workflow_path.read_text(encoding="utf-8")
 
-    # Cache role consolidation: no verify-and-build, only core-gating, devshell, and frontend
-    assert "cache-role: verify-and-build" not in content
-    cache_roles = set(re.findall(r"cache-role:\s*([A-Za-z0-9_-]+)", content))
-    assert cache_roles == {"core-gating", "devshell", "frontend"}
+    # Triggers: push(main), pull_request, merge_group, daily schedule cron, workflow_dispatch
+    on_match = re.search(r"^on:\n((?:  [^\n]+\n)+)", content, flags=re.MULTILINE)
+    assert on_match is not None
+    on_block = on_match.group(1)
+    assert "\n  push:\n" in f"\n{on_block}"
+    assert "\n  pull_request:\n" in f"\n{on_block}"
+    assert "\n  merge_group:\n" in f"\n{on_block}"
+    assert "\n  schedule:\n" in f"\n{on_block}"
+    assert 'cron: "0 0 * * *"' in on_block
+    assert "\n  workflow_dispatch:\n" in f"\n{on_block}"
 
-    # Every devshell job uses gc-max-store-size-linux: 4G
-    devshell_matches = re.findall(
-        r"cache-role: devshell\n\s+gc-max-store-size-linux:\s*([0-9]+G)", content
-    )
-    assert len(devshell_matches) == 6
-    assert set(devshell_matches) == {"4G"}
-
-    # detect-changes outputs core, python, paper, frontend, and site_lockfile_without_flake
+    # detect-changes outputs exactly core, python, paper, frontend
     detect_idx = content.index("\n  detect-changes:\n")
-    linters_idx = content.index("\n  verify-static-linters:\n")
-    core_idx = content.index("\n  core-gating:\n")
-    assert detect_idx < linters_idx < core_idx
-    detect_block = content[detect_idx:linters_idx]
-    for output_name in (
-        "core",
-        "python",
-        "paper",
-        "frontend",
-        "site_lockfile_without_flake",
-    ):
+    lint_idx = content.index("\n  lint:\n")
+    lean_idx = content.index("\n  lean:\n")
+    vlib_idx = content.index("\n  build-vlib:\n")
+    fe_idx = content.index("\n  frontend:\n")
+    rust_idx = content.index("\n  rust:\n")
+    py_idx = content.index("\n  python:\n")
+    paper_idx = content.index("\n  paper:\n")
+    gate_idx = content.index("\n  ci-gate:\n")
+    attest_idx = content.index("\n  attest-paper:\n")
+    assert (
+        detect_idx
+        < lint_idx
+        < lean_idx
+        < vlib_idx
+        < fe_idx
+        < rust_idx
+        < py_idx
+        < paper_idx
+        < gate_idx
+        < attest_idx
+    )
+
+    detect_block = content[detect_idx:lint_idx]
+    for output_name in ("core", "python", "paper", "frontend"):
         assert (
             f"{output_name}: ${{{{ steps.changes.outputs.{output_name} }}}}"
             in detect_block
         )
+    assert "site_lockfile_without_flake" not in detect_block
     assert "contents: read" in detect_block
     assert "pull-requests: read" in detect_block
     assert "write" not in detect_block
     assert "if: github.event_name == 'pull_request'" in detect_block
     assert "ref: ${{ github.event.pull_request.base.ref }}" in detect_block
     assert "classify_ci_paths.py" in detect_block
-    assert 'case "$file" in' not in detect_block
     assert "enable_full_verification" in detect_block
 
-    # verify-static-linters runs in Stage 1 unconditionally after detect-changes (not build-verification-lib)
-    linters_block = content[linters_idx:core_idx]
-    assert "needs: [detect-changes]" in linters_block
-    assert "build-verification-lib" not in linters_block
-    assert "permissions:" not in linters_block
-    assert "cache-role: devshell" in linters_block
+    # lint job runs unconditionally after detect-changes with native setup-python and absorbs readme-lint
+    lint_block = content[lint_idx:lean_idx]
+    assert "needs: [detect-changes]" in lint_block
+    assert "permissions:" not in lint_block
+    assert "uses: ./.github/actions/setup-python" in lint_block
     for expected_check in (
         "check_action_pins.py",
-        "site_lockfile_without_flake == 'true'",
         "shellcheck ualbf-project/scripts/*.sh",
         "actionlint",
         "yamllint",
+        "scripts/check_literals.py",
         "ruff format --check .",
         "ruff check .",
         "mypy .",
         "scripts/validate_docs.py --check-specs",
         "scripts/validate_tuning_guide.py",
+        "scripts/validate_paper.py",
+        "scripts/check_readme_humanization.py",
+        "check_lean_fmt.sh",
+        "markdownlint-cli2",
     ):
-        assert expected_check in linters_block
+        assert expected_check in lint_block
 
-    # Stage 1/2 job gating conditions
-    build_lib_idx = content.index("\n  build-verification-lib:\n")
-    rust_qual_idx = content.index("\n  verify-rust-quality:\n")
-    rust_rel_idx = content.index("\n  verify-rust-release-tests:\n")
-    py_idx = content.index("\n  verify-python:\n")
-    paper_idx = content.index("\n  verify-paper-sync:\n")
-    fe_idx = content.index("\n  verify-frontend:\n")
+    # lean job runs when core == 'true' || paper == 'true' and enforces strict Lean 4 gates
+    lean_block = content[lean_idx:vlib_idx]
     assert (
-        core_idx
-        < build_lib_idx
-        < rust_qual_idx
-        < rust_rel_idx
-        < py_idx
-        < paper_idx
-        < fe_idx
+        "if: needs.detect-changes.outputs.core == 'true' || "
+        "needs.detect-changes.outputs.paper == 'true'"
+    ) in lean_block
+    assert "uses: ./.github/actions/setup-lean" in lean_block
+    assert "lake build -Kwarnings_as_errors UALBF UALBF:static" in lean_block
+    assert (
+        "lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true"
+        in lean_block
     )
+    assert "python3 ../scripts/check_cert_axioms.py" in lean_block
+    assert "name: lean-lake" in lean_block
 
+    # build-vlib runs once per run when core || python || paper
+    vlib_block = content[vlib_idx:fe_idx]
     assert (
-        "needs.detect-changes.outputs.core == 'true'" in content[core_idx:build_lib_idx]
-    )
-    assert (
-        "needs.detect-changes.outputs.python == 'true'"
-        in content[build_lib_idx:rust_qual_idx]
-    )
-    assert (
-        "if: needs.detect-changes.outputs.core == 'true'"
-        in content[rust_qual_idx:rust_rel_idx]
-    )
-    assert (
-        "if: needs.detect-changes.outputs.core == 'true'"
-        in content[rust_rel_idx:py_idx]
-    )
-    assert (
-        "if: needs.detect-changes.outputs.python == 'true'" in content[py_idx:paper_idx]
-    )
-    assert "SKIP_STATIC_LINTERS=1" in content[py_idx:paper_idx]
-    assert (
-        "if: needs.detect-changes.outputs.paper == 'true'" in content[paper_idx:fe_idx]
-    )
+        "if: needs.detect-changes.outputs.core == 'true' || "
+        "needs.detect-changes.outputs.python == 'true' || "
+        "needs.detect-changes.outputs.paper == 'true'"
+    ) in vlib_block
+    assert "uses: ./.github/actions/setup-rust" in vlib_block
+    assert "make verification-lib" in vlib_block
+    assert "name: verification-lib" in vlib_block
 
-    # verify-frontend packages and uploads static-site with deterministic site.sha256 on non-PR events
-    fe_block = content[fe_idx:]
+    # frontend job uses setup-node + Biome + Playwright + Lighthouse and uploads static-site on non-PR
+    fe_block = content[fe_idx:rust_idx]
     assert "if: needs.detect-changes.outputs.frontend == 'true'" in fe_block
+    assert "uses: ./.github/actions/setup-node" in fe_block
+    assert "npm run lint" in fe_block
+    assert "npm run typecheck" in fe_block
+    assert "npm run build" in fe_block
+    assert "npm run check:static" in fe_block
+    assert "npm run test:a11y" in fe_block
+    assert "npm run test:lighthouse" in fe_block
     assert "if: github.event_name != 'pull_request'" in fe_block
     assert "LC_ALL=C sort -z" in fe_block
     assert "../site.sha256" in fe_block
     assert "name: static-site" in fe_block
 
+    # rust job consolidates quality, sync, release tests, and proof-tree bundle smoke test on one runner
+    rust_block = content[rust_idx:py_idx]
+    assert "needs: [detect-changes, lean, build-vlib]" in rust_block
+    assert "if: needs.detect-changes.outputs.core == 'true'" in rust_block
+    assert "uses: ./.github/actions/setup-rust" in rust_block
+    assert "uses: ./.github/actions/populate-lean-objects" in rust_block
+    assert "make check-core SKIP_LEAN_FMT=1" in rust_block
+    assert "make verify-sync SKIP_VERIFICATION_LIB=1" in rust_block
+    assert "cargo test --workspace --release" in rust_block
+    assert (
+        "cargo test -p verification-lib --features cli,signing --release" in rust_block
+    )
+    assert (
+        "cargo test -p ualbf_engine --features lattice --release lattice" in rust_block
+    )
+    assert "--emit-proof-tree-bundle 10000000000" in rust_block
+    assert "lake build validator" in rust_block
+
+    # python job uses setup-python + prebuilt verification-lib
+    py_block = content[py_idx:paper_idx]
+    assert "needs: [detect-changes, build-vlib]" in py_block
+    assert "if: needs.detect-changes.outputs.python == 'true'" in py_block
+    assert "uses: ./.github/actions/setup-python" in py_block
+    assert (
+        "make check-python SKIP_LITERALS_CHECK=1 SKIP_STATIC_LINTERS=1 SKIP_VERIFICATION_LIB=1"
+        in py_block
+    )
+
+    # paper job runs check-paper + latex-action + parse_latex_log.py and uploads compiled-paper
+    paper_block = content[paper_idx:gate_idx]
+    assert "needs: [detect-changes, build-vlib]" in paper_block
+    assert "if: needs.detect-changes.outputs.paper == 'true'" in paper_block
+    assert "uses: ./.github/actions/setup-python" in paper_block
+    assert "make check-paper SKIP_VERIFICATION_LIB=1" in paper_block
+    assert re.search(r"uses: xu-cheng/latex-action@[0-9a-f]{40}", paper_block)
+    assert "parse_latex_log.py" in paper_block
+    assert "sha256sum main.pdf > main.pdf.sha256" in paper_block
+    assert "name: compiled-paper" in paper_block
+
 
 def test_ci_workflow_paper_checksums_and_provenance() -> None:
-    """Verify ci.yml computes main.pdf.sha256 in read-only core-gating and attests in attest-paper."""
+    """Verify ci.yml computes main.pdf.sha256 in read-only paper job and attests in attest-paper."""
     repo_root = Path(__file__).resolve().parents[2]
     workflow_path = repo_root / ".github" / "workflows" / "ci.yml"
     content = workflow_path.read_text(encoding="utf-8")
@@ -304,23 +471,23 @@ def test_ci_workflow_paper_checksums_and_provenance() -> None:
     assert "contents: read" in top_perm_block
     assert "write" not in top_perm_block
 
-    core_idx = content.index("\n  core-gating:\n")
+    paper_idx = content.index("\n  paper:\n")
+    gate_idx = content.index("\n  ci-gate:\n")
     attest_idx = content.index("\n  attest-paper:\n")
-    build_lib_idx = content.index("\n  build-verification-lib:\n")
-    assert core_idx < attest_idx < build_lib_idx
-    core_block = content[core_idx:attest_idx]
-    attest_block = content[attest_idx:build_lib_idx]
+    assert paper_idx < gate_idx < attest_idx
+    paper_block = content[paper_idx:gate_idx]
+    attest_block = content[attest_idx:]
 
-    # core-gating remains read-only and computes + uploads main.pdf and main.pdf.sha256
-    assert "permissions:" not in core_block
-    assert "write" not in core_block
-    assert "sha256sum main.pdf > main.pdf.sha256" in core_block
-    assert "name: compiled-paper" in core_block
-    assert "main.pdf" in core_block
-    assert "main.pdf.sha256" in core_block
+    # paper remains read-only and computes + uploads main.pdf and main.pdf.sha256
+    assert "permissions:" not in paper_block
+    assert "write" not in paper_block
+    assert "sha256sum main.pdf > main.pdf.sha256" in paper_block
+    assert "name: compiled-paper" in paper_block
+    assert "main.pdf" in paper_block
+    assert "main.pdf.sha256" in paper_block
 
-    # attest-paper depends on core-gating, skips pull requests, and has least-privilege permissions
-    assert "needs: [core-gating]" in attest_block
+    # attest-paper depends on paper, skips pull requests, and has least-privilege permissions
+    assert "needs: [paper]" in attest_block
     assert "if: github.event_name != 'pull_request'" in attest_block
     attest_perm_match = re.search(
         r"^    permissions:\n((?:      [^\n]+\n)+)", attest_block, flags=re.MULTILINE
@@ -365,16 +532,17 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
 
     # detect-changes remains fail-closed on non-PR events (including merge_group)
     detect_idx = content.index("\n  detect-changes:\n")
-    linters_idx = content.index("\n  verify-static-linters:\n")
-    detect_block = content[detect_idx:linters_idx]
+    lint_idx = content.index("\n  lint:\n")
+    detect_block = content[detect_idx:lint_idx]
     assert 'if [ "${EVENT_NAME}" != "pull_request" ]; then' in detect_block
     assert "enable_full_verification" in detect_block
 
-    # ci-gate job exists after verify-frontend, named Verification Gate, read-only, no checkout
-    fe_idx = content.index("\n  verify-frontend:\n")
+    # ci-gate job exists after paper, named Verification Gate, read-only, no checkout
+    paper_idx = content.index("\n  paper:\n")
     gate_idx = content.index("\n  ci-gate:\n")
-    assert fe_idx < gate_idx
-    gate_block = content[gate_idx:]
+    attest_idx = content.index("\n  attest-paper:\n")
+    assert paper_idx < gate_idx < attest_idx
+    gate_block = content[gate_idx:attest_idx]
 
     assert "    name: Verification Gate\n" in gate_block
     assert "    runs-on: ubuntu-latest\n" in gate_block
@@ -383,17 +551,16 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
     assert "permissions:" not in gate_block
     assert "write" not in gate_block
 
-    # ci-gate must depend on all 9 upstream verification jobs
+    # ci-gate must depend on all 8 upstream verification jobs
     expected_needs = [
         "detect-changes",
-        "verify-static-linters",
-        "core-gating",
-        "build-verification-lib",
-        "verify-rust-quality",
-        "verify-rust-release-tests",
-        "verify-python",
-        "verify-paper-sync",
-        "verify-frontend",
+        "lint",
+        "lean",
+        "build-vlib",
+        "rust",
+        "python",
+        "paper",
+        "frontend",
     ]
     needs_match = re.search(
         r"^    needs:\n((?:      - [^\n]+\n)+)", gate_block, flags=re.MULTILINE
@@ -415,14 +582,13 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         base_env = {
             "PATH": "/usr/bin:/bin",
             "DETECT_CHANGES_RESULT": "success",
-            "VERIFY_STATIC_LINTERS_RESULT": "success",
-            "CORE_GATING_RESULT": "success",
-            "BUILD_VERIFICATION_LIB_RESULT": "success",
-            "VERIFY_RUST_QUALITY_RESULT": "success",
-            "VERIFY_RUST_RELEASE_TESTS_RESULT": "success",
-            "VERIFY_PYTHON_RESULT": "success",
-            "VERIFY_PAPER_SYNC_RESULT": "success",
-            "VERIFY_FRONTEND_RESULT": "success",
+            "LINT_RESULT": "success",
+            "LEAN_RESULT": "success",
+            "BUILD_VLIB_RESULT": "success",
+            "RUST_RESULT": "success",
+            "PYTHON_RESULT": "success",
+            "PAPER_RESULT": "success",
+            "FRONTEND_RESULT": "success",
             "OUT_CORE": "true",
             "OUT_PYTHON": "true",
             "OUT_PAPER": "true",
@@ -446,17 +612,50 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         "OUT_PYTHON": "false",
         "OUT_PAPER": "false",
         "OUT_FRONTEND": "false",
-        "CORE_GATING_RESULT": "skipped",
-        "BUILD_VERIFICATION_LIB_RESULT": "skipped",
-        "VERIFY_RUST_QUALITY_RESULT": "skipped",
-        "VERIFY_RUST_RELEASE_TESTS_RESULT": "skipped",
-        "VERIFY_PYTHON_RESULT": "skipped",
-        "VERIFY_PAPER_SYNC_RESULT": "skipped",
-        "VERIFY_FRONTEND_RESULT": "skipped",
+        "LEAN_RESULT": "skipped",
+        "BUILD_VLIB_RESULT": "skipped",
+        "RUST_RESULT": "skipped",
+        "PYTHON_RESULT": "skipped",
+        "PAPER_RESULT": "skipped",
+        "FRONTEND_RESULT": "skipped",
     }
     assert run_gate(docs_only).returncode == 0
 
-    # 3. Fail if detect-changes fails
+    # 3. Paper-only PR: lean + paper + python + build-vlib succeed, rust & frontend skipped
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PAPER": "true",
+                "OUT_PYTHON": "true",
+                "LEAN_RESULT": "success",
+                "PAPER_RESULT": "success",
+                "PYTHON_RESULT": "success",
+                "BUILD_VLIB_RESULT": "success",
+            }
+        ).returncode
+        == 0
+    )
+
+    # 4. Core-only PR (e.g. rust-engine/lean4-proofs): lean + rust + python + paper + build-vlib succeed, frontend skipped
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_CORE": "true",
+                "OUT_PYTHON": "true",
+                "OUT_PAPER": "true",
+                "LEAN_RESULT": "success",
+                "BUILD_VLIB_RESULT": "success",
+                "RUST_RESULT": "success",
+                "PYTHON_RESULT": "success",
+                "PAPER_RESULT": "success",
+            }
+        ).returncode
+        == 0
+    )
+
+    # 5. Fail if detect-changes fails
     assert (
         run_gate(
             {
@@ -471,28 +670,45 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
         != 0
     )
 
-    # 4. Fail if verify-static-linters fails or is skipped
-    assert run_gate({"VERIFY_STATIC_LINTERS_RESULT": "failure"}).returncode != 0
-    assert run_gate({"VERIFY_STATIC_LINTERS_RESULT": "skipped"}).returncode != 0
+    # 6. Fail if lint fails, is skipped, or is missing
+    assert run_gate({"LINT_RESULT": "failure"}).returncode != 0
+    assert run_gate({"LINT_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LINT_RESULT": ""}).returncode != 0
 
-    # 5. Fail if any upstream job fails or is cancelled
-    assert run_gate({"VERIFY_RUST_QUALITY_RESULT": "failure"}).returncode != 0
-    assert run_gate({"VERIFY_FRONTEND_RESULT": "cancelled"}).returncode != 0
-    assert (
-        run_gate({**docs_only, "VERIFY_FRONTEND_RESULT": "cancelled"}).returncode != 0
-    )
+    # 7. Fail if any upstream job fails or is cancelled
+    assert run_gate({"RUST_RESULT": "failure"}).returncode != 0
+    assert run_gate({"LEAN_RESULT": "failure"}).returncode != 0
+    assert run_gate({"FRONTEND_RESULT": "cancelled"}).returncode != 0
+    assert run_gate({**docs_only, "FRONTEND_RESULT": "cancelled"}).returncode != 0
 
-    # 6. Fail if an enabled pipeline job is unexpectedly skipped
-    assert run_gate({"VERIFY_RUST_QUALITY_RESULT": "skipped"}).returncode != 0
-    assert run_gate({"VERIFY_PYTHON_RESULT": "skipped"}).returncode != 0
+    # 8. Fail if an enabled pipeline job is unexpectedly skipped or missing (empty)
+    assert run_gate({"RUST_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"RUST_RESULT": ""}).returncode != 0
+    assert run_gate({"LEAN_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"LEAN_RESULT": ""}).returncode != 0
+    assert run_gate({"PYTHON_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"PAPER_RESULT": "skipped"}).returncode != 0
+    assert run_gate({"PAPER_RESULT": ""}).returncode != 0
     assert (
         run_gate(
             {
                 **docs_only,
                 "OUT_PAPER": "true",
-                "VERIFY_PAPER_SYNC_RESULT": "success",
-                "BUILD_VERIFICATION_LIB_RESULT": "success",
-                "CORE_GATING_RESULT": "skipped",
+                "LEAN_RESULT": "skipped",
+                "PAPER_RESULT": "success",
+                "BUILD_VLIB_RESULT": "success",
+            }
+        ).returncode
+        != 0
+    )
+    assert (
+        run_gate(
+            {
+                **docs_only,
+                "OUT_PAPER": "true",
+                "LEAN_RESULT": "success",
+                "PAPER_RESULT": "success",
+                "BUILD_VLIB_RESULT": "skipped",
             }
         ).returncode
         != 0
@@ -502,8 +718,8 @@ def test_ci_workflow_merge_group_and_verification_gate() -> None:
             {
                 **docs_only,
                 "OUT_PYTHON": "true",
-                "VERIFY_PYTHON_RESULT": "success",
-                "BUILD_VERIFICATION_LIB_RESULT": "skipped",
+                "PYTHON_RESULT": "success",
+                "BUILD_VLIB_RESULT": "skipped",
             }
         ).returncode
         != 0

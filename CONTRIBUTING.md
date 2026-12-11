@@ -4,17 +4,12 @@ Contributions are welcome across the Lean 4 proof library, Rust search engine, P
 
 ## Development Environment
 
-Enter the pinned Nix development shell from the repository root to load Lean 4, Rust, Z3, Python tooling, and local Git hooks:
+Install the native toolchains matching `.github/actions/`:
 
-```bash
-nix develop
-```
-
-For Astro site changes in `site/` or `site-audit/`, use the lightweight frontend shell instead:
-
-```bash
-nix develop .#frontend
-```
+- **Python (>=3.11) and `uv`**: install project and dev dependencies (`cryptography`, `ruff`, `mypy`, `pytest`, `pytest-cov`, `pytest-mock`, `pygments`, `yamllint`).
+- **Rust (`1.96.0`)**: install via `rustup` with `clippy`, `rustfmt`, and `llvm-tools-preview`, plus native system libraries (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`, `m4`, `pkg-config`).
+- **Lean 4**: install via `elan` (version pinned in `ualbf-project/lean4-proofs/lean-toolchain`).
+- **Node.js 22 and Biome**: for Astro site changes in `site/` and `site-audit/`.
 
 See [AGENTS.md](AGENTS.md) for the complete local CI-parity guide and per-pipeline commands.
 
@@ -41,7 +36,6 @@ Every Markdown, LaTeX, and authored site content file must be registered in `doc
 1. Sync numerical bounds with `ualbf-project/bounds_manifest.json` and theorem counts with `ualbf-project/proof_manifest.json`.
 2. Preserve TOOLCHAIN_VERSION and GENERATED_HASH comment markers in `README.md`.
 3. Pin every external GitHub Actions reference in `.github/workflows/` and `.github/actions/` to a full 40-character commit SHA and verify with `python3 ualbf-project/scripts/check_action_pins.py`.
-4. Avoid modifying `site/package-lock.json` unless you also update siteNpmDepsHash in `flake.nix`.
 
 ## Pull Request Guidelines
 

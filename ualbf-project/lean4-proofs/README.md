@@ -15,14 +15,13 @@ This strict separation ensures that purely mathematical theorems (Pure layer) do
 Because this Lean 4 package is nested inside the monorepo and `lakefile.lean` links against the Rust verification library, open the root multi-root workspace `ualbf.code-workspace` rather than only the repository root folder. This lets the **leanprover.lean4** extension detect `lean-toolchain` and `lakefile.lean` automatically, matching the [Lean 4 setup guide](https://leanprover.github.io/lean4/doc/setup.html) and [Mathlib4 project guide](https://leanprover-community.github.io/install/project.html).
 
 - **Dev Container / GitHub Codespaces:**
-  1. Reopen the repository in the Nix-backed devcontainer defined in `.devcontainer/devcontainer.json`.
-  2. Wait for the post-create setup to activate `flake.nix`, build the verification library (**make verification-lib**), and fetch the Mathlib4 cache (**make lean-cache**).
+  1. Reopen the repository in the Ubuntu devcontainer defined in `.devcontainer/devcontainer.json`.
+  2. Wait for the post-create setup to install native dependencies, build the verification library (**make verification-lib**), and fetch the Mathlib4 cache (**make lean-cache**).
   3. Open `ualbf.code-workspace`, then open `UALBF/Basic.lean` (or any proof module) to see live InfoView elaboration.
 
-- **Local Nix + Desktop VS Code:**
-  1. Launch VS Code from inside `nix develop` at the repository root:
+- **Local Desktop VS Code:**
+  1. Open the workspace from the repository root (with `elan`, `rustup`, and native system libraries installed):
      ```bash
-     nix develop
      code ualbf.code-workspace
      ```
   2. Accept the recommended **leanprover.lean4** and **rust-lang.rust-analyzer** extensions from `.vscode/extensions.json`.

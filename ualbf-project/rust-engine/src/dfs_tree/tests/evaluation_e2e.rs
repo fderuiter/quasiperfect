@@ -124,13 +124,12 @@ fn test_end_to_end_complete_interval_bipartition_with_live_raycast() {
         if !should_explore {
             continue;
         }
-        for j in next_start..comps.len() {
+        for (j, c) in comps.iter().enumerate().skip(next_start) {
             let word = j / 64;
             let bit = j % 64;
             if word >= curr.active_mask.len() || (curr.active_mask[word] & (1u64 << bit)) == 0 {
                 continue;
             }
-            let c = &comps[j];
             let (Some(new_n), Some(new_s)) =
                 (curr.n_l.checked_mul(c.val), curr.s_l.checked_mul(c.sigma))
             else {

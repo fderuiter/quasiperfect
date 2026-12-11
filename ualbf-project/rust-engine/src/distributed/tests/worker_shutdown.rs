@@ -203,26 +203,29 @@ fn test_worker_signal_aborts_reconnect_backoff_sleep() {
     };
     let shutdown_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let trigger = Arc::clone(&shutdown_flag);
-    thread::spawn(move || {
+    let trigger_handle = thread::spawn(move || {
         thread::sleep(Duration::from_millis(60));
         trigger.store(true, Ordering::SeqCst);
     });
 
     let start = Instant::now();
-    let res = run_worker_with_policy(
-        &addr,
-        &ctx,
-        &ctx,
-        &fixture.threshold,
-        &fixture.target_min,
-        &fixture.target_bound,
-        &fixture.illegal_valuations,
-        &cfg,
-        "token",
-        policy,
-        &shutdown_flag,
-    );
+    let res = run_in_rayon_pool(1, || {
+        run_worker_with_policy(
+            &addr,
+            &ctx,
+            &ctx,
+            &fixture.threshold,
+            &fixture.target_min,
+            &fixture.target_bound,
+            &fixture.illegal_valuations,
+            &cfg,
+            "token",
+            policy,
+            &shutdown_flag,
+        )
+    });
     let elapsed = start.elapsed();
+    trigger_handle.join().unwrap();
 
     let out = res.expect("Signaled worker during backoff should exit cleanly as interrupted");
     assert!(out.interrupted_by_signal);
@@ -349,19 +352,21 @@ fn test_worker_signal_shutdown_during_backoff_and_mid_unit() {
             max_consecutive_failures: 10,
         };
         let start = Instant::now();
-        let res = run_worker_with_policy(
-            &addr,
-            &ctx,
-            &ctx,
-            &fixture.threshold,
-            &fixture.target_min,
-            &fixture.target_bound,
-            &fixture.illegal_valuations,
-            &cfg,
-            "tok",
-            policy,
-            &shutdown,
-        );
+        let res = run_in_rayon_pool(1, || {
+            run_worker_with_policy(
+                &addr,
+                &ctx,
+                &ctx,
+                &fixture.threshold,
+                &fixture.target_min,
+                &fixture.target_bound,
+                &fixture.illegal_valuations,
+                &cfg,
+                "tok",
+                policy,
+                &shutdown,
+            )
+        });
         setter.join().unwrap();
 
         let out = res.expect("signal during backoff should exit cleanly with interrupted flag");

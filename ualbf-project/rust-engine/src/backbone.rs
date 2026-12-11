@@ -239,10 +239,13 @@ impl SearchBackbone {
                             i,
                             i + 1
                         );
-                        let shared_len = min_n_product[i].len().min(min_n_product[i + 1].len());
-                        for k in 0..shared_len {
+                        for (k, (cur, next)) in min_n_product[i]
+                            .iter()
+                            .zip(min_n_product[i + 1].iter())
+                            .enumerate()
+                        {
                             assert!(
-                                min_n_product[i][k] <= min_n_product[i + 1][k],
+                                cur <= next,
                                 "Backbone monotonicity invariant violated between indices {} and {} at k={}",
                                 i,
                                 i + 1,

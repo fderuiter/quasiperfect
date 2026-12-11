@@ -28,8 +28,6 @@ import manifest_util  # noqa: E402
 
 INFORMAL_AUTHORITY = "informal"
 ALLOWLISTED_SCRATCH_PREFIXES: tuple[str, ...] = ("ualbf-project/prototypes/",)
-SITE_LOCKFILE_PATH = "site/package-lock.json"
-FLAKE_NIX_PATH = "flake.nix"
 
 
 @dataclass(frozen=True)
@@ -136,35 +134,6 @@ def evaluate_pr_files(
             allowed=False,
             blocked_files=(),
             reason="PR file list is empty; failing closed.",
-        )
-
-    normalized_paths = {
-        normalized
-        for path in non_empty_paths
-        if (normalized := normalize_repo_path(path)) is not None
-    }
-    if (
-        SITE_LOCKFILE_PATH in normalized_paths
-        and FLAKE_NIX_PATH not in normalized_paths
-    ):
-        lockfile_entries = tuple(
-            path
-            for path in non_empty_paths
-            if normalize_repo_path(path) == SITE_LOCKFILE_PATH
-        )
-        other_blocked = tuple(
-            path
-            for path in non_empty_paths
-            if path not in lockfile_entries
-            and not is_path_allowlisted(path, informal_docs, scratch_prefixes)
-        )
-        return PolicyDecision(
-            allowed=False,
-            blocked_files=lockfile_entries + other_blocked,
-            reason=(
-                f"'{SITE_LOCKFILE_PATH}' was modified without updating "
-                f"'{FLAKE_NIX_PATH}' (siteNpmDepsHash drift guardrail)."
-            ),
         )
 
     blocked = tuple(

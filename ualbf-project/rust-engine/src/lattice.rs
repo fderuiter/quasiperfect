@@ -859,7 +859,7 @@ mod tests {
         let n_int = uint_to_rug_integer(&curr.n_l);
         let two_n = Integer::from(2 * &n_int);
         assert!(
-            !(s_int > two_n),
+            s_int <= two_n,
             "S_l == 2 * N_l must not exceed 2 * N_l in exact integer comparison"
         );
     }

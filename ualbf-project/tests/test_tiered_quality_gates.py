@@ -296,52 +296,11 @@ def test_auto_merge_policy_and_validate_docs_classify_only_agree(tmp_path):
         )
 
 
-def test_site_lockfile_without_flake_nix_fails_closed_even_if_allowlisted(tmp_path):
-    """site/package-lock.json without flake.nix must always fail closed to prevent siteNpmDepsHash drift."""
-    synthetic_manifest = tmp_path / "docs_manifest.json"
-    synthetic_manifest.write_text(
-        json.dumps({"site/package-lock.json": "informal"}),
-        encoding="utf-8",
+def test_site_lockfile_is_blocked_by_default_allowlist():
+    """site/package-lock.json must never be auto-merged under the live docs_manifest.json allowlist."""
+    decision = auto_merge_policy.evaluate_pr_files_from_manifest(
+        ["site/package-lock.json", "site/package.json"]
     )
-
-    decision_lockfile_only = auto_merge_policy.evaluate_pr_files_from_manifest(
-        ["site/package-lock.json", "site/package.json"],
-        manifest_path=synthetic_manifest,
-    )
-    assert decision_lockfile_only.allowed is False
-    assert "site/package-lock.json" in decision_lockfile_only.blocked_files
-    assert "site/package.json" in decision_lockfile_only.blocked_files
-    assert "siteNpmDepsHash" in decision_lockfile_only.reason
-
-    # Even when flake.nix is also modified, flake.nix is never allowlisted for auto-merge
-    decision_both = auto_merge_policy.evaluate_pr_files_from_manifest(
-        ["site/package-lock.json", "flake.nix"],
-        manifest_path=synthetic_manifest,
-    )
-    assert decision_both.allowed is False
-    assert "flake.nix" in decision_both.blocked_files
-
-
-def test_ci_workflow_guards_nix_site_npm_deps_hash():
-    """ci.yml must gate site/package-lock.json updates against flake.nix siteNpmDepsHash drift."""
-    ci_path = _repo_root() / ".github" / "workflows" / "ci.yml"
-    content = ci_path.read_text(encoding="utf-8")
-
-    # detect-changes delegates to classify_ci_paths.py and emits site_lockfile_without_flake
-    assert "site_lockfile_without_flake" in content
-    assert "python3 ualbf-project/scripts/classify_ci_paths.py" in content
-    classifier_content = (
-        _repo_root() / "ualbf-project" / "scripts" / "classify_ci_paths.py"
-    ).read_text(encoding="utf-8")
-    assert '"site/package-lock.json"' in classifier_content
-    assert '"flake.nix"' in classifier_content
-
-    # verify-python runs unconditionally on PRs and enforces the lockfile-without-flake guard
-    assert "needs: [build-verification-lib, detect-changes]" in content
-    assert (
-        "needs.detect-changes.outputs.site_lockfile_without_flake == 'true'" in content
-    )
-
-    # verify-frontend builds checks.${NIX_ARCH}.site (matching pages.yml) and frontend-static
-    assert 'nix build ".#checks.${NIX_ARCH}.site"' in content
-    assert 'nix build ".#checks.${NIX_ARCH}.frontend-static"' in content
+    assert decision.allowed is False
+    assert "site/package-lock.json" in decision.blocked_files
+    assert "site/package.json" in decision.blocked_files

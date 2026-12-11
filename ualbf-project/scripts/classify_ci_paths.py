@@ -3,9 +3,9 @@
 Declarative, fail-closed CI path classifier for GitHub Actions `detect-changes`.
 
 Maps repository-relative changed file paths to the four optional CI pipeline
-gates (`core`, `python`, `paper`, `frontend`) plus the `site_lockfile_without_flake`
-guardrail using an ordered table of exact paths, directory prefixes,
-single-directory suffixes, and extension suffixes (never cross-directory `*` globs).
+gates (`core`, `python`, `paper`, `frontend`) using an ordered table of exact
+paths, directory prefixes, single-directory suffixes, and extension suffixes
+(never cross-directory `*` globs).
 
 Any empty file list, invalid/traversal path, or unrecognized path fails closed
 with all four pipelines enabled (`core=true`, `python=true`, `paper=true`,
@@ -23,9 +23,6 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 import manifest_util  # noqa: E402
-
-SITE_LOCKFILE_PATH = "site/package-lock.json"
-FLAKE_NIX_PATH = "flake.nix"
 
 
 @dataclass(frozen=True)
@@ -103,8 +100,6 @@ ROUTING_RULES: tuple[PathRule, ...] = (
         flags=FULL_FLAGS,
         exact=frozenset(
             {
-                "flake.nix",
-                "flake.lock",
                 ".github/workflows/ci.yml",
                 "ualbf-project/Makefile",
                 "ualbf-project/proof_manifest.json",
@@ -278,7 +273,6 @@ class ClassificationResult:
     """Aggregated CI gate classification for a set of changed files."""
 
     flags: PipelineFlags
-    site_lockfile_without_flake: bool
     matched_rules: tuple[str, ...]
     fallback_paths: tuple[str, ...]
     invalid_paths: tuple[str, ...]
@@ -301,13 +295,12 @@ class ClassificationResult:
         return self.flags.frontend
 
     def to_github_outputs(self) -> dict[str, str]:
-        """Return the exact five GitHub Actions output key/value pairs."""
+        """Return the exact four GitHub Actions output key/value pairs."""
         return {
             "core": _bool_str(self.core),
             "python": _bool_str(self.python),
             "paper": _bool_str(self.paper),
             "frontend": _bool_str(self.frontend),
-            "site_lockfile_without_flake": _bool_str(self.site_lockfile_without_flake),
         }
 
 
@@ -370,7 +363,6 @@ def classify_paths(
     if not non_empty:
         return ClassificationResult(
             flags=FULL_FLAGS,
-            site_lockfile_without_flake=False,
             matched_rules=(),
             fallback_paths=(),
             invalid_paths=(),
@@ -382,8 +374,6 @@ def classify_paths(
     seen_rules: set[str] = set()
     fallback_paths: list[str] = []
     invalid_paths: list[str] = []
-    site_lockfile_touched = False
-    flake_nix_touched = False
 
     for raw_path in non_empty:
         match = classify_path(raw_path, rules=rules)
@@ -395,11 +385,6 @@ def classify_paths(
         if match.normalized_path is None:
             invalid_paths.append(raw_path)
             continue
-
-        if match.normalized_path == SITE_LOCKFILE_PATH:
-            site_lockfile_touched = True
-        elif match.normalized_path == FLAKE_NIX_PATH:
-            flake_nix_touched = True
 
         if match.rule_name == "fail_closed_unrecognized":
             fallback_paths.append(match.normalized_path)
@@ -418,7 +403,6 @@ def classify_paths(
 
     return ClassificationResult(
         flags=combined_flags,
-        site_lockfile_without_flake=site_lockfile_touched and not flake_nix_touched,
         matched_rules=tuple(matched_rules),
         fallback_paths=tuple(fallback_paths),
         invalid_paths=tuple(invalid_paths),
@@ -427,7 +411,7 @@ def classify_paths(
 
 
 def write_github_output(output_path: Path, result: ClassificationResult) -> None:
-    """Append the five CI output key=value lines to `$GITHUB_OUTPUT`."""
+    """Append the four CI output key=value lines to `$GITHUB_OUTPUT`."""
     lines = [f"{key}={value}\n" for key, value in result.to_github_outputs().items()]
     with output_path.open("a", encoding="utf-8") as handle:
         handle.writelines(lines)
@@ -482,10 +466,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"python={outputs['python']}, "
         f"paper={outputs['paper']}, "
         f"frontend={outputs['frontend']}"
-    )
-    print(
-        "Detected site/package-lock.json without flake.nix: "
-        f"{outputs['site_lockfile_without_flake']}"
     )
 
     if args.github_output is not None:

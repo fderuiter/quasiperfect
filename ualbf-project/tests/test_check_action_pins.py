@@ -51,18 +51,18 @@ jobs:
       - name: Single quoted sub-path pin
         uses: 'owner/repo/sub/action@{VALID_SHA}'
       - name: Local composite action
-        uses: ./.github/actions/setup-nix
+        uses: ./.github/actions/setup-python
 """,
     )
     _write_workflow(
         tmp_path,
-        ".github/actions/setup-nix/action.yml",
+        ".github/actions/setup-python/action.yml",
         f"""\
-name: Setup Nix
+name: Setup Python
 runs:
   using: composite
   steps:
-    - uses: cachix/install-nix-action@{VALID_SHA} # v31.11.5
+    - uses: astral-sh/setup-uv@{VALID_SHA} # v9.0.0
 """,
     )
 

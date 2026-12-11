@@ -90,8 +90,13 @@ impl BitSet {
     #[inline(always)]
     pub fn undo_intersect(&mut self, start_word: usize, undo_buf: &[u64]) {
         let len = self.blocks.len().min(undo_buf.len());
-        for k in start_word..len {
-            self.blocks[k] |= undo_buf[k];
+        if start_word < len {
+            for (block, &undo) in self.blocks[start_word..len]
+                .iter_mut()
+                .zip(&undo_buf[start_word..len])
+            {
+                *block |= undo;
+            }
         }
     }
 }

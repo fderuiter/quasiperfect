@@ -94,17 +94,14 @@ A **quasiperfect number** (QPN) is a positive integer $N$ satisfying $\sigma(N) 
 
 ## Quick Start
 
-Run a verified check in under 60 seconds. Start with the pinned Nix shell, or invoke the pure-Python reference search directly with zero compilation.
+Run a verified check in under 60 seconds. Use the native toolchains (`elan`, `rustup`, `uv`) or invoke the pure-Python reference search directly with zero compilation.
 
 ```bash
-# 1. Enter the pinned Nix shell (Lean 4, Rust, Z3, Python, and Git hooks)
-nix develop
-
-# 2. Emit and Lean-verify a proof tree using the pure-Python reference search
+# 1. Emit and Lean-verify a proof tree using the pure-Python reference search
 cd ualbf-project
 make reference-proof-tree
 
-# 3. Build Lean proofs, validator, and Rust engine, then emit and verify a proof tree
+# 2. Build Lean proofs, validator, and Rust engine, then emit and verify a proof tree
 make proof-tree
 ```
 
@@ -131,33 +128,31 @@ Expected output:
 ```
 
 <details>
-<summary>VS Code Dev Containers, GitHub Codespaces, and Local Nix Setup</summary>
+<summary>VS Code Dev Containers, GitHub Codespaces, and Local Toolchain Setup</summary>
 
 Interactive Lean 4 and Rust editing is preconfigured in `ualbf.code-workspace`, `.vscode/extensions.json`, `.vscode/settings.json`, `.vscode/tasks.json`, and `.devcontainer/devcontainer.json`.
 
-### Option A: Dev Containers or GitHub Codespaces (no local Nix required)
+### Option A: Dev Containers or GitHub Codespaces
 
 1. Open this repository in VS Code and run **Dev Containers: Reopen in Container** (or open it in GitHub Codespaces).
-2. `.devcontainer/post-create.sh` activates `flake.nix`, exports the pinned Lean 4, Rust, and Z3 paths to ~/.config/ualbf/nix-devshell-env.sh, builds **make verification-lib**, and fetches the Mathlib4 cache (**make lean-cache**).
+2. `.devcontainer/post-create.sh` installs the native Ubuntu system libraries, Rust, Lean 4 (`elan`), and Python dependencies, builds **make verification-lib**, and fetches the Mathlib4 cache (**make lean-cache**).
 3. Reload the window or open `ualbf.code-workspace`, then open a proof file such as `ualbf-project/lean4-proofs/UALBF/Basic.lean` to inspect live Lean 4 InfoView goals.
 
-### Option B: Local Nix with Desktop VS Code
+### Option B: Local Desktop VS Code
 
 ```bash
-nix develop
 code ualbf.code-workspace
 ```
 
-For Astro frontend work only (`site/` and `site-audit/`), use the lightweight frontend shell:
+For Astro frontend work only (`site/` and `site-audit/`), Node.js 22 and Biome are sufficient:
 
 ```bash
-nix develop .#frontend
 cd ualbf-project
 make site-dev
 make site-check
 ```
 
-**Manual Prerequisites (outside Nix):** Lean 4 (<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->, see `ualbf-project/lean4-proofs/lean-toolchain`), Rust 1.70+ (2021 edition), native Z3 headers (`libz3-dev` or pkgs.z3.dev), Python 3.8+, and optional TeX Live for `ualbf-project/paper/`.
+**Local Prerequisites:** Lean 4 (<!-- TOOLCHAIN_VERSION_START -->v4.30.0<!-- TOOLCHAIN_VERSION_END -->, see `ualbf-project/lean4-proofs/lean-toolchain`), Rust 1.96.0 (2021 edition), native Z3/GMP/libuv/libclang headers (`libz3-dev`, `libgmp-dev`, `libuv1-dev`, `libclang-dev`), Python 3.11+, Node.js 22 for `site/`, and optional TeX Live for `ualbf-project/paper/`.
 
 </details>
 
@@ -254,16 +249,12 @@ make verify-sync        # Regenerate specs, run auditor, and confirm clean git s
 make help               # List all Makefile targets
 ```
 
-**Nix flake checks (CI parity from repository root):**
+**Lean 4 pure-kernel verification and paper build (CI parity):**
 
 ```bash
-NIX_ARCH="${NIX_ARCH:-x86_64-linux}"
-nix build ".#checks.${NIX_ARCH}.formatting"
-nix build ".#checks.${NIX_ARCH}.warnings"
-nix build ".#checks.${NIX_ARCH}.rust-literals"
-nix build ".#checks.${NIX_ARCH}.latex-paper"
-nix build ".#checks.${NIX_ARCH}.site"
-nix build ".#checks.${NIX_ARCH}.frontend-static"
+(cd ualbf-project/lean4-proofs && lake build -Kwarnings_as_errors UALBF UALBF:static)
+(cd ualbf-project/lean4-proofs && lake build UALBF.Certificate.Bound10Cert -K warnings_as_errors=true && python3 ../scripts/check_cert_axioms.py)
+(cd ualbf-project/paper && make all)
 ```
 
 **macOS local testing:** Automated macOS CI runners are retired to conserve runner minutes. On Apple hardware, run `make -C ualbf-project rust`, `cargo test --release` in `ualbf-project/rust-engine/`, and `make -C ualbf-project verify-sync` before opening a pull request.

@@ -571,28 +571,29 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
         "  detect-changes:\n"
         "    steps:\n"
         "      - run: python3 ualbf-project/scripts/classify_ci_paths.py\n"
-        "  verify-rust-release-tests:\n"
+        "  lean:\n"
+        "    steps:\n"
+        "      - run: lake build UALBF.Certificate.Bound10Cert\n"
+        "      - run: python3 ../scripts/check_cert_axioms.py\n"
+        "  rust:\n"
         "    steps:\n"
         "      - run: ./target/release/ualbf_engine --emit-proof-tree-bundle 10000000000 b\n"
         "      - run: python3 verify_cert.py --proof-tree-bundle b\n"
-        "      - run: lake build UALBF.Certificate.Bound10Cert\n"
-        "      - run: python3 ../scripts/check_cert_axioms.py\n"
-        "  verify-frontend:\n"
+        "  frontend:\n"
         "    steps:\n"
-        "      - run: nix build .#checks.${NIX_ARCH}.site\n"
-        "      - run: echo update siteNpmDepsHash\n"
-        "      - run: nix build .#checks.${NIX_ARCH}.frontend-static\n",
+        "      - run: npm run typecheck\n"
+        "      - run: npm run check:static\n",
         encoding="utf-8",
     )
 
     agents = tmp_path / "AGENTS.md"
     # Missing site-check, frontend-typecheck, classify_ci_paths.py, Bound10Cert, check_cert_axioms.py,
-    # checks.${NIX_ARCH}.site, siteNpmDepsHash
+    # npm run typecheck, npm run check:static
     agents.write_text(
         "# Guide\n"
         "Targets: check-core, check-python, check-paper.\n"
         "Hooks: frontend-biome.\n"
-        "CI: --emit-proof-tree-bundle --proof-tree-bundle checks.${NIX_ARCH}.frontend-static\n",
+        "CI: --emit-proof-tree-bundle --proof-tree-bundle\n",
         encoding="utf-8",
     )
 
@@ -603,8 +604,8 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
     assert "classify_ci_paths.py" in err
     assert "UALBF.Certificate.Bound10Cert" in err
     assert "check_cert_axioms.py" in err
-    assert "checks.${NIX_ARCH}.site" in err
-    assert "siteNpmDepsHash" in err
+    assert "npm run typecheck" in err
+    assert "npm run check:static" in err
 
     # Add all missing structured tokens and confirm pass
     agents.write_text(
@@ -613,7 +614,7 @@ def test_validate_agents_guide_parity_pass_and_failure_cases(tmp_path, capsys):
         "Hooks: frontend-biome, frontend-typecheck.\n"
         "CI: classify_ci_paths.py --emit-proof-tree-bundle --proof-tree-bundle "
         "UALBF.Certificate.Bound10Cert check_cert_axioms.py "
-        "checks.${NIX_ARCH}.site checks.${NIX_ARCH}.frontend-static siteNpmDepsHash\n",
+        "npm run typecheck npm run check:static\n",
         encoding="utf-8",
     )
     assert validate_docs.validate_agents_guide_parity(str(tmp_path)) is True
