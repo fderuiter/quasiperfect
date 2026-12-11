@@ -14,6 +14,7 @@ import UALBF.Pure.Zsigmondy
 import UALBF.Pure.Fixed64
 import UALBF.Pure.ABCConjecture
 import UALBF.Pure.MultiplicativeOrder
+import UALBF.Pure.QuadraticObstruction
 
 -- Layer 2: QPN Theory (requires IsQuasiperfect)
 import UALBF.QPN.BasicProperties

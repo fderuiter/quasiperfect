@@ -118,6 +118,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: ['Basic', 'Arithmetic'],
   },
   {
+    id: 'QuadraticObstruction',
+    label: 'Pure.QuadraticObstruction',
+    file: 'UALBF/Pure/QuadraticObstruction.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary:
+      'Pure ZMod q quadratic-residue image cardinality and closed-form prime-power/CRT survival cardinality formulas.',
+    imports: [],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -132,8 +142,9 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/QPN/Obstruction.lean',
     layer: 'Layer 2: QPN',
     col: 2,
-    summary: 'Legendre-Cattaneo modulo-8 filter: odd prime factors q of sigma(N) satisfy q = 1 or 3 (mod 8).',
-    imports: ['BasicProperties'],
+    summary:
+      'Legendre-Cattaneo mod-8 filter and parametric odd-prime QR obstruction (qpn_sigma_mod_prime_qr) instantiated through q = 43.',
+    imports: ['BasicProperties', 'QuadraticObstruction'],
   },
   {
     id: 'TouchardQPN',
@@ -280,8 +291,8 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Layered bridge from valuation floors (val_3 >= 4, val_5 >= 6) to mod-1296/250000 congruences and mod-81/25 survival sets.',
-    imports: ['Obstruction', 'Valuation'],
+      'Parametric prime-power survival bridge lifting valuation floors to mod 5^6, 11^4, 13^6, joint 3^4*7^4, and lifted primes 17..43.',
+    imports: ['QuadraticObstruction', 'Obstruction', 'Valuation'],
   },
   {
     id: 'MultiplicityBounds',
@@ -319,7 +330,7 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 3: Engine',
     col: 3,
     summary: 'Soundness of Phase 1 modular sieves (mod 3, 5, 7, 8, 9, 13) and Phase 4 raycast valuation filter.',
-    imports: ['Basic', 'Bipartition', 'Obstruction', 'EngineObstruction'],
+    imports: ['Basic', 'Bipartition', 'Obstruction'],
   },
   {
     id: 'CyclotomicGraph',
@@ -345,8 +356,9 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/Engine/Obstruction.lean',
     layer: 'Layer 3: Engine',
     col: 3,
-    summary: 'Modular sigma(N) obstruction lemmas (mod 3, 4, 5, 7, 9, 11, 13) backing Phase 1 engine sieves.',
-    imports: ['BasicProperties', 'Obstruction', 'Zsigmondy'],
+    summary:
+      'Modular sigma(N) obstruction wrappers for primes up to 43 and prime powers (5^6, 11^4, 13^6, 3^4*7^4, 17..43).',
+    imports: ['BasicProperties', 'QuadraticObstruction', 'Obstruction', 'ValuationObstruction', 'Zsigmondy'],
   },
   {
     id: 'FFI',
