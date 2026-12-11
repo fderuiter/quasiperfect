@@ -656,4 +656,113 @@ lemma tail_correction_bound (S : Finset ℕ)
   rw [h_bound_eq] at h_generic
   exact h_generic
 
+/-! ### Geometric Tail-Sum Bounds over ℚ -/
+
+/-- Exact geometric partial sum identity: `(1 - r) * ∑_{k < n} r ^ k = 1 - r ^ n`. -/
+lemma one_sub_mul_geom_sum_range (r : ℚ) (n : ℕ) :
+    (1 - r) * (∑ k ∈ Finset.range n, r ^ k) = 1 - r ^ n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Finset.sum_range_succ, mul_add, ih]
+    ring
+
+/-- For `0 ≤ r < 1` and any `n : ℕ`, `∑_{k < n} r ^ k ≤ 1 / (1 - r)`. -/
+theorem geom_sum_range_le_inv {r : ℚ} (hr0 : 0 ≤ r) (hr1 : r < 1) (n : ℕ) :
+    ∑ k ∈ Finset.range n, r ^ k ≤ 1 / (1 - r) := by
+  have hpos : (0 : ℚ) < 1 - r := by linarith
+  rw [le_div_iff₀ hpos, mul_comm, one_sub_mul_geom_sum_range]
+  have hrn : (0 : ℚ) ≤ r ^ n := pow_nonneg hr0 n
+  linarith
+
+/-- For any finite set `S` and a map `f : ι → ℕ` that is injective on `S`,
+    `∑ i ∈ S, r ^ (f i) ≤ 1 / (1 - r)` whenever `0 ≤ r < 1`. -/
+theorem sum_pow_le_inv_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S)
+    {r : ℚ} (hr0 : 0 ≤ r) (hr1 : r < 1) :
+    ∑ i ∈ S, r ^ (f i) ≤ 1 / (1 - r) := by
+  have h_img : ∑ i ∈ S, r ^ (f i) = ∑ k ∈ S.image f, r ^ k := by
+    rw [Finset.sum_image (fun a ha b hb hab => hf ha hb hab)]
+  rw [h_img]
+  set M := (S.image f).sup id
+  have h_sub : S.image f ⊆ Finset.range (M + 1) := by
+    intro k hk
+    rw [Finset.mem_range]
+    have hle : k ≤ M := Finset.le_sup (f := id) hk
+    omega
+  have h_le : ∑ k ∈ S.image f, r ^ k ≤ ∑ k ∈ Finset.range (M + 1), r ^ k :=
+    Finset.sum_le_sum_of_subset_of_nonneg h_sub (fun k _ _ => pow_nonneg hr0 k)
+  exact le_trans h_le (geom_sum_range_le_inv hr0 hr1 (M + 1))
+
+/-- Two-variable geometric tail bound: for any finite set `S` and `f : ι → ℕ × ℕ`
+    injective on `S`, `∑ i ∈ S, r₁ ^ (f i).1 * r₂ ^ (f i).2 ≤ (1 / (1 - r₁)) * (1 / (1 - r₂))`
+    whenever `0 ≤ r₁ < 1` and `0 ≤ r₂ < 1`. -/
+theorem sum_pow_mul_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ × ℕ) (hf : Set.InjOn f S)
+    {r₁ r₂ : ℚ} (hr₁0 : 0 ≤ r₁) (hr₁1 : r₁ < 1) (hr₂0 : 0 ≤ r₂) (hr₂1 : r₂ < 1) :
+    ∑ i ∈ S, r₁ ^ (f i).1 * r₂ ^ (f i).2 ≤ (1 / (1 - r₁)) * (1 / (1 - r₂)) := by
+  have h_img : ∑ i ∈ S, r₁ ^ (f i).1 * r₂ ^ (f i).2 =
+      ∑ p ∈ S.image f, r₁ ^ p.1 * r₂ ^ p.2 := by
+    rw [Finset.sum_image (fun a ha b hb hab => hf ha hb hab)]
+  rw [h_img]
+  set M₁ := (S.image f).sup Prod.fst
+  set M₂ := (S.image f).sup Prod.snd
+  have h_sub : S.image f ⊆ Finset.range (M₁ + 1) ×ˢ Finset.range (M₂ + 1) := by
+    intro p hp
+    rw [Finset.mem_product, Finset.mem_range, Finset.mem_range]
+    have h1 : p.1 ≤ M₁ := Finset.le_sup (f := Prod.fst) hp
+    have h2 : p.2 ≤ M₂ := Finset.le_sup (f := Prod.snd) hp
+    exact ⟨by omega, by omega⟩
+  have h_le : ∑ p ∈ S.image f, r₁ ^ p.1 * r₂ ^ p.2 ≤
+      ∑ p ∈ Finset.range (M₁ + 1) ×ˢ Finset.range (M₂ + 1), r₁ ^ p.1 * r₂ ^ p.2 :=
+    Finset.sum_le_sum_of_subset_of_nonneg h_sub
+      (fun p _ _ => mul_nonneg (pow_nonneg hr₁0 p.1) (pow_nonneg hr₂0 p.2))
+  have h_prod : ∑ p ∈ Finset.range (M₁ + 1) ×ˢ Finset.range (M₂ + 1), r₁ ^ p.1 * r₂ ^ p.2 =
+      (∑ k₁ ∈ Finset.range (M₁ + 1), r₁ ^ k₁) * (∑ k₂ ∈ Finset.range (M₂ + 1), r₂ ^ k₂) := by
+    rw [Finset.sum_product]
+    simp_rw [← Finset.mul_sum]
+    rw [← Finset.sum_mul]
+  rw [h_prod] at h_le
+  have h1 := geom_sum_range_le_inv hr₁0 hr₁1 (M₁ + 1)
+  have h2 := geom_sum_range_le_inv hr₂0 hr₂1 (M₂ + 1)
+  have h1_nn : (0 : ℚ) ≤ ∑ k₁ ∈ Finset.range (M₁ + 1), r₁ ^ k₁ :=
+    Finset.sum_nonneg (fun k _ => pow_nonneg hr₁0 k)
+  have h2_nn : (0 : ℚ) ≤ 1 / (1 - r₂) := by
+    have : (0 : ℚ) < 1 - r₂ := by linarith
+    positivity
+  exact le_trans h_le (mul_le_mul h1 h2 (Finset.sum_nonneg (fun k _ => pow_nonneg hr₂0 k))
+    (le_trans h1_nn h1))
+
+/-- Specialized geometric tail bound for `r = 1 / 4` (`1 / (1 - 1/4) = 4 / 3`). -/
+theorem sum_inv_four_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 4) ^ (f i) ≤ 4 / 3 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 4) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
+/-- Specialized geometric tail bound for `r = 1 / 16` (`1 / (1 - 1/16) = 16 / 15`). -/
+theorem sum_inv_sixteen_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 16) ^ (f i) ≤ 16 / 15 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 16) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
+/-- Specialized geometric tail bound for `r = 1 / 3` (`1 / (1 - 1/3) = 3 / 2`). -/
+theorem sum_inv_three_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 3) ^ (f i) ≤ 3 / 2 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 3) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
+/-- Specialized geometric tail bound for `r = 1 / 6` (`1 / (1 - 1/6) = 6 / 5`). -/
+theorem sum_inv_six_pow_le_of_injOn {ι : Type*} [DecidableEq ι]
+    (S : Finset ι) (f : ι → ℕ) (hf : Set.InjOn f S) :
+    ∑ i ∈ S, ((1 : ℚ) / 6) ^ (f i) ≤ 6 / 5 := by
+  have h := sum_pow_le_inv_of_injOn S f hf (r := (1 : ℚ) / 6) (by norm_num) (by norm_num)
+  norm_num at h
+  exact h
+
 end UALBF.Pure.RationalBounds

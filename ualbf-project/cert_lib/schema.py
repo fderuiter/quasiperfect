@@ -611,6 +611,17 @@ CORE_THEOREMS = [
     "UALBF.QPN.SigmaDiophantine.qpn_sigma_not_fifth_power",
     "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_mod_48",
     "UALBF.QPN.SigmaDiophantine.qpn_sigma_prime_power_exp_dvd",
+    "UALBF.Pure.Arithmetic.not_nine_dvd_sq_add_self_add_one",
+    "UALBF.Pure.Arithmetic.nat_sqrt_le_of_sq_add_self_add_one_eq",
+    "UALBF.Pure.Arithmetic.nat_sqrt_sqrt_le_of_pow_four_sum_eq",
+    "UALBF.Pure.RationalBounds.geom_sum_range_le_inv",
+    "UALBF.Pure.RationalBounds.sum_pow_le_inv_of_injOn",
+    "UALBF.Pure.RationalBounds.sum_pow_mul_pow_le_of_injOn",
+    "UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43",
+    "UALBF.QPN.LargestPrimeFactor.exists_prime_dvd_sigma_ge_43",
+    "UALBF.QPN.SmoothnessBound.qpn_sigma_not_42_smooth",
+    "UALBF.QPN.SmoothnessBound.qpn_sigma_largest_prime_factor_ge_43",
+    "UALBF.QPN.SmoothnessBound.qpn_two_mul_add_one_prime_factor_ge_43",
 ]
 
 CONJECTURAL_THEOREMS = [

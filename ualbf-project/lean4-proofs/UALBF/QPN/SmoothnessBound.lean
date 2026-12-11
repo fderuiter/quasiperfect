@@ -4,6 +4,7 @@ import Mathlib.Data.ZMod.Basic
 import Mathlib.GroupTheory.OrderOfElement
 import Mathlib.Tactic
 import UALBF.QPN.BasicProperties
+import UALBF.QPN.LargestPrimeFactor
 import UALBF.QPN.Obstruction
 import UALBF.QPN.TouchardQPN
 import UALBF.QPN.Valuation
@@ -18,6 +19,10 @@ for every quasiperfect number `N`:
 2. `σ(N) = 2N + 1` cannot be 18-smooth (`¬ ∀ q ∈ (sigma N).primeFactors, q < 19`).
 3. Consequently, `∃ q ∈ (sigma N).primeFactors, 19 ≤ q` and
    `∃ q ∈ (2 * N + 1).primeFactors, 19 ≤ q`.
+4. Combining with `UALBF.QPN.LargestPrimeFactor.largestPrimeFactor_sigma_ge_43`,
+   `σ(N) = 2N + 1` cannot be 42-smooth (`qpn_sigma_not_42_smooth`), and
+   `∃ q ∈ (sigma N).primeFactors, 43 ≤ q` (`qpn_sigma_largest_prime_factor_ge_43`,
+   `qpn_two_mul_add_one_prime_factor_ge_43`).
 
 ## Proof Overview
 
@@ -42,6 +47,7 @@ namespace UALBF.QPN.SmoothnessBound
 
 open UALBF
 open UALBF.QPN.BasicProperties
+open UALBF.QPN.LargestPrimeFactor
 open UALBF.QPN.Obstruction
 open UALBF.QPN.TouchardQPN
 open UALBF.QPN.Valuation
@@ -325,5 +331,33 @@ theorem qpn_two_mul_add_one_prime_factor_ge_19 {N : ℕ} (h_qpn : IsQuasiperfect
     ∃ q ∈ (2 * N + 1).primeFactors, 19 ≤ q := by
   rw [← h_qpn.2]
   exact qpn_sigma_largest_prime_factor_ge_19 h_qpn
+
+/-- Unconditional 42-smoothness exclusion: for every quasiperfect number `N`,
+    `σ(N) = 2N + 1` cannot be 42-smooth. -/
+theorem qpn_sigma_not_42_smooth {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ¬ (∀ q ∈ (sigma N).primeFactors, q < 43) := by
+  intro h_smooth
+  obtain ⟨q, hq_prime, hq_dvd, hq_ge⟩ := exists_prime_dvd_sigma_ge_43 h_qpn
+  have hsig_ne : sigma N ≠ 0 := by rw [h_qpn.2]; omega
+  have hq_dvd_sig : q ∣ sigma N := by rwa [h_qpn.2]
+  have hq_mem : q ∈ (sigma N).primeFactors := Nat.mem_primeFactors.mpr ⟨hq_prime, hq_dvd_sig, hsig_ne⟩
+  have hq_lt : q < 43 := h_smooth q hq_mem
+  omega
+
+/-- Unconditional lower bound on the largest prime factor of `σ(N)`:
+    for every quasiperfect number `N`, there exists a prime factor `q` of `σ(N)`
+    with `q ≥ 43`. -/
+theorem qpn_sigma_largest_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (sigma N).primeFactors, 43 ≤ q := by
+  by_contra h_no
+  push Not at h_no
+  exact qpn_sigma_not_42_smooth h_qpn h_no
+
+/-- Equivalent form stated directly in terms of `2 * N + 1`:
+    for every quasiperfect number `N`, `2 * N + 1` has a prime factor `q ≥ 43`. -/
+theorem qpn_two_mul_add_one_prime_factor_ge_43 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ q ∈ (2 * N + 1).primeFactors, 43 ≤ q := by
+  rw [← h_qpn.2]
+  exact qpn_sigma_largest_prime_factor_ge_43 h_qpn
 
 end UALBF.QPN.SmoothnessBound
