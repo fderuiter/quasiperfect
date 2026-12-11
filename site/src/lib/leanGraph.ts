@@ -143,8 +143,7 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     file: 'UALBF/Pure/RationalBounds.lean',
     layer: 'Layer 1: Pure',
     col: 1,
-    summary:
-      'Pure rational inequalities, geometric-series upper bounds, and injective-map tail bounds over Finset.',
+    summary: 'Pure rational inequalities, geometric-series upper bounds, and injective-map tail bounds over Finset.',
     imports: [],
   },
   {
