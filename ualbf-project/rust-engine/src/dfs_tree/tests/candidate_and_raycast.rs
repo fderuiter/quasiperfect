@@ -416,7 +416,7 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 
-    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 8-factor theorem
+    // 3. Pure mode, coprime to 3 with 6 possible factors -> pruned with lean 9-factor theorem
     let mut curr_c3 = make_prefix(100, 199, 4);
     curr_c3.sigma_mod72 = 19;
     curr_c3.sigma_mod5 = 1;
@@ -432,7 +432,10 @@ fn test_min_factors_pure_and_axiomatic_trace_statuses() {
         crate::trace::PruneReason::MinFactors {
             dynamic_min_factors,
             ..
-        } => assert_eq!(dynamic_min_factors, 8),
+        } => assert_eq!(
+            dynamic_min_factors,
+            crate::manifest_constants::DIV_5_COPRIME_3_PROOF_BOUND as usize
+        ),
         other => panic!("Expected MinFactors, got {:?}", other),
     }
 
