@@ -1032,6 +1032,9 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
 
     // 2. Verify zero witness shard mutex acquisitions during unsigned Phase 4 execution
     {
+        let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
         let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
         crate::math::factorization::reset_witness_shard_mutex_acquisitions();
 
@@ -1061,6 +1064,9 @@ fn test_phase4_micro_harness_zero_inner_div_rem_crt_hoist_tile_budget_and_witnes
 
     // 3. Verify signed / witness-capturing runs still record witnesses via ScopedCompositenessWitnessGuard
     {
+        let _witness_lock = crate::tests::WITNESS_RECORDING_LOCK
+            .read()
+            .unwrap_or_else(|e| e.into_inner());
         let _unsigned_guard = crate::math_utils::CompositenessWitnessRecordingGuard::disable();
         let scoped = crate::math::factorization::ScopedCompositenessWitnessGuard::begin();
         // Composite z = 10007 * 10009 with required_s_r = z^2 + z + 1 hits prime fast-path -> verified_is_prime
