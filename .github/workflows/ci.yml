@@ -464,7 +464,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            echo "::error title=make verify-sync failed::$(tail -n 30 /tmp/verify_sync.log | tr '\n' ' ' | cut -c1-1200)"
+            echo "::error title=make verify-sync failed::$(tail -n 15 /tmp/verify_sync.log | tr '\n' ' ' | tail -c 1200)"
             exit "$rc"
           fi
 
