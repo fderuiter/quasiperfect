@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from verify_cert_helpers import (  # noqa: F401
     build_cert,
+    ensure_sidecar_validator_bin,
     make_manifest,
     mock_hash_tcb,
     sign_payload,
@@ -238,6 +239,7 @@ class TestAggregationE2E:
         )
         env = os.environ.copy()
         env["UALBF_TRUSTED_PUBLIC_KEY"] = shared_pub_hex
+        env["UALBF_VALIDATOR_BIN"] = ensure_sidecar_validator_bin(tmpdir)
         return script_path, cert_dir, manifest_path, trace_dir, sidecar_dir, env
 
     def test_aggregation_integration(self, tmp_path):

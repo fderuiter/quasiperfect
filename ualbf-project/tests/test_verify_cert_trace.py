@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.serialization import (  # noqa: F401
 from verify_cert_helpers import (  # noqa: F401
     _CURRENT_EXPECTED_LOGIC_HASH,
     build_cert,
+    ensure_sidecar_validator_bin,
     make_manifest,
     mock_hash_tcb,
     sign_payload,
@@ -45,7 +46,10 @@ from verify_cert import (  # noqa: F401
 
 
 class TestSidecarLogVerification:
-    def test_sidecar_log_digest_verification_pass(self, tmp_path):
+    def test_sidecar_log_digest_verification_pass(self, tmp_path, monkeypatch):
+        monkeypatch.setenv(
+            "UALBF_VALIDATOR_BIN", ensure_sidecar_validator_bin(tmp_path)
+        )
         sidecar_file = tmp_path / "overflow_sidecar.log"
         p1, pow1 = 1000003, 30
         p2, pow2 = 1000033, 30
@@ -236,8 +240,14 @@ class TestSidecarLogVerification:
                 verify_sidecar_file(loaded_cert, str(sidecar_file))
             assert exc_info.value.code != 0
 
-    def test_sidecar_schema_validation_blank_lines_and_whitespace(self, tmp_path):
+    def test_sidecar_schema_validation_blank_lines_and_whitespace(
+        self, tmp_path, monkeypatch
+    ):
         from verify_cert import verify_sidecar_file
+
+        monkeypatch.setenv(
+            "UALBF_VALIDATOR_BIN", ensure_sidecar_validator_bin(tmp_path)
+        )
 
         p1, pow1 = 1000003, 30
         p2, pow2 = 1000033, 30

@@ -270,3 +270,30 @@ def write_files(manifest: dict, cert: dict) -> tuple[str, str]:
     with open(manifest_path, "w", encoding="utf-8") as f:
         f.write(manifest_content)
     return cert_path, manifest_path
+
+
+def ensure_sidecar_validator_bin(tmp_dir: str | os.PathLike[str]) -> str:
+    """Return the compiled Lean 4 validator if present, else a lightweight CLI stub."""
+    from verifier_lib.proof_tree import find_lean_validator
+
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    vbin = find_lean_validator(project_root)
+    if vbin and os.path.isfile(vbin):
+        return vbin
+
+    stub_path = os.path.join(os.fspath(tmp_dir), "_stub_sidecar_validator.py")
+    with open(stub_path, "w", encoding="utf-8") as f:
+        f.write(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "args = sys.argv[1:]\n"
+            'if "--sidecar-resolution" not in args:\n'
+            '    sys.stderr.write("missing --sidecar-resolution\\n")\n'
+            "    sys.exit(1)\n"
+            'if "--target-max-log10" not in args and "--target-bound" not in args:\n'
+            '    sys.stderr.write("missing --target-max-log10 or --target-bound\\n")\n'
+            "    sys.exit(1)\n"
+            "sys.exit(0)\n"
+        )
+    os.chmod(stub_path, 0o755)
+    return stub_path
