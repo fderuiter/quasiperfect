@@ -66,6 +66,14 @@ pub struct SidecarResolutionSummary {
     pub resolution_bundle_sha256: Option<String>,
 }
 
+impl SidecarResolutionSummary {
+    /// Returns `true` if sidecar resolution left unresolved candidates or discovered a
+    /// candidate match, either of which must block non-existence certificate emission.
+    pub fn blocks_non_existence_certificate(&self) -> bool {
+        self.unresolved_count > 0 || self.matches_found > 0
+    }
+}
+
 /// Machine-checkable witness discharging an `unresolved_candidate` record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnresolvedResolutionWitness {
@@ -1206,7 +1214,7 @@ pub fn run_sidecar_post_pass(
         entries.push(SidecarResolutionEntry::UnresolvedCandidate(uw));
     }
 
-    if sidecar_exists || !entries.is_empty() {
+    if summary.matches_found == 0 && (sidecar_exists || !entries.is_empty()) {
         let bundle = SidecarResolutionBundle {
             raw_sidecar_sha256,
             entries,

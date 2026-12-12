@@ -654,6 +654,97 @@ fn test_verify_certificate_core_rejects_bounds_exceeded_and_binds_fields() {
     assert!(tamper_res_err
         .message()
         .contains("Invalid cryptographic signature"));
+
+    // 4. Non-empty sidecar_hash without sidecar_resolution_hash must be rejected
+    let missing_res_payload = format_payload(
+        manifest_hash,
+        "logic_hash",
+        None,
+        10,
+        35,
+        37,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(&sidecar_hash),
+        Some(0),
+        Some(false),
+        None,
+        None,
+        None,
+    );
+    let missing_res_sig = hex::encode(signing_key.sign(missing_res_payload.as_bytes()).to_bytes());
+    let missing_res_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": "logic_hash",
+        "public_key": pub_hex,
+        "signature": missing_res_sig,
+        "telemetry": {
+            "total_branches_searched": 10,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "sidecar_hash": sidecar_hash,
+            "math_interruptions": 0,
+            "bounds_exceeded": false
+        }
+    })
+    .to_string();
+    let missing_res_err =
+        verify_certificate_core(&missing_res_cert, &pub_hex, Some(manifest_hash)).unwrap_err();
+    assert!(missing_res_err
+        .message()
+        .contains("sidecar_resolution_hash"));
+
+    // 5. Empty sidecar digest (SHA-256 of "") without sidecar_resolution_hash remains valid
+    let empty_sidecar_hash = crate::certificate::EMPTY_SIDECAR_SHA256;
+    let empty_sc_payload = format_payload(
+        manifest_hash,
+        "logic_hash",
+        None,
+        10,
+        35,
+        37,
+        "",
+        0,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(empty_sidecar_hash),
+        Some(0),
+        Some(false),
+        None,
+        None,
+        None,
+    );
+    let empty_sc_sig = hex::encode(signing_key.sign(empty_sc_payload.as_bytes()).to_bytes());
+    let empty_sc_cert = serde_json::json!({
+        "manifest_hash": manifest_hash,
+        "verified_logic_hash": "logic_hash",
+        "public_key": pub_hex,
+        "signature": empty_sc_sig,
+        "telemetry": {
+            "total_branches_searched": 10,
+            "target_min_log10": 35,
+            "target_max_log10": 37,
+            "trace_hash": "",
+            "factorization_depth": 0,
+            "sidecar_hash": empty_sidecar_hash,
+            "math_interruptions": 0,
+            "bounds_exceeded": false
+        }
+    })
+    .to_string();
+    assert!(verify_certificate_core(&empty_sc_cert, &pub_hex, Some(manifest_hash)).is_ok());
 }
 
 #[cfg(feature = "signing")]

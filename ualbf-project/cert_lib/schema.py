@@ -196,7 +196,11 @@ def validate_primality_cert_schema(cert_obj: Any, path: str = "$") -> None:
     )
 
 
-def validate_sidecar_resolution_bundle_schema(bundle_path: str) -> dict[str, Any]:
+def validate_sidecar_resolution_bundle_schema(
+    bundle_path: str,
+    *,
+    min_target_bound: int | None = None,
+) -> dict[str, Any]:
     """Load and validate the JSON schema of a sidecar resolution witness bundle."""
     if not os.path.exists(bundle_path):
         raise CertificateValidationError(
@@ -252,6 +256,12 @@ def validate_sidecar_resolution_bundle_schema(bundle_path: str) -> dict[str, Any
                         f"{epath}: overflow missing '{req}'"
                     )
                 _validate_nonneg_int_or_decimal(entry[req], req, epath)
+            if min_target_bound is not None:
+                threshold_val = int(entry["threshold_bound"])
+                if threshold_val < min_target_bound:
+                    raise CertificateValidationError(
+                        f"{epath}.threshold_bound: {threshold_val} is below required target_bound ({min_target_bound})"
+                    )
         else:
             raise CertificateValidationError(
                 f"{epath}.kind: expected 'unresolved_candidate' or 'overflow', got {kind!r}"

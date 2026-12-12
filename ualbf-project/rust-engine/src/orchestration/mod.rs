@@ -248,7 +248,7 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
 
     sieve::finalize_sidecar_logger();
 
-    let (sidecar_hash, sidecar_resolution_hash) = if mode != "worker" {
+    let (sidecar_hash, sidecar_resolution_hash, sidecar_matches_found) = if mode != "worker" {
         if let Err(e) = distributed::merge_committed_sidecars(
             &outcome.committed_sidecar_paths,
             &config.sidecar_path,
@@ -273,6 +273,7 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
         let resolution_hash = summary_opt
             .as_ref()
             .and_then(|s| s.resolution_bundle_sha256.clone());
+        let matches_found = summary_opt.as_ref().map(|s| s.matches_found).unwrap_or(0);
         if let Some(summary) = summary_opt {
             if summary.total_candidates > 0 || summary.overflow_count > 0 {
                 println!(
@@ -285,9 +286,9 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
                 );
             }
         }
-        (hash, resolution_hash)
+        (hash, resolution_hash, matches_found)
     } else {
-        (String::new(), None)
+        (String::new(), None, 0)
     };
 
     #[cfg(not(feature = "signing"))]
@@ -344,6 +345,14 @@ pub(crate) fn run_engine(mut cli: EngineCli) {
             outcome.controller_state
         );
         std::process::exit(EXIT_RUNTIME_IO_ERROR);
+    }
+
+    if sidecar_matches_found > 0 {
+        eprintln!(
+            "ERROR: Refusing to emit non-existence certificate: sidecar resolution discovered {} candidate match(es).",
+            sidecar_matches_found
+        );
+        std::process::exit(1);
     }
 
     let bounds_exceeded = outcome.telemetry_data.math_interruptions > 0;

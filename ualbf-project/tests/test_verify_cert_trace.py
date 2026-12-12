@@ -24,6 +24,7 @@ from cryptography.hazmat.primitives.serialization import (  # noqa: F401
 from verify_cert_helpers import (  # noqa: F401
     _CURRENT_EXPECTED_LOGIC_HASH,
     build_cert,
+    ensure_sidecar_validator_bin,
     make_manifest,
     mock_hash_tcb,
     sign_payload,
@@ -45,20 +46,45 @@ from verify_cert import (  # noqa: F401
 
 
 class TestSidecarLogVerification:
-    def test_sidecar_log_digest_verification_pass(self, tmp_path):
+    def test_sidecar_log_digest_verification_pass(self, tmp_path, monkeypatch):
+        monkeypatch.setenv(
+            "UALBF_VALIDATOR_BIN", ensure_sidecar_validator_bin(tmp_path)
+        )
         sidecar_file = tmp_path / "overflow_sidecar.log"
+        p1, pow1 = 1000003, 30
+        p2, pow2 = 1000033, 30
         sidecar_content = (
-            json.dumps({"event": "overflow", "p": "3", "pow": 2})
+            json.dumps({"event": "overflow", "p": str(p1), "pow": pow1})
             + "\n"
-            + json.dumps({"event": "overflow", "p": "5", "pow": 4})
+            + json.dumps({"event": "overflow", "p": str(p2), "pow": pow2})
             + "\n"
         ).encode("utf-8")
         sidecar_file.write_bytes(sidecar_content)
         sidecar_digest = hashlib.sha256(sidecar_content).hexdigest()
 
+        threshold = str(10**37)
+        bundle = {
+            "raw_sidecar_sha256": sidecar_digest,
+            "entries": [
+                {
+                    "kind": "overflow",
+                    "p": str(p),
+                    "pow": pw,
+                    "p_pow": str(p**pw),
+                    "sigma_p_pow": str((p ** (pw + 1) - 1) // (p - 1)),
+                    "threshold_bound": threshold,
+                }
+                for p, pw in [(p1, pow1), (p2, pow2)]
+            ],
+        }
+        bundle_bytes = json.dumps(bundle).encode("utf-8")
+        (tmp_path / "overflow_sidecar.log.resolution.json").write_bytes(bundle_bytes)
+        bundle_digest = hashlib.sha256(bundle_bytes).hexdigest()
+
         manifest = make_manifest()
         cert = build_cert("placeholder")
         cert["telemetry"]["sidecar_hash"] = sidecar_digest
+        cert["telemetry"]["sidecar_resolution_hash"] = bundle_digest
         cert_path, manifest_path = write_files(manifest, cert)
 
         from verify_cert import verify_sidecar_file
@@ -68,6 +94,28 @@ class TestSidecarLogVerification:
 
         # Re-verify sidecar file directly
         verify_sidecar_file(loaded_cert, str(sidecar_file))
+
+    def test_non_empty_sidecar_missing_resolution_hash_fails(self, tmp_path):
+        sidecar_file = tmp_path / "overflow_sidecar_no_res.log"
+        sidecar_content = (
+            json.dumps({"event": "overflow", "p": "1000003", "pow": 30}) + "\n"
+        ).encode("utf-8")
+        sidecar_file.write_bytes(sidecar_content)
+        sidecar_digest = hashlib.sha256(sidecar_content).hexdigest()
+
+        manifest = make_manifest()
+        cert = build_cert("placeholder")
+        cert["telemetry"]["sidecar_hash"] = sidecar_digest
+        cert_path, _ = write_files(manifest, cert)
+
+        from verify_cert import verify_sidecar_file
+
+        with open(cert_path, encoding="utf-8") as f:
+            loaded_cert = json.load(f)
+
+        with pytest.raises(SystemExit) as exc_info:
+            verify_sidecar_file(loaded_cert, str(sidecar_file))
+        assert exc_info.value.code != 0
 
     def test_sidecar_log_digest_mismatch_fails(self, tmp_path):
         sidecar_file = tmp_path / "overflow_sidecar.log"
@@ -192,19 +240,49 @@ class TestSidecarLogVerification:
                 verify_sidecar_file(loaded_cert, str(sidecar_file))
             assert exc_info.value.code != 0
 
-    def test_sidecar_schema_validation_blank_lines_and_whitespace(self, tmp_path):
+    def test_sidecar_schema_validation_blank_lines_and_whitespace(
+        self, tmp_path, monkeypatch
+    ):
         from verify_cert import verify_sidecar_file
 
-        rec1 = json.dumps({"event": "overflow", "p": "3", "pow": 2})
-        rec2 = json.dumps({"event": "overflow", "p": "5", "pow": 4})
+        monkeypatch.setenv(
+            "UALBF_VALIDATOR_BIN", ensure_sidecar_validator_bin(tmp_path)
+        )
+
+        p1, pow1 = 1000003, 30
+        p2, pow2 = 1000033, 30
+        rec1 = json.dumps({"event": "overflow", "p": str(p1), "pow": pow1})
+        rec2 = json.dumps({"event": "overflow", "p": str(p2), "pow": pow2})
         valid_content = f"\n\n  {rec1}  \n{rec2}\n\n  \n".encode()
         sidecar_file = tmp_path / "overflow_sidecar_valid.log"
         sidecar_file.write_bytes(valid_content)
         digest = hashlib.sha256(valid_content).hexdigest()
 
+        threshold = str(10**37)
+        bundle = {
+            "raw_sidecar_sha256": digest,
+            "entries": [
+                {
+                    "kind": "overflow",
+                    "p": str(p),
+                    "pow": pw,
+                    "p_pow": str(p**pw),
+                    "sigma_p_pow": str((p ** (pw + 1) - 1) // (p - 1)),
+                    "threshold_bound": threshold,
+                }
+                for p, pw in [(p1, pow1), (p2, pow2)]
+            ],
+        }
+        bundle_bytes = json.dumps(bundle).encode("utf-8")
+        (tmp_path / "overflow_sidecar_valid.log.resolution.json").write_bytes(
+            bundle_bytes
+        )
+        bundle_digest = hashlib.sha256(bundle_bytes).hexdigest()
+
         manifest = make_manifest()
         cert = build_cert("placeholder")
         cert["telemetry"]["sidecar_hash"] = digest
+        cert["telemetry"]["sidecar_resolution_hash"] = bundle_digest
         cert_path, manifest_path = write_files(manifest, cert)
 
         with open(cert_path, encoding="utf-8") as f:

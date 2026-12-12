@@ -1,3 +1,30 @@
+/// SHA-256 digest of an empty (0-byte) sidecar log file.
+pub const EMPTY_SIDECAR_SHA256: &str =
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// Validate that any non-empty sidecar log digest (i.e., present, non-whitespace, and not equal
+/// to `EMPTY_SIDECAR_SHA256`) is accompanied by a non-empty `sidecar_resolution_hash`.
+#[cfg(any(feature = "signing", test))]
+pub(crate) fn validate_sidecar_hash_binding(
+    sidecar_hash: Option<&str>,
+    sidecar_resolution_hash: Option<&str>,
+) -> Result<(), String> {
+    let sh = sidecar_hash.map(str::trim).filter(|s| !s.is_empty());
+    let srh = sidecar_resolution_hash
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let has_non_empty_sidecar = sh
+        .map(|h| !h.eq_ignore_ascii_case(EMPTY_SIDECAR_SHA256))
+        .unwrap_or(false);
+    if has_non_empty_sidecar && srh.is_none() {
+        return Err(
+            "ERROR: Certificate carries a non-empty sidecar digest without 'sidecar_resolution_hash'."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn format_payload(
     manifest_hash: &str,
@@ -101,10 +128,13 @@ pub(crate) fn format_payload_with_synthetic(
         "trace_hash",
         serde_json::Value::String(trace_hash.to_string()),
     );
-    if let Some(sh) = sidecar_hash {
+    if let Some(sh) = sidecar_hash.map(str::trim).filter(|s| !s.is_empty()) {
         map.insert("sidecar_hash", serde_json::Value::String(sh.to_string()));
     }
-    if let Some(srh) = sidecar_resolution_hash {
+    if let Some(srh) = sidecar_resolution_hash
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         map.insert(
             "sidecar_resolution_hash",
             serde_json::Value::String(srh.to_string()),
@@ -414,12 +444,32 @@ pub(crate) fn verify_certificate_core(
         .or_else(|| telemetry.get("sidecar_log_digest"))
         .or_else(|| obj.get("sidecar_hash"))
         .or_else(|| obj.get("sidecar_log_digest"))
-        .and_then(|v| v.as_str());
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    let sidecar_resolution_hash = telemetry
+    let tel_sidecar_resolution_hash = telemetry
         .get("sidecar_resolution_hash")
-        .or_else(|| obj.get("sidecar_resolution_hash"))
-        .and_then(|v| v.as_str());
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let top_sidecar_resolution_hash = obj
+        .get("sidecar_resolution_hash")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let (Some(t), Some(top)) = (tel_sidecar_resolution_hash, top_sidecar_resolution_hash) {
+        if t != top {
+            return Err(CertificateValidationError::Input(
+                "ERROR: Conflicting 'sidecar_resolution_hash' between certificate top-level and telemetry"
+                    .to_string(),
+            ));
+        }
+    }
+    let sidecar_resolution_hash = tel_sidecar_resolution_hash.or(top_sidecar_resolution_hash);
+
+    validate_sidecar_hash_binding(sidecar_hash, sidecar_resolution_hash)
+        .map_err(CertificateValidationError::Input)?;
 
     let tel_proof_tree_sha256 = telemetry.get("proof_tree_sha256").and_then(|v| v.as_str());
     let top_proof_tree_sha256 = obj.get("proof_tree_sha256").and_then(|v| v.as_str());

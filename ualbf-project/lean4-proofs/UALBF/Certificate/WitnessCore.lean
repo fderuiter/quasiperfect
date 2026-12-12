@@ -128,31 +128,35 @@ def checkUnresolvedResolution (w : UnresolvedResolutionWitness) : Bool :=
 def overflowBitThreshold : Nat :=
   Nat.shiftLeft 1 511
 
-/-- Check an `OverflowWitness`. -/
-def checkOverflowWitness (w : OverflowWitness) : Bool :=
+/-- Check an `OverflowWitness` against an externally supplied `targetBound`.
+    Rejects witnesses whose JSON `thresholdBound` falls below `targetBound`, and requires
+    `p^pow ≥ 2^511`, `σ(p^pow) ≥ 2^511`, or `targetBound < p^pow`. -/
+def checkOverflowWitness (targetBound : Nat) (w : OverflowWitness) : Bool :=
   cond (Nat.blt 1 w.p)
     (cond (Nat.ble 1 w.pow)
       (cond (Nat.beq w.pPow (Nat.pow w.p w.pow))
         (cond (Nat.beq w.sigmaPPow (sigmaPrimePow w.p w.pow))
-          (cond (Nat.ble overflowBitThreshold w.pPow) true
-            (cond (Nat.ble overflowBitThreshold w.sigmaPPow) true
-              (Nat.blt w.thresholdBound w.pPow)))
+          (cond (Nat.ble targetBound w.thresholdBound)
+            (cond (Nat.ble overflowBitThreshold w.pPow) true
+              (cond (Nat.ble overflowBitThreshold w.sigmaPPow) true
+                (Nat.blt targetBound w.pPow)))
+            false)
           false)
         false)
       false)
     false
 
-/-- Check a single sidecar resolution witness entry. -/
-def checkSidecarResolution : SidecarResolutionEntry → Bool
+/-- Check a single sidecar resolution witness entry against `targetBound`. -/
+def checkSidecarResolution (targetBound : Nat) : SidecarResolutionEntry → Bool
   | .unresolved w => checkUnresolvedResolution w
-  | .overflow w => checkOverflowWitness w
+  | .overflow w => checkOverflowWitness targetBound w
 
-/-- Check a list of sidecar resolution witness entries. -/
-def checkSidecarResolutionBundle : List SidecarResolutionEntry → Bool
+/-- Check a list of sidecar resolution witness entries against `targetBound`. -/
+def checkSidecarResolutionBundle (targetBound : Nat) : List SidecarResolutionEntry → Bool
   | [] => true
   | e :: rest =>
-    cond (checkSidecarResolution e)
-      (checkSidecarResolutionBundle rest)
+    cond (checkSidecarResolution targetBound e)
+      (checkSidecarResolutionBundle targetBound rest)
       false
 
 end UALBF.Certificate

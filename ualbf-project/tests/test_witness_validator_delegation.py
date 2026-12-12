@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 import cert_util
 import verify_cert
+from verifier_lib.trace import _PROJECT_ROOT, _build_validator_env
 
 
 def _require_validator() -> str:
@@ -250,10 +252,12 @@ def test_sidecar_resolution_bundle_valid_and_tampered(tmp_path: Path) -> None:
         raw_sidecar_path=str(raw_sidecar),
         expected_sha256=bundle_sha,
         validator_bin=vbin,
+        target_max_log10=43,
     )
     verify_cert.verify_sidecar_file(
         {
             "telemetry": {
+                "target_max_log10": 43,
                 "sidecar_hash": raw_sha,
                 "sidecar_resolution_hash": bundle_sha,
             }
@@ -262,6 +266,49 @@ def test_sidecar_resolution_bundle_valid_and_tampered(tmp_path: Path) -> None:
         require_sidecar=True,
     )
 
+    # Missing target_max_log10 / target_bound fails closed in verify_sidecar_resolution_bundle
+    with pytest.raises(SystemExit) as exc:
+        verify_cert.verify_sidecar_resolution_bundle(
+            str(bundle_path),
+            raw_sidecar_path=str(raw_sidecar),
+            expected_sha256=bundle_sha,
+            validator_bin=vbin,
+        )
+    assert exc.value.code == 1
+
+    # Missing --target-max-log10 / --target-bound fails closed directly in Lean 4 Validator CLI
+    v_env = _build_validator_env(_PROJECT_ROOT)
+    proc_no_bound = subprocess.run(
+        [vbin, "--sidecar-resolution", str(bundle_path)],
+        env=v_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_no_bound.returncode == 1
+    assert "--target-max-log10" in proc_no_bound.stderr
+
+    # Non-empty sidecar log lacking sidecar_resolution_hash fails closed (even when require_sidecar=False)
+    with pytest.raises(SystemExit) as exc:
+        verify_cert.verify_sidecar_file(
+            {"telemetry": {"target_max_log10": 43, "sidecar_hash": raw_sha}},
+            str(raw_sidecar),
+            require_sidecar=False,
+        )
+    assert exc.value.code == 1
+
+    # Empty sidecar log lacking sidecar_resolution_hash fails closed when require_sidecar=True
+    empty_sidecar = tmp_path / "empty_sidecar.log"
+    empty_sidecar.write_text("", encoding="utf-8")
+    empty_sha = hashlib.sha256(b"").hexdigest()
+    with pytest.raises(SystemExit) as exc:
+        verify_cert.verify_sidecar_file(
+            {"telemetry": {"target_max_log10": 43, "sidecar_hash": empty_sha}},
+            str(empty_sidecar),
+            require_sidecar=True,
+        )
+    assert exc.value.code == 1
+
     # Tampered SHA-256 fails closed
     with pytest.raises(SystemExit) as exc:
         verify_cert.verify_sidecar_resolution_bundle(
@@ -269,6 +316,7 @@ def test_sidecar_resolution_bundle_valid_and_tampered(tmp_path: Path) -> None:
             raw_sidecar_path=str(raw_sidecar),
             expected_sha256="0" * 64,
             validator_bin=vbin,
+            target_max_log10=43,
         )
     assert exc.value.code == 1
 
@@ -284,5 +332,148 @@ def test_sidecar_resolution_bundle_valid_and_tampered(tmp_path: Path) -> None:
             str(incomplete_path),
             raw_sidecar_path=str(raw_sidecar),
             validator_bin=vbin,
+            target_max_log10=43,
         )
     assert exc.value.code == 1
+
+
+def test_sidecar_resolution_rejects_forged_overflow_bound(tmp_path: Path) -> None:
+    vbin = _require_validator()
+    raw_sidecar = tmp_path / "forged_overflow.log"
+    raw_content = json.dumps({"event": "overflow", "p": "3", "pow": 2}) + "\n"
+    raw_sidecar.write_text(raw_content, encoding="utf-8")
+    raw_sha = hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
+
+    # Forged witness with threshold_bound = 0 and p_pow = 9 < 10^37
+    forged_entry: dict[str, object] = {
+        "kind": "overflow",
+        "p": "3",
+        "pow": 2,
+        "p_pow": "9",
+        "sigma_p_pow": "13",
+        "threshold_bound": "0",
+    }
+    forged_bundle = {
+        "raw_sidecar_sha256": raw_sha,
+        "entries": [forged_entry],
+    }
+    forged_path = tmp_path / "forged_overflow.log.resolution.json"
+    forged_text = json.dumps(forged_bundle)
+    forged_path.write_text(forged_text, encoding="utf-8")
+    forged_sha = hashlib.sha256(forged_text.encode("utf-8")).hexdigest()
+
+    # Lean 4 Validator rejects directly
+    v_env = _build_validator_env(_PROJECT_ROOT)
+    proc = subprocess.run(
+        [
+            vbin,
+            "--sidecar-resolution",
+            str(forged_path),
+            "--raw-sidecar",
+            str(raw_sidecar),
+            "--target-max-log10",
+            "37",
+        ],
+        env=v_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 1
+    assert "failed mathematical verification" in proc.stderr
+
+    # Even if JSON threshold_bound is set to 10^37, p_pow = 9 < 10^37 must still fail in Lean 4
+    forged_entry["threshold_bound"] = str(10**37)
+    forged_text_2 = json.dumps(forged_bundle)
+    forged_path.write_text(forged_text_2, encoding="utf-8")
+    forged_sha_2 = hashlib.sha256(forged_text_2.encode("utf-8")).hexdigest()
+
+    proc2 = subprocess.run(
+        [
+            vbin,
+            "--sidecar-resolution",
+            str(forged_path),
+            "--raw-sidecar",
+            str(raw_sidecar),
+            "--target-max-log10",
+            "37",
+        ],
+        env=v_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc2.returncode == 1
+    assert "failed mathematical verification" in proc2.stderr
+
+    with pytest.raises(SystemExit) as exc:
+        verify_cert.verify_sidecar_file(
+            {
+                "telemetry": {
+                    "target_max_log10": 37,
+                    "sidecar_hash": raw_sha,
+                    "sidecar_resolution_hash": forged_sha_2,
+                }
+            },
+            str(raw_sidecar),
+        )
+    assert exc.value.code == 1
+    assert forged_sha != forged_sha_2
+
+
+def test_sidecar_resolution_large_synthetic_linear_time(tmp_path: Path) -> None:
+    """Verify a large synthetic sidecar (1,500 records) in linear O(R + E) time."""
+    vbin = _require_validator()
+    count = 1500
+    raw_lines: list[str] = []
+    entries: list[dict[str, object]] = []
+    target_bound = 100
+    # Use small valid overflow witnesses with p^pow > target_bound = 100
+    for idx in range(count):
+        p = 101 + idx
+        pow_val = 2
+        p_pow = p * p
+        sigma_p_pow = 1 + p + p_pow
+        raw_lines.append(json.dumps({"event": "overflow", "p": str(p), "pow": pow_val}))
+        entries.append(
+            {
+                "kind": "overflow",
+                "p": str(p),
+                "pow": pow_val,
+                "p_pow": str(p_pow),
+                "sigma_p_pow": str(sigma_p_pow),
+                "threshold_bound": str(target_bound),
+            }
+        )
+
+    raw_content = "\n".join(raw_lines) + "\n"
+    raw_sidecar = tmp_path / "large_sidecar.log"
+    raw_sidecar.write_text(raw_content, encoding="utf-8")
+    raw_sha = hashlib.sha256(raw_content.encode("utf-8")).hexdigest()
+
+    bundle_path = tmp_path / "large_sidecar.log.resolution.json"
+    bundle_text = json.dumps({"raw_sidecar_sha256": raw_sha, "entries": entries})
+    bundle_path.write_text(bundle_text, encoding="utf-8")
+    bundle_sha = hashlib.sha256(bundle_text.encode("utf-8")).hexdigest()
+
+    v_env = _build_validator_env(_PROJECT_ROOT)
+    proc = subprocess.run(
+        [
+            vbin,
+            "--sidecar-resolution",
+            str(bundle_path),
+            "--raw-sidecar",
+            str(raw_sidecar),
+            "--expected-sha256",
+            bundle_sha,
+            "--target-bound",
+            str(target_bound),
+        ],
+        env=v_env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert f"{count} raw record(s) covered" in proc.stdout
