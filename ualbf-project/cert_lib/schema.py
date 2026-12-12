@@ -529,6 +529,8 @@ CORE_THEOREMS = [
     "UALBF.Pure.Arithmetic.lemma_divisibility_transitive",
     "UALBF.Certificate.Soundness.checkCert_sound",
     "UALBF.Certificate.Soundness.checkShardedCert_sound",
+    "UALBF.Certificate.StreamChecker.runStream_sound",
+    "UALBF.Certificate.Soundness.checkShardedStreamCert_sound",
     "UALBF.Certificate.WitnessSoundness.checkPrimalityCert_sound",
     "UALBF.Certificate.WitnessSoundness.checkCompositenessWitness_sound",
     "UALBF.Certificate.WitnessSoundness.checkSidecarResolution_sound",

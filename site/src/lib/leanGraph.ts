@@ -495,8 +495,17 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'FFI & Cert',
     col: 4,
     row: 3,
-    summary: 'Standalone proof-tree certificate checker soundness (checkCert_sound), removing Rust from the TCB.',
-    imports: ['BasicProperties', 'Valuation', 'AbundancyBound', 'SearchMonad', 'SieveSoundness', 'Bipartition'],
+    summary:
+      'Standalone proof-tree certificate checker soundness (checkCert_sound, checkShardedStreamCert_sound), removing Rust from the TCB.',
+    imports: [
+      'BasicProperties',
+      'Valuation',
+      'AbundancyBound',
+      'SearchMonad',
+      'SieveSoundness',
+      'Bipartition',
+      'StreamChecker',
+    ],
   },
   {
     id: 'WitnessSoundness',
@@ -508,6 +517,17 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     summary:
       'Soundness proofs for pure-Init primality (Pocklington/BLS), compositeness (divisor/MR), and sidecar resolution witness checkers.',
     imports: ['Basic', 'Arithmetic'],
+  },
+  {
+    id: 'StreamChecker',
+    label: 'Certificate.StreamChecker',
+    file: 'UALBF/Certificate/StreamChecker.lean',
+    layer: 'FFI & Cert',
+    col: 4,
+    row: 7,
+    summary:
+      'Zero-Mathlib pure streaming shard verifier state machine with explicit-stack O(depth) memory and soundness proof (runStream_sound).',
+    imports: [],
   },
 ]);
 

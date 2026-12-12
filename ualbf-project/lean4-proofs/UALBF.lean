@@ -62,6 +62,7 @@ import UALBF.Engine.Mod1155Bridge
 import UALBF.Certificate.Schema
 import UALBF.Certificate.Core
 import UALBF.Certificate.Checker
+import UALBF.Certificate.StreamChecker
 import UALBF.Certificate.Soundness
 import UALBF.Certificate.Bound10Cert
 import UALBF.Certificate.WitnessCore
