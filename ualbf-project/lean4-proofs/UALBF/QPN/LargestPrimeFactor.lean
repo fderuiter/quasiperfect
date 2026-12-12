@@ -9,7 +9,7 @@ import UALBF.Pure.RationalBounds
 import UALBF.Pure.Zsigmondy
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.BasicProperties
-import UALBF.QPN.Coprime3Omega8Cert
+import UALBF.QPN.SmoothnessStraddleVerifier
 import UALBF.QPN.HagisCohen
 import UALBF.QPN.HagisCohenCert
 import UALBF.QPN.Obstruction
@@ -30,9 +30,10 @@ and `N` for every quasiperfect number `N`:
    `qpn_odd_special_factors`, `zsigmondy_theorem`, and `legendre_cattaneo_obstruction`).
 3. `largestPrimeFactor_sigma_ge_43_of_val3_ge_12`:
    If `3 ∣ N` and `12 ≤ N.factorization 3`, then `43 ≤ largestPrimeFactor (2 * N + 1)`.
-4. `largestPrimeFactor_ge_29`:
-   Unconditionally, `29 ≤ largestPrimeFactor N` (proved via `qpn_coprime_3_omega_ge_8`,
-   `qpn_div_3_omega_bound`, valuation lower bounds, and `qpn_abundant_contra`).
+4. `largestPrimeFactor_ge_59`, `exists_prime_dvd_ge_59`, `largestPrimeFactor_ge_53`,
+   `exists_prime_dvd_ge_53`, `largestPrimeFactor_ge_29`, and `exists_prime_dvd_ge_29`:
+   Unconditionally, `59 ≤ largestPrimeFactor N` (and hence `≥ 53` and `≥ 29`), proved
+   purely by Lean 4 kernel reduction (`rfl`) via `UALBF.QPN.SmoothnessStraddle.verifySmoothnessBound_sound`.
 5. `largestPrimeFactor_sigma_ge_43` and `exists_prime_dvd_sigma_ge_43`:
    Unconditionally, `43 ≤ largestPrimeFactor (2 * N + 1)` (proved via prime/valuation
    filtering on `q ∈ {3, 11, 17, 19, 41}`, `sigma_prime_pow_four_isSquare_iff`, and a
@@ -52,6 +53,7 @@ open UALBF.QPN.BasicProperties
 open UALBF.QPN.HagisCohen
 open UALBF.QPN.Obstruction
 open UALBF.QPN.PrasadSunitha
+open UALBF.QPN.SmoothnessStraddle
 open UALBF.QPN.Valuation
 
 /-! ### Part 1: Largest Prime Factor Definition and Basic Lemmas -/
@@ -213,292 +215,306 @@ theorem largestPrimeFactor_sigma_ge_43_of_val3_ge_12 {N : ℕ} (h_qpn : IsQuasip
         norm_num at hq_prime
     exact le_trans hq_ge_43 (largestPrimeFactor_ge_of_dvd (by omega) hq_prime hq_dvd)
 
-/-! ### Part 5: Unconditional `P^+(N) ≥ 29` via Abundancy Refutation -/
+/-! ### Part 5: Unconditional `P^+(N) ≥ 59`, `≥ 53`, and `≥ 29` via Reflective Smoothness Straddling -/
 
-/-- Every odd prime `< 29` lies in `{3, 5, 7, 11, 13, 17, 19, 23}`. -/
-private lemma odd_prime_lt_29_mem {p : ℕ} (hp : p.Prime) (hodd : p % 2 = 1) (hlt : p < 29) :
-    p ∈ ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ) := by
-  have hp2 : 2 ≤ p := hp.two_le
-  have hcases : p = 3 ∨ p = 5 ∨ p = 7 ∨ p = 9 ∨ p = 11 ∨ p = 13 ∨ p = 3 * 5 ∨
-      p = 17 ∨ p = 19 ∨ p = 21 ∨ p = 23 ∨ p = 25 ∨ p = 27 := by omega
-  rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · simp
-  · simp
-  · simp
-  · norm_num at hp
-  · simp
-  · simp
-  · norm_num at hp
-  · simp
-  · simp
-  · norm_num at hp
-  · simp
-  · norm_num at hp
-  · norm_num at hp
+private abbrev m8 := SmoothnessStraddle.ExpWitness.mod8
+private abbrev m3 := SmoothnessStraddle.ExpWitness.mod3
+private abbrev cp := SmoothnessStraddle.ExpWitness.coprime
+private abbrev pm := SmoothnessStraddle.ExpWitness.primeMod8
+private abbrev st := SmoothnessStraddle.StraddleTree.starve
+private abbrev ov := SmoothnessStraddle.StraddleTree.overflow
+private abbrev sp := SmoothnessStraddle.StraddleTree.split
+private abbrev bn := @SmoothnessStraddle.BTree.node SmoothnessStraddle.SubsetStraddleCert
+private abbrev be : SmoothnessStraddle.BTree SmoothnessStraddle.SubsetStraddleCert :=
+  SmoothnessStraddle.BTree.empty
 
-/-- Lower bound on `prodSigma N T / prodPow N T` from componentwise exponent lower bounds. -/
-private lemma prod_sigma_ge_of_exp_le {N : ℕ} {T : Finset ℕ} (hT : T ⊆ N.primeFactors)
-    (e : ℕ → ℕ) (he : ∀ p ∈ T, e p ≤ N.factorization p) :
-    (∏ p ∈ T, sigma (p ^ e p)) * prodPow N T ≤
-      (∏ p ∈ T, p ^ e p) * prodSigma N T := by
-  unfold prodPow prodSigma
-  rw [← Finset.prod_mul_distrib, ← Finset.prod_mul_distrib]
-  apply Finset.prod_le_prod'
-  intro p hp
-  exact sigma_pp_mono (Nat.prime_of_mem_primeFactors (hT hp)) (he p hp)
+-- Generated 118 surviving subsets for B = 59
+private def smoothness59Cert : SmoothnessStraddle.BTree SmoothnessStraddle.SubsetStraddleCert :=
+(bn 19889 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 13081 ⟨[(10, [(pm 37), (cp 31), (cp 43), (pm 37)]), (4, [m8]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 9833 ⟨[(6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 6937 ⟨[(4, [m8]), (2, []), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 5033 ⟨[(4, [m8]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 1993 ⟨[(16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 1905 ⟨[(16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 6 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 3313 ⟨[(2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 6 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be))
+  (bn 6062 ⟨[(4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [(cp 7)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], ov⟩
+  (bn 5361 ⟨[(4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 6 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 6761 ⟨[(4, [m8]), (2, []), (6, [m3, (cp 11)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)))
+  (bn 7966 ⟨[(4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], ov⟩
+  (bn 7633 ⟨[(4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 7086 ⟨[(4, [m8]), (2, []), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [(cp 7)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  be
+  be)
+  (bn 7790 ⟨[(4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 9457 ⟨[(6, [(cp 37), (pm 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 6 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 9129 ⟨[(6, [(pm 37), (cp 31)]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)
+  be)))
+  (bn 11886 ⟨[(6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 10857 ⟨[(6, [(pm 37), (cp 31)]), (2, []), (6, [m3, (cp 11)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 10158 ⟨[(6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [(cp 7)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  (bn 10009 ⟨[(6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  be
+  be)
+  (bn 10601 ⟨[(6, [(pm 37), (cp 11)]), (2, []), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be))
+  (bn 11033 ⟨[(6, [(pm 37), (cp 31)]), (2, []), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 10998 ⟨[(6, [(pm 37), (cp 31)]), (2, []), (2, []), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be)
+  (bn 11630 ⟨[(6, [(cp 37), (cp 11)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be)))
+  (bn 12649 ⟨[(10, [(pm 37), (cp 11), (cp 43), (cp 19)]), (4, [m8]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 12062 ⟨[(6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  (bn 11953 ⟨[(6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 12105 ⟨[(6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be))
+  (bn 13046 ⟨[(10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 12905 ⟨[(10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (6, [m3, (cp 11)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], (sp 4 10 [m8, m8, (cp 19)] st ov)⟩
+  be
+  be)
+  be))))
+  (bn 15657 ⟨[(10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 14769 ⟨[(10, [(pm 37), (pm 31), (cp 43), (pm 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 14001 ⟨[(10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 13465 ⟨[(10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 13265 ⟨[(10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 13678 ⟨[(10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 11)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 14294 ⟨[(10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 7)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 14153 ⟨[(10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)
+  (bn 14489 ⟨[(10, [(pm 37), (cp 11), (cp 43), (pm 37)]), (4, [m8]), (2, []), (4, [(pm 7)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  be
+  be)))
+  (bn 15473 ⟨[(10, [(cp 37), (pm 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] (sp 5 10 [m8, m8, (cp 19)] st ov) ov)⟩
+  (bn 15318 ⟨[(10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 15109 ⟨[(10, [(pm 37), (cp 31), (cp 43), (pm 37)]), (4, [m8]), (2, []), (6, [m3, (pm 5)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [m3]), (4, [m8])], (sp 6 12 [m8, (pm 13), m8] st ov)⟩
+  be
+  be)
+  (bn 15354 ⟨[(10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (2, []), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 15561 ⟨[(10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 15518 ⟨[(10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (4, [(cp 7)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  be
+  be)
+  be)))
+  (bn 18166 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 7)]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 7)]), (2, []), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 16273 ⟨[(10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (6, [m8, m8]), (4, [m8])], (sp 8 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 15841 ⟨[(10, [(cp 37), (pm 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (4, [m8])], (sp 8 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 15798 ⟨[(10, [(cp 37), (pm 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (2, []), (6, [m8, m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  be
+  be)
+  (bn 16097 ⟨[(10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (4, [m8])], (sp 8 12 [m8, (pm 13), m8] st ov)⟩
+  be
+  be))
+  (bn 17769 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 17137 ⟨[(16, [m8, m8, (pm 29), (pm 7), m8, m8, (pm 7)]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 6 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 18025 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)))
+  (bn 19409 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (pm 7)]), (2, []), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 18793 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 18201 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  be
+  be)
+  (bn 18934 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 19822 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 19609 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  be
+  be)
+  be)))))
+  (bn 28366 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 23753 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 22193 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (pm 7)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 20982 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (4, [m8]), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 20297 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 20145 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (pm 7)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 20438 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 21657 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 21457 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (pm 7)]), (4, [m8]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 21937 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)))
+  (bn 23301 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (4, [m8]), (2, []), (6, [m3, (pm 5)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [m3]), (4, [m8])], (sp 6 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 22486 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 7)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 22277 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [m3]), (4, [m8])], ov⟩
+  be
+  be)
+  (bn 22522 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (4, [m8]), (16, [m8, m8, (pm 71), (pm 7), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 23665 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (pm 7)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 23337 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (cp 11)]), (4, [m8]), (2, []), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)
+  be)))
+  (bn 26618 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), (pm 7), m8, m8, (cp 11)]), (2, []), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (6, [m8, m8])], ov⟩
+  (bn 25753 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (6, [(cp 37), (cp 11)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 24366 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  (bn 24033 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (4, [m8])], (sp 8 12 [m8, (pm 13), m8] st ov)⟩
+  be
+  be)
+  (bn 25454 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 11)]), (6, [(pm 37), (cp 31)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 26373 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [m3]), (4, [m8])], (sp 6 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 26033 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (6, [(cp 37), (pm 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (4, [(pm 7)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  (bn 26409 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (6, [(cp 37), (cp 31)]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)))
+  (bn 27574 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (6, [(pm 37), (cp 31)]), (2, []), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (2, []), (6, [m8, m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  (bn 27337 ⟨[(16, [m8, m8, (pm 29), (pm 7), m8, m8, (cp 11)]), (6, [(pm 37), (cp 31)]), (2, []), (6, [m3, (cp 11)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 27294 ⟨[(16, [m8, m8, (pm 29), (cp 7), m8, m8, (cp 11)]), (6, [(pm 37), (cp 31)]), (2, []), (2, []), (4, [(cp 7)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  be
+  be)
+  (bn 27433 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (cp 11)]), (6, [(pm 37), (cp 31)]), (2, []), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be))
+  (bn 27781 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 7)]), (6, [(cp 37), (pm 31)]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(cp 7)]), (4, [m3]), (4, [m8])], (sp 6 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 27617 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (pm 7)]), (6, [(pm 37), (cp 31)]), (2, []), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (4, [m8])], ov⟩
+  be
+  be)
+  be))))
+  (bn 30814 ⟨[(16, [m8, m8, (pm 29), (cp 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 11), (cp 43), (cp 19)]), (4, [m8]), (2, []), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 29622 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (10, [(pm 37), (cp 31), (cp 43), (pm 37)]), (4, [m8]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (2, []), (6, [m8, m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  (bn 29297 ⟨[(16, [m8, m8, (pm 29), (pm 7), m8, m8, (pm 7)]), (10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (6, [m3, (pm 5)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 7 12 [m8, (cp 13), m8] st ov)⟩
+  (bn 28910 ⟨[(16, [m8, m8, (pm 29), (cp 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 11), (cp 43), (cp 19)]), (4, [m8]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 28462 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (6, [(cp 37), (cp 31)]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  be
+  be)
+  (bn 29086 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 11), (cp 43), (pm 37)]), (4, [m8]), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (4, [(cp 7)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 29385 ⟨[(16, [m8, m8, (pm 29), (pm 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (6, [m3, (cp 11)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (12, [m8, (pm 5), m8, (cp 19), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 29342 ⟨[(16, [m8, m8, (pm 29), (cp 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 31), (cp 43), (pm 37)]), (4, [m8]), (2, []), (4, [(cp 7)]), (6, [m8, m8]), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 7 4 [] st ov)⟩
+  be
+  be)
+  (bn 29481 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 31), (cp 43), (pm 37)]), (4, [m8]), (6, [m3, (cp 11)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)))
+  (bn 30326 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 7)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 7)]), (2, []), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 29829 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 7)]), (10, [(cp 37), (pm 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(cp 7)]), (4, [m3]), (4, [m8])], (sp 6 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 29665 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (pm 7)]), (10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 151), m8, m3, m8]), (2, []), (4, [m8])], (sp 8 12 [m8, (pm 13), m8] st ov)⟩
+  be
+  be)
+  (bn 29865 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (4, [(pm 7)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be))
+  (bn 30694 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 7)]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 30414 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 11)]), (2, []), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be)
+  be)))
+  (bn 31918 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (4, [(cp 7)]), (2, []), (12, [m8, (cp 5), m8, (cp 7), m8]), (2, []), (6, [m8, m8])], (sp 8 4 [] st ov)⟩
+  (bn 31350 ⟨[(16, [m8, m8, (pm 29), (cp 7), m8, m8, (cp 7)]), (10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (2, []), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 31094 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 7)]), (10, [(pm 37), (pm 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (2, []), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  (bn 30889 ⟨[(16, [m8, m8, (pm 29), (pm 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 11), (cp 43), (pm 37)]), (4, [m8]), (2, []), (4, [(pm 7)]), (2, []), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  be
+  be)
+  (bn 31182 ⟨[(16, [m8, m8, (cp 29), (cp 7), m8, m8, (cp 11)]), (10, [(pm 37), (cp 11), (cp 43), (cp 19)]), (4, [m8]), (2, []), (16, [m8, m8, (cp 7), (pm 13), m8, m8, (pm 13)]), (4, [(cp 7)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (12, [m8, (cp 5), m8, (cp 19), m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be))
+  (bn 31769 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m8, m8]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (cp 13), m8])], ov⟩
+  (bn 31569 ⟨[(16, [m8, m8, (cp 29), (pm 7), m8, m8, (pm 7)]), (10, [(pm 37), (cp 31), (cp 43), (cp 19)]), (4, [m8]), (2, []), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (12, [m8, (pm 151), m8, m3, m8]), (6, [m8, m8]), (4, [m8])], (sp 8 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be)
+  be))
+  (bn 32393 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (cp 11)]), (4, [(pm 7)]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 32137 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 11)]), (10, [(cp 37), (cp 11), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (12, [m8, (pm 5), m8, (pm 7), m8]), (12, [m8, (cp 11), m8, (pm 13), m8])], ov⟩
+  (bn 32049 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (10, [(cp 37), (pm 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (16, [m8, m8, (pm 7), (cp 13), m8, m8, (cp 13)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 8 12 [m8, (cp 13), m8] (sp 6 8 [m8, m8] st ov) ov)⟩
+  be
+  be)
+  (bn 32305 ⟨[(16, [m8, m8, (pm 29), (cp 37), m8, m8, (pm 7)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (2, []), (6, [m8, m8]), (4, [m8])], (sp 8 12 [m8, (cp 13), m8] st ov)⟩
+  be
+  be))
+  (bn 32673 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (pm 7)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), m3, m8, m8, m3]), (6, [m3, (pm 5)]), (16, [m8, m8, (pm 7), (pm 13), m8, m8, (pm 13)]), (4, [(pm 7)]), (2, []), (4, [m8])], (sp 9 12 [m8, (pm 13), m8] st ov)⟩
+  (bn 32598 ⟨[(16, [m8, m8, (cp 29), (cp 37), m8, m8, (cp 7)]), (10, [(cp 37), (cp 31), (cp 43), (cp 37)]), (4, [m8]), (2, []), (16, [m8, m8, (pm 71), (cp 7), m8, m8, (cp 41)]), (2, []), (16, [m8, m8, (cp 7), (cp 13), m8, m8, (cp 13)]), (12, [m8, (pm 151), m8, (pm 127), m8]), (6, [m8, m8]), (4, [(cp 19)]), (6, [m8, m8])], ov⟩
+  be
+  be)
+  be))))))
 
-/-- Convenience wrapper for `qpn_abundant_contra` driven by an explicit prime subset `T`,
-    componentwise exponent lower bounds `e`, and a small lower bound `pMin ≤ N`. -/
-private lemma qpn_abundant_contra_of_exp_le {N : ℕ} (h_qpn : IsQuasiperfect N)
-    {T : Finset ℕ} (hT : T ⊆ N.primeFactors)
-    (e : ℕ → ℕ) (he : ∀ p ∈ T, e p ≤ N.factorization p)
-    {lNum lDen pMin : ℕ}
-    (hNum : (∏ p ∈ T, sigma (p ^ e p)) = lNum)
-    (hDen : (∏ p ∈ T, p ^ e p) = lDen)
-    (hpMin : pMin ≤ N)
-    (hgt : 2 * lDen < lNum)
-    (hgap : lDen < (lNum - 2 * lDen) * pMin) :
-    False := by
-  have hlo : lNum * prodPow N T ≤ lDen * prodSigma N T := by
-    rw [← hNum, ← hDen]
-    exact prod_sigma_ge_of_exp_le hT e he
-  exact qpn_abundant_contra h_qpn hT hlo hpMin hgt hgap
 
-/-- Explicit `σ(p^e)` evaluation helpers via `sigma_pp_div`. -/
-private lemma sigma_3_4 : sigma (3 ^ 4) = 121 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 3)]; norm_num
+private theorem smoothness59Cert_ok :
+    verifySmoothnessBound 59 [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53] 8
+      smoothness59Cert = true := rfl
 
-private lemma sigma_5_6 : sigma (5 ^ 6) = 19531 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 5)]; norm_num
+/-- Unconditional lower bound `59 ≤ P^+(N)` for every quasiperfect number `N`,
+    proved purely by Lean 4 kernel reduction (`rfl`) with zero custom axioms,
+    zero `sorry`, and zero `native_decide`. -/
+theorem largestPrimeFactor_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    59 ≤ largestPrimeFactor N := by
+  obtain ⟨p, hp_mem, hp_ge⟩ :=
+    verifySmoothnessBound_sound 59 [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53] 8
+      smoothness59Cert smoothness59Cert_ok N h_qpn
+  exact le_trans hp_ge (largestPrimeFactor_ge_of_mem hp_mem)
 
-private lemma sigma_7_4 : sigma (7 ^ 4) = 2801 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 7)]; norm_num
+/-- Unconditional existential prime witness for `P^+(N) ≥ 59`:
+    every quasiperfect number `N` has a prime factor `p ∣ N` with `59 ≤ p`. -/
+theorem exists_prime_dvd_ge_59 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 59 ≤ p := by
+  obtain ⟨p, hp_mem, hp_ge⟩ :=
+    verifySmoothnessBound_sound 59 [3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53] 8
+      smoothness59Cert smoothness59Cert_ok N h_qpn
+  exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem, hp_ge⟩
 
-private lemma sigma_11_4 : sigma (11 ^ 4) = 16105 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 11)]; norm_num
+/-- Unconditional lower bound `53 ≤ P^+(N)` for every quasiperfect number `N`. -/
+theorem largestPrimeFactor_ge_53 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    53 ≤ largestPrimeFactor N :=
+  le_trans (by decide : 53 ≤ 59) (largestPrimeFactor_ge_59 h_qpn)
 
-private lemma sigma_13_6 : sigma (13 ^ 6) = 5229043 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 13)]; norm_num
-
-private lemma sigma_17_2 : sigma (17 ^ 2) = 307 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 17)]; norm_num
-
-private lemma sigma_19_2 : sigma (19 ^ 2) = 381 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 19)]; norm_num
-
-private lemma sigma_23_2 : sigma (23 ^ 2) = 553 := by
-  rw [sigma_pp_div (by decide : Nat.Prime 23)]; norm_num
+/-- Unconditional existential prime witness for `P^+(N) ≥ 53`:
+    every quasiperfect number `N` has a prime factor `p ∣ N` with `53 ≤ p`. -/
+theorem exists_prime_dvd_ge_53 {N : ℕ} (h_qpn : IsQuasiperfect N) :
+    ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 53 ≤ p := by
+  obtain ⟨p, hp_prime, hp_dvd, hp_ge⟩ := exists_prime_dvd_ge_59 h_qpn
+  exact ⟨p, hp_prime, hp_dvd, le_trans (by decide : 53 ≤ 59) hp_ge⟩
 
 /-- Unconditional lower bound `29 ≤ P^+(N)` for every quasiperfect number `N`. -/
 theorem largestPrimeFactor_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
-    29 ≤ largestPrimeFactor N := by
-  by_contra h_lt
-  push Not at h_lt
-  have h_sub8 : N.primeFactors ⊆ ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ) := by
-    intro p hp
-    have hp_prime := Nat.prime_of_mem_primeFactors hp
-    have hp_odd := qpn_prime_odd h_qpn hp
-    have hp_le := largestPrimeFactor_ge_of_mem hp
-    exact odd_prime_lt_29_mem hp_prime hp_odd (by omega)
-  by_cases h3 : 3 ∣ N
-  · have hcard7 : 7 ≤ N.primeFactors.card := qpn_div_3_omega_bound h_qpn h3
-    have h3_mem : 3 ∈ N.primeFactors :=
-      Nat.mem_primeFactors.mpr ⟨Nat.prime_three, h3, h_qpn.1.ne'⟩
-    have hN_ge_81 : 81 ≤ N := by
-      have h4 : 4 ≤ N.factorization 3 := val_3_ge_4 h_qpn h3_mem
-      have hdvd : 3 ^ 4 ∣ N :=
-        (Nat.prime_three.pow_dvd_iff_le_factorization h_qpn.1.ne').mpr h4
-      exact Nat.le_of_dvd h_qpn.1 hdvd
-    by_cases h5 : 5 ∈ N.primeFactors
-    · by_cases h7 : 7 ∈ N.primeFactors
-      · -- Case 1: {3, 5, 7} ⊆ N.primeFactors (abundancy ≥ 6619466251 / 3038765625 > 2)
-        let T : Finset ℕ := {3, 5, 7}
-        let e : ℕ → ℕ := fun p => if p = 5 then 6 else 4
-        have hT : T ⊆ N.primeFactors := by
-          intro p hp
-          simp only [T, Finset.mem_insert, Finset.mem_singleton] at hp
-          rcases hp with rfl | rfl | rfl
-          · exact h3_mem
-          · exact h5
-          · exact h7
-        have he : ∀ p ∈ T, e p ≤ N.factorization p := by
-          intro p hp
-          simp only [T, Finset.mem_insert, Finset.mem_singleton] at hp
-          rcases hp with rfl | rfl | rfl
-          · exact val_3_ge_4 h_qpn h3_mem
-          · exact val_5_ge_6 h_qpn h5
-          · exact val_7_ge_4 h_qpn h3 h7
-        have hNum : (∏ p ∈ T, sigma (p ^ e p)) = 121 * 19531 * 2801 := by
-          dsimp only [T]
-          rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide), Finset.prod_singleton]
-          have he3 : e 3 = 4 := by decide
-          have he5 : e 5 = 6 := by decide
-          have he7 : e 7 = 4 := by decide
-          rw [he3, he5, he7, sigma_3_4, sigma_5_6, sigma_7_4]
-          norm_num
-        have hDen : (∏ p ∈ T, p ^ e p) = 3 ^ 4 * 5 ^ 6 * 7 ^ 4 := by
-          dsimp only [T]
-          rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide), Finset.prod_singleton]
-          have he3 : e 3 = 4 := by decide
-          have he5 : e 5 = 6 := by decide
-          have he7 : e 7 = 4 := by decide
-          rw [he3, he5, he7]
-          norm_num
-        exact qpn_abundant_contra_of_exp_le h_qpn hT e he hNum hDen hN_ge_81
-          (by norm_num) (by norm_num)
-      · -- Case 2: 7 ∉ N.primeFactors, forcing N.primeFactors = {3, 5, 11, 13, 17, 19, 23}
-        let T : Finset ℕ := {3, 5, 11, 13, 17, 19, 23}
-        have h_sub7 : N.primeFactors ⊆ T := by
-          intro p hp
-          have hmem : p ∈ ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 7 :=
-            Finset.mem_erase.mpr ⟨fun h => h7 (h ▸ hp), h_sub8 hp⟩
-          have heq : ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 7 = T := by decide
-          rwa [heq] at hmem
-        have hT_eq : N.primeFactors = T :=
-          Finset.eq_of_subset_of_card_le h_sub7 (by
-            have hT_card : T.card = 7 := by decide
-            omega)
-        have hT : T ⊆ N.primeFactors := by rw [hT_eq]
-        let e : ℕ → ℕ := fun p =>
-          if p = 3 then 4 else if p = 5 then 6 else if p = 11 then 4
-          else if p = 13 then 6 else 2
-        have he : ∀ p ∈ T, e p ≤ N.factorization p := by
-          intro p hp
-          have hp_mem : p ∈ N.primeFactors := hT hp
-          simp only [T, Finset.mem_insert, Finset.mem_singleton] at hp
-          rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-          · exact val_3_ge_4 h_qpn hp_mem
-          · exact val_5_ge_6 h_qpn hp_mem
-          · exact val_11_ge_4 h_qpn hp_mem
-          · exact val_13_ge_6 h_qpn hp_mem
-          · exact qpn_factorization_ge_two h_qpn hp_mem
-          · exact qpn_factorization_ge_two h_qpn hp_mem
-          · exact qpn_factorization_ge_two h_qpn hp_mem
-        have hNum : (∏ p ∈ T, sigma (p ^ e p)) =
-            121 * 19531 * 16105 * 5229043 * 307 * 381 * 553 := by
-          dsimp only [T]
-          rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_singleton]
-          have he3 : e 3 = 4 := by decide
-          have he5 : e 5 = 6 := by decide
-          have he11 : e 11 = 4 := by decide
-          have he13 : e 13 = 6 := by decide
-          have he17 : e 17 = 2 := by decide
-          have he19 : e 19 = 2 := by decide
-          have he23 : e 23 = 2 := by decide
-          rw [he3, he5, he11, he13, he17, he19, he23,
-            sigma_3_4, sigma_5_6, sigma_11_4, sigma_13_6, sigma_17_2, sigma_19_2, sigma_23_2]
-          norm_num
-        have hDen : (∏ p ∈ T, p ^ e p) =
-            3 ^ 4 * 5 ^ 6 * 11 ^ 4 * 13 ^ 6 * 17 ^ 2 * 19 ^ 2 * 23 ^ 2 := by
-          dsimp only [T]
-          rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-            Finset.prod_singleton]
-          have he3 : e 3 = 4 := by decide
-          have he5 : e 5 = 6 := by decide
-          have he11 : e 11 = 4 := by decide
-          have he13 : e 13 = 6 := by decide
-          have he17 : e 17 = 2 := by decide
-          have he19 : e 19 = 2 := by decide
-          have he23 : e 23 = 2 := by decide
-          rw [he3, he5, he11, he13, he17, he19, he23]
-          norm_num
-        exact qpn_abundant_contra_of_exp_le h_qpn hT e he hNum hDen hN_ge_81
-          (by norm_num) (by norm_num)
-    · -- Case 3: 5 ∉ N.primeFactors, forcing N.primeFactors = {3, 7, 11, 13, 17, 19, 23}
-      let T : Finset ℕ := {3, 7, 11, 13, 17, 19, 23}
-      have h_sub7 : N.primeFactors ⊆ T := by
-        intro p hp
-        have hmem : p ∈ ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 5 :=
-          Finset.mem_erase.mpr ⟨fun h => h5 (h ▸ hp), h_sub8 hp⟩
-        have heq : ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 5 = T := by decide
-        rwa [heq] at hmem
-      have hT_eq : N.primeFactors = T :=
-        Finset.eq_of_subset_of_card_le h_sub7 (by
-          have hT_card : T.card = 7 := by decide
-          omega)
-      have hT : T ⊆ N.primeFactors := by rw [hT_eq]
-      let e : ℕ → ℕ := fun p =>
-        if p = 3 then 4 else if p = 7 then 4 else if p = 11 then 4
-        else if p = 13 then 6 else 2
-      have he : ∀ p ∈ T, e p ≤ N.factorization p := by
-        intro p hp
-        have hp_mem : p ∈ N.primeFactors := hT hp
-        simp only [T, Finset.mem_insert, Finset.mem_singleton] at hp
-        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact val_3_ge_4 h_qpn hp_mem
-        · exact val_7_ge_4 h_qpn h3 hp_mem
-        · exact val_11_ge_4 h_qpn hp_mem
-        · exact val_13_ge_6 h_qpn hp_mem
-        · exact qpn_factorization_ge_two h_qpn hp_mem
-        · exact qpn_factorization_ge_two h_qpn hp_mem
-        · exact qpn_factorization_ge_two h_qpn hp_mem
-      have hNum : (∏ p ∈ T, sigma (p ^ e p)) =
-          121 * 2801 * 16105 * 5229043 * 307 * 381 * 553 := by
-        dsimp only [T]
-        rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_singleton]
-        have he3 : e 3 = 4 := by decide
-        have he7 : e 7 = 4 := by decide
-        have he11 : e 11 = 4 := by decide
-        have he13 : e 13 = 6 := by decide
-        have he17 : e 17 = 2 := by decide
-        have he19 : e 19 = 2 := by decide
-        have he23 : e 23 = 2 := by decide
-        rw [he3, he7, he11, he13, he17, he19, he23,
-          sigma_3_4, sigma_7_4, sigma_11_4, sigma_13_6, sigma_17_2, sigma_19_2, sigma_23_2]
-        norm_num
-      have hDen : (∏ p ∈ T, p ^ e p) =
-          3 ^ 4 * 7 ^ 4 * 11 ^ 4 * 13 ^ 6 * 17 ^ 2 * 19 ^ 2 * 23 ^ 2 := by
-        dsimp only [T]
-        rw [Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_insert (by decide), Finset.prod_insert (by decide),
-          Finset.prod_singleton]
-        have he3 : e 3 = 4 := by decide
-        have he7 : e 7 = 4 := by decide
-        have he11 : e 11 = 4 := by decide
-        have he13 : e 13 = 6 := by decide
-        have he17 : e 17 = 2 := by decide
-        have he19 : e 19 = 2 := by decide
-        have he23 : e 23 = 2 := by decide
-        rw [he3, he7, he11, he13, he17, he19, he23]
-        norm_num
-      exact qpn_abundant_contra_of_exp_le h_qpn hT e he hNum hDen hN_ge_81
-        (by norm_num) (by norm_num)
-  · -- Case 4: 3 ∤ N, so N.primeFactors ⊆ {5, 7, 11, 13, 17, 19, 23} has card ≤ 7,
-    -- contradicting qpn_coprime_3_omega_ge_8
-    have h_coprime : N.gcd 3 = 1 :=
-      ((Nat.prime_three.coprime_iff_not_dvd).mpr h3).symm.gcd_eq_one
-    have hcard8 : 8 ≤ N.primeFactors.card := qpn_coprime_3_omega_ge_8 h_qpn h_coprime
-    have h_sub7 : N.primeFactors ⊆ ({5, 7, 11, 13, 17, 19, 23} : Finset ℕ) := by
-      intro p hp
-      have hmem : p ∈ ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 3 :=
-        Finset.mem_erase.mpr ⟨fun h => h3 (h ▸ Nat.dvd_of_mem_primeFactors hp), h_sub8 hp⟩
-      have heq : ({3, 5, 7, 11, 13, 17, 19, 23} : Finset ℕ).erase 3 =
-          ({5, 7, 11, 13, 17, 19, 23} : Finset ℕ) := by decide
-      rwa [heq] at hmem
-    have hle7 : N.primeFactors.card ≤ 7 := by
-      calc N.primeFactors.card
-          ≤ ({5, 7, 11, 13, 17, 19, 23} : Finset ℕ).card := Finset.card_le_card h_sub7
-        _ = 7 := by decide
-    omega
+    29 ≤ largestPrimeFactor N :=
+  le_trans (by decide : 29 ≤ 59) (largestPrimeFactor_ge_59 h_qpn)
 
 /-- Unconditional existential prime witness for `P^+(N) ≥ 29`:
     every quasiperfect number `N` has a prime factor `p ∣ N` with `29 ≤ p`. -/
 theorem exists_prime_dvd_ge_29 {N : ℕ} (h_qpn : IsQuasiperfect N) :
     ∃ p : ℕ, p.Prime ∧ p ∣ N ∧ 29 ≤ p := by
-  have hge := largestPrimeFactor_ge_29 h_qpn
-  obtain ⟨p, hp_mem, hp_eq⟩ :=
-    exists_mem_primeFactors_eq_largestPrimeFactor (le_trans (by decide : 1 ≤ 29) hge)
-  exact ⟨p, Nat.prime_of_mem_primeFactors hp_mem, Nat.dvd_of_mem_primeFactors hp_mem,
-    hp_eq.symm ▸ hge⟩
+  obtain ⟨p, hp_prime, hp_dvd, hp_ge⟩ := exists_prime_dvd_ge_59 h_qpn
+  exact ⟨p, hp_prime, hp_dvd, le_trans (by decide : 29 ≤ 59) hp_ge⟩
 
 /-! ### Part 6: Unconditional `P^+(2N + 1) ≥ 43` via Cyclotomic & Geometric Tail Bounds -/
 

@@ -30,6 +30,8 @@ import UALBF.QPN.PrasadSunitha
 import UALBF.QPN.AnalyticalLowerBound
 import UALBF.QPN.AbundancyBound
 import UALBF.QPN.Coprime3Omega9Cert
+import UALBF.QPN.SmoothnessStraddleCore
+import UALBF.QPN.SmoothnessStraddleVerifier
 import UALBF.QPN.SmoothnessBound
 import UALBF.QPN.LargestPrimeFactor
 import UALBF.QPN.SmallestPrimeBound

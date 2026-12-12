@@ -125,8 +125,11 @@ lean4-proofs/
 - **`UALBF/QPN/SmallestPrimeBound.lean`**
   Establishes upper bounds on the smallest prime factors and forced prime prefixes of quasiperfect numbers (`qpn_minPrime_ge_3`, `qpn_omega_eq_7_minPrime_eq_3`, `qpn_omega_eq_7_secondPrime_le_13`, `qpn_omega_eq_7_bounds`, `qpn_omega_le_14_minPrime_le_5`, `qpn_coprime_3_omega_eq_8_dvd_385`, `qpn_coprime_3_omega_eq_8_primes`): $p_1(N) = 3 \land p_2(N) \le 13$ when $\omega(N) = 7$, $p_1(N) \le 5$ when $\omega(N) \le 14$, and $385 \mid N$ with $(p_1, p_2, p_3) = (5, 7, 11)$ when $\gcd(N, 3) = 1 \land \omega(N) = 8$.
 
+- **`UALBF/QPN/SmoothnessStraddleCore.lean`**, **`UALBF/QPN/SmoothnessStraddleVerifier.lean`**
+  Zero-Mathlib pure-kernel reflective smoothness-straddle core (`verifySmoothnessBound`) and kernel-checked soundness verifier (`verifySmoothnessBound_sound`). Combines exhaustive odd-prime pool completeness, partitioned Euler-window bounds ($2 < \prod p/(p-1) < 2.0094$ for $3 \mid N$, $< 2.0069$ for $3 \nmid N$), proven $\omega(N)$ lower bounds ($7/9/15$), Cattaneo mod-8 / Hagis-Cohen mod-3 / coprimality / explicit prime-divisor mod-8 witnesses checked in-kernel by `isPrimeBool`, and depth-bounded exponent straddling.
+
 - **`UALBF/QPN/LargestPrimeFactor.lean`**
-  Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), the unconditional $P^+(2N+1) \ge 43$ bound via cyclotomic classification and geometric Euler-tail bounds (`largestPrimeFactor_sigma_ge_43`, `exists_prime_dvd_sigma_ge_43`), and the unconditional $P^+(N) \ge 29$ bound (`largestPrimeFactor_ge_29`).
+  Defines `largestPrimeFactor` ($P^+(n)$) and proves direct analytic and pure-kernel reflective lower bounds on $P^+(2N+1)$ and $P^+(N)$: the valuation-driven Zsigmondy bound (`largestPrimeFactor_sigma_ge_of_valuation`), the unconditional $P^+(2N+1) \ge 19$ bound (`largestPrimeFactor_sigma_ge_19`), the conditional $P^+(2N+1) \ge 43$ bound for $3 \mid N$ with $v_3(N) \ge 12$ (`largestPrimeFactor_sigma_ge_43_of_val3_ge_12`), the unconditional $P^+(2N+1) \ge 43$ bound via cyclotomic classification and geometric Euler-tail bounds (`largestPrimeFactor_sigma_ge_43`, `exists_prime_dvd_sigma_ge_43`), and the unconditional $P^+(N) \ge 59$ (`largestPrimeFactor_ge_59`, `exists_prime_dvd_ge_59`), $P^+(N) \ge 53$ (`largestPrimeFactor_ge_53`, `exists_prime_dvd_ge_53`), and $P^+(N) \ge 29$ (`largestPrimeFactor_ge_29`, `exists_prime_dvd_ge_29`) bounds via `verifySmoothnessBound_sound`.
 
 - **`UALBF/QPN/MultiplicityBounds.lean`**
   Proves partitioned and unconditional prime-multiplicity and divisor-count lower bounds for quasiperfect numbers: the Zsigmondy valuation-driven $\omega(2N+1) \ge \tau(v_p(N)+1)-1$ bound (`qpn_two_mul_add_one_omega_ge_tau_val_sub_one`), $\Omega(2N+1) \ge \omega(N)$ with branch/unconditional floors $7/9/15$ (`qpn_two_mul_add_one_bigOmega_ge_7`, `qpn_two_mul_add_one_bigOmega_ge_9_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_8_coprime_3`, `qpn_two_mul_add_one_bigOmega_ge_15_coprime_15`), $\Omega(N)$ floors $16/22/30$ (`qpn_bigOmega_ge_16_div_3`, `qpn_bigOmega_ge_22_div_5_coprime_3`, `qpn_bigOmega_ge_20_div_5_coprime_3`, `qpn_bigOmega_ge_30_coprime_15`, `qpn_bigOmega_ge_16`), and $\tau(N)$ floors $3645/45927/14348907$ (`qpn_tau_ge_3645_div_3`, `qpn_tau_ge_45927_div_5_coprime_3`, `qpn_tau_ge_15309_div_5_coprime_3`, `qpn_tau_ge_14348907_coprime_15`, `qpn_tau_ge_3645`).
@@ -316,6 +319,8 @@ To ensure 100% layout coverage and prevent documentation drift, the following co
 - `UALBF/QPN/SigmaDiophantine.lean`
 - `UALBF/QPN/SmallestPrimeBound.lean`
 - `UALBF/QPN/SmoothnessBound.lean`
+- `UALBF/QPN/SmoothnessStraddleCore.lean`
+- `UALBF/QPN/SmoothnessStraddleVerifier.lean`
 - `UALBF/QPN/TouchardQPN.lean`
 - `UALBF/QPN/Valuation.lean`
 - `UALBF/QPN/ValuationObstruction.lean`
