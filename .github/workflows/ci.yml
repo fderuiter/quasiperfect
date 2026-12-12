@@ -86,9 +86,20 @@ jobs:
             enable_full_verification "Classifier script missing on base branch; enabling full verification."
           fi
 
-          if ! printf '%s\n' "$PR_FILES" | python3 ualbf-project/scripts/classify_ci_paths.py --github-output "$GITHUB_OUTPUT"; then
+          CLASSIFIER_OUT="$(mktemp)"
+          trap 'rm -f "$CLASSIFIER_OUT"' EXIT
+          if ! printf '%s\n' "$PR_FILES" | python3 ualbf-project/scripts/classify_ci_paths.py --github-output "$CLASSIFIER_OUT"; then
             echo "::warning::Path classifier exited with an error; failing closed."
             enable_full_verification "Path classifier error; enabling full verification."
+          fi
+
+          cat "$CLASSIFIER_OUT" >> "$GITHUB_OUTPUT"
+          legacy_frontend="$(sed -n 's/^frontend=//p' "$CLASSIFIER_OUT" | tail -n 1)"
+          if ! grep -q '^frontend_static=' "$CLASSIFIER_OUT"; then
+            echo "frontend_static=${legacy_frontend:-true}" >> "$GITHUB_OUTPUT"
+          fi
+          if ! grep -q '^frontend_full=' "$CLASSIFIER_OUT"; then
+            echo "frontend_full=${legacy_frontend:-true}" >> "$GITHUB_OUTPUT"
           fi
 
   # Stage 1: Fast Parallel Native Checks & Builds
