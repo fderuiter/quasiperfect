@@ -103,6 +103,24 @@ In addition to user-tunable performance configurations, the engine depends on ve
 - **euler_ceiling.div_3.den**
   - **Description**: Denominator of the Euler ceiling quotient bound for the 3 | N partition.
 
+- **euler_ceiling.div_33.num**
+  - **Description**: Numerator of the Euler ceiling quotient bound for the 33 | N sub-partition.
+
+- **euler_ceiling.div_33.den**
+  - **Description**: Denominator of the Euler ceiling quotient bound for the 33 | N sub-partition.
+
+- **euler_ceiling.coprime_105.num**
+  - **Description**: Numerator of the Euler ceiling quotient bound for the gcd(N, 105) = 1 sub-partition.
+
+- **euler_ceiling.coprime_105.den**
+  - **Description**: Denominator of the Euler ceiling quotient bound for the gcd(N, 105) = 1 sub-partition.
+
+- **euler_ceiling.coprime_3_div_19.num**
+  - **Description**: Numerator of the Euler ceiling quotient bound for the 3 ∤ N and 19 | N sub-partition.
+
+- **euler_ceiling.coprime_3_div_19.den**
+  - **Description**: Denominator of the Euler ceiling quotient bound for the 3 ∤ N and 19 | N sub-partition.
+
 - **overflow_threshold.num**
   - **Description**: Numerator of the overflow safety threshold ratio.
 

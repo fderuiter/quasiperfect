@@ -398,24 +398,45 @@ fn evaluate_leaf_reason(
         }
     }
 
-    // 3b. Partition-aware Euler ceiling (`qpn_totient_bound*`).
+    // 3b. Partition-aware Euler ceiling (`qpn_totient_bound*`), mirroring
+    //     `BranchCtx.eulerCeilingRat` in `UALBF/Certificate/Core.lean`.
     {
-        let (c_num, c_den) = if state.has_excluded(3) && state.has_excluded(5) {
-            (
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_NUM),
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_DEN),
-            )
-        } else if state.has_excluded(3) {
-            (
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_NUM),
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_DEN),
-            )
-        } else {
-            (
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_3_NUM),
-                Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_3_DEN),
-            )
+        let prime_divides = |q: u64| {
+            state.exact_vals.iter().any(|&(p, _)| p == q)
+                || state.higher_divs.iter().any(|&(p, _)| p == q)
         };
+        let (c_num, c_den) =
+            if state.has_excluded(3) && state.has_excluded(5) && state.has_excluded(7) {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_COPRIME_105_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_COPRIME_105_DEN),
+                )
+            } else if state.has_excluded(3) && prime_divides(19) {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_COPRIME_3_DIV_19_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_COPRIME_3_DIV_19_DEN),
+                )
+            } else if state.has_excluded(3) && state.has_excluded(5) {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DEN),
+                )
+            } else if state.has_excluded(3) {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_5_COPRIME_3_DEN),
+                )
+            } else if prime_divides(3) && prime_divides(11) {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_33_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_33_DEN),
+                )
+            } else {
+                (
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_3_NUM),
+                    Uint::from_u64(crate::manifest_constants::EULER_CEILING_DIV_3_DEN),
+                )
+            };
         let mut prod_num = Uint::one();
         let mut prod_den = Uint::one();
         let mut euler_overflow = false;

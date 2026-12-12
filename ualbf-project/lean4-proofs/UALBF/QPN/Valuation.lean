@@ -280,6 +280,68 @@ theorem val_7_ge_4 {N : ℕ} (h_qpn : IsQuasiperfect N) (h3 : 3 ∣ N)
   have hmod3 := qpn_exp_mod3_rule h_qpn h3 h_7 (by decide)
   omega
 
+/-- Relational valuation upgrade for `33 ∣ N`: if `33 ∣ N` for a QPN `N`, then `v_3(N) ≥ 6`.
+    From `val_3_ge_4` we have `v_3(N) ≥ 4`, and `v_3(N) = 4` is excluded via
+    `qpn_exact_val_sigma_not_dvd` since `11 ∣ σ(3^4) = 121` contradicts `11 ∣ N`. -/
+theorem val_3_ge_6_of_div_33 {N : ℕ} (h_qpn : IsQuasiperfect N) (h33 : 33 ∣ N) :
+    N.factorization 3 ≥ 6 := by
+  have h3 : 3 ∣ N := dvd_trans (by decide : 3 ∣ 33) h33
+  have h11 : 11 ∣ N := dvd_trans (by decide : 11 ∣ 33) h33
+  have h3_pf : 3 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h3, Nat.ne_of_gt h_qpn.1⟩
+  have hge4 : N.factorization 3 ≥ 4 := val_3_ge_4 h_qpn h3_pf
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn 3
+  by_contra hlt
+  have hval4 : N.factorization 3 = 2 * 2 := by omega
+  have hexact : ExactValuation 3 (2 * 2) N := by
+    rw [← hval4]
+    exact qpn_exact_val h_qpn h3_pf
+  have h11_dvd_sig : 11 ∣ sigma (3 ^ (2 * 2)) := by
+    rw [sigma_pp_eq_geom (by decide)]
+    decide
+  exact qpn_exact_val_sigma_not_dvd h_qpn (by decide) (by decide) hexact h11_dvd_sig h11
+
+/-- Relational valuation upgrade for `7 ∣ N ∧ 19 ∣ N`: if `7 ∣ N` and `19 ∣ N` for a QPN `N`,
+    then `v_7(N) ≥ 4`. Since `19 ∣ σ(7^2) = 57`, `v_7(N) = 2` is excluded via
+    `qpn_exact_val_sigma_not_dvd`. -/
+theorem val_7_ge_4_of_div_19 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h7 : 7 ∣ N) (h19 : 19 ∣ N) :
+    N.factorization 7 ≥ 4 := by
+  have h7_pf : 7 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h7, Nat.ne_of_gt h_qpn.1⟩
+  have hge2 : N.factorization 7 ≥ 2 := qpn_factorization_ge_two h_qpn h7_pf
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn 7
+  by_contra hlt
+  have hval2 : N.factorization 7 = 2 * 1 := by omega
+  have hexact : ExactValuation 7 (2 * 1) N := by
+    rw [← hval2]
+    exact qpn_exact_val h_qpn h7_pf
+  have h19_dvd_sig : 19 ∣ sigma (7 ^ (2 * 1)) := by
+    rw [sigma_pp_eq_geom (by decide)]
+    decide
+  exact qpn_exact_val_sigma_not_dvd h_qpn (by decide) (by decide) hexact h19_dvd_sig h19
+
+/-- Relational valuation upgrade for `5 ∣ N ∧ 11 ∣ N`: if `5 ∣ N` and `11 ∣ N` for a QPN `N`,
+    then `v_11(N) ≥ 6`. From `qpn_exp_mod8_3` we have `v_11(N) ≥ 4`, and `v_11(N) = 4` is
+    excluded via `qpn_exact_val_sigma_not_dvd` since `5 ∣ σ(11^4) = 16105`. -/
+theorem val_11_ge_6_of_div_5 {N : ℕ} (h_qpn : IsQuasiperfect N)
+    (h5 : 5 ∣ N) (h11 : 11 ∣ N) :
+    N.factorization 11 ≥ 6 := by
+  have h11_pf : 11 ∈ N.primeFactors :=
+    Nat.mem_primeFactors.mpr ⟨by decide, h11, Nat.ne_of_gt h_qpn.1⟩
+  have hge2 : N.factorization 11 ≥ 2 := qpn_factorization_ge_two h_qpn h11_pf
+  have hmod8 := qpn_exp_mod8_3 h_qpn h11_pf (by decide)
+  obtain ⟨k, hk⟩ := qpn_factorization_even h_qpn 11
+  by_contra hlt
+  have hval4 : N.factorization 11 = 2 * 2 := by omega
+  have hexact : ExactValuation 11 (2 * 2) N := by
+    rw [← hval4]
+    exact qpn_exact_val h_qpn h11_pf
+  have h5_dvd_sig : 5 ∣ sigma (11 ^ (2 * 2)) := by
+    rw [sigma_pp_eq_geom (by decide)]
+    decide
+  exact qpn_exact_val_sigma_not_dvd h_qpn (by decide) (by decide) hexact h5_dvd_sig h5
+
 /-- Reusable valuation-exclusion helper: if a prime `q ≡ 5` or `7 (mod 8)` divides
     `σ(p^(2e))`, then `v_p(N) ≠ 2e` for every quasiperfect `N` with `p ∈ N.primeFactors`. -/
 lemma qpn_not_exact_val_of_prime_dvd_sigma {N p e q : ℕ}

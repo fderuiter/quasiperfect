@@ -96,6 +96,15 @@
             "div_3": {
               "$ref": "#/definitions/positiveRational"
             },
+            "div_33": {
+              "$ref": "#/definitions/positiveRational"
+            },
+            "coprime_105": {
+              "$ref": "#/definitions/positiveRational"
+            },
+            "coprime_3_div_19": {
+              "$ref": "#/definitions/positiveRational"
+            },
             "is_axiomatic": {
               "type": "boolean"
             }

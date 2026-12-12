@@ -80,15 +80,27 @@
     }
   },
   "euler_ceiling": {
-    "num": 20069,
+    "num": 20067,
     "den": 10000,
     "div_5_coprime_3": {
-      "num": 20069,
+      "num": 20067,
       "den": 10000
     },
     "div_3": {
-      "num": 20094,
+      "num": 20092,
       "den": 10000
+    },
+    "div_33": {
+      "num": 200171,
+      "den": 100000
+    },
+    "coprime_105": {
+      "num": 200074,
+      "den": 100000
+    },
+    "coprime_3_div_19": {
+      "num": 200088,
+      "den": 100000
     },
     "is_axiomatic": false
   },
