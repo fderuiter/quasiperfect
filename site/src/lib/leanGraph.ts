@@ -156,6 +156,16 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     imports: [],
   },
   {
+    id: 'EulerProduct',
+    label: 'Pure.EulerProduct',
+    file: 'UALBF/Pure/EulerProduct.lean',
+    layer: 'Layer 1: Pure',
+    col: 1,
+    summary:
+      'Pure Euler totient ratio decomposition and odd-integer telescoping upper bound (prod p/(p-1))^2 < (m + 2k - 2)/(m - 2).',
+    imports: ['Basic'],
+  },
+  {
     id: 'BasicProperties',
     label: 'QPN.BasicProperties',
     file: 'UALBF/QPN/BasicProperties.lean',
@@ -280,8 +290,8 @@ export const MODULE_SPECS: ModuleSpec[] = withAutoRows([
     layer: 'Layer 2: QPN',
     col: 2,
     summary:
-      'Unconditional smallest-prime bounds: p1 = 3 and p2 <= 13 when omega = 7, p1 <= 5 when omega <= 14, and 385 | N when 3 ∤ N and omega = 8.',
-    imports: ['PrasadSunitha'],
+      'Unconditional smallest-prime bounds for IsQuasiperfect N: 3*p1 < 2*omega + 6, omega = 7 (p1 = 3, p2 <= 13, p3 <= 67), omega = 8 (p1 = 3, p2 <= 13), omega <= 14 (p1 <= 5), and 3 ∤ N, omega = 9 (35 | N, p1 = 5, p2 = 7, p3 <= 13).',
+    imports: ['EulerProduct', 'PrasadSunitha', 'Coprime3Omega9Cert'],
   },
   {
     id: 'SmoothnessStraddleCore',
